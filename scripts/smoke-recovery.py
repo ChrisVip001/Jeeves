@@ -67,6 +67,9 @@ class ProviderFixture:
                         fixture.release.wait(30)
                     blocks = [{'type': 'text', 'text': json.dumps({'facts': [], 'states': [], 'episode': 'One synthetic task completed.'})}]
                 elif not body.get('tools'):
+                    if fixture.mode == 'during_routing' and not fixture.release.is_set():
+                        (fixture.root / 'routing-ready').touch()
+                        fixture.release.wait(30)
                     stage, text = 'gate', '{"retrieve":false,"query":"","reason":"local fixture"}'
                     blocks = [{'type': 'text', 'text': text}]
                 elif fixture.mode.startswith('coding-') and not results:
@@ -233,6 +236,8 @@ async def run_case(binary: Path, mode: str, baseline: dict | None):
              'base_url': f'http://127.0.0.1:{provider.server.server_port}', 'key_source': 'env:JEEVES_RECOVERY_TEST_KEY'}]}))
         (home / 'mcp.json').write_text(json.dumps({'servers': [
             {'name': 'fault', 'command': sys.executable, 'args': [str(root / 'mcp.py'), str(root), mode]}]}))
+        if mode == 'during_routing':
+            (home / 'model-routes.json').write_text(json.dumps({'mode': 'auto', 'routes': {}}))
         if mode == 'memory_claim':
             (home / 'memory-crash').touch()
         app = None
@@ -249,14 +254,38 @@ async def run_case(binary: Path, mode: str, baseline: dict | None):
             created = await app.request('task/create', {'sessionId': 'jeeves-main', 'title': 'Synthetic crash recovery',
                 'cwd': str(workspace), 'maxRounds': 2, 'acceptance': [{'kind': 'toolsOk', 'tool': 'fault_commit', 'min': 1}]})
             task = created['task']['id']
-            await app.request('task/start', {'taskId': task, 'message': 'Perform one synthetic commit and verify it.'})
+            original_run = None
+            assignment = 'Perform one synthetic commit and verify it.'
+            if mode == 'during_routing':
+                assignment += ' word' * 2500
+            await app.request('task/start', {'taskId': task, 'message': assignment})
+            if mode == 'during_routing':
+                await wait_for(lambda: (root / 'routing-ready').exists(), 'provider received the routing request')
+                with sqlite3.connect(home / 'state.db') as db:
+                    original_run, saved, phase, status_at_start = db.execute(
+                        "SELECT r.id,c.user_message,c.start_input_json,m.termination FROM task_runs r "
+                        "JOIN turn_checkpoints c ON c.run_id=r.id JOIN model_requests m ON m.run_id=r.id "
+                        "WHERE r.task_id=? AND m.purpose='routing'", (task,)).fetchone()
+                assert saved == assignment and json.loads(phase)['version'] == '1'
+                assert status_at_start == 'in_flight' and count(root / 'requests') == 0
+                await app.kill()
+                provider.release.set()
+                for _ in range(2):
+                    app = await App.start(binary, home, workspace, approval='on-request')
+                    stopped = await status(app, task, 'needs_attention')
+                    assert 'unknown usage' in stopped['lastStopReason'], stopped
+                    with sqlite3.connect(home / 'state.db') as db:
+                        attempts = db.execute("SELECT termination FROM model_requests WHERE run_id=? AND purpose='routing'", (original_run,)).fetchall()
+                    assert attempts == [('interrupted',)] and count(root / 'requests') == 0
+                    if _ == 0:
+                        await app.kill()
+                await app.request('task/resume', {'taskId': task})
             ask = await asyncio.wait_for(app.approvals.get(), timeout=15)
             assert ask['tool'] == 'fault_commit' and json.loads(ask['argsPreview']) == {'value': 'synthetic'}, ask
             answer = await app.request('approval/respond', dict(turnId=ask['turnId'], requestId=ask['requestId'],
                 version=ask['version'], approved=True, remember='once'))
             assert answer['accepted']
-            original_run = None
-            if mode in ('normal', 'memory_claim'):
+            if mode in ('normal', 'memory_claim', 'during_routing'):
                 result = await status(app, task, 'done')
                 if mode == 'memory_claim':
                     await wait_for(lambda: (root / 'memory-ready').exists(), 'memory extraction admission')
@@ -321,6 +350,18 @@ async def run_case(binary: Path, mode: str, baseline: dict | None):
             assert len(runs['runs']) == 1, 'Recovery created another task run'
             if original_run is not None:
                 assert runs['runs'][0]['id'] == original_run, 'Recovery replaced the original execution'
+            if result['status'] == 'done':
+                def dispatch_finished():
+                    with sqlite3.connect(home / 'state.db') as database:
+                        return database.execute("SELECT state FROM task_dispatch WHERE task_id=?", (task,)).fetchone() == ('finished',)
+                await wait_for(dispatch_finished, 'completed dispatch is available for follow-up')
+            if mode == 'during_routing':
+                with sqlite3.connect(home / 'state.db') as db:
+                    requests_by_approval = db.execute(
+                        "SELECT termination,retry_authorized_at IS NOT NULL FROM model_requests "
+                        "WHERE run_id=? AND purpose='routing' ORDER BY id", (original_run,)).fetchall()
+                assert len(requests_by_approval) == 2 and requests_by_approval[0] == ('interrupted', 1), requests_by_approval
+                assert requests_by_approval[1][0] not in ('in_flight', 'interrupted') and requests_by_approval[1][1] == 0
             if mode == 'after_checkpoint':
                 assert result['roundsUsed'] == baseline['roundsUsed'], 'Recovery lost or duplicated the round counter'
                 assert result['spent']['tokens'] == baseline['spentTokens'], 'Recovery lost or duplicated known token spend'
@@ -439,7 +480,7 @@ async def main():
     assert binary.is_file(), 'Build the jeeves binary before running recovery smoke'
     results = []
     baseline = None
-    for mode in ('normal', 'after_effect', 'after_checkpoint', 'memory_claim'):
+    for mode in ('normal', 'during_routing', 'after_effect', 'after_checkpoint', 'memory_claim'):
         result = await run_case(binary, mode, baseline)
         if mode == 'normal':
             baseline = {'roundsUsed': result['rounds'], 'spentTokens': result['tokens']}

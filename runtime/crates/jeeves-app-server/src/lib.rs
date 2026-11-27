@@ -133,7 +133,6 @@ pub(crate) enum FollowUp {
 /// One record instead of a second side table — two maps keyed by turn_id would eventually disagree.
 pub(crate) struct ActiveTurn {
     pub(crate) interrupt: Arc<Interrupt>,
-    pub(crate) session_id: String,
     /// RFC 3339 with offset, captured at registration.
     pub(crate) started_at: String,
     /// Sentences added while this turn runs (`turn/steer`). The loop folds them in at the next
@@ -185,7 +184,8 @@ pub struct Server {
     pub(crate) boot_settings: Arc<Settings>,
     pub(crate) resolved: Arc<RwLock<Option<Resolved>>>,
     pub(crate) tools: Arc<ToolRegistry>,
-    pub(crate) turns: Arc<Mutex<HashMap<String, ActiveTurn>>>,
+    pub(crate) capacity_changed: tokio::sync::watch::Sender<()>,
+    pub(crate) turns: Arc<Mutex<jeeves_engine::ExecutionSlots<ActiveTurn>>>,
     /// Approval requests waiting for a human: `approval/respond` finds one by turn_id + request_id
     /// and delivers the answer back. Same lifecycle discipline as `turns` (the whole bucket is dropped when a turn ends).
     pub(crate) approvals: approval::Pending,

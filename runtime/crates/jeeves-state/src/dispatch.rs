@@ -11,6 +11,13 @@ pub struct DispatchRow {
     pub state: String,
     pub attachments_json: String,
 }
+/// How the worker returned from the turn that owns a dispatch lease.
+pub enum DispatchOutcome<'a> {
+    Completed,
+    Busy,
+    Failed(&'a str),
+}
+
 /// A lease that stopped being renewed: the worker that held it is gone or stuck.
 #[derive(Clone, Debug, FromRow)]
 pub struct ExpiredLease {
@@ -135,16 +142,6 @@ impl TaskDispatch {
         .fetch_optional(&self.pool)
         .await?)
     }
-    pub async fn claim(&self) -> Result<Option<DispatchRow>> {
-        Ok(sqlx::query_as(
-            "UPDATE task_dispatch SET state='claimed' WHERE task_id=(
-            SELECT task_id FROM ready_task_dispatches ORDER BY dispatch_order LIMIT 1)
-            AND NOT EXISTS(SELECT 1 FROM task_dispatch WHERE state='claimed')
-            RETURNING task_id,session_id,turn_id,message,state,attachments_json",
-        )
-        .fetch_optional(&self.pool)
-        .await?)
-    }
     /// Claim the oldest pending dispatch while fewer than `max_workers` are claimed, and lease it
     /// to `owner` for `ttl_secs`. One transaction: the claim and its lease appear together.
     pub async fn claim_leased(
@@ -170,10 +167,15 @@ impl TaskDispatch {
         tx.commit().await?;
         Ok(row)
     }
-    /// Renew a lease. `false` when it is gone (swept) or belongs to someone else.
-    pub async fn heartbeat(&self, task_id: &str, owner: &str, ttl_secs: i64) -> Result<bool> {
-        Ok(sqlx::query("UPDATE task_leases SET expires_at=CAST(strftime('%s','now') AS INTEGER)+? WHERE task_id=? AND owner=?")
-            .bind(ttl_secs).bind(task_id).bind(owner).execute(&self.pool).await?.rows_affected()==1)
+    /// Only the worker that still owns this live turn can extend its lease.
+    pub async fn heartbeat(&self, row: &DispatchRow, owner: &str, ttl_secs: i64) -> Result<bool> {
+        let renewed = sqlx::query(
+            "UPDATE task_leases SET expires_at=unixepoch()+?
+             WHERE task_id=? AND owner=? AND expires_at>=unixepoch()
+               AND EXISTS(SELECT 1 FROM task_dispatch WHERE task_id=task_leases.task_id AND turn_id=? AND state='claimed')"
+        ).bind(ttl_secs).bind(&row.task_id).bind(owner).bind(&row.turn_id)
+         .execute(&self.pool).await?;
+        Ok(renewed.rows_affected() == 1)
     }
     /// Take every expired lease away exactly once. Its dispatch becomes `interrupted`, so it is
     /// never claimed again; the caller decides whether a checkpoint resumes or a human reviews.
@@ -192,6 +194,12 @@ impl TaskDispatch {
             .bind(&row.task_id)
             .execute(&mut *tx)
             .await?;
+            sqlx::query(
+                "UPDATE agent_tasks SET status='needs_attention',current_turn_id=NULL,suspend_reason=?1,last_stop_reason=?1,updated_at=datetime('now')
+                 WHERE id=?2 AND status IN ('pending','running') AND (current_turn_id IS NULL OR current_turn_id=?3)
+                 AND NOT EXISTS(SELECT 1 FROM turn_checkpoints WHERE turn_id=?3)"
+            ).bind("Its worker stopped before the first checkpoint; review before retrying")
+             .bind(&row.task_id).bind(&row.turn_id).execute(&mut *tx).await?;
         }
         sqlx::query("DELETE FROM task_leases WHERE expires_at<CAST(strftime('%s','now') AS INTEGER) OR task_id NOT IN (SELECT task_id FROM task_dispatch WHERE state='claimed')")
             .execute(&mut *tx).await?;
@@ -327,17 +335,45 @@ impl TaskDispatch {
             .collect())
     }
 
-    /// A human pause before checkpoint admission may return the untouched dispatch to pending.
-    pub async fn release_unstarted(&self, task_id: &str) -> Result<bool> {
-        let changed=sqlx::query("UPDATE task_dispatch SET state='pending' WHERE task_id=? AND state='claimed'
-            AND NOT EXISTS(SELECT 1 FROM turn_checkpoints c WHERE c.turn_id=task_dispatch.turn_id)
-            AND EXISTS(SELECT 1 FROM agent_tasks t WHERE t.id=task_dispatch.task_id AND t.status IN ('pending','suspended') AND t.current_turn_id IS NULL)")
-            .bind(task_id).execute(&self.pool).await?.rows_affected();
-        if changed == 1 {
-            self.drop_lease(task_id).await?;
+    /// Consume the exact claim and settle its dispatch in one transaction. A late worker
+    /// cannot flag another attempt for review, finish its row, or remove its lease.
+    pub async fn settle_claim(
+        &self,
+        row: &DispatchRow,
+        owner: &str,
+        outcome: DispatchOutcome<'_>,
+    ) -> Result<bool> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let removed = sqlx::query(
+            "DELETE FROM task_leases WHERE task_id=? AND owner=? AND expires_at>=unixepoch()
+               AND EXISTS(SELECT 1 FROM task_dispatch WHERE task_id=task_leases.task_id AND turn_id=? AND state='claimed')"
+        ).bind(&row.task_id).bind(owner).bind(&row.turn_id).execute(&mut *tx).await?;
+        if removed.rows_affected() == 0 {
+            return Ok(false);
         }
-        Ok(changed == 1)
+        if let DispatchOutcome::Failed(reason) = outcome {
+            sqlx::query(
+                "UPDATE agent_tasks SET status='needs_attention',current_turn_id=NULL,suspend_reason=?,last_stop_reason=?,updated_at=datetime('now')
+                 WHERE id=? AND status IN ('pending','running') AND (current_turn_id IS NULL OR current_turn_id=?)"
+            ).bind(reason).bind(reason).bind(&row.task_id).bind(&row.turn_id).execute(&mut *tx).await?;
+        }
+        let released = if matches!(outcome, DispatchOutcome::Completed) {
+            false
+        } else {
+            sqlx::query(
+                "UPDATE task_dispatch SET state='pending' WHERE task_id=?
+                 AND NOT EXISTS(SELECT 1 FROM turn_checkpoints WHERE turn_id=task_dispatch.turn_id)
+                 AND EXISTS(SELECT 1 FROM agent_tasks WHERE id=task_dispatch.task_id AND status IN ('pending','suspended') AND current_turn_id IS NULL)"
+            ).bind(&row.task_id).execute(&mut *tx).await?.rows_affected() == 1
+        };
+        if !released {
+            sqlx::query("UPDATE task_dispatch SET state='finished',finished_at=datetime('now') WHERE task_id=?")
+                .bind(&row.task_id).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(true)
     }
+
     pub async fn resume_unstarted(&self, task_id: &str) -> Result<bool> {
         let mut tx = self.pool.begin().await?;
         let changed=sqlx::query("UPDATE agent_tasks SET status='pending',current_turn_id=NULL,suspend_reason=NULL,updated_at=datetime('now')
@@ -358,21 +394,16 @@ impl TaskDispatch {
         tx.commit().await?;
         Ok(changed == 1)
     }
-    pub async fn finish(&self, task_id: &str) -> Result<()> {
-        sqlx::query("UPDATE task_dispatch SET state='finished',finished_at=datetime('now') WHERE task_id=? AND state='claimed'")
-            .bind(task_id).execute(&self.pool).await?;
-        self.drop_lease(task_id).await
-    }
-    async fn drop_lease(&self, task_id: &str) -> Result<()> {
-        sqlx::query("DELETE FROM task_leases WHERE task_id=?")
-            .bind(task_id)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
-    }
     /// Checkpoint recovery owns dispatched work. A claim without a checkpoint needs review.
     pub async fn reconcile(&self) -> Result<Vec<String>> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query(
+            "UPDATE task_dispatch SET state='finished',finished_at=COALESCE(finished_at,datetime('now'))
+             WHERE state IN ('claimed','interrupted') AND EXISTS(
+              SELECT 1 FROM task_runs r JOIN agent_tasks t ON t.id=r.task_id WHERE t.id=task_dispatch.task_id
+              AND COALESCE(r.turn_id,r.id)=task_dispatch.turn_id AND t.status IN ('done','failed','cancelled')
+              AND r.status=CASE t.status WHEN 'done' THEN 'completed' ELSE t.status END)"
+        ).execute(&mut *tx).await?;
         let missing: Vec<String> = sqlx::query_scalar(
             "SELECT task_id FROM task_dispatch d WHERE state='claimed'
             AND NOT EXISTS(SELECT 1 FROM turn_checkpoints c WHERE c.turn_id=d.turn_id)",

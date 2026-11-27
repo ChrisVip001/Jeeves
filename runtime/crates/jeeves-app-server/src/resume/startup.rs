@@ -1,0 +1,92 @@
+use super::resume_turn;
+use crate::{EventSink, Server};
+
+/// Resume every `open` checkpoint. Called once per transport start; each resume runs as its
+/// own task, so one broken turn never blocks the others (or the request loop).
+pub async fn reconcile(server: &Server, sink: &EventSink) {
+    if let Err(error) = server.usage.charge_pending(None, None).await {
+        eprintln!("(jeeves) cannot recover reported model usage; recovery stopped: {error}");
+        return;
+    }
+    let rows = match server.checkpoints.open_rows().await {
+        Ok(rows) => rows,
+        Err(e) => {
+            eprintln!(
+                "(jeeves) checkpoint reconciliation could not read the database (nothing resumes, startup is not blocked): {e}"
+            );
+            return;
+        }
+    };
+    let max_age = server.settings().resume_max_age_minutes;
+    let now = chrono::Utc::now().naive_utc();
+    for row in rows {
+        if let Err(reason) = crate::turn::restore_observation(server, &row).await {
+            crate::task::contract::stop_recovery(server, sink, &row, &reason).await;
+            continue;
+        }
+        if row.run_id.is_some() && row.round_id.is_some() {
+            let charged = match crate::task::contract::checkpoint_usage(&row.usage_json) {
+                Ok(usage) => crate::task::contract::charge_checkpoint(server, &row, usage).await,
+                Err(error) => Err(error),
+            };
+            if let Err(error) = charged {
+                crate::task::contract::stop_recovery(
+                    server,
+                    sink,
+                    &row,
+                    &format!("Checkpoint usage could not be charged: {error}"),
+                )
+                .await;
+                continue;
+            }
+        }
+        if let Some(age) = age_minutes(&row.updated_at, now)
+            && max_age > 0
+            && age > i64::from(max_age)
+            && !crate::resume_task::exempt_from_age(server, &row).await
+        {
+            eprintln!(
+                "(jeeves) reconcile: turn {} stopped before {} (limit {}), not resuming on its own — to carry on, say that sentence again",
+                row.turn_id,
+                humanize(age),
+                humanize(i64::from(max_age)),
+            );
+            if let Err(error) = server.checkpoints.finish(&row.turn_id, "abandoned").await {
+                eprintln!(
+                    "(jeeves) reconcile: turn {} could not be marked abandoned: {error}",
+                    row.turn_id
+                );
+            }
+            continue;
+        }
+        eprintln!(
+            "(jeeves) reconcile: found unfinished turn {} ({} rounds done), resuming automatically",
+            row.turn_id, row.iterations
+        );
+        let server = server.clone();
+        let sink = sink.clone();
+        tokio::spawn(async move { resume_turn(&server, &sink, row, None).await });
+    }
+}
+
+/// How long ago the checkpoint was written, in minutes — `None` when the stamp is unreadable.
+///
+/// `updated_at` comes from SQLite's `datetime('now')`: UTC, second resolution, no zone
+/// marker. A stamp we cannot parse is **not** treated as stale: refusing to resume costs
+/// the human work they asked for, while resuming is exactly what the old rule did. Unknown
+/// is a reason to be loud on stderr, not a reason to throw a turn away.
+pub(crate) fn age_minutes(updated_at: &str, now: chrono::NaiveDateTime) -> Option<i64> {
+    let at = chrono::NaiveDateTime::parse_from_str(updated_at.trim(), "%Y-%m-%d %H:%M:%S").ok()?;
+    Some((now - at).num_minutes())
+}
+
+/// 90 → `1 hour`, 3000 → `2 days`. Rounded down on purpose: "2 days ago" must not read as 1.
+pub(crate) fn humanize(minutes: i64) -> String {
+    if minutes >= 1_440 {
+        format!("{} days", minutes / 1_440)
+    } else if minutes >= 60 {
+        format!("{} hours", minutes / 60)
+    } else {
+        format!("{} minutes", minutes.max(0))
+    }
+}

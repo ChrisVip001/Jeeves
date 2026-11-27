@@ -1,4 +1,4 @@
-use jeeves_protocol::{ErrorObject, TurnStartParams, codes};
+use jeeves_protocol::{ErrorObject, TurnAttachment};
 
 use crate::Server;
 
@@ -20,55 +20,62 @@ pub(super) fn media_type_for_extension(ext: &str) -> Option<&'static str> {
 /// inflates by 4/3, so this is also the honest ceiling for what one request can carry.
 pub(super) const IMAGE_MAX_BYTES: usize = 20 * 1024 * 1024;
 
-/// Turn staged uploads into image content blocks. Everything is checked up front —
-/// containment, existence, media type, size — and any refusal fails the turn before it
-/// starts, with `Error:`-quality guidance (the same honesty rules as the tools).
-pub(super) fn resolve_attachments(
+/// Load staged media before handing working messages to the execution model.
+/// Filesystem reads and digest checks run outside the async executor.
+pub(super) async fn resolve_attachments(
     server: &Server,
-    params: &TurnStartParams,
+    attachments: Option<Vec<TurnAttachment>>,
     provider_id: &str,
     vision: bool,
+    digests: Option<Vec<String>>,
 ) -> Result<Vec<jeeves_provider::ContentBlock>, ErrorObject> {
-    let Some(attachments) = &params.attachments else {
+    let Some(attachments) = attachments else {
         return Ok(Vec::new());
     };
     if attachments.is_empty() {
         return Ok(Vec::new());
     }
-    let bad = |message: String| ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message,
-        data: None,
-    };
-    if super::capability::has_image(Some(attachments)) && !vision {
+    if super::capability::has_image(Some(&attachments)) && !vision {
         let reason = super::capability::refusal_for_missing_line("multimodal")
             .unwrap_or_else(|| "你的模型看不了图。".to_string());
-        return Err(bad(format!("{reason}（当前配置 {provider_id}）")));
+        return Err(crate::rpc_error::invalid(format!(
+            "{reason}（当前配置 {provider_id}）"
+        )));
     }
     let home = server.settings().home;
+    tokio::task::spawn_blocking(move || load_attachments(&home, &attachments, digests.as_deref()))
+        .await
+        .map_err(crate::rpc_error::internal)?
+}
+
+fn load_attachments(
+    home: &std::path::Path,
+    attachments: &[TurnAttachment],
+    digests: Option<&[String]>,
+) -> Result<Vec<jeeves_provider::ContentBlock>, ErrorObject> {
+    let bad = |message: String| crate::rpc_error::invalid(message);
     let home_real = home
         .canonicalize()
         .map_err(|e| bad(format!("The home directory is unavailable: {e}")))?;
+    if digests.is_some_and(|values| values.len() != attachments.len()) {
+        return Err(bad("Attachment count differs from admission".into()));
+    }
     let mut images = Vec::new();
-    for attachment in attachments {
+    for (index, attachment) in attachments.iter().enumerate() {
+        let path = checked_path(&home_real, attachment).map_err(&bad)?;
+        let expected = digests.map(|values| values[index].as_str());
         if super::capability::required_line(Some(std::slice::from_ref(attachment)))
             == "video-understanding"
         {
-            images.push(video_path_block(&home, attachment).map_err(&bad)?);
+            if let Some(expected) = expected
+                && file_digest(&path).map_err(&bad)? != expected
+            {
+                return Err(bad("Video attachment changed since admission".into()));
+            }
+            images.push(jeeves_provider::ContentBlock::Text {
+                text: format!("Video attachment: {}", path.display()),
+            });
             continue;
-        }
-        let raw = home.join(&attachment.path);
-        let path = raw.canonicalize().map_err(|_| {
-            bad(format!(
-                "Attachment is missing or unreadable: {}",
-                attachment.path
-            ))
-        })?;
-        if !path.starts_with(&home_real) {
-            return Err(bad(format!(
-                "Attachment {} is outside home — an attachment may only reference a file under the upload directory (<home>/uploads/…).",
-                attachment.path
-            )));
         }
         let media_type = path
             .extension()
@@ -90,6 +97,9 @@ pub(super) fn resolve_attachments(
             })?;
         let bytes =
             std::fs::read(&path).map_err(|e| bad(format!("Could not read the attachment: {e}")))?;
+        if expected.is_some_and(|digest| jeeves_state::ledger::digest_of(&bytes) != digest) {
+            return Err(bad("Image attachment changed since admission".into()));
+        }
         if bytes.len() > IMAGE_MAX_BYTES {
             return Err(bad(format!(
                 "Attachment {} is {} bytes, over the per-image limit of {IMAGE_MAX_BYTES}.",
@@ -120,27 +130,52 @@ pub(super) fn resolve_attachments(
     Ok(images)
 }
 
-/// Turn a video attachment into a text block naming its absolute path. A video-understanding
-/// model receives the path and opens it through its own media pipeline; pretending a .mp4 is a
-/// PNG and asking `image_meta::size` to decode it would fail before the model ever saw it.
-fn video_path_block(
+fn checked_path(
     home: &std::path::Path,
-    attachment: &jeeves_protocol::TurnAttachment,
-) -> Result<jeeves_provider::ContentBlock, String> {
-    let home_real = home
-        .canonicalize()
-        .map_err(|e| format!("The home directory is unavailable: {e}"))?;
+    attachment: &TurnAttachment,
+) -> Result<std::path::PathBuf, String> {
     let path = home
         .join(&attachment.path)
         .canonicalize()
         .map_err(|_| format!("Attachment is missing or unreadable: {}", attachment.path))?;
-    if !path.starts_with(&home_real) {
+    if !path.starts_with(home) {
         return Err(format!(
-            "Attachment {} is outside home — an attachment may only reference a file under the upload directory (<home>/uploads/…).",
+            "Attachment {} is outside home — use a staged upload.",
             attachment.path
         ));
     }
-    Ok(jeeves_provider::ContentBlock::Text {
-        text: format!("Video attachment: {}", path.display()),
+    if !path.is_file() {
+        return Err(format!(
+            "Attachment is not a regular file: {}",
+            attachment.path
+        ));
+    }
+    Ok(path)
+}
+
+fn file_digest(path: &std::path::Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut file = std::fs::File::open(path).map_err(|e| format!("Cannot open attachment: {e}"))?;
+    let mut hash = Sha256::new();
+    std::io::copy(&mut file, &mut hash).map_err(|e| format!("Cannot read attachment: {e}"))?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+pub(super) async fn attachment_digests(
+    home: std::path::PathBuf,
+    items: &[TurnAttachment],
+) -> Result<Vec<String>, ErrorObject> {
+    let items = items.to_vec();
+    tokio::task::spawn_blocking(move || {
+        let home = home
+            .canonicalize()
+            .map_err(|e| format!("Cannot resolve upload directory: {e}"))?;
+        items
+            .iter()
+            .map(|item| file_digest(&checked_path(&home, item)?))
+            .collect::<Result<Vec<_>, String>>()
     })
+    .await
+    .map_err(crate::rpc_error::internal)?
+    .map_err(crate::rpc_error::invalid)
 }

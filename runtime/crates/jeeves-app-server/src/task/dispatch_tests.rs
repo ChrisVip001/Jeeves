@@ -323,7 +323,7 @@ async fn recovery_waits_for_a_live_channel_and_never_resubmits_claimed_work() {
         .enqueue("unknown-task", "must not repeat")
         .await
         .unwrap();
-    queue.claim().await.unwrap();
+    queue.claim_leased("worker", 60, 1).await.unwrap();
     queue
         .enqueue("pending-task", "authorized work")
         .await
@@ -535,8 +535,17 @@ async fn human_control_wins_while_recovery_waits_for_the_worker() {
             .unwrap();
         let queue = jeeves_state::dispatch::TaskDispatch::new(pool);
         let row = queue.enqueue("recover", "work").await.unwrap();
-        queue.claim().await.unwrap();
-        queue.finish("recover").await.unwrap();
+        queue.claim_leased("worker", 60, 1).await.unwrap();
+        assert!(
+            queue
+                .settle_claim(
+                    &row,
+                    "worker",
+                    jeeves_state::dispatch::DispatchOutcome::Completed
+                )
+                .await
+                .unwrap()
+        );
         server
             .runs
             .start(
@@ -751,8 +760,17 @@ async fn a_held_task_is_not_resumed_by_crash_recovery() {
         .unwrap();
     let queue = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone());
     let row = queue.enqueue("held", "work").await.unwrap();
-    queue.claim().await.unwrap();
-    queue.finish("held").await.unwrap();
+    queue.claim_leased("worker", 60, 1).await.unwrap();
+    assert!(
+        queue
+            .settle_claim(
+                &row,
+                "worker",
+                jeeves_state::dispatch::DispatchOutcome::Completed
+            )
+            .await
+            .unwrap()
+    );
     server
         .runs
         .start(

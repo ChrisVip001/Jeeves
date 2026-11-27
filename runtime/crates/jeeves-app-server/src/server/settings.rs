@@ -66,6 +66,7 @@ impl Server {
             .settings
             .write()
             .expect("the settings lock should not be poisoned") = settings;
+        self.capacity_changed.send_replace(());
     }
 
     pub(crate) fn set_resolved(&self, resolved: Option<Resolved>) {

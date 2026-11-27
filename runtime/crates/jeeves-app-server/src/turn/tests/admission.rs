@@ -106,3 +106,245 @@ async fn reserving_a_slot_rejects_excess_work_and_colliding_turn_ids() {
     assert!(server.begin_turn("first", "b").is_err());
     assert_eq!(server.active_turns(Some("a")).len(), 1);
 }
+
+async fn admit_before_first_round(server: &Server, input: &str) -> jeeves_state::CheckpointRow {
+    jeeves_state::admission::TaskRunAdmission {
+        run_id: "original-run",
+        turn_id: "original-turn",
+        session_id: "fixture",
+        task_id: "task",
+        assignment: "Summarize the prior request",
+        start_input_json: input,
+        expected_status: TaskStatus::Pending,
+        lease_owner: None,
+        notify_requested: false,
+        notify_target: None,
+    }
+    .commit(&server.pool)
+    .await
+    .unwrap();
+    server
+        .checkpoints
+        .get("original-turn")
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn admission_checkpoint_recovers_the_original_input_and_session_history() {
+    let (server, mock, _) = task_with_auto_route().await;
+    server
+        .chat
+        .append_exchange_for(
+            "Keep ORCHID-203 in the answer",
+            "Understood",
+            "fixture",
+            "test",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    let row = admit_before_first_round(
+        &server,
+        r#"{"version":"1","cwd":null,"tier":"fast","attachments":null}"#,
+    )
+    .await;
+    let (sink, _) = EventSink::channel();
+    assert!(crate::resume::resume_turn(&server, &sink, row, None).await);
+    let requests = mock.received.lock().unwrap().clone();
+    assert!(!requests.is_empty());
+    let transcript = serde_json::to_string(&requests[0].messages).unwrap();
+    assert!(
+        transcript.contains("ORCHID-203") && transcript.contains("Summarize the prior request"),
+        "{transcript}"
+    );
+    assert_eq!(server.runs.count_by_task("task").await.unwrap(), 1);
+    let row = server
+        .checkpoints
+        .get("original-turn")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.run_id.as_deref(), Some("original-run"));
+    assert!(row.start_input_json.is_none());
+}
+
+#[tokio::test]
+async fn an_unknown_start_input_version_preserves_evidence_for_review() {
+    let (server, mock, _) = task_with_auto_route().await;
+    let row = admit_before_first_round(&server, r#"{"version":"99"}"#).await;
+    let (sink, _) = EventSink::channel();
+    assert!(!crate::resume::resume_turn(&server, &sink, row, None).await);
+    assert!(mock.received.lock().unwrap().is_empty());
+    let row = server
+        .checkpoints
+        .get("original-turn")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.status, "suspended");
+    assert_eq!(row.start_input_json.as_deref(), Some(r#"{"version":"99"}"#));
+    assert_eq!(
+        server.tasks.get("task").await.unwrap().unwrap().status,
+        TaskStatus::NeedsAttention
+    );
+}
+
+#[tokio::test]
+async fn replaced_attachment_never_reaches_the_model_after_restart() {
+    let (server, mock, _) = task_with_auto_route().await;
+    let home = server.settings().home;
+    std::fs::write(home.join("clip.mp4"), b"original").unwrap();
+    let mut input = crate::turn::initial::StartInput::new(
+        None,
+        None,
+        Some(vec![jeeves_protocol::TurnAttachment {
+            path: "clip.mp4".into(),
+            media_type: Some("video/mp4".into()),
+        }]),
+    );
+    input.pin_attachments(&server).await.unwrap();
+    let row = admit_before_first_round(&server, &serde_json::to_string(&input).unwrap()).await;
+    std::fs::write(home.join("clip.mp4"), b"different").unwrap();
+    let (sink, _) = EventSink::channel();
+    assert!(!crate::resume::resume_turn(&server, &sink, row, None).await);
+    assert!(mock.received.lock().unwrap().is_empty());
+    let task = server.tasks.get("task").await.unwrap().unwrap();
+    assert_eq!(task.status, TaskStatus::NeedsAttention);
+    assert!(
+        task.last_stop_reason
+            .unwrap()
+            .contains("attachments changed")
+    );
+}
+
+#[tokio::test]
+async fn pending_recovery_obtains_the_slot_freed_by_the_active_turn() {
+    let (server, _, _) = task_with_auto_route().await;
+    server.settings.write().unwrap().max_concurrent_turns = 1;
+    for holder_session in ["other", "fixture"] {
+        server.begin_turn("holder", holder_session).unwrap();
+        let reservation = server.reserve_durable_turn("recovered", "fixture");
+        tokio::pin!(reservation);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(10), &mut reservation)
+                .await
+                .is_err()
+        );
+        server.finish_turn("holder");
+        tokio::time::timeout(std::time::Duration::from_secs(2), reservation)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(server.active_turns(Some("fixture")).len(), 1);
+        server.finish_turn("recovered");
+    }
+}
+
+#[tokio::test]
+async fn damaged_admission_never_converts_an_unstarted_read_to_a_strategy_checkpoint() {
+    let (server, mock, _) = task_with_auto_route().await;
+    let mut row = admit_before_first_round(&server, r#"{"version":"1"}"#).await;
+    let evidence = r#"[{"role":"assistant","content":[{"type":"tool_use","id":"r","name":"read_file","input":{"path":"x"}}]}]"#;
+    sqlx::query("UPDATE turn_checkpoints SET messages_json=? WHERE turn_id=?")
+        .bind(evidence)
+        .bind(&row.turn_id)
+        .execute(&server.pool)
+        .await
+        .unwrap();
+    row.messages_json = evidence.to_owned();
+    let (sink, _) = EventSink::channel();
+    assert!(!crate::resume::resume_turn(&server, &sink, row, None).await);
+    assert!(mock.received.lock().unwrap().is_empty());
+    let kept = server
+        .checkpoints
+        .get("original-turn")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept.messages_json, evidence);
+    assert!(kept.start_input_json.is_some());
+    assert_eq!(kept.status, "suspended");
+}
+
+#[tokio::test]
+async fn a_resume_decision_survives_restart_and_covers_only_observed_unknown_requests() {
+    let (server, mock, _) = task_with_auto_route().await;
+    let row = admit_before_first_round(&server, r#"{"version":"1"}"#).await;
+    let interrupted = || {
+        sqlx::query(
+        "INSERT INTO model_requests(session_id,turn_id,task_id,run_id,purpose,provider,model,termination)
+         VALUES('fixture','original-turn','task','original-run','routing','fixture','fixture','interrupted')"
+    ).execute(&server.pool)
+    };
+    interrupted().await.unwrap();
+    let (sink, _) = EventSink::channel();
+    assert!(!crate::resume::resume_turn(&server, &sink, row.clone(), None).await);
+    let pauses = jeeves_state::human_pauses::HumanPauses::new(server.pool.clone());
+    pauses
+        .resume_checkpoint("task", &row.turn_id, "[]")
+        .await
+        .unwrap();
+    let input = || {
+        crate::turn::initial::restore(
+            &server,
+            &row,
+            row.start_input_json.as_deref().unwrap(),
+            &[],
+            None,
+        )
+    };
+    assert!(input().await.is_ok());
+    interrupted().await.unwrap();
+    assert!(
+        input()
+            .await
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("unknown usage")
+    );
+    assert!(mock.received.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn changing_to_a_vision_model_can_continue_the_same_admitted_task() {
+    let (server, mock, mut params) = task_with_auto_route().await;
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0";
+    std::fs::write(server.settings().home.join("patch.png"), png).unwrap();
+    params.tier = Some("fast".into());
+    params.attachments = png_attachment("patch.png");
+    let (sink, _) = EventSink::channel();
+    let error = crate::run_turn(&server, params, RequestId::Number(1), &sink)
+        .await
+        .unwrap_err();
+    assert!(error.message.contains("看不了图"));
+    assert!(mock.received.lock().unwrap().is_empty());
+    let task = server.tasks.get("task").await.unwrap().unwrap();
+    assert_eq!(task.status, TaskStatus::NeedsAttention);
+    let run = server.runs.list_by_task("task", 1).await.unwrap().remove(0);
+    server.set_resolved(Some(Resolved {
+        vision: true,
+        ..server.resolved().unwrap()
+    }));
+    crate::task::resume(
+        &server,
+        &sink,
+        jeeves_protocol::TaskActionParams {
+            reason: None,
+            task_id: "task".into(),
+        },
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(4), async {
+        while server.runs.get(&run.id).await.unwrap().unwrap().status != "completed" {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(server.runs.count_by_task("task").await.unwrap(), 1);
+}

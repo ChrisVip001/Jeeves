@@ -3,7 +3,7 @@
 //! being renewed is swept exactly once.
 use crate::{EventSink, Server};
 use jeeves_protocol::{RequestId, TurnStartParams};
-use jeeves_state::{TaskStatus, dispatch::TaskDispatch};
+use jeeves_state::dispatch::{DispatchOutcome, DispatchRow, TaskDispatch};
 
 /// How long a lease lives without a heartbeat, and how often the heartbeat fires.
 const LEASE_TTL_SECS: i64 = 30;
@@ -21,15 +21,18 @@ pub(crate) fn slot_lock_name(slot: usize) -> String {
 /// Renews the lease while a turn runs; dropping it (turn over, or the worker died) stops the renewals.
 struct Heartbeat(tokio::task::JoinHandle<()>);
 impl Heartbeat {
-    fn start(queue: TaskDispatch, task_id: String, owner: String) -> Self {
+    fn start(queue: TaskDispatch, row: DispatchRow, owner: String) -> Self {
         Self(tokio::spawn(async move {
             loop {
                 tokio::time::sleep(HEARTBEAT).await;
-                match queue.heartbeat(&task_id, &owner, LEASE_TTL_SECS).await {
+                match queue.heartbeat(&row, &owner, LEASE_TTL_SECS).await {
                     Ok(true) => {}
                     Ok(false) => return,
                     Err(error) => {
-                        eprintln!("(jeeves) task {task_id}: lease heartbeat failed: {error}")
+                        eprintln!(
+                            "(jeeves) task {}: lease heartbeat failed: {error}",
+                            row.task_id
+                        )
                     }
                 }
             }
@@ -64,18 +67,13 @@ pub(crate) async fn sweep(server: &Server, sink: &EventSink) {
             .await;
         match server.checkpoints.get(&lease.turn_id).await {
             Ok(Some(row)) if row.status == "open" => {
-                crate::resume::resume_authorized(server, sink, row)
+                crate::resume::schedule_resume(server, sink, row)
             }
-            _ => {
-                let reason =
-                    "Its worker stopped before the first checkpoint; review before retrying";
-                if let Err(error) = server.tasks.needs_attention(&lease.task_id, reason).await {
-                    eprintln!(
-                        "(jeeves) task {}: could not flag for review: {error}",
-                        lease.task_id
-                    );
-                }
-            }
+            Ok(Some(_)) | Ok(None) => {}
+            Err(error) => eprintln!(
+                "(jeeves) could not read the checkpoint for {}: {error}",
+                lease.turn_id
+            ),
         }
     }
 }
@@ -92,12 +90,16 @@ fn spawn_worker(server: Server, sink: EventSink, slot: usize, workers: usize) {
         let lock = server.session_write_lock(&slot_lock_name(slot));
         let _worker = lock.lock().await;
         let queue = TaskDispatch::new(server.pool.clone());
-        let owner = format!("worker-{slot}:{}", std::process::id());
         loop {
             if server.resolved().is_none() {
                 return;
             }
             sweep(&server, &sink).await;
+            let owner = format!(
+                "worker-{slot}:{}:{}",
+                std::process::id(),
+                crate::turn::new_turn_id()
+            );
             let row = match queue
                 .claim_leased(&owner, LEASE_TTL_SECS, workers as i64)
                 .await
@@ -132,7 +134,7 @@ fn spawn_worker(server: Server, sink: EventSink, slot: usize, workers: usize) {
                 eprintln!("(jeeves) task policy binding failed; worker stopped: {error}");
                 return;
             }
-            let _beat = Heartbeat::start(queue.clone(), row.task_id.clone(), owner.clone());
+            let _beat = Heartbeat::start(queue.clone(), row.clone(), owner.clone());
             let result = crate::turn::run_turn_inner(
                 &server,
                 TurnStartParams {
@@ -149,37 +151,37 @@ fn spawn_worker(server: Server, sink: EventSink, slot: usize, workers: usize) {
                 },
                 RequestId::String(format!("dispatch:{}", row.task_id)),
                 &sink,
-                Some(row.clone()),
+                Some((&row, &owner)),
                 None,
                 None,
             )
             .await;
-            if let Err(error) = result {
-                eprintln!(
-                    "(jeeves) queued task {} stopped: {}",
-                    row.task_id, error.message
-                );
-                let control = server.session_write_lock(&format!("task-control:{}", row.task_id));
-                let _control = control.lock().await;
-                if let Ok(Some(task)) = server.tasks.get(&row.task_id).await
-                    && error.code != jeeves_protocol::codes::SESSION_BUSY
-                    && matches!(task.status, TaskStatus::Pending | TaskStatus::Running)
-                    && let Err(e) = server.tasks.needs_attention(&task.id, &error.message).await
-                {
-                    eprintln!("(jeeves) task dispatch failure could not be recorded: {e}");
-                }
-            }
-            match queue.release_unstarted(&row.task_id).await {
-                Ok(true) => continue,
-                Ok(false) => {}
+            let outcome = match &result {
+                Ok(()) => DispatchOutcome::Completed,
                 Err(error) => {
-                    eprintln!("(jeeves) paused dispatch could not be released: {error}");
+                    eprintln!(
+                        "(jeeves) queued task {} stopped: {}",
+                        row.task_id, error.message
+                    );
+                    if error.code == jeeves_protocol::codes::SESSION_BUSY {
+                        DispatchOutcome::Busy
+                    } else {
+                        DispatchOutcome::Failed(&error.message)
+                    }
+                }
+            };
+            match queue.settle_claim(&row, &owner, outcome).await {
+                Ok(true) => {}
+                Ok(false) => eprintln!(
+                    "(jeeves) claim for {} expired or changed before acknowledgement",
+                    row.turn_id
+                ),
+                Err(error) => {
+                    eprintln!(
+                        "(jeeves) task dispatch acknowledgement failed; worker stopped: {error}"
+                    );
                     return;
                 }
-            }
-            if let Err(error) = queue.finish(&row.task_id).await {
-                eprintln!("(jeeves) task dispatch acknowledgement failed; worker stopped: {error}");
-                return;
             }
         }
     });

@@ -4,6 +4,7 @@ pub(crate) mod driver;
 mod progress;
 
 mod entry;
+pub(crate) mod initial;
 pub use entry::run_turn;
 pub(crate) use entry::{ConversationTurn, run_turn_inner};
 mod finalize;

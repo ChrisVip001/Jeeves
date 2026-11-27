@@ -778,7 +778,7 @@ async fn resume_ready(
     notify(sink, &row, Some("resumed by the user"));
     crate::task::dispatch::kick(server.clone(), sink.clone());
     if let Some(checkpoint) = checkpoint {
-        crate::resume::resume_authorized(server, sink, checkpoint);
+        crate::resume::schedule_resume(server, sink, checkpoint);
     }
     Ok(TaskEnvelope {
         task: view(server, &row).await?,

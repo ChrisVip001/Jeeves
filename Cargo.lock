@@ -1389,6 +1389,7 @@ dependencies = [
  "jeeves-agent",
  "jeeves-config",
  "jeeves-connector",
+ "jeeves-engine",
  "jeeves-loop",
  "jeeves-mcp",
  "jeeves-memory",
@@ -1401,6 +1402,7 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+ "sha2",
  "sqlx",
  "tempfile",
  "tokio",
@@ -1468,6 +1470,10 @@ dependencies = [
  "tokio-rustls",
  "webpki-roots",
 ]
+
+[[package]]
+name = "jeeves-engine"
+version = "0.18.0"
 
 [[package]]
 name = "jeeves-eval"

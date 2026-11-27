@@ -117,3 +117,6 @@ mod operation_tests;
 
 #[cfg(test)]
 mod verification_tests;
+
+#[cfg(test)]
+mod admission_tests;

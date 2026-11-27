@@ -25,6 +25,7 @@ chrono = { workspace = true, features = ["serde"] }
 deunicode = "1.6.2"
 chrono-tz = "=0.10.4"
 iana-time-zone = "0.1"
+jeeves-engine = { workspace = true }
 jeeves-agent = { workspace = true }
 jeeves-config = { workspace = true }
 jeeves-loop = { workspace = true }
@@ -38,6 +39,7 @@ jeeves-tools = { workspace = true }
 jeeves-connector = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 sqlx = { workspace = true }
 tokio = { workspace = true }
 

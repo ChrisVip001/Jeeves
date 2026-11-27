@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,9 +20,24 @@ CFG_ALLOWLIST = {
     "runtime/crates/jeeves-config/src/models.rs",
     "runtime/crates/jeeves-connector/src/feishu_oauth.rs",
 }
-# Composition roots sit above the engine and may reach app-server.
-SHELLS = {"jeeves-cli", "jeeves-eval"}
-
+# Direct internal production edges. An addition is an architectural decision.
+PRODUCTION = {
+    "engine": (), "protocol-noop-macros": (), "state": (),
+    "protocol": ("protocol-noop-macros",),
+    "config": ("protocol",),
+    "provider": ("config", "protocol"),
+    "memory": ("provider", "state"),
+    "agent": ("protocol", "provider", "state"),
+    "tools": ("agent", "memory", "protocol", "provider", "state"),
+    "loop": ("provider", "tools"),
+    "mcp": ("protocol", "state", "tools"),
+    "connector": ("config", "state", "tools"),
+    "app-server": ("agent", "config", "connector", "engine", "loop", "mcp", "memory", "protocol", "provider", "state", "tools"),
+    "ops": ("config", "connector", "mcp", "memory", "protocol"),
+    "eval": ("app-server", "config", "protocol", "provider", "state", "tools"),
+    "cli": ("app-server", "config", "connector", "eval", "mcp", "memory", "ops", "protocol", "provider", "state", "tools"),
+}
+TEST_ONLY = {"loop": ("state",), "eval": ("memory",)}
 errors: list[str] = []
 
 
@@ -30,20 +46,29 @@ def rel(path: Path) -> str:
 
 
 def check_crate_edges() -> None:
-    manifests = [*ROOT.glob("runtime/crates/*/Cargo.toml"), ROOT / "protocol/Cargo.toml", ROOT / "protocol/noop-macros/Cargo.toml"]
-    for manifest in sorted(manifests):
-        crate = manifest.parent.name
-        deps = set()
-        for line in manifest.read_text(encoding="utf-8").splitlines():
-            m = re.match(r"^(jeeves-[a-z-]+)\s*=", line)
-            if m:
-                deps.add(m.group(1))
-        if "jeeves-app-server" in deps and crate not in SHELLS:
-            errors.append(
-                f"{rel(manifest)}: `{crate}` depends on `jeeves-app-server`. "
-                "The engine owns logic; shells compose it. Put shared behavior in "
-                "`jeeves-protocol` or inject a trait, and let `jeeves-cli` wire it up."
-            )
+    result = subprocess.run(
+        ["cargo", "metadata", "--locked", "--format-version=1", "--no-deps"],
+        cwd=ROOT, check=True, capture_output=True, text=True,
+    )
+    packages = json.loads(result.stdout)["packages"]
+    members = {p["name"] for p in packages}
+    for package in packages:
+        name = package["name"]
+        crate = name.removeprefix("jeeves-")
+        if crate not in PRODUCTION:
+            errors.append(f"{name}: assign the new workspace member a dependency boundary")
+            continue
+        for dep in package["dependencies"]:
+            target = dep["name"]
+            if target not in members:
+                continue
+            kind = dep["kind"] or "normal"
+            allowed = set(PRODUCTION[crate]) if kind in ("normal", "dev") else set()
+            if kind == "dev":
+                allowed.update(TEST_ONLY.get(crate, ()))
+            if target.removeprefix("jeeves-") not in allowed:
+                errors.append(f"{name}: forbidden {kind} dependency on {target}; "
+                              "move the implementation to its owning layer or revise the documented boundary")
 
 
 def check_platform_cfg() -> None:

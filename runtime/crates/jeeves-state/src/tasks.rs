@@ -477,6 +477,13 @@ impl Tasks {
         .bind(id)
         .execute(&mut *tx)
         .await?;
+        if let Some(run) = run_id {
+            sqlx::query(
+                "UPDATE task_dispatch SET state='finished',finished_at=datetime('now')
+                 WHERE task_id=? AND state='interrupted' AND turn_id=(
+                     SELECT COALESCE(turn_id,id) FROM task_runs WHERE id=? AND task_id=task_dispatch.task_id)"
+            ).bind(id).bind(run).execute(&mut *tx).await?;
+        }
         if let (Some(summary), Some(previous), Some(run)) = (summary, previous_completion, run_id) {
             sqlx::query(
                 "UPDATE task_completions SET summary=? WHERE task_id=? AND run_id=? AND id>?",

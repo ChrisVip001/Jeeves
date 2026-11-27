@@ -1,5 +1,6 @@
 //! Wait only for jobs belonging to a task already authorized by a human.
 use crate::{EventSink, Server};
+use jeeves_provider::Message;
 use jeeves_state::waits::{JOB_WAIT_REASON, JobWait, JobWaits};
 
 pub(crate) fn arm(server: Server, sink: EventSink, wait: JobWait) {
@@ -74,7 +75,7 @@ pub(crate) fn arm(server: Server, sink: EventSink, wait: JobWait) {
             {
                 continue;
             }
-            if crate::resume::resume_waiting(&server, &sink, current, &jobs).await {
+            if resume_waiting(&server, &sink, current, &jobs).await {
                 return;
             }
         }
@@ -106,4 +107,50 @@ pub(crate) async fn review(
         crate::task::notify(sink, &task, Some(reason));
     }
     true
+}
+
+pub(crate) async fn resume_waiting(
+    server: &Server,
+    sink: &EventSink,
+    wait: JobWait,
+    jobs: &[jeeves_state::JobRow],
+) -> bool {
+    let mut row = match server.checkpoints.get(&wait.turn_id).await {
+        Ok(Some(row)) if row.status == "waiting_jobs" => row,
+        Ok(_) => return false,
+        Err(e) => {
+            eprintln!("(jeeves) waiting checkpoint unavailable: {e}");
+            return false;
+        }
+    };
+    let messages = serde_json::from_str::<Vec<Message>>(&row.messages_json)
+        .map_err(|_| "Waiting checkpoint has unreadable working memory".to_string())
+        .and_then(|messages| {
+            crate::task::recovery::require_known_messages(&messages)
+                .map_err(|e| e.message)
+                .map(|_| messages)
+        });
+    let mut messages = match messages {
+        Ok(messages) => messages,
+        Err(reason) => return review(server, sink, &wait, &reason).await,
+    };
+    let summary = jobs
+        .iter()
+        .map(|job| {
+            format!(
+                "{}: {}, exit {:?}; output {}",
+                job.id,
+                job.status,
+                job.exit_code,
+                job.log_path.as_deref().unwrap_or("unavailable")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    messages.push(Message::user_text(format!("The background jobs for this authorized task have finished. Review the actual output and verify the task before claiming completion. Do not relaunch a completed command merely because this turn resumed.\n{summary}")));
+    row.messages_json = match serde_json::to_string(&messages) {
+        Ok(json) => json,
+        Err(_) => return false,
+    };
+    crate::resume::resume_turn(server, sink, row, Some(crate::wake::Wake::Jobs(wait))).await
 }

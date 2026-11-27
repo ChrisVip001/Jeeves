@@ -1,18 +1,11 @@
-use chrono::Local;
 use jeeves_protocol::{
     ConsolidationCompletedNotification, ErrorObject, JSONRPC_VERSION, JsonRpcMessage,
-    JsonRpcResponse, RequestId, ServerNotification, TurnStartParams, TurnStartResponse,
-    TurnStartedNotification, codes,
+    JsonRpcResponse, RequestId, ServerNotification, TurnStartParams, TurnStartResponse, codes,
 };
 use jeeves_provider::Resolved;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI32, Ordering};
 
-use super::{
-    FinishedTurn, FullTurn, TurnFrame, TurnGuard, checkpoint_outlet, driver, fail_turn,
-    finalize_turn, full_turn, load_plan, new_turn_id, resolve_attachments, resolve_turn_cwd,
-    retry_outlet, session_cwd,
-};
+use super::{TurnFrame, TurnGuard, checkpoint_outlet, new_turn_id, resolve_turn_cwd, session_cwd};
 use crate::{EventSink, Server, route};
 
 pub(crate) struct ConversationTurn<'a> {
@@ -35,7 +28,7 @@ pub(crate) async fn run_turn_inner(
     params: TurnStartParams,
     id: RequestId,
     sink: &EventSink,
-    dispatch: Option<jeeves_state::dispatch::DispatchRow>,
+    dispatch: Option<(&jeeves_state::dispatch::DispatchRow, &str)>,
     interaction_tool: Option<&jeeves_tools::Tool>,
     interaction: Option<ConversationTurn<'_>>,
 ) -> Result<(), ErrorObject> {
@@ -57,7 +50,7 @@ pub(crate) async fn run_turn_inner(
         }
     }
 
-    let mut task = if let Some(dispatch) = &dispatch {
+    let mut task = if let Some((dispatch, _)) = dispatch {
         server.tasks.get(&dispatch.task_id).await
     } else if interaction
         .as_ref()
@@ -79,21 +72,6 @@ pub(crate) async fn run_turn_inner(
             data: None,
         });
     }
-    let task_root = resolve_turn_cwd(&task.as_ref().and_then(|row| row.cwd.clone()))?;
-    let worktree = crate::task::worktree::owned(&server.settings().home, task.as_ref());
-    let requested = resolve_turn_cwd(&params.cwd)?;
-    if let Some(root) = &worktree {
-        jeeves_tools::roots::check_worktree(root, requested.as_deref().unwrap_or(root)).map_err(
-            |message| ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message,
-                data: None,
-            },
-        )?;
-    }
-    let tier = route::clean_tier(params.tier.as_deref())?
-        .or_else(|| task.as_ref().and_then(|task| task.tier.clone()));
-
     let resolved: Resolved = server.resolved().ok_or_else(|| ErrorObject {
         code: codes::PROVIDER_ERROR,
 message: "The model is not configured yet: no API key. Open Settings → Models and add one (the key goes to the system keychain), or in a terminal: /model add <name> <provider> --env VAR."
@@ -103,12 +81,48 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
 
     let turn_id = dispatch
         .as_ref()
-        .map(|row| row.turn_id.clone())
+        .map(|(row, _)| row.turn_id.clone())
         .or_else(|| {
             interaction
                 .map(|turn| jeeves_protocol::interaction_turn_id(turn.message_id, turn.channel))
         })
         .unwrap_or_else(new_turn_id);
+    if let Err(why) = server.home_capacity().await {
+        eprintln!("(jeeves) turn refused: {why}");
+        return Err(ErrorObject {
+            code: codes::INTERNAL_ERROR,
+            message: why,
+            data: None,
+        });
+    }
+    let (interrupt, steering) = (if dispatch.is_some() {
+        server.reserve_durable_turn(&turn_id, &session_id).await
+    } else {
+        server.begin_turn(&turn_id, &session_id)
+    })
+    .map_err(|reason| {
+        let message = match reason {
+            jeeves_engine::AdmissionError::AtCapacity { .. } => {
+                format!("{reason}; try again when one finishes (JEEVES_MAX_TURNS)")
+            }
+            jeeves_engine::AdmissionError::SessionBusy(_) => {
+                format!("{reason}; wait for it or use turn/steer")
+            }
+            jeeves_engine::AdmissionError::DuplicateTurn(_) => reason.to_string(),
+        };
+        eprintln!("(jeeves) turn refused: {message}");
+        ErrorObject {
+            code: codes::SESSION_BUSY,
+            message,
+            data: None,
+        }
+    })?;
+    let _guard = TurnGuard {
+        server,
+        turn_id: turn_id.clone(),
+        session_id: session_id.clone(),
+    };
+
     let task_lock = task
         .as_ref()
         .map(|task| server.session_write_lock(&format!("task-control:{}", task.id)));
@@ -158,34 +172,34 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
         crate::task::recovery::require_known(&checkpoint)?;
     }
 
-    if let Err(why) = server.home_capacity().await {
-        eprintln!("(jeeves) turn refused: {why}");
-        return Err(ErrorObject {
-            code: codes::INTERNAL_ERROR,
-            message: why,
-            data: None,
-        });
+    let task_root = resolve_turn_cwd(&task.as_ref().and_then(|row| row.cwd.clone()))?;
+    let worktree = crate::task::worktree::owned(&server.settings().home, task.as_ref());
+    let requested = resolve_turn_cwd(&params.cwd)?;
+    if let Some(root) = &worktree {
+        jeeves_tools::roots::check_worktree(root, requested.as_deref().unwrap_or(root)).map_err(
+            |message| ErrorObject {
+                code: codes::INVALID_PARAMS,
+                message,
+                data: None,
+            },
+        )?;
     }
-    let (interrupt, steering) = server.begin_turn(&turn_id, &session_id).map_err(|reason| {
-        eprintln!("(jeeves) turn refused: {reason}");
-        ErrorObject {
-            code: codes::SESSION_BUSY,
-            message: reason,
-            data: None,
-        }
-    })?;
-    let _guard = TurnGuard {
-        server,
-        turn_id: turn_id.clone(),
-        session_id: session_id.clone(),
-    };
+    let tier = route::clean_tier(params.tier.as_deref())?
+        .or_else(|| task.as_ref().and_then(|task| task.tier.clone()));
 
     let acceptance = match &task {
         Some(task) => crate::task::contract::admit(server, sink, task).await?,
         None => Vec::new(),
     };
-    let task_id = task.as_ref().map(|task| task.id.clone());
+    let mut turn_cwd = requested.or(task_root);
+    if !channel && turn_cwd.is_none() {
+        turn_cwd = session_cwd(server, &session_id).await;
+    }
+
+    let mut input = super::initial::StartInput::new(turn_cwd.as_deref(), tier, params.attachments);
+
     let run_id = if let Some(task) = &task {
+        input.pin_attachments(server).await?;
         let target = server
             .notifier
             .as_ref()
@@ -195,8 +209,10 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
             session_id: &session_id,
             turn_id: &turn_id,
             run_id: &turn_id,
+            assignment: &params.message,
+            start_input_json: &serde_json::to_string(&input).map_err(crate::rpc_error::internal)?,
             expected_status: task.status,
-            dispatched: dispatch.is_some(),
+            lease_owner: dispatch.as_ref().map(|(_, owner)| *owner),
             notify_requested: server.notifier.is_some(),
             notify_target: target.as_deref(),
         }
@@ -212,62 +228,6 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
     };
     drop(task_guard);
 
-    let classifier = super::meter::metered(
-        &server.pool,
-        &resolved,
-        &session_id,
-        &turn_id,
-        run_id.as_deref(),
-        "routing",
-    );
-    let (resolved, turn_route) = server
-        .resolved_for_turn(resolved, &classifier, &params.message, tier.as_deref())
-        .await;
-
-    let line = super::capability::required_line(params.attachments.as_deref());
-    let (resolved, line_route) = server.resolved_for_line(resolved, line);
-    let turn_route = line_route.or(turn_route);
-
-    let user_images =
-        match resolve_attachments(server, &params, &resolved.provider_id, resolved.vision) {
-            Ok(images) => images,
-            Err(error) => {
-                if let Some(task_id) = &task_id {
-                    fail_turn(
-                        server,
-                        sink,
-                        &turn_id,
-                        run_id.as_deref(),
-                        Some(task_id),
-                        &error.message,
-                    )
-                    .await;
-                }
-                return Err(error);
-            }
-        };
-
-    let planner = super::meter::metered(
-        &server.pool,
-        &resolved,
-        &session_id,
-        &turn_id,
-        run_id.as_deref(),
-        "planning",
-    );
-    let plan = load_plan(server, &planner, task.as_ref(), &acceptance).await;
-    let round_no = 1i32;
-    let max_rounds = task
-        .as_ref()
-        .map(|row| row.max_rounds.max(1))
-        .unwrap_or_else(|| {
-            server
-                .settings
-                .read()
-                .expect("the settings lock cannot be poisoned")
-                .goal_max_rounds
-                .max(1)
-        });
     let checkpoint = checkpoint_outlet(
         server,
         sink,
@@ -275,36 +235,8 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
         &session_id,
         &params.message,
         run_id.as_deref(),
-        round_no,
+        1,
     );
-
-    let mut turn_cwd = requested.or(task_root);
-    if !channel && turn_cwd.is_none() {
-        turn_cwd = session_cwd(server, &session_id).await;
-    }
-
-    if let Some(path) = &turn_cwd {
-        jeeves_config::workspaces::record_workspace(
-            &server.settings().home,
-            &path.display().to_string(),
-        );
-    }
-
-    sink.notification(ServerNotification::TurnStarted(TurnStartedNotification {
-        turn_id: turn_id.clone(),
-        session_id: session_id.clone(),
-        user_message: params.message.clone(),
-        ts: Local::now().to_rfc3339(),
-    }));
-
-    let mut message = params.message.clone();
-    if let Some(current) = &plan {
-        message = format!("{message}\n\n{}", current.brief());
-    }
-
-    let retries = Arc::new(AtomicI32::new(0));
-    let retry_sink = retry_outlet(sink, &turn_id, retries.clone());
-
     let frame = TurnFrame {
         interaction_tool,
         session_id: &session_id,
@@ -318,83 +250,17 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
         resume: None,
         checkpoint: Some(checkpoint),
     };
-    let dispatched: Result<_, jeeves_protocol::ErrorObject> =
-        jeeves_provider::retry::with_note_sink(retry_sink, async {
-            full_turn(
-                server,
-                &resolved,
-                &message,
-                user_images.clone(),
-                frame.clone(),
-                None,
-            )
-            .await
-        })
-        .await;
-
-    let full = match dispatched {
-        Ok(full) => full,
-        Err(e) => {
-            fail_turn(
-                server,
-                sink,
-                &turn_id,
-                run_id.as_deref(),
-                task_id.as_deref(),
-                &e.message,
-            )
-            .await;
-            return Err(e);
-        }
+    let execution = super::initial::InitialExecution {
+        assignment: &params.message,
+        input,
+        recovered: false,
+        task,
+        acceptance,
+        run_id,
+        frame,
+        started,
     };
-
-    let driver::DrivenTask {
-        full,
-        decision,
-        goal_status,
-        round_no,
-    } = driver::drive_task(
-        driver::DriveTask {
-            server,
-            resolved: &resolved,
-            task: task.clone(),
-            assignment: &params.message,
-            run_id: run_id.clone(),
-            frame,
-            plan,
-            round_no,
-            max_rounds,
-            started,
-            wall_offset_ms: 0,
-        },
-        full,
-    )
-    .await?;
-
-    let FullTurn {
-        result, history, ..
-    } = full;
-
-    finalize_turn(
-        server,
-        sink,
-        FinishedTurn {
-            session_id,
-            turn_id: turn_id.clone(),
-            user_message: &params.message,
-            resolved: &resolved,
-            result,
-            route_reason: turn_route,
-            retries: retries.load(Ordering::Relaxed),
-            goal_status,
-            goal_rounds: round_no,
-            history,
-            started,
-            run_id,
-            decision: Some(decision),
-        },
-    )
-    .await?;
+    Box::pin(execution.execute(server, resolved)).await?;
 
     sink.response(JsonRpcMessage::Response(JsonRpcResponse {
         jsonrpc: JSONRPC_VERSION.to_string(),

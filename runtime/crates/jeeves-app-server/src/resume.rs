@@ -17,113 +17,23 @@
 //! question nobody is asking any more, and it spends a real model call plus a real fetch to
 //! do it. Asking again costs one sentence.
 
+mod evidence;
+mod ownership;
+mod startup;
+
+pub use startup::reconcile;
+#[cfg(test)]
+pub(crate) use startup::{age_minutes, humanize};
+
 use jeeves_protocol::{ServerNotification, TurnResumedNotification, TurnStartedNotification};
-use jeeves_provider::{ContentBlock, Message, Resolved, Role, Usage};
+use jeeves_provider::{Resolved, Usage};
 use jeeves_state::CheckpointRow;
-use jeeves_state::checkpoints::CheckpointWrite;
-use jeeves_state::operations::OperationSnapshot;
 use std::sync::Arc;
 
 use crate::turn::{FinishedTurn, TurnFrame, TurnGuard, finalize_turn, full_turn};
 use crate::{EventSink, Server};
 
-/// Resume every `open` checkpoint. Called once per transport start; each resume runs as its
-/// own task, so one broken turn never blocks the others (or the request loop).
-pub async fn reconcile(server: &Server, sink: &EventSink) {
-    if let Err(error) = server.usage.charge_pending(None, None).await {
-        eprintln!("(jeeves) cannot recover reported model usage; recovery stopped: {error}");
-        return;
-    }
-    let rows = match server.checkpoints.open_rows().await {
-        Ok(rows) => rows,
-        Err(e) => {
-            eprintln!(
-                "(jeeves) checkpoint reconciliation could not read the database (nothing resumes, startup is not blocked): {e}"
-            );
-            return;
-        }
-    };
-    let max_age = server.settings().resume_max_age_minutes;
-    let now = chrono::Utc::now().naive_utc();
-    for row in rows {
-        if let Err(reason) = crate::turn::restore_observation(server, &row).await {
-            crate::task::contract::stop_recovery(server, sink, &row, &reason).await;
-            continue;
-        }
-        if row.run_id.is_some() && row.round_id.is_some() {
-            let charged = match crate::task::contract::checkpoint_usage(&row.usage_json) {
-                Ok(usage) => crate::task::contract::charge_checkpoint(server, &row, usage).await,
-                Err(error) => Err(error),
-            };
-            if let Err(error) = charged {
-                crate::task::contract::stop_recovery(
-                    server,
-                    sink,
-                    &row,
-                    &format!("Checkpoint usage could not be charged: {error}"),
-                )
-                .await;
-                continue;
-            }
-        }
-        if let Some(age) = age_minutes(&row.updated_at, now)
-            && max_age > 0
-            && age > i64::from(max_age)
-            && !crate::resume_task::exempt_from_age(server, &row).await
-        {
-            eprintln!(
-                "(jeeves) reconcile: turn {} stopped before {} (limit {}), not resuming on its own — to carry on, say that sentence again",
-                row.turn_id,
-                humanize(age),
-                humanize(i64::from(max_age)),
-            );
-            if let Err(error) = server.checkpoints.finish(&row.turn_id, "abandoned").await {
-                eprintln!(
-                    "(jeeves) reconcile: turn {} could not be marked abandoned: {error}",
-                    row.turn_id
-                );
-            }
-            continue;
-        }
-        eprintln!(
-            "(jeeves) reconcile: found unfinished turn {} ({} rounds done), resuming automatically",
-            row.turn_id, row.iterations
-        );
-        let server = server.clone();
-        let sink = sink.clone();
-        tokio::spawn(async move { resume_turn(&server, &sink, row, None).await });
-    }
-}
-
-/// How long ago the checkpoint was written, in minutes — `None` when the stamp is unreadable.
-///
-/// `updated_at` comes from SQLite's `datetime('now')`: UTC, second resolution, no zone
-/// marker. A stamp we cannot parse is **not** treated as stale: refusing to resume costs
-/// the human work they asked for, while resuming is exactly what the old rule did. Unknown
-/// is a reason to be loud on stderr, not a reason to throw a turn away.
-pub(crate) fn age_minutes(updated_at: &str, now: chrono::NaiveDateTime) -> Option<i64> {
-    let at = chrono::NaiveDateTime::parse_from_str(updated_at.trim(), "%Y-%m-%d %H:%M:%S").ok()?;
-    Some((now - at).num_minutes())
-}
-
-/// 90 → `1 hour`, 3000 → `2 days`. Rounded down on purpose: "2 days ago" must not read as 1.
-pub(crate) fn humanize(minutes: i64) -> String {
-    if minutes >= 1_440 {
-        format!("{} days", minutes / 1_440)
-    } else if minutes >= 60 {
-        format!("{} hours", minutes / 60)
-    } else {
-        format!("{} minutes", minutes.max(0))
-    }
-}
-
-/// Continue a paused or stopped checkpoint on explicit human authorization (`task/resume`).
-///
-/// This is the other half of reconcile: crash recovery resumes what the process left `open`
-/// (nobody asked), while a pause or stop waits for explicit human continuation.
-/// No suspended checkpoint for that turn → nothing to continue (the task then waits for
-/// its next message instead) — said out loud, not silently skipped.
-pub(crate) fn resume_authorized(server: &Server, sink: &EventSink, row: CheckpointRow) {
+pub(crate) fn schedule_resume(server: &Server, sink: &EventSink, row: CheckpointRow) {
     let server = server.clone();
     let sink = sink.clone();
     let turn_id = row.turn_id.clone();
@@ -131,147 +41,6 @@ pub(crate) fn resume_authorized(server: &Server, sink: &EventSink, row: Checkpoi
         eprintln!("(jeeves) task resuming from where it paused: turn {turn_id}");
         resume_turn(&server, &sink, row, None).await;
     });
-}
-
-pub(crate) async fn resume_waiting(
-    server: &Server,
-    sink: &EventSink,
-    wait: jeeves_state::waits::JobWait,
-    jobs: &[jeeves_state::JobRow],
-) -> bool {
-    let mut row = match server.checkpoints.get(&wait.turn_id).await {
-        Ok(Some(row)) if row.status == "waiting_jobs" => row,
-        Ok(_) => return false,
-        Err(e) => {
-            eprintln!("(jeeves) waiting checkpoint unavailable: {e}");
-            return false;
-        }
-    };
-    let messages = serde_json::from_str::<Vec<Message>>(&row.messages_json)
-        .map_err(|_| "Waiting checkpoint has unreadable working memory".to_string())
-        .and_then(|messages| {
-            crate::task::recovery::require_known_messages(&messages)
-                .map_err(|e| e.message)
-                .map(|_| messages)
-        });
-    let mut messages = match messages {
-        Ok(messages) => messages,
-        Err(reason) => return crate::task::waits::review(server, sink, &wait, &reason).await,
-    };
-    let summary = jobs
-        .iter()
-        .map(|job| {
-            format!(
-                "{}: {}, exit {:?}; output {}",
-                job.id,
-                job.status,
-                job.exit_code,
-                job.log_path.as_deref().unwrap_or("unavailable")
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    messages.push(Message::user_text(format!("The background jobs for this authorized task have finished. Review the actual output and verify the task before claiming completion. Do not relaunch a completed command merely because this turn resumed.\n{summary}")));
-    row.messages_json = match serde_json::to_string(&messages) {
-        Ok(json) => json,
-        Err(_) => return false,
-    };
-    resume_turn(server, sink, row, Some(crate::wake::Wake::Jobs(wait))).await
-}
-
-/// What the model reads for a read-only call the crash cut off. `Error:` settles the operation
-/// as failed, which is the truth: no result was observed.
-const INTERRUPTED_READ: &str = "Error: the process stopped before this read-only call returned. Nothing was changed; call it again if you still need the result.";
-
-/// Reconstruct a committed local handoff or close an interrupted read. Any other missing
-/// result stays unresolved. Persist the message and operation status together.
-async fn settle_known_calls(
-    server: &Server,
-    row: &mut CheckpointRow,
-    messages: &mut Vec<Message>,
-) -> anyhow::Result<usize> {
-    let pending =
-        crate::task::recovery::pending_tools(messages).map_err(|e| anyhow::anyhow!(e.message))?;
-    let mut settled = Vec::new();
-    for (id, (tool, input)) in pending {
-        let output = if jeeves_tools::permissions::proven_read_call(tool, input) {
-            jeeves_state::operations::ToolOutput::failure(INTERRUPTED_READ.into())
-        } else if matches!(
-            tool,
-            crate::interaction::task_tool::NAME | "selected_price_watch"
-        ) {
-            let Some(receipt) =
-                crate::interaction::handoff::committed_result(server, row, id, input).await?
-            else {
-                return Ok(0);
-            };
-            jeeves_state::operations::ToolOutput::success(receipt)
-        } else {
-            return Ok(0);
-        };
-        settled.push((id.to_owned(), tool.to_owned(), input.clone(), output));
-    }
-    if settled.is_empty() {
-        return Ok(0);
-    }
-    let results = settled
-        .iter()
-        .map(|(id, _, _, output)| ContentBlock::ToolResult {
-            tool_use_id: id.clone(),
-            content: output.text.clone(),
-        });
-    match messages.last_mut() {
-        Some(last) if last.role == Role::User => last.content.extend(results),
-        _ => messages.push(Message {
-            role: Role::User,
-            content: results.collect(),
-        }),
-    }
-    if let [.., proposal, response] = messages.as_mut_slice() {
-        response.content.sort_by_cached_key(|result| match result {
-            ContentBlock::ToolResult { tool_use_id, .. } => proposal
-                .content
-                .iter()
-                .position(
-                    |block| matches!(block, ContentBlock::ToolUse { id, .. } if id == tool_use_id),
-                )
-                .unwrap_or(usize::MAX),
-            _ => usize::MAX,
-        });
-    }
-    let messages_json = serde_json::to_string(messages)?;
-    let operations: Vec<OperationSnapshot> = match row.round_id {
-        Some(_) => settled
-            .iter()
-            .map(|(id, name, input, output)| OperationSnapshot {
-                proposed_only: false,
-                tool_use_id: id.clone(),
-                tool: name.clone(),
-                input_json: input.to_string(),
-                output: Some(output.clone()),
-            })
-            .collect(),
-        None => Vec::new(),
-    };
-    server
-        .checkpoints
-        .save_with_operations(
-            CheckpointWrite {
-                turn_id: &row.turn_id,
-                session_id: &row.session_id,
-                user_message: &row.user_message,
-                messages_json: &messages_json,
-                iterations: row.iterations,
-                usage_json: &row.usage_json,
-                run_id: row.run_id.as_deref(),
-                round_id: row.round_id.as_deref(),
-                round_no: row.round_no,
-            },
-            &operations,
-        )
-        .await?;
-    row.messages_json = messages_json;
-    Ok(settled.len())
 }
 
 /// Continue one checkpointed turn and give it the same accounting as a fresh one.
@@ -299,43 +68,9 @@ pub(crate) async fn resume_turn(
         }
     }
     let mut row = row;
-    let Ok(mut messages) = serde_json::from_str::<Vec<Message>>(&row.messages_json) else {
-        eprintln!(
-            "(jeeves) the working memory of checkpoint {} could not be read (schema drift?), marked abandoned",
-            row.turn_id
-        );
-        let _ = server.checkpoints.finish(&row.turn_id, "abandoned").await;
+    let Some(messages) = evidence::recover_messages(server, sink, &mut row).await else {
         return false;
     };
-    if row.status == "open" {
-        match settle_known_calls(server, &mut row, &mut messages).await {
-            Ok(0) => {}
-            Ok(count) => eprintln!(
-                "(jeeves) reconcile: {count} call(s) of turn {} settled from read-only status or durable handoff evidence",
-                row.turn_id
-            ),
-            Err(error) => {
-                crate::task::contract::stop_recovery(
-                    server,
-                    sink,
-                    &row,
-                    &format!("Interrupted calls could not be settled: {error}"),
-                )
-                .await;
-                return false;
-            }
-        }
-    }
-    if crate::task::recovery::require_known_messages(&messages).is_err() {
-        crate::task::contract::stop_recovery(
-            server,
-            sink,
-            &row,
-            "Tool outcome unknown after interruption; reconcile before retrying",
-        )
-        .await;
-        return false;
-    }
     let mut usage: Usage = match crate::task::contract::checkpoint_usage(&row.usage_json) {
         Ok(usage) => usage,
         Err(error) => {
@@ -376,9 +111,7 @@ pub(crate) async fn resume_turn(
     {
         let reason =
             "Legacy checkpoint has no round accounting identity; review spend before resuming";
-        let _ = server.tasks.needs_attention(&run.task_id, reason).await;
-        let _ = server.checkpoints.finish(&row.turn_id, "suspended").await;
-        eprintln!("(jeeves) {}: {reason}", row.turn_id);
+        crate::task::contract::stop_recovery(server, sink, &row, reason).await;
         return false;
     }
     let task = match row.run_id.as_deref() {
@@ -415,7 +148,7 @@ pub(crate) async fn resume_turn(
         Some(lock) => Some(lock.lock().await),
         None => None,
     };
-    let (interrupt, steering) = match server.begin_turn(&turn_id, &session_id) {
+    let (interrupt, steering) = match server.reserve_durable_turn(&turn_id, &session_id).await {
         Ok(pair) => pair,
         Err(reason) => {
             eprintln!("(jeeves) checkpoint {turn_id} remains open: {reason}");
@@ -436,109 +169,53 @@ pub(crate) async fn resume_turn(
         None => None,
     };
     if let Some(task) = &task {
-        match jeeves_state::human_pauses::HumanPauses::new(server.pool.clone())
-            .is_paused(&task.id)
-            .await
-        {
-            Ok(false) => (),
-            Ok(true) => {
-                let _ = server.checkpoints.finish(&turn_id, "suspended").await;
-                eprintln!(
-                    "(jeeves) task {} remains paused by the user; automatic recovery was refused",
-                    task.id
-                );
-                crate::task::notify(
-                    sink,
-                    task,
-                    Some("Paused by the user; explicit continuation is required"),
-                );
-                return false;
-            }
-            Err(error) => {
-                eprintln!("(jeeves) human pause could not be verified; recovery stopped: {error}");
-                return false;
-            }
-        }
-        match crate::browser::is_held(&server.pool, &task.id).await {
-            Ok(false) => (),
-            Ok(true) => {
-                let _ = server.checkpoints.finish(&turn_id, "suspended").await;
-                eprintln!(
-                    "(jeeves) task {} is held: the human was in control of its browser when the Runtime stopped; automatic recovery was refused",
-                    task.id
-                );
-                crate::task::notify(
-                    sink,
-                    task,
-                    Some(
-                        "Held while you were in control of the browser; open a fresh browser to continue",
-                    ),
-                );
-                return false;
-            }
-            Err(error) => {
-                eprintln!("(jeeves) browser hold could not be verified; recovery stopped: {error}");
-                return false;
-            }
-        }
-        match server.runs.list_by_task(&task.id, 1).await {
-            Ok(runs) if runs.first().map(|run| run.id.as_str()) == row.run_id.as_deref() => (),
-            Ok(_) => {
-                if let Err(error) = server.checkpoints.finish(&turn_id, "abandoned").await {
-                    eprintln!("(jeeves) stale checkpoint could not be closed: {error}");
-                }
-                if let Some(id) = &row.run_id
-                    && let Err(error) = server.runs.supersede(id).await
-                {
-                    eprintln!("(jeeves) stale run could not be suspended: {error}");
-                }
-                eprintln!(
-                    "(jeeves) checkpoint {turn_id} belongs to an older execution; it will not resume"
-                );
-                return false;
-            }
-            Err(error) => {
-                eprintln!(
-                    "(jeeves) latest execution could not be verified; recovery stopped: {error}"
-                );
-                return false;
-            }
-        }
-        match server.tasks.get(&task.id).await {
-            Ok(Some(current)) if current.status.is_open() => {}
-            _ => {
-                eprintln!("(jeeves) recovered task is no longer open; execution stopped");
-                return false;
-            }
-        }
         let expected = waiting
             .as_ref()
             .map(crate::wake::Wake::checkpoint_status)
             .unwrap_or("open");
-        match server.checkpoints.get(&turn_id).await {
-            Ok(Some(current)) if current.status == expected => {}
-            _ => {
-                eprintln!("(jeeves) recovered checkpoint admission changed; execution stopped");
-                return false;
-            }
+        if !ownership::can_resume(server, sink, &row, task, expected).await {
+            return false;
         }
     }
-    if let Some(task) = &task {
+    let acceptance = if let Some(task) = &task {
         let admission = match crate::task::contract::charge_checkpoint(server, &row, usage).await {
             Ok(()) => match server.tasks.get(&task.id).await {
                 Ok(Some(current)) => crate::task::contract::admit(server, sink, &current)
                     .await
-                    .map(|_| ())
                     .map_err(|error| error.message),
                 _ => Err("Recovered task is unavailable".into()),
             },
             Err(error) => Err(format!("Checkpoint usage could not be charged: {error}")),
         };
-        if let Err(reason) = admission {
-            crate::task::contract::stop_recovery(server, sink, &row, &reason).await;
-            return false;
+        match admission {
+            Ok(acceptance) => acceptance,
+            Err(reason) => {
+                crate::task::contract::stop_recovery(server, sink, &row, &reason).await;
+                return false;
+            }
         }
-    }
+    } else {
+        Vec::new()
+    };
+    let worktree = crate::task::worktree::owned(&server.settings().home, task.as_ref());
+    let preparation = match row.start_input_json.as_deref() {
+        Some(encoded) => match crate::turn::initial::restore(
+            server,
+            &row,
+            encoded,
+            &messages,
+            worktree.as_deref(),
+        )
+        .await
+        {
+            Ok(input) => Some(input),
+            Err(reason) => {
+                crate::task::contract::stop_recovery(server, sink, &row, &reason.to_string()).await;
+                return false;
+            }
+        },
+        None => None,
+    };
     if let Some(wait) = &waiting {
         match wait.claim(server, &row.messages_json).await {
             Ok(true) => eprintln!(
@@ -598,19 +275,11 @@ pub(crate) async fn resume_turn(
         },
         None => None,
     };
-    if let Some(run_id) = &run_id {
-        match server.runs.reopen(run_id).await {
-            Ok(true) => {}
-            outcome => {
-                let reason = format!("Cannot reopen checkpoint run {run_id}: {outcome:?}");
-                crate::task::contract::stop_recovery(server, sink, &row, &reason).await;
-                return false;
-            }
-        }
-    }
-
-    if let Some(task) = &task {
-        if let Err(error) = server.tasks.set_running(&task.id, &turn_id).await {
+    if let (Some(task), Some(run)) = (&task, &run_id) {
+        if let Err(error) =
+            jeeves_state::admission::resume(&server.pool, &task.id, run, &turn_id, &session_id)
+                .await
+        {
             crate::task::contract::stop_recovery(
                 server,
                 sink,
@@ -623,6 +292,56 @@ pub(crate) async fn resume_turn(
         if let Ok(Some(row)) = server.tasks.get(&task.id).await {
             crate::task::notify(sink, &row, Some("turn resumed"));
         }
+    }
+    if let Some((input, cwd)) = preparation {
+        drop(control_guard);
+        for amendment in messages {
+            steering
+                .lock()
+                .expect("steering lock")
+                .push(amendment.text());
+        }
+        let frame = TurnFrame {
+            interaction_tool: None,
+            session_id: &session_id,
+            turn_id: &turn_id,
+            sink,
+            interrupt: Some(interrupt),
+            worktree,
+            turn_cwd: cwd,
+            tool_limits: Arc::new(jeeves_tools::web::TurnLimits::from_env()),
+            resume: None,
+            steering: Some(steering),
+            checkpoint: Some(crate::turn::checkpoint_outlet(
+                server,
+                sink,
+                &turn_id,
+                &session_id,
+                &row.user_message,
+                run_id.as_deref(),
+                1,
+            )),
+        };
+        let execution = crate::turn::initial::InitialExecution {
+            assignment: &row.user_message,
+            input,
+            task,
+            acceptance,
+            run_id,
+            frame,
+            started: std::time::Instant::now(),
+            recovered: true,
+        };
+        return match Box::pin(execution.execute(server, resolved)).await {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!(
+                    "(jeeves) recovered task preparation stopped: {}",
+                    error.message
+                );
+                false
+            }
+        };
     }
     sink.notification(ServerNotification::TurnStarted(TurnStartedNotification {
         turn_id: turn_id.clone(),
@@ -650,7 +369,7 @@ pub(crate) async fn resume_turn(
         turn_id: &turn_id,
         sink,
         interrupt: Some(interrupt.clone()),
-        worktree: crate::task::worktree::owned(&server.settings().home, task.as_ref()),
+        worktree,
         turn_cwd: cwd,
         tool_limits: Arc::new(jeeves_tools::web::TurnLimits::from_env()),
         resume: Some(jeeves_loop::Resume {

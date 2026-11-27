@@ -427,7 +427,7 @@ async fn a_corrupt_job_checkpoint_is_reviewed_atomically_and_can_be_retried() {
     sqlx::query("CREATE TRIGGER hold_wait BEFORE UPDATE OF state ON task_job_waits WHEN NEW.state='cancelled' BEGIN SELECT RAISE(ABORT,'fixture read-only wait'); END")
         .execute(&server.pool).await.unwrap();
     let (sink, _rx) = EventSink::channel();
-    crate::resume::resume_waiting(&server, &sink, wait.clone(), &[]).await;
+    crate::task::waits::resume_waiting(&server, &sink, wait.clone(), &[]).await;
     assert_eq!(
         waits.get("waiting-task").await.unwrap().unwrap().state,
         "waiting"
@@ -456,7 +456,7 @@ async fn a_corrupt_job_checkpoint_is_reviewed_atomically_and_can_be_retried() {
         .execute(&server.pool)
         .await
         .unwrap();
-    crate::resume::resume_waiting(&server, &sink, wait.clone(), &[]).await;
+    crate::task::waits::resume_waiting(&server, &sink, wait.clone(), &[]).await;
     assert_eq!(
         waits.get("waiting-task").await.unwrap().unwrap().state,
         "cancelled"

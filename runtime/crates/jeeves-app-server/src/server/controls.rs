@@ -9,6 +9,8 @@ use tokio::sync::Mutex as AsyncMutex;
 /// The actor recorded when the Runtime's own human answers (no channel identity given).
 pub(crate) const OWNER: &str = "owner";
 
+type LiveTurn = (Arc<Interrupt>, Arc<Mutex<Steering>>);
+
 impl Server {
     /// The session's write-section lock — created on first use, held forever.
     /// Two hash lookups are nothing next to what the lock actually protects.
@@ -289,42 +291,48 @@ impl Server {
         &self,
         turn_id: &str,
         session_id: &str,
-    ) -> Result<(Arc<Interrupt>, Arc<Mutex<Steering>>), String> {
+    ) -> Result<LiveTurn, jeeves_engine::AdmissionError> {
         let cap = self
             .settings
             .read()
             .expect("settings lock")
-            .max_concurrent_turns;
-        let mut turns = self
-            .turns
-            .lock()
-            .expect("the turns lock should not be poisoned");
-        if let Some((holder, _)) = turns.iter().find(|(_, turn)| turn.session_id == session_id) {
-            return Err(format!(
-                "A turn is already running in this session ({holder}) — wait for it to finish, or add a line with turn/steer; it is picked up on the turn's next round."
-            ));
-        }
-        if turns.contains_key(turn_id) {
-            return Err(format!("Turn {turn_id} already has an active execution"));
-        }
-        if cap > 0 && turns.len() >= cap as usize {
-            return Err(format!(
-                "{} turns are already running (limit {cap}, JEEVES_MAX_TURNS); try again when one finishes",
-                turns.len()
-            ));
-        }
+            .max_concurrent_turns
+            .max(0) as usize;
         let interrupt = Interrupt::new();
         let steering = Steering::new();
-        turns.insert(
-            turn_id.to_string(),
+        self.turns.lock().expect("turns lock").reserve(
+            turn_id,
+            session_id,
+            cap,
             ActiveTurn {
                 interrupt: interrupt.clone(),
-                session_id: session_id.to_string(),
                 started_at: chrono::Local::now().to_rfc3339(),
                 steering: steering.clone(),
             },
-        );
+        )?;
         Ok((interrupt, steering))
+    }
+
+    /// Durable work keeps its existing claim while waiting for an execution slot.
+    pub(crate) async fn reserve_durable_turn(
+        &self,
+        turn: &str,
+        session: &str,
+    ) -> Result<LiveTurn, jeeves_engine::AdmissionError> {
+        let mut changes = self.capacity_changed.subscribe();
+        loop {
+            match self.begin_turn(turn, session) {
+                Err(jeeves_engine::AdmissionError::SessionBusy(holder)) if holder != turn => {
+                    eprintln!("(jeeves) turn {turn} is waiting for session {session}");
+                    changes.changed().await.expect("the Server owns the sender");
+                }
+                Err(jeeves_engine::AdmissionError::AtCapacity { .. }) => {
+                    eprintln!("(jeeves) turn {turn} is waiting for an execution slot");
+                    changes.changed().await.expect("the Server owns the sender");
+                }
+                result => return result,
+            }
+        }
     }
 
     /// The per-tenant cap on the home directory (`JEEVES_HOME_MAX_MB`, 0 = none). Over the cap a new turn is
@@ -374,7 +382,7 @@ impl Server {
             .lock()
             .expect("the turns lock should not be poisoned")
             .get(turn_id)
-            .map(|turn| turn.steering.clone())
+            .map(|turn| turn.state.steering.clone())
     }
 
     /// Add one sentence to the turn running in this session.
@@ -395,6 +403,7 @@ impl Server {
             return Err(());
         }
         let mut steering = turn
+            .state
             .steering
             .lock()
             .expect("the steering lock should not be poisoned");
@@ -440,7 +449,13 @@ impl Server {
         let mut rows: Vec<(String, String, String)> = turns
             .iter()
             .filter(|(_, turn)| session.is_none_or(|id| turn.session_id == id))
-            .map(|(id, turn)| (id.clone(), turn.session_id.clone(), turn.started_at.clone()))
+            .map(|(id, turn)| {
+                (
+                    id.clone(),
+                    turn.session_id.clone(),
+                    turn.state.started_at.clone(),
+                )
+            })
             .collect();
         rows.sort_by(|a, b| a.2.cmp(&b.2));
         rows
@@ -456,8 +471,9 @@ impl Server {
             .lock()
             .expect("the suspending lock should not be poisoned")
             .remove(turn_id);
-        turns.remove(turn_id);
+        turns.release(turn_id);
         drop(turns);
+        self.capacity_changed.send_replace(());
         self.approvals
             .lock()
             .expect("the approvals lock should not be poisoned")
@@ -480,7 +496,7 @@ impl Server {
             .lock()
             .expect("the suspending lock should not be poisoned")
             .insert(turn_id.to_string());
-        turn.interrupt.cancel();
+        turn.state.interrupt.cancel();
         true
     }
 
@@ -500,7 +516,7 @@ impl Server {
             .lock()
             .expect("the turns lock should not be poisoned")
             .get(turn_id)
-            .map(|turn| turn.interrupt.clone());
+            .map(|turn| turn.state.interrupt.clone());
         match found {
             Some(interrupt) => {
                 interrupt.cancel();

@@ -86,6 +86,7 @@ pub(crate) async fn interruptible<T>(
 ) -> Option<T> {
     match interrupt {
         Some(cancel) => tokio::select! {
+            biased;
             _ = cancel.wait() => {
                 eprintln!("(jeeves) interrupted: no longer waiting for {what}");
                 None

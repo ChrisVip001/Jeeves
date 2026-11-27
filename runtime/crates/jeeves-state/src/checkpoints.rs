@@ -19,6 +19,8 @@ use sqlx::{FromRow, SqlitePool};
 /// One checkpoint row: a turn's durable progress.
 #[derive(Debug, Clone, FromRow)]
 pub struct CheckpointRow {
+    /// Versioned start input before the strategy commits its first working-memory boundary.
+    pub start_input_json: Option<String>,
     pub round_id: Option<String>,
     pub round_no: Option<i32>,
     pub turn_id: String,
@@ -145,12 +147,13 @@ impl Checkpoints {
             "Invalid checkpoint round number"
         );
         let mut tx = self.pool.begin().await?;
-        sqlx::query(
+        let saved = sqlx::query(
             "INSERT INTO turn_checkpoints
                  (turn_id, session_id, user_message, messages_json, iterations, usage_json,
                   run_id, step_seq, round_id, round_no)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(turn_id) DO UPDATE SET
+                 start_input_json = NULL,
                  session_id = excluded.session_id,
                  user_message = excluded.user_message,
                  messages_json = excluded.messages_json,
@@ -161,7 +164,15 @@ impl Checkpoints {
                  round_id = excluded.round_id,
                  round_no = excluded.round_no,
                  status = 'open',
-                 updated_at = datetime('now')",
+                 updated_at = datetime('now')
+             WHERE turn_checkpoints.start_input_json IS NULL OR (
+                 turn_checkpoints.run_id=excluded.run_id AND turn_checkpoints.session_id=excluded.session_id
+                 AND turn_checkpoints.status='open' AND EXISTS(
+                     SELECT 1 FROM task_runs r JOIN agent_tasks t ON t.id=r.task_id
+                     WHERE r.id=excluded.run_id AND t.current_turn_id=excluded.turn_id
+                       AND t.status='running' AND r.status='running'
+                       AND NOT EXISTS(SELECT 1 FROM task_pause_fences p WHERE p.task_id=t.id)
+                 ))",
         )
         .bind(turn_id)
         .bind(session_id)
@@ -175,6 +186,10 @@ impl Checkpoints {
         .bind(round_no)
         .execute(&mut *tx)
         .await?;
+        anyhow::ensure!(
+            saved.rows_affected() == 1,
+            "Task admission changed before its first strategy checkpoint"
+        );
         if let (Some(run), Some(number)) = (run_id, round_no) {
             let changed = sqlx::query("UPDATE agent_tasks SET rounds_used = ?, updated_at=datetime('now') WHERE id=(SELECT task_id FROM task_runs WHERE id=?)")
                 .bind(number).bind(run).execute(&mut *tx).await?.rows_affected();
@@ -251,7 +266,7 @@ impl Checkpoints {
     pub async fn get(&self, turn_id: &str) -> Result<Option<CheckpointRow>> {
         Ok(sqlx::query_as::<_, CheckpointRow>(
             "SELECT turn_id, session_id, user_message, messages_json, iterations, usage_json,
-                    status, run_id, step_seq, plan_version, updated_at, round_id, round_no
+                    status, run_id, step_seq, plan_version, updated_at, round_id, round_no, start_input_json
              FROM turn_checkpoints WHERE turn_id = ?",
         )
         .bind(turn_id)
@@ -287,7 +302,7 @@ impl Checkpoints {
     pub async fn open_rows(&self) -> Result<Vec<CheckpointRow>> {
         Ok(sqlx::query_as::<_, CheckpointRow>(
             "SELECT turn_id, session_id, user_message, messages_json, iterations, usage_json,
-                    status, run_id, step_seq, plan_version, updated_at, round_id, round_no
+                    status, run_id, step_seq, plan_version, updated_at, round_id, round_no, start_input_json
              FROM turn_checkpoints WHERE status = 'open' ORDER BY rowid ASC",
         )
         .fetch_all(&self.pool)

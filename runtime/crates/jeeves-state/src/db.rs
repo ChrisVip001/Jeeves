@@ -185,3 +185,71 @@ pub async fn schema_version(pool: &SqlitePool) -> Result<i64> {
 pub fn known_schema_version() -> i64 {
     MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::migrate::Migrate;
+
+    #[tokio::test]
+    async fn v22_checkpoint_survives_upgrade_backup_and_reopen() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("state.db");
+        let pool = SqlitePool::connect_with(
+            SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true),
+        )
+        .await?;
+        let mut conn = pool.acquire().await?;
+        conn.ensure_migrations_table().await?;
+        for migration in MIGRATOR.iter().filter(|m| m.version <= 22) {
+            conn.apply(migration).await?;
+        }
+        drop(conn);
+        let transcript = r#"[{"role":"user","content":[{"type":"text","text":"延续原委托"}]}]"#;
+        sqlx::query("INSERT INTO sessions(id,title) VALUES('chat','开发会话')")
+            .execute(&pool)
+            .await?;
+        sqlx::query("INSERT INTO turn_checkpoints(turn_id,session_id,user_message,messages_json,iterations,status) VALUES('old','chat','原委托',?,2,'open')")
+            .bind(transcript).execute(&pool).await?;
+        pool.close().await;
+        for _ in 0..2 {
+            let upgraded = open(&path).await?;
+            let row = crate::Checkpoints::new(upgraded.clone())
+                .get("old")
+                .await?
+                .unwrap();
+            assert!(row.start_input_json.is_none());
+            assert_eq!(
+                (
+                    row.turn_id.as_str(),
+                    row.session_id.as_str(),
+                    row.user_message.as_str(),
+                    row.messages_json.as_str(),
+                    row.iterations,
+                    row.status.as_str()
+                ),
+                ("old", "chat", "原委托", transcript, 2, "open")
+            );
+            let title: String = sqlx::query_scalar("SELECT title FROM sessions WHERE id='chat'")
+                .fetch_one(&upgraded)
+                .await?;
+            assert_eq!(title, "开发会话");
+            assert_eq!(schema_version(&upgraded).await?, known_schema_version());
+            upgraded.close().await;
+        }
+        let backup = backup_path(&path, known_schema_version());
+        assert_eq!(snapshot_version(&backup).await?, 22);
+        let original =
+            SqlitePool::connect_with(SqliteConnectOptions::new().filename(backup).read_only(true))
+                .await?;
+        let saved: String =
+            sqlx::query_scalar("SELECT messages_json FROM turn_checkpoints WHERE turn_id='old'")
+                .fetch_one(&original)
+                .await?;
+        assert_eq!(saved, transcript);
+        original.close().await;
+        Ok(())
+    }
+}

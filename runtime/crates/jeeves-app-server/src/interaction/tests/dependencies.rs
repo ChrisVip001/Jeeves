@@ -58,7 +58,7 @@ async fn a_chat_assignment_waits_for_an_existing_tasks_verified_delivery() {
         server.runs.count_by_task(&prerequisite.id).await.unwrap(),
         0
     );
-    assert!(queue.claim().await.unwrap().is_none());
+    assert!(queue.claim_leased("worker", 60, 1).await.unwrap().is_none());
 
     std::fs::write(home.path().join("evidence.txt"), "fixture delivery").unwrap();
     install(

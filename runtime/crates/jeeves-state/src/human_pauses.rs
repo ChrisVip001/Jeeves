@@ -32,6 +32,11 @@ impl HumanPauses {
         let changed = sqlx::query("UPDATE turn_checkpoints SET status='open',messages_json=?,updated_at=datetime('now') WHERE turn_id=? AND status IN ('open','suspended','waiting_jobs','waiting_input','done','abandoned') AND run_id=(SELECT id FROM task_runs WHERE task_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1)")
             .bind(messages_json).bind(turn_id).bind(task_id).execute(&mut *tx).await?.rows_affected();
         anyhow::ensure!(changed == 1, "Checkpoint changed before human continuation");
+        sqlx::query(
+            "UPDATE model_requests SET retry_authorized_at=COALESCE(retry_authorized_at,datetime('now'))
+             WHERE task_id=? AND turn_id=? AND termination='interrupted' AND run_id=(
+                 SELECT run_id FROM turn_checkpoints WHERE turn_id=? AND start_input_json IS NOT NULL)"
+        ).bind(task_id).bind(turn_id).bind(turn_id).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM task_pause_fences WHERE task_id=?")
             .bind(task_id)
             .execute(&mut *tx)

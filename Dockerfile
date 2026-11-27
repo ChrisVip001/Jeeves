@@ -20,6 +20,7 @@ COPY runtime/crates/jeeves-app-server/Cargo.toml ./runtime/crates/jeeves-app-ser
 COPY runtime/crates/jeeves-cli/Cargo.toml ./runtime/crates/jeeves-cli/
 COPY runtime/crates/jeeves-config/Cargo.toml ./runtime/crates/jeeves-config/
 COPY runtime/crates/jeeves-connector/Cargo.toml ./runtime/crates/jeeves-connector/
+COPY runtime/crates/jeeves-engine/Cargo.toml ./runtime/crates/jeeves-engine/
 COPY runtime/crates/jeeves-eval/Cargo.toml ./runtime/crates/jeeves-eval/
 COPY runtime/crates/jeeves-loop/Cargo.toml ./runtime/crates/jeeves-loop/
 COPY runtime/crates/jeeves-mcp/Cargo.toml ./runtime/crates/jeeves-mcp/
