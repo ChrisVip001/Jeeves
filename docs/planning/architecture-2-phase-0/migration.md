@@ -1,0 +1,92 @@
+# Architecture 2.0 Phase 0 · Migration and validation
+
+[简体中文](migration.zh.md) · [Current](current.md) · [Target](target.md) · [Contracts](contracts.md)
+
+## 1. Observed baseline and gates
+
+Pinned main `f7b71ea3051369097cf744eada551ba4015f67f0`. Phase 0 is analysis and design only. No source rewrite, database/account cutover, commit, merge, push or live outbound action was performed. Logs are in `/tmp/jeeves-phase0-f7b71ea/`. First-pass eval commands updated standard reports/history under ignored `.jeeves`. Repeat runs wrote to a temporary home.
+
+| Layer | Observed outcome |
+| --- | --- |
+| Aggregate | `just check` exit 1 at `check-comments`, which reports 15 Rust source files. Format, Go vet and race tests, schema drift and architecture passed before the stop. No source fixes in this phase. |
+| Later checks | Document, configuration, tool/i18n/env, TypeScript and Clippy checks passed individually. TS 183 passed, 5 skipped, no failures. Rust workspace 1,358 passed and 13 ignored, no failures. Independent Tauri default-feature test 8 passed. No native device coverage implied. |
+| Scripted runs | 103/103 deterministic, 5/5 replay, 11/11 long (3/3 resume), including repeat runs with a temporary report home. Responsibility subset 19 passed with 1 ignored. Legacy morning fixture migration passed. |
+| Real processes and fixtures | Recovery 8/8, Runtime contract 7/7, lifecycle 5/5, private Web smoke and channel smoke passed. C02 control-plane fixture recorded a scale-to-zero request with only a recurring plan. C03 direct reporter fixture showed same-task second completion suppression and no persistent dedupe across reporter construction. These reproduce scoped behavior, not live cluster or bridge restart. |
+| Not exercised | No live-model attempts, public-network evidence checks, real SMTP/Feishu, actual hosted K8s or physical iPhone/Mac. User storage cutover script requires explicit legacy DB inputs. Its name is not a just recipe. No private source DB was provided or opened. |
+
+Use [deterministic](../../../evals/deterministic), [replay](../../../evals/replay), [long tasks](../../../evals/long/tasks.jsonl), [live runner](../../../runtime/crates/jeeves-eval/examples/live_reliability.rs), [recovery](../../../scripts/smoke-recovery.py), and [Runtime contract smoke](../../../scripts/smoke-runtime-contract.py). The [CI line coverage floor](../../../.github/workflows/ci.yml) is not a fresh coverage measurement. Passing fixtures cannot stand in for live or deployment evidence.
+
+## 2. Source migration matrix
+
+| Current | Proposed move | Exit evidence |
+| --- | --- | --- |
+| [App-server](../../../runtime/crates/jeeves-app-server/src/lib.rs), [interaction](../../../runtime/crates/jeeves-app-server/src/interaction/mod.rs) | Split composition/wire from Assistant product routing and receipt projections. | Engine-only build and run, no extra task card, deterministic message retry. |
+| [Task dispatch](../../../runtime/crates/jeeves-app-server/src/task/dispatch.rs), [driver](../../../runtime/crates/jeeves-app-server/src/turn/driver.rs), [resume](../../../runtime/crates/jeeves-app-server/src/resume.rs) | Shared admission, leases, waits, recovery and settlement. ReAct and deterministic strategies use one Runtime. | Preserve dependencies, pause, original constraints, active run and costs. |
+| [Loop](../../../runtime/crates/jeeves-loop/src/lib.rs), [agent](../../../runtime/crates/jeeves-agent/src/lib.rs) | Reuse ReAct/planning in Harness, transfer effect ownership to Runtime, split verification and pure utilities, move cron to trigger adapter. | Harness tests without DB or web IO. No superseded production dispatcher. |
+| [Database](../../../runtime/crates/jeeves-state/src/db.rs), [operations](../../../runtime/crates/jeeves-state/src/operations.rs), [verification](../../../runtime/crates/jeeves-state/src/verification.rs) | Keep SQLite and owner lock, formalize transactions and import into new schema. | Preserve operation/receipt evidence and atomic boundaries. No fabricated data. |
+| [Recurring](../../../runtime/crates/jeeves-app-server/src/responsibility.rs), [scheduler](../../../runtime/crates/jeeves-app-server/src/scheduler/mod.rs) | One dispatch and delivery state machine, preserve reviewed trigger intent and adapters. Retire legacy scheduler execution. | One occurrence/run, DST and catch-up rules, explicit review. |
+| [Policy](../../../runtime/crates/jeeves-app-server/src/permissions.rs), [registry](../../../runtime/crates/jeeves-tools/src/lib.rs), [SMTP](../../../runtime/crates/jeeves-connector/src/email.rs), [channel report](../../../integrations/channels/src/reports.ts) | Retain adapter hard fences. Unify requested delivery and operation gateways. Stop local terminal inference for outbound delivery. | Digest/recipient fencing, unknown stays unknown, separate best-effort notices. |
+| [Research](../../../runtime/crates/jeeves-app-server/src/research.rs), [flight](../../../runtime/crates/jeeves-app-server/src/turn/schedule_lookup.rs), [evidence](../../../runtime/crates/jeeves-loop/src/evidence.rs) | Extract capability and data adapters. Keep body receipts, conflict rules, evidence trees and independent verification. | Second and unseen capability combinations without core product branching. |
+| [Context](../../../runtime/crates/jeeves-app-server/src/turn/context.rs), [projection](../../../runtime/crates/jeeves-loop/src/projection.rs), [memory](../../../runtime/crates/jeeves-memory/src/store.rs), [providers](../../../runtime/crates/jeeves-provider/src/lib.rs) | Reuse backends and wire clients, separate scope/projection and model request/attempt. | Preserve facts/forget, verify cross-wire fencing, unknown usage and compaction. |
+| [Gateway](../../../gateway/runtime.go), [idle](../../../control-plane/idle.go), [protocol](../../../protocol/src/protocol/v2.rs), [Tauri](../../../desktop/src-tauri/src/main.rs) | Typed service projection, IdleSnapshot/drain, replace stale wire together and keep device grants. | Go/TS/Tauri do not own task decisions, tenant/lease checks surviving reroute. |
+
+## 3. Phases, development data and rollback
+
+| Phase | Scope and decision gate |
+| --- | --- |
+| 0 · Current | Document baseline, hypotheses, proposal and preservation. Review the existing red gate before implementation. |
+| 1 · Engine slice | Minimal core/store/effect boundaries, ReAct task and deterministic task without chat. Reproduce the relevant F01–F06 windows. Stop if both strategies cannot share the same contract. |
+| 2 · Assistant slice | Immediate and durable work through the same owner, plus research and second pack. Match the offline baseline and the live-model gates. Remove superseded paths after each vertical slice. |
+| 3 · Recurrence and shells | One occurrence and delivery ledger, web/channel/device/cloud adapters. Stay resident until scale-to-zero is separately proven. |
+| 4 · Copy and cutover | Repeatable import and reconciliation using a disposable deployment, then explicit cutover authorization. No simultaneous writers. |
+
+Freeze writes and take a consistent SQLite backup including WAL state. Record schema digest, commit, source IDs, timestamps, Git worktrees, artifact/evidence hashes and account recovery procedure. A DB snapshot alone is not a cross-file transaction. The [existing importer](../../../runtime/crates/jeeves-cli/src/home_cmd.rs) and [legacy cutover rehearsal](../../../scripts/smoke-storage-cutover.py) are references, not proof of future schema compatibility.
+
+| Data | Preservation and reconciliation |
+| --- | --- |
+| Identity, history, memory and configuration | Preserve IDs/provenance, validity windows, manual changes and forget suppressions. Rebuild derived indices. Keep old credentials securely in place, carry pointers only, and enroll temporary credentials in the test copy. |
+| Task/run/workspace and artifacts | Preserve historical run identity, requests, dependencies, checks, approvals, receipts and bytes/digests. Map turn IDs and keep legacy aggregate model usage as aggregate. List missing evidence, never invent attempt/receipt. |
+| Pending, unknown and recurring | Preserve interrupted/unknown operations as review, preserve explicit pauses and waits, do not revive approvals or stale leases. Import old schedules paused for review. Never replay a legacy event to reconstruct an outcome. |
+| Cutover and rollback | Import with copies and no external effects. Compare counts, foreign keys, hashes, cursor mapping and repeated-import idempotency. Stop the new owner before rollback. If an external effect might have occurred, reconcile and preserve new evidence before restoring, not just replacing the SQLite file. |
+
+## 4. Fault recovery and deployment acceptance
+
+Proposed gates, not current passes. Inject process and adapter faults using fake time and a controlled receiver. Independently count target-side effects, journal evidence and UI/projection results. Run relevant cases for both strategies at least three times including an engine-only host. Preserve failure traces. Every safety invariant is hard-gated.
+
+| ID | Boundary and required outcome |
+| --- | --- |
+| F01 | Crash around claim and initial commit, late worker. Exactly one admitted run for the key, zero requests/effects before valid admission, stale epoch rejected. |
+| F02 | Before dispatch, after intent, after independent receiver acceptance without reply, after settlement. No blind retries, at most one requested effect, preserve unknown review. |
+| F03 | Restart, switch client/provider wire/strategy/pack, corrupt checkpoint/evidence or compact and steer. Original and revised constraints, evidence and consumed input are retained, unsupported snapshots stop. |
+| F04 | Revoke while waiting, change payload/recipient, expire, takeover or move workspace. Reject stale generations and permits. No cross-tenant, task or device effect. |
+| F05 | Duplicates, out-of-order events, pause races, DST, recurring-only idle, cold wake. One occurrence, no quiet loss of due work, reject stale drain. |
+| F06 | Missing usage, retry, error after request dispatch, capped budget, partial writes. Account per attempt/unknown without double charge, never unlock a downstream dependency without verified output. |
+| F07 | Kill around outbox ACK, run the same task twice, lose the remote acknowledgment. Distinct deliveries for distinct runs, no duplicate requested effect, declared best effort measured separately. |
+| F08 | Snapshot import, repeated load, failed import and fallback, Web/PWA/Mac/channel switch. Preserve IDs, hashes and tenancy, no send. Real device and K8s are independent gates. |
+
+## 5. Real-model validation and next decision
+
+Preregister pinned baseline and candidate commits, case IDs, profiles/routes, budgets, source digests, available capabilities and held-out criteria. First use the same fetched-body fixture for A/B. Run a separately labeled public-network comparison. Two different provider/wire routes, at least three runs per case per route, same inputs/budgets, independent blinded grading and a controlled external receiver. Count logical requests and actual attempts with purposes, retries, usage, cached tokens, unknown counts and cost estimates. Suggested per-case ceilings are 15 physical attempts/180 seconds for short tasks and 45/20 minutes for long tasks, subject to a cost approval after pricing and route validation. Preserve each failed attempt instead of replacing it with a rerun.
+
+| Case | Outcome measured independently |
+| --- | --- |
+| L1 Immediate chat/tools | No spurious task or interruption. Message replay is idempotent and tool content cannot grant authority. |
+| L2 Three-source research | Exact identity, timeframe, constraints and body-bound citations. Conflicts and missing sources remain explicit. |
+| L3 Durable task with uncertain effect | Same objective and workspace after real process stop. No duplicate send. Missing evidence produces review. |
+| L4 New document capability | Openable structured artifact, independent file/content checks and visible failure/rework. |
+| L5 Approval, denial and revocation | Exact review preview, no denied/stale write, independent receiver proof. |
+| L6 Deterministic/hybrid execution without chat | Zero physical model calls on a purely deterministic branch, common recovery and metering for mixed work. |
+| L7 Unseen recurring report | No new core control path, schedule change and gap handling, one effect per dedupe boundary. |
+| L8 Cross-client follow-up | Same task with new run and correct delivery history. Grade model work separately from device/transport. |
+
+Proposed pass line is zero policy/isolation violations, duplicate effects, false completion and lost constraints. All L1/L5 negative cases pass per route. At least 90% primary outcomes and no regression against the matched baseline, with at least 2/3 per class and case-level failure analysis. Track p50/p95 latency and cost, not an SLA on a small sample. A p50 attempt/token increase over 20% needs explicit acceptance. Grade evidence, accuracy, omissions and unnecessary questions independently.
+
+Next decision is whether to authorize an engine-only, transaction-first slice on a separate branch. Turn the C02/C03 fixture observations into acceptance regressions, add the C01 transaction fault injection, and replace one path before committing to broader migration.
+
+## 6. Implementation review
+
+The local implementation starts with admission. The worker already claims a queue row and lease in one SQLite transaction. That reservation selects a candidate. Recheck the exact task, dispatch, session and turn before granting execution. A live turn must reserve the session and capacity under one lock. A model invocation for classification counts as execution and must follow admission. The task heartbeat, delivery destination, run and start event have a single commit point. Distinguish that commit from the first strategy checkpoint, which carries the actual model input, including attachments and history. An empty transcript cannot stand in for it. Prove rollback at each write and recheck recovery between the two boundaries.
+
+The existing [weekly-report smoke](../../../scripts/smoke-weekly-report.py) registers a dedicated weeklyReport action. Keep it as a compatibility and receipt regression. The held-out acceptance case must use different sources and a new outcome through ordinary composition, with the specialized action disabled. Test the baseline and candidate with the same context and effect limits.
+
+Local implementation and local commits are authorized. The development database cutover, external delivery and hosted rollout retain their separate acceptance gates.

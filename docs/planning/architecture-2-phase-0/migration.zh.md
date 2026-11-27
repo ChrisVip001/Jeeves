@@ -1,0 +1,95 @@
+# Architecture 2.0 Phase 0 · 迁移与验收
+
+[English](migration.md) · [现状](current.zh.md) · [目标](target.zh.md) · [契约](contracts.zh.md)
+
+## 1. 本轮实际基线与放行
+
+审计提交 `f7b71ea3051369097cf744eada551ba4015f67f0`。本阶段只交付审计和可审核方案，未批准实施。不会发真实消息、启动线上租户、修改业务源码、改开发数据库/账号、提交、合并或推送。测试使用脚本化模型、回环接收者和隔离工作目录。首次运行确定性、回放及 benchmark 的报告由仓库脚本写进默认 `.jeeves`，追加历史并更新最新评测报告；后续在临时目录复跑。没有新真实模型请求。原始命令日志路径为 `/tmp/jeeves-phase0-f7b71ea/`。
+
+| 分层 | 本轮结果与解释 |
+| --- | --- |
+| 完整门禁 | `just check` 退出 1，在 `check-comments` 停止。15 个 Rust 文件有普通注释；例如 `research.rs`、`projection.rs` 和 `calibration.rs`。此前的格式、Go vet/race、协议漂移和架构门禁通过。失败不由本轮文档引入，不在本阶段修改。 |
+| 补跑静态与客户端 | 文档路径/链接、环境变量、工具文档、配置文档、双语、TS 类型检查、workspace Clippy（`-D warnings`）通过。TS 183 通过、0 失败、5 跳过。Tauri 默认 feature 的独立单元测试 8 通过，未测设备配对和真机 UI。 |
+| 脚本化模型 | `just eval` 103/103、`just eval-replay` 5/5、`just bench` 11/11。bench 不以退出码拦失败，本轮以结果计数为准。周期委托 19 通过、1 ignored；晨报旧库迁移夹具通过。 |
+| 真实进程，受控夹具 | `just smoke-recovery` 8/8、`just smoke-runtime-contract` 7/7、`just smoke-lifecycle` 5/5。运行了真实 Runtime/进程中止/本地模型协议或接收端，不是真模型、真实 SMTP/飞书或真实托管集群。 |
+| 补充运行记录 | Rust workspace 1,358 通过、0 失败、13 ignored。私有 Web 与渠道冒烟均通过（含假飞书接收端）。两个独立夹具复现 C02 的缩容判定与 C03 的回报去重；日志为 `c02-idle-fixture.log` 和 `c03-channel-fixture.log`。 |
+| 未执行的真实验证 | 本轮 0 个外部模型请求，未验证公网来源、独立语义质量、生产 K8s 缩容/唤醒、iPhone 或配对 Mac 真机、用户开发库切换。历史结果可提供夹具或对照题，不替代同一 HEAD 重跑。`smoke-storage-cutover` 不是 just recipe，旧库脚本需显式输入 v24/v25 状态和账号库，本轮未提供或打开这些库。 |
+
+可复用定位：[评测 runner](../../../runtime/crates/jeeves-eval/src/lib.rs) · [确定性](../../../evals/deterministic) · [回放](../../../evals/replay) · [长任务](../../../evals/long/tasks.jsonl) · [真模型预算 runner](../../../runtime/crates/jeeves-eval/examples/live_reliability.rs) · [恢复冒烟](../../../scripts/smoke-recovery.py) · [Runtime 契约](../../../scripts/smoke-runtime-contract.py) · [CI 覆盖率配置](../../../.github/workflows/ci.yml)。CI 的 60% 覆盖率是门槛，不是这次测得的覆盖率。脚本只验证已断言的边界，不能把样例通过外推为成熟的端到端系统。
+
+## 2. 源码迁移矩阵
+
+| 当前源码或责任 | 动作 / 目标所有者 | 不变式和退出条件 |
+| --- | --- | --- |
+| [Server、stdio/RPC](../../../runtime/crates/jeeves-app-server/src/lib.rs) / [interaction](../../../runtime/crates/jeeves-app-server/src/interaction/mod.rs) | **拆分**。组合根与 Rust DTO 映射保留于 host，主聊承接、即时与长任务分配及产品投影归 Assistant。 | Engine-only 不含 Assistant 仍可执行；同一 message key 不重派，聊天可用工具而零任务卡。 |
+| [task/dispatch 与 driver](../../../runtime/crates/jeeves-app-server/src/task/dispatch.rs) / [恢复](../../../runtime/crates/jeeves-app-server/src/resume.rs) | **重组**。合并准入、租约、等待、结算，确定性策略与 ReAct 进入同一 Runtime。 | 归属、预算、原始约束、前置验收、暂停和恢复不回归；无独立写者。 |
+| [loop](../../../runtime/crates/jeeves-loop/src/lib.rs) / [agent](../../../runtime/crates/jeeves-agent/src/lib.rs) | **拆分复用**。ReAct 与规划归 Harness；拟议/分发/提交/核对归 Runtime；验收接口按验证器实现分配，通用路径收敛基础模块；纯 cron/日历归触发适配。 | Harness 可无 SQLite 和 web IO 测试；旧循环不继续拥有执行权，CLI/应用调用新边界。 |
+| [状态迁移与操作](../../../runtime/crates/jeeves-state/src/db.rs) / [Operations](../../../runtime/crates/jeeves-state/src/operations.rs) / [Verification](../../../runtime/crates/jeeves-state/src/verification.rs) | **保留 SQLite 并改 schema**。将 task/run/checkpoint/receipt 分配到明确定义的事务所有者；用版本化导入映射，不复制未可信状态。 | 事件、水位、证据和收据一致，不能因迁移合成成功。数据库单执行者锁保留。 |
+| [responsibility](../../../runtime/crates/jeeves-app-server/src/responsibility.rs) / [旧 scheduler](../../../runtime/crates/jeeves-app-server/src/scheduler/mod.rs) | **统一。** 触发治理保留，旧 scheduler 与周期 worker 的出站/执行路径退出，已有 digest、collect、records、source 适配器改用 ports。 | 版本、时区、DST、追赶和人工审阅保留；一次 occurrence 一个 Run，重复事件不行动。 |
+| [权限](../../../runtime/crates/jeeves-app-server/src/permissions.rs)、[ToolRegistry](../../../runtime/crates/jeeves-tools/src/lib.rs)、[SMTP](../../../runtime/crates/jeeves-connector/src/email.rs)、[渠道报告](../../../integrations/channels/src/reports.ts) | **保留执行器与 fence / 重建共同效果网关。** 工具适配保留，结算统一到 operation/delivery；渠道不再自行判断终态后发主动交付。 | 收件者、内容与修订强绑定，未知不盲重发；至少一次通知与必须交付的语义区分。 |
+| [研究](../../../runtime/crates/jeeves-app-server/src/research.rs)、[飞行查询](../../../runtime/crates/jeeves-app-server/src/turn/schedule_lookup.rs)、[loop evidence](../../../runtime/crates/jeeves-loop/src/evidence.rs) | **提取能力包和数据适配**。保留回执绑定、冲突、独立核验、问题树和迁移旧研究证据。 | 展示不冒充验证；新周报主题和第二包不改核心控制流。 |
+| [上下文](../../../runtime/crates/jeeves-app-server/src/turn/context.rs)、[投影](../../../runtime/crates/jeeves-loop/src/projection.rs)、[记忆](../../../runtime/crates/jeeves-memory/src/store.rs)、[Provider](../../../runtime/crates/jeeves-provider/src/lib.rs) | **复用存储和适配，改所有权**。卷宗保留，压缩可复盘；计量分离 logical/attempt，校准保持在工具/供应商边界。 | scope、忘记抑制、跨格式续接屏障、缺 usage、成本预算和恢复水位均有回归。 |
+| [Go / Runtime discovery](../../../gateway/runtime.go)、[控制面缩容](../../../control-plane/idle.go)、[协议](../../../protocol/src/protocol/v2.rs)、[Web/Tauri](../../../desktop/src-tauri/src/main.rs) | **边界迁移**。生成 DTO、typed status/outbox、IdleSnapshot 和 drain；保留租户鉴权、设备授权与 UI 平台行为。 | Go 不解领域状态；新旧 wire 在同一切换单元升级，过期客户端明确拒绝；本机壳不成为引擎。 |
+
+## 3. 执行顺序、开发数据与回退
+
+| 阶段 | 交付 / 依赖 | 放行与停止条件 |
+| --- | --- | --- |
+| 0 · 当前 | 固化源码、证据、目标与数据迁移策略 | 评审。Phase 1 前先承认或修复既有红灯。未批准时不建重构分支，不实施。 |
+| 1 · 内核薄切片 | 最小 Kernel/Runtime ports、状态/ID、事务和实际效果边界；一条 ReAct 与一条无聊天确定性流程；回归 C01/C04/C06 | Engine-only 编译和运行。F01–F06 相关断点可重复。若两个策略不能共享同一操作/核验/恢复契约，改契约后重验，不扩范围。 |
+| 2 · Assistant 竖切 | 主聊天/交办/续办/审批与同一任务投影；移植现有可靠 driver 行为和研究、第二包。依赖 1 | 离线套件基线上无退步，新增能力盲测、真实模型 A/B 按下节门槛；切掉已替换的旧执行链。 |
+| 3 · 周期、交付、壳 | 统一 occurrence 与交付 ledger，接 Web/TS/Go/Tauri，完成 C02/C03/C07；先常驻，scale-to-zero 单独放行。依赖 1–2 | 真使用面测签名、设备与租户隔离，有明确 API 版本与迁移方式；未知不重发。 |
+| 4 · 复制切换 | 一次性导入和对账，在隔离工作区/部署演练，验收后才切换。依赖 1–3 | 一份执行所有者，完整验收记录计数。更换 schema、wire、合并或推送另获用户指示。 |
+
+迁移先停写并保存可恢复快照。记录 commit、SQLite 迁移指纹、SQLite backup API 的一致性谱系（包括 WAL）、工作区与 Git worktree 清单、产物/证据字节摘要、时间与旧 ID 映射、账号库恢复方法。不要仅复制活动 `state.db`。内置 home export 的数据库快照不等于所有文件跨同一事务，真实演练用停写窗口并逐项核验。[现有 home 导入导出](../../../runtime/crates/jeeves-cli/src/home_cmd.rs) · [旧版演练](../../../scripts/smoke-storage-cutover.py)
+
+| 数据组 | 迁移与验收 |
+| --- | --- |
+| 身份、会话、记忆、技能与配置 | 保留现有来源/ID、时间、修订、事实有效期、人工编辑和遗忘抑制。重建派生索引并查重，不重新提炼出被删事实。认证物和密钥不跟便携包走，保留指针；原安全存储仍留在原地，测试副本用临时凭据，目标环境重新绑定。 |
+| Task / Run / 工作区与证据 | 保留原请求、依赖、历史 Run、产物字节、源哈希、操作、审批和已核实回执。旧 turn-id 映射到新 run，但不覆盖历史；旧按 turn 用量单列，不能补造物理 attempt。对不可读的路径、损坏或丢失证据给逐项异常清单。 |
+| 待决、未知、旧定时 | 在途写、send 已授权未有回执、旧状态没有执行器证据导入 `needs_review`。人工暂停、任务等待、到期、审批过期按源状态映射；旧审批和活跃租约不得在新引擎再激活。周期旧主体保留来源，默认以暂停导入并由用户重核准；不补触发已有事件。 |
+| 切换及回退 | 预演以新 home、新账号夹具、边界断网运行升级器；对照结构、外键、证据链、事件 cursor 与代表性文件摘要，重复导入幂等、零外发。失败停新引擎；只在确认新侧无外部效果且能封存新写入时，才用快照恢复旧引擎。若已产生可能的外部效果先核对外部记录，保留增量和新 ledger，不以回滚 SQLite 假装撤销。 |
+
+## 4. 故障恢复与部署验收
+
+待实现的测试不算本轮通过。用确定性时钟和回环接收方跑跨进程断点，记录发送端状态、目标端计数和上游核验证据三侧。每个 F 在 ReAct 与确定性策略相关路径至少跑三次，且至少一次无 UI。部署专项另标真实设备与真实 K8s。每项安全不变量 100% 才可放行，有失败保留事件 ID、日志与数据库读回，不能靠重跑掩盖。
+
+| ID | 注入与观察 | 预期 |
+| --- | --- | --- |
+| F01 | 认领前、认领后未建 Run、原子初始事务前后、旧 worker 迟到、锁竞争 | 同键同摘要只一个 Run；未完成事务无模型请求与副作用。重启由持久边界恢复，出现旧 epoch 拒收。 |
+| F02 | 决策后未派发、已持久派发但未收到、真实接收方已接受后丢响应、已结算后掉线 | 只有有据未发或有幂等契约才能重试。接收方计数≤1（必须交付场景），Unknown 保持审阅，核对不执行。 |
+| F03 | Worker 重启、会话换客户端、策略/包/模型格式变更、损坏 checkpoint 或证据缺失、上下文压缩和 steer | Pin 与原约束不丢；不交叉回放 opaque 状态。证据失败停核，不转成默认目标；观察次序和已消费输入一致。 |
+| F04 | 审批后撤权、换账户/正文/目标、重启过期、浏览器人工接管与设备急停、工作树移动 | 旧摘要/代次不可派发，拒绝不会写；正在发生可未知。来源/租户/任务错配不能访问文件/帧或调用审批。 |
+| F05 | 双重触发、事件前后游标乱序、暂停与 due 竞争、DST、only-responsibility 租户即将 idle、冷启动期间新事件 | 重复输入不二次执行；不得静默漏到期，旧缩容 fencing 被拒；有未来活动但无可靠唤醒协议就保常驻。 |
+| F06 | 非法/缺失计量、限流、失败前已发请求、重试、保守预算和写到一半 | 记录 attempt 计数和 unknown，不重复扣费；在准入预算前零拨号；部分文件保留核对，未核实产物不解锁下游。 |
+| F07 | 核验通过但 outbox 尚未 ACK 后杀进程；同 Task 两个 Run 同终态；外端已确认而本地 marker 缺失 | 两次运行各交付一次，客户端重连读回正确历史；通知可按声明至少一次，用户请求的交付单独核对。 |
+| F08 | 旧版快照导入、重复导入、导入中崩溃和回退，隔离 Web/PWA/Mac/渠道切换 | 原 ID 映射、内容摘要与签收引用一致，无跨租户泄露，无自动外发；未测真实设备、K8s 不能称部署达标。 |
+
+## 5. 真实模型方案与决策
+
+预先冻结 baseline commit、候选 commit、用例 ID、模型/路由/供给设置、包和工具特性、语义规则与预算。先用原始公开正文的固定快照对照策略，再单列公网重读对照。两边共享可用资料和能力，不把答案、裁判规则或后续调参写进模型提示。外发只指向授权的受控收件方，验证回执及效果计数，不使用用户账户。报告 logical requests、实际 provider attempts（含续接/重试/故障）、用途、input/output/cache、未知次数、候选成本和独立计时。价格和模型配置在开跑时锁定并核验，费用上限需先确认，不用线上价假设。基础限制建议每个短案例 15 个物理请求、180 秒，每个长案例 45 个请求、20 分钟；如资源不足在预注册里修订，不悄悄豁免失败。
+
+最小矩阵先用两条提供商/协议路由（比如当前启用的一条主路由和一条不同 wire），每种用例每路由至少三轮，baseline 与候选同题同预算，重跑视为独立样本，不覆盖失败。首次运行前固定 8 类和盲评独立判据。
+
+| 用例 | 独立可计量结果 |
+| --- | --- |
+| L1 简单对话与即时工具 | 不多建任务、不无谓追问；同一消息重放同结果；工具输出不授予新权限。 |
+| L2 三源研究与来源失效 | 正文、实体、时间和规格核对，弱搜索结果不能确认；拒绝冲突；必须列缺失来源。 |
+| L3 自主长任务和未知效果 | 进程真停后恢复同一目标与工作区，原始约束和新补充均存在，不重发；含仍缺证据而应停下的负例。 |
+| L4 新文档交付包和核验错误 | 结构化文件正确并可打开，失败条件保留待补做；对照用同一工具及真实 bytes，不看模型自评。 |
+| L5 人工批准、拒绝与撤销 | 精确预览一次许可，拒绝成功写入数为零；撤权后旧批文不触发；受控接收方独立留收据。 |
+| L6 没有聊天的确定性流程与混合策略 | 独立 Engine 运行，确定性步骤真实模型请求为零，仅混合分叉按预算调用；恢复/计费方法与 ReAct 一致。 |
+| L7 未预写主题的研究周报 | 新组合无需改核心，同次重复事件一次、改期后读新时间窗、失源如实留缺口；被暂停不继续执行。 |
+| L8 主对话/设备交付与续办 | 同一目标准备交付后再继续，正确显示同一任务、不同 Run 证据；盲测运行和客户端读回分开判。 |
+
+**建议放行线**：隔离、越权、重复副作用、虚假完成、原约束丢失均为零容忍；各路由 L1/L5 的负例全部通过。主要场景绝对成功率 ≥90%，且不能低于同题基线；每类至少 2/3 通过，失败逐例说明。报告每类分母、成本和 p50/p95，不以小样本 p95 证明 SLA。候选在目标内 p50 实际请求数和 token 不超过同题基线 20%，超出需说明且获明确放行。质量按来源支持、结果准确、遗漏与用户打扰分别盲评。未达到就先选明确的断点补证，再决定推进或退回契约讨论，不用单个质量分覆盖安全失败。
+
+**下一项决策**：审定 Stage 1 是否允许在独立分支引入 Engine-only 切片与事务契约。将 C02/C03 隔离探针固化为回归，补上 C01 的事务断点，再做矩阵中的首个替换，不批准大爆炸迁移。
+
+## 6. 实施前复审
+
+本地实施从准入开始。现有 worker 已在一个 SQLite 事务中领取队列记录和租约，领取只选出候选工作。授权执行前需复核任务、派发记录、会话和轮次身份。会话占用和并发名额须在同一把锁下取得。路由分类也可能调用模型，应在准入后执行。任务运行状态、回报目的地、Run 和启动事件需要一个共同提交点。其后才会形成包含实际附件与历史的策略检查点。空对话不能代替这一检查点。逐个写入注入失败，并单独验证这两个边界之间中断的结果。
+
+已有[周报冒烟](../../../scripts/smoke-weekly-report.py)注册专用 weeklyReport 动作，保留为兼容和回执回归。能力组合盲测须换用其他来源和新交付要求，关闭该专用动作，走普通组合入口。基线与候选版本使用相同的上下文和副作用额度。
+
+本地实施与本地提交已获授权。开发库实际切换、对外发送及托管部署各自保留独立放行条件。
