@@ -104,6 +104,7 @@ The arrows show direct production dependencies within the workspace. Names omit 
 
 ```text
 engine, state, protocol-noop-macros → ∅
+engine-local → config, engine, provider
 protocol   → protocol-noop-macros
 config     → protocol
 provider   → config, protocol
@@ -116,10 +117,10 @@ connector  → config, state, tools
 app-server → agent, config, connector, engine, loop, mcp, memory, protocol, provider, state, tools
 ops        → config, connector, mcp, memory, protocol
 eval       → app-server, config, protocol, provider, state, tools
-cli        → app-server, config, connector, eval, mcp, memory, ops, protocol, provider, state, tools
+cli        → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools
 ```
 
-Tests additionally allow `loop → state` and `eval → memory`. Today `engine` owns live execution slots and per-session exclusion within one Runtime. The host owns cancellation, steering, SQLite integration and the recovery driver. [Dependency rules](../scripts/check_architecture.py)
+Tests additionally allow `loop → state` and `eval → memory`. `engine` owns live execution slots, per-session exclusion and the operation, review, reconciliation and settlement rules for standalone document runs. `engine-local` supplies the strategies, SQLite checkpoints and separate receiving inbox. It builds and runs independently. Chat task execution remains in app-server. [Standalone document execution](operations.md#standalone-document-execution) [Dependency rules](../scripts/check_architecture.py)
 
 Dependencies point one way and never cycle. `jeeves-eval` drives the core through the same
 public API (`Server`, `run_turn`, `install_provider`) as every client: whatever an eval can

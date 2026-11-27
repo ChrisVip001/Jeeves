@@ -12,6 +12,7 @@ members = [
     "runtime/crates/jeeves-memory",
     "runtime/crates/jeeves-state",
     "runtime/crates/jeeves-engine",
+    "runtime/crates/jeeves-engine-local",
     "runtime/crates/jeeves-agent",
     "runtime/crates/jeeves-eval",
     "runtime/crates/jeeves-app-server",
@@ -62,6 +63,7 @@ tiktoken-rs = { version = "0.12", default-features = false }
 # protocol crate need not carry ts-rs / schemars into the shipped binary.
 jeeves-protocol-noop-macros = { path = "protocol/noop-macros" }
 jeeves-protocol = { path = "protocol" }
+jeeves-engine-local = { path = "runtime/crates/jeeves-engine-local" }
 jeeves-engine = { path = "runtime/crates/jeeves-engine" }
 jeeves-state = { path = "runtime/crates/jeeves-state" }
 jeeves-config = { path = "runtime/crates/jeeves-config" }

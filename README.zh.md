@@ -26,6 +26,8 @@ Mac 源码版可以[在已登录的 Chrome 中打开任务标签页](docs/config
 
 编码任务可在独立 Git 工作目录中运行已获授权的命令行工具。父任务可以合入已完成子任务的检查点，并运行自己的最终测试。[编码任务协议](docs/protocol.zh.md)
 
+本地可通过 `jeeves engine` 交办文档处理或原文复制，核对拟交付的全文，再凭接收端回执读取成品。[独立文档执行](docs/operations.zh.md#独立文档执行)
+
 ## 安装
 
 从仓库根目录运行 `just build`、`just check` 和 `just release-package`。参见[仓库布局](docs/architecture.zh.md#模块职责)。

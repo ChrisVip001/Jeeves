@@ -17,6 +17,7 @@ chrono = { workspace = true }
 jeeves-app-server = { workspace = true }
 jeeves-config = { workspace = true }
 jeeves-connector = { workspace = true }
+jeeves-engine-local.workspace = true
 jeeves-eval = { workspace = true }
 jeeves-memory = { workspace = true }
 jeeves-mcp = { workspace = true }

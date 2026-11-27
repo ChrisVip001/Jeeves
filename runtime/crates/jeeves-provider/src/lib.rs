@@ -612,6 +612,14 @@ pub fn resolve_with(settings: &Settings, catalog: &catalog::Catalog) -> Result<R
 /// Image consent names one destination and permits one send. Redirects and retries would
 /// transfer the approved pixels outside that contract.
 pub fn resolve_screen(settings: &Settings, catalog: &catalog::Catalog) -> Result<Resolved, String> {
+    resolve_single_attempt(settings, catalog)
+}
+
+/// Resolve one request to its pinned destination without transport retries or redirects.
+pub fn resolve_single_attempt(
+    settings: &Settings,
+    catalog: &catalog::Catalog,
+) -> Result<Resolved, String> {
     resolve_transport(settings, catalog, true)
 }
 fn resolve_transport(
@@ -664,6 +672,7 @@ fn resolve_transport(
         ),
         Wire::OpenAi => Arc::new(
             openai::Client::with_http(&api_key, base_url.as_deref(), http, max_retries)
+                .with_token_limit_retry(!single_destination)
                 .with_reasoning_content(info.id == "deepseek" || model.starts_with("deepseek-")),
         ),
     };

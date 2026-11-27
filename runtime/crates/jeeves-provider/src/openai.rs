@@ -28,6 +28,7 @@ pub struct Client {
     /// Max retries on rate limits / transient faults (`JEEVES_LLM_RETRIES`).
     max_retries: u32,
     reasoning_content: bool,
+    retry_legacy_token_limit: bool,
 }
 
 impl Client {
@@ -53,6 +54,7 @@ impl Client {
             api_key: api_key.to_string(),
             max_retries,
             reasoning_content: false,
+            retry_legacy_token_limit: true,
         }
     }
 
@@ -61,6 +63,11 @@ impl Client {
         self.reasoning_content = enabled;
         self
     }
+    pub(crate) fn with_token_limit_retry(mut self, enabled: bool) -> Self {
+        self.retry_legacy_token_limit = enabled;
+        self
+    }
+
     fn body(&self, request: &CreateRequest) -> Value {
         let mut body = to_openai(request);
         if self.reasoning_content
@@ -140,7 +147,8 @@ impl Client {
                 status: 400,
                 body: why,
                 ..
-            }) if body.get("max_completion_tokens").is_some()
+            }) if self.retry_legacy_token_limit
+                && body.get("max_completion_tokens").is_some()
                 && (why.contains("max_completion_tokens") || why.contains("max_tokens")) =>
             {
                 let mut retry = body.clone();

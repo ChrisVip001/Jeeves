@@ -1417,6 +1417,7 @@ dependencies = [
  "jeeves-app-server",
  "jeeves-config",
  "jeeves-connector",
+ "jeeves-engine-local",
  "jeeves-eval",
  "jeeves-mcp",
  "jeeves-memory",
@@ -1474,6 +1475,24 @@ dependencies = [
 [[package]]
 name = "jeeves-engine"
 version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "sha2",
+]
+
+[[package]]
+name = "jeeves-engine-local"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "jeeves-config",
+ "jeeves-engine",
+ "jeeves-provider",
+ "serde_json",
+ "sqlx",
+ "tokio",
+]
 
 [[package]]
 name = "jeeves-eval"

@@ -1,4 +1,6 @@
 //! Admission to a single runtime's active executions. The host supplies cancellation and IO.
+pub mod workflow;
+
 use std::collections::HashMap;
 
 #[derive(Debug, PartialEq, Eq)]

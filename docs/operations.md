@@ -19,6 +19,24 @@ reasons printed — a half-working assistant that looks healthy is worse than a
 clear no. CI keeps a Windows job for build + unit tests only (no sandbox, no
 hooks tests); libraries compile everywhere, the binary simply will not boot.
 
+## Standalone document execution
+
+The local account can start a document run under `JEEVES_HOME`. This example copies a UTF-8 inventory into the local inbox under the destination label `stockroom`. Admission snapshots the source. The first drive prepares the exact document for review. Check the inbox, destination and body, then replace `REV` and `DIGEST` with the displayed `revision` and `approvalDigest`. The last command reads the received bytes.
+
+```sh
+jeeves engine start inventory-01 copy inventory.txt stockroom
+jeeves engine drive inventory-01
+jeeves engine approve inventory-01 REV DIGEST
+jeeves engine drive inventory-01
+jeeves engine read inventory-01
+```
+
+For a transformation, start with `jeeves engine start inventory-01 react inventory.txt stockroom PROFILE 'Summarize the stock level in one sentence'`. Supply a configured user-owned model profile ID. The model uses a tool to observe the source and proposes a result, with at most six reserved attempts on its pinned route. Copy runs require no model configuration. Both routes accept UTF-8 source and delivery documents up to 64 KiB. To run independently, build with `cargo build --locked -p jeeves-engine-local` and substitute `target/debug/jeeves-engine-local` for `jeeves engine`.
+
+`status ID` shows the revision, operation, human decisions and model attempts grouped by decision number. Use `deny ID REV DIGEST` to decline or revoke before dispatch. A single-use grant lasts for the configured approval timeout. After a receiving-side interruption, use `drive ID` to reconcile. A matching document settles the run, confirmed absence reopens review, and a conflicting document or a changed receiver identity blocks settlement. Interrupted model requests preserve unknown usage. The operator can authorize another attempt with `retry-model ID REV` and then drive the run.
+
+`engine/runs.sqlite` holds the execution checkpoint. `engine/inbox.sqlite` holds the receiver identity, received bytes and receipts. The local OS account owns both stores. A destination is a label in that inbox. A receipt confirms placement of the approved document at that destination. Human readership and delivery through an external channel require separate evidence.
+
 ## Terminal conversation
 
 ```bash

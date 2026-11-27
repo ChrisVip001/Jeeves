@@ -89,6 +89,7 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 
 ```text
 engine, state, protocol-noop-macros → ∅
+engine-local → config, engine, provider
 protocol   → protocol-noop-macros
 config     → protocol
 provider   → config, protocol
@@ -101,10 +102,10 @@ connector  → config, state, tools
 app-server → agent, config, connector, engine, loop, mcp, memory, protocol, provider, state, tools
 ops        → config, connector, mcp, memory, protocol
 eval       → app-server, config, protocol, provider, state, tools
-cli        → app-server, config, connector, eval, mcp, memory, ops, protocol, provider, state, tools
+cli        → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools
 ```
 
-测试额外允许 `loop → state` 和 `eval → memory`。目前 `engine` 负责单个 Runtime 的执行名额与会话互斥。宿主持有取消、插话、SQLite 事务与恢复驱动。[依赖规则](../scripts/check_architecture.py)
+测试额外允许 `loop → state` 和 `eval → memory`。`engine` 持有 Runtime 的执行名额与会话互斥，并驱动独立文档任务的操作、审批、对账和结算。`engine-local` 注入策略、SQLite 检查点和独立收件箱；单独构建它即可运行这一流程。聊天任务继续由 app-server 管理。[独立文档执行](operations.zh.md#独立文档执行) [依赖规则](../scripts/check_architecture.py)
 
 依赖单向、从不成环。`jeeves-eval` 通过与所有客户端相同的公开 API（`Server`、`run_turn`、
 `install_provider`）驱动内核：评测能黑盒驱动的，任何前端都能。

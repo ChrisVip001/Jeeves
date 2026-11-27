@@ -26,6 +26,8 @@ Open a turn in the memory center to review its recorded tool calls and results. 
 
 Coding tasks can run an approved CLI in a private Git worktree. A parent can integrate completed child checkpoints and run its own final tests. [Coding task protocol](docs/protocol.md)
 
+Use `jeeves engine` to assign a local document transformation or copy, review the exact proposed text and read the result against its receiver receipt. [Standalone document execution](docs/operations.md#standalone-document-execution)
+
 ## Install
 
 Develop from the repository root with `just build`, `just check` and `just release-package`. See the [repository layout](docs/architecture.md#module-responsibilities).

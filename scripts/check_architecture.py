@@ -22,6 +22,7 @@ CFG_ALLOWLIST = {
 }
 # Direct internal production edges. An addition is an architectural decision.
 PRODUCTION = {
+    "engine-local": ("config", "engine", "provider"),
     "engine": (), "protocol-noop-macros": (), "state": (),
     "protocol": ("protocol-noop-macros",),
     "config": ("protocol",),
@@ -35,7 +36,7 @@ PRODUCTION = {
     "app-server": ("agent", "config", "connector", "engine", "loop", "mcp", "memory", "protocol", "provider", "state", "tools"),
     "ops": ("config", "connector", "mcp", "memory", "protocol"),
     "eval": ("app-server", "config", "protocol", "provider", "state", "tools"),
-    "cli": ("app-server", "config", "connector", "eval", "mcp", "memory", "ops", "protocol", "provider", "state", "tools"),
+    "cli": ("app-server", "config", "connector", "engine-local", "eval", "mcp", "memory", "ops", "protocol", "provider", "state", "tools"),
 }
 TEST_ONLY = {"loop": ("state",), "eval": ("memory",)}
 errors: list[str] = []

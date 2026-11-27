@@ -93,7 +93,7 @@ Local implementation and local commits are authorized. The development database 
 
 ## 7. Local implementation and evidence
 
-`codex/architecture-2-execution` starts stage 1 from the audit baseline. Live execution now uses the slot owner and durable admission transaction. The standalone strategy driver, shared effect boundary and independent verification remain migration work. [Runtime contract and source](../../internals/06-app-server.md#task-execution-admission)
+`codex/architecture-2-execution` starts stage 1 from the audit baseline. Live execution now uses the slot owner and durable admission transaction. This section records the first admission and recovery checks. [Runtime contract and source](../../internals/06-app-server.md#task-execution-admission)
 
 | Finding from review or fault injection | Reproducible local acceptance |
 | --- | --- |
@@ -105,4 +105,12 @@ Local implementation and local commits are authorized. The development database 
 
 Candidate code commit `2a696c3` completed all nine recovery cases on each of three independent runs. The crash-during-routing case observed one approved tool request and one receiver-side effect per run. Runtime contract cases passed 7/7, lifecycle cases 5/5, and the existing weekly report and eight Tauri unit tests passed. The deterministic eval passed 103/103, replay 5/5 and long-task benchmark 11/11. These checks used isolated homes and scripted providers with zero external model requests. Docker's manifest list matched the workspace. Docker Desktop's daemon was unavailable for an image build.
 
-The next vertical acceptance case takes one ReAct strategy and one deterministic workflow without chat through the same durable operation interface, approvals, unknown effects, metering and delivery receipts. Dual-provider L1–L8, hosted scale-down and channel receiver tests retain the independent gates in sections 4 and 5.
+## 8. Standalone Engine vertical acceptance
+
+One local entry point admits both strategies. ReAct asks the configured provider for a read, returns the tool observation to the next decision, then accepts a document proposal. Deterministic copy uses the source frozen at admission. Both use the same operation identity, preview digest, human decision, dispatch intent and receipt verification. The receiver commits the document independently and deduplicates by run incarnation and operation. [Execution kernel](../../../runtime/crates/jeeves-engine/src/workflow.rs) · [Local host](../../../runtime/crates/jeeves-engine-local/src/lib.rs) · [Operator guide](../../operations.md#standalone-document-execution)
+
+`cargo test --locked -p jeeves-engine-local --test recovery -- --nocapture` starts the actual binary in temporary homes. SQLite write locks stop it after intent and before acceptance, or after acceptance and before settlement. The test kills the process at each boundary. Both paths must submit the operation once and deliver the exact reviewed bytes. Other cases cover expired and revoked grants, wrong digests, missing or replaced receiver databases, conflicting content, route drift and interrupted model calls on either side of the source observation. Each case counts requests at the loopback HTTP endpoint. A parameter-compatibility HTTP 400 previously caused a second transmission. Single-attempt mode now preserves the error for operator review. [Fault tests](../../../runtime/crates/jeeves-engine-local/tests/process.py) · [Model transport](../../../runtime/crates/jeeves-provider/src/openai.rs)
+
+Eight tests exercised 13 process scenarios. The scripted loopback provider received 18 requests across the suite, with zero for copy. Each successful run in the two kill windows made one receiver write. Holding a write lock until approval expired also required a fresh review before the receiver could accept the document.
+
+This acceptance covers document delivery and recovery for one local OS account. Workbench chat, scheduled responsibilities, development data and external delivery still use their existing entry points. Migrating an existing task path will require the same receiver-side acceptance. Dual-provider quality, channel receipts and hosted failures retain the gates in sections 4 and 5.
