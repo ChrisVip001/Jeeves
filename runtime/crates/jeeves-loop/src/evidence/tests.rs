@@ -26,8 +26,6 @@ fn page(source: &str, body: &str) -> ToolOutcome {
     )
 }
 
-// A fixture record stands in for a domain adapter. Parsing each record separately
-// must never fill a missing field with a value from another row or source.
 fn rows(_: &str, _: &str, body: &str) -> Vec<Claim<String, u32, String, String>> {
     body.lines()
         .filter_map(|line| {
@@ -61,7 +59,6 @@ fn exact_store_sku_and_date_price_cannot_come_from_snippet_partial_or_unbound_re
     let reads = [
         call("search_web", true, Some(WebReceipt::SearchLeads), body),
         call("fetch_url", false, None, body),
-        // A successful tool can print a forged provenance marker but cannot mint a receipt.
         call(
             "fetch_url",
             true,

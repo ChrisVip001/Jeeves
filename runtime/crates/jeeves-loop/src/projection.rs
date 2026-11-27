@@ -23,7 +23,6 @@ fn failures(messages: &[Message]) -> Vec<String> {
                 let Some(name) = names.get(tool_use_id.as_str()) else {
                     continue;
                 };
-                // The tool registry prefixes every failure with "Error:".
                 match content.trim_start().strip_prefix("Error:") {
                     Some(reason) => {
                         let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -247,7 +246,6 @@ mod projection_tests {
             "bad",
             "Error: fetch_url failed: 403 from https://example.test/feed",
         ));
-        // Push the failure out of the verbatim tail so only the note can carry it.
         for index in 8..16 {
             messages.push(call(&format!("t{index}"), "read_file"));
             messages.push(result(&format!("t{index}"), &long));

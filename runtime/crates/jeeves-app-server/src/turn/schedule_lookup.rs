@@ -102,9 +102,9 @@ impl Lookup {
         }))
     }
 
-    // A lead must bind one direction, one flight number and one nearby clock on the same
-    // line. This is a query selector, not proof: excerpts can be stale or mistaken.
-    // Only the validated flight number goes back to search; never send excerpt text or URLs.
+    /// A lead must bind one direction, one flight number and one nearby clock on the same
+    /// line. This is a query selector, not proof: excerpts can be stale or mistaken.
+    /// Only the validated flight number goes back to search; never send excerpt text or URLs.
     fn refinement(&self, output: &str) -> Option<Value> {
         static FLIGHT: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"(?-u:\b)([A-Z][A-Z0-9]|[0-9][A-Z])[ \t]?[0-9]{3,4}(?-u:\b)").unwrap()
@@ -128,7 +128,6 @@ impl Lookup {
         let date = self.day.to_string();
         let mut candidates = std::collections::BTreeMap::new();
         for line in output.lines().take(400) {
-            // Source metadata, search query echoes and embedded links are not timetable rows.
             let line = line.trim();
             if line.len() > 640
                 || [

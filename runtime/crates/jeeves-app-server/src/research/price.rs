@@ -154,8 +154,6 @@ impl Query {
                 let amount = row.amount.as_deref().and_then(Amount::parse);
                 let kind = row.price_kind.as_deref();
                 let cny = row.currency.as_deref() == Some("CNY");
-                // Other explicitly dated offers or other known conditions do not enter
-                // this comparison. Missing date or conditions remain a visible gap.
                 if day.is_some_and(|day| day != self.date)
                     || conditions.is_some_and(|text| text != self.conditions && !text.is_empty())
                 {

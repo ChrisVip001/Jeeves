@@ -31,7 +31,6 @@ fn a_shape_describes_the_format_and_never_the_content() {
     assert_eq!(shape(&json!("a,b")), Some("comma separated list"));
     assert_eq!(shape(&json!(7)), Some("<integer>"));
     assert_eq!(shape(&json!(true)), Some("<bool>"));
-    // Nothing that could carry a path, a name or prose gets a shape at all.
     assert_eq!(shape(&json!("/Users/someone/taxes.pdf")), None);
     assert_eq!(shape(&json!("Ada Lovelace")), None);
     assert_eq!(shape(&json!("x".repeat(MAX_SHAPED_CHARS + 1))), None);
@@ -55,7 +54,6 @@ fn the_hint_names_the_accepted_format_without_quoting_any_value() {
         hint.contains("date as YYYY-MM-DD, not date with / separators"),
         "{hint}"
     );
-    // The hint is about formats, so no argument value appears in it.
     assert!(!hint.contains("11/27/2026"), "{hint}");
     assert!(!hint.contains("40817810"), "{hint}");
 }
@@ -63,12 +61,10 @@ fn the_hint_names_the_accepted_format_without_quoting_any_value() {
 #[test]
 fn nothing_is_said_without_both_an_accepted_and_a_refused_shape() {
     let _serial = exclusive();
-    // A refusal alone says what failed, not what would work.
     reject("report_export", json!({"day": "11/27/2026"}));
     assert_eq!(hint("report_export", &json!({"day": "11/27/2026"})), None);
     succeed("report_export", json!({"day": "2026-11-20"}));
     assert!(hint("report_export", &json!({"day": "11/27/2026"})).is_some());
-    // A call already in the accepted shape gets no hint, nor does an untracked field.
     assert_eq!(hint("report_export", &json!({"day": "2026-11-27"})), None);
     assert_eq!(hint("report_export", &json!({"other": "11/27/2026"})), None);
     assert_eq!(hint("never_called", &json!({"day": "11/27/2026"})), None);
@@ -79,7 +75,6 @@ fn only_a_rejection_about_the_arguments_teaches_a_format() {
     assert!(about_arguments("invalid date format"));
     assert!(about_arguments("date must match YYYY-MM-DD"));
     assert!(about_arguments("could not parse the period"));
-    // The work failing says nothing about which formats the tool takes.
     assert!(!about_arguments("the upstream service timed out"));
     assert!(!about_arguments("permission denied"));
     assert!(!about_arguments("no such account"));
@@ -105,7 +100,6 @@ fn the_newer_verdict_replaces_the_older_one() {
     succeed("invoice_find", json!({"id": "2026-11-20"}));
     reject("invoice_find", json!({"id": "40817810"}));
     assert!(hint("invoice_find", &json!({"id": "40817810"})).is_some());
-    // The tool now takes digits: the earlier rejection must not keep contradicting it.
     succeed("invoice_find", json!({"id": "40817810"}));
     assert_eq!(hint("invoice_find", &json!({"id": "40817810"})), None);
 }

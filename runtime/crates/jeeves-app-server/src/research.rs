@@ -346,8 +346,8 @@ impl State {
         Ok(())
     }
 
+    /// Retain slot numbers referenced by resumed model messages when dropping invalid lineage.
     fn restore(mut self) -> Self {
-        // A follow-up must point at an earlier owner question; drop malformed lineage.
         let len = self.questions.len();
         self.parents.resize(len, None);
         for index in 0..len {
@@ -358,7 +358,6 @@ impl State {
         self.bindings.resize(len, None);
         for observation in &mut self.observations {
             if !observation.intact() {
-                // Preserve existing slot numbers, including ids in resumed model messages.
                 observation.receipt = None;
                 observation.text.clear();
             }
@@ -377,7 +376,6 @@ impl State {
             "Research web budget exhausted; report unresolved questions"
         );
         let remaining = self.limit - self.attempts;
-        // Follow-ups steer searches; only the owner's questions reserve reads.
         let unresolved = (0..self.questions.len())
             .filter(|&i| self.parent(i).is_none() && self.unresolved(i))
             .count() as u32;
@@ -490,7 +488,6 @@ impl State {
             !input.conflicting || bodies.len() >= 2,
             "A conflict requires at least two distinct observed bodies"
         );
-        // Do not let a later model attempt silently turn a recorded conflict into agreement.
         ensure!(
             input.conflicting || !self.bindings[index].as_ref().is_some_and(|b| b.conflicting),
             "A recorded conflict remains unresolved for this research task"
@@ -525,7 +522,6 @@ impl State {
                 continue;
             }
             if follow_up {
-                // A model-proposed sub-question is shown but never decides completeness.
                 parts.push(format!("Follow-up · {}", literal(question)));
             } else {
                 parts.push(format!("**{}**", literal(question)));
@@ -586,7 +582,7 @@ fn literal(value: &str) -> String {
 #[derive(Clone)]
 pub(crate) struct Session {
     state: Arc<Mutex<State>>,
-    // Task identity comes from the host, never a tool parameter.
+    /// Task identity comes from the host, never a tool parameter.
     durable: Option<(sqlx::SqlitePool, String)>,
 }
 
@@ -697,6 +693,7 @@ impl Session {
         }
     }
 
+    /// Serialize changes to this research session’s budget and evidence cache.
     pub(crate) fn restrict(&self, mut tools: ToolRegistry) -> ToolRegistry {
         for name in tools
             .names()
@@ -817,7 +814,6 @@ impl Session {
                 })
             });
             tools = tools.without(name);
-            // Serialize this research state's network accounting and caches.
             tools.register_exclusive_with_effect(tool, ToolEffect::Read);
         }
         tools.register_exclusive_with_effect(self.control(), ToolEffect::Read);

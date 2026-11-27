@@ -175,7 +175,6 @@ pub(crate) fn observe(name: &str, args: &Value, success: bool, error: &str) {
         if add.len() < MAX_SHAPES {
             add.insert(shape);
         }
-        // The newer verdict wins: a format that works now is no longer a rejected one.
         drop.remove(shape);
     }
 }
@@ -190,7 +189,6 @@ pub(crate) fn hint(name: &str, args: &Value) -> Option<String> {
         let Some(entry) = fields.get(&field) else {
             continue;
         };
-        // Only speak where this call's own shape is one this tool refused before.
         if !entry.rejected.contains(shape) || entry.accepted.is_empty() {
             continue;
         }

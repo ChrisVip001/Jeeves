@@ -1,3 +1,4 @@
+//! Provider errors exposed by this replay contain only the HTTP status.
 //! Opt-in live model with fixture-only web calls and a bounded request budget.
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -51,7 +52,6 @@ impl Bounded {
                 Some(sink) => self.inner.stream(request, sink).await,
                 None => self.inner.create(request).await,
             };
-            // The provider can include credential fragments in error text. Log only the status.
             let response = result.map_err(|err| {
                 *self.stopped.lock().unwrap() = Some("provider_error");
                 match err {
@@ -206,7 +206,6 @@ fn tools(server: &mut Server, pool: &[Record], deep: bool) -> Trace {
         })
         .collect::<Vec<_>>()
         .join("\n\n");
-    // The replay corpus supplies bound bodies and writes task snapshots without external reads.
     let search = search_web_with_primary(Some(Arc::new(move |_, _| {
         let result = ordered_results.clone();
         Box::pin(async move { Ok(result) })

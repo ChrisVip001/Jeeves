@@ -32,7 +32,6 @@ impl Record {
             Access => "channel",
             Throughput => "terminal-teu",
         };
-        // Public IP literal to pass the normal URL check without DNS; mock handler intercepts.
         format!("https://93.184.216.34/research-replay/{slug}")
     }
 
@@ -90,7 +89,6 @@ fn install(
                 .collect::<Vec<_>>()
                 .join("\n\n"))
         } else {
-            // A scripted attempt to fetch a withheld record is a broken fixture.
             let record = ranking
                 .iter()
                 .find(|record| record.url() == input)
@@ -286,12 +284,11 @@ async fn pause_after_first_read(
     (home, workspace, turn)
 }
 
+/// Stop the dedicated runtime and its input watcher before reopening the same database.
 #[tokio::test]
 async fn task_reopen_preserves_unresolved_throughput_and_the_original_fetch() {
     use jeeves_state::TaskStatus;
     let ranking = [Traffic, Mirror, Access, Throughput];
-    // Dropping a Server handle alone does not stop its spawned input watcher.
-    // Shut down its dedicated runtime before opening the same database again.
     let (_home, workspace, turn) = std::thread::spawn(move || {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()

@@ -174,7 +174,6 @@ fn the_guard_advises_for_the_failure_cause_not_a_generic_detour() {
         ]),
         FailureKind::Permission
     );
-    // A 403 is a permission problem even though it is also an HTTP status.
     assert_eq!(
         streak(["Error: 403", "Error: 403", "Error: 403"]),
         FailureKind::Permission
@@ -195,7 +194,6 @@ fn the_guard_advises_for_the_failure_cause_not_a_generic_detour() {
         ]),
         FailureKind::State
     );
-    // Mixed causes must not advise for whichever error came last.
     assert_eq!(
         streak([
             "Error: timed out",
@@ -226,7 +224,6 @@ fn a_success_clears_the_recorded_failure_cause() {
         );
     }
     guard.observe("read_file", &json!({"path": "c"}), "contents", true);
-    // The streak restarts, so a later unrelated cause is reported on its own terms.
     let mut verdict = GuardVerdict::Ok;
     for path in ["d", "e", "f"] {
         verdict = guard.observe(

@@ -1542,7 +1542,6 @@ async fn evidence_gate_uses_model_selected_reads_and_never_streams_the_proposed_
 
     let source = "https://registry.example/packages/widget";
     let mut tools = jeeves_tools::ToolRegistry::new();
-    // A host-controlled handler fixture supplies provenance separately from the body.
     tools.register(jeeves_tools::Tool {
         name: "fetch_url".into(),
         description: "Read a package registry source".into(),

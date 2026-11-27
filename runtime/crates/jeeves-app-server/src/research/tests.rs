@@ -399,7 +399,6 @@ fn follow_ups_steer_gaps_without_deciding_completeness() {
         state.follow_up(json!({"action":"followup","question":question,"text":text}))
     };
     add(&mut state, 1, "What drove 2025 output growth?").unwrap();
-    // Duplicates, nesting, unknown ids and a third follow-up are refused.
     assert!(add(&mut state, 1, "what drove 2025 output growth?").is_err());
     assert!(add(&mut state, 2, "Nested sub-question?").is_err());
     assert!(add(&mut state, 9, "Unknown parent?").is_err());
@@ -417,14 +416,12 @@ fn follow_ups_steer_gaps_without_deciding_completeness() {
         "https://example.test/report",
         &format!("{output} {driver}"),
     );
-    // Answering a follow-up alone does not complete the owner's question.
     state
         .record(json!({"action":"record","question":2,"citations":[{"source":1,"quote":driver}]}))
         .unwrap();
     let (text, complete) = state.render();
     assert!(!complete);
     assert!(text.contains("Follow-up · What drove 2025 output growth?"));
-    // The owner's question is complete even while one follow-up stays open.
     state
         .record(json!({"action":"record","question":1,"citations":[{"source":1,"quote":output},{"source":1,"quote":driver}]}))
         .unwrap();
@@ -440,14 +437,12 @@ fn restored_follow_up_lineage_is_checked() {
         .follow_up(json!({"action":"followup","question":1,"text":"Narrower A?"}))
         .unwrap();
     let mut data = serde_json::to_value(&state).unwrap();
-    // Stored indexes are zero-based: a forward parent becomes an owner question again.
     data["parents"] = json!([null, 2, 0]);
     let restored = serde_json::from_value::<State>(data.clone())
         .unwrap()
         .restore();
     assert_eq!(restored.parent(1), None);
     assert_eq!(restored.parent(2), Some(0));
-    // A follow-up of a follow-up is not kept.
     data["parents"] = json!([null, 0, 1]);
     let nested = serde_json::from_value::<State>(data).unwrap().restore();
     assert_eq!(nested.parent(1), Some(0));

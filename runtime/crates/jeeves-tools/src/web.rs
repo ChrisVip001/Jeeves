@@ -713,7 +713,7 @@ pub enum WebReceipt {
     SearchLeads,
     Page {
         requested: String,
-        // Host extractors currently return only text, without an effective URL.
+        /// Host extractors currently return only text, without an effective URL.
         effective: Option<String>,
         complete: bool,
     },
@@ -1080,8 +1080,6 @@ fn render_html(html: &str, base: Option<&reqwest::Url>) -> String {
                         }
                     }
                     "a" => {
-                        // Keep context inline (e.g. a time link under a dated heading).
-                        // Only same-origin navigable destinations; never follow anything here.
                         anchor = base
                             .filter(|_| links < 100)
                             .and_then(|base| page_anchor(base, &html[i + 1..end]))
@@ -1149,7 +1147,7 @@ fn render_html(html: &str, base: Option<&reqwest::Url>) -> String {
     collapsed
 }
 
-// Quotation in attributes does not end a tag. HTML has no backslash escaping here.
+/// Quotation in attributes does not end a tag. HTML has no backslash escaping here.
 fn html_tag_end(bytes: &[u8], start: usize) -> Option<usize> {
     let mut quote = None;
     for (i, &byte) in bytes.iter().enumerate().skip(start) {

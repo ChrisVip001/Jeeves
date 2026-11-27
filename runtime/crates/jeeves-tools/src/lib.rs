@@ -611,8 +611,6 @@ impl ToolRegistry {
             return ToolOutput::failure(format!("Error: {reason}"));
         }
         let outcome = (tool.handler)(ctx, args.clone()).await;
-        // The tool's own verdict calibrates what it accepts; a hint is appended to a
-        // rejection, never used to block or rewrite a call.
         let error = outcome
             .as_ref()
             .err()
