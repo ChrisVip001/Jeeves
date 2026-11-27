@@ -4,7 +4,7 @@
 
 ## 1. Decision and scope
 
-**Recommend an independent Engine and a removable Assistant application inside the same modular Rust deployment.** Recoveries, operations and human authority must share contracts. Keep proven implementations, replace superseded execution paths. This is a design proposal, not an implementation.
+**Recommend an independent Engine and a removable Assistant application inside the same modular Rust deployment.** Recoveries, operations and human authority must share contracts. Keep proven implementations, replace superseded execution paths. The [local implementation record](migration.md#7-local-implementation-and-evidence) tracks which boundaries have landed and how they were verified.
 
 An engine-only host must create, approve, run, pause, recover and verify a task using a temporary SQLite store and a scripted model or deterministic strategy, with no Assistant, Web, device or channel package. The product must still give immediate results in chat and optionally hand off to the same durable task and return destination. One execution trace does not imply a task card for every message.
 

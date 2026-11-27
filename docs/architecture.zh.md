@@ -85,24 +85,26 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 
 ## crate 依赖图
 
-箭头读作「依赖」（取自各 crate 的 `Cargo.toml`）：
+箭头表示 workspace 内的直接生产依赖，节点名省略共同的 `jeeves-` 前缀。架构检查读取锁定的 Cargo 元数据，并检查重命名、可选、平台限定、构建及测试依赖。
 
+```text
+engine, state, protocol-noop-macros → ∅
+protocol   → protocol-noop-macros
+config     → protocol
+provider   → config, protocol
+memory     → provider, state
+agent      → protocol, provider, state
+tools      → agent, memory, protocol, provider, state
+loop       → provider, tools
+mcp        → protocol, state, tools
+connector  → config, state, tools
+app-server → agent, config, connector, engine, loop, mcp, memory, protocol, provider, state, tools
+ops        → config, connector, mcp, memory, protocol
+eval       → app-server, config, protocol, provider, state, tools
+cli        → app-server, config, connector, eval, mcp, memory, ops, protocol, provider, state, tools
 ```
-jeeves-protocol          契约（TS + JSON Schema 生成物）；无内部依赖
-jeeves-state             SQLite + FTS5(trigram)、sqlx 迁移；无内部依赖
-jeeves-config            JEEVES_* 变量，启动时读一次                       → protocol
-jeeves-provider          12 个提供方、三种线格式 + SSE                  → config, protocol
-jeeves-memory            检索、固化、压缩、Skills                       → provider, state
-jeeves-agent             确定性助手（验收检查、计划、路径包含）         → protocol, provider, state
-jeeves-tools             工具注册表 + 内置工具                          → agent, memory, provider, state
-jeeves-loop              agent 循环                                     → provider, state, tools
-jeeves-mcp               MCP 客户端 + OAuth + 记忆服务                  → state, tools
-jeeves-connector         日历/邮件/飞书连接器                            → config, state, tools
-jeeves-app-server        turn、任务、恢复、JSON-RPC                     → 以上全部
-jeeves-ops               驾驶舱后端（axum + SSE）；拉起 app-server 子进程 → config, connector, mcp, memory, protocol
-jeeves-eval              确定性评测、judge、发布门禁                    → app-server, config, memory, protocol, provider, state, tools
-jeeves-cli               `jeeves` 二进制                                   → app-server, ops, eval 及其余
-```
+
+测试额外允许 `loop → state` 和 `eval → memory`。目前 `engine` 负责单个 Runtime 的执行名额与会话互斥。宿主持有取消、插话、SQLite 事务与恢复驱动。[依赖规则](../scripts/check_architecture.py)
 
 依赖单向、从不成环。`jeeves-eval` 通过与所有客户端相同的公开 API（`Server`、`run_turn`、
 `install_provider`）驱动内核：评测能黑盒驱动的，任何前端都能。

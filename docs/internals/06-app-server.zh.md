@@ -28,7 +28,7 @@
 | 句柄 | 作用 |
 |---|---|
 | `settings: Arc<RwLock<Settings>>`、`resolved: Arc<RwLock<Option<Resolved>>>` | `config/write` 与模型切换改它们，下一轮即生效。未配置模型时 `resolved` 为 `None`：记忆与会话方法照常，只有轮次以 `PROVIDER_ERROR` 失败并说明该怎么做 |
-| `turns: Mutex<HashMap<turn_id, ActiveTurn>>` | 每个在跑的轮的取消令牌、会话 id、开始时间、插话通道 |
+| `turns: Mutex<ExecutionSlots<ActiveTurn>>` | 每个在跑的轮的取消令牌、会话 id、开始时间、插话通道 |
 | `approvals` | `turn_id → request_id → Waiting` |
 | `session_locks` | 每会话一把异步写段锁，惰性创建、永不删除（删除会让两个并发轮持有不同的锁） |
 | `activations` | 每会话的延迟工具激活表，只在内存 |
@@ -47,6 +47,12 @@ std 锁只守一次读改写，绝不跨 await。每会话写段锁覆盖历史�
 `builtin_tools` 把所有可开关的能力各建一次（`exec`、`write`、`delegate` 强制打开），每轮再按当前设置隐藏被关掉的（`enabled_tools`：`JEEVES_EXEC` 对应 `run_command` + `job`，`JEEVES_WRITE` 对应 `write_file` + `edit` + `apply_patch`，`JEEVES_DELEGATE` 对应 `delegate_task`）。因此开关在轮开始时读取，翻转无需重启。这里还装配：网页搜索、浏览器工具（仅当浏览器运行时存在）、飞书连接器（仅当白名单非空才注册）、`mcp.json` 的 MCP 工具（按独占注册，因为远端 schema 不能证明只读；连不上的服务只留一行 stderr）。`ToolCtx` 只有一个构造点（`tool_ctx`），轮与子代理共用，新增字段不会漏掉某条路径。`delegate_task` 拿到的是它注册之前的工具表副本：递归是不存在，而不是被拒绝。
 
 `resources.rs` 是变更闸门：所有会话共用一把互斥锁；有副作用的工具或运行中的后台作业持有它，第二个申请者等 2 秒，之后得到一条文本错误，提示先检查进度。
+
+### 任务执行准入
+
+交互请求立即取得会话和 Runtime 的并发名额，或收到忙碌响应。已派发及需恢复的工作在总名额耗尽时等待。领取派发记录的 worker 还需持有该轮的有效租约。状态库在一次事务中复核任务、会话、轮次和人工暂停，写入运行状态、通知地址、Run、启动输入和启动事件。契约及这次事务完成后才允许调用路由和规划模型。超时 worker 的心跳、报错与确认不能修改后继领取者的记录。[准入事务](../../runtime/crates/jeeves-state/src/admission.rs) · [租约结算](../../runtime/crates/jeeves-state/src/dispatch.rs)
+
+在首个策略检查点之前，`start_input_json` 标记准备阶段。恢复使用同一个 Run，重新读取会话历史，保留原指令、选定层级和工作目录，并比对暂存附件的 SHA-256。版本不支持、附件变化或遗留工具操作须复核。启动时发现准备阶段有用量未知的模型请求，会要求用户明确续跑。实际循环检查点提交时，工作对话与轮次取代准备标记。媒体输入不兼容时任务保留待复核，选择支持该媒体的模型后可续跑同一个 Run。旧检查点沿用已有的工作对话。[准备阶段恢复](../../runtime/crates/jeeves-app-server/src/turn/initial.rs) · [策略检查点](../../runtime/crates/jeeves-state/src/checkpoints.rs)
 
 ### 启动对账
 

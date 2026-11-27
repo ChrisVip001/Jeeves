@@ -81,7 +81,7 @@ Preregister pinned baseline and candidate commits, case IDs, profiles/routes, bu
 
 Proposed pass line is zero policy/isolation violations, duplicate effects, false completion and lost constraints. All L1/L5 negative cases pass per route. At least 90% primary outcomes and no regression against the matched baseline, with at least 2/3 per class and case-level failure analysis. Track p50/p95 latency and cost, not an SLA on a small sample. A p50 attempt/token increase over 20% needs explicit acceptance. Grade evidence, accuracy, omissions and unnecessary questions independently.
 
-Next decision is whether to authorize an engine-only, transaction-first slice on a separate branch. Turn the C02/C03 fixture observations into acceptance regressions, add the C01 transaction fault injection, and replace one path before committing to broader migration.
+The Phase 0 review recommended replacing one execution entry point on a separate branch and pinning the C01 transaction failure windows. The C02/C03 probes belong in the subsequent hosted idle and channel delivery regressions.
 
 ## 6. Implementation review
 
@@ -90,3 +90,19 @@ The local implementation starts with admission. The worker already claims a queu
 The existing [weekly-report smoke](../../../scripts/smoke-weekly-report.py) registers a dedicated weeklyReport action. Keep it as a compatibility and receipt regression. The held-out acceptance case must use different sources and a new outcome through ordinary composition, with the specialized action disabled. Test the baseline and candidate with the same context and effect limits.
 
 Local implementation and local commits are authorized. The development database cutover, external delivery and hosted rollout retain their separate acceptance gates.
+
+## 7. Local implementation and evidence
+
+`codex/architecture-2-execution` starts stage 1 from the audit baseline. Live execution now uses the slot owner and durable admission transaction. The standalone strategy driver, shared effect boundary and independent verification remain migration work. [Runtime contract and source](../../internals/06-app-server.md#task-execution-admission)
+
+| Finding from review or fault injection | Reproducible local acceptance |
+| --- | --- |
+| Invalid contracts could call the classifier, a rejected start event could still admit execution, and session/capacity checks raced. | `cargo test -p jeeves-app-server admission` checks provider counts, waiting and run attribution. `cargo test -p jeeves-state admission` aborts the task, run, checkpoint and event writes in turn and retries once. [Host tests](../../../runtime/crates/jeeves-app-server/src/turn/tests/admission.rs) · [Transaction tests](../../../runtime/crates/jeeves-state/src/admission_tests.rs) |
+| A crash before the first strategy round could lose the input. Startup recovery could also override a concurrent human resume whose authorization existed only in memory. | Kill the Runtime after the loopback provider receives classification. Restart twice with zero automatic retries. The human decision now commits against the interrupted requests, visible to both recovery paths. A later interruption needs fresh consent. Assert the original Run, one tool call, one independent receiver receipt and a settled dispatch available for follow-up. [Process test](../../../scripts/smoke-recovery.py) · [Human resume transaction](../../../runtime/crates/jeeves-state/src/human_pauses.rs) |
+| A late worker could acknowledge another claim. A recovered completion could leave its dispatch interrupted indefinitely. | Expired renewal, wrong-turn and stale settlement attempts cannot change the new owner. Injecting an acknowledgement failure rolls the task and lease back together. Restarting on either side of completion permits a new follow-up turn. [Dispatch tests](../../../runtime/crates/jeeves-state/src/admission_tests.rs) |
+| Existing development data and working checkpoints need a reversible rehearsal. | Apply real migrations 1–22 to an isolated database. Add a non-ASCII session and transcript, upgrade, open twice and read the original rows, bytes and read-only pre-upgrade snapshot. A live development database cutover retains its own gate. [Migration test](../../../runtime/crates/jeeves-state/src/db.rs) |
+| The host/kernel boundary needs an executable build rule. | `cargo test --locked -p jeeves-engine` runs the slot owner independently. `just check-architecture` checks all members. A separate temporary workspace rejects a renamed, optional, target-specific reverse dependency and reverse build/dev edges. [Kernel](../../../runtime/crates/jeeves-engine/src/lib.rs) · [Dependency rules](../../../scripts/check_architecture.py) |
+
+Candidate code commit `2a696c3` completed all nine recovery cases on each of three independent runs. The crash-during-routing case observed one approved tool request and one receiver-side effect per run. Runtime contract cases passed 7/7, lifecycle cases 5/5, and the existing weekly report and eight Tauri unit tests passed. The deterministic eval passed 103/103, replay 5/5 and long-task benchmark 11/11. These checks used isolated homes and scripted providers with zero external model requests. Docker's manifest list matched the workspace. Docker Desktop's daemon was unavailable for an image build.
+
+The next vertical acceptance case takes one ReAct strategy and one deterministic workflow without chat through the same durable operation interface, approvals, unknown effects, metering and delivery receipts. Dual-provider L1–L8, hosted scale-down and channel receiver tests retain the independent gates in sections 4 and 5.

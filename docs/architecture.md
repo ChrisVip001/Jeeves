@@ -100,26 +100,26 @@ worker, the ledger writer and the memory-center read surface. HTTP handlers live
 
 ## Crate dependency graph
 
-Arrows read "depends on" (taken from the crates' `Cargo.toml`):
+The arrows show direct production dependencies within the workspace. Names omit the common `jeeves-` prefix. The architecture check reads locked Cargo metadata and checks renamed, optional, platform-specific, build and test edges.
 
+```text
+engine, state, protocol-noop-macros → ∅
+protocol   → protocol-noop-macros
+config     → protocol
+provider   → config, protocol
+memory     → provider, state
+agent      → protocol, provider, state
+tools      → agent, memory, protocol, provider, state
+loop       → provider, tools
+mcp        → protocol, state, tools
+connector  → config, state, tools
+app-server → agent, config, connector, engine, loop, mcp, memory, protocol, provider, state, tools
+ops        → config, connector, mcp, memory, protocol
+eval       → app-server, config, protocol, provider, state, tools
+cli        → app-server, config, connector, eval, mcp, memory, ops, protocol, provider, state, tools
 ```
-jeeves-protocol          the contract (TS + JSON Schema artifacts); no internal deps
-jeeves-state             SQLite + FTS5(trigram), sqlx migrations; no internal deps
-jeeves-config            JEEVES_* variables, read once at boot            → protocol
-jeeves-provider          12 providers, three wire formats + SSE        → config, protocol
-jeeves-memory            retrieval, consolidation, compaction, Skills       → provider, state
-jeeves-agent             deterministic helpers (acceptance checks,     → protocol, provider, state
-                         plans, path containment)
-jeeves-tools             tool registry + built-in tools                → agent, memory, provider, state
-jeeves-loop              the agent loop                                → provider, state, tools
-jeeves-mcp               MCP client + OAuth + memory server            → state, tools
-jeeves-connector         calendar/email/Feishu connectors               → config, state, tools
-jeeves-app-server        turns, tasks, recovery, JSON-RPC              → all of the above
-jeeves-ops               private HTTP API (axum + SSE); spawns        → config, connector, mcp, memory, protocol
-                         the app-server subprocess
-jeeves-eval              deterministic evals, judge, release gate      → app-server, config, memory, protocol, provider, state, tools
-jeeves-cli               the `jeeves` binary                              → app-server, ops, eval and the rest
-```
+
+Tests additionally allow `loop → state` and `eval → memory`. Today `engine` owns live execution slots and per-session exclusion within one Runtime. The host owns cancellation, steering, SQLite integration and the recovery driver. [Dependency rules](../scripts/check_architecture.py)
 
 Dependencies point one way and never cycle. `jeeves-eval` drives the core through the same
 public API (`Server`, `run_turn`, `install_provider`) as every client: whatever an eval can

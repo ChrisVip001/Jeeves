@@ -28,7 +28,7 @@ The deterministic half lives in `runtime/crates/jeeves-agent/src/`: `verify.rs` 
 | Handle | Role |
 |---|---|
 | `settings: Arc<RwLock<Settings>>`, `resolved: Arc<RwLock<Option<Resolved>>>` | `config/write` and model switches mutate them; the next turn sees the change. `resolved` is `None` when no model is configured: memory and session methods still work, only turns fail with `PROVIDER_ERROR` and say what to do |
-| `turns: Mutex<HashMap<turn_id, ActiveTurn>>` | cancellation token, session id, start time and steering channel of each live turn |
+| `turns: Mutex<ExecutionSlots<ActiveTurn>>` | cancellation token, session id, start time and steering channel of each live turn |
 | `approvals` | `turn_id → request_id → Waiting` |
 | `session_locks` | one async write-section lock per session, created lazily and never removed (removing one would let two concurrent turns hold different locks) |
 | `activations` | per-session deferred-tool activations, in memory only |
@@ -47,6 +47,12 @@ Std locks are held only for a read-modify-write and never across an await. The p
 `builtin_tools` builds every switchable capability once, with `exec`, `write` and `delegate` forced on; each turn then hides what the current settings leave off (`enabled_tools`: `run_command` + `job` for `JEEVES_EXEC`, `write_file` + `edit` + `apply_patch` for `JEEVES_WRITE`, `delegate_task` for `JEEVES_DELEGATE`). Switches are therefore read at turn start and flipping one needs no restart. Also assembled here: web search, browser tools (only when the browser runtime is present), the Feishu connector (registered only with a non-empty allowlist), MCP tools from `mcp.json` (registered exclusive because remote schemas do not prove read-only behavior; an unreachable server leaves one stderr line). `ToolCtx` has one construction site (`tool_ctx`), shared by turns and subagents, so a new field cannot be missed on one path. `delegate_task` receives a copy of the table taken before it is registered: recursion does not exist, rather than being denied.
 
 `resources.rs` is the mutation gate: one mutex shared by all sessions; an effectful tool or a running background job holds it, a second claimant waits 2 s and then gets a text error telling it to inspect progress.
+
+### Task execution admission
+
+An interactive request acquires its session and Runtime capacity together or receives a busy response. Dispatched work and recovery wait for a free slot when the Runtime is at capacity. A dispatched worker must also own the live lease for that turn. One state transaction rechecks the task, session, turn and human pause before recording the running task, notification destination, Run, start input and start event. Routing and planning may call a model only after the contract check and this commit. A late worker cannot renew, flag or acknowledge its successor's claim. [Admission transaction](../../runtime/crates/jeeves-state/src/admission.rs) · [Lease settlement](../../runtime/crates/jeeves-state/src/dispatch.rs)
+
+Before the first strategy checkpoint, `start_input_json` identifies the preparation phase. Recovery keeps the Run, reloads session history, retains the assignment, selected tier and working directory, and checks staged attachments against their SHA-256 digests. An unsupported version, changed attachment or existing tool operation requires review. Interrupted preparatory model requests with unknown usage require explicit human resumption. The first strategy checkpoint replaces the preparation marker with working messages and round identity. A refused media input leaves the task open for review. Selecting a compatible model and resuming reuses the same Run. Older checkpoints keep their original working messages. [Preparation recovery](../../runtime/crates/jeeves-app-server/src/turn/initial.rs) · [Strategy checkpoints](../../runtime/crates/jeeves-state/src/checkpoints.rs)
 
 ### Startup reconciliation
 
