@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 use super::{
     FinishedTurn, FullTurn, TurnFrame, TurnGuard, checkpoint_outlet, driver, fail_turn,
-    finalize_turn, full_turn, load_plan, new_turn_id, open_run, resolve_attachments,
-    resolve_turn_cwd, retry_outlet, session_cwd,
+    finalize_turn, full_turn, load_plan, new_turn_id, resolve_attachments, resolve_turn_cwd,
+    retry_outlet, session_cwd,
 };
 use crate::{EventSink, Server, route};
 
@@ -57,7 +57,7 @@ pub(crate) async fn run_turn_inner(
         }
     }
 
-    let task = if let Some(dispatch) = &dispatch {
+    let mut task = if let Some(dispatch) = &dispatch {
         server.tasks.get(&dispatch.task_id).await
     } else if interaction
         .as_ref()
@@ -109,25 +109,6 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
                 .map(|turn| jeeves_protocol::interaction_turn_id(turn.message_id, turn.channel))
         })
         .unwrap_or_else(new_turn_id);
-    let classifier = super::meter::for_owner(
-        &server.pool,
-        &resolved,
-        &session_id,
-        &turn_id,
-        task.as_ref().map(|t| t.id.as_str()),
-        None,
-        "routing",
-    );
-    let (resolved, turn_route) = server
-        .resolved_for_turn(resolved, &classifier, &params.message, tier.as_deref())
-        .await;
-
-    let line = super::capability::required_line(params.attachments.as_deref());
-    let (resolved, line_route) = server.resolved_for_line(resolved, line);
-    let turn_route = line_route.or(turn_route);
-
-    let user_images = resolve_attachments(server, &params, &resolved.provider_id, resolved.vision)?;
-
     let task_lock = task
         .as_ref()
         .map(|task| server.session_write_lock(&format!("task-control:{}", task.id)));
@@ -135,15 +116,19 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
         Some(lock) => Some(lock.lock().await),
         None => None,
     };
-    if let Some(task) = &task {
-        crate::task::integration::require_integrated(server, &task.id).await?;
-        let current = server.tasks.get(&task.id).await.map_err(|e| ErrorObject {
-            code: codes::INTERNAL_ERROR,
-            message: format!("Cannot recheck task admission: {e}"),
-            data: None,
-        })?;
+    if let Some(selected) = &task {
+        crate::task::integration::require_integrated(server, &selected.id).await?;
+        let current = server
+            .tasks
+            .get(&selected.id)
+            .await
+            .map_err(|e| ErrorObject {
+                code: codes::INTERNAL_ERROR,
+                message: format!("Cannot recheck task admission: {e}"),
+                data: None,
+            })?;
         let dispatched = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone())
-            .get(&task.id)
+            .get(&selected.id)
             .await
             .map_err(|e| ErrorObject {
                 code: codes::INTERNAL_ERROR,
@@ -164,6 +149,7 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
                 data: None,
             });
         }
+        task = current;
     }
 
     if let Some(task) = &task
@@ -172,14 +158,6 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
         crate::task::recovery::require_known(&checkpoint)?;
     }
 
-    if let Err(why) = server.turn_capacity() {
-        eprintln!("(jeeves) turn refused: {why}");
-        return Err(ErrorObject {
-            code: codes::SESSION_BUSY,
-            message: why,
-            data: None,
-        });
-    }
     if let Err(why) = server.home_capacity().await {
         eprintln!("(jeeves) turn refused: {why}");
         return Err(ErrorObject {
@@ -188,16 +166,14 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
             data: None,
         });
     }
-    let (interrupt, steering) =
-        server
-            .begin_turn(&turn_id, &session_id)
-            .map_err(|holder| ErrorObject {
-                code: codes::SESSION_BUSY,
-                message: format!(
-"A turn is already running in this session ({holder}) — wait for it to finish, or add a line with turn/steer; it is picked up on the turn's next round."
-                ),
-                data: None,
-            })?;
+    let (interrupt, steering) = server.begin_turn(&turn_id, &session_id).map_err(|reason| {
+        eprintln!("(jeeves) turn refused: {reason}");
+        ErrorObject {
+            code: codes::SESSION_BUSY,
+            message: reason,
+            data: None,
+        }
+    })?;
     let _guard = TurnGuard {
         server,
         turn_id: turn_id.clone(),
@@ -208,35 +184,69 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
         Some(task) => crate::task::contract::admit(server, sink, task).await?,
         None => Vec::new(),
     };
-    if let Some(task) = &task {
-        match server.tasks.set_running(&task.id, &turn_id).await {
-            Ok(()) => {
-                if let Ok(Some(row)) = server.tasks.get(&task.id).await {
-                    crate::task::notify(sink, &row, None);
-                }
-            }
-            Err(e) => {
-                return Err(ErrorObject {
-                    code: codes::INTERNAL_ERROR,
-                    message: format!(
-                        "Task heartbeat could not be recorded; execution stopped: {e}"
-                    ),
-                    data: None,
-                });
-            }
-        }
-    }
-    drop(task_guard);
     let task_id = task.as_ref().map(|task| task.id.clone());
+    let run_id = if let Some(task) = &task {
+        let target = server
+            .notifier
+            .as_ref()
+            .and_then(|notifier| notifier.delivery_target());
+        jeeves_state::admission::TaskRunAdmission {
+            task_id: &task.id,
+            session_id: &session_id,
+            turn_id: &turn_id,
+            run_id: &turn_id,
+            expected_status: task.status,
+            dispatched: dispatch.is_some(),
+            notify_requested: server.notifier.is_some(),
+            notify_target: target.as_deref(),
+        }
+        .commit(&server.pool)
+        .await
+        .map_err(crate::rpc_error::internal)?;
+        if let Ok(Some(row)) = server.tasks.get(&task.id).await {
+            crate::task::notify(sink, &row, None);
+        }
+        Some(turn_id.clone())
+    } else {
+        None
+    };
+    drop(task_guard);
 
-    let run_id = open_run(server, task.as_ref(), &turn_id, &session_id).await;
-    if task.is_some() && run_id.is_none() {
-        return Err(ErrorObject {
-            code: codes::INTERNAL_ERROR,
-            message: "Task run could not be recorded; execution stopped".into(),
-            data: None,
-        });
-    }
+    let classifier = super::meter::metered(
+        &server.pool,
+        &resolved,
+        &session_id,
+        &turn_id,
+        run_id.as_deref(),
+        "routing",
+    );
+    let (resolved, turn_route) = server
+        .resolved_for_turn(resolved, &classifier, &params.message, tier.as_deref())
+        .await;
+
+    let line = super::capability::required_line(params.attachments.as_deref());
+    let (resolved, line_route) = server.resolved_for_line(resolved, line);
+    let turn_route = line_route.or(turn_route);
+
+    let user_images =
+        match resolve_attachments(server, &params, &resolved.provider_id, resolved.vision) {
+            Ok(images) => images,
+            Err(error) => {
+                if let Some(task_id) = &task_id {
+                    fail_turn(
+                        server,
+                        sink,
+                        &turn_id,
+                        run_id.as_deref(),
+                        Some(task_id),
+                        &error.message,
+                    )
+                    .await;
+                }
+                return Err(error);
+            }
+        };
+
     let planner = super::meter::metered(
         &server.pool,
         &resolved,

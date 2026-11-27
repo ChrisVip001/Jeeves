@@ -18,7 +18,6 @@ pub(crate) use lifecycle::checkpoint_outlet;
 pub(crate) use lifecycle::drain_queue;
 pub(crate) use lifecycle::fail_turn;
 pub(crate) use lifecycle::new_turn_id;
-use lifecycle::open_run;
 use lifecycle::retry_outlet;
 mod accounting;
 pub(crate) mod meter;

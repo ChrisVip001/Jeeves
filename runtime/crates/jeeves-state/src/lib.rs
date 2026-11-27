@@ -13,6 +13,7 @@
 //!   * `chat`      the conversation *view* + sessions (a session is just a tag on chat_log)
 //!   * `fts`       turn human input into a safe FTS5 query string
 
+pub mod admission;
 pub mod approvals;
 pub mod artifacts;
 pub mod chat;

@@ -1296,8 +1296,8 @@ async fn one_turn_at_a_time_per_session() {
     let holder = server
         .begin_turn("t2", "s1")
         .expect_err("a second turn on the same session must be refused");
-    assert_eq!(
-        holder, "t1",
+    assert!(
+        holder.contains("(t1)"),
         "the refusal has to carry the occupant's turn id"
     );
 
@@ -1960,20 +1960,14 @@ async fn interrupted_queue_claim_is_visible_and_is_not_replayed() {
 #[tokio::test]
 async fn the_turn_cap_refuses_at_the_limit_and_frees_on_finish() {
     let server = server(Arc::new(Mock::new(vec![]))).await;
-    assert!(server.turn_capacity().is_ok(), "no cap by default");
     let mut settings = server.settings();
     settings.max_concurrent_turns = 1;
     server.set_settings(settings);
-    assert!(server.turn_capacity().is_ok(), "nothing is running yet");
-    server
-        .begin_turn("t_cap", "a")
-        .expect("the session is idle");
-    assert!(server.turn_capacity().is_err(), "the cap is reached");
+    server.begin_turn("t_cap", "a").unwrap();
+    let reason = server.begin_turn("t_next", "b").unwrap_err();
+    assert!(reason.contains("JEEVES_MAX_TURNS"));
     server.finish_turn("t_cap");
-    assert!(
-        server.turn_capacity().is_ok(),
-        "finishing a turn frees the slot"
-    );
+    server.begin_turn("t_next", "b").unwrap();
 }
 
 #[tokio::test]
@@ -2125,3 +2119,5 @@ async fn a_video_attachment_is_a_path_in_the_message_not_a_fake_image() {
         .collect();
     assert!(images.is_empty(), "a .mp4 must never become an Image block");
 }
+
+mod admission;

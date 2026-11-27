@@ -290,12 +290,28 @@ impl Server {
         turn_id: &str,
         session_id: &str,
     ) -> Result<(Arc<Interrupt>, Arc<Mutex<Steering>>), String> {
+        let cap = self
+            .settings
+            .read()
+            .expect("settings lock")
+            .max_concurrent_turns;
         let mut turns = self
             .turns
             .lock()
             .expect("the turns lock should not be poisoned");
         if let Some((holder, _)) = turns.iter().find(|(_, turn)| turn.session_id == session_id) {
-            return Err(holder.clone());
+            return Err(format!(
+                "A turn is already running in this session ({holder}) — wait for it to finish, or add a line with turn/steer; it is picked up on the turn's next round."
+            ));
+        }
+        if turns.contains_key(turn_id) {
+            return Err(format!("Turn {turn_id} already has an active execution"));
+        }
+        if cap > 0 && turns.len() >= cap as usize {
+            return Err(format!(
+                "{} turns are already running (limit {cap}, JEEVES_MAX_TURNS); try again when one finishes",
+                turns.len()
+            ));
         }
         let interrupt = Interrupt::new();
         let steering = Steering::new();
@@ -309,22 +325,6 @@ impl Server {
             },
         );
         Ok((interrupt, steering))
-    }
-
-    /// The per-tenant cap on simultaneous turns (`JEEVES_MAX_TURNS`, 0 = none). `Err` carries the
-    /// reason the caller shows: a turn over the cap is refused, never queued behind the user's back.
-    pub(crate) fn turn_capacity(&self) -> Result<(), String> {
-        let cap = self.settings().max_concurrent_turns;
-        if cap <= 0 {
-            return Ok(());
-        }
-        let running = self.active_turns(None).len();
-        if running >= cap as usize {
-            return Err(format!(
-                "{running} turns are already running (limit {cap}, JEEVES_MAX_TURNS); try again when one finishes"
-            ));
-        }
-        Ok(())
     }
 
     /// The per-tenant cap on the home directory (`JEEVES_HOME_MAX_MB`, 0 = none). Over the cap a new turn is

@@ -4,7 +4,6 @@ use jeeves_protocol::{
     RequestId, RetryNotification, ServerNotification, TurnCheckpointedNotification,
     TurnStartParams, codes,
 };
-use jeeves_state::TaskRow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -191,52 +190,6 @@ pub(super) fn spawn_queued_turn(server: Server, row: jeeves_state::QueuedMessage
         }
         drain_queue(&server, &session_id).await;
     });
-}
-
-/// Open this turn's run. The run id **is** the turn id: a run and the turn carrying it are the
-/// same attempt, so a checkpoint written inside it always points at the right row. A task-less
-/// turn has no run at all — an ordinary chat has nothing to account for.
-pub(super) async fn open_run(
-    server: &Server,
-    task: Option<&TaskRow>,
-    turn_id: &str,
-    session_id: &str,
-) -> Option<String> {
-    let task = task?;
-    let target = server
-        .notifier
-        .as_ref()
-        .and_then(|notifier| notifier.delivery_target());
-    if let Err(error) = server
-        .completions
-        .bind(&task.id, server.notifier.is_some(), target.as_deref())
-        .await
-    {
-        eprintln!(
-            "(jeeves) completion delivery intent could not be recorded; execution stopped: {error}"
-        );
-        return None;
-    }
-    match server
-        .runs
-        .start(turn_id, &task.id, Some(session_id), Some(turn_id))
-        .await
-    {
-        Ok(()) => {
-            if let Err(error) = server
-                .events
-                .append(&task.id, Some(turn_id), "run_started", None)
-                .await
-            {
-                eprintln!("(jeeves) task run start event could not be recorded: {error}");
-            }
-            Some(turn_id.to_string())
-        }
-        Err(e) => {
-            eprintln!("(jeeves) run record could not be opened (this turn is unaccounted): {e}");
-            None
-        }
-    }
 }
 
 /// A turn that failed inside the loop (model died, graph blew up): close the checkpoint, the

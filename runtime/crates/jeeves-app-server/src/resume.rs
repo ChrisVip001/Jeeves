@@ -417,10 +417,8 @@ pub(crate) async fn resume_turn(
     };
     let (interrupt, steering) = match server.begin_turn(&turn_id, &session_id) {
         Ok(pair) => pair,
-        Err(holder) => {
-            eprintln!(
-                "(jeeves) session {session_id} already has {holder} running; checkpoint {turn_id} is left for the next start"
-            );
+        Err(reason) => {
+            eprintln!("(jeeves) checkpoint {turn_id} remains open: {reason}");
             return false;
         }
     };
