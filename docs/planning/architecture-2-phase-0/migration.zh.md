@@ -149,3 +149,11 @@ Phase 0 评审提出先在独立分支替换一个执行入口，覆盖 C01 的�
 固定间隔和 cron 的飞书文字提醒在领取时点时进入私密提醒使用的同一个 Engine，两种飞书交付配置均已接入。审批卡展示账号、收件人及完整正文。适配器在消息 POST 前登记一次发送尝试，取得消息 ID 后将 ID 与待核回执一起持久化。[时点领取](../../../runtime/crates/jeeves-state/src/responsibility_runs.rs) · [飞书收件适配器](../../../runtime/crates/jeeves-app-server/src/responsibility/periodic/feishu.rs) · [人工核对与恢复](../../operations.zh.md#周期委托升级)
 
 运行 `just smoke-periodic-feishu`，回环接收端在应答前统计每个消息 POST。测试在等待审批时及重启后重复触发同一时点，并用接收端实际收到的消息核对报告。在取令牌时杀掉进程，当时消息 POST 为零，恢复需重新审批。接收端收件后、应答前杀进程，最终只有一次 POST，委托暂停。消息 ID 已保存后杀进程，恢复只增加一次 GET。另测发送应答丢失、读回应答丢失、正文不符、POST 重定向、拒绝审批和审批预览后更换账号。后一到期时点独立请求审批。上述测试使用真实渠道代码和隔离账号，模型请求均为零。[进程故障测试](../../../scripts/smoke-periodic-feishu.py)
+
+## 12. 飞书研究周报
+
+既有 weeklyReport 登记入口和周期 verifiedSummary 计划在领取时进入 Engine。沿用原有证据校验，核对授权 URL、时间窗口、快照摘要和逐字引文。生成前冻结证据、委托目标和模型，登记本期唯一一次模型请求。Engine 在同一事务中保存完整提案与报告正文，再由既有飞书收件适配器执行审批、单次发送和读回。数据库升级保留旧提醒的原文、检查点和远端消息 ID。[周报生成](../../../runtime/crates/jeeves-app-server/src/responsibility/periodic/weekly.rs) · [数据迁移](../../../runtime/crates/jeeves-state/migrations/0027_periodic_research.sql)
+
+用既有入口登记两条隔离委托，真实 DeepSeek Flash 均从已保存的证据中区分出「Atlas 完成 12 项审查」和「2 项发现仍待独立核实」。两例各请求模型一次，均返回 HTTP 200，各向受控接收端发送一次消息 POST。第一例在生成后终止 Runtime，删除原 claims 文件，重复触发同一时点；重启后审批正文逐字相同，收件读回成功。第二例在收件后丢弃发送应答，委托暂停，回执保持未确认。恢复排期后再次触发原时点，生成与发送计数均未增加。最终验收前另有两次开发复验请求。[最终草稿、用量与请求标识](../../../evals/results/weekly-report-engine-live.json)
+
+运行 `just smoke-weekly-report` 可复验脚本化场景。设置 `DEEPSEEK_API_KEY` 后加 `--live` 可复验上述两个真实模型场景。两种模式共用实际工作进程、审批 RPC 和飞书适配器。另用脚本化模型验证请求发出后、草稿落盘前中断：模型请求一次，发送零次，委托暂停待核对。[进程测试](../../../scripts/smoke-weekly-report.py)

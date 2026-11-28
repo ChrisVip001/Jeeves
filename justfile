@@ -407,8 +407,8 @@ smoke-browser:
     {{ python }} {{ justfile_directory() }}/scripts/smoke-remote-browser.py
 
 # Resident research report with a loopback Feishu service and real approval/read-back.
-smoke-weekly-report: build
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-weekly-report.py
+smoke-weekly-report *args: build
+    {{ python }} {{ justfile_directory() }}/scripts/smoke-weekly-report.py {{ args }}
 
 # Count actual message POSTs while killing the scheduled worker around remote acceptance.
 smoke-periodic-feishu: build

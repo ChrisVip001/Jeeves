@@ -1,188 +1,433 @@
 #!/usr/bin/env python3
-"""Exercise a resident Feishu research duty with temporary SQLite, JSON-RPC and loopback HTTP."""
+"""Run the registered research duty against independent model and Feishu HTTP receivers."""
+
+import argparse
 import asyncio
-from collections import Counter
+from contextlib import closing, ExitStack
 from datetime import datetime, timedelta, timezone
 import hashlib
+import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
 import threading
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('recovery', ROOT / 'scripts/smoke-recovery.py')
+spec = importlib.util.spec_from_file_location(
+    "recovery", ROOT / "scripts/smoke-recovery.py"
+)
 recovery = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(recovery)
-URL = 'https://evidence.example.test/weekly'
-QUOTE = 'The fixture completed 12 reviews.'
-CASES = {'confirmed': 'confirmed', 'denied': 'denied', 'wrong-id': 'review',
-         'lost-post': 'review', 'missing': 'review', 'mismatch': 'review',
-         'budget': 'review', 'paused': 'review', 'crash': 'review'}
+URL = "https://evidence.example.test/weekly"
+QUOTE = "Atlas completed 12 reviews. Two findings still await independent verification."
+CASES = {
+    "restart": "confirmed",
+    "lost-post": "review",
+    "model-lost": "review",
+    "denied": "denied",
+    "wrong-id": "review",
+    "missing": "review",
+    "mismatch": "review",
+    "budget": "review",
+    "paused": "review",
+    "crash": "review",
+    "draft": "draft",
+}
 
 
 def evidence(path, mode):
     path.mkdir()
-    sources = path / 'sources'
+    sources = path / "sources"
     sources.mkdir()
-    body = 'Weekly evidence. ' + QUOTE
-    digest = hashlib.sha256(body.encode()).hexdigest()
-    relative = f'sources/{digest[:16]}.txt'
-    (path / relative).write_text(body)
-    record = dict(url=URL, path=relative, sha256=digest,
-                  fetchedAt=(datetime.now(timezone.utc) - timedelta(days=1)).isoformat())
-    (sources / 'index.jsonl').write_text(json.dumps(record))
-    quote = 'The fixture completed 99 reviews.' if mode == 'mismatch' else QUOTE
-    claims = [dict(claimId='result', text=quote, quote=quote, sourceRefs=[URL])]
-    if mode != 'missing':
-        (path / 'claims.json').write_text(json.dumps(claims))
+    digest = hashlib.sha256(QUOTE.encode()).hexdigest()
+    relative = f"sources/{digest[:16]}.txt"
+    (path / relative).write_text(QUOTE)
+    record = dict(
+        url=URL,
+        path=relative,
+        sha256=digest,
+        fetchedAt=(datetime.now(timezone.utc) - timedelta(days=1)).isoformat(),
+    )
+    (sources / "index.jsonl").write_text(json.dumps(record))
+    quote = "Atlas completed 99 reviews." if mode == "mismatch" else QUOTE
+    if mode != "missing":
+        (path / "claims.json").write_text(
+            json.dumps(
+                [dict(claimId="result", text=quote, quote=quote, sourceRefs=[URL])]
+            )
+        )
 
 
-def make_due(home, only=None):
-    now = int(datetime.now(timezone.utc).timestamp()) // 60 * 60_000
-    with sqlite3.connect(home / 'state.db') as db:
-        db.execute("""UPDATE responsibilities SET enabled_ms=?,next_due_ms=?
-            WHERE (? IS NULL OR id=?) AND status='active'""", (now, now, only, only))
+class Endpoint(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
 
+    def packet(self):
+        return json.loads(self.rfile.read(int(self.headers["Content-Length"])))
 
-async def run(root, base, sends, crash_received):
-    binary = ROOT / 'target/debug/jeeves'
-    home = root / 'home'
-    home.mkdir()
-    config = dict(app_id='cli_fixture', app_secret='env:JEEVES_RECOVERY_TEST_KEY',
-                  base_url=base, receive_id_type='chat_id', live=True,
-                  allow_recipients=['oc_' + name for name in CASES])
-    (home / 'connectors.json').write_text(json.dumps({'feishu': config}))
-    app = await recovery.App.start(binary, home, root, approval='on-request')
-    answered = set()
-    try:
-        for name in CASES:
-            path = root / name
-            evidence(path, name)
-            task = await app.request('task/create', dict(title=name, cwd=str(path)))
-            await app.request('responsibility/register', dict(
-                id=name, purpose='Summarize the weekly research', sources=[URL],
-                cron='* * * * *', expiresAt='2099-01-01T00:00:00Z',
-                budget=dict(tools=1 if name == 'budget' else 2),
-                weeklyReport=dict(taskId=task['task']['id'], recipient='oc_' + name)))
-        await app.kill()
-        make_due(home)
-        app = await recovery.App.start(binary, home, root, approval='on-request')
-        first_keys = {}
-        finished = {}
-        async def observe():
-            nonlocal app
-            while len(finished) < len(CASES):
-                for name, expected in CASES.items():
-                    if name in finished:
-                        continue
-                    rows = (await app.request('responsibility/reports', {'id': name}))['reports']
-                    if not rows:
-                        continue
-                    key = first_keys.setdefault(name, rows[-1]['wakeKey'])
-                    row = next(r for r in rows if r['wakeKey'] == key)
-                    if name == 'crash' and crash_received.is_set() and row['status'] == 'sending':
-                        await app.kill()
-                        app = await recovery.App.start(binary, home, root, approval='on-request')
-                        continue
-                    request = row['approval']
-                    if request and key not in answered:
-                        assert request['turnId'] == key and request['tool'] == 'feishu_send'
-                        assert hashlib.sha256(row['body'].encode()).hexdigest() in request['argsPreview']
-                        assert 'chat_id:oc_' + name in request['argsPreview']
-                        if name == 'paused':
-                            await app.request('responsibility/setPaused', {'id': name, 'paused': True})
-                        result = await app.request('approval/respond', dict(turnId=key,
-                            requestId=request['requestId'], approved=name != 'denied',
-                            remember='once', version=request['version']))
-                        assert result['accepted']
-                        answered.add(key)
-                    if row['status'] in ('review','confirmed','denied','draft'):
-                        assert row['status'] == expected, (name, row)
-                        if name not in ('missing','mismatch'):
-                            assert QUOTE in row['body'] and URL in row['body']
-                        else:
-                            assert row['body'] is None
-                        assert row['toolsUsed'] == (2 if name in ('confirmed','wrong-id','lost-post','crash') else 1), (name, row)
-                        await app.request('responsibility/setPaused', {'id': name, 'paused': True})
-                        finished[name] = row
-                await asyncio.sleep(.05)
-        await asyncio.wait_for(observe(), 90)
-        await app.kill()
-        config['live'] = False
-        (home / 'connectors.json').write_text(json.dumps({'feishu': config}))
-        app = await recovery.App.start(binary, home, root)
-        task = await app.request('task/create', dict(title='Draft only', cwd=str(root / 'confirmed')))
-        await app.request('responsibility/register', dict(id='draft', purpose='Local weekly draft',
-            sources=[URL], cron='* * * * *', expiresAt='2099-01-01T00:00:00Z', budget=dict(tools=1),
-            weeklyReport=dict(taskId=task['task']['id'],recipient='oc_confirmed')))
-        await app.kill()
-        make_due(home, 'draft')
-        app = await recovery.App.start(binary, home, root)
-        async def draft():
-            while True:
-                rows = (await app.request('responsibility/reports', {'id':'draft'}))['reports']
-                if rows and rows[0]['status'] == 'draft':
-                    assert rows[0]['approval'] is None and QUOTE in rows[0]['body']
-                    return
-                await asyncio.sleep(.1)
-        await asyncio.wait_for(draft(), 40)
-        await app.kill()
-        with sqlite3.connect(home / 'state.db') as db:
-            confirmed = [(r,s) for r,s in db.execute("SELECT ref,status FROM receipts ORDER BY ref")]
-            assert ('feishu:om_confirmed','confirmed') in confirmed
-            assert ('feishu:om_wrong-id','failed') in confirmed
-            assert db.execute("SELECT COUNT(*) FROM action_grants WHERE revoked_version>0 AND content_hash IS NOT NULL").fetchone()[0] >= 4
-        assert sends == Counter({n: 1 for n in ('confirmed','wrong-id','lost-post','crash')}), sends
-    finally:
-        await app.kill()
-
-
-def main():
-    sends = Counter()
-    crash_received = threading.Event()
-    release = threading.Event()
-    class Feishu(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+    def reply(self, packet, status=200):
+        data = json.dumps(packet).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except ConnectionError:
             pass
 
-        def reply(self, payload):
-            data = json.dumps(payload).encode()
-            self.send_response(200)
-            self.send_header('Content-Length', str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
 
-        def do_POST(self):
-            packet = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-            if self.path.endswith('/internal'):
-                self.reply(dict(code=0, tenant_access_token='fixture'))
-                return
-            name = packet['receive_id'].removeprefix('oc_')
-            assert QUOTE in json.loads(packet['content'])['text']
-            sends[name] += 1
-            if name == 'crash':
-                crash_received.set()
-                release.wait(15)
-                return
-            if name != 'lost-post':
-                self.reply(dict(code=0, data=dict(message_id='om_' + name)))
+class Feishu(Endpoint):
+    def do_POST(self):
+        packet = self.packet()
+        if self.path.endswith("/internal"):
+            self.reply(dict(code=0, tenant_access_token="fixture"))
+            return
+        self.server.posts.append(packet)
+        assert self.headers["Authorization"] == "Bearer fixture"
+        assert self.path == "/open-apis/im/v1/messages?receive_id_type=chat_id"
+        if self.server.case == "crash":
+            self.server.received.set()
+            self.server.release.wait(30)
+        elif self.server.case != "lost-post":
+            self.reply(dict(code=0, data=dict(message_id="om_received")))
 
-        def do_GET(self):
-            message = self.path.rsplit('/',1)[-1]
-            if message == 'om_wrong-id':
-                message = 'om_other'
-            self.reply(dict(code=0, data=dict(items=[dict(message_id=message)])))
-    with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1',0), Feishu) as http:
-        threading.Thread(target=http.serve_forever, daemon=True).start()
+    def do_GET(self):
+        self.server.reads.append(self.path)
+        assert self.path == "/open-apis/im/v1/messages/om_received"
+        packet = self.server.posts[0]
+        mid = "om_other" if self.server.case == "wrong-id" else "om_received"
+        self.reply(
+            dict(
+                code=0,
+                data=dict(
+                    items=[
+                        dict(
+                            message_id=mid,
+                            chat_id=packet["receive_id"],
+                            msg_type=packet["msg_type"],
+                            body=dict(content=packet["content"]),
+                        )
+                    ]
+                ),
+            )
+        )
+
+
+class Author(Endpoint):
+    def do_POST(self):
+        packet = self.packet()
+        self.server.calls.append(packet)
+        assert len(self.server.calls) == 1, "duplicate generation"
+        assert (
+            QUOTE in packet["messages"][-1]["content"]
+            and URL in packet["messages"][-1]["content"]
+        )
+        assert not packet.get("tools") and self.path.endswith("/chat/completions")
+        if self.server.case == "model-lost":
+            self.server.received.set()
+            self.server.release.wait(30)
+            return
+        if self.server.key:
+            remote = http.client.HTTPSConnection("api.deepseek.com", timeout=90)
+            try:
+                remote.request(
+                    "POST",
+                    "/chat/completions",
+                    body=json.dumps(packet).encode(),
+                    headers={
+                        "Authorization": "Bearer " + self.server.key,
+                        "Content-Type": "application/json",
+                    },
+                )
+                response = remote.getresponse()
+                result = json.loads(response.read())
+                self.server.upstream.append((response.status, result.get("id")))
+                if response.status != 200:
+                    self.reply({"error": "upstream request failed"}, response.status)
+                    return
+            finally:
+                remote.close()
+        else:
+            result = dict(
+                choices=[
+                    dict(
+                        finish_reason="stop",
+                        message=dict(
+                            role="assistant",
+                            content="研究周报：Atlas 本期完成 12 项审查，其中两项发现仍待独立核实。",
+                        ),
+                    )
+                ],
+                usage=dict(prompt_tokens=85, completion_tokens=24),
+            )
+        self.server.drafts.append(result["choices"][0]["message"]["content"].strip())
+        self.reply(result)
+
+
+def endpoint(stack, handler, case):
+    service = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), handler))
+    service.case = case
+    service.release, service.received = threading.Event(), threading.Event()
+    thread = threading.Thread(target=service.serve_forever, daemon=True)
+    thread.start()
+    stack.callback(service.shutdown)
+    stack.callback(service.release.set)
+    return service
+
+
+async def exercise(home, name, key):
+    with ExitStack() as stack:
+        model = endpoint(stack, Author, name)
+        model.key, model.calls, model.drafts, model.upstream = key, [], [], []
+        feishu = endpoint(stack, Feishu, name)
+        feishu.posts, feishu.reads = [], []
+        config = dict(
+            app_id="cli_fixture",
+            app_secret="env:JEEVES_RECOVERY_TEST_KEY",
+            base_url=f"http://127.0.0.1:{feishu.server_port}",
+            receive_id_type="chat_id",
+            live=name != "draft",
+            allow_recipients=["oc_weekly"],
+        )
+        (home / "connectors.json").write_text(json.dumps({"feishu": config}))
+        profile = dict(
+            id="writer",
+            provider="deepseek",
+            model="deepseek-flash",
+            small_model="deepseek-flash",
+            key_source="env:JEEVES_RECOVERY_TEST_KEY",
+            base_url=f"http://127.0.0.1:{model.server_port}",
+        )
+        (home / "models.json").write_text(
+            json.dumps(dict(active="writer", profiles=[profile]))
+        )
+        root = home / "study"
+        evidence(root, name)
+
+        async def start():
+            return await recovery.App.start(
+                ROOT / "target/debug/jeeves",
+                home,
+                home,
+                approval="on-request",
+                extra_env={"JEEVES_LLM_TIMEOUT": "100"},
+            )
+
+        def db(sql, *args):
+            with closing(sqlite3.connect(home / "state.db")) as con:
+                return con.execute(sql, args).fetchall()
+
+        def replay(due):
+            with closing(sqlite3.connect(home / "state.db")) as con:
+                con.execute(
+                    "UPDATE responsibilities SET enabled_ms=?,next_due_ms=? WHERE id='weekly'",
+                    (due, due),
+                )
+                con.commit()
+
+        app = await start()
+
+        async def report_until(test):
+            async def poll():
+                while True:
+                    rows = (
+                        await app.request("responsibility/reports", {"id": "weekly"})
+                    )["reports"]
+                    if rows:
+                        assert len(rows) == 1, rows
+                        if test(rows[0]):
+                            return rows[0]
+                        assert rows[0]["status"] not in (
+                            "draft",
+                            "denied",
+                            "review",
+                            "confirmed",
+                        ), rows[0]
+                    await asyncio.sleep(0.05)
+
+            return await asyncio.wait_for(poll(), 110 if key else 20)
+
         try:
-            asyncio.run(run(Path(tmp), f'http://127.0.0.1:{http.server_port}', sends, crash_received))
+            task = await app.request("task/create", dict(title="Atlas", cwd=str(root)))
+            await app.request(
+                "responsibility/register",
+                dict(
+                    id="weekly",
+                    purpose="用中文写一份 Atlas 研究周报，区分已完成的审查和仍待核实的发现。",
+                    sources=[URL],
+                    cron="0 9 * * 1",
+                    expiresAt="2099-01-01T00:00:00Z",
+                    budget=dict(tools=1 if name in ("budget", "draft") else 2),
+                    weeklyReport=dict(taskId=task["task"]["id"], recipient="oc_weekly"),
+                ),
+            )
+            await app.kill()
+            due = int(datetime.now(timezone.utc).timestamp()) // 60 * 60_000
+            replay(due)
+            app = await start()
+            if name == "model-lost":
+                await recovery.wait_for(model.received.is_set, "generation in flight")
+                assert db(
+                    "SELECT json_extract(checkpoint,'$.phase') FROM periodic_runs"
+                ) == [("ModelPending",)]
+                await app.kill()
+                model.release.set()
+                replay(due)
+                app = await start()
+            if name not in ("model-lost", "budget", "draft", "missing", "mismatch"):
+                row = await report_until(lambda r: r["approval"])
+                original = row["body"]
+                if name == "restart":
+                    assert not feishu.posts and len(model.calls) == 1
+                    await app.kill()
+                    (root / "claims.json").unlink()
+                    replay(due)
+                    app = await start()
+                    row = await report_until(lambda r: r["approval"])
+                    assert row["body"] == original and len(model.calls) == 1
+                card = row["approval"]
+                assert (
+                    original in card["argsPreview"]
+                    and "chat_id:oc_weekly" in card["argsPreview"]
+                )
+                assert (
+                    hashlib.sha256(original.encode()).hexdigest() in card["argsPreview"]
+                )
+                if name == "paused":
+                    await app.request(
+                        "responsibility/setPaused", dict(id="weekly", paused=True)
+                    )
+                answer = await app.request(
+                    "approval/respond",
+                    dict(
+                        turnId=row["wakeKey"],
+                        requestId=card["requestId"],
+                        approved=name != "denied",
+                        remember="once",
+                        version=card["version"],
+                    ),
+                )
+                assert answer["accepted"]
+                if name == "crash":
+                    await recovery.wait_for(feishu.received.is_set, "remote accepted")
+                    await app.kill()
+                    feishu.release.set()
+                    replay(due)
+                    app = await start()
+            row = await report_until(lambda r: r["status"] == CASES[name])
+            if name in ("model-lost", "lost-post", "crash", "wrong-id"):
+                assert db("SELECT status FROM responsibilities") == [("paused",)]
+                await app.request(
+                    "responsibility/setPaused", dict(id="weekly", paused=False)
+                )
+            await app.kill()
+            replay(due)
+            app = await start()
+            if name != "paused":
+                await recovery.wait_for(
+                    lambda: (
+                        db("SELECT next_due_ms>? FROM responsibilities", due) == [(1,)]
+                    ),
+                    "repeat tick",
+                )
+            assert (
+                db("SELECT count(*) FROM wake_inbox")
+                == db("SELECT count(*) FROM periodic_runs")
+                == [(1,)]
+            )
+            assert db("SELECT count(*) FROM responsibility_runs") == [(1,)]
+            if name == "wrong-id":
+                assert db("SELECT status FROM receipts") == [("failed",)]
+            if name == "restart":
+                assert (
+                    db(
+                        "SELECT count(*) FROM action_grants WHERE revoked_version>0 AND content_hash IS NOT NULL"
+                    )[0][0]
+                    >= 1
+                )
+            expected_calls = int(name not in ("missing", "mismatch"))
+            assert len(model.calls) == expected_calls
+            assert db(
+                "SELECT count(*) FROM model_requests WHERE purpose='responsibility'"
+            ) == [(expected_calls,)]
+            posted = len(feishu.posts)
+            assert posted == int(name in ("restart", "lost-post", "crash", "wrong-id"))
+            assert row["toolsUsed"] == 1 + posted
+            if model.drafts:
+                draft = model.drafts[0]
+                assert (
+                    "Atlas" in draft
+                    and "12" in draft
+                    and (
+                        ("两" in draft or "二" in draft or "2" in draft)
+                        and ("核" in draft or "验" in draft)
+                    )
+                ), draft
+                assert (
+                    row["body"].startswith(draft)
+                    and QUOTE in row["body"]
+                    and URL in row["body"]
+                )
+            else:
+                assert row["body"] is None
+            for post in feishu.posts:
+                assert (
+                    post["receive_id"] == "oc_weekly"
+                    and json.loads(post["content"])["text"] == row["body"]
+                )
+            if row["status"] == "confirmed":
+                assert db("SELECT ref,status FROM receipts") == [
+                    ("feishu:om_received", "confirmed")
+                ]
+            else:
+                assert not db("SELECT id FROM receipts WHERE status='confirmed'")
+            result = dict(
+                case=name,
+                modelRequests=len(model.calls),
+                posts=posted,
+                reads=len(feishu.reads),
+                status=row["status"],
+                upstream=model.upstream,
+            )
+            if key:
+                assert (
+                    len(model.upstream) == 1
+                    and model.upstream[0][0] == 200
+                    and model.upstream[0][1]
+                )
+                result.update(
+                    model="deepseek-flash",
+                    draft=model.drafts[0],
+                    report=row["body"],
+                    tokens=db("SELECT input_tokens,output_tokens FROM model_requests")[
+                        0
+                    ],
+                )
+            print(json.dumps(result, ensure_ascii=False), flush=True)
         finally:
-            release.set()
-            http.shutdown()
-    print('PASS weekly report: scoped approval, source and budget checks, receipt read-back and crash recovery')
+            model.release.set()
+            feishu.release.set()
+            await app.kill()
 
-if __name__ == '__main__':
-    main()
+
+async def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="use the official DeepSeek API via DEEPSEEK_API_KEY",
+    )
+    args = parser.parse_args()
+    key = os.environ.pop("DEEPSEEK_API_KEY") if args.live else None
+    for name in ("restart", "lost-post") if args.live else CASES:
+        with tempfile.TemporaryDirectory(prefix="jeeves-weekly-") as tmp:
+            await exercise(Path(tmp), name, key)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
