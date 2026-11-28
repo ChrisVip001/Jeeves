@@ -45,16 +45,13 @@ pub(crate) fn checkpoint_outlet(
                 cp,
             )
             .await?;
-            if let Some(run_id) = run.as_deref() {
-                if let Err(error) =
+            if let Some(run_id) = run.as_deref()
+                && let Err(error) =
                     crate::task::git_checkpoint::record_boundary(&server, &turn_id, run_id, &digest)
                         .await
-                {
-                    eprintln!(
-                        "(jeeves) automatic Git checkpoint failed; stopping execution: {error}"
-                    );
-                    return Err(format!("automatic Git checkpoint failed: {error}"));
-                }
+            {
+                eprintln!("(jeeves) automatic Git checkpoint failed; stopping execution: {error}");
+                return Err(format!("automatic Git checkpoint failed: {error}"));
             }
             sink.notification(ServerNotification::TurnCheckpointed(
                 TurnCheckpointedNotification {

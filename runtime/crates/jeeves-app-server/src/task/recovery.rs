@@ -1,7 +1,7 @@
 //! Admission uses exact task/run lineage even after attention clears the live heartbeat.
 use crate::Server;
 use jeeves_protocol::{ErrorObject, codes};
-use jeeves_provider::{ContentBlock, Message};
+use jeeves_provider::Message;
 use jeeves_state::{CheckpointRow, TaskRow};
 use std::collections::BTreeMap;
 
@@ -68,30 +68,8 @@ pub(crate) fn require_known_messages(messages: &[Message]) -> Result<(), ErrorOb
     Ok(())
 }
 
-/// Pair call IDs chronologically; completed calls from earlier rounds are not uncertainty.
 pub(crate) fn pending_tools(
     messages: &[Message],
 ) -> Result<BTreeMap<&str, (&str, &serde_json::Value)>, ErrorObject> {
-    let mut pending = BTreeMap::new();
-    for message in messages {
-        for block in &message.content {
-            match block {
-                ContentBlock::ToolUse {
-                    id, name, input, ..
-                } => {
-                    if pending
-                        .insert(id.as_str(), (name.as_str(), input))
-                        .is_some()
-                    {
-                        return Err(blocked("duplicate unresolved tool call identity"));
-                    }
-                }
-                ContentBlock::ToolResult { tool_use_id, .. } => {
-                    pending.remove(tool_use_id.as_str());
-                }
-                _ => (),
-            }
-        }
-    }
-    Ok(pending)
+    jeeves_react_runtime::recovery::pending_tools(messages).map_err(blocked)
 }

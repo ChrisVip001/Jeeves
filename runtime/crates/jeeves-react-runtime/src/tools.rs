@@ -80,3 +80,19 @@ pub fn tool_ctx(
         web_receipt: None,
     }
 }
+
+pub fn register_file_writes(
+    tools: &mut ToolRegistry,
+    settings: &Settings,
+    write_approved_dirs: Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>,
+) {
+    let policy = jeeves_tools::fs_write::WritePolicy {
+        approval: settings.approval == "on-request",
+        approval_timeout_secs: settings.approval_timeout_secs,
+        extra_roots: settings.exec_writable_roots.clone(),
+        approved_dirs: write_approved_dirs,
+    };
+    tools.register_exclusive(jeeves_tools::fs_write::write_file(policy.clone()));
+    tools.register_exclusive(jeeves_tools::fs_write::edit(policy.clone()));
+    tools.register_exclusive(jeeves_tools::patch::apply_patch(policy));
+}

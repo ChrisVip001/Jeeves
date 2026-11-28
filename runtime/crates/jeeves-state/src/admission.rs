@@ -73,7 +73,19 @@ impl TaskRunAdmission<'_> {
         start_input_json: &str,
     ) -> Result<()> {
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-        self.admit_on(&mut tx, TaskExecutor::React).await?;
+        self.commit_on(&mut tx, assignment, start_input_json)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn commit_on(
+        &self,
+        conn: &mut SqliteConnection,
+        assignment: &str,
+        start_input_json: &str,
+    ) -> Result<()> {
+        self.admit_on(conn, TaskExecutor::React).await?;
         sqlx::query(
             "INSERT INTO turn_checkpoints(turn_id,session_id,run_id,user_message,messages_json,start_input_json)
              VALUES(?,?,?,?,'[]',?)"
@@ -83,9 +95,8 @@ impl TaskRunAdmission<'_> {
         .bind(self.run_id)
         .bind(assignment)
         .bind(start_input_json)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
-        tx.commit().await?;
         Ok(())
     }
 }

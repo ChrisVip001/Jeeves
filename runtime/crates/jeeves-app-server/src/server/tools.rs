@@ -239,15 +239,11 @@ pub(crate) async fn builtin_tools(
         );
     }
     if settings.write_enabled {
-        let policy = jeeves_tools::fs_write::WritePolicy {
-            approval: settings.approval == "on-request",
-            approval_timeout_secs: settings.approval_timeout_secs,
-            extra_roots: settings.exec_writable_roots.clone(),
-            approved_dirs: write_approved_dirs.clone(),
-        };
-        tools.register_exclusive(jeeves_tools::fs_write::write_file(policy.clone()));
-        tools.register_exclusive(jeeves_tools::fs_write::edit(policy.clone()));
-        tools.register_exclusive(jeeves_tools::patch::apply_patch(policy));
+        jeeves_react_runtime::tools::register_file_writes(
+            &mut tools,
+            settings,
+            write_approved_dirs.clone(),
+        );
         eprintln!(
             "(jeeves) file tools enabled: write_file / edit / apply_patch (coding tasks write only their worktree; ordinary turns use their working directory + extra roots; with no directory picked nothing can be written; on-request mode asks outside previously approved directories)"
         );

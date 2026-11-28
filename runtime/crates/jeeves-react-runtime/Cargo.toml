@@ -9,6 +9,7 @@ description = "General ReAct execution with model, permission, tool and checkpoi
 [dependencies]
 anyhow.workspace = true
 jeeves-config.workspace = true
+jeeves-engine.workspace = true
 jeeves-evidence.workspace = true
 jeeves-loop.workspace = true
 jeeves-protocol.workspace = true

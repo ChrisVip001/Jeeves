@@ -4,9 +4,15 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Standalone Engine host with a local document inbox and configured ReAct provider"
+description = "Standalone Engine host for approved document delivery and general ReAct tool tasks"
 
 [dependencies]
+jeeves-react-runtime.workspace = true
+jeeves-mcp.workspace = true
+jeeves-state.workspace = true
+jeeves-tools.workspace = true
+jeeves-loop.workspace = true
+serde.workspace = true
 anyhow.workspace = true
 jeeves-config.workspace = true
 jeeves-engine.workspace = true

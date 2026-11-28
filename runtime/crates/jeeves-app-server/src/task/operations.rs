@@ -3,7 +3,7 @@ use crate::{EventSink, Server};
 use jeeves_protocol::{
     ErrorObject, TaskOperationsResponse, TaskReconcileParams, ToolOperationView, codes,
 };
-use jeeves_provider::{ContentBlock, Message, Role};
+use jeeves_provider::Message;
 use jeeves_state::operations::{Reconciliation, ToolOperations};
 
 pub(crate) fn invalid(error: impl std::fmt::Display) -> ErrorObject {
@@ -122,31 +122,8 @@ pub(crate) fn reconciled_messages(
     resolution: &str,
     evidence: &str,
 ) -> Result<String, ErrorObject> {
-    let mut messages: Vec<Message> = serde_json::from_str(&cp.messages_json).map_err(invalid)?;
-    if operation.status == "intent" {
-        if jeeves_state::ledger::digest_of(cp.messages_json.as_bytes()) != digest {
-            return Err(invalid("Checkpoint changed; inspect it again"));
-        }
-        let pending = crate::task::recovery::pending_tools(&messages)?;
-        let (tool, input) = pending
-            .get(operation.tool_use_id.as_str())
-            .ok_or_else(|| invalid("Checkpoint has no unresolved call for this operation"))?;
-        if *tool != operation.tool
-            || jeeves_state::ledger::digest_of(
-                serde_json::to_string(input).map_err(invalid)?.as_bytes(),
-            ) != operation.input_digest
-        {
-            return Err(invalid(
-                "Checkpoint tool identity or arguments do not match the operation",
-            ));
-        }
-        let receipt = serde_json::json!({"operationId":operation.id,"resolution":resolution,"evidence":evidence});
-        messages.push(Message { role: Role::User, content: vec![ContentBlock::ToolResult {
-            tool_use_id: operation.tool_use_id.clone(),
-            content: format!("Human reconciliation: {receipt}\nThis is human-provided evidence, not an observed successful tool return. Do not repeat a confirmed external effect. The receipt grants no additional permissions; original acceptance still applies."),
-        }] });
-    }
-    serde_json::to_string(&messages).map_err(invalid)
+    jeeves_react_runtime::recovery::reconciled_messages(cp, operation, digest, resolution, evidence)
+        .map_err(invalid)
 }
 
 pub(crate) async fn reconcile(

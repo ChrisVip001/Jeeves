@@ -1,13 +1,10 @@
 //! One provider decision consumes the committed source observation and proposes one action.
 use anyhow::{Context, Result, bail, ensure};
-use jeeves_config::{
-    Settings,
-    models::{ModelOrigin, SecretStore, apply_profile, find, read_models},
-};
-use jeeves_engine::workflow::{Action, Decision, Model, Usage, digest};
+use jeeves_engine::workflow::{Action, Decision, Model, Usage};
 use jeeves_provider::{
-    ContentBlock, CreateRequest, Message, Resolved, Role, StopReason, ToolSchema, catalog::Catalog,
+    ContentBlock, CreateRequest, Message, Resolved, Role, StopReason, ToolSchema,
 };
+use jeeves_react_runtime::model::LocalProfile;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -27,35 +24,11 @@ impl React {
     }
 
     pub fn open(home: &Path, profile: &str) -> Result<Self> {
-        let models = read_models(home)?;
-        let profile = find(&models, profile).context("unknown Engine model profile")?;
-        ensure!(
-            profile.origin == ModelOrigin::Byok,
-            "standalone execution requires a user-owned model profile"
-        );
-        let mut settings = Settings::from_env();
-        settings.home = home.to_owned();
-        jeeves_config::apply_patch(&jeeves_config::read_patch(home)?, &mut settings);
-        settings.validate().map_err(anyhow::Error::msg)?;
-        apply_profile(profile, home, &mut SecretStore::auto(), &mut settings);
-        let catalog = Catalog::load(home);
-        let entry = catalog
-            .lookup(&profile.provider)
-            .context("unknown provider")?;
-        let resolved = jeeves_provider::resolve_single_attempt(&settings, &catalog)
-            .map_err(anyhow::Error::msg)?;
-        let route = digest(&[
-            "react-document-v1",
-            &serde_json::to_string(profile)?,
-            &serde_json::to_string(&entry.wire)?,
-            &resolved.model,
-            settings
-                .base_url
-                .as_deref()
-                .or(entry.base_url.as_deref())
-                .unwrap_or(""),
-        ]);
-        Ok(Self { resolved, route })
+        let local = LocalProfile::open(home, profile, "react-document-v1")?;
+        Ok(Self {
+            resolved: local.resolved,
+            route: local.route,
+        })
     }
 }
 

@@ -305,13 +305,31 @@ impl McpClient {
                 }
             };
             let root = path.parent().unwrap_or(Path::new("."));
-            for spec in config.servers {
-                if seen.insert(spec.name.clone()) {
-                    client.connect_one(root, &spec).await;
-                }
-            }
+            client.add_config(root, &config, &mut seen).await;
         }
         client
+    }
+
+    /// Connect the exact owner configuration whose resolved manifests were admitted for this run.
+    pub async fn connect_config(root: &Path, config: &Config) -> Self {
+        let mut client = Self::default();
+        client
+            .add_config(root, config, &mut std::collections::HashSet::new())
+            .await;
+        client
+    }
+
+    async fn add_config(
+        &mut self,
+        root: &Path,
+        config: &Config,
+        seen: &mut std::collections::HashSet<String>,
+    ) {
+        for spec in &config.servers {
+            if seen.insert(spec.name.clone()) {
+                self.connect_one(root, spec).await;
+            }
+        }
     }
 
     async fn connect_one(&mut self, auth_root: &Path, spec: &ServerSpec) {

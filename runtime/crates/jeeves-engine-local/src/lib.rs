@@ -1,5 +1,6 @@
 //! Standalone command host. The local OS account owns the Engine home and its human review interface.
 mod file_inbox;
+mod general;
 pub use file_inbox::FileInbox;
 mod react;
 mod store;
@@ -18,9 +19,14 @@ use std::{
 pub use store::LocalInbox;
 use store::Runs;
 
-const USAGE: &str = "start ID copy SOURCE DEST | start ID react SOURCE DEST PROFILE GOAL | drive ID | status ID | approve ID REV DIGEST | deny ID REV DIGEST | retry-model ID REV | read ID";
+const USAGE: &str = "start ID copy SOURCE DEST | start ID react SOURCE DEST PROFILE GOAL | drive ID | status ID | approve ID REV DIGEST | deny ID REV DIGEST | retry-model ID REV | read ID | general start|drive|status|reconcile ...";
 
 pub async fn command(home: &Path, args: &[String]) -> Result<()> {
+    if let Some((cmd, rest)) = args.split_first()
+        && cmd == "general"
+    {
+        return general::command(home, rest).await;
+    }
     let [cmd, id, rest @ ..] = args else {
         bail!("{USAGE}");
     };

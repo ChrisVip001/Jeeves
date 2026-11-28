@@ -22,8 +22,8 @@ CFG_ALLOWLIST = {
 }
 # Direct internal production edges. An addition is an architectural decision.
 PRODUCTION = {
-    "react-runtime": ("config", "evidence", "loop", "protocol", "provider", "state", "tools"),
-    "engine-local": ("config", "engine", "provider"),
+    "react-runtime": ("config", "engine", "evidence", "loop", "protocol", "provider", "state", "tools"),
+    "engine-local": ("config", "engine", "loop", "mcp", "provider", "react-runtime", "state", "tools"),
     "engine": (), "protocol-noop-macros": (), "state": ("engine", "evidence", "workspace"), "workspace": (), "schedule": (),
     "protocol": ("protocol-noop-macros",),
     "config": ("protocol",),

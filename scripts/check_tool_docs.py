@@ -14,7 +14,7 @@ The same number is scattered across three places and all three have to hold:
   3. **`README.md` / `README.zh.md`** — the table aimed at users.
 
 The difference between a gated tool (`run_command` and friends) and an always-on one can only
-be read out of `app-server/src/server/*.rs`: they appear in `tools.register(jeeves_tools::…::fn(…))`,
+be read from the host and shared ReAct registration code: they appear in `tools.register(jeeves_tools::…::fn(…))`,
 and `todo_write` is registered the same way yet is always on. So `ALWAYS_EXTRA` lists it
 separately and says why — writing that one fact down beats parsing the `if` conditions.
 
@@ -102,13 +102,11 @@ def build_default_names() -> list[str]:
     return names
 
 
-def app_server_names() -> set[str]:
-    """What `app-server` registers itself: `todo_write` is always on, the rest are gated."""
-    # Every module under server/ — registrations live wherever the server is assembled, and a
-    # hard-coded pair of file names meant this check broke the day those files moved.
-    text = "\n".join(
-        path.read_text(encoding="utf-8") for path in sorted((APP_SERVER / "server").glob("*.rs"))
-    )
+def registered_names() -> set[str]:
+    """Workbench registrations include the local file adapters supplied by the ReAct runtime."""
+    paths = sorted((APP_SERVER / "server").glob("*.rs"))
+    paths.append(ROOT / "runtime/crates/jeeves-react-runtime/src/tools.rs")
+    text = "\n".join(path.read_text(encoding="utf-8") for path in paths)
     return set(GATED_RE.findall(text))
 
 
@@ -134,7 +132,7 @@ def section_6_0(doc: str, name: str) -> str:
 
 def main() -> int:
     always = set(build_default_names()) | ALWAYS_EXTRA
-    registered = app_server_names()
+    registered = registered_names()
     gated = registered - always
 
     if len(always) < MIN_ALWAYS or len(gated) < MIN_GATED:
