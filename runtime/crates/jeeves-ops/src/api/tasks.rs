@@ -110,6 +110,14 @@ pub async fn task(
             Err(error) => failed(StatusCode::BAD_REQUEST, error),
         };
     }
+    if action == "runs" {
+        return super::preferences::relay::<jeeves_protocol::TaskRunsResponse>(
+            &app,
+            methods::TASK_RUNS,
+            body,
+        )
+        .await;
+    }
     if action == "artifacts" {
         return match app
             .request::<jeeves_protocol::TaskArtifactsResponse>(methods::TASK_ARTIFACTS, body)

@@ -126,7 +126,7 @@ use stream::belongs;
 mod api_tests;
 
 pub use inbox::inbox;
-pub use preferences::main_session;
+pub use preferences::{main_session, session_capabilities};
 pub use stream::{interaction, notifications};
 
 pub use preferences::pending_approvals;

@@ -1,10 +1,8 @@
 import { createApp } from "vue";
-import { initLang } from "./i18n";
 import WebControls from "./WebControls.vue";
 import "./ui/style.css";
 import "./ui/today.css";
 import "./style.css";
-import "./workspace";
+import { boot } from "./workspace";
 
-initLang();
-createApp(WebControls).mount("#web-controls");
+void boot(() => createApp(WebControls).mount("#web-controls"));

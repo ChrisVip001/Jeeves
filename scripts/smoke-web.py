@@ -252,7 +252,22 @@ def seed_mail_followups(base, home):
     return tasks
 
 
-def run(port=0, hold=False, mail_followup=False):
+def protocol_smoke(base, home):
+    import sqlite3
+    session = request(base, '/api/session/main')['sessionId']
+    def create(title):
+        return request(base, '/api/task', {'action': 'create', 'sessionId': session, 'title': title})['task']['id']
+    known, corrupt = create("Stored run history"), create("Unknown stored status")
+    with sqlite3.connect(Path(home) / 'state.db') as db:
+        for status in ('running', 'waiting', 'suspended', 'completed', 'failed', 'cancelled', 'unknown'):
+            db.execute("INSERT INTO task_runs(id, task_id, status) VALUES(?,?,?)",
+                       ('fixture-' + status, corrupt if status == 'unknown' else known, status))
+    with gateway(base, home) as (_, workspace, cookie):
+        subprocess.run(['node', str(ROOT / 'scripts/smoke-web-protocol.mjs'), workspace, known, corrupt],
+                       input=cookie, text=True, check=True, timeout=90)
+
+
+def run(port=0, hold=False, mail_followup=False, protocol=False):
     if not port:
         with socket.socket() as reservation:
             reservation.bind(('127.0.0.1', 0))
@@ -279,6 +294,9 @@ def run(port=0, hold=False, mail_followup=False):
                     time.sleep(.1)
             else:
                 raise AssertionError('Runtime startup timed out')
+            if protocol:
+                protocol_smoke(base, home)
+                return
             try:
                 request(base, '/api/session/permission?sessionId=missing', auth=False)
                 raise AssertionError('permission API must require authentication')
@@ -440,5 +458,6 @@ if __name__ == '__main__':
     parser.add_argument('--port', type=int, default=0)
     parser.add_argument('--hold', action='store_true')
     parser.add_argument('--mail-followup', action='store_true')
+    parser.add_argument('--protocol', action='store_true')
     args = parser.parse_args()
-    run(args.port, args.hold, args.mail_followup)
+    run(args.port, args.hold, args.mail_followup, args.protocol)

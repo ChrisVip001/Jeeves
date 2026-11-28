@@ -316,6 +316,7 @@ pub fn router(gate: Gate) -> Router {
         .route("/api/events", get(api::events))
         .route("/api/notifications", get(api::notifications))
         .route("/api/gateway/rpc", post(api::gateway::rpc))
+        .route("/api/session/capabilities", post(api::session_capabilities))
         .route("/api/session/main", get(api::main_session))
         .route("/api/interaction", post(api::interaction))
         .route("/api/session", get(api::session))

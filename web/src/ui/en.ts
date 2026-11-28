@@ -18,6 +18,8 @@ export const UI_EN: Record<string, string> = {
   "无法载入用量和设备。请收起后重新打开。": "Could not load usage and devices. Close and reopen this section to retry.",
   "邮件验证码": "Email code",
   "工作区正在启动，你可以先写下要交办的事。": "Your workspace is starting. You can draft your request now.",
+  "工作台与 Runtime 的协议版本不一致。": "The workbench and Runtime use different protocol versions.",
+  "无法确认工作台与 Runtime 的协议兼容性。": "The workbench could not verify protocol compatibility with the Runtime.",
   "工作区还在准备中。": "Your workspace is still starting.",
   "工作": "Work",
   "搜索事项": "Search work",

@@ -10,6 +10,8 @@ import type {
   MemoryPageResponse,
   ServerNotification,
   SessionCompactResponse,
+  SessionCapabilitiesParams,
+  SessionCapabilitiesResponse,
   SkillStatsResponse,
   SessionMessagesResponse,
   SessionGetResponse,
@@ -33,6 +35,7 @@ import type {
   TurnFollowUpResponse,
   TurnListResponse,
 } from "./protocol";
+import { PROTOCOL_VERSION } from "../../protocol/schema/typescript/v2/version.mts";
 import { jsonEvents } from "../../protocol/typescript/event-stream.mts";
 import { t } from "./i18n.ts";
 import { hostedBase, loginPage } from "./hosted.ts";
@@ -877,13 +880,15 @@ export async function reconcileTurnOperation(
 export async function preferenceRequest<T>(
   path: string,
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await apiFetch(
     path,
     body === undefined
-      ? { headers: { accept: "application/json" } }
+      ? { signal, headers: { accept: "application/json" } }
       : {
           method: "POST",
+          signal,
           headers: {
             "content-type": "application/json",
             accept: "application/json",
@@ -902,6 +907,20 @@ export async function preferenceRequest<T>(
   )
     throw new ApiError(data as ErrorObject);
   return data as T;
+}
+
+export async function verifyWorkspaceProtocol(): Promise<void> {
+  const params: SessionCapabilitiesParams = {
+    platform: "web",
+    transport: "http-sse",
+    protocolVersion: PROTOCOL_VERSION,
+    features: [],
+  };
+  const answer = await preferenceRequest<SessionCapabilitiesResponse>(
+    "/api/session/capabilities", params, AbortSignal.timeout(5000),
+  );
+  if (answer.protocolVersion !== PROTOCOL_VERSION)
+    throw new Error(t("工作台与 Runtime 的协议版本不一致。"));
 }
 
 export async function responsibilityRequest<T>(route: string, body?: unknown): Promise<T> {

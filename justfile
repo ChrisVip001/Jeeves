@@ -206,9 +206,9 @@ dashboard-build: ts-install
     cd {{ root }} && npm run build --workspace @jeeves/dashboard
 
 # Offline authenticated Web workflow: typed settings, policies, stream and approval.
-smoke-web: gateway-build
+smoke-web *args: gateway-build
     cd {{ root }} && cargo build --bin jeeves
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-web.py
+    {{ python }} {{ justfile_directory() }}/scripts/smoke-web.py {{args}}
 
 go-check:
     test -z "$(gofmt -l internal/cloudkit control-plane/*.go gateway)"

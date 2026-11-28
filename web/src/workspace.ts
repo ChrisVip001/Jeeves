@@ -7,7 +7,7 @@ import {
   refreshPolicy,
   saveWorkspace,
 } from "./controls";
-import { errorText, preferenceRequest } from "./api";
+import { errorText, preferenceRequest, verifyWorkspaceProtocol } from "./api";
 import { webTasks } from "./tasks";
 import { submissionTracker } from "./ui/submission.ts";
 const submissions = submissionTracker(accountStorage);
@@ -799,7 +799,7 @@ async function waitForHostedWorkspace(): Promise<boolean> {
   return false;
 }
 
-async function boot(): Promise<void> {
+export async function boot(mountControls: () => void): Promise<void> {
   initLang();
   dom.file.addEventListener("change", () => {
     for (const file of dom.file.files ?? []) staged.push(file);
@@ -814,6 +814,18 @@ async function boot(): Promise<void> {
     dom.input.style.height = `${Math.min(dom.input.scrollHeight, 180)}px`;
   });
   if (!(await waitForHostedWorkspace())) return;
+  try {
+    await verifyWorkspaceProtocol();
+  } catch (error) {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = t("重试");
+    retry.onclick = () => location.reload();
+    dom.status.hidden = false;
+    dom.status.replaceChildren(t("无法确认工作台与 Runtime 的协议兼容性。"), " ", errorText(error), " ", retry);
+    return;
+  }
+  mountControls();
   dom.older.addEventListener("click", () => void older());
   dom.messages.addEventListener("scroll", updateJumpLatest, { passive: true });
   dom.jumpLatest.addEventListener("click", () => {
@@ -2498,5 +2510,3 @@ if (
 ) {
   navigator.serviceWorker.register("./sw.js").catch(() => undefined);
 }
-
-void boot();

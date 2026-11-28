@@ -58,6 +58,18 @@ pub async fn model_catalog(Extension(app): Extension<Arc<AppServer>>) -> Respons
     relay::<ModelListResponse>(&app, methods::MODEL_LIST, json!({})).await
 }
 
+pub async fn session_capabilities(
+    Extension(app): Extension<Arc<AppServer>>,
+    Json(params): Json<jeeves_protocol::SessionCapabilitiesParams>,
+) -> Response {
+    relay::<jeeves_protocol::SessionCapabilitiesResponse>(
+        &app,
+        methods::SESSION_CAPABILITIES,
+        json!(params),
+    )
+    .await
+}
+
 pub async fn main_session(Extension(app): Extension<Arc<AppServer>>) -> Response {
     relay::<jeeves_protocol::SessionNewResponse>(&app, methods::SESSION_MAIN, json!({})).await
 }
