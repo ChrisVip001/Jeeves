@@ -100,7 +100,7 @@ pub(super) async fn reconcile(
                     ),
                     ..job.clone()
                 };
-                if let Err(error) = super::fire::fire(server, &late, now).await {
+                if let Err(error) = super::fire::fire(server, &late, at).await {
                     eprintln!(
                         "(jeeves) the catch-up run of job '{}' failed: {error}",
                         job.name

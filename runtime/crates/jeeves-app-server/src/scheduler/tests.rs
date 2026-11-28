@@ -527,6 +527,52 @@ mod gap_reconcile_tests {
     }
 
     #[tokio::test]
+    async fn a_failed_wake_write_preserves_the_one_shot_and_makes_no_model_request() {
+        let (_home, server, model) = boot(1).await;
+        let due = at(2026, 9, 22, 8, 0);
+        let mut task = job("once", "0 8 * * *");
+        task.run_at = Some(due);
+        sqlx::query("INSERT INTO schedule_jobs(name,cron,prompt,delivery,catch_up,run_at) VALUES('once','0 8 * * *','do something','outbox',1,'2026-09-22 08:00')").execute(&server.pool).await.unwrap();
+        sqlx::query("CREATE TRIGGER fail_wake BEFORE INSERT ON wake_inbox BEGIN SELECT RAISE(ABORT,'fault'); END").execute(&server.pool).await.unwrap();
+        let result = crate::scheduler::fire(&server, &task, due).await;
+        assert!(model.received.lock().unwrap().is_empty());
+        assert!(result.is_err());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM schedule_jobs WHERE name='once'")
+                .fetch_one(&server.pool)
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(
+            jeeves_state::Schedules::new(server.pool.clone())
+                .pending_claim("once")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_output_commit_keeps_the_wake_unsettled() {
+        let (_home, server, model) = boot(1).await;
+        sqlx::query("CREATE TRIGGER fail_output BEFORE INSERT ON schedule_completions BEGIN SELECT RAISE(ABORT,'fault'); END").execute(&server.pool).await.unwrap();
+        let task = job("brief", "0 8 * * *");
+        let due = at(2026, 9, 22, 8, 0);
+        assert!(crate::scheduler::fire(&server, &task, due).await.is_err());
+        assert_eq!(model.received.lock().unwrap().len(), 1);
+        let state: String = sqlx::query_scalar(
+            "SELECT state FROM wake_inbox WHERE source_key='schedule:brief:2026-09-22T08:00'",
+        )
+        .fetch_one(&server.pool)
+        .await
+        .unwrap();
+        assert_eq!(state, "pending");
+        crate::scheduler::fire(&server, &task, due).await.unwrap();
+        assert_eq!(model.received.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
     async fn a_trigger_missed_in_the_gap_runs_once() {
         let (_home, server, model) = boot(2).await;
         let brief = job("brief", "0 8 * * *");
@@ -549,11 +595,19 @@ mod gap_reconcile_tests {
             fired.get("brief").map(String::as_str),
             Some("2026-09-22T09:30")
         );
+        assert_eq!(
+            jeeves_state::Schedules::new(server.pool.clone())
+                .last_fired("brief")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("2026-09-22T08:00")
+        );
         gap::reconcile(
             &server,
             &jobs,
             at(2026, 9, 21, 23, 0),
-            at(2026, 9, 22, 9, 30),
+            at(2026, 9, 22, 9, 44),
             &mut fired,
         )
         .await;

@@ -88,7 +88,7 @@ pub(super) async fn tick(
             }
             _ => job.clone(),
         };
-        if let Err(error) = super::fire::fire(server, &run, at).await {
+        if let Err(error) = super::fire::fire(server, &run, run_at).await {
             eprintln!("(jeeves) one-shot job '{}' failed: {error}", job.name);
         }
     }

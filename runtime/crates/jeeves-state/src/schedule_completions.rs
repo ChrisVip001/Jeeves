@@ -37,6 +37,32 @@ impl ScheduleCompletions {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
     }
+    /// Claim the occurrence, queue its wake and consume the matching one-shot declaration together.
+    pub async fn admit(
+        &self,
+        name: &str,
+        minute: &str,
+        prompt: &str,
+        one_shot: Option<&str>,
+    ) -> Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        if !crate::Schedules::claim_once_on(&mut tx, name, minute).await? {
+            return Ok(false);
+        }
+        if let Some(when) = one_shot
+            && !crate::ScheduleJobs::remove_once_on(&mut tx, name, when).await?
+        {
+            return Ok(false);
+        }
+        let wake = format!("schedule:{name}:{minute}");
+        ensure!(
+            crate::WakeInbox::wake_on(&mut tx, &wake, name, prompt).await?
+                == crate::WakeOutcome::Queued,
+            "Schedule wake already exists without a matching claim; review the occurrence"
+        );
+        tx.commit().await?;
+        Ok(true)
+    }
     pub async fn settle(&self, row: ScheduleCompletion<'_>) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         Self::settle_on(&mut tx, row).await?;
@@ -96,6 +122,16 @@ impl ScheduleCompletions {
                 );
             }
         }
+        crate::WakeInbox::settle_on(
+            conn,
+            &format!("schedule:{}:{}", row.name, row.minute),
+            if row.status == "needs_attention" {
+                "reconcile"
+            } else {
+                "delivered"
+            },
+        )
+        .await?;
         Ok(())
     }
     pub async fn pending(&self) -> Result<Vec<ScheduleCompletionRow>> {

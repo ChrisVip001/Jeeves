@@ -63,10 +63,18 @@ impl ScheduleJobs {
     /// Deletes a one-shot job only if it is still the same one-shot time: a person who re-saved the
     /// name for another time (or as a repeating job) keeps the new declaration.
     pub async fn remove_one_shot(&self, name: &str, run_at: &str) -> Result<bool, sqlx::Error> {
+        Self::remove_once_on(&mut *self.pool.acquire().await?, name, run_at).await
+    }
+
+    pub(crate) async fn remove_once_on(
+        conn: &mut sqlx::SqliteConnection,
+        name: &str,
+        run_at: &str,
+    ) -> Result<bool, sqlx::Error> {
         let done = sqlx::query("DELETE FROM schedule_jobs WHERE name = ? AND run_at = ?")
             .bind(name)
             .bind(run_at)
-            .execute(&self.pool)
+            .execute(conn)
             .await?;
         Ok(done.rows_affected() > 0)
     }

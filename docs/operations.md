@@ -343,6 +343,8 @@ Task and schedule completion notifications use a stable receipt key when enterin
 
 A machine that sleeps while the Runtime keeps its process is not a process that was down. The scheduler notices a wall-clock jump of more than 90 s between two ticks and runs one reconcile pass over the gap with the same rules as startup catch-up: the latest missed, unclaimed trigger fires once (never a chain, at most seven days back); a job with `catch_up` off is reported on stderr and not run; a claimed, unsettled trigger is never replayed. Waits declared with `task/wait` already poll the wall clock every second, so a deadline that passed during sleep is handled on the first poll after wake.
 
+Catch-up uses the originally scheduled minute as its occurrence ID. Admitting a job commits the claim, wake and matching one-shot removal together. Recording its output and settling its wake also share a transaction.
+
 `catch_up` only covers missed triggers that were never claimed. An unsettled claimed trigger may already have produced external effects: restart does not replay it, and later minutes cannot overwrite it. Stop the Runtime, review the actual effects, then run:
 
 ```sh

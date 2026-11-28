@@ -16,18 +16,16 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
         Delivery::Quiet => "quiet",
     };
     schedules.ensure(&job.name, job.catch_up, delivery).await?;
-    if !schedules.claim_once(&job.name, &minute).await? {
+    let rows = ScheduleCompletions::new(server.state_pool());
+    let once = job.run_at.map(super::once::key);
+    if !rows
+        .admit(&job.name, &minute, &job.prompt, once.as_deref())
+        .await?
+    {
         eprintln!(
             "(jeeves) schedule '{}' trigger retained or already handled; no new turn submitted",
             job.name
         );
-        return Ok(());
-    }
-    if let Some(run_at) = job.run_at {
-        super::once::remove(server, &job.name, &super::once::key(run_at)).await;
-    }
-    let wake_key = format!("schedule:{}:{minute}", job.name);
-    if !crate::wake::register(server, &wake_key, &job.name, &job.prompt).await {
         return Ok(());
     }
     let notifier = server.notifier();
@@ -35,7 +33,6 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
         .as_ref()
         .and_then(|notifier| notifier.delivery_target());
     let notice = job.delivery == Delivery::Notify && notifier.is_some();
-    let rows = ScheduleCompletions::new(server.state_pool());
     let base = ScheduleCompletion {
         name: &job.name,
         minute: &minute,
@@ -85,7 +82,6 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
         let reason = error.unwrap_or_else(|| {
             "Turn stopped without a confirmed outcome; reconcile external effects".into()
         });
-        crate::wake::settle(server, &wake_key, true).await;
         rows.settle(ScheduleCompletion {
             status: "needs_attention",
             detail: &reason,
@@ -108,7 +104,6 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
         );
         anyhow::bail!("Schedule '{}' requires review: {reason}", job.name);
     }
-    crate::wake::settle(server, &wake_key, false).await;
     let trimmed = reply.trim();
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("no_reply") {
         rows.settle(ScheduleCompletion {
@@ -127,7 +122,7 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
         .then(|| format!("schedule-{}-{}.md", job.name, at.format("%Y%m%d-%H%M")));
     let body = if file_name.is_some() {
         format!(
-            "# {}\n\n_fired by the Runtime at {} on cron '{}' _\n\n## Request\n\n{}\n\n## Answer\n\n{}\n",
+            "# {}\n\n_scheduled for {} on cron '{}' _\n\n## Request\n\n{}\n\n## Answer\n\n{}\n",
             job.name,
             at.format("%Y-%m-%d %H:%M"),
             job.cron,

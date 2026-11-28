@@ -35,13 +35,28 @@ impl WakeInbox {
         target_task: &str,
         payload: &str,
     ) -> Result<WakeOutcome> {
+        Self::wake_on(
+            &mut *self.pool.acquire().await?,
+            source_key,
+            target_task,
+            payload,
+        )
+        .await
+    }
+
+    pub(crate) async fn wake_on(
+        conn: &mut sqlx::SqliteConnection,
+        source_key: &str,
+        target_task: &str,
+        payload: &str,
+    ) -> Result<WakeOutcome> {
         let n = sqlx::query(
-            "INSERT OR IGNORE INTO wake_inbox (source_key, target_task, payload) VALUES (?, ?, ?)",
+            "INSERT INTO wake_inbox (source_key, target_task, payload) VALUES (?, ?, ?) ON CONFLICT(source_key) DO NOTHING",
         )
         .bind(source_key)
         .bind(target_task)
         .bind(payload)
-        .execute(&self.pool)
+        .execute(conn)
         .await?
         .rows_affected();
         Ok(if n == 1 {
@@ -78,12 +93,20 @@ impl WakeInbox {
     }
 
     async fn settle(&self, source_key: &str, state: &str) -> Result<()> {
+        Self::settle_on(&mut *self.pool.acquire().await?, source_key, state).await
+    }
+
+    pub(crate) async fn settle_on(
+        conn: &mut sqlx::SqliteConnection,
+        source_key: &str,
+        state: &str,
+    ) -> Result<()> {
         sqlx::query(
             "UPDATE wake_inbox SET state = ?, settled_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE source_key = ? AND state = 'pending'",
         )
         .bind(state)
         .bind(source_key)
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
         Ok(())
     }

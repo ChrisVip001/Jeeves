@@ -319,7 +319,7 @@ pub async fn run(server: Server) -> Result<()> {
                     ..job.clone()
                 };
                 let minute = now0.format("%Y-%m-%dT%H:%M").to_string();
-                if let Err(e) = fire(&server, &catch_up, now0).await {
+                if let Err(e) = fire(&server, &catch_up, missed).await {
                     eprintln!(
                         "(jeeves) the catch-up run of job '{}' failed: {e}",
                         job.name
