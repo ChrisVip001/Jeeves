@@ -266,8 +266,8 @@ mod tests {
                 r#"{"todos":[{"content":"finish tests","status":"pending"}]}"#,
             ),
         ] {
-            sqlx::query("INSERT INTO tool_operations(id,task_id,run_id,turn_id,session_id,round_id,execution_key,tool_use_id,tool,input_json,input_digest,status,output_preview) VALUES(?, 'task', 'run', 'execution', 'work', 'round', 'legacy:'||?2, ?2, ?, ?, 'digest', 'succeeded', 'recorded')")
-                .bind(id).bind(id).bind(tool).bind(input).execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO tool_operations(id,task_id,run_id,turn_id,session_id,round_id,execution_key,tool_use_id,tool,input_json,input_digest,status,output_preview) VALUES(?, 'task', 'run', 'execution', 'work', 'round', ?, ?, ?, ?, 'digest', 'succeeded', 'recorded')")
+                .bind(id).bind(format!("legacy:{id}")).bind(id).bind(tool).bind(input).execute(&pool).await.unwrap();
         }
         let restored = load(&server, "execution", "work").await.unwrap();
         assert!(restored.contains("[check build] exit 1"));
