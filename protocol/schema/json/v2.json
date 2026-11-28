@@ -7305,6 +7305,20 @@
             "null"
           ]
         },
+        "evidenceReads": {
+          "additionalProperties": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "description": "Optional evidence-only task. Each permitted read has one exact argument object.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "goalCondition": {
           "default": null,
           "description": "Optional condition evaluated by the goal judge. Acceptance checks can also trigger additional rounds.",

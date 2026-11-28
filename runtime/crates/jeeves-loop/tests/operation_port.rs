@@ -66,6 +66,7 @@ async fn harness_reasons_over_a_host_supplied_observation() {
         on_text: None,
         interrupt: None,
         checkpoint: None,
+        revisions: None,
         steering: None,
         resume: None,
     })

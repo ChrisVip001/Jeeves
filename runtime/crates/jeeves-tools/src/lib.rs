@@ -231,6 +231,7 @@ pub type Activator = Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
 
 #[derive(Clone, Default)]
 pub struct ToolRegistry {
+    evidence_reads: Option<Arc<jeeves_protocol::EvidenceReads>>,
     policy: Option<Arc<dyn permissions::ExecutionPolicy>>,
     resources: Option<Arc<dyn resources::ResourceCoordinator>>,
     tools: BTreeMap<String, Tool>,
@@ -478,6 +479,14 @@ impl ToolRegistry {
         name: &str,
         args: &Value,
     ) -> Result<(), String> {
+        if let Some(reads) = &self.evidence_reads
+            && !reads
+                .get(name)
+                .zip(args.as_object())
+                .is_some_and(|(allowed, args)| allowed.contains(args))
+        {
+            return Err("Read arguments are outside the owner's evidence scope".into());
+        }
         if self.browser_view_only && name == "browser_act" {
             let kind = args["kind"].as_str();
             if !matches!(kind, Some("navigate" | "scroll")) {

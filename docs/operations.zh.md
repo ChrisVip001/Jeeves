@@ -42,6 +42,8 @@ jeeves engine read inventory-01
 
 本机账号可用自有模型档案执行通用 ReAct 任务。工作目录按任务隔离，文件写入受现有开关控制，外部工具来自该账号的 `mcp.json`。运行和操作记录在 `JEEVES_HOME/engine/general/state.db`。工作台使用自己的任务库和审批卡。在主聊天交办后打开工作台，核对工具参数并选择「允许一次」。中断后先查看收件端，再为停止的操作登记核对结果。确认未收到时需要重新审批，确认已收到后由原运行报告交付结果。运行 `just smoke-general-handoff` 可复验浏览器和重启流程。给测试进程设置 `DEEPSEEK_API_KEY` 后运行 `just smoke-general-handoff --live` 可用真实 DeepSeek 复验。测试使用独立账号和受控收件箱。
 
+要限定证据来源，在工作台的 `task/create` 中传入 `evidenceReads`，或在独立命令的 `general start` 后附加 `--evidence-reads '{"register_approved":[{"page":"inventory"}]}'`。每项均需匹配已配置的只读工具及完整参数。空对象表示不允许工具读取。此模式可用工具记录或已确认回执进行机器验收。进行中可在工作台向任务发送修订，或执行 `jeeves engine general revise TASK RUN MESSAGE_ID "修订内容"`。从 `general status TASK` 读取 Run ID。重复同一修订可复用同一消息 ID。
+
 ```sh
 jeeves engine general start note-01 PROFILE '用已配置的投递工具向测试收件箱提交一条库存通知'
 jeeves engine general drive note-01

@@ -340,6 +340,7 @@ async fn start_one(
     let task = crate::task::create_with_handoff(
         server,
         TaskCreateParams {
+            evidence_reads: None,
             depends_on_task_ids: (!item.after_task_ids.is_empty())
                 .then(|| item.after_task_ids.clone()),
             session_id: Some(p.session_id.clone()),
@@ -468,28 +469,28 @@ pub(super) async fn continue_task(
                     "wait for this task to finish before adding new image attachments".into(),
                 );
             }
-            let execution = queue
-                .get(task_id)
+            let turn = task
+                .current_turn_id
+                .as_deref()
+                .ok_or("Task has no active turn")?;
+            let run = server
+                .runs
+                .for_turn(turn)
                 .await
                 .map_err(|e| e.to_string())?
-                .ok_or("task has no execution context")?;
-            let mut tx = server
-                .pool
-                .begin_with("BEGIN IMMEDIATE")
-                .await
-                .map_err(|e| e.to_string())?;
-            jeeves_state::dispatch::TaskDispatch::record_amendment(
-                &mut tx,
+                .ok_or("Task has no active run")?;
+            let recorded = jeeves_react_runtime::revisions::record(
+                &server.pool,
                 task_id,
+                &run.id,
                 &p.message_id,
                 text,
             )
             .await
             .map_err(|e| e.to_string())?;
-            server
-                .steer(&execution.session_id, text)
-                .map_err(|_| "task stopped before this follow-up was accepted")?;
-            tx.commit().await.map_err(|e| e.to_string())?;
+            if recorded {
+                server.withdraw_superseded_sends(turn);
+            }
         }
         jeeves_state::TaskStatus::Pending => {
             if has_attachments {

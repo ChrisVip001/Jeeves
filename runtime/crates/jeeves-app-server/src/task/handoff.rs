@@ -164,7 +164,7 @@ pub(crate) async fn load(
         let operations:Vec<String> = serde_json::from_str(&evidence).map_err(failed)?;
         Ok(json!({"messageId":message,"instruction":instruction,"quotedContext":context,"settledOperationRefs":operations}))
     }).transpose()?;
-    let amendments:Vec<(String,String)> = sqlx::query_as("SELECT message_id,instruction FROM task_amendments WHERE task_id=? ORDER BY rowid DESC LIMIT 16")
+    let amendments:Vec<(String,String)> = sqlx::query_as("SELECT message_id,instruction FROM task_amendments WHERE task_id=? AND run_id IS NULL ORDER BY rowid DESC LIMIT 16")
         .bind(&task.id).fetch_all(&server.pool).await.map_err(failed)?;
     let handoff = json!({
         "originalAssignment": assignment,

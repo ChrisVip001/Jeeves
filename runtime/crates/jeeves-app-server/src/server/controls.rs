@@ -414,8 +414,13 @@ impl Server {
             .steering
             .lock()
             .expect("the steering lock should not be poisoned");
-        let mut approvals = self.approvals.lock().expect("approvals lock");
         steering.push(message);
+        self.withdraw_superseded_sends(turn_id);
+        Ok((turn_id.clone(), steering.all().len() as i32))
+    }
+
+    pub(crate) fn withdraw_superseded_sends(&self, turn_id: &str) {
+        let mut approvals = self.approvals.lock().expect("approvals lock");
         if let Some(waiting) = approvals.get_mut(turn_id) {
             let sends: Vec<_> = waiting
                 .iter()
@@ -428,7 +433,6 @@ impl Server {
                 }
             }
         }
-        Ok((turn_id.clone(), steering.all().len() as i32))
     }
 
     /// Queue a message to run **after** the turn in flight (0.16 follow-up).

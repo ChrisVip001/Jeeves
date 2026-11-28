@@ -67,6 +67,7 @@ async fn turn<'a>(
         on_text: None,
         interrupt: None,
         checkpoint: None,
+        revisions: None,
         steering: None,
         resume: None,
     })
@@ -114,6 +115,7 @@ async fn words_added_mid_turn_join_the_next_model_call_and_do_not_rerun_tools() 
         on_text: None,
         interrupt: None,
         checkpoint: None,
+        revisions: None,
         steering: Some(steering.clone()),
         resume: None,
     })
@@ -394,6 +396,7 @@ async fn the_token_budget_also_turns_the_next_round_into_a_wrap_up() {
         on_text: None,
         interrupt: None,
         checkpoint: None,
+        revisions: None,
         steering: None,
         resume: None,
     })
@@ -446,6 +449,7 @@ async fn without_a_token_budget_the_loop_keeps_its_tools() {
         on_text: None,
         interrupt: None,
         checkpoint: None,
+        revisions: None,
         steering: None,
         resume: None,
     })
@@ -556,6 +560,7 @@ async fn streaming_emits_text_deltas_in_order() {
         on_text: Some(on_text),
         interrupt: None,
         checkpoint: None,
+        revisions: None,
         steering: None,
         resume: None,
     })
@@ -631,6 +636,7 @@ async fn streaming_works_across_tool_rounds() {
         on_text: Some(on_text),
         interrupt: None,
         checkpoint: None,
+        revisions: None,
         steering: None,
         resume: None,
     })
@@ -675,6 +681,7 @@ async fn a_cancelled_interrupt_stops_the_loop_before_any_model_call() {
         on_text: None,
         interrupt: Some(interrupt),
         checkpoint: None,
+        revisions: None,
         steering: None,
         resume: None,
     })
@@ -733,6 +740,7 @@ async fn an_interrupt_between_tool_rounds_keeps_what_already_happened() {
         on_text: None,
         interrupt: Some(interrupt),
         checkpoint: None,
+        revisions: None,
         steering: None,
         resume: None,
     })
@@ -863,6 +871,7 @@ async fn an_oversized_tool_result_becomes_a_stub_before_the_next_request() {
         on_text: None,
         interrupt: None,
         checkpoint: None,
+        revisions: None,
         steering: None,
         resume: None,
     })
@@ -943,6 +952,7 @@ async fn a_checkpoint_lands_at_every_tool_results_boundary() {
         on_text: None,
         interrupt: None,
         checkpoint: Some(sink),
+        revisions: None,
         steering: None,
         resume: None,
     })
@@ -1018,6 +1028,7 @@ async fn a_resumed_turn_continues_without_rerunning_finished_tools() {
         on_text: None,
         interrupt: None,
         checkpoint: None,
+        revisions: None,
         steering: None,
         resume: Some(crate::Resume {
             operation_step: 3,
@@ -1121,6 +1132,7 @@ async fn run_with(
         on_text: None,
         interrupt: None,
         checkpoint: None,
+        revisions: None,
         steering: None,
         resume: None,
     })
@@ -1372,6 +1384,7 @@ async fn uncertain_effect_stops_remaining_tools_and_keeps_the_intent_checkpoint(
         on_text: None,
         interrupt: None,
         checkpoint: Some(sink),
+        revisions: None,
         steering: None,
         resume: None,
     })
@@ -1595,6 +1608,7 @@ async fn evidence_gate_uses_model_selected_reads_and_never_streams_the_proposed_
             })),
             interrupt: None,
             checkpoint: None,
+            revisions: None,
             steering: None,
             resume: None,
         },

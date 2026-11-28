@@ -10,6 +10,9 @@ pub fn acceptance_json(json: &str) -> Result<String, String> {
 
 pub fn validate(task: &TaskRow) -> Result<Vec<Acceptance>, String> {
     let acceptance = jeeves_verification::verify::parse_checked(&task.acceptance_json)?;
+    if task.evidence_reads.is_some() {
+        crate::evidence_scope::check_acceptance(&acceptance)?;
+    }
     if task.max_rounds < 1 {
         return Err("Task round limit must be greater than zero".into());
     }

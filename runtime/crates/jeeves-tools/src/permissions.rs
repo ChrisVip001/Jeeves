@@ -68,6 +68,29 @@ pub fn proven_read_call(name: &str, args: &serde_json::Value) -> bool {
 }
 
 impl crate::ToolRegistry {
+    /// Bind an evidence-only task to its declared read tools and exact arguments.
+    pub fn evidence_view(&self, reads: &jeeves_protocol::EvidenceReads) -> anyhow::Result<Self> {
+        let mut view = self.clone();
+        for (tool, allowed) in reads {
+            anyhow::ensure!(
+                self.get(tool).is_some(),
+                "Evidence source {tool} is unavailable"
+            );
+            anyhow::ensure!(
+                self.effect(tool).is_read()
+                    || allowed.iter().all(|args| proven_read_call(
+                        tool,
+                        &serde_json::Value::Object(args.clone())
+                    )),
+                "Evidence source {tool} is not read-only"
+            );
+        }
+        view.tools.retain(|name, _| reads.contains_key(name));
+        view.evidence_reads = Some(std::sync::Arc::new(reads.clone()));
+        view.deferred.clear();
+        Ok(view)
+    }
+
     /// Ordinary chat with an unresolved effect accepts only unconditional reads.
     /// Main chat can also use the read actions of mixed tools under its execution policy.
     pub fn restrict_to_reads(&mut self, include_read_actions: bool) {

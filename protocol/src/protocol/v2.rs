@@ -875,11 +875,19 @@ pub struct AgentTaskView {
     pub finished_at: Option<String>,
 }
 
+/// For each source tool, the complete argument objects the owner permits.
+pub type EvidenceReads =
+    std::collections::BTreeMap<String, Vec<serde_json::Map<String, serde_json::Value>>>;
+
 /// `task/create`: **only a human can start a long task** — there is no tool for it.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase", export_to = "v2/")]
 pub struct TaskCreateParams {
+    /// Optional evidence-only task. Each permitted read has one exact argument object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "Record<string, Array<Record<string, unknown>>>")]
+    pub evidence_reads: Option<EvidenceReads>,
     /// Existing tasks in this conversation whose verified deliveries must precede this task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

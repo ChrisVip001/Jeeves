@@ -157,7 +157,7 @@ pub(crate) async fn finalize_turn(
     let session_write_lock = server.session_write_lock(&session_id);
     let write_guard = session_write_lock.lock().await;
 
-    let steers = server
+    let mut steers = server
         .steering_of(&turn_id)
         .map(|steering| {
             steering
@@ -166,6 +166,13 @@ pub(crate) async fn finalize_turn(
                 .all()
         })
         .unwrap_or_default();
+    if let Some(run) = &run_id {
+        steers.extend(
+            jeeves_react_runtime::revisions::list(&server.pool, run)
+                .await
+                .map_err(crate::rpc_error::internal)?,
+        );
+    }
     let browser_task = if let Some(task) = &carried_task {
         sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM browser_sessions WHERE task_id=?)",

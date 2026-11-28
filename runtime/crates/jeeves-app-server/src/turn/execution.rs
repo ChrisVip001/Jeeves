@@ -90,8 +90,15 @@ pub(crate) async fn full_turn(
     } else {
         false
     };
+    let evidence_reads = match &run {
+        Some(r) => jeeves_react_runtime::evidence_scope::load(&server.pool, &r.task_id)
+            .await
+            .map_err(crate::rpc_error::internal)?,
+        None => None,
+    };
+    let evidence_only = evidence_reads.is_some();
     let channel_chat = turn_id.starts_with(jeeves_protocol::CHANNEL_TURN_PREFIX);
-    let shared = channel_chat || scoped_task;
+    let shared = channel_chat || scoped_task || evidence_only;
     let research = if !shared && (run.is_some() || session_id == crate::interaction::MAIN_SESSION) {
         jeeves_research_pack::Session::open(
             run.as_ref().map(|r| {
@@ -105,7 +112,7 @@ pub(crate) async fn full_turn(
         None
     };
 
-    let chat_operations = if channel_chat {
+    let chat_operations = if channel_chat || evidence_only {
         crate::turn::operations::ChatContext {
             unresolved: false,
             prompt: String::new(),
@@ -113,7 +120,11 @@ pub(crate) async fn full_turn(
     } else {
         crate::turn::operations::context(server, session_id).await?
     };
-    let task_handoff = crate::task::handoff::load(server, turn_id, session_id).await?;
+    let task_handoff = if evidence_only {
+        String::new()
+    } else {
+        crate::task::handoff::load(server, turn_id, session_id).await?
+    };
 
     let memory_context = if shared || research.is_some() {
         String::new()
@@ -243,7 +254,7 @@ pub(crate) async fn full_turn(
         messages: mut history,
         mut summary,
         stats: mut history_stats,
-    } = if resume.is_some() || channel_chat {
+    } = if resume.is_some() || channel_chat || evidence_only {
         Loaded::empty()
     } else {
         {
@@ -291,7 +302,7 @@ pub(crate) async fn full_turn(
         })
     };
 
-    let instructions = if research.is_none() {
+    let instructions = if !evidence_only && research.is_none() {
         turn_cwd.as_deref().and_then(crate::agents_md::discover)
     } else {
         None
@@ -514,13 +525,6 @@ pub(crate) async fn full_turn(
             .catalog
             .output_ceiling(&resolved.provider_id, &resolved.model, settings.max_tokens);
     let mut result: LoopResult = loop {
-        let context_budget = budget_tokens(resolved, &settings, factor)
-            .saturating_sub(
-                jeeves_provider::tokens::estimate_text(&prompt.stable)
-                    + jeeves_provider::tokens::estimate_text(&prompt.tail)
-                    + jeeves_provider::tokens::estimate_tools(&turn_tools.schemas()),
-            )
-            .max(1024);
         let round = jeeves_react_runtime::Round {
             task_store: Some(server.pool.clone()),
             system_prefix: Some(prompt.stable.clone()),
@@ -529,7 +533,8 @@ pub(crate) async fn full_turn(
             message: prompt_message.clone(),
             images: user_images.clone(),
             limits: limits.clone(),
-            context_budget: Some(context_budget),
+            context_factor: factor,
+            evidence_reads: evidence_reads.clone(),
             observer: observer.clone(),
             on_text: Some(on_text.clone()),
             interrupt: interrupt.clone(),
@@ -558,7 +563,7 @@ pub(crate) async fn full_turn(
 
         match attempt {
             Ok(result) => break result,
-            Err(e) if !retried && is_context_overflow(&e) => {
+            Err(e) if !evidence_only && !retried && is_context_overflow(&e) => {
                 eprintln!("(jeeves) context overflowed; compacting and retrying once");
                 retried = true;
                 let forced = {

@@ -211,12 +211,24 @@ pub(crate) async fn active_inputs(
         "SELECT d.turn_id,d.message FROM task_dispatch d WHERE d.session_id=? AND d.state IN ('pending','claimed')
          AND NOT EXISTS(SELECT 1 FROM ledger_turns l WHERE l.session_id=d.session_id AND l.turn_id=d.turn_id)"
     ).bind(session).fetch_optional(&server.pool).await.map_err(crate::dispatch::internal)?;
-    Ok(row.map(|(turn, message)| {
-        let mut inputs =
-            vec![jeeves_assistant::delegation::visible_instruction(&message).to_owned()];
-        if let Some(steering) = server.steering_of(&turn) {
-            inputs.extend(steering.lock().expect("steering lock").all());
-        }
-        inputs
-    }))
+    let Some((turn, message)) = row else {
+        return Ok(None);
+    };
+    let mut inputs = vec![jeeves_assistant::delegation::visible_instruction(&message).to_owned()];
+    if let Some(steering) = server.steering_of(&turn) {
+        inputs.extend(steering.lock().expect("steering lock").all());
+    }
+    if let Some(run) = server
+        .runs
+        .for_turn(&turn)
+        .await
+        .map_err(crate::dispatch::internal)?
+    {
+        inputs.extend(
+            jeeves_react_runtime::revisions::list(&server.pool, &run.id)
+                .await
+                .map_err(crate::dispatch::internal)?,
+        );
+    }
+    Ok(Some(inputs))
 }

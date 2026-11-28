@@ -8,6 +8,10 @@ import type { CodeCheckSpec } from "./CodeCheckSpec";
  */
 export type TaskCreateParams = {
   /**
+   * Optional evidence-only task. Each permitted read has one exact argument object.
+   */
+  evidenceReads?: Record<string, Array<Record<string, unknown>>>;
+  /**
    * Existing tasks in this conversation whose verified deliveries must precede this task.
    */
   dependsOnTaskIds?: Array<string>;

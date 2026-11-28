@@ -215,7 +215,13 @@ pub(super) async fn assess<H: RoundHost>(
             .recent_history()
             .await
             .map_err(|e| format!("Cannot read goal history: {e}"))?;
-        let transcript = crate::judge::judge_transcript(ctx.assignment, &history, &result.reply)?;
+        let revisions = ctx
+            .ledger
+            .revisions()
+            .await
+            .map_err(|e| format!("Cannot read goal revisions: {e}"))?;
+        let transcript =
+            crate::judge::judge_transcript(ctx.assignment, &revisions, &history, &result.reply)?;
         crate::judge::judge(ctx.judge, condition, &transcript)
             .await
             .map_err(|why| format!("Judge failure: {why}"))

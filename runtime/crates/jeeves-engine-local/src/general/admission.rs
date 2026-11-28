@@ -19,6 +19,7 @@ pub(super) struct Input {
 }
 
 pub(super) struct Assignment<'a> {
+    pub evidence_reads: Option<jeeves_react_runtime::evidence_scope::EvidenceReads>,
     pub goal: &'a str,
     pub acceptance: &'a str,
     pub condition: Option<&'a str>,
@@ -33,6 +34,7 @@ pub(super) async fn start(
 ) -> Result<()> {
     let Assignment {
         goal,
+        evidence_reads,
         acceptance,
         condition,
         input,
@@ -52,8 +54,18 @@ pub(super) async fn start(
             description,
             expires_at,
         });
+        let stored: Option<String> =
+            sqlx::query_scalar("SELECT evidence_reads FROM agent_tasks WHERE id=?")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
         ensure!(
-            original == goal
+            stored
+                == evidence_reads
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()?
+                && original == goal
                 && route == binding
                 && checks == acceptance
                 && goal_condition.as_deref() == condition
@@ -87,6 +99,9 @@ pub(super) async fn start(
         None,
     )
     .await?;
+    if let Some(reads) = evidence_reads {
+        jeeves_react_runtime::evidence_scope::save(&mut tx, id, &reads, acceptance).await?;
+    }
     if let Some(input) = input {
         ExternalWaits::define_on(
             &mut tx,

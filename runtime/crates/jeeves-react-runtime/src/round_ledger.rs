@@ -91,7 +91,17 @@ impl<'a> RoundLedger<'a> {
         }))
     }
 
+    pub(crate) async fn revisions(&self) -> anyhow::Result<Vec<String>> {
+        match self.run_id {
+            Some(run) => crate::revisions::list(self.pool, run).await,
+            None => Ok(Vec::new()),
+        }
+    }
+
     pub(crate) async fn recent_history(&self) -> anyhow::Result<Vec<(String, String)>> {
+        if self.task.is_some_and(|t| t.evidence_reads.is_some()) {
+            return Ok(Vec::new());
+        }
         Chat::new(self.pool.clone())
             .session_history(self.session)
             .await

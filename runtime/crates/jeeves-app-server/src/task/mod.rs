@@ -334,6 +334,11 @@ pub(crate) async fn create_with_handoff(
     jeeves_state::Tasks::insert(&mut tx, task, parent)
         .await
         .map_err(internal)?;
+    if let Some(reads) = &params.evidence_reads {
+        jeeves_react_runtime::evidence_scope::save(&mut tx, &id, reads, &acceptance_json)
+            .await
+            .map_err(|e| invalid(e.to_string()))?;
+    }
     for prerequisite in dependencies {
         TaskDispatch::add_dependency_on(&mut tx, &id, prerequisite)
             .await

@@ -93,7 +93,10 @@ async def engine(home, env, *args):
 
 async def kill(proc):
     if proc.returncode is None:
-        os.killpg(proc.pid, signal.SIGKILL)
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
     await proc.wait()
 
 

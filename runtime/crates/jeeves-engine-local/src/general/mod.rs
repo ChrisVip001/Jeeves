@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::Path;
 
-const USAGE: &str = "general start ID PROFILE GOAL [--acceptance JSON] [--goal-condition TEXT] [--wait-input JSON] | general drive ID | general pause ID | general resume ID | general signal ID SOURCE KEY EVENT JSON | general rerun ID REQUEST_KEY | general status ID | general reconcile ID OPERATION CHECKPOINT_DIGEST RESOLUTION EVIDENCE";
+const USAGE: &str = "general start ID PROFILE GOAL [--acceptance JSON] [--goal-condition TEXT] [--wait-input JSON] [--evidence-reads JSON] | general drive ID | general revise ID RUN MESSAGE_ID INSTRUCTION | general pause ID | general resume ID | general signal ID SOURCE KEY EVENT JSON | general rerun ID REQUEST_KEY | general status ID | general reconcile ID OPERATION CHECKPOINT_DIGEST RESOLUTION EVIDENCE";
 
 #[derive(Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -78,7 +78,7 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
     let mut owns_run = match lock.try_lock() {
         Ok(()) => true,
         Err(std::fs::TryLockError::WouldBlock)
-            if matches!(cmd.as_str(), "status" | "pause" | "signal") =>
+            if matches!(cmd.as_str(), "status" | "pause" | "signal" | "revise") =>
         {
             false
         }
@@ -89,6 +89,7 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
     let pool = jeeves_state::open(&dir.join("state.db")).await?;
     match (cmd.as_str(), rest) {
         ("start", [profile, goal, options @ ..]) => {
+            let mut evidence_reads = None;
             let mut criteria = None;
             let mut condition = None;
             let mut wait_input = None;
@@ -96,6 +97,9 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
             ensure!(rest.is_empty(), "{USAGE}");
             for pair in flags {
                 match pair[0].as_str() {
+                    "--evidence-reads" if evidence_reads.is_none() => {
+                        evidence_reads = Some(serde_json::from_str(&pair[1])?)
+                    }
                     "--wait-input" if wait_input.is_none() => {
                         wait_input = Some(serde_json::from_str(&pair[1])?)
                     }
@@ -117,6 +121,7 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
                 &model.binding,
                 admission::Assignment {
                     goal,
+                    evidence_reads,
                     acceptance: &acceptance,
                     condition,
                     input: wait_input,
@@ -124,6 +129,13 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
                 },
             )
             .await?;
+        }
+        ("revise", [run, message, instruction]) => {
+            let fresh =
+                jeeves_react_runtime::revisions::record(&pool, id, run, message, instruction)
+                    .await?;
+            println!("{}", json!({"runId": run, "recorded": fresh}));
+            return Ok(());
         }
         ("drive", []) => execution::drive(home, &pool, id, false).await?,
         ("resume", []) => execution::drive(home, &pool, id, true).await?,

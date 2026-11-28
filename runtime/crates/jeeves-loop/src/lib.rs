@@ -203,6 +203,14 @@ pub type CheckpointSink = Arc<
         + Sync,
 >;
 
+/// Read authoritative owner instructions for the active Run at a model boundary.
+pub type RevisionReader = Arc<
+    dyn Fn() -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = anyhow::Result<Vec<String>>> + Send>,
+        > + Send
+        + Sync,
+>;
+
 /// Resume from a checkpoint: the loop continues an existing working memory instead of
 /// assembling history + user message — finished tools are never re-run.
 #[derive(Debug, Clone)]
@@ -319,6 +327,8 @@ pub struct Turn<'a> {
     pub interrupt: Option<Arc<Interrupt>>,
     /// Called at each tool-results boundary — the durable "how far did this turn get".
     pub checkpoint: Option<CheckpointSink>,
+    /// Durable user instructions in acceptance order for this Run.
+    pub revisions: Option<RevisionReader>,
     /// Adds words to this turn mid-flight (`turn/steer`). `None` = no steering channel.
     pub steering: Option<Arc<Mutex<Steering>>>,
     /// Resume instead of starting fresh: `user_message`, `history` and `user_images` are
@@ -560,6 +570,14 @@ async fn run_inner(
             .input_tokens
             .max(0)
             .saturating_add(usage.output_tokens.max(0)) as usize;
+        let revisions = match &turn.revisions {
+            Some(read) => read().await?,
+            None => Vec::new(),
+        };
+        let revision_message = (!revisions.is_empty()).then(|| Message::user_text(format!(
+            "Owner revisions to this assignment, oldest first. Later instructions supersede earlier ones where they conflict.\n{}",
+            serde_json::to_string(&revisions).expect("strings serialize")
+        )));
         let mut request_messages = messages.clone();
         let trim = budget::trim_tool_results(
             &mut request_messages,
@@ -567,8 +585,11 @@ async fn run_inner(
             &turn.tool_result_budget,
             &turn.operations.session_id,
         );
-        let mut projected = trim.trimmed > 0;
+        let mut projected = trim.trimmed > 0 || revision_message.is_some();
+        let revision_tokens =
+            jeeves_provider::tokens::estimate_messages(revision_message.as_slice());
         if let Some(compacted) = context_budget
+            .map(|budget| budget.saturating_sub(revision_tokens))
             .filter(|limit| jeeves_provider::tokens::estimate_messages(&request_messages) > *limit)
             .and_then(|limit| projection::compact(&request_messages, active_from, limit))
         {
@@ -590,6 +611,7 @@ async fn run_inner(
         let mut schemas = turn.operations.gateway.schemas();
         let next_input = if projected {
             jeeves_provider::tokens::estimate_messages(&request_messages)
+                + revision_tokens
                 + system_tokens
                 + jeeves_provider::tokens::estimate_tools(&schemas)
         } else {
@@ -602,7 +624,9 @@ async fn run_inner(
         if out_of_tokens {
             schemas.clear();
         }
-        let mut preflight = if out_of_tokens { None } else { pending.take() };
+        let mut preflight = pending
+            .take()
+            .filter(|_| !out_of_tokens && revisions.is_empty());
         let preflight_tool = preflight.as_ref().map(|(tool, _)| *tool);
         let mut recovered_overflow = false;
         let sampled = loop {
@@ -619,6 +643,7 @@ async fn run_inner(
                 });
             }
             let mut model_messages = request_messages.clone();
+            model_messages.extend(revision_message.iter().cloned());
             if out_of_tokens {
                 model_messages.push(Message {
                     role: Role::User,
@@ -707,6 +732,15 @@ async fn run_inner(
             });
         }
 
+        if let Some(read) = &turn.revisions
+            && revisions != read().await?
+        {
+            eprintln!(
+                "(jeeves) the owner revised the task while the model was responding; requesting a new decision"
+            );
+            continued_reply.clear();
+            continue;
+        }
         let uses = response.tool_uses();
         let tools_allowed = !out_of_tokens && response.stop_reason != StopReason::MaxTokens;
         if tools_allowed

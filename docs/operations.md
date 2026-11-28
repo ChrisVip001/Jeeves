@@ -43,6 +43,8 @@ For a copy-only installation, build the same command with `cargo build --locked 
 
 The local account can run an assignment with a user-owned model profile, a private per-task workspace, optional configured file writes and the tools in its `mcp.json`. Runs and operations live in `JEEVES_HOME/engine/general/state.db`. The workbench uses its own task store and approval cards. In the workbench, submit the assignment from the main chat, open Work, check the tool arguments and choose Allow once. After a crash, inspect the receiver before recording the result against the stopped operation. Confirmed absence permits a fresh approval. Confirmed receipt lets the same run report the delivery. Repeat the browser and restart checks with `just smoke-general-handoff`. For a real DeepSeek profile run `just smoke-general-handoff --live` with `DEEPSEEK_API_KEY` supplied to the test process. The test uses a disposable account and a controlled inbox.
 
+For an evidence-only assignment, supply `evidenceReads` on workbench `task/create`, or add `--evidence-reads '{"register_approved":[{"page":"inventory"}]}'` to standalone `general start`. Each entry must match a configured read tool and its complete arguments. An empty object permits zero tool reads. Machine acceptance in this mode uses recorded tool outcomes or confirmed receipts. To revise a running assignment, send a follow-up to that task in the workbench or run `jeeves engine general revise TASK RUN MESSAGE_ID "Updated instruction"`. Read the Run ID from `general status TASK`. Reuse the message ID when retrying the same revision.
+
 ```sh
 jeeves engine general start note-01 PROFILE 'Use the configured delivery tool to send one stock notice to the test inbox'
 jeeves engine general drive note-01

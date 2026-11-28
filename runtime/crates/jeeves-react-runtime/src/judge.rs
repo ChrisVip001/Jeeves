@@ -21,7 +21,7 @@ pub async fn judge(
     condition: &str,
     transcript: &str,
 ) -> Result<Judgement, String> {
-    let system = "You are deciding whether a long-running goal has been met. Use the assignment, the recorded exchanges and the current reply as evidence. If omitted history is needed to verify the goal, mark it unmet. You cannot call tools or do the work yourself.\nReply with one JSON object and nothing else:\n{\"ok\": bool, \"impossible\": bool, \"reason\": \"one sentence\"}\nok means the goal has been met; impossible means it cannot be done under the current conditions. They cannot both be true. reason states the evidence in one sentence, in English.";
+    let system = "You are deciding whether a long-running goal has been met. Apply ownerRevisions in order to the assignment. Use the assignment, the recorded exchanges and the current reply as evidence. If omitted history is needed to verify the goal, mark it unmet. You cannot call tools or do the work yourself.\nReply with one JSON object and nothing else:\n{\"ok\": bool, \"impossible\": bool, \"reason\": \"one sentence\"}\nok means the goal has been met; impossible means it cannot be done under the current conditions. They cannot both be true. reason states the evidence in one sentence, in English.";
     if transcript.chars().count() > JUDGE_TRANSCRIPT_CHARS {
         return Err("Conversation record exceeds the goal judge's evidence limit".into());
     }
@@ -89,6 +89,7 @@ pub async fn judge(
 /// by priority and chronological in the record sent to the judge.
 pub(crate) fn judge_transcript(
     assignment: &str,
+    revisions: &[String],
     history: &[(String, String)],
     reply: &str,
 ) -> Result<String, String> {
@@ -98,7 +99,7 @@ pub(crate) fn judge_transcript(
             .map(|(question, answer)| json!({"user": question, "assistant": answer}))
             .collect();
         json!({
-            "assignment": assignment, "reply": reply, "recentExchanges": exchanges,
+            "assignment": assignment, "ownerRevisions": revisions, "reply": reply, "recentExchanges": exchanges,
             "earlierExchangesOmitted": start != 0,
         })
         .to_string()
@@ -124,8 +125,8 @@ mod tests {
     #[test]
     fn refuses_an_oversized_current_reply_or_assignment_before_judging() {
         let oversized = "文".repeat(JUDGE_TRANSCRIPT_CHARS);
-        assert!(judge_transcript("short", &[], &oversized).is_err());
-        assert!(judge_transcript(&oversized, &[], "short").is_err());
+        assert!(judge_transcript("short", &[], &[], &oversized).is_err());
+        assert!(judge_transcript(&oversized, &[], &[], "short").is_err());
     }
 
     #[test]
@@ -134,7 +135,7 @@ mod tests {
             .map(|n| (format!("q{n}"), format!("a{n}")))
             .collect();
         let record: Value =
-            serde_json::from_str(&judge_transcript("job", &history, "done").unwrap()).unwrap();
+            serde_json::from_str(&judge_transcript("job", &[], &history, "done").unwrap()).unwrap();
         let exchanges = record["recentExchanges"].as_array().unwrap();
         assert_eq!(exchanges.len(), 8);
         assert_eq!(exchanges[0], json!({"user":"q4", "assistant":"a4"}));
