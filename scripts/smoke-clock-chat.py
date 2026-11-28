@@ -28,6 +28,20 @@ TRIGGERS = {
 async def exercise(home, trigger, after, alteration=None):
     app = await recovery.App.start(BINARY, home, home)
     try:
+        action = dict(kind="reminder", version=1, config={"text": BODY})
+        if alteration == "source-changed":
+            action = dict(
+                kind="digest",
+                version=1,
+                config={
+                    "sources": ["openTasks"],
+                    "options": {
+                        "timeZone": "UTC",
+                        "calendarWindow": "today",
+                        "layout": "list",
+                    },
+                },
+            )
         await app.request(
             "responsibility/register",
             dict(
@@ -40,7 +54,7 @@ async def exercise(home, trigger, after, alteration=None):
                 plan=dict(
                     trigger=TRIGGERS[trigger],
                     delivery={"kind": "chat"},
-                    action=dict(kind="reminder", version=1, config={"text": BODY}),
+                    action=action,
                 ),
             ),
         )
@@ -75,6 +89,10 @@ async def exercise(home, trigger, after, alteration=None):
                     """CREATE TRIGGER hold_inbox BEFORE INSERT ON chat_log
                     WHEN NEW.source LIKE 'responsibility:%' BEGIN SELECT RAISE(ABORT,'inbox gate'); END"""
                 )
+            if alteration == "source-changed":
+                db.execute(
+                    "INSERT INTO agent_tasks(id,title,status) VALUES('evidence','Review this source','pending')"
+                )
             replay()
             app = await recovery.App.start(BINARY, home, home)
             await recovery.wait_for(
@@ -97,6 +115,13 @@ async def exercise(home, trigger, after, alteration=None):
             db.executescript(
                 "DROP TRIGGER hold_checkpoint; DROP TRIGGER hold_report; DROP TRIGGER IF EXISTS hold_inbox;"
             )
+            expected_body = BODY
+            if alteration == "source-changed":
+                [(expected_body,)] = rows("SELECT input FROM periodic_runs")
+                assert "Review this source" in expected_body
+                db.execute(
+                    "UPDATE agent_tasks SET title='Different after restart' WHERE id='evidence'"
+                )
             if alteration == "edited":
                 db.execute(
                     "UPDATE chat_log SET content='changed' WHERE id=?", received[0]
@@ -135,7 +160,7 @@ async def exercise(home, trigger, after, alteration=None):
                 assert rows(
                     "SELECT role,session_id,source,content FROM chat_log WHERE id=?",
                     *attempts[0],
-                ) == [("assistant", "jeeves-main", key, BODY)]
+                ) == [("assistant", "jeeves-main", key, expected_body)]
                 assert f"chat:{attempts[0][0]}" in reports[0]["detail"]
             elif alteration == "edited":
                 assert f"chat:{received[0][0]}" in reports[0]["detail"]
@@ -216,6 +241,7 @@ async def main():
     for trigger, after, alteration in [
         ("at", False, None),
         ("after", True, None),
+        ("after", False, "source-changed"),
         ("cron", True, "edited"),
         ("every", False, "paused"),
         ("every", True, "paused"),

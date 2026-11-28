@@ -7,8 +7,7 @@ use crate::{EventSink, Server, narrow};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 use jeeves_protocol::{
-    BudgetView, ResponsibilityDelivery, ResponsibilityPlan, ResponsibilityReportsResponse,
-    WeeklyReportView,
+    BudgetView, ResponsibilityPlan, ResponsibilityReportsResponse, WeeklyReportView,
 };
 use jeeves_state::responsibility_runs::{self as store, Work};
 use std::time::{Duration, Instant};
@@ -105,13 +104,14 @@ pub(crate) async fn process(server: &Server, sink: &EventSink, claim: &Claim) ->
         .map_or(remaining, |limit| remaining.min(limit as u64));
     let execution = tokio::time::timeout(
         Duration::from_millis(max_wall),
-        execute_plan(
+        prepare_output(
             server,
-            sink,
             work,
             plan,
             &budget,
-            started + Duration::from_millis(max_wall),
+            Utc::now()
+                .timestamp_millis()
+                .saturating_add(max_wall as i64),
         ),
     );
     tokio::pin!(execution);
@@ -125,24 +125,16 @@ pub(crate) async fn process(server: &Server, sink: &EventSink, claim: &Claim) ->
             }
         }
     };
-    let (status, detail) = match result {
-        Ok(Ok(outcome)) => outcome,
-        Ok(Err(error)) => ("review", error.to_string()),
-        Err(_) => (
-            "review",
-            "Wall budget or responsibility deadline reached; check delivery before retrying".into(),
-        ),
-    };
-    let waiting = server
-        .approvals
-        .lock()
-        .expect("approvals lock")
-        .remove(&work.wake_key);
-    if let Some(waiting) = waiting {
-        for id in waiting.keys() {
-            server.grants.pending_remove(&work.wake_key, id).await?;
+    let detail = match result {
+        Ok(Ok(true)) => return super::periodic::process(server, sink, &work.wake_key).await,
+        Ok(Ok(false)) => return Ok(()),
+        Ok(Err(error)) => error.to_string(),
+        Err(_) => {
+            "Wall budget or responsibility deadline reached; check the action before retrying"
+                .into()
         }
-    }
+    };
+    let status = "review";
     store::finish(
         &server.pool,
         &work.wake_key,
@@ -158,14 +150,13 @@ pub(crate) async fn process(server: &Server, sink: &EventSink, claim: &Claim) ->
     Ok(())
 }
 
-async fn execute_plan(
+async fn prepare_output(
     server: &Server,
-    sink: &EventSink,
     work: &Work,
     plan: &ResponsibilityPlan,
     budget: &BudgetView,
-    deadline: Instant,
-) -> Result<(&'static str, String)> {
+    deadline: i64,
+) -> Result<bool> {
     let preflight = async {
         action::validate(plan, budget)?;
         action::preflight(server, plan)?;
@@ -194,7 +185,7 @@ async fn execute_plan(
                 0,
             )
             .await?;
-            return Ok(("blocked", error.to_string()));
+            return Ok(false);
         }
     };
     let at = match work.due_ms {
@@ -221,77 +212,30 @@ async fn execute_plan(
         &plan.action.config,
     )
     .await?;
-    ensure!(Instant::now() < deadline, "Responsibility deadline reached");
-    if let Some(body) = result.body.as_deref() {
-        use crate::connector_settings::publish;
-        if let Some((adapter, recipient)) = publish::resolve(&plan.delivery)? {
-            let key = &work.wake_key;
-            store::proposal(&server.pool, key, body, result.tools_used).await?;
-            if !adapter.ready(&server.settings().home)? {
-                return Ok((
-                    "draft",
-                    format!("Draft saved; {} delivery is disabled", adapter.label),
-                ));
-            }
-            ensure!(
-                budget.tools.is_none_or(|limit| limit > result.tools_used),
-                "Tool budget does not cover delivery"
-            );
-            return adapter
-                .send(
-                    publish::Request {
-                        server,
-                        sink,
-                        key,
-                        recipient,
-                        body,
-                    },
-                    Box::new(move || {
-                        Box::pin(async move {
-                            ensure!(Instant::now() < deadline, "Delivery deadline reached");
-                            ensure!(
-                                store::admit_send(&server.pool, key, Utc::now().timestamp_millis())
-                                    .await?,
-                                "Delivery is no longer authorized for this occurrence"
-                            );
-                            Ok(())
-                        })
-                    }),
-                )
-                .await;
-        }
+    ensure!(
+        Utc::now().timestamp_millis() < deadline,
+        "Responsibility deadline reached"
+    );
+    if let Some(body) = result.body {
+        admission::stage_output(
+            &server.pool,
+            &work.wake_key,
+            &plan.delivery,
+            &body,
+            result.tools_used,
+            deadline,
+        )
+        .await?;
+        return Ok(true);
     }
-    if let Some(body) = result
-        .body
-        .as_deref()
-        .filter(|_| matches!(plan.delivery, ResponsibilityDelivery::Chat))
-    {
-        ensure!(
-            store::deliver_chat(
-                &server.pool,
-                &work.wake_key,
-                body,
-                result.tools_used,
-                Utc::now().timestamp_millis()
-            )
-            .await?,
-            "Responsibility was stopped or revised before delivery"
-        );
-        return Ok(("confirmed", "Delivered in main chat".into()));
-    }
-    let (status, detail) = if result.body.is_some() {
-        ("draft", "Private draft saved")
-    } else {
-        ("skipped", "No matching records")
-    };
     store::outcome(
         &server.pool,
         &work.wake_key,
-        status,
-        detail,
-        result.body.as_deref(),
+        "skipped",
+        "No matching records",
+        None,
         result.tools_used,
     )
     .await?;
-    Ok((status, detail.into()))
+    Ok(false)
 }

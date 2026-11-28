@@ -307,21 +307,15 @@ async fn private_digest_previews_do_not_consume_the_chat_delivery() {
         .await
         .unwrap()
         .unwrap();
-    let body = "one verified digest";
-    for expected in [true, false] {
-        assert_eq!(
-            jeeves_state::responsibility_runs::deliver_chat(
-                &server.pool,
-                &w.work.wake_key,
-                body,
-                1,
-                start().timestamp_millis()
-            )
+    let (sink, _rx) = crate::EventSink::channel();
+    worker::process(&server, &sink, &w).await.unwrap();
+    tick(&server, start()).await.unwrap();
+    assert!(
+        admission::take(&server.pool, start().timestamp_millis())
             .await
-            .unwrap(),
-            expected
-        );
-    }
+            .unwrap()
+            .is_none()
+    );
     let rows: Vec<String> = sqlx::query_scalar(
         "SELECT content FROM chat_log WHERE session_id='jeeves-main' AND source=?",
     )
@@ -329,7 +323,8 @@ async fn private_digest_previews_do_not_consume_the_chat_delivery() {
     .fetch_all(&server.pool)
     .await
     .unwrap();
-    assert_eq!(rows, [body]);
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].contains("No matches"));
 }
 
 #[tokio::test]

@@ -148,6 +148,10 @@ async fn a_private_morning_digest_stays_in_the_duty_history() {
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].status, "draft");
     assert_eq!(runs[0].body.as_deref(), Some(preview.as_str()));
+    let receipt: String = sqlx::query_scalar(
+        "SELECT json_extract(checkpoint,'$.phase.Delivered.id') FROM periodic_runs WHERE wake_key=?",
+    ).bind(&work.work.wake_key).fetch_one(&server.pool).await.unwrap();
+    assert!(runs[0].detail.contains(&receipt));
     let chat_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM chat_log WHERE source=?")
         .bind(&work.work.wake_key)
         .fetch_one(&server.pool)

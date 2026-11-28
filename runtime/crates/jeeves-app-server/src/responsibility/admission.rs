@@ -30,6 +30,19 @@ struct Binding<'a> {
     recipient: Option<&'a str>,
 }
 
+fn destination(delivery: &Delivery) -> Option<(&'static str, Option<&str>)> {
+    Some(match delivery {
+        Delivery::Feishu { recipient } => ("feishu", Some(recipient.as_str())),
+        Delivery::Connector {
+            connector,
+            recipient,
+        } if connector == "feishu" => ("feishu", Some(recipient.as_str())),
+        Delivery::Draft => ("draft", None),
+        Delivery::Chat => ("chat", None),
+        Delivery::Connector { .. } => return None,
+    })
+}
+
 fn binding(plan: &ResponsibilityPlan) -> Option<Binding<'_>> {
     let recurring = match plan.trigger {
         Trigger::Every { .. } | Trigger::Cron { .. } => true,
@@ -39,16 +52,7 @@ fn binding(plan: &ResponsibilityPlan) -> Option<Binding<'_>> {
     if plan.action.version != 1 {
         return None;
     }
-    let (delivery_kind, recipient) = match &plan.delivery {
-        Delivery::Feishu { recipient } => ("feishu", Some(recipient.as_str())),
-        Delivery::Connector {
-            connector,
-            recipient,
-        } if connector == "feishu" => ("feishu", Some(recipient.as_str())),
-        Delivery::Draft => ("draft", None),
-        Delivery::Chat => ("chat", None),
-        Delivery::Connector { .. } => return None,
-    };
+    let (delivery_kind, recipient) = destination(&plan.delivery)?;
     let input = match plan.action.kind.as_str() {
         "reminder" => Input::Copy,
         "verifiedSummary" if recurring && recipient.is_some() => Input::Research,
@@ -67,6 +71,7 @@ pub(super) fn is_generated_report(plan: &ResponsibilityPlan) -> bool {
 
 struct Frozen<'a> {
     input: String,
+    generate: bool,
     deadline: i64,
     delivery_kind: &'static str,
     recipient: Option<&'a str>,
@@ -87,6 +92,7 @@ fn freeze<'a>(work: &Work, plan: &'a ResponsibilityPlan, now: i64) -> Result<Opt
     });
     Ok(Some(Frozen {
         input,
+        generate: matches!(binding.input, Input::Research),
         deadline,
         delivery_kind: binding.delivery_kind,
         recipient: binding.recipient,
@@ -106,8 +112,8 @@ pub(crate) async fn take(pool: &SqlitePool, now: i64) -> Result<Option<Claim>> {
     let route = match plan {
         Ok(plan) => match freeze(&work, &plan, now) {
             Ok(Some(frozen)) => {
-                sqlx::query("INSERT INTO periodic_runs(wake_key,input,action_kind,deadline_ms,delivery_kind,recipient) VALUES(?,?,?,?,?,?)")
-                .bind(&work.wake_key).bind(frozen.input).bind(&plan.action.kind).bind(frozen.deadline).bind(frozen.delivery_kind).bind(frozen.recipient)
+                sqlx::query("INSERT INTO periodic_runs(wake_key,input,generate_report,deadline_ms,delivery_kind,recipient) VALUES(?,?,?,?,?,?)")
+                .bind(&work.wake_key).bind(frozen.input).bind(frozen.generate).bind(frozen.deadline).bind(frozen.delivery_kind).bind(frozen.recipient)
                 .execute(&mut *tx).await?;
                 Route::Engine
             }
@@ -118,6 +124,30 @@ pub(crate) async fn take(pool: &SqlitePool, now: i64) -> Result<Option<Claim>> {
     };
     tx.commit().await?;
     Ok(Some(Claim { work, route }))
+}
+
+pub(super) async fn stage_output(
+    pool: &SqlitePool,
+    key: &str,
+    delivery: &Delivery,
+    body: &str,
+    tools_used: i32,
+    deadline: i64,
+) -> Result<()> {
+    let (kind, recipient) =
+        destination(delivery).ok_or_else(|| anyhow::anyhow!("Unsupported recurring delivery"))?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query("INSERT INTO periodic_runs(wake_key,input,deadline_ms,delivery_kind,recipient) VALUES(?,?,?,?,?)")
+        .bind(key).bind(body).bind(deadline).bind(kind).bind(recipient).execute(&mut *tx).await?;
+    let stored = sqlx::query("UPDATE responsibility_runs SET body=?,tools_used=? WHERE wake_key=?
+        AND lease_until_ms>unixepoch('subsec')*1000 AND EXISTS(SELECT 1 FROM authorized_periodic_runs WHERE wake_key=?)")
+        .bind(body).bind(tools_used).bind(key).bind(key).execute(&mut *tx).await?;
+    anyhow::ensure!(
+        stored.rows_affected() == 1,
+        "Responsibility changed or expired before delivery"
+    );
+    tx.commit().await?;
+    Ok(())
 }
 
 #[cfg(test)]

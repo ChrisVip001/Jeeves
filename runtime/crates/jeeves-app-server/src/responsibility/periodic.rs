@@ -59,7 +59,7 @@ pub(super) async fn unfinished(pool: &SqlitePool) -> Result<Option<String>> {
 pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Result<()> {
     let started = std::time::Instant::now();
     let row: PeriodicRow = sqlx::query_as(
-        "SELECT input,action_kind,revision,checkpoint,deadline_ms,delivery_kind,recipient FROM periodic_runs WHERE wake_key=?",
+        "SELECT input,generate_report,revision,checkpoint,deadline_ms,delivery_kind,recipient FROM periodic_runs WHERE wake_key=?",
     ).bind(key).fetch_one(&server.pool).await?;
     let journal = Checkpoint {
         pool: &server.pool,
@@ -68,7 +68,7 @@ pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Res
     let result = async {
         let mut job = PeriodicJob {
             server,
-            research: row.action_kind == "verifiedSummary",
+            research: row.generate_report,
             journal,
             input: &row.input,
             revision: row.revision,
@@ -122,7 +122,7 @@ pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Res
         }
     }
     sqlx::query("UPDATE responsibility_runs SET body=coalesce(body,?) WHERE wake_key=? AND status='preparing'")
-        .bind((row.action_kind == "reminder").then_some(&row.input))
+        .bind((!row.generate_report).then_some(&row.input))
         .bind(key)
         .execute(&mut *tx)
         .await?;
@@ -142,7 +142,7 @@ pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Res
 #[derive(sqlx::FromRow)]
 struct PeriodicRow {
     input: String,
-    action_kind: String,
+    generate_report: bool,
     revision: i64,
     checkpoint: Option<String>,
     deadline_ms: i64,
@@ -181,16 +181,13 @@ impl PeriodicJob<'_> {
         let inbox = LocalInbox::open(&dir, self.checkpoint.is_none()).await?;
         let run = self.drive(&inbox, &inbox.id, "private-reminder").await?;
         let Phase::Delivered(ref receipt) = run.phase else {
-            anyhow::bail!("Private reminder was not delivered")
+            anyhow::bail!("Private draft was not delivered")
         };
         ensure!(
             inbox.read_delivered(run.prepared()?, receipt).await? == self.input,
-            "Private reminder content mismatch"
+            "Private draft content mismatch"
         );
-        Ok((
-            "draft",
-            format!("Private reminder received · {}", receipt.id),
-        ))
+        Ok(("draft", format!("Private draft received · {}", receipt.id)))
     }
 
     async fn prepare(&mut self, identity: &str, destination: &str) -> Result<Run> {

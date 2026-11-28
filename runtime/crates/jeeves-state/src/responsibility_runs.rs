@@ -109,12 +109,6 @@ pub async fn record_tools(pool: &SqlitePool, key: &str, tools: i32) -> sqlx::Res
     Ok(())
 }
 
-pub async fn proposal(pool: &SqlitePool, key: &str, body: &str, tools: i32) -> sqlx::Result<()> {
-    sqlx::query("UPDATE responsibility_runs SET body=?,tools_used=?,status='awaiting',progress_ms=unixepoch('subsec')*1000 WHERE wake_key=? AND status='preparing'")
-        .bind(body).bind(tools).bind(key).execute(pool).await?;
-    Ok(())
-}
-
 pub async fn outcome(
     pool: &SqlitePool,
     key: &str,
@@ -167,21 +161,6 @@ pub async fn admit_on(
     Ok(inserted)
 }
 
-/// The last local boundary before POST. Pausing and resuming holds the original wake permanently.
-pub async fn admit_send(pool: &SqlitePool, key: &str, now_ms: i64) -> sqlx::Result<bool> {
-    let result = sqlx::query(
-        "UPDATE responsibility_runs SET status='sending',tools_used=tools_used+1
-         WHERE wake_key=? AND status='awaiting' AND (lease_until_ms IS NULL OR lease_until_ms>unixepoch('subsec')*1000)
-         AND EXISTS (SELECT 1 FROM wake_inbox WHERE source_key=wake_key AND state='pending')
-         AND EXISTS (SELECT 1 FROM responsibilities WHERE id=responsibility_id AND revision=(SELECT responsibility_revision FROM wake_inbox WHERE source_key=wake_key) AND status='active' AND expires_ms>?)")
-        .bind(key).bind(now_ms).execute(pool).await?;
-    Ok(result.rows_affected() == 1)
-}
-
-pub async fn current_send(pool: &SqlitePool, key: &str, now: i64) -> sqlx::Result<bool> {
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM responsibility_runs p JOIN wake_inbox w ON w.source_key=p.wake_key JOIN responsibilities r ON r.id=p.responsibility_id WHERE p.wake_key=? AND p.status='sending' AND (p.lease_until_ms IS NULL OR p.lease_until_ms>?) AND w.state='pending' AND r.status='active' AND r.revision=w.responsibility_revision AND r.expires_ms>?)").bind(key).bind(now).bind(now).fetch_one(pool).await
-}
-
 pub async fn finish(
     pool: &SqlitePool,
     key: &str,
@@ -227,29 +206,6 @@ pub async fn finish_on(
     .execute(&mut *conn)
     .await?;
     Ok(())
-}
-
-pub async fn deliver_chat(
-    pool: &SqlitePool,
-    key: &str,
-    body: &str,
-    reads: i32,
-    now: i64,
-) -> sqlx::Result<bool> {
-    let mut tx = pool.begin().await?;
-    let claimed=sqlx::query("UPDATE responsibility_runs SET status='confirmed',body=?,tools_used=?,detail='Delivered in main chat'
-        WHERE wake_key=? AND status='preparing' AND EXISTS(SELECT 1 FROM wake_inbox w JOIN responsibilities r
-        ON r.id=responsibility_runs.responsibility_id WHERE w.source_key=responsibility_runs.wake_key AND w.state='pending'
-        AND (lease_until_ms IS NULL OR lease_until_ms>?) AND r.revision=w.responsibility_revision AND r.status='active' AND r.expires_ms>?)")
-        .bind(body).bind(reads).bind(key).bind(now).bind(now).execute(&mut *tx).await?.rows_affected();
-    if claimed == 1 {
-        sqlx::query("INSERT INTO chat_log(role,content,session_id,source) VALUES('assistant',?,'jeeves-main',?)")
-            .bind(body).bind(key).execute(&mut *tx).await?;
-        sqlx::query("UPDATE wake_inbox SET state='delivered',settled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE source_key=?")
-            .bind(key).execute(&mut *tx).await?;
-    }
-    tx.commit().await?;
-    Ok(claimed == 1)
 }
 
 pub async fn recover(pool: &SqlitePool) -> sqlx::Result<Vec<String>> {
