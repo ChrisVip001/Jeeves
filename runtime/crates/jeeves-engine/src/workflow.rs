@@ -19,6 +19,10 @@ pub fn digest(parts: &[&str]) -> String {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Strategy {
     Copy,
+    Generate {
+        model: String,
+        goal: String,
+    },
     React {
         profile: String,
         route: String,
@@ -214,9 +218,37 @@ impl Run {
         .await
     }
 
+    /// Reserve a single generation against the frozen source before contacting the provider.
+    pub async fn generate(
+        &mut self,
+        journal: &impl Journal,
+        generate: impl AsyncFnOnce(&str, &str) -> Result<(String, Usage)>,
+    ) -> Result<()> {
+        let goal = match &self.assignment.strategy {
+            Strategy::Generate { goal, .. } => goal.clone(),
+            _ => anyhow::bail!("Single generation requires the generation strategy"),
+        };
+        ensure!(
+            self.phase == Phase::Ready && self.attempts.is_empty(),
+            "Generation already reserved or unavailable"
+        );
+        self.observed_source = true;
+        self.attempts.push(ModelAttempt {
+            decision: 1,
+            usage: None,
+        });
+        self.transition(journal, Phase::ModelPending).await?;
+        let (body, usage) = generate(&goal, &self.assignment.source).await?;
+        self.attempts[0].usage = Some(usage);
+        let phase = self.apply(Action::Deliver(body))?;
+        self.transition(journal, phase).await
+    }
+
     pub async fn retry_model(&mut self, journal: &impl Journal, revision: i64) -> Result<()> {
         ensure!(
-            self.revision == revision && self.phase == Phase::ModelPending,
+            self.revision == revision
+                && self.phase == Phase::ModelPending
+                && matches!(self.assignment.strategy, Strategy::React { .. }),
             "no matching interrupted decision"
         );
         ensure!(self.attempts.len() < MAX_ATTEMPTS, "model budget exhausted");
@@ -225,6 +257,10 @@ impl Run {
 
     /// Resume under an exclusive owner command. The host persists this revision with the task transition.
     pub fn resume_document(&mut self, invalid_proposal: bool) -> Result<()> {
+        ensure!(
+            !matches!(self.assignment.strategy, Strategy::Generate { .. }),
+            "Single-generation work cannot be replayed"
+        );
         if self.phase == Phase::ModelPending
             || (self.phase == Phase::AwaitingApproval && invalid_proposal)
         {

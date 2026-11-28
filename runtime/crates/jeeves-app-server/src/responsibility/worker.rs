@@ -82,12 +82,10 @@ async fn next_work(server: &Server, sink: &EventSink, now: i64) -> Result<bool> 
 }
 
 pub(crate) async fn process(server: &Server, sink: &EventSink, work: &Work) -> Result<()> {
-    if sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM periodic_reminders WHERE wake_key=?)",
-    )
-    .bind(&work.wake_key)
-    .fetch_one(&server.pool)
-    .await?
+    if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM periodic_runs WHERE wake_key=?)")
+        .bind(&work.wake_key)
+        .fetch_one(&server.pool)
+        .await?
     {
         return super::periodic::process(server, sink, &work.wake_key).await;
     }

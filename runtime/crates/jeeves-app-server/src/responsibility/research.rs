@@ -45,29 +45,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
     preflight: |_, _| Ok(()),
     run: |input, value| {
         Box::pin(async move {
-            let server = input.server;
-            let Research {
-                task_id,
-                sources,
-                lookback_days,
-            } = serde_json::from_value(value.clone())?;
-            let at = input.at;
-            let root = server
-                .tasks
-                .get(&task_id)
-                .await?
-                .and_then(|task| task.cwd)
-                .context("Research task or its workspace is unavailable")?;
-            let body = tokio::task::spawn_blocking(move || {
-                jeeves_agent::verify_sources::verified_summary(
-                    &PathBuf::from(root),
-                    &sources,
-                    at,
-                    lookback_days,
-                )
-            })
-            .await?
-            .map_err(anyhow::Error::msg)?;
+            let body = evidence(input.server, value, input.at).await?;
             Ok(Output {
                 body: Some(body),
                 tools_used: 1,
@@ -75,3 +53,31 @@ pub(super) const ADAPTER: Adapter = Adapter {
         })
     },
 };
+
+pub(super) async fn evidence(
+    server: &crate::Server,
+    value: &serde_json::Value,
+    at: chrono::DateTime<chrono::Utc>,
+) -> anyhow::Result<String> {
+    let Research {
+        task_id,
+        sources,
+        lookback_days,
+    } = serde_json::from_value(value.clone())?;
+    let root = server
+        .tasks
+        .get(&task_id)
+        .await?
+        .and_then(|task| task.cwd)
+        .context("Research task or its workspace is unavailable")?;
+    tokio::task::spawn_blocking(move || {
+        jeeves_agent::verify_sources::verified_summary(
+            &PathBuf::from(root),
+            &sources,
+            at,
+            lookback_days,
+        )
+    })
+    .await?
+    .map_err(anyhow::Error::msg)
+}

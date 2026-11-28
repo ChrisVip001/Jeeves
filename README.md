@@ -28,7 +28,7 @@ Coding tasks can run an approved CLI in a private Git worktree. A parent can int
 
 Use `jeeves engine` to assign a local document transformation or copy, review the exact proposed text and read the result against its receiver receipt. [Standalone document execution](docs/operations.md#standalone-document-execution) You can also attach a text file in the main chat and delegate a Markdown document. Open **Work** to review the whole proposal, allow delivery once and download the verified file. [Workbench document delivery](docs/operations.md#workbench-document-delivery)
 
-Work keeps a report per scheduled reminder. Live Feishu reminders ask for approval each time and pause for verification if delivery is uncertain. [Recurring work](docs/operations.md#recurring-work-upgrades)
+Work keeps one draft per research reporting period. The model writes from verified excerpts, and you review the exact report before it goes to Feishu. Scheduled Feishu reminders also ask for approval per delivery. [Recurring work](docs/operations.md#recurring-work-upgrades)
 
 ## Install
 

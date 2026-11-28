@@ -32,7 +32,7 @@ pub async fn list(pool: &SqlitePool, id: &str) -> sqlx::Result<Vec<Report>> {
                 CASE json_extract(p.checkpoint,'$.phase') WHEN 'AwaitingApproval' THEN 'awaiting'
                 WHEN 'Dispatched' THEN 'sending' ELSE a.status END
             ELSE a.status END) AS status,a.body,a.detail,a.tools_used,a.wall_ms
-         FROM responsibility_runs a LEFT JOIN periodic_reminders p USING(wake_key)
+         FROM responsibility_runs a LEFT JOIN periodic_runs p USING(wake_key)
          WHERE a.responsibility_id=? ORDER BY a.rowid DESC LIMIT 50",
     )
     .bind(id)
@@ -75,14 +75,18 @@ pub async fn take_key(
             .bind(now_ms + LEASE_MS).bind(now_ms)
             .execute(&mut *tx).await?;
         sqlx::query(
-            "INSERT INTO periodic_reminders(wake_key,text,deadline_ms,recipient)
-             SELECT ?,json_extract(plan_json,'$.action.config.text'),
+            "INSERT INTO periodic_runs(wake_key,input,action_kind,deadline_ms,recipient)
+             SELECT ?,CASE json_extract(plan_json,'$.action.kind')
+                      WHEN 'reminder' THEN json_extract(plan_json,'$.action.config.text')
+                      ELSE json_extract(plan_json,'$.action.config') END,
+                    json_extract(plan_json,'$.action.kind'),
                     min(expires_ms,coalesce(? + json_extract(budget_json,'$.wallMs'),expires_ms)),
                     json_extract(plan_json,'$.delivery.recipient')
-             FROM responsibilities WHERE id=? AND json_extract(plan_json,'$.action.kind')='reminder'
+             FROM responsibilities WHERE id=? AND json_extract(plan_json,'$.action.kind') IN ('reminder','verifiedSummary')
              AND json_extract(plan_json,'$.action.version')=1
              AND json_extract(plan_json,'$.trigger.kind') IN ('every','cron')
-             AND (json_extract(plan_json,'$.delivery.kind') IN ('draft','feishu') OR
+             AND (json_extract(plan_json,'$.delivery.kind') ='feishu' OR
+                  (json_extract(plan_json,'$.action.kind')='reminder' AND json_extract(plan_json,'$.delivery.kind')='draft') OR
                  (json_extract(plan_json,'$.delivery.kind')='connector' AND json_extract(plan_json,'$.delivery.connector')='feishu'))",
         )
         .bind(&work.wake_key)
@@ -282,7 +286,7 @@ pub async fn recover_before(pool: &SqlitePool, cutoff: Option<i64>) -> sqlx::Res
     let keys: Vec<String> = sqlx::query_scalar(
         "UPDATE responsibility_runs SET status='review',detail='Interrupted attempt; verify before any further delivery'
          WHERE status IN ('preparing','awaiting','sending') AND (? IS NULL OR lease_until_ms<=?)
-         AND NOT EXISTS(SELECT 1 FROM periodic_reminders p WHERE p.wake_key=responsibility_runs.wake_key) RETURNING wake_key")
+         AND NOT EXISTS(SELECT 1 FROM periodic_runs p WHERE p.wake_key=responsibility_runs.wake_key) RETURNING wake_key")
         .bind(cutoff).bind(cutoff).fetch_all(&mut *tx).await?;
     for key in &keys {
         sqlx::query("UPDATE wake_inbox SET state='reconcile',settled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')

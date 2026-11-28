@@ -143,7 +143,7 @@ async def exercise(home, remote):
         await answer(case != "denied")
         if case in ("before-post", "after-post", "after-id"):
             await recovery.wait_for(remote.hold.is_set, "HTTP interruption point")
-            phase, started, mid = query("SELECT json_extract(checkpoint,'$.phase'),send_started,message_id FROM periodic_reminders")[0]
+            phase, started, mid = query("SELECT json_extract(checkpoint,'$.phase'),send_started,message_id FROM periodic_runs")[0]
             assert phase == "Dispatched" and started == int(case != "before-post")
             assert mid == (MID if case == "after-id" else None)
             await app.kill()
@@ -167,7 +167,7 @@ async def exercise(home, remote):
         await recovery.wait_for(lambda: query("SELECT next_due_ms>? FROM responsibilities", due) == [(1,)], "redelivered tick")
         assert (await row_until(lambda r: r["wakeKey"] == row["wakeKey"]))["status"] == expected
         assert query("SELECT count(*) FROM wake_inbox") == [(1,)]
-        assert query("SELECT count(*) FROM periodic_reminders") == [(1,)]
+        assert query("SELECT count(*) FROM periodic_runs") == [(1,)]
         assert query("SELECT count(*) FROM responsibility_runs") == [(1,)]
         assert query("SELECT count(*) FROM model_requests") == [(0,)]
         posts = [r[2] for r in remote.log if r[0] == "POST"]

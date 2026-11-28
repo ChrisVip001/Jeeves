@@ -1,5 +1,5 @@
 //! A dispatched Feishu message is reconciled by remote ID. An ambiguous POST is never replayed.
-use super::{Outcome, Receiver, Reminder};
+use super::{Outcome, PeriodicJob, Receiver};
 use crate::{EventSink, Server};
 use anyhow::{Context, Result, ensure};
 use jeeves_connector::{
@@ -32,21 +32,34 @@ fn identity(conf: &FeishuConfig) -> Result<String> {
 pub(super) async fn deliver(
     server: &Server,
     sink: &EventSink,
-    job: &mut Reminder<'_>,
+    job: &mut PeriodicJob<'_>,
     to: &str,
 ) -> Result<Outcome> {
     let home = server.settings().home;
     let channel = if let Some(run) = &job.checkpoint {
         run.assignment.inbox.clone()
     } else {
-        let Some(config) = config::load(&home)?.feishu.filter(|c| c.live) else {
-            return Ok((
-                "draft",
-                "Draft saved; live Feishu delivery is disabled".into(),
-            ));
-        };
-        identity(&config)?
+        config::load(&home)?
+            .feishu
+            .filter(|c| c.live)
+            .as_ref()
+            .map(identity)
+            .transpose()?
+            .unwrap_or_else(|| "feishu-draft".into())
     };
+    if channel == "feishu-draft" {
+        if job.research {
+            let run = job.prepare(&channel, to).await?;
+            ensure!(
+                run.phase == Phase::AwaitingApproval,
+                "Interrupted report generation; check the model request"
+            );
+        }
+        return Ok((
+            "draft",
+            "Draft saved; live Feishu delivery is disabled".into(),
+        ));
+    }
     let inbox = FeishuInbox {
         server,
         sink,
@@ -89,19 +102,14 @@ impl Receiver for FeishuInbox<'_> {
     async fn review(&self, run: &Run, deadline: i64) -> Result<(bool, i64)> {
         let op = run.prepared()?;
         let config = self.writable(op)?;
-        let updated = sqlx::query(
-            "UPDATE responsibility_runs SET body=? WHERE wake_key=?
-            AND EXISTS(SELECT 1 FROM authorized_periodic_reminders WHERE wake_key=?)
-            AND EXISTS(SELECT 1 FROM responsibilities WHERE id=responsibility_id AND coalesce(json_extract(budget_json,'$.tools'),1)>0)",
-        )
-        .bind(&run.prepared()?.body)
-        .bind(self.key)
-        .bind(self.key)
-        .execute(&self.server.pool)
-        .await?;
+        let authorized:bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM authorized_periodic_runs auth
+             JOIN responsibility_runs a USING(wake_key) JOIN responsibilities r ON r.id=a.responsibility_id
+             WHERE auth.wake_key=? AND coalesce(json_extract(r.budget_json,'$.tools'),a.tools_used+1)>a.tools_used)"
+        ).bind(self.key).fetch_one(&self.server.pool).await?;
         ensure!(
-            updated.rows_affected() == 1,
-            "Reminder is no longer active or delivery exceeds budget"
+            authorized,
+            "Periodic delivery is no longer active or exceeds its tool budget"
         );
         let request = feishu::send_approval(&config, &self.home, self.to, &op.body)?;
         let expires = request
@@ -149,10 +157,10 @@ impl Inbox for FeishuInbox<'_> {
         );
         let mut tx = self.server.pool.begin().await?;
         let started = sqlx::query(
-            "UPDATE periodic_reminders SET send_started=1 WHERE wake_key=? AND send_started=0
+            "UPDATE periodic_runs SET send_started=1 WHERE wake_key=? AND send_started=0
             AND json_extract(checkpoint,'$.phase')='Dispatched'
             AND json_extract(checkpoint,'$.reviews[#-1].valid_until')>unixepoch()
-            AND EXISTS(SELECT 1 FROM authorized_periodic_reminders WHERE wake_key=?)",
+            AND EXISTS(SELECT 1 FROM authorized_periodic_runs WHERE wake_key=?)",
         )
         .bind(self.key)
         .bind(self.key)
@@ -162,14 +170,14 @@ impl Inbox for FeishuInbox<'_> {
             started.rows_affected() == 1,
             "Dispatch no longer authorized"
         );
-        sqlx::query("UPDATE responsibility_runs SET tools_used=1 WHERE wake_key=?")
+        sqlx::query("UPDATE responsibility_runs SET tools_used=tools_used+1 WHERE wake_key=?")
             .bind(self.key)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
         let id = feishu::send_message(&config, &token, self.to, &op.body).await?;
         let mut tx = self.server.pool.begin().await?;
-        sqlx::query("UPDATE periodic_reminders SET message_id=? WHERE wake_key=?")
+        sqlx::query("UPDATE periodic_runs SET message_id=? WHERE wake_key=?")
             .bind(&id)
             .bind(self.key)
             .execute(&mut *tx)
@@ -186,12 +194,11 @@ impl Inbox for FeishuInbox<'_> {
     }
 
     async fn receipt(&self, op: &Operation) -> Result<Option<Receipt>> {
-        let (started, id): (bool, Option<String>) = sqlx::query_as(
-            "SELECT send_started,message_id FROM periodic_reminders WHERE wake_key=?",
-        )
-        .bind(self.key)
-        .fetch_one(&self.server.pool)
-        .await?;
+        let (started, id): (bool, Option<String>) =
+            sqlx::query_as("SELECT send_started,message_id FROM periodic_runs WHERE wake_key=?")
+                .bind(self.key)
+                .fetch_one(&self.server.pool)
+                .await?;
         if !started {
             return Ok(None);
         }

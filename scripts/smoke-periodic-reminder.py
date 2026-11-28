@@ -78,7 +78,7 @@ async def exercise(home, after, pause=False):
             phase = lambda: (
                 dbquery(
                     "state.db",
-                    "SELECT json_extract(checkpoint,'$.phase') FROM periodic_reminders",
+                    "SELECT json_extract(checkpoint,'$.phase') FROM periodic_runs",
                 )
                 == [("Dispatched",)]
             )
