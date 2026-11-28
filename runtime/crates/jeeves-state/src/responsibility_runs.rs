@@ -40,16 +40,8 @@ pub async fn list(pool: &SqlitePool, id: &str) -> sqlx::Result<Vec<Report>> {
     .await
 }
 
-pub async fn take(pool: &SqlitePool, now_ms: i64) -> sqlx::Result<Option<Work>> {
-    take_key(pool, now_ms, None).await
-}
-
-pub async fn take_key(
-    pool: &SqlitePool,
-    now_ms: i64,
-    key: Option<&str>,
-) -> sqlx::Result<Option<Work>> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+/// Claim one eligible wake inside the host transaction that also freezes its execution route.
+pub async fn take_on(conn: &mut sqlx::SqliteConnection, now_ms: i64) -> sqlx::Result<Option<Work>> {
     let candidate: Option<Work> = sqlx::query_as(
         "SELECT w.source_key AS wake_key, r.id AS responsibility_id, r.sources_json,
                 r.digest_json,
@@ -58,14 +50,13 @@ pub async fn take_key(
                 r.budget_json,r.expires_ms,w.created_at
          FROM wake_inbox w JOIN responsibilities r ON w.target_task='responsibility:' || r.id
          WHERE w.state='pending' AND (r.plan_json IS NOT NULL OR r.research_task_id IS NOT NULL OR r.digest_json IS NOT NULL)
-           AND w.responsibility_revision=r.revision AND r.status='active' AND r.expires_ms>? AND (? IS NULL OR w.source_key=?)
+           AND w.responsibility_revision=r.revision AND r.status='active' AND r.expires_ms>?
            AND NOT EXISTS (SELECT 1 FROM responsibility_runs p WHERE p.wake_key=w.source_key)
            AND NOT EXISTS (SELECT 1 FROM responsibility_runs p WHERE p.responsibility_id=r.id AND p.status IN ('preparing','awaiting','sending'))
          ORDER BY w.rowid LIMIT 1",
     )
     .bind(now_ms)
-    .bind(key).bind(key)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *conn)
     .await?;
     if let Some(work) = &candidate {
         sqlx::query(
@@ -73,29 +64,8 @@ pub async fn take_key(
              VALUES(?,?,'preparing',?,?)",
         ).bind(&work.wake_key).bind(&work.responsibility_id)
             .bind(now_ms + LEASE_MS).bind(now_ms)
-            .execute(&mut *tx).await?;
-        sqlx::query(
-            "INSERT INTO periodic_runs(wake_key,input,action_kind,deadline_ms,recipient)
-             SELECT ?,CASE json_extract(plan_json,'$.action.kind')
-                      WHEN 'reminder' THEN json_extract(plan_json,'$.action.config.text')
-                      ELSE json_extract(plan_json,'$.action.config') END,
-                    json_extract(plan_json,'$.action.kind'),
-                    min(expires_ms,coalesce(? + json_extract(budget_json,'$.wallMs'),expires_ms)),
-                    json_extract(plan_json,'$.delivery.recipient')
-             FROM responsibilities WHERE id=? AND json_extract(plan_json,'$.action.kind') IN ('reminder','verifiedSummary')
-             AND json_extract(plan_json,'$.action.version')=1
-             AND json_extract(plan_json,'$.trigger.kind') IN ('every','cron')
-             AND (json_extract(plan_json,'$.delivery.kind') ='feishu' OR
-                  (json_extract(plan_json,'$.action.kind')='reminder' AND json_extract(plan_json,'$.delivery.kind')='draft') OR
-                 (json_extract(plan_json,'$.delivery.kind')='connector' AND json_extract(plan_json,'$.delivery.connector')='feishu'))",
-        )
-        .bind(&work.wake_key)
-        .bind(now_ms)
-        .bind(&work.responsibility_id)
-        .execute(&mut *tx)
-        .await?;
+            .execute(&mut *conn).await?;
     }
-    tx.commit().await?;
     Ok(candidate)
 }
 

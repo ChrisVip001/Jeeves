@@ -162,7 +162,7 @@ async fn check_collection(scenario: Scenario) {
             .unwrap();
     let at = DateTime::from_timestamp_millis(due).unwrap();
     responsibility::tick(&server, at).await.unwrap();
-    let work = jeeves_state::responsibility_runs::take(&server.pool, due)
+    let work = responsibility::admission::take(&server.pool, due)
         .await
         .unwrap()
         .unwrap();
@@ -178,7 +178,7 @@ async fn check_collection(scenario: Scenario) {
         .reports
         .remove(0);
     let body: Option<String> = sqlx::query_scalar("SELECT content FROM chat_log WHERE source=?")
-        .bind(&work.wake_key)
+        .bind(&work.work.wake_key)
         .fetch_optional(&server.pool)
         .await
         .unwrap();
@@ -208,7 +208,7 @@ async fn check_collection(scenario: Scenario) {
     }
     responsibility::tick(&server, at).await.unwrap();
     assert!(
-        jeeves_state::responsibility_runs::take(&server.pool, due)
+        responsibility::admission::take(&server.pool, due)
             .await
             .unwrap()
             .is_none()

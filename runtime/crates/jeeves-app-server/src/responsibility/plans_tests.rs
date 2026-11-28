@@ -63,8 +63,8 @@ async fn a_plan_stays_in_review_until_a_human_activates_it() {
     a.unwrap();
     b.unwrap();
     let (work, duplicate) = tokio::join!(
-        jeeves_state::responsibility_runs::take(&server.pool, due),
-        jeeves_state::responsibility_runs::take(&server.pool, due),
+        admission::take(&server.pool, due),
+        admission::take(&server.pool, due),
     );
     let work = match (work.unwrap(), duplicate.unwrap()) {
         (Some(work), None) | (None, Some(work)) => work,
@@ -73,7 +73,7 @@ async fn a_plan_stays_in_review_until_a_human_activates_it() {
     let (sink, _rx) = crate::EventSink::channel();
     worker::process(&server, &sink, &work).await.unwrap();
     let output: Vec<String> = sqlx::query_scalar("SELECT content FROM chat_log WHERE source=?")
-        .bind(work.wake_key)
+        .bind(work.work.wake_key)
         .fetch_all(&server.pool)
         .await
         .unwrap();
@@ -130,10 +130,7 @@ async fn a_private_morning_digest_stays_in_the_duty_history() {
             .unwrap();
     let at = DateTime::from_timestamp_millis(due).unwrap();
     tick(&server, at).await.unwrap();
-    let work = jeeves_state::responsibility_runs::take(&server.pool, due)
-        .await
-        .unwrap()
-        .unwrap();
+    let work = admission::take(&server.pool, due).await.unwrap().unwrap();
     let (sink, _rx) = crate::EventSink::channel();
     worker::process(&server, &sink, &work).await.unwrap();
     tick(&server, at).await.unwrap();
@@ -145,7 +142,7 @@ async fn a_private_morning_digest_stays_in_the_duty_history() {
     assert_eq!(runs[0].status, "draft");
     assert_eq!(runs[0].body.as_deref(), Some(preview.as_str()));
     let chat_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM chat_log WHERE source=?")
-        .bind(&work.wake_key)
+        .bind(&work.work.wake_key)
         .fetch_one(&server.pool)
         .await
         .unwrap();
@@ -219,7 +216,7 @@ async fn unavailable_model_blocks_a_due_plan_before_any_provider_request() {
     .await
     .unwrap();
     tick(&server, now).await.unwrap();
-    let work = jeeves_state::responsibility_runs::take(&server.pool, now.timestamp_millis())
+    let work = admission::take(&server.pool, now.timestamp_millis())
         .await
         .unwrap()
         .unwrap();
@@ -357,10 +354,7 @@ async fn scheduled_records_check_the_latest_signed_observation() {
         tick(&server, DateTime::from_timestamp_millis(due).unwrap())
             .await
             .unwrap();
-        let work = jeeves_state::responsibility_runs::take(&server.pool, due)
-            .await
-            .unwrap()
-            .unwrap();
+        let work = admission::take(&server.pool, due).await.unwrap().unwrap();
         worker::process(&server, &sink, &work).await.unwrap();
         let result = worker::reports(&server, "check-reading").await.unwrap();
         let run = result.reports.first().unwrap();
@@ -375,12 +369,7 @@ async fn scheduled_records_check_the_latest_signed_observation() {
         tick(&server, DateTime::from_timestamp_millis(due).unwrap())
             .await
             .unwrap();
-        assert!(
-            jeeves_state::responsibility_runs::take(&server.pool, due)
-                .await
-                .unwrap()
-                .is_none()
-        );
+        assert!(admission::take(&server.pool, due).await.unwrap().is_none());
         due += 60_000;
     }
     let reports = worker::reports(&server, "check-reading")

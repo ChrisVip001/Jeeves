@@ -65,7 +65,7 @@ fn decode<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T> {
     Ok(serde_json::from_value(value.clone())?)
 }
 
-fn instruction(value: &Value) -> Result<String> {
+pub(super) fn instruction(value: &Value) -> Result<String> {
     let Reminder { text } = decode(value)?;
     ensure!(
         !text.trim().is_empty() && text.len() <= 4096,
@@ -247,18 +247,6 @@ pub(super) fn preflight(server: &Server, plan: &ResponsibilityPlan) -> Result<()
     (adapter.preflight)(server, &plan.action.config)
 }
 
-fn generated_report(plan: &ResponsibilityPlan) -> bool {
-    plan.action.kind == "verifiedSummary"
-        && plan.action.version == 1
-        && matches!(
-            plan.trigger,
-            jeeves_protocol::ResponsibilityTrigger::Every { .. }
-                | jeeves_protocol::ResponsibilityTrigger::Cron { .. }
-        )
-        && crate::connector_settings::publish::resolve(&plan.delivery)
-            .is_ok_and(|delivery| delivery.is_some_and(|(adapter, _)| adapter.id == "feishu"))
-}
-
 pub(super) fn presentation(plan: &ResponsibilityPlan) -> ResponsibilityPresentation {
     let (action, details, uses_model, blocked) = match find(&plan.action)
         .and_then(|adapter| Ok((adapter, (adapter.describe)(&plan.action.config)?)))
@@ -282,7 +270,7 @@ pub(super) fn presentation(plan: &ResponsibilityPlan) -> ResponsibilityPresentat
         action,
         details,
         delivery,
-        uses_model: uses_model || generated_report(plan),
+        uses_model: uses_model || super::admission::is_generated_report(plan),
         blocked,
     }
 }
@@ -296,7 +284,7 @@ pub(super) async fn sample(
     preflight(server, plan)?;
     let record = super::events::sample(server, &plan.trigger).await?;
     if adapter.uses_model
-        || generated_report(plan)
+        || super::admission::is_generated_report(plan)
         || (record.is_none()
             && matches!(
                 plan.trigger,

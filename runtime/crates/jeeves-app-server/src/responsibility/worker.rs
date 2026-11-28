@@ -1,5 +1,8 @@
 //! Execute admitted occurrences and fence outbound side effects before publishing.
-use super::action;
+use super::{
+    action,
+    admission::{self, Claim, Route},
+};
 use crate::{EventSink, Server, narrow};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
@@ -74,21 +77,26 @@ async fn next_work(server: &Server, sink: &EventSink, now: i64) -> Result<bool> 
         super::periodic::process(server, sink, &key).await?;
         return Ok(true);
     }
-    let Some(work) = store::take(&server.pool, now).await? else {
+    let Some(work) = admission::take(&server.pool, now).await? else {
         return Ok(false);
     };
     process(server, sink, &work).await?;
     Ok(true)
 }
 
-pub(crate) async fn process(server: &Server, sink: &EventSink, work: &Work) -> Result<()> {
-    if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM periodic_runs WHERE wake_key=?)")
-        .bind(&work.wake_key)
-        .fetch_one(&server.pool)
-        .await?
-    {
-        return super::periodic::process(server, sink, &work.wake_key).await;
-    }
+pub(crate) async fn process(server: &Server, sink: &EventSink, claim: &Claim) -> Result<()> {
+    let work = &claim.work;
+    let plan = match &claim.route {
+        Route::Engine => return super::periodic::process(server, sink, &work.wake_key).await,
+        Route::Adapter(plan) => plan,
+        Route::Invalid(reason) => {
+            eprintln!(
+                "(jeeves) responsibility {} needs review: {reason}",
+                work.wake_key
+            );
+            return Ok(store::finish(&server.pool, &work.wake_key, "review", reason, 0).await?);
+        }
+    };
     let started = Instant::now();
     let budget: BudgetView = serde_json::from_str(&work.budget_json)?;
     let remaining = (work.expires_ms - Utc::now().timestamp_millis()).max(0) as u64;
@@ -97,10 +105,11 @@ pub(crate) async fn process(server: &Server, sink: &EventSink, work: &Work) -> R
         .map_or(remaining, |limit| remaining.min(limit as u64));
     let execution = tokio::time::timeout(
         Duration::from_millis(max_wall),
-        execute(
+        execute_plan(
             server,
             sink,
             work,
+            plan,
             &budget,
             started + Duration::from_millis(max_wall),
         ),
@@ -147,21 +156,6 @@ pub(crate) async fn process(server: &Server, sink: &EventSink, work: &Work) -> R
         work.wake_key
     );
     Ok(())
-}
-
-async fn execute(
-    server: &Server,
-    sink: &EventSink,
-    work: &Work,
-    budget: &BudgetView,
-    deadline: Instant,
-) -> Result<(&'static str, String)> {
-    let plan = if let Some(json) = &work.plan_json {
-        serde_json::from_str(json)?
-    } else {
-        action::legacy_digest(work)?
-    };
-    execute_plan(server, sink, work, &plan, budget, deadline).await
 }
 
 async fn execute_plan(

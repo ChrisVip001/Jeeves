@@ -303,7 +303,7 @@ async fn private_digest_previews_do_not_consume_the_chat_delivery() {
     );
     register(&server, p, start()).await.unwrap();
     tick(&server, start()).await.unwrap();
-    let w = jeeves_state::responsibility_runs::take(&server.pool, start().timestamp_millis())
+    let w = admission::take(&server.pool, start().timestamp_millis())
         .await
         .unwrap()
         .unwrap();
@@ -312,7 +312,7 @@ async fn private_digest_previews_do_not_consume_the_chat_delivery() {
         assert_eq!(
             jeeves_state::responsibility_runs::deliver_chat(
                 &server.pool,
-                &w.wake_key,
+                &w.work.wake_key,
                 body,
                 1,
                 start().timestamp_millis()
@@ -325,7 +325,7 @@ async fn private_digest_previews_do_not_consume_the_chat_delivery() {
     let rows: Vec<String> = sqlx::query_scalar(
         "SELECT content FROM chat_log WHERE session_id='jeeves-main' AND source=?",
     )
-    .bind(w.wake_key)
+    .bind(w.work.wake_key)
     .fetch_all(&server.pool)
     .await
     .unwrap();
@@ -408,9 +408,7 @@ async fn advance_web_fixture_clock() -> anyhow::Result<()> {
     .await?;
     let (sink, _rx) = crate::EventSink::channel();
     tick(&host, instant).await?;
-    while let Some(work) =
-        jeeves_state::responsibility_runs::take(&host.pool, instant.timestamp_millis()).await?
-    {
+    while let Some(work) = admission::take(&host.pool, instant.timestamp_millis()).await? {
         worker::process(&host, &sink, &work).await?;
     }
     Ok(())
