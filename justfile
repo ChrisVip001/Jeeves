@@ -120,6 +120,10 @@ test-research-publication:
 smoke-runtime-contract: build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-runtime-contract.py
 
+smoke-general-react:
+    cargo build --locked -p jeeves-cli -p jeeves-engine-local
+    {{ python }} {{ justfile_directory() }}/scripts/smoke-general-react.py
+
 smoke-recovery: build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-recovery.py
 

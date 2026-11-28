@@ -36,6 +36,22 @@ jeeves engine read inventory-01
 
 `engine/runs.sqlite` 保存执行检查点，`engine/inbox.sqlite` 保存接收端身份、交付正文与回执。两者都属于该本地账号。目的地是收件箱内的标签。回执证明指定正文已写入该处，实际人工阅读或外部渠道送达各需独立证据。
 
+## 独立通用工具任务
+
+本机账号可用自有模型档案执行通用 ReAct 任务。工作目录按任务隔离，文件写入受现有开关控制，外部工具来自该账号的 `mcp.json`。运行和操作记录在 `JEEVES_HOME/engine/general/state.db`。工作台使用自己的任务库和审批卡。两个入口复用同一模型回合、工具权限和操作检查点。
+
+```sh
+jeeves engine general start note-01 PROFILE '用已配置的投递工具向测试收件箱提交一条库存通知'
+jeeves engine general drive note-01
+jeeves engine general status note-01
+```
+
+`drive` 显示审批请求时，核对工具、目的地和参数，输入一行 `{"requestId":"显示的 ID","approved":true}`。拒绝时填 `false`。重复提交相同 ID 和交办内容会返回已有任务。若进程在工具调用途中退出，再次运行 `drive`。返回 `needs_attention` 且操作仍为 `intent` 时，先从收件端独立查证。确认已收件后执行下面的命令，再运行 `drive` 完成汇报。仅在能证实未执行时使用 `not_executed`，下一次发送需重新审批。无法查证时让任务保持暂停。
+
+```sh
+jeeves engine general reconcile note-01 OPERATION CHECKPOINT_DIGEST reconciled_success '收件端记录的消息 ID 和内容'
+```
+
 ## 工作台文档交付
 
 在主聊天选择自动工作区，上传一份 UTF-8 文本（`.txt` 或 `.md`，最多 64 KiB）。说明只使用这份材料，并指定一个 Markdown 或 JSON 输出文件。两种格式均支持文件存在和包含指定文字的验收条件。JSON 正文必须能解析，还可用 JSON 指针校验字段值与类型。确认草拟的完成条件会更新审批请求，审批时可同时核对该条件与文件全文。此路径使用已配置的自有模型和允许写文件的会话。在「工作」打开事项，核对文件名与完整正文后选择「允许一次」或「拒绝」。交付后可在同一事项预览并下载文件。需要额外材料、其他操作或指定项目目录的任务走相应的任务入口。

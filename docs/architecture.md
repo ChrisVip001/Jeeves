@@ -105,7 +105,8 @@ The arrows show direct production dependencies within the workspace. Names omit 
 ```text
 engine, evidence, schedule, workspace, protocol-noop-macros → ∅
 state      → engine, evidence, workspace
-engine-local → config, engine, provider
+react-runtime → config, engine, evidence, loop, protocol, provider, state, tools
+engine-local → config, engine, loop, mcp, provider, react-runtime, state, tools
 protocol   → protocol-noop-macros
 config     → protocol
 provider   → config, protocol
@@ -121,13 +122,15 @@ loop       → engine, evidence, provider, tool-port, workspace
 tool-port  → evidence, provider
 mcp        → protocol, state, tools, workspace
 connector  → config, state, tools
-app-server → agent, assistant, config, connector, document-pack, engine, engine-local, evidence, loop, mcp, memory, protocol, provider, research, records-pack, research-pack, schedule, state, tools, verification, workspace
+app-server → agent, assistant, config, connector, document-pack, engine, engine-local, evidence, loop, mcp, memory, protocol, provider, react-runtime, research, records-pack, research-pack, schedule, state, tools, verification, workspace
 ops        → config, connector, mcp, memory, protocol
 eval       → app-server, config, protocol, provider, state, tools
 cli        → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
 
 Schema 39 pins a task run to its executor at admission. Both workbench strategies commit the same task, run and start event with their own checkpoint. Startup selects work from one SQLite snapshot. Chat and RPC decisions resolve the executor from the run. The tool gateway for general ReAct work and the reviewed delivery driver both pass through Engine dispatch admission and observation confirmation. General work stores individual tool observations. Reviewed deliveries retain the approved bytes and receiver readback. Both commit task completion, the run event and the owner receipt together before waking dependants.
+
+The standalone Engine and workbench call `jeeves-react-runtime::Round::execute` for general ReAct tasks. This crate binds model metering, session policy and tool execution and commits operations with the checkpoint. The standalone command supplies the local identity, configured MCP connections and approval input. The workbench supplies its session, approval cards, device integrations and task events. [Standalone general tool tasks](operations.md#standalone-general-tool-tasks)
 
 Tests additionally allow `loop → state, tools` and `eval → memory`. `engine` owns live execution slots, per-session exclusion and the operation, review, reconciliation and settlement rules for standalone document runs. `engine-local` supplies the strategies, SQLite checkpoints and separate receiving inbox. It builds and runs independently. For a workbench single-upload Markdown assignment, app-server binds the conversation handoff and Engine checkpoint in one task transaction. The host supplies the workbench approval and result views. The Engine drives the run using the same receiver as its standalone command. Scheduled private and Feishu text reminders use the same Engine copy strategy and occurrence journal. Feishu research reports use single-attempt generation in the same Engine. The journal commits the verified excerpts and model reservation before the request, then commits the proposal and its report body together. Each receiver supplies its approval policy and evidence of delivery. The Feishu adapter persists the send attempt before POST and reads the remote message by ID. [Standalone document execution](operations.md#standalone-document-execution) [Dependency rules](../scripts/check_architecture.py)
 

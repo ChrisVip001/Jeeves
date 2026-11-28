@@ -249,8 +249,14 @@ Assistant 判断一条消息应答复审批、保存私密草稿、续办原事�
 | 恢复与副作用 | 通用发送工具已将内容送达，本地写回结果失败却被报为模型失败。取消停下的任务后也无法再补录收件方证据。 | 两类策略均先记录派发，再调用适配器。写操作结果无法确认时停止后续操作。重启后接收端只有一份，后续归档未执行，取消任务后仍可登记人工核对结果。若派发记录未写成，发送为零。[Engine 派发边界](../../../runtime/crates/jeeves-engine/src/effect.rs) · [通用 ReAct](../../../runtime/crates/jeeves-loop/src/lib.rs) · [进程测试](../../../scripts/smoke-runtime-contract.py) |
 | 结算与依赖 | 通用运行写入失败仍可返回取消成功。文档完成时可能缺少运行事件，也无法唤醒等待它的通用任务。 | 两种策略通过同一事务保存任务状态、终态事件和所有者回执。收件后注入事件写入故障，重启后只留下一个收件产物和一份验收完成回执。另一个用例只启动一次下游任务。取消提交失败时保留原等待记录和检查点。模型报错又遇到失败回执写入故障时，通用任务仍保留检查点供核对。等待事件与终态事件也分别记录。[任务事务](../../../runtime/crates/jeeves-state/src/tasks.rs) · [依赖唤醒](../../../runtime/crates/jeeves-app-server/src/task/mod.rs) · [取消故障测试](../../../runtime/crates/jeeves-app-server/src/task/waits_tests.rs) |
 
-**仍有差异的部分。** 通用 ReAct 由宿主提供模型、权限及工具，逐项保存工具结果。审阅交付冻结获准的内容，可向指定收件端查证。两者分别读取各自的检查点和授权证据。宿主按准入时绑定的运行身份选择适配器，从同一数据库快照分配恢复工作。独立二进制覆盖文档 ReAct 和确定性流程。要在其中执行任意通用工具任务，仍需装配对应的宿主适配器。[恢复清单](../../../runtime/crates/jeeves-state/src/checkpoints.rs) · [审阅交付](../../../runtime/crates/jeeves-engine/src/workflow.rs) · [独立进程测试](../../../runtime/crates/jeeves-engine-local/tests/process.py)
+**仍有差异的部分。** 通用 ReAct 由宿主提供模型、权限及工具，逐项保存工具结果。审阅交付冻结获准的内容，可向指定收件端查证。两者分别读取各自的检查点和授权证据。宿主按准入时绑定的运行身份选择适配器，从同一数据库快照分配恢复工作。此阶段的独立命令覆盖文档 ReAct 和确定性流程。通用工具的后续迁移见第 27 节。[恢复清单](../../../runtime/crates/jeeves-state/src/checkpoints.rs) · [审阅交付](../../../runtime/crates/jeeves-engine/src/workflow.rs) · [独立进程测试](../../../runtime/crates/jeeves-engine-local/tests/process.py)
 
 第 2 节的其余条目沿用第 25 节记录的 Assistant 交办、能力包、上下文计量与外壳边界。本次将版本 21 的开发数据两次导入版本 39，保留 240 条消息、13 次运行、303 条操作、110 条审批和 295 条模型请求。损坏的导入包被拒绝，回滚通过。飞书周期任务和周报使用受控接收端。双供应商真实模型比较、真机和托管环境的排空与唤醒仍需各自的验收环境。[导入演练](../../../scripts/smoke-storage-cutover.py) · [周期飞书](../../../scripts/smoke-periodic-feishu.py) · [周报](../../../scripts/smoke-weekly-report.py)
 
 主聊天集成测试分别交办两项通用任务，重放同一消息，再续办其中一项，并在重新连接后答复审批。两项初次交办各有一次文件写入。测试模型原先会把自查指令写进交付文件，修正后在自查阶段读取已写好的文件。[交互测试](../../../scripts/smoke-interaction.py) · [测试模型](../../../scripts/smoke-desktop.py)
+
+## 27. 独立 Engine 与工作台执行通用工具任务
+
+两端在受控收件箱上执行相同的通用 MCP 发送任务。收件端逐次追加参数并刷盘，不做去重。每端分别跑完正常发送、审批前中断、收件后回执返回前中断、收件后丢弃回执四例。真实 DeepSeek Flash 在每端四例的物理 HTTP 请求数分别为 2、3、2、2，全部返回 200。每例都写入一条消息，得到一次最终交付记录。工作台从任务 RPC 进入，审批走一次性卡片答复。脚本模型另行覆盖相同矩阵。[独立入口](../../../runtime/crates/jeeves-engine-local/src/general/execution.rs) · [工作台入口](../../../runtime/crates/jeeves-app-server/src/turn/execution.rs) · [进程故障验收](../../../scripts/smoke-general-react.py)
+
+首个检查点会清除临时启动输入，模型和连接器绑定因此必须随运行保存。操作已登记、结果未知时，两次重新驱动或重启都停在人工核对，新增模型请求为零。收件端证实为空后重新审批；已收件则记录消息凭据，继续生成汇报。任务汇报与外部收件证明分别核验。[操作与检查点](../../../runtime/crates/jeeves-react-runtime/src/checkpoint.rs) · [人工核对](../../../runtime/crates/jeeves-react-runtime/src/recovery.rs)

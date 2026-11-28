@@ -37,6 +37,22 @@ For a transformation, start with `jeeves engine start inventory-01 react invento
 
 `engine/runs.sqlite` holds the execution checkpoint. `engine/inbox.sqlite` holds the receiver identity, received bytes and receipts. The local OS account owns both stores. A destination is a label in that inbox. A receipt confirms placement of the approved document at that destination. Human readership and delivery through an external channel require separate evidence.
 
+## Standalone general tool tasks
+
+The local account can run an assignment with a user-owned model profile, a private per-task workspace, optional configured file writes and the tools in its `mcp.json`. Runs and operations live in `JEEVES_HOME/engine/general/state.db`. The workbench uses its own task store and approval cards. Both hosts use the same model loop, tool permissions and operation checkpoints.
+
+```sh
+jeeves engine general start note-01 PROFILE 'Use the configured delivery tool to send one stock notice to the test inbox'
+jeeves engine general drive note-01
+jeeves engine general status note-01
+```
+
+When `drive` displays an approval, inspect the tool, destination and arguments. Enter one line containing `{"requestId":"DISPLAYED_ID","approved":true}`, or use `false` to decline. Starting the same assignment under the same ID returns the existing task. If the process exits during a call, run `drive` again. A task in `needs_attention` with an `intent` requires independent evidence from the receiver. For a confirmed delivery, submit the command below, then run `drive` to finish the report. Use `not_executed` only when the receiver establishes absence. A subsequent send requires fresh approval. Leave the task paused while the evidence is inconclusive.
+
+```sh
+jeeves engine general reconcile note-01 OPERATION CHECKPOINT_DIGEST reconciled_success 'Message ID and content found at the receiver'
+```
+
 ## Workbench document delivery
 
 Choose the automatic workspace in the main chat and attach one UTF-8 text file (`.txt` or `.md`, up to 64 KiB). Name one Markdown or JSON output and specify that the upload supplies the source. Both formats support existence and literal-text checks. JSON results must parse, and a JSON Pointer can require a typed value. Confirming a drafted completion condition changes the review request. Read that condition alongside the complete file before approving. This path uses a configured user-owned model profile and a session with file writes enabled. Open the task in **Work**, review the filename and complete body, then choose **Allow once** or **Deny**. After delivery, preview or download the file in that task. Tasks requiring additional sources, other actions or a selected project directory use their respective task routes.
