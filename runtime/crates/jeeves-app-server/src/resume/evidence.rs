@@ -67,6 +67,7 @@ async fn settle_known_calls(
         Some(_) => settled
             .iter()
             .map(|(id, name, input, output)| OperationSnapshot {
+                position: None,
                 proposed_only: false,
                 tool_use_id: id.clone(),
                 tool: name.clone(),

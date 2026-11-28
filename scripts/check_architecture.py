@@ -23,7 +23,7 @@ CFG_ALLOWLIST = {
 # Direct internal production edges. An addition is an architectural decision.
 PRODUCTION = {
     "engine-local": ("config", "engine", "provider"),
-    "engine": (), "protocol-noop-macros": (), "state": ("evidence", "workspace"), "workspace": (), "schedule": (),
+    "engine": (), "protocol-noop-macros": (), "state": ("engine", "evidence", "workspace"), "workspace": (), "schedule": (),
     "protocol": ("protocol-noop-macros",),
     "config": ("protocol",),
     "provider": ("config", "protocol"),
@@ -35,7 +35,7 @@ PRODUCTION = {
     "evidence": (),
     "verification": ("protocol", "research", "state", "workspace"),
     "tools": ("evidence", "memory", "protocol", "provider", "schedule", "state", "tool-port", "workspace"),
-    "loop": ("evidence", "provider", "tool-port", "workspace"),
+    "loop": ("engine", "evidence", "provider", "tool-port", "workspace"),
     "tool-port": ("evidence", "provider"),
     "mcp": ("protocol", "state", "tools", "workspace"),
     "connector": ("config", "state", "tools"),

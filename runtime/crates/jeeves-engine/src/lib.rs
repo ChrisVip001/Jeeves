@@ -1,6 +1,19 @@
 //! Admission to a single runtime's active executions. The host supplies cancellation and IO.
 pub mod workflow;
 
+/// The logical step and zero-based proposal ordinal inside one execution round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OperationPosition {
+    pub step: i32,
+    pub ordinal: usize,
+}
+
+impl OperationPosition {
+    pub fn key(self) -> String {
+        format!("step:{}:{}", self.step, self.ordinal)
+    }
+}
+
 use std::collections::HashMap;
 
 #[derive(Debug, PartialEq, Eq)]

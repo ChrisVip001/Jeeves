@@ -171,6 +171,7 @@ pub type Observer = Arc<dyn Fn(LoopEvent) + Send + Sync>;
 /// assistant thoughts, tool calls and their results all in `messages`, nothing half-done.
 #[derive(Debug, Clone)]
 pub struct ToolCheckpoint {
+    pub position: jeeves_engine::OperationPosition,
     pub proposed_only: bool,
     pub tool_use_id: String,
     pub tool: String,
@@ -206,6 +207,7 @@ pub type CheckpointSink = Arc<
 /// assembling history + user message — finished tools are never re-run.
 #[derive(Debug, Clone)]
 pub struct Resume {
+    pub operation_step: i32,
     pub round_id: String,
     pub messages: Vec<Message>,
     /// How many iterations were already completed before the crash.
@@ -528,6 +530,12 @@ async fn run_inner(
         })
     };
 
+    let position_offset = turn.resume.as_ref().map_or(0, |resume| {
+        resume
+            .operation_step
+            .saturating_sub(completed_before)
+            .max(0)
+    });
     let mut iterations = completed_before;
     let mut stalled_batches = 0;
     let mut continuations = 0u32;
@@ -837,9 +845,14 @@ async fn run_inner(
             anyhow::bail!("Duplicate or empty tool call identity");
         }
         let proposed = uses.len();
+        let step = iteration
+            .checked_add(position_offset)
+            .ok_or_else(|| anyhow::anyhow!("Operation step exhausted"))?;
         let proposals: Vec<_> = uses
             .iter()
-            .map(|(id, name, input)| ToolCheckpoint {
+            .enumerate()
+            .map(|(ordinal, (id, name, input))| ToolCheckpoint {
+                position: jeeves_engine::OperationPosition { step, ordinal },
                 tool_use_id: (*id).to_owned(),
                 tool: (*name).to_owned(),
                 input: (*input).clone(),
@@ -868,17 +881,12 @@ async fn run_inner(
                 }));
             }
 
+            let start = admitted;
             admitted += segment.len();
-            let mut operations: Vec<_> = segment
-                .iter()
-                .map(|(id, name, input)| ToolCheckpoint {
-                    proposed_only: false,
-                    tool_use_id: id.clone(),
-                    tool: name.clone(),
-                    input: input.clone(),
-                    output: None,
-                })
-                .collect();
+            let mut operations = proposals[start..admitted].to_vec();
+            for operation in &mut operations {
+                operation.proposed_only = false;
+            }
             let checkpoint =
                 |iterations, results: &[ContentBlock], operations: &[ToolCheckpoint]| {
                     turn.checkpoint.as_ref().map(|sink| {
@@ -928,7 +936,7 @@ async fn run_inner(
                     }) as Notice
                 });
                 let call = Invocation {
-                    id: format!("{round_id}:{iteration}:{id}"),
+                    id: format!("{round_id}:{}", operations[position].position.key()),
                     name: name.clone(),
                     input: input.clone(),
                     on_uncertain,

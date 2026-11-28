@@ -19,6 +19,7 @@ use sqlx::{FromRow, SqlitePool};
 /// One checkpoint row: a turn's durable progress.
 #[derive(Debug, Clone, FromRow)]
 pub struct CheckpointRow {
+    pub operation_step: i32,
     /// Versioned start input before the strategy commits its first working-memory boundary.
     pub start_input_json: Option<String>,
     pub round_id: Option<String>,
@@ -150,8 +151,8 @@ impl Checkpoints {
         let saved = sqlx::query(
             "INSERT INTO turn_checkpoints
                  (turn_id, session_id, user_message, messages_json, iterations, usage_json,
-                  run_id, step_seq, round_id, round_no)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  run_id, step_seq, round_id, round_no, operation_step)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(turn_id) DO UPDATE SET
                  start_input_json = NULL,
                  session_id = excluded.session_id,
@@ -163,6 +164,8 @@ impl Checkpoints {
                  step_seq = excluded.step_seq,
                  round_id = excluded.round_id,
                  round_no = excluded.round_no,
+                 operation_step = CASE WHEN turn_checkpoints.round_id IS excluded.round_id
+                    THEN max(turn_checkpoints.operation_step,excluded.operation_step) ELSE excluded.operation_step END,
                  status = 'open',
                  updated_at = datetime('now')
              WHERE turn_checkpoints.start_input_json IS NULL OR (
@@ -184,6 +187,7 @@ impl Checkpoints {
         .bind(iterations)
         .bind(round_id)
         .bind(round_no)
+        .bind(operations.iter().filter_map(|op| op.position.map(|p| p.step)).max().unwrap_or(0))
         .execute(&mut *tx)
         .await?;
         anyhow::ensure!(
@@ -266,7 +270,7 @@ impl Checkpoints {
     pub async fn get(&self, turn_id: &str) -> Result<Option<CheckpointRow>> {
         Ok(sqlx::query_as::<_, CheckpointRow>(
             "SELECT turn_id, session_id, user_message, messages_json, iterations, usage_json,
-                    status, run_id, step_seq, plan_version, updated_at, round_id, round_no, start_input_json
+                    status, run_id, step_seq, plan_version, updated_at, round_id, round_no, start_input_json, operation_step
              FROM turn_checkpoints WHERE turn_id = ?",
         )
         .bind(turn_id)
@@ -302,7 +306,7 @@ impl Checkpoints {
     pub async fn open_rows(&self) -> Result<Vec<CheckpointRow>> {
         Ok(sqlx::query_as::<_, CheckpointRow>(
             "SELECT turn_id, session_id, user_message, messages_json, iterations, usage_json,
-                    status, run_id, step_seq, plan_version, updated_at, round_id, round_no, start_input_json
+                    status, run_id, step_seq, plan_version, updated_at, round_id, round_no, start_input_json, operation_step
              FROM turn_checkpoints WHERE status = 'open' ORDER BY rowid ASC",
         )
         .fetch_all(&self.pool)

@@ -60,7 +60,7 @@ pub(super) async fn operation_id(
     p: &InteractionStartParams,
     invocation: Option<&str>,
 ) -> sqlx::Result<Option<String>> {
-    sqlx::query_scalar("SELECT o.id FROM tool_operations o JOIN turn_checkpoints c ON c.turn_id=o.turn_id AND c.round_id=o.round_id WHERE o.session_id=? AND o.turn_id=? AND o.status='intent' AND o.task_id IS NULL AND ?=o.round_id||':'||(c.iterations+1)||':'||o.tool_use_id")
+    sqlx::query_scalar("SELECT o.id FROM tool_operations o JOIN turn_checkpoints c ON c.turn_id=o.turn_id AND c.round_id=o.round_id WHERE o.session_id=? AND o.turn_id=? AND o.status='intent' AND o.task_id IS NULL AND ?=o.round_id||':'||o.execution_key")
         .bind(&p.session_id).bind(jeeves_protocol::interaction_turn_id(&p.message_id,p.source.is_some())).bind(invocation).fetch_optional(conn).await
 }
 

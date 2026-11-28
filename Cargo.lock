@@ -1536,6 +1536,7 @@ name = "jeeves-loop"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "jeeves-engine",
  "jeeves-evidence",
  "jeeves-provider",
  "jeeves-state",
@@ -1681,6 +1682,7 @@ version = "0.18.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "jeeves-engine",
  "jeeves-evidence",
  "jeeves-workspace",
  "serde",

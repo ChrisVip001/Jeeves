@@ -74,6 +74,7 @@ async fn inspect_inner(
                 let snapshots: Vec<_> = pending
                     .into_iter()
                     .map(|(id, (tool, input))| OperationSnapshot {
+                        position: None,
                         proposed_only: false,
                         tool_use_id: id.into(),
                         tool: tool.into(),

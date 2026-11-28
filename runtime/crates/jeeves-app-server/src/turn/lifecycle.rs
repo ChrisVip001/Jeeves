@@ -42,6 +42,7 @@ pub(crate) fn checkpoint_outlet(
                 .operations
                 .into_iter()
                 .map(|operation| jeeves_state::operations::OperationSnapshot {
+                    position: Some(operation.position),
                     proposed_only: operation.proposed_only,
                     tool_use_id: operation.tool_use_id,
                     tool: operation.tool,

@@ -1020,6 +1020,7 @@ async fn a_resumed_turn_continues_without_rerunning_finished_tools() {
         checkpoint: None,
         steering: None,
         resume: Some(crate::Resume {
+            operation_step: 3,
             round_id: "test-round".into(),
             messages,
             completed_iterations: 3,

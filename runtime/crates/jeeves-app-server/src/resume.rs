@@ -373,6 +373,7 @@ pub(crate) async fn resume_turn(
         turn_cwd: cwd,
         tool_limits: Arc::new(jeeves_tools::web::TurnLimits::from_env()),
         resume: Some(jeeves_loop::Resume {
+            operation_step: row.operation_step,
             round_id: round_id.clone(),
             messages,
             completed_iterations: row.iterations,

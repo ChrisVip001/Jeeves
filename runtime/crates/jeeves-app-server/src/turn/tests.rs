@@ -2137,3 +2137,46 @@ async fn a_video_attachment_is_a_path_in_the_message_not_a_fake_image() {
 mod admission;
 
 mod physical;
+
+#[tokio::test]
+async fn repeated_wire_ids_in_later_model_steps_keep_distinct_operations() {
+    let mock = Arc::new(Mock::new(vec![
+        Mock::tool_use(
+            "wire-id",
+            "memory",
+            json!({"action":"search","query":"alpha"}),
+        ),
+        Mock::tool_use(
+            "wire-id",
+            "memory",
+            json!({"action":"search","query":"beta"}),
+        ),
+        Mock::text("complete"),
+    ]));
+    let server = server(mock.clone()).await;
+    let (sink, _) = EventSink::channel();
+    crate::turn::run_turn(
+        &server,
+        TurnStartParams {
+            session_id: Some("test".into()),
+            message: "Look up both records".into(),
+            ..Default::default()
+        },
+        RequestId::Number(1),
+        &sink,
+    )
+    .await
+    .unwrap();
+    let rows: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT id,tool_use_id,status FROM tool_operations ORDER BY rowid")
+            .fetch_all(&server.pool)
+            .await
+            .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_ne!(rows[0].0, rows[1].0);
+    assert!(
+        rows.iter()
+            .all(|(_, wire, status)| wire == "wire-id" && status == "succeeded")
+    );
+    assert_eq!(mock.received.lock().unwrap().len(), 3);
+}

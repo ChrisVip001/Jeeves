@@ -771,6 +771,7 @@ async fn an_interrupted_read_is_reported_to_the_model_and_the_turn_continues() {
             },
             &[
                 jeeves_state::operations::OperationSnapshot {
+                    position: None,
                     proposed_only: false,
                     tool_use_id: "r1".into(),
                     tool: "read_file".into(),
@@ -778,6 +779,7 @@ async fn an_interrupted_read_is_reported_to_the_model_and_the_turn_continues() {
                     output: None,
                 },
                 jeeves_state::operations::OperationSnapshot {
+                    position: None,
                     proposed_only: false,
                     tool_use_id: "r2".into(),
                     tool: "memory".into(),
@@ -966,4 +968,67 @@ async fn claimed_clock_checkpoints_do_not_restart_as_conversation_turns() {
         );
     }
     assert!(mock.received.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn partial_tool_batch_reserves_its_step_across_recovery() {
+    let input = json!({"action":"search","query":"first"});
+    let mock = Arc::new(Mock::new(vec![
+        Mock::tool_use(
+            "wire",
+            "memory",
+            json!({"action":"search","query":"second"}),
+        ),
+        Mock::text("complete"),
+    ]));
+    let server = server(Some(mock.clone())).await;
+    server
+        .checkpoints
+        .save_with_operations(
+            jeeves_state::checkpoints::CheckpointWrite {
+                turn_id: "ordinal-resume",
+                session_id: "test",
+                user_message: "look up both",
+                messages_json: &cut_off(&[("wire", "memory", input.clone())]),
+                iterations: 0,
+                usage_json: "{}",
+                run_id: None,
+                round_id: Some("bound"),
+                round_no: Some(1),
+            },
+            &[jeeves_state::operations::OperationSnapshot {
+                position: Some(jeeves_engine::OperationPosition {
+                    step: 1,
+                    ordinal: 0,
+                }),
+                proposed_only: false,
+                tool_use_id: "wire".into(),
+                tool: "memory".into(),
+                input_json: input.to_string(),
+                output: None,
+            }],
+        )
+        .await
+        .unwrap();
+    let row = server
+        .checkpoints
+        .get("ordinal-resume")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((row.iterations, row.operation_step), (0, 1));
+    let (sink, _rx) = EventSink::channel();
+    resume::reconcile(&server, &sink).await;
+    status_of(&server, "ordinal-resume", "done").await;
+    let rows: Vec<(String,String,String)> = sqlx::query_as(
+        "SELECT execution_key,tool_use_id,status FROM tool_operations WHERE turn_id='ordinal-resume' ORDER BY rowid"
+    ).fetch_all(&server.pool).await.unwrap();
+    assert_eq!(
+        rows,
+        [
+            ("step:1:0".into(), "wire".into(), "failed".into()),
+            ("step:2:0".into(), "wire".into(), "succeeded".into()),
+        ]
+    );
+    assert_eq!(mock.received.lock().unwrap().len(), 2);
 }

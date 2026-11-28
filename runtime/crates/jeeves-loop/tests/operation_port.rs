@@ -75,6 +75,6 @@ async fn harness_reasons_over_a_host_supplied_observation() {
     assert_eq!(result.tool_calls[0].output, "17");
     assert_eq!(
         *host.0.lock().unwrap(),
-        [format!("{}:1:count", result.round_id)]
+        [format!("{}:step:1:0", result.round_id)]
     );
 }

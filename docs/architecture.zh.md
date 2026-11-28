@@ -89,7 +89,7 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 
 ```text
 engine, evidence, schedule, workspace, protocol-noop-macros → ∅
-state      → evidence, workspace
+state      → engine, evidence, workspace
 engine-local → config, engine, provider
 protocol   → protocol-noop-macros
 config     → protocol
@@ -101,7 +101,7 @@ document-pack → verification
 research-pack → evidence, state, tools
 verification → protocol, research, state, workspace
 tools      → evidence, memory, protocol, provider, schedule, state, tool-port, workspace
-loop       → evidence, provider, tool-port, workspace
+loop       → engine, evidence, provider, tool-port, workspace
 tool-port  → evidence, provider
 mcp        → protocol, state, tools, workspace
 connector  → config, state, tools

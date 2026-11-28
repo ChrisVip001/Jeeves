@@ -39,6 +39,7 @@ async fn fixture() -> (
 }
 fn operation(output: Option<&str>) -> OperationSnapshot {
     OperationSnapshot {
+        position: None,
         proposed_only: false,
         tool_use_id: "call".into(),
         tool: "external_write".into(),

@@ -76,6 +76,7 @@ async fn fixture() -> (tempfile::TempDir, Server, Arc<Mock>) {
                 round_no: Some(1),
             },
             &[jeeves_state::operations::OperationSnapshot {
+                position: None,
                 proposed_only: false,
                 tool_use_id: "external-call".into(),
                 tool: "external_write".into(),

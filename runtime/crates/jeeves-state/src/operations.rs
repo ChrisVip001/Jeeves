@@ -7,6 +7,7 @@ use jeeves_evidence::ToolOutput;
 
 #[derive(Debug, Clone)]
 pub struct OperationSnapshot {
+    pub position: Option<jeeves_engine::OperationPosition>,
     pub proposed_only: bool,
     pub tool_use_id: String,
     pub tool: String,
@@ -238,20 +239,22 @@ pub(crate) async fn checkpoint(
         let input: serde_json::Value = serde_json::from_str(&operation.input_json)?;
         let input_json = serde_json::to_string(&input)?;
         let digest = crate::ledger::digest_of(input_json.as_bytes());
-        let identity = serde_json::to_vec(&(turn_id, round_id, &operation.tool_use_id))?;
-        let id = crate::ledger::digest_of(&identity);
-        sqlx::query("INSERT INTO tool_operations(id,task_id,run_id,turn_id,session_id,round_id,tool_use_id,tool,input_json,input_digest,origin,status) VALUES(?,(SELECT task_id FROM task_runs WHERE id=?),?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING")
+        let (id, key) = operation_identity(tx, turn_id, round_id, operation).await?;
+        sqlx::query("INSERT INTO tool_operations(id,task_id,run_id,turn_id,session_id,round_id,execution_key,tool_use_id,tool,input_json,input_digest,origin,status) VALUES(?,(SELECT task_id FROM task_runs WHERE id=?),?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING")
             .bind(&id).bind(run_id).bind(run_id).bind(turn_id).bind(session_id).bind(round_id)
-            .bind(&operation.tool_use_id).bind(&operation.tool).bind(&input_json).bind(&digest).bind(origin).bind(if operation.proposed_only { "not_executed" } else { "intent" })
+            .bind(&key).bind(&operation.tool_use_id).bind(&operation.tool).bind(&input_json).bind(&digest).bind(origin).bind(if operation.proposed_only { "not_executed" } else { "intent" })
             .execute(&mut **tx).await?;
-        let existing: (Option<String>, String, String, String) = sqlx::query_as(
-            "SELECT run_id,tool,input_digest,status FROM tool_operations WHERE id=?",
+        let existing: (Option<String>, String, String, String, String) = sqlx::query_as(
+            "SELECT run_id,tool,input_digest,status,tool_use_id FROM tool_operations WHERE id=?",
         )
         .bind(&id)
         .fetch_one(&mut **tx)
         .await?;
         ensure!(
-            existing.0.as_deref() == run_id && existing.1 == operation.tool && existing.2 == digest,
+            existing.0.as_deref() == run_id
+                && existing.1 == operation.tool
+                && existing.2 == digest
+                && existing.4 == operation.tool_use_id,
             "Operation identity was reused with different execution or arguments"
         );
         if origin == "recovered_checkpoint" {
@@ -302,4 +305,30 @@ pub(crate) async fn checkpoint(
         }
     }
     Ok(())
+}
+
+async fn operation_identity(
+    tx: &mut Transaction<'_, Sqlite>,
+    turn: &str,
+    round: &str,
+    operation: &OperationSnapshot,
+) -> Result<(String, String)> {
+    if let Some(position) = operation.position {
+        let key = position.key();
+        let id =
+            crate::ledger::digest_of(&serde_json::to_vec(&("operation-v2", turn, round, &key))?);
+        return Ok((id, key));
+    }
+    let pending: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id,execution_key FROM tool_operations WHERE turn_id=? AND round_id=? AND tool_use_id=? AND status='intent' LIMIT 2")
+        .bind(turn).bind(round).bind(&operation.tool_use_id).fetch_all(&mut **tx).await?;
+    ensure!(
+        pending.len() <= 1,
+        "Ambiguous unresolved tool operation in the saved exchange"
+    );
+    if let Some(existing) = pending.into_iter().next() {
+        return Ok(existing);
+    }
+    let id = crate::ledger::digest_of(&serde_json::to_vec(&(turn, round, &operation.tool_use_id))?);
+    Ok((id, format!("legacy:{}", operation.tool_use_id)))
 }

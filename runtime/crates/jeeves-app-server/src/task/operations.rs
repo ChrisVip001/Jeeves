@@ -48,6 +48,7 @@ async fn inspect_inner(
                 .into_iter()
                 .map(
                     |(id, (tool, input))| jeeves_state::operations::OperationSnapshot {
+                        position: None,
                         proposed_only: false,
                         tool_use_id: id.into(),
                         tool: tool.into(),

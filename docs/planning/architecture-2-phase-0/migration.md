@@ -192,3 +192,7 @@ The file receiver uses the frozen result's digest and reads back the file before
 ## 19. Structured document acceptance
 
 The document pack accepted a source upload and a JSON Pointer criterion through the existing workbench handoff. The Engine and ReAct adapter needed no format-specific changes. The scripted runs interrupted each side of receiver acceptance and observed one delivery each. Confirming a drafted criterion invalidated the earlier approval. Two live diagnostic runs initially offered a generic file write when the model also drafted a goal. After fixing that route, a fresh DeepSeek run made seven successful requests, delivered once, and returned a parseable inventory with warehouse 松塔, 37 units and a difference of two. [Contract](../../../runtime/crates/jeeves-document-pack/src/lib.rs) · [Reproduction](../../../scripts/smoke-workbench-document.py)
+
+## 20. Operation identity after restart
+
+The Engine identifies an operation by its turn, execution round, model step and ordinal within that step. The provider's call ID still pairs the model's request and reply. Checkpoint admission commits the highest allocated step even when the process stops before the batch finishes. Restart tests reuse the same provider ID and verify distinct ledger rows for the interrupted read and the next successful read. Migration 34 retains pre-existing operation IDs and handoff references. [Ledger](../../../runtime/crates/jeeves-state/src/operations.rs) · [Recovery test](../../../runtime/crates/jeeves-app-server/src/resume_tests.rs)
