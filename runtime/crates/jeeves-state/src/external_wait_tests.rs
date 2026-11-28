@@ -224,7 +224,7 @@ async fn human_pause_and_failed_wake_keep_the_input_pending() {
         "cancelled"
     );
     crate::human_pauses::HumanPauses::new(pool.clone())
-        .resume_checkpoint("task", &wait.turn_id, "[]")
+        .resume_checkpoint("task", &wait.turn_id, snapshot().messages_json, "[]")
         .await
         .unwrap();
     crate::Runs::new(pool.clone())

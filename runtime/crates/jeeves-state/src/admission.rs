@@ -110,6 +110,7 @@ pub async fn resume(
     session: &str,
 ) -> Result<()> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    crate::operations::require_settled(&mut tx, run).await?;
     let changed = sqlx::query(
         "UPDATE task_runs SET status='running',ended_at=NULL,stop_reason=NULL
          WHERE id=? AND task_id=? AND executor='react' AND (turn_id=? OR (turn_id IS NULL AND id=?))

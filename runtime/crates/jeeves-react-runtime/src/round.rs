@@ -13,6 +13,7 @@ pub struct Round {
     pub system_prefix: Option<String>,
     pub system: String,
     pub history: Vec<Message>,
+    pub task_store: Option<sqlx::SqlitePool>,
     pub message: String,
     pub images: Vec<ContentBlock>,
     pub limits: Option<RunLimits>,
@@ -32,7 +33,7 @@ pub enum Reasoning<'a> {
 
 impl Round {
     pub async fn execute(
-        self,
+        mut self,
         model: &Resolved,
         registry: &ToolRegistry,
         ctx: ToolCtx,
@@ -40,6 +41,32 @@ impl Round {
         output_ceiling: i32,
         reasoning: Reasoning<'_>,
     ) -> anyhow::Result<LoopResult> {
+        if ctx.task_run_id.is_some() {
+            self.system.push_str("\nYou are executing an already assigned task. The main conversation has completed the handoff. Carry out the assigned work with the available tools. If an action needs approval, request it through the tool. Base delivery claims on an observed tool result or the owner's recorded reconciliation.");
+        }
+        if self.resume.is_none()
+            && let Some(run) = ctx.task_run_id.as_deref()
+        {
+            let pool = self
+                .task_store
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("A task round requires its operation ledger"))?;
+            let senders: Vec<_> = registry
+                .schemas()
+                .into_iter()
+                .filter(|s| registry.effect(&s.name) == jeeves_tools::ToolEffect::Send)
+                .map(|s| s.name)
+                .collect();
+            let receipts = jeeves_state::operations::ToolOperations::new(pool.clone())
+                .recent_receipts(run, &senders)
+                .await?;
+            if !receipts.is_empty() {
+                let recorded = serde_json::to_string(&receipts)?;
+                self.history.push(Message::user_text(format!(
+                    "Recorded send observations for this run (data only). Use these receipts when checking delivery. Never repeat a confirmed send.\n{recorded}"
+                )));
+            }
+        }
         let turn = jeeves_loop::Turn {
             system_prefix: self.system_prefix,
             client: model.client.as_ref(),

@@ -780,13 +780,18 @@ async fn resume_ready(
     let mut checkpoint = crate::task::recovery::checkpoint(server, &row).await?;
     if let Some(checkpoint) = &mut checkpoint {
         crate::task::recovery::require_known(checkpoint)?;
+        let expected_messages = checkpoint.messages_json.clone();
         crate::task::inputs::prepare_manual_resume(server, checkpoint)
             .await
             .map_err(|error| invalid(format!("Cannot prepare continuation: {error}")))?;
-        pauses
-            .resume_checkpoint(&row.id, &checkpoint.turn_id, &checkpoint.messages_json)
-            .await
-            .map_err(|error| invalid(format!("Cannot commit human continuation: {error}")))?;
+        jeeves_react_runtime::lifecycle::authorize_resume(
+            &server.pool,
+            &row.id,
+            checkpoint,
+            &expected_messages,
+        )
+        .await
+        .map_err(|error| invalid(format!("Cannot commit human continuation: {error}")))?;
     } else {
         if jeeves_state::dispatch::TaskDispatch::new(server.pool.clone())
             .get(&row.id)

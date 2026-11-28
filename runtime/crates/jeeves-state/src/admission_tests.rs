@@ -346,3 +346,28 @@ async fn a_reviewed_run_has_one_owner_even_without_its_strategy_checkpoint() {
     );
     assert!(sqlx::query("INSERT INTO turn_checkpoints(turn_id,session_id,run_id,user_message,messages_json) VALUES('turn','owner','r','original','[]')").execute(&pool).await.is_err());
 }
+
+#[tokio::test]
+async fn an_unsettled_operation_survives_an_empty_transcript() {
+    let (_home, pool) = fixture().await;
+    command().commit(&pool, "deliver", "{}").await.unwrap();
+    sqlx::query("INSERT INTO tool_operations(id,task_id,run_id,turn_id,session_id,round_id,execution_key,tool,input_json,input_digest) VALUES('op','t','r','turn','owner','1','call','courier/submit','{}','digest')")
+        .execute(&pool).await.unwrap();
+    assert!(
+        crate::admission::resume(&pool, "t", "r", "turn", "owner")
+            .await
+            .is_err()
+    );
+    assert!(
+        Tasks::new(pool.clone())
+            .finish_run_with_summary("t", TaskStatus::Done, None, Some("r"), Some("sent"))
+            .await
+            .is_err()
+    );
+    let receipts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM task_completions WHERE task_id='t'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(receipts, 0);
+}

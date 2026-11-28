@@ -1319,7 +1319,7 @@ async fn durable_job_waits_roll_back_bad_dependencies_and_honor_human_pause() {
         Some("human pause")
     );
     crate::human_pauses::HumanPauses::new(pool.clone())
-        .resume_checkpoint("wait-task", "wait-run", "[]")
+        .resume_checkpoint("wait-task", "wait-run", "[]", "[]")
         .await
         .unwrap();
     runs.reopen("wait-run").await.unwrap();

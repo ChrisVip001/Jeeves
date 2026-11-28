@@ -425,6 +425,9 @@ impl Tasks {
                 matches!(attempt.as_str(), "running" | "waiting" | "suspended"),
                 "Task completion cannot replace a terminal run"
             );
+            if status == TaskStatus::Done {
+                crate::operations::require_settled(tx, run_id).await?;
+            }
             crate::Runs::close_on(tx, run_id, run_status, reason).await?;
         }
 

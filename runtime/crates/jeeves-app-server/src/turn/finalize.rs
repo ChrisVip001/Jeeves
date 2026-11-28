@@ -48,6 +48,7 @@ pub(crate) async fn finalize_turn(
         carried_task,
         waiting_for_jobs,
         input_wait_committed,
+        ..
     } = settle_task(server, sink, &mut t).await?;
     let FinishedTurn {
         session_id,

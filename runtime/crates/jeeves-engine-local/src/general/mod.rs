@@ -6,9 +6,8 @@ use anyhow::{Context, Result, bail, ensure};
 use jeeves_mcp::config::Config;
 use jeeves_react_runtime::model::LocalProfile;
 use jeeves_state::{
-    Checkpoints, NewTask, TaskStatus, Tasks,
-    admission::TaskRunAdmission,
-    operations::{OperationOwner, Reconciliation, ToolOperations},
+    Checkpoints, NewTask, TaskStatus, Tasks, admission::TaskRunAdmission,
+    operations::ToolOperations,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -94,30 +93,16 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
         ("drive", []) => execution::drive(home, &pool, id).await?,
         ("status", []) => (),
         ("reconcile", [operation, digest, resolution, evidence]) => {
-            let cp = Checkpoints::new(pool.clone())
-                .get(id)
-                .await?
-                .context("Missing checkpoint")?;
-            let ledger = ToolOperations::new(pool.clone());
-            let op = ledger
-                .get(operation)
-                .await?
-                .filter(|r| r.run_id.as_deref() == Some(id) && r.task_id.as_deref() == Some(id))
-                .context("Operation does not belong to this run")?;
-            let messages = jeeves_react_runtime::recovery::reconciled_messages(
-                &cp, &op, digest, resolution, evidence,
+            jeeves_react_runtime::lifecycle::reconcile(
+                &pool,
+                id,
+                operation,
+                digest,
+                resolution,
+                evidence,
+                |_| false,
             )
-            .map_err(anyhow::Error::msg)?;
-            ledger
-                .reconcile(Reconciliation {
-                    owner: OperationOwner::Task(id),
-                    operation_id: operation,
-                    expected_checkpoint_digest: digest,
-                    resolution,
-                    evidence,
-                    messages_json: &messages,
-                })
-                .await?;
+            .await?;
         }
         _ => bail!("{USAGE}"),
     }
@@ -129,6 +114,7 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
         .get(id)
         .await?
         .context("Missing checkpoint")?;
+    jeeves_react_runtime::lifecycle::restore_intents(&pool, &task, Some(&cp), |_| false).await?;
     let ledger = ToolOperations::new(pool.clone()).list(id).await?;
     let receipts: Vec<(String, Option<String>)> =
         sqlx::query_as("SELECT status,summary FROM task_completions WHERE task_id=? ORDER BY id")
@@ -185,17 +171,21 @@ async fn start(pool: &SqlitePool, id: &str, goal: &str, binding: &Binding) -> Re
         None,
     )
     .await?;
-    TaskRunAdmission {
-        task_id: id,
-        session_id: id,
-        run_id: id,
-        turn_id: id,
-        expected_status: TaskStatus::Pending,
-        lease_owner: None,
-        notify_requested: false,
-        notify_target: None,
-    }
-    .commit_on(&mut tx, goal, &input)
+    jeeves_react_runtime::lifecycle::admit_on(
+        &mut tx,
+        TaskRunAdmission {
+            task_id: id,
+            session_id: id,
+            run_id: id,
+            turn_id: id,
+            expected_status: TaskStatus::Pending,
+            lease_owner: None,
+            notify_requested: false,
+            notify_target: None,
+        },
+        goal,
+        &input,
+    )
     .await?;
     sqlx::query("INSERT INTO run_model_routes(run_id,binding) VALUES(?,?)")
         .bind(id)

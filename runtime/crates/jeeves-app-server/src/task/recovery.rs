@@ -17,55 +17,17 @@ pub(crate) async fn checkpoint(
     server: &Server,
     task: &TaskRow,
 ) -> Result<Option<CheckpointRow>, ErrorObject> {
-    let run = server
-        .runs
-        .list_by_task(&task.id, 1)
+    jeeves_react_runtime::lifecycle::checkpoint(&server.pool, task)
         .await
-        .map_err(blocked)?
-        .into_iter()
-        .next();
-    let turn_id = task.current_turn_id.as_deref().or_else(|| {
-        run.as_ref()
-            .map(|run| run.turn_id.as_deref().unwrap_or(&run.id))
-    });
-    let Some(turn_id) = turn_id else {
-        return Ok(None);
-    };
-    let checkpoint = server.checkpoints.get(turn_id).await.map_err(blocked)?;
-    if let Some(checkpoint) = &checkpoint {
-        let Some(run) = run.as_ref() else {
-            return Err(blocked("checkpoint has no task execution identity"));
-        };
-        if checkpoint.run_id.as_deref() != Some(run.id.as_str()) {
-            return Err(blocked("checkpoint does not match the task's latest run"));
-        }
-    }
-    if checkpoint.is_none()
-        && run.as_ref().is_some_and(|r| {
-            r.executor == jeeves_engine::lifecycle::TaskExecutor::React
-                && r.turn_id.is_some()
-                && matches!(r.status.as_str(), "running" | "waiting" | "suspended")
-        })
-    {
-        return Err(blocked("active task run has no strategy checkpoint"));
-    }
-    Ok(checkpoint)
+        .map_err(blocked)
 }
 
 pub(crate) fn require_known(checkpoint: &CheckpointRow) -> Result<(), ErrorObject> {
-    let messages: Vec<Message> =
-        serde_json::from_str(&checkpoint.messages_json).map_err(blocked)?;
-    require_known_messages(&messages)
+    jeeves_react_runtime::lifecycle::require_known(checkpoint).map_err(blocked)
 }
 
 pub(crate) fn require_known_messages(messages: &[Message]) -> Result<(), ErrorObject> {
-    let pending = pending_tools(messages)?;
-    if !pending.is_empty() {
-        return Err(blocked(
-            "tool outcomes are unknown; ordinary resume does not confirm their external effects",
-        ));
-    }
-    Ok(())
+    jeeves_react_runtime::lifecycle::require_known_messages(messages).map_err(blocked)
 }
 
 pub(crate) fn pending_tools(

@@ -5,6 +5,21 @@ use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
 
 use jeeves_evidence::ToolOutput;
 
+/// Check both resumption and successful delivery against durable operation state.
+pub async fn require_settled(conn: &mut sqlx::SqliteConnection, run: &str) -> Result<()> {
+    let unknown: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM tool_operations WHERE run_id=? AND status='intent')",
+    )
+    .bind(run)
+    .fetch_one(conn)
+    .await?;
+    ensure!(
+        !unknown,
+        "Tool outcome unknown; reconcile the operation before continuing"
+    );
+    Ok(())
+}
+
 #[derive(Debug, Clone)]
 pub struct OperationSnapshot {
     pub position: Option<jeeves_engine::OperationPosition>,
@@ -102,6 +117,37 @@ impl ToolOperations {
     pub async fn for_chat(&self, session: &str, turn: Option<&str>) -> Result<Vec<OperationRow>> {
         Ok(sqlx::query_as(&format!("SELECT o.* FROM tool_operations o JOIN turn_checkpoints c ON c.turn_id=o.turn_id WHERE o.task_id IS NULL AND o.run_id IS NULL AND o.session_id=? AND {CHAT_OWNER} AND c.status IN ('suspended','abandoned') AND (? IS NULL OR o.turn_id=?) ORDER BY o.rowid"))
             .bind(session).bind(turn).bind(turn).fetch_all(&self.pool).await?)
+    }
+
+    /// Keep recent confirmed sends visible when the task enters another model round.
+    pub async fn recent_receipts(
+        &self,
+        run: &str,
+        senders: &[String],
+    ) -> Result<Vec<(String, String, String)>> {
+        Ok(sqlx::query_as(
+            "SELECT tool,status,substr(COALESCE(evidence,output_preview,id),1,512)
+                FROM tool_operations WHERE run_id=? AND tool IN (SELECT value FROM json_each(?))
+                AND status IN ('succeeded','reconciled_success') ORDER BY rowid DESC LIMIT 8",
+        )
+        .bind(run)
+        .bind(serde_json::to_string(senders)?)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Exact argument match within the one run, independent of the model's next call ID.
+    pub async fn confirmed_send(
+        &self,
+        run: &str,
+        tool: &str,
+        input: &serde_json::Value,
+    ) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar("SELECT COALESCE(evidence,output_preview,id) FROM tool_operations
+            WHERE run_id=? AND tool=? AND input_digest=? AND status IN ('succeeded','reconciled_success')
+            ORDER BY rowid LIMIT 1")
+            .bind(run).bind(tool).bind(crate::ledger::digest_of(input.to_string().as_bytes()))
+            .fetch_optional(&self.pool).await?)
     }
 
     pub async fn get(&self, id: &str) -> Result<Option<OperationRow>> {

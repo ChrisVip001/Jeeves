@@ -23,9 +23,19 @@ impl HumanPauses {
         &self,
         task_id: &str,
         turn_id: &str,
+        expected_messages: &str,
         messages_json: &str,
     ) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let run: String = sqlx::query_scalar(
+            "SELECT run_id FROM turn_checkpoints WHERE turn_id=? AND messages_json=?",
+        )
+        .bind(turn_id)
+        .bind(expected_messages)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Checkpoint changed before human continuation"))?;
+        crate::operations::require_settled(&mut tx, &run).await?;
         let changed = sqlx::query("UPDATE agent_tasks SET status='running',current_turn_id=?,suspend_reason=NULL,updated_at=datetime('now') WHERE id=? AND status IN ('suspended','needs_attention')")
             .bind(turn_id).bind(task_id).execute(&mut *tx).await?.rows_affected();
         anyhow::ensure!(changed == 1, "Task changed before human continuation");

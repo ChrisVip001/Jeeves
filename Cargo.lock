@@ -1666,6 +1666,7 @@ dependencies = [
  "jeeves-provider",
  "jeeves-state",
  "jeeves-tools",
+ "jeeves-verification",
  "serde_json",
  "sqlx",
  "tokio",

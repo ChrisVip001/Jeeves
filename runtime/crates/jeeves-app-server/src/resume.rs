@@ -50,41 +50,16 @@ pub(crate) async fn resume_turn(
     row: CheckpointRow,
     waiting: Option<crate::wake::Wake>,
 ) -> bool {
-    if row.run_id.is_none() {
-        match server.checkpoints.is_chat_turn(&row.turn_id).await {
-            Ok(true) => (),
-            Ok(false) => {
-                crate::task::contract::stop_recovery(server, sink, &row,
-                    "Task checkpoint is missing its execution identity; review it before continuing").await;
-                return false;
+    let owner = match jeeves_react_runtime::lifecycle::recovery_owner(&server.pool, &row).await {
+        Ok(owner) => owner,
+        Err(error) => {
+            if row.run_id.is_none() {
+                crate::task::contract::stop_recovery(server, sink, &row, &error.to_string()).await;
+            } else {
+                eprintln!("(jeeves) recovery stopped for {}: {error}", row.turn_id);
             }
-            Err(e) => {
-                eprintln!(
-                    "(jeeves) cannot verify checkpoint ownership for {}: {e}",
-                    row.turn_id
-                );
-                return false;
-            }
+            return false;
         }
-    }
-    let owner = if let Some(id) = row.run_id.as_deref() {
-        match server.runs.get(id).await {
-            Ok(Some(run))
-                if run.executor == jeeves_engine::lifecycle::TaskExecutor::React
-                    && run.turn_id.as_deref().unwrap_or(&run.id) == row.turn_id =>
-            {
-                Some(run)
-            }
-            _ => {
-                eprintln!(
-                    "(jeeves) refusing generic recovery for {}: run ownership does not match",
-                    row.turn_id
-                );
-                return false;
-            }
-        }
-    } else {
-        None
     };
     let mut row = row;
     let Some(messages) = evidence::recover_messages(server, sink, &mut row).await else {
@@ -295,10 +270,9 @@ pub(crate) async fn resume_turn(
         },
         None => None,
     };
-    if let (Some(task), Some(run)) = (&task, &run_id) {
+    if let Some(task) = &task {
         if let Err(error) =
-            jeeves_state::admission::resume(&server.pool, &task.id, run, &turn_id, &session_id)
-                .await
+            jeeves_react_runtime::lifecycle::resume(&server.pool, &task.id, &row).await
         {
             crate::task::contract::stop_recovery(
                 server,

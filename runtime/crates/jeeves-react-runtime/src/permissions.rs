@@ -146,25 +146,39 @@ impl ExecutionPolicy for Policies {
         args: serde_json::Value,
     ) -> AuthorizationFuture {
         let policy = self.snapshot(&ctx.session_id);
+        let operations = jeeves_state::operations::ToolOperations::new(self.pool.clone());
         let intake = self.intake.as_ref().filter(|i| i.session == ctx.session_id);
         let handoff = intake.is_some_and(|i| i.handoff == name);
         let owner_review =
             intake.is_some_and(|i| i.review == name) && effect == jeeves_tools::ToolEffect::Draft;
         Box::pin(async move {
-            let Some((mode, revision)) = policy? else {
-                return Ok(Authorization {
-                    revision: 0,
-                    approved: false,
-                });
-            };
+            let policy = policy?;
             let read = effect.is_read()
                 || proven_read_call(&name, &args)
                 || handoff
                 || (owner_review
                     && matches!(args["action"].as_str(), Some("list" | "capabilities")));
-            if mode == PermissionMode::ReadOnly && !read {
+            if policy.is_some_and(|(mode, _)| mode == PermissionMode::ReadOnly) && !read {
                 return Err(format!("Read-only session refuses {name}"));
             }
+            if effect == jeeves_tools::ToolEffect::Send
+                && let Some(run) = &ctx.task_run_id
+                && let Some(receipt) = operations
+                    .confirmed_send(run, &name, &args)
+                    .await
+                    .map_err(|e| e.to_string())?
+            {
+                eprintln!("(jeeves) skipped duplicate {name} in run {run}: prior receipt exists");
+                return Err(format!(
+                    "Already delivered in this run. This duplicate was not sent. Prior operation evidence: {receipt}"
+                ));
+            }
+            let Some((mode, revision)) = policy else {
+                return Ok(Authorization {
+                    revision: 0,
+                    approved: false,
+                });
+            };
             if name == "delegate_task" && mode != PermissionMode::FullAccess {
                 return Err(
                     "Delegation is unavailable in constrained sessions; run the tools directly"

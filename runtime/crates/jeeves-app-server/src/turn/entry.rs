@@ -150,44 +150,19 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
     };
     if let Some(selected) = &task {
         crate::task::integration::require_integrated(server, &selected.id).await?;
-        let current = server
-            .tasks
-            .get(&selected.id)
+        task = Some(
+            jeeves_react_runtime::lifecycle::admission_candidate(
+                &server.pool,
+                &selected.id,
+                dispatch.is_some(),
+            )
             .await
-            .map_err(|e| ErrorObject {
-                code: codes::INTERNAL_ERROR,
-                message: format!("Cannot recheck task admission: {e}"),
-                data: None,
-            })?;
-        let dispatched = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone())
-            .get(&selected.id)
-            .await
-            .map_err(|e| ErrorObject {
-                code: codes::INTERNAL_ERROR,
-                message: format!("Cannot read task dispatch: {e}"),
-                data: None,
-            })?;
-        if !current.as_ref().is_some_and(|t| t.status.is_open())
-            || (dispatch.is_none() && dispatched.is_some())
-            || (dispatch.is_some()
-                && !current
-                    .as_ref()
-                    .is_some_and(|t| t.status == jeeves_state::TaskStatus::Pending))
-        {
-            return Err(ErrorObject {
+            .map_err(|error| ErrorObject {
                 code: codes::SESSION_BUSY,
-                message: "Task admission changed; inspect its current state before continuing"
-                    .into(),
+                message: error.to_string(),
                 data: None,
-            });
-        }
-        task = current;
-    }
-
-    if let Some(task) = &task
-        && let Some(checkpoint) = crate::task::recovery::checkpoint(server, task).await?
-    {
-        crate::task::recovery::require_known(&checkpoint)?;
+            })?,
+        );
     }
 
     let task_root = resolve_turn_cwd(&task.as_ref().and_then(|row| row.cwd.clone()))?;
@@ -222,19 +197,19 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
             .notifier
             .as_ref()
             .and_then(|notifier| notifier.delivery_target());
-        jeeves_state::admission::TaskRunAdmission {
-            task_id: &task.id,
-            session_id: &session_id,
-            turn_id: &turn_id,
-            run_id: &turn_id,
-
-            expected_status: task.status,
-            lease_owner: dispatch.as_ref().map(|(_, owner)| *owner),
-            notify_requested: server.notifier.is_some(),
-            notify_target: target.as_deref(),
-        }
-        .commit(
+        jeeves_react_runtime::lifecycle::admit(
             &server.pool,
+            jeeves_state::admission::TaskRunAdmission {
+                task_id: &task.id,
+                session_id: &session_id,
+                turn_id: &turn_id,
+                run_id: &turn_id,
+
+                expected_status: task.status,
+                lease_owner: dispatch.as_ref().map(|(_, owner)| *owner),
+                notify_requested: server.notifier.is_some(),
+                notify_target: target.as_deref(),
+            },
             &params.message,
             &serde_json::to_string(&input).map_err(crate::rpc_error::internal)?,
         )

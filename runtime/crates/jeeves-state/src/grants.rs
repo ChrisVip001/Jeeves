@@ -150,6 +150,32 @@ impl Grants {
         Ok(())
     }
 
+    /// Consume the current restored question and record the owner's answer atomically.
+    pub async fn decide_restored(
+        &self,
+        row: &PendingRow,
+        approved: bool,
+        actor: &str,
+    ) -> Result<bool> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let decision = sqlx::query("INSERT INTO approval_log(turn_id, request_id, tool, args_preview, reason, outcome, actor)
+            SELECT turn_id, request_id, tool, args_preview, reason, ?, ? FROM pending_approvals
+            WHERE turn_id=? AND request_id=? AND version=? AND expires_at>unixepoch()")
+            .bind(if approved { "approved" } else { "denied" }).bind(actor)
+            .bind(&row.turn_id).bind(&row.request_id).bind(row.version)
+            .execute(&mut *tx).await?;
+        if decision.rows_affected() == 0 {
+            return Ok(false);
+        }
+        sqlx::query("DELETE FROM pending_approvals WHERE turn_id=? AND request_id=?")
+            .bind(&row.turn_id)
+            .bind(&row.request_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     pub async fn pending_remove(&self, turn_id: &str, request_id: &str) -> Result<()> {
         sqlx::query("DELETE FROM pending_approvals WHERE turn_id = ? AND request_id = ?")
             .bind(turn_id)
@@ -170,14 +196,23 @@ impl Grants {
     /// Restart: drop what already expired, bump the version of the rest (so an answer to the
     /// pre-restart question is refused), return the survivors.
     pub async fn pending_restore(&self, now: i64) -> Result<Vec<PendingRow>> {
-        sqlx::query("DELETE FROM pending_approvals WHERE expires_at <= ?")
-            .bind(now)
-            .execute(&self.pool)
-            .await?;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query(
+            "DELETE FROM pending_approvals WHERE expires_at <= ? OR EXISTS (
+            SELECT 1 FROM tool_operations op WHERE op.turn_id=pending_approvals.turn_id
+            AND op.run_id IS NOT NULL AND op.status='intent')",
+        )
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("UPDATE pending_approvals SET version = version + 1")
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
-        self.pending_all().await
+        let questions = sqlx::query_as("SELECT * FROM pending_approvals ORDER BY expires_at")
+            .fetch_all(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(questions)
     }
 }
 

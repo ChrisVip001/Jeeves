@@ -141,6 +141,7 @@ pub(crate) async fn answer(
                 p.version,
                 actor,
             )
+            .await
             .map_err(invalid)?
     };
     let answered_by = if accepted {

@@ -110,7 +110,7 @@ async fn continuation_failure_keeps_the_pause_and_original_boundary() {
         sqlx::query("CREATE TRIGGER fail_continuation BEFORE UPDATE OF messages_json ON turn_checkpoints BEGIN SELECT RAISE(FAIL,'injected continuation failure'); END").execute(&pool).await.unwrap();
         assert!(
             pauses
-                .resume_checkpoint("task", "turn", "[1]")
+                .resume_checkpoint("task", "turn", "[]", "[1]")
                 .await
                 .is_err()
         );
@@ -133,7 +133,7 @@ async fn continuation_failure_keeps_the_pause_and_original_boundary() {
             .await
             .unwrap();
         pauses
-            .resume_checkpoint("task", "turn", "[1]")
+            .resume_checkpoint("task", "turn", "[]", "[1]")
             .await
             .unwrap();
         assert!(!pauses.is_paused("task").await.unwrap());
@@ -156,7 +156,7 @@ async fn continuation_failure_keeps_the_pause_and_original_boundary() {
             .unwrap();
         assert!(
             pauses
-                .resume_checkpoint("task", "turn", "[2]")
+                .resume_checkpoint("task", "turn", "[1]", "[2]")
                 .await
                 .is_err()
         );

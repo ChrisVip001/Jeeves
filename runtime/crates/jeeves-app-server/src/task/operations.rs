@@ -3,8 +3,7 @@ use crate::{EventSink, Server};
 use jeeves_protocol::{
     ErrorObject, TaskOperationsResponse, TaskReconcileParams, ToolOperationView, codes,
 };
-use jeeves_provider::Message;
-use jeeves_state::operations::{Reconciliation, ToolOperations};
+use jeeves_state::operations::ToolOperations;
 
 pub(crate) fn invalid(error: impl std::fmt::Display) -> ErrorObject {
     ErrorObject {
@@ -34,38 +33,14 @@ async fn inspect_inner(
         .map_err(invalid)?
         .ok_or_else(|| invalid("Task is unavailable"))?;
     let checkpoint = crate::task::recovery::checkpoint(server, &task).await?;
-    if let Some(cp) = checkpoint.as_ref()
-        && matches!(
-            (task.status, cp.status.as_str()),
-            (
-                jeeves_state::TaskStatus::Suspended | jeeves_state::TaskStatus::NeedsAttention,
-                "suspended"
-            ) | (jeeves_state::TaskStatus::Cancelled, "abandoned")
-        )
-        && server.active_turns(Some(&cp.session_id)).is_empty()
-    {
-        let messages: Vec<Message> = serde_json::from_str(&cp.messages_json).map_err(invalid)?;
-        let pending = crate::task::recovery::pending_tools(&messages)?;
-        if !pending.is_empty() {
-            let operations: Vec<_> = pending
-                .into_iter()
-                .map(
-                    |(id, (tool, input))| jeeves_state::operations::OperationSnapshot {
-                        position: None,
-                        proposed_only: false,
-                        tool_use_id: id.into(),
-                        tool: tool.into(),
-                        input_json: input.to_string(),
-                        output: None,
-                    },
-                )
-                .collect();
-            ToolOperations::new(server.pool.clone())
-                .recover_intents(cp, &operations)
-                .await
-                .map_err(invalid)?;
-        }
-    }
+    jeeves_react_runtime::lifecycle::restore_intents(
+        &server.pool,
+        &task,
+        checkpoint.as_ref(),
+        |session| !server.active_turns(Some(session)).is_empty(),
+    )
+    .await
+    .map_err(invalid)?;
     let rows = ToolOperations::new(server.pool.clone())
         .list(task_id)
         .await
@@ -133,39 +108,15 @@ pub(crate) async fn reconcile(
 ) -> Result<TaskOperationsResponse, ErrorObject> {
     let lock = server.session_write_lock(&format!("task-control:{}", params.task_id));
     let _guard = lock.lock().await;
-    let rows = ToolOperations::new(server.pool.clone());
-    let operation = rows
-        .get(&params.operation_id)
-        .await
-        .map_err(invalid)?
-        .filter(|row| row.task_id.as_deref() == Some(params.task_id.as_str()))
-        .ok_or_else(|| invalid("Operation does not belong to this task"))?;
-    if !server.active_turns(Some(&operation.session_id)).is_empty() {
-        return Err(invalid(
-            "Pause the execution and wait for it to stop before reconciling",
-        ));
-    }
-    let cp = server
-        .checkpoints
-        .get(&operation.turn_id)
-        .await
-        .map_err(invalid)?
-        .ok_or_else(|| invalid("Operation checkpoint is unavailable"))?;
-    let messages = reconciled_messages(
-        &cp,
-        &operation,
+    jeeves_react_runtime::lifecycle::reconcile(
+        &server.pool,
+        &params.task_id,
+        &params.operation_id,
         &params.checkpoint_digest,
         params.resolution.as_str(),
         &params.evidence,
-    )?;
-    rows.reconcile(Reconciliation {
-        owner: jeeves_state::operations::OperationOwner::Task(&params.task_id),
-        operation_id: &params.operation_id,
-        expected_checkpoint_digest: &params.checkpoint_digest,
-        resolution: params.resolution.as_str(),
-        evidence: &params.evidence,
-        messages_json: &messages,
-    })
+        |session| !server.active_turns(Some(session)).is_empty(),
+    )
     .await
     .map_err(invalid)?;
     eprintln!(

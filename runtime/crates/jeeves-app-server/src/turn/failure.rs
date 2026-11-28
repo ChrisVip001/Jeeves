@@ -124,8 +124,8 @@ pub(crate) async fn finish(
         if run_id.is_none() {
             checkpoint(server, turn_id, "abandoned").await;
         }
-        if let Err(error) = crate::completion_delivery::finish_task(
-            server,
+        if let Err(error) = jeeves_react_runtime::settlement::finish_receipt(
+            &server.pool,
             task_id,
             TaskStatus::Failed,
             Some(message),
@@ -135,10 +135,7 @@ pub(crate) async fn finish(
         )
         .await
         {
-            eprintln!(
-                "(jeeves) turn failure could not be committed: {}",
-                error.message
-            );
+            eprintln!("(jeeves) turn failure could not be committed: {error}");
         }
     }
     if let Ok(Some(task)) = server.tasks.get(task_id).await {

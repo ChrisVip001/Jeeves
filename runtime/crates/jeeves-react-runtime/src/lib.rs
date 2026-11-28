@@ -6,4 +6,8 @@ pub mod permissions;
 mod round;
 pub mod tools;
 pub use round::{Reasoning, Round};
+pub mod contract;
+pub mod lifecycle;
 pub mod recovery;
+pub mod restore;
+pub mod settlement;

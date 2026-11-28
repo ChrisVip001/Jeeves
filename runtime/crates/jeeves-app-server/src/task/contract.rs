@@ -4,13 +4,13 @@ use jeeves_protocol::{ErrorObject, codes};
 use jeeves_state::TaskRow;
 use jeeves_verification::verify::Acceptance;
 
-pub(crate) fn validate(task: &TaskRow) -> Result<Vec<Acceptance>, String> {
-    let acceptance = jeeves_verification::verify::parse_checked(&task.acceptance_json)?;
-    if task.max_rounds < 1 {
-        return Err("Task round limit must be greater than zero".into());
-    }
-    crate::turn::budget_remaining(task)?;
-    Ok(acceptance)
+pub(crate) use jeeves_react_runtime::contract::{checkpoint_usage, validate};
+pub(crate) async fn charge_checkpoint(
+    server: &Server,
+    row: &jeeves_state::CheckpointRow,
+    usage: jeeves_provider::Usage,
+) -> Result<(), String> {
+    jeeves_react_runtime::contract::charge_checkpoint(&server.pool, row, usage).await
 }
 
 pub(crate) async fn admit(
@@ -18,31 +18,11 @@ pub(crate) async fn admit(
     sink: &EventSink,
     task: &TaskRow,
 ) -> Result<Vec<Acceptance>, ErrorObject> {
-    let validation =
-        match validate(task) {
-            Ok(acceptance) => {
-                match jeeves_state::external_waits::ExternalWaits::new(server.pool.clone())
-                .expired(&task.id)
-                .await
-            {
-                Ok(false) => server.usage.check_task_budget_evidence(&task.id).await
-                    .map(|()| acceptance).map_err(|error| error.to_string()),
-                Ok(true) => Err(
-                    "Expected input did not arrive before its deadline; human review is required"
-                        .into(),
-                ),
-                Err(error) => Err(format!("Cannot verify task input deadline: {error}")),
-            }
-            }
-            Err(error) => Err(error),
-        };
+    let validation = jeeves_react_runtime::contract::preflight(&server.pool, task).await;
     match validation {
         Ok(acceptance) => Ok(acceptance),
         Err(reason) => {
             eprintln!("(jeeves) task {} admission stopped: {reason}", task.id);
-            if let Err(error) = server.tasks.needs_attention(&task.id, &reason).await {
-                eprintln!("(jeeves) task admission stop could not be recorded: {error}");
-            }
             if let Ok(Some(current)) = server.tasks.get(&task.id).await {
                 crate::task::notify(sink, &current, Some(&reason));
             }
@@ -55,101 +35,13 @@ pub(crate) async fn admit(
     }
 }
 
-/// Charge known checkpoint token usage through the same cumulative accounting watermark.
-pub(crate) async fn charge_checkpoint(
-    server: &Server,
-    row: &jeeves_state::CheckpointRow,
-    usage: jeeves_provider::Usage,
-) -> Result<(), String> {
-    let Some(run_id) = &row.run_id else {
-        return Ok(());
-    };
-    let run = server
-        .runs
-        .for_turn(&row.turn_id)
-        .await
-        .map_err(|error| error.to_string())?
-        .filter(|run| {
-            run.id == *run_id
-                && run
-                    .session_id
-                    .as_ref()
-                    .is_none_or(|session| session == &row.session_id)
-        })
-        .ok_or("Checkpoint usage has no matching execution identity")?;
-    if row.round_id.is_none() && run.rounds > 0 {
-        return Err(
-            "Legacy checkpoint has no accounting identity; existing spend needs review".into(),
-        );
-    }
-    let round_id = row
-        .round_id
-        .clone()
-        .unwrap_or_else(|| format!("legacy:{}", row.turn_id));
-    let mut account = server
-        .runs
-        .round_account(run_id, &round_id)
-        .await
-        .map_err(|error| error.to_string())?;
-    if account.tokens_in >= usage.input_tokens && account.tokens_out >= usage.output_tokens {
-        return Ok(());
-    }
-    account.tokens_in = account.tokens_in.max(usage.input_tokens);
-    account.tokens_out = account.tokens_out.max(usage.output_tokens);
-    server
-        .runs
-        .account_round(run_id, &round_id, &account)
-        .await
-        .map_err(|error| error.to_string())
-}
-
-/// Legacy empty/partial objects mean zero omitted counters, not malformed counter values.
-pub(crate) fn checkpoint_usage(json: &str) -> Result<jeeves_provider::Usage, String> {
-    let fields: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_str(json).map_err(|error| format!("Invalid checkpoint usage: {error}"))?;
-    let count = |name: &str| -> Result<i64, String> {
-        match fields.get(name) {
-            None => Ok(0),
-            Some(value) => value.as_i64().filter(|value| *value >= 0).ok_or_else(|| {
-                format!("Invalid checkpoint {name}: expected a nonnegative integer")
-            }),
-        }
-    };
-    Ok(jeeves_provider::Usage {
-        incomplete: match fields.get("incomplete") {
-            None => false,
-            Some(value) => value
-                .as_bool()
-                .ok_or("Invalid checkpoint incomplete: expected a boolean")?,
-        },
-        input_tokens: count("input_tokens")?,
-        output_tokens: count("output_tokens")?,
-        cache_read_input_tokens: count("cache_read_input_tokens")?,
-        cache_creation_input_tokens: count("cache_creation_input_tokens")?,
-        prompt_tokens: 0,
-    })
-}
-
 pub(crate) async fn stop_recovery(
     server: &Server,
     sink: &EventSink,
     row: &jeeves_state::CheckpointRow,
     reason: &str,
 ) {
-    let charged = match checkpoint_usage(&row.usage_json) {
-        Ok(usage) => charge_checkpoint(server, row, usage).await,
-        Err(error) => Err(error),
-    };
-    let reason = match charged {
-        Ok(()) => reason.to_string(),
-        Err(error) => format!("{reason}; known checkpoint usage could not be charged: {error}"),
-    };
-    eprintln!("(jeeves) recovery stopped: {reason}");
-    if let Err(error) = server
-        .checkpoints
-        .review(&row.turn_id, row.run_id.as_deref(), &reason)
-        .await
-    {
+    if let Err(error) = jeeves_react_runtime::contract::hold(&server.pool, row, reason).await {
         eprintln!("(jeeves) recovery review could not be committed: {error}");
         return;
     }

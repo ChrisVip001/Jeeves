@@ -283,7 +283,7 @@ async fn a_resume_decision_survives_restart_and_covers_only_observed_unknown_req
     assert!(!crate::resume::resume_turn(&server, &sink, row.clone(), None).await);
     let pauses = jeeves_state::human_pauses::HumanPauses::new(server.pool.clone());
     pauses
-        .resume_checkpoint("task", &row.turn_id, "[]")
+        .resume_checkpoint("task", &row.turn_id, &row.messages_json, "[]")
         .await
         .unwrap();
     let input = || {

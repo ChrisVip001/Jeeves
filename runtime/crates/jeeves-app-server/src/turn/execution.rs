@@ -517,6 +517,7 @@ pub(crate) async fn full_turn(
             )
             .max(1024);
         let round = jeeves_react_runtime::Round {
+            task_store: Some(server.pool.clone()),
             system_prefix: Some(prompt.stable.clone()),
             system: prompt.tail.clone(),
             history: history.clone(),

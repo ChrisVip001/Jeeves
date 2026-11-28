@@ -244,14 +244,16 @@ async fn an_answer_to_an_older_version_is_refused_with_text() {
         .request_id
         .clone();
 
-    let stale = restarted.answer_approval_checked(
-        "turn",
-        &request_id,
-        true,
-        RememberScope::Once,
-        Some(1),
-        "owner",
-    );
+    let stale = restarted
+        .answer_approval_checked(
+            "turn",
+            &request_id,
+            true,
+            RememberScope::Once,
+            Some(1),
+            "owner",
+        )
+        .await;
     let error = stale.expect_err("version 1 is stale after the restart");
     assert!(error.starts_with("Error:"), "{error}");
     assert!(
@@ -263,14 +265,16 @@ async fn an_answer_to_an_older_version_is_refused_with_text() {
         "a refused answer leaves the question in place"
     );
 
-    let fresh = restarted.answer_approval_checked(
-        "turn",
-        &request_id,
-        true,
-        RememberScope::Once,
-        Some(2),
-        "owner",
-    );
+    let fresh = restarted
+        .answer_approval_checked(
+            "turn",
+            &request_id,
+            true,
+            RememberScope::Once,
+            Some(2),
+            "owner",
+        )
+        .await;
     assert_eq!(fresh, Ok(true));
     assert!(
         crate::pending_approvals::list(&restarted, "owner")
@@ -308,6 +312,7 @@ async fn the_resumed_turn_reuses_the_yes_given_after_the_restart_exactly_once() 
             Some(2),
             "owner",
         )
+        .await
         .unwrap();
 
     let (sink2, _frames2) = EventSink::channel();
@@ -353,6 +358,7 @@ async fn a_denial_after_a_restart_is_not_turned_into_a_yes() {
             Some(2),
             "owner",
         )
+        .await
         .unwrap();
     let (sink2, _f) = EventSink::channel();
     let broker = restarted.approval_bridge_forced("turn", &sink2).unwrap();

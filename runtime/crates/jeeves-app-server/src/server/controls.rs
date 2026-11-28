@@ -102,7 +102,7 @@ impl Server {
 
     /// `approval/respond`: the same answer, but refused with a text error when the client answers
     /// a version of the question that is no longer current (a restart re-issued it).
-    pub fn answer_approval_checked(
+    pub async fn answer_approval_checked(
         &self,
         turn_id: &str,
         request_id: &str,
@@ -146,6 +146,17 @@ impl Server {
                 .map(|at| rows.remove(at))
         };
         if let Some(row) = leftover {
+            match self.grants.decide_restored(&row, approved, actor).await {
+                Ok(true) => {}
+                Ok(false) => return Ok(false),
+                Err(error) => {
+                    self.restored_approvals
+                        .lock()
+                        .expect("restored approvals")
+                        .push(row);
+                    return Err(error.to_string());
+                }
+            }
             if approved {
                 self.resume_yes
                     .lock()
@@ -156,10 +167,6 @@ impl Server {
                         &row.args_preview,
                     ));
             }
-            let grants = self.grants.clone();
-            tokio::spawn(async move {
-                let _ = grants.pending_remove(&row.turn_id, &row.request_id).await;
-            });
             return Ok(true);
         }
         Ok(self.answer_approval_as(turn_id, request_id, approved, remember, actor))
