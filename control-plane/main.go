@@ -26,14 +26,12 @@ type plane struct {
 	desktopKey                             []byte
 	providerKey                            string
 	quota                                  int64
-	idle                                   time.Duration
 	probe, modelHTTP                       *http.Client
 	fixed                                  cloudkit.RuntimeEndpoint
 	fixedTenant                            string
 }
 type cluster interface {
 	ensure(ctx context.Context, t tenant) error
-	scale(ctx context.Context, id string, replicas int64) error
 	url(id string) string
 }
 
@@ -79,11 +77,7 @@ func configure(ctx context.Context) (*plane, error) {
 	if err != nil || quota <= 0 {
 		return nil, errors.New("invalid model quota")
 	}
-	idle, err := time.ParseDuration(cloudkit.Env("CP_IDLE", "20m"))
-	if err != nil || idle < time.Minute {
-		return nil, errors.New("idle interval must be at least one minute")
-	}
-	p := &plane{registry: registry{db, box}, gatewayKey: auth, quota: quota, idle: idle, desktopKey: cloudkit.MAC([]byte(key), "jeeves-desktop-v1"),
+	p := &plane{registry: registry{db, box}, gatewayKey: auth, quota: quota, desktopKey: cloudkit.MAC([]byte(key), "jeeves-desktop-v1"),
 		probe:     &http.Client{Timeout: 3 * time.Second, CheckRedirect: cloudkit.RejectRedirect},
 		modelHTTP: &http.Client{CheckRedirect: cloudkit.RejectRedirect}}
 	if fixed := os.Getenv("CP_TEST_RUNTIME_URL"); dev && fixed != "" {
@@ -175,7 +169,7 @@ func (p *plane) runtime(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	cloudkit.JSON(w, 200, cloudkit.RuntimeEndpoint{URL: p.cluster.url(t.id), Token: t.ops, Ready: t.ready && t.wanted})
+	cloudkit.JSON(w, 200, cloudkit.RuntimeEndpoint{URL: p.cluster.url(t.id), Token: t.ops, Ready: t.ready})
 }
 func internalError(w http.ResponseWriter, err error) {
 	if errors.Is(err, context.Canceled) {

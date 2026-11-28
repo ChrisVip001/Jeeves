@@ -14,6 +14,7 @@ var schema = []string{
 		id TEXT PRIMARY KEY, ops TEXT NOT NULL, model TEXT NOT NULL, model_digest TEXT NOT NULL UNIQUE,
 		wanted BOOLEAN NOT NULL, ready BOOLEAN NOT NULL, last_active BIGINT NOT NULL,
 		lease_until BIGINT NOT NULL DEFAULT 0, next_check BIGINT NOT NULL DEFAULT 0)`,
+	`UPDATE cp_tenants SET wanted=TRUE,ready=FALSE,next_check=0 WHERE wanted=FALSE`,
 	`CREATE TABLE IF NOT EXISTS cp_usage (
 		tenant TEXT NOT NULL REFERENCES cp_tenants(id) ON DELETE CASCADE, period TEXT NOT NULL,
 		used BIGINT NOT NULL DEFAULT 0, reserved BIGINT NOT NULL DEFAULT 0, PRIMARY KEY(tenant,period))`,
@@ -25,8 +26,8 @@ var schema = []string{
 
 type tenant struct {
 	id, ops, model string
-	wanted, ready  bool
-	last, lease    int64
+	ready          bool
+	lease          int64
 }
 type registry struct {
 	db  *sql.DB
@@ -35,8 +36,8 @@ type registry struct {
 
 func (s registry) open(ctx context.Context, id string) (tenant, error) {
 	var t tenant
-	err := s.db.QueryRowContext(ctx, `SELECT id,ops,model,wanted,ready,last_active,lease_until FROM cp_tenants WHERE id=$1`, id).
-		Scan(&t.id, &t.ops, &t.model, &t.wanted, &t.ready, &t.last, &t.lease)
+	err := s.db.QueryRowContext(ctx, `SELECT id,ops,model,ready,lease_until FROM cp_tenants WHERE id=$1`, id).
+		Scan(&t.id, &t.ops, &t.model, &t.ready, &t.lease)
 	if err != nil {
 		return t, err
 	}
@@ -60,20 +61,11 @@ func (s registry) wake(ctx context.Context, id string) (tenant, error) {
 		}
 		return s.open(ctx, id)
 	}
-	if err != nil {
-		return t, err
-	}
-	now := time.Now().UnixMilli()
-	if !t.wanted || now-t.last >= time.Minute.Milliseconds()/4 {
-		_, err = s.db.ExecContext(ctx, `UPDATE cp_tenants SET last_active=$1,next_check=CASE WHEN wanted THEN next_check ELSE 0 END,wanted=TRUE
-		WHERE id=$2`, now, id)
-		t.wanted = true
-	}
 	return t, err
 }
 func (s registry) due(ctx context.Context) ([]string, error) {
 	now := time.Now().UnixMilli()
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM cp_tenants WHERE next_check<=$1 AND lease_until<$1 AND (wanted OR ready OR next_check=0)
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM cp_tenants WHERE next_check<=$1 AND lease_until<$1
 		ORDER BY next_check LIMIT 64`, now)
 	if err != nil {
 		return nil, err
@@ -104,7 +96,7 @@ func (s registry) claim(ctx context.Context, id string) (tenant, error) {
 
 func (s registry) result(ctx context.Context, t tenant, ready bool, delay time.Duration) error {
 	next := time.Now().Add(delay).UnixMilli()
-	_, err := s.db.ExecContext(ctx, `UPDATE cp_tenants SET ready=$1,lease_until=0,next_check=CASE WHEN wanted=$2 THEN CAST($3 AS BIGINT) ELSE 0 END
-		WHERE id=$4 AND lease_until=$5`, ready, t.wanted, next, t.id, t.lease)
+	_, err := s.db.ExecContext(ctx, `UPDATE cp_tenants SET ready=$1,lease_until=0,next_check=$2
+		WHERE id=$3 AND lease_until=$4`, ready, next, t.id, t.lease)
 	return err
 }

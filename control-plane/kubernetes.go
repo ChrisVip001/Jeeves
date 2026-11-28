@@ -5,8 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
-	"strconv"
 	"time"
 
 	"jeeves/internal/cloudkit"
@@ -50,12 +50,6 @@ func (k kubernetes) ensure(ctx context.Context, t tenant) error {
 		}
 	}
 	return nil
-}
-func (k kubernetes) scale(ctx context.Context, id string, n int64) error {
-	gvr := kubeschema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
-	_, err := k.client.Resource(gvr).Namespace(k.namespace).Patch(ctx, id, types.MergePatchType,
-		[]byte(`{"spec":{"replicas":`+strconv.FormatInt(n, 10)+`}}`), metav1.PatchOptions{}, "scale")
-	return err
 }
 
 type resource struct {
@@ -127,41 +121,14 @@ func (p *plane) healthy(ctx context.Context, id string) bool {
 	return res.StatusCode == http.StatusOK
 }
 func (p *plane) reconcile(ctx context.Context, t tenant) {
-	ready, after := false, 8*time.Second
-	defer func() {
-		if err := p.result(context.WithoutCancel(ctx), t, ready, after); err != nil {
-			report(t.id, err)
-		}
-	}()
-	if !t.wanted {
-		if err := p.cluster.scale(ctx, t.id, 0); err != nil {
-			ready = t.ready
-			report(t.id, err)
-		}
-		return
-	}
-	ready = p.healthy(ctx, t.id)
+	ready := p.healthy(ctx, t.id)
 	if !t.ready || !ready {
 		if err := p.cluster.ensure(ctx, t); err != nil {
-			report(t.id, err)
+			log.Printf("provision Runtime %s: %v", t.id, err)
 			ready = false
 		}
-		return
 	}
-	if time.Now().UnixMilli()-t.last < p.idle.Milliseconds() || !p.settled(ctx, t) {
-		return
-	}
-	res, err := p.db.ExecContext(ctx, `UPDATE cp_tenants SET wanted=FALSE,ready=FALSE WHERE id=$1 AND last_active=$2 AND lease_until=$3`, t.id, t.last, t.lease)
-	if err != nil {
-		report(t.id, err)
-		return
-	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		return
-	}
-	t.wanted, ready = false, false
-	if err := p.cluster.scale(ctx, t.id, 0); err != nil {
-		report(t.id, err)
-		ready = true
+	if err := p.result(context.WithoutCancel(ctx), t, ready, 8*time.Second); err != nil {
+		log.Printf("record Runtime health %s: %v", t.id, err)
 	}
 }

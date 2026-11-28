@@ -29,7 +29,7 @@
 | [权限](../../../runtime/crates/jeeves-app-server/src/permissions.rs)、[ToolRegistry](../../../runtime/crates/jeeves-tools/src/lib.rs)、[SMTP](../../../runtime/crates/jeeves-connector/src/email.rs)、[渠道报告](../../../integrations/channels/src/reports.ts) | **保留执行器与 fence / 重建共同效果网关。** 工具适配保留，结算统一到 operation/delivery；渠道不再自行判断终态后发主动交付。 | 收件者、内容与修订强绑定，未知不盲重发；至少一次通知与必须交付的语义区分。 |
 | [研究](../../../runtime/crates/jeeves-app-server/src/research.rs)、[飞行查询](../../../runtime/crates/jeeves-app-server/src/turn/schedule_lookup.rs)、[loop evidence](../../../runtime/crates/jeeves-loop/src/evidence.rs) | **提取能力包和数据适配**。保留回执绑定、冲突、独立核验、问题树和迁移旧研究证据。 | 展示不冒充验证；新周报主题和第二包不改核心控制流。 |
 | [上下文](../../../runtime/crates/jeeves-app-server/src/turn/context.rs)、[投影](../../../runtime/crates/jeeves-loop/src/projection.rs)、[记忆](../../../runtime/crates/jeeves-memory/src/store.rs)、[Provider](../../../runtime/crates/jeeves-provider/src/lib.rs) | **复用存储和适配，改所有权**。卷宗保留，压缩可复盘；计量分离 logical/attempt，校准保持在工具/供应商边界。 | scope、忘记抑制、跨格式续接屏障、缺 usage、成本预算和恢复水位均有回归。 |
-| [Go / Runtime discovery](../../../gateway/runtime.go)、[控制面缩容](../../../control-plane/idle.go)、[协议](../../../protocol/src/protocol/v2.rs)、[Web/Tauri](../../../desktop/src-tauri/src/main.rs) | **边界迁移**。生成 DTO、typed status/outbox、IdleSnapshot 和 drain；保留租户鉴权、设备授权与 UI 平台行为。 | Go 不解领域状态；新旧 wire 在同一切换单元升级，过期客户端明确拒绝；本机壳不成为引擎。 |
+| [Go / Runtime discovery](../../../gateway/runtime.go)、[控制面缩容](../../../control-plane/kubernetes.go)、[协议](../../../protocol/src/protocol/v2.rs)、[Web/Tauri](../../../desktop/src-tauri/src/main.rs) | **边界迁移**。生成 DTO、typed status/outbox、IdleSnapshot 和 drain；保留租户鉴权、设备授权与 UI 平台行为。 | Go 不解领域状态；新旧 wire 在同一切换单元升级，过期客户端明确拒绝；本机壳不成为引擎。 |
 
 ## 3. 执行顺序、开发数据与回退
 
@@ -165,3 +165,9 @@ Phase 0 评审提出先在独立分支替换一个执行入口，覆盖 C01 的�
 主聊天接收端在同一事务中写入助手消息并登记消息 ID。授权失效后，执行器仍可核对已经交付的消息并结算。编号所指消息与原操作不符时，该次委托停下核对。进程测试在收件前后强制中断，从接收端统计实际写入，覆盖重复触发、消息被编辑和委托暂停。[主聊天接收端](../../../runtime/crates/jeeves-app-server/src/responsibility/periodic/chat.rs) · [进程故障测试](../../../scripts/smoke-clock-chat.py)
 
 旧库升级时，只有终态报告与已审批操作、内核回执一致的时点才从待核对改为已交付。其余待核对记录和原始检查点保留。
+
+## 14. 预备好的交付物和常驻工作器
+
+委托动作核验来源并产出结果后，宿主冻结正文与读取次数。这些结果与定时提醒共用 Engine 接收端。进程测试在中断派发后更改摘要来源，恢复后校验原文且主聊天仅写入一条消息。[工作器](../../../runtime/crates/jeeves-app-server/src/responsibility/worker.rs) · [重启测试](../../../scripts/smoke-clock-chat.py)
+
+已开通的托管工作区保持一个常驻 Runtime。控制面负责健康检查与部署协调；旧版本中休眠的租户升级后自动重新进入检查并保留身份、凭据与持久卷。Go 夹具先凭三个空产品列表复现旧缩容行为，再验证常驻行为。[控制面](../../../control-plane/README.zh.md) · [回归测试](../../../control-plane/control_test.go)

@@ -22,12 +22,12 @@ docker build -t jeeves .
 | `CP_GATEWAY_TOKEN` | 与网关 `GW_CONTROL_TOKEN` 一致的服务凭据 |
 | `CP_IMAGE`、`CP_NAMESPACE` | Rust Runtime 镜像和 Kubernetes 命名空间 |
 | `CP_MODEL_URL`、`CP_MODEL_UPSTREAM`、`CP_MODEL_KEY` | 私网模型代理地址、支持 Anthropic Messages API 的 HTTPS 提供方地址和平台密钥 |
-| `CP_MONTHLY_TOKENS`、`CP_IDLE` | 月度 token 用量和空闲周期，默认 200 万及 20 分钟 |
+| `CP_MONTHLY_TOKENS` | 月度 token 用量，默认 200 万 |
 | `CP_DESKTOP_GATEWAY_URL` | 获授权的 Runtime 发起 Mac 中继所用的私网网关地址 |
 
 ## 租户生命周期与配额
 
-首次访问工作区会申请租户 Runtime。控制面为该租户协调一个 Deployment、一个 Service、受限凭据和持久卷声明。网关等待 Runtime 就绪。每个租户 Pod 受 Kubernetes CPU 和内存限制，Rust Runtime 另有限制并发回合数和工作区存储。当 Runtime 空闲时，控制面检查活动回合、任务和计划后再缩容，休眠保留持久卷。
+首次访问工作区会申请租户 Runtime。控制面为该租户协调一个 Deployment、一个 Service、受限凭据和持久卷声明。网关等待 Runtime 就绪。每个租户 Pod 受 Kubernetes CPU 和内存限制，Rust Runtime 另有限制并发回合数和工作区存储。首次启用的工作区会保持一个常驻 Runtime，以执行无人在线时的定时任务和事件订阅。升级时原先休眠的租户会重新进入健康检查，复用原有凭据和持久卷。
 
 模型代理先保守预留额度，再向提供方转发请求。随后按提供方报告结算一次，结果不明时保留预留额供运营人员核对。每个租户的套餐内额度由部署配置确定。SaaS 套餐购买、发票和提供方实际账单需要单独对接计费系统。
 

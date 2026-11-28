@@ -22,12 +22,12 @@ Use the [Kubernetes example](../deploy/k8s/control-plane.yaml) with a private Po
 | `CP_GATEWAY_TOKEN` | Service credential matching the gateway's `GW_CONTROL_TOKEN` |
 | `CP_IMAGE`, `CP_NAMESPACE` | Rust Runtime image and Kubernetes namespace |
 | `CP_MODEL_URL`, `CP_MODEL_UPSTREAM`, `CP_MODEL_KEY` | Private model proxy origin and the HTTPS provider origin and platform key for the Anthropic Messages API |
-| `CP_MONTHLY_TOKENS`, `CP_IDLE` | Monthly token allowance and idle interval, defaults to 2 million and 20 minutes |
+| `CP_MONTHLY_TOKENS` | Monthly token allowance, defaults to 2 million |
 | `CP_DESKTOP_GATEWAY_URL` | Private gateway origin for an authorized Runtime's Mac relay |
 
 ## Tenant lifecycle and quotas
 
-The first workspace visit requests a tenant Runtime. The control plane reconciles one Deployment, one Service, scoped credentials and a persistent volume claim for that tenant. The gateway waits for readiness. Every tenant Pod has Kubernetes CPU and memory bounds, a Runtime turn limit, and a workspace storage ceiling. Once the Runtime is idle, the control plane verifies active turns, tasks and schedules before scaling down. The persistent volume survives sleep.
+The first workspace visit requests a tenant Runtime. The control plane reconciles one Deployment, one Service, scoped credentials and a persistent volume claim for that tenant. The gateway waits for readiness. Every tenant Pod has Kubernetes CPU and memory bounds, a Runtime turn limit, and a workspace storage ceiling. Once provisioned, the workspace keeps one resident Runtime so scheduled work and subscriptions can run between visits. On upgrade, previously sleeping tenants re-enter health reconciliation with their existing credentials and volumes.
 
 The proxy reserves a conservative allowance before forwarding a model request. It reconciles reservations once to the provider's reported usage and retains uncertain outcomes for operator review. The included quota is inferred from the configured policy and belongs to each tenant. Limits on SaaS plan purchases, invoices, and provider charges require a separate billing integration.
 

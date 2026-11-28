@@ -39,7 +39,7 @@ func testPlane(t *testing.T) *plane {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &plane{registry: registry{db: db, box: box}, quota: 10, probe: &http.Client{Timeout: time.Second}, idle: time.Hour}
+	return &plane{registry: registry{db: db, box: box}, quota: 10, probe: &http.Client{Timeout: time.Second}}
 }
 func TestConcurrentReservationsNeverSpendTheSameBalance(t *testing.T) {
 	ctx := context.Background()
@@ -86,12 +86,10 @@ func TestConcurrentReservationsNeverSpendTheSameBalance(t *testing.T) {
 type testCluster struct {
 	address string
 	wakes   atomic.Int64
-	sleeps  atomic.Int64
 }
 
-func (k *testCluster) url(string) string                          { return k.address }
-func (k *testCluster) ensure(context.Context, tenant) error       { k.wakes.Add(1); return nil }
-func (k *testCluster) scale(context.Context, string, int64) error { k.sleeps.Add(1); return nil }
+func (k *testCluster) url(string) string                    { return k.address }
+func (k *testCluster) ensure(context.Context, tenant) error { k.wakes.Add(1); return nil }
 
 func TestLeaseAndRuntimeHealthDriveProvisioning(t *testing.T) {
 	ctx := context.Background()
@@ -137,5 +135,56 @@ func TestLeaseAndRuntimeHealthDriveProvisioning(t *testing.T) {
 	touched, err = p.wake(ctx, owner)
 	if err != nil || !touched.ready || touched.ops != leased.ops {
 		t.Fatal("did not route back to the same ready Runtime")
+	}
+}
+
+func TestHealthyTenantKeepsItsResidentWorkerWithoutPollingProductLists(t *testing.T) {
+	ctx := context.Background()
+	p := testPlane(t)
+	var lists atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" {
+			lists.Add(1)
+			fmt.Fprint(w, `{"turns":[],"jobs":[],"tasks":[]}`)
+		}
+	}))
+	defer srv.Close()
+	c := &testCluster{address: srv.URL}
+	p.cluster = c
+	const id = "u-000000000088"
+	if _, err := p.wake(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.db.ExecContext(ctx, "UPDATE cp_tenants SET ready=TRUE,last_active=0,next_check=0 WHERE id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := p.claim(ctx, id)
+	if err != nil || leased.id == "" {
+		t.Fatalf("claim: %v", err)
+	}
+	p.reconcile(ctx, leased)
+	t1, err := p.open(ctx, id)
+	if err != nil || !t1.ready || lists.Load() != 0 || c.wakes.Load() != 0 {
+		t.Fatalf("readiness=%v product probes=%d provisioning calls=%d: %v", t1.ready, lists.Load(), c.wakes.Load(), err)
+	}
+}
+
+func TestRegistryUpgradeReactivatesPreviouslySleepingTenant(t *testing.T) {
+	ctx := context.Background()
+	p := testPlane(t)
+	const id = "u-000000000089"
+	before, err := p.wake(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.db.ExecContext(ctx, "UPDATE cp_tenants SET wanted=FALSE,ready=FALSE,next_check=$1 WHERE id=$2", time.Now().Add(time.Hour).UnixMilli(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err = cloudkit.Schema(ctx, p.db, schema); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := p.claim(ctx, id)
+	if err != nil || leased.id != id || leased.ready || leased.ops != before.ops || leased.model != before.model {
+		t.Fatalf("sleeping tenant not claimable with original credentials: %v", err)
 	}
 }
