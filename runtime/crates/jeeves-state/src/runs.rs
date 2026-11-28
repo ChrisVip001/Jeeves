@@ -175,11 +175,16 @@ impl Runs {
         reason: Option<&str>,
     ) -> Result<()> {
         let task:Option<String> = sqlx::query_scalar(
-            "UPDATE task_runs SET status=?,stop_reason=?,ended_at=datetime('now') WHERE id=? AND status IN ('running','waiting','suspended') RETURNING task_id"
+            "UPDATE task_runs SET status=?1,stop_reason=?2,ended_at=datetime('now') WHERE id=?3 AND status IN ('running','waiting','suspended') AND (status<>?1 OR stop_reason IS NOT ?2) RETURNING task_id"
         ).bind(status.as_str()).bind(reason).bind(id).fetch_optional(&mut *conn).await?;
         if let Some(task) = task {
-            crate::Events::append_on(conn, &task, Some(id), "run_finished", Some(status.as_str()))
-                .await?;
+            let kind = match status {
+                RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled => "run_finished",
+                RunStatus::Running | RunStatus::Waiting | RunStatus::Suspended => {
+                    "run_state_changed"
+                }
+            };
+            crate::Events::append_on(conn, &task, Some(id), kind, Some(status.as_str())).await?;
         } else {
             let existing: Option<String> =
                 sqlx::query_scalar("SELECT status FROM task_runs WHERE id=?")

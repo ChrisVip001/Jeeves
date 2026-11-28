@@ -551,3 +551,38 @@ async fn missing_active_run_checkpoint_blocks_manual_and_inline_execution() {
     assert!(mock.received.lock().unwrap().is_empty());
     assert_eq!(server.runs.count_by_task("task").await.unwrap(), 1);
 }
+
+#[tokio::test]
+async fn failure_receipt_write_failure_retains_the_owned_checkpoint_for_review() {
+    let (_home, server, model) = fixture(false, vec![]).await;
+    server.tasks.set_running("task", "run").await.unwrap();
+    sqlx::query("UPDATE turn_checkpoints SET status='open' WHERE turn_id='run'")
+        .execute(&server.pool)
+        .await
+        .unwrap();
+    sqlx::query("CREATE TRIGGER reject_failure BEFORE INSERT ON task_completions WHEN NEW.status='failed' BEGIN SELECT RAISE(ABORT,'receipt storage unavailable'); END")
+        .execute(&server.pool).await.unwrap();
+    let (sink, _receiver) = EventSink::channel();
+    crate::turn::fail_turn(
+        &server,
+        &sink,
+        "run",
+        Some("run"),
+        Some("task"),
+        "Provider failed",
+    )
+    .await;
+    assert_eq!(
+        server.tasks.get("task").await.unwrap().unwrap().status,
+        jeeves_state::TaskStatus::NeedsAttention
+    );
+    assert_eq!(
+        server.checkpoints.get("run").await.unwrap().unwrap().status,
+        "suspended"
+    );
+    assert_eq!(
+        server.runs.get("run").await.unwrap().unwrap().status,
+        "waiting"
+    );
+    assert!(model.received.lock().unwrap().is_empty());
+}

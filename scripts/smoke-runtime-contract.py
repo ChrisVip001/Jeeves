@@ -457,6 +457,11 @@ async def scenario(case, wire="anthropic"):
                         recovery.count(root / "commits") == 1
                         and not (work / "archive.md").exists()
                     )
+                    await app.request("task/cancel", {"taskId": task})
+                    await stop()
+                    await boot()
+                    assert state() == "cancelled"
+                    inspection = await app.request("task/operations", {"taskId": task})
                     counted = [
                         json.loads(line)
                         for line in (root / "received.jsonl").read_text().splitlines()
@@ -484,8 +489,16 @@ async def scenario(case, wire="anthropic"):
                         fixture.request_count == requests
                         and recovery.count(root / "commits") == 1
                     )
+                    assert state() == "cancelled"
+                    assert db.execute(
+                        "SELECT status FROM task_completions WHERE task_id=? AND status IN ('done','failed','cancelled','produced_unverified')", (task,)
+                    ).fetchall() == [("cancelled",)]
+                    terminal_events = db.execute(
+                        "SELECT detail FROM task_events WHERE task_id=? AND kind='run_finished'", (task,)
+                    ).fetchall()
+                    assert terminal_events == [("cancelled",)], terminal_events
                     print(
-                        "PASS generic send receipt write failed; one receive, no replay, owner review",
+                        "PASS generic send receipt write failed; one receive, owner reconciliation after cancellation, no replay",
                         flush=True,
                     )
                     return

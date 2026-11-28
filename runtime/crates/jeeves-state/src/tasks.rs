@@ -490,7 +490,7 @@ impl Tasks {
         .await?;
         if let Some(run) = run_id {
             sqlx::query("UPDATE turn_checkpoints SET status=?,updated_at=datetime('now') WHERE run_id=? AND status='open'")
-                .bind(if status==TaskStatus::Cancelled {"abandoned"} else {"done"})
+                .bind(if status==TaskStatus::Done {"done"} else {"abandoned"})
                 .bind(run).execute(&mut **tx).await?;
             sqlx::query(
                 "UPDATE task_dispatch SET state='finished',finished_at=datetime('now')

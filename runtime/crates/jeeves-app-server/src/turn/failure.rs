@@ -121,7 +121,9 @@ pub(crate) async fn finish(
             eprintln!("(jeeves) failed accounting review could not be committed: {error}");
         }
     } else {
-        checkpoint(server, turn_id, "abandoned").await;
+        if run_id.is_none() {
+            checkpoint(server, turn_id, "abandoned").await;
+        }
         if let Err(error) = crate::completion_delivery::finish_task(
             server,
             task_id,

@@ -12,15 +12,19 @@ export function taskEventText(event: TaskEventView, t: UiTranslator) {
     job_finished: t("后台作业结束"),
     run_started: t("本次执行开始"),
     run_finished: t("本次执行结束"),
+    run_state_changed: t("状态"),
     approval_requested: t("请求确认"),
     approval_decided: t("确认结果"),
     git_checkpoint: t("Git 检查点"),
   };
-  const known = Object.hasOwn(labels, event.kind);
-  const label = known ? labels[event.kind]! : event.kind;
+  const kind = event.kind === "run_finished" && ["waiting", "running", "suspended"].includes(event.detail ?? "")
+    ? "run_state_changed" : event.kind;
+  const known = Object.hasOwn(labels, kind);
+  const label = known ? labels[kind]! : kind;
   let detail = event.detail;
-  if (event.kind === "run_finished" && detail) {
+  if ((kind === "run_finished" || kind === "run_state_changed") && detail) {
     const states: Record<string, string> = {
+      running: t("运行中"),
       completed: t("本次执行完成"),
       waiting: t("等待人工处理"),
       suspended: t("已暂停"),

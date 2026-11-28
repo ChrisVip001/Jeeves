@@ -65,6 +65,27 @@ pub struct Reconciliation<'a> {
 pub struct ToolOperations {
     pool: SqlitePool,
 }
+
+async fn owns_stopped_checkpoint(
+    tx: &mut Transaction<'_, Sqlite>,
+    task_id: Option<&str>,
+    run_id: &str,
+    turn_id: &str,
+    session_id: &str,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM task_runs r JOIN agent_tasks t ON t.id=r.task_id
+         JOIN turn_checkpoints c ON c.run_id=r.id
+         WHERE (?1 IS NULL OR t.id=?1) AND r.id=?2 AND c.turn_id=?3 AND c.session_id=?4
+           AND (r.session_id=c.session_id OR r.session_id IS NULL) AND COALESCE(r.turn_id,r.id)=c.turn_id
+           AND ((t.status IN ('suspended','needs_attention') AND c.status='suspended')
+             OR (t.status='cancelled' AND r.status='cancelled' AND c.status='abandoned'))
+           AND r.id=(SELECT id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1))",
+    )
+    .bind(task_id).bind(run_id).bind(turn_id).bind(session_id)
+    .fetch_one(&mut **tx).await?)
+}
+
 impl ToolOperations {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
@@ -105,10 +126,8 @@ impl ToolOperations {
             "Recovered checkpoint changed before operation inspection"
         );
         if let Some(run) = run {
-            let eligible: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM task_runs r JOIN agent_tasks t ON t.id=r.task_id WHERE r.id=? AND t.status IN ('suspended','needs_attention') AND r.session_id=? AND (r.turn_id=? OR (r.turn_id IS NULL AND r.id=?)) AND r.id=(SELECT latest.id FROM task_runs latest WHERE latest.task_id=t.id ORDER BY latest.started_at DESC,latest.rowid DESC LIMIT 1))")
-            .bind(run).bind(&row.session_id).bind(&row.turn_id).bind(&row.turn_id).fetch_one(&mut *tx).await?;
             ensure!(
-                eligible,
+                owns_stopped_checkpoint(&mut tx, None, run, &row.turn_id, &row.session_id).await?,
                 "Only the latest stopped execution can recover operation metadata"
             );
         }
@@ -175,12 +194,20 @@ impl ToolOperations {
         }
         match input.owner {
             OperationOwner::Task(task_id) => {
-                let eligible: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_tasks t JOIN task_runs r ON r.task_id=t.id JOIN turn_checkpoints c ON c.run_id=r.id WHERE t.id=? AND t.status IN ('suspended','needs_attention') AND r.id=? AND c.turn_id=? AND c.session_id=? AND c.status='suspended' AND (r.turn_id=c.turn_id OR (r.turn_id IS NULL AND r.id=c.turn_id)) AND r.id=(SELECT latest.id FROM task_runs latest WHERE latest.task_id=t.id ORDER BY latest.started_at DESC,latest.rowid DESC LIMIT 1))")
-            .bind(task_id).bind(&operation.run_id).bind(&operation.turn_id).bind(&operation.session_id)
-            .fetch_one(&mut *tx).await?;
+                let run = operation
+                    .run_id
+                    .as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("Task operation has no execution identity"))?;
                 ensure!(
-                    eligible,
-                    "Only the stopped task's latest suspended execution can be reconciled"
+                    owns_stopped_checkpoint(
+                        &mut tx,
+                        Some(task_id),
+                        run,
+                        &operation.turn_id,
+                        &operation.session_id
+                    )
+                    .await?,
+                    "Only the stopped task's latest execution can be reconciled"
                 );
             }
             OperationOwner::Turn {

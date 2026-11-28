@@ -25,7 +25,11 @@ test("task event text preserves evidence and distinguishes confirmed approval fr
   const en = (key: string) => UI_EN[key] ?? key;
   assert.equal(taskEventText(event("approval_decided", "tool · approved · actor · alias"), en).detail, "tool · Approved · actor · alias");
   assert.equal(taskEventText(event("approval_decided", "tool · voided · "), en).detail, "tool · Approval voided");
-  assert.equal(taskEventText(event("run_finished", "waiting"), en).detail, "Waiting for human action");
+  for (const kind of ["run_finished", "run_state_changed"]) {
+    assert.deepEqual(taskEventText(event(kind, "waiting"), en), {
+      label: "Status", detail: "Waiting for human action", known: true,
+    });
+  }
   assert.equal(taskEventText(event("run_finished", "completed"), en).label, "Run ended");
   assert.deepEqual(taskEventText(event("new_event", "old evidence"), en), { label: "new_event", detail: "old evidence", known: false });
 });

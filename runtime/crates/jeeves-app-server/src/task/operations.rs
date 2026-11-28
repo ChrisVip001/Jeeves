@@ -34,10 +34,13 @@ async fn inspect_inner(
         .map_err(invalid)?
         .ok_or_else(|| invalid("Task is unavailable"))?;
     let checkpoint = crate::task::recovery::checkpoint(server, &task).await?;
-    if let Some(cp) = checkpoint.as_ref().filter(|cp| cp.status == "suspended")
+    if let Some(cp) = checkpoint.as_ref()
         && matches!(
-            task.status,
-            jeeves_state::TaskStatus::Suspended | jeeves_state::TaskStatus::NeedsAttention
+            (task.status, cp.status.as_str()),
+            (
+                jeeves_state::TaskStatus::Suspended | jeeves_state::TaskStatus::NeedsAttention,
+                "suspended"
+            ) | (jeeves_state::TaskStatus::Cancelled, "abandoned")
         )
         && server.active_turns(Some(&cp.session_id)).is_empty()
     {
@@ -196,7 +199,7 @@ pub(crate) async fn reconcile(
         crate::task::notify(
             sink,
             &task,
-            Some("Operation reconciled; explicit continuation is required"),
+            Some("Operation reconciled; execution remains stopped"),
         );
     }
     inspect_inner(server, &params.task_id).await
