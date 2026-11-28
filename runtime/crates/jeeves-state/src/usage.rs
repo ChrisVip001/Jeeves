@@ -33,6 +33,21 @@ impl Usage {
         Self { pool }
     }
 
+    /// An interrupted or unmetered transport attempt needs an owner decision under a token cap.
+    pub async fn check_task_budget_evidence(&self, task: &str) -> Result<()> {
+        let unresolved: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM unreviewed_task_usage WHERE task_id=?)",
+        )
+        .bind(task)
+        .fetch_one(&self.pool)
+        .await?;
+        anyhow::ensure!(
+            !unresolved,
+            "Previous model attempt has unknown usage against the task budget. Review before authorizing another request."
+        );
+        Ok(())
+    }
+
     /// Charge reported requests once, including reports persisted before a process stop.
     pub async fn charge_pending(&self, task: Option<&str>, run: Option<&str>) -> Result<()> {
         let mut tx = self.pool.begin().await?;

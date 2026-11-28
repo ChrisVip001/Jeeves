@@ -18,22 +18,24 @@ pub(crate) async fn admit(
     sink: &EventSink,
     task: &TaskRow,
 ) -> Result<Vec<Acceptance>, ErrorObject> {
-    let validation = match validate(task) {
-        Ok(acceptance) => {
-            match jeeves_state::external_waits::ExternalWaits::new(server.pool.clone())
+    let validation =
+        match validate(task) {
+            Ok(acceptance) => {
+                match jeeves_state::external_waits::ExternalWaits::new(server.pool.clone())
                 .expired(&task.id)
                 .await
             {
-                Ok(false) => Ok(acceptance),
+                Ok(false) => server.usage.check_task_budget_evidence(&task.id).await
+                    .map(|()| acceptance).map_err(|error| error.to_string()),
                 Ok(true) => Err(
                     "Expected input did not arrive before its deadline; human review is required"
                         .into(),
                 ),
                 Err(error) => Err(format!("Cannot verify task input deadline: {error}")),
             }
-        }
-        Err(error) => Err(error),
-    };
+            }
+            Err(error) => Err(error),
+        };
     match validation {
         Ok(acceptance) => Ok(acceptance),
         Err(reason) => {

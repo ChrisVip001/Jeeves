@@ -40,6 +40,7 @@ class Fixture:
         self.case, self.root, self.wire = case, root, wire
         self.release = threading.Event()
         self.context_inputs = []
+        self.request_count = 0
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -50,6 +51,7 @@ class Fixture:
                 request = json.loads(
                     self.rfile.read(int(self.headers["Content-Length"]))
                 )
+                owner.request_count += 1
                 blocks = owner.answer(request)
                 reason = "tool_use" if blocks[0]["type"] == "tool_use" else "end_turn"
                 if wire == "anthropic":
@@ -468,6 +470,7 @@ async def scenario(case, wire="anthropic"):
                     assert operations["sent"] == "succeeded"
                 if case == "before":
                     assert "sent" not in operations and not (root / "requests").exists()
+                requests_at_kill = fixture.request_count
                 await stop()
                 fixture.release.set()
                 await boot()
@@ -507,14 +510,16 @@ async def scenario(case, wire="anthropic"):
                     assert not (work / "archive.md").exists()
                 elif case == "budget":
                     state = await recovery.status(app, task, "needs_attention")
-                    assert state["spent"]["tokens"] == 26, state
+                    assert fixture.request_count == requests_at_kill
+                    assert "unknown usage" in state["lastStopReason"], state
+                    assert state["spent"]["tokens"] == 13, state
                     rows = db.execute(
                         "SELECT input_tokens,output_tokens,cache_read,cache_creation FROM model_requests WHERE termination IN ('tool_use','end_turn') AND run_id IS NOT NULL ORDER BY id"
                     ).fetchall()
                     assert db.execute(
                         "SELECT COUNT(*) FROM model_requests WHERE termination='interrupted' AND run_id IS NOT NULL AND input_tokens IS NULL"
                     ).fetchone() == (1,)
-                    assert rows == [(10, 3, 3, 4 if wire == "anthropic" else 0)] * 2, (
+                    assert rows == [(10, 3, 3, 4 if wire == "anthropic" else 0)], (
                         rows
                     )
                     assert not (work / "archive.md").exists()
