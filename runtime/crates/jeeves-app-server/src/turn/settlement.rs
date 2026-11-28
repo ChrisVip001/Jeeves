@@ -56,7 +56,7 @@ pub(super) async fn settle_task(
         ("done", None)
     };
     let carried_task = server.tasks.by_turn(turn_id).await.map_err(internal)?;
-    if (carried_task.is_some() || final_status != "done")
+    if final_status != "done"
         && !wants_job_wait
         && !wants_input_wait
         && let Err(e) = server.checkpoints.finish(turn_id, final_status).await
@@ -330,6 +330,15 @@ pub(super) async fn settle_task(
             {
                 eprintln!("(jeeves) task run finish event could not be recorded: {error}");
             }
+        }
+        if final_status == "done"
+            && (run_id.is_none() || matches!(run_status, RunStatus::Waiting | RunStatus::Running))
+        {
+            server
+                .checkpoints
+                .finish(turn_id, final_status)
+                .await
+                .map_err(internal)?;
         }
         if let Ok(Some(row)) = server.tasks.get(&task.id).await {
             crate::task::notify(sink, &row, verdict_reason.as_deref());

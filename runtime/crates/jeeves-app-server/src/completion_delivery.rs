@@ -180,19 +180,8 @@ pub(crate) async fn finish_task(
         let message =
             format!("Task outcome could not be committed; completion is not confirmed: {error}");
         eprintln!("(jeeves) {message}");
-        if let Err(error) = server.checkpoints.finish(turn_id, "suspended").await {
-            eprintln!("(jeeves) checkpoint could not be retained for review: {error}");
-        }
-        if let Some(run_id) = run_id
-            && let Err(error) = server
-                .runs
-                .close(run_id, jeeves_state::RunStatus::Waiting, Some(&message))
-                .await
-        {
-            eprintln!("(jeeves) run could not be retained for review: {error}");
-        }
-        if let Err(error) = server.tasks.needs_attention(task_id, &message).await {
-            eprintln!("(jeeves) task attention state could not be recorded: {error}");
+        if let Err(error) = server.checkpoints.review(turn_id, run_id, &message).await {
+            eprintln!("(jeeves) could not retain the owning execution for review: {error}");
         }
         return Err(jeeves_protocol::ErrorObject {
             code: jeeves_protocol::codes::INTERNAL_ERROR,

@@ -12,36 +12,7 @@
 use anyhow::Result;
 use sqlx::{FromRow, SqlitePool};
 
-/// The lifecycle of one run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RunStatus {
-    Running,
-    /// Stopped at a boundary a machine cannot settle: side effect unlanded, human needed.
-    Waiting,
-    Suspended,
-    Completed,
-    Failed,
-    Cancelled,
-}
-
-impl RunStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Running => "running",
-            Self::Waiting => "waiting",
-            Self::Suspended => "suspended",
-            Self::Completed => "completed",
-            Self::Failed => "failed",
-            Self::Cancelled => "cancelled",
-        }
-    }
-}
-
-impl std::fmt::Display for RunStatus {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
+pub use jeeves_engine::lifecycle::RunStatus;
 
 /// One run row. `status` stays text: unlike the task row, nothing branches on it — it is the
 /// account the human reads and the reconciler matches (`WHERE status = 'running'`).
@@ -113,7 +84,8 @@ impl Runs {
     pub async fn reopen(&self, id: &str) -> Result<bool> {
         Ok(sqlx::query(
             "UPDATE task_runs SET status = 'running', ended_at = NULL, stop_reason = NULL
-             WHERE id = ? AND status IN ('running', 'waiting', 'suspended')",
+             WHERE id = ? AND status IN ('running', 'waiting', 'suspended')
+             AND id=(SELECT latest.id FROM task_runs latest WHERE latest.task_id=task_runs.task_id ORDER BY latest.started_at DESC,latest.rowid DESC LIMIT 1)",
         )
         .bind(id)
         .execute(&self.pool)
@@ -186,17 +158,31 @@ impl Runs {
         Ok(())
     }
 
-    /// Close a run with its verdict and (optional) reason. Idempotent: re-closing overwrites.
+    /// A repeated terminal verdict preserves its original evidence. A different verdict is refused.
     pub async fn close(&self, id: &str, status: RunStatus, reason: Option<&str>) -> Result<()> {
-        sqlx::query(
-            "UPDATE task_runs SET status = ?, stop_reason = ?, ended_at = datetime('now')
-             WHERE id = ?",
+        let mut tx = self.pool.begin().await?;
+        let changed = sqlx::query(
+            "UPDATE task_runs SET status=?, stop_reason=?, ended_at=datetime('now')
+            WHERE id=? AND status IN ('running','waiting','suspended')",
         )
         .bind(status.as_str())
         .bind(reason)
         .bind(id)
-        .execute(&self.pool)
-        .await?;
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if changed == 0 {
+            let existing: Option<String> =
+                sqlx::query_scalar("SELECT status FROM task_runs WHERE id=?")
+                    .bind(id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            anyhow::ensure!(
+                existing.as_deref() == Some(status.as_str()),
+                "Cannot replace a terminal or missing run"
+            );
+        }
+        tx.commit().await?;
         Ok(())
     }
 

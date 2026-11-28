@@ -13,96 +13,9 @@
 //! cancel it. `done` is never written on a "the model says so" basis alone.
 
 use anyhow::Result;
-use sqlx::sqlite::{Sqlite, SqliteArgumentValue, SqliteTypeInfo, SqliteValueRef};
-use sqlx::{Decode, Encode, FromRow, SqlitePool, Type};
+use sqlx::{FromRow, SqlitePool};
 
-/// The lifecycle of a task. Terminal states close the row; `needs_attention` does not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TaskStatus {
-    /// Created, no run started yet.
-    Pending,
-    /// A run is carrying it right now.
-    Running,
-    /// A human pressed pause (or the process restarted mid-run).
-    Suspended,
-    /// Something a machine cannot settle: verification failed, budget spent, side effect unlanded.
-    NeedsAttention,
-    /// Acceptance conditions all passed (and the judge, if any, agreed).
-    Done,
-    /// The loop's own verdict: not achievable / round cap / the turn itself failed.
-    Failed,
-    /// A human stopped it. Never resumes on its own.
-    Cancelled,
-}
-
-impl TaskStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Running => "running",
-            Self::Suspended => "suspended",
-            Self::NeedsAttention => "needs_attention",
-            Self::Done => "done",
-            Self::Failed => "failed",
-            Self::Cancelled => "cancelled",
-        }
-    }
-
-    /// Parse a stored value. `needsAttention` is accepted too: clients speak camelCase.
-    pub fn parse(text: &str) -> Option<Self> {
-        match text {
-            "pending" => Some(Self::Pending),
-            "running" => Some(Self::Running),
-            "suspended" => Some(Self::Suspended),
-            "needs_attention" | "needsAttention" => Some(Self::NeedsAttention),
-            "done" => Some(Self::Done),
-            "failed" => Some(Self::Failed),
-            "cancelled" => Some(Self::Cancelled),
-            _ => None,
-        }
-    }
-
-    /// Still alive: a human or a turn can push it forward. `needs_attention` is open on
-    /// purpose — that is exactly the state where a person is expected to look.
-    pub fn is_open(self) -> bool {
-        matches!(
-            self,
-            Self::Pending | Self::Running | Self::Suspended | Self::NeedsAttention
-        )
-    }
-
-    pub fn is_terminal(self) -> bool {
-        !self.is_open()
-    }
-}
-
-impl std::fmt::Display for TaskStatus {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl Type<Sqlite> for TaskStatus {
-    fn type_info() -> SqliteTypeInfo {
-        <&str as Type<Sqlite>>::type_info()
-    }
-}
-
-impl<'q> Encode<'q, Sqlite> for TaskStatus {
-    fn encode_by_ref(
-        &self,
-        buf: &mut Vec<SqliteArgumentValue<'q>>,
-    ) -> std::result::Result<sqlx::encode::IsNull, sqlx::error::BoxDynError> {
-        <&str as Encode<Sqlite>>::encode(self.as_str(), buf)
-    }
-}
-
-impl<'r> Decode<'r, Sqlite> for TaskStatus {
-    fn decode(value: SqliteValueRef<'r>) -> std::result::Result<Self, sqlx::error::BoxDynError> {
-        let raw = <&str as Decode<Sqlite>>::decode(value)?;
-        Self::parse(raw).ok_or_else(|| format!("unknown task status: {raw}").into())
-    }
-}
+pub use jeeves_engine::lifecycle::TaskStatus;
 
 /// One task row: what the human asked for, how it is judged, and how far it got.
 #[derive(Debug, Clone, FromRow)]
@@ -128,6 +41,7 @@ pub struct TaskRow {
     pub spent_tools: i64,
     /// The task's own working directory — the boundary for verification and writes.
     pub cwd: Option<String>,
+    #[sqlx(try_from = "String")]
     pub status: TaskStatus,
     pub rounds_used: i32,
     pub max_rounds: i32,
@@ -454,21 +368,32 @@ impl Tasks {
         run_id: Option<&str>,
         summary: Option<&str>,
     ) -> Result<()> {
-        if !status.is_terminal() {
-            return Err(anyhow::anyhow!(
-                "finish only takes terminal states; got {status} (for anything else use suspend / needs_attention)"
-            ));
-        }
+        let run_status = status.terminal_run().ok_or_else(||anyhow::anyhow!(
+            "finish only takes terminal states; got {status} (for anything else use suspend / needs_attention)"
+        ))?;
         if let Some(run_id) = run_id {
-            let run_status = match status {
-                TaskStatus::Done => "completed",
-                TaskStatus::Failed => "failed",
-                TaskStatus::Cancelled => "cancelled",
-                _ => unreachable!("terminal status checked above"),
-            };
-            let changed = sqlx::query("UPDATE task_runs SET status=?,stop_reason=?,ended_at=datetime('now') WHERE id=? AND task_id=?")
-                .bind(run_status).bind(reason).bind(run_id).bind(id).execute(&mut **tx).await?.rows_affected();
-            anyhow::ensure!(changed == 1, "Task completion run binding is missing");
+            let owner:Option<(String,String,bool)> = sqlx::query_as(
+                "SELECT t.status,r.status,EXISTS(SELECT 1 FROM task_pause_fences WHERE task_id=t.id)
+                 FROM agent_tasks t JOIN task_runs r ON r.task_id=t.id WHERE t.id=? AND r.id=?
+                 AND (t.current_turn_id IS NULL OR t.current_turn_id=coalesce(r.turn_id,r.id))
+                 AND r.id=(SELECT latest.id FROM task_runs latest WHERE latest.task_id=t.id ORDER BY latest.started_at DESC,latest.rowid DESC LIMIT 1)")
+                .bind(id).bind(run_id).fetch_optional(&mut **tx).await?;
+            let (current, attempt, paused) = owner
+                .ok_or_else(|| anyhow::anyhow!("Task completion does not own the current run"))?;
+            let current = TaskStatus::try_from(current).map_err(anyhow::Error::msg)?;
+            if current == status && attempt == run_status.as_str() {
+                return Ok(());
+            }
+            anyhow::ensure!(
+                current.is_open() && (!paused || status == TaskStatus::Cancelled),
+                "Task is terminal or paused by the user"
+            );
+            let changed = sqlx::query("UPDATE task_runs SET status=?,stop_reason=?,ended_at=datetime('now') WHERE id=? AND task_id=? AND status IN ('running','waiting','suspended')")
+                .bind(run_status.as_str()).bind(reason).bind(run_id).bind(id).execute(&mut **tx).await?.rows_affected();
+            anyhow::ensure!(
+                changed == 1,
+                "Task completion cannot replace a terminal run"
+            );
         }
 
         if status == TaskStatus::Done {
@@ -491,14 +416,17 @@ impl Tasks {
              last_stop_reason=CASE WHEN ?='done' THEN ? ELSE COALESCE(?,last_stop_reason) END,
              finished_at = datetime('now'), updated_at = datetime('now') WHERE id = ?",
         )
-        .bind(status)
-        .bind(status)
+        .bind(status.as_str())
+        .bind(status.as_str())
         .bind(reason)
         .bind(reason)
         .bind(id)
         .execute(&mut **tx)
         .await?;
         if let Some(run) = run_id {
+            sqlx::query("UPDATE turn_checkpoints SET status=?,updated_at=datetime('now') WHERE run_id=? AND status='open'")
+                .bind(if status==TaskStatus::Cancelled {"abandoned"} else {"done"})
+                .bind(run).execute(&mut **tx).await?;
             sqlx::query(
                 "UPDATE task_dispatch SET state='finished',finished_at=datetime('now')
                  WHERE task_id=? AND state='interrupted' AND turn_id=(

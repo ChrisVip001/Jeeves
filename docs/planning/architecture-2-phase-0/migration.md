@@ -208,3 +208,7 @@ A failed receipt write used to leave both halves of an exchange visible. The Run
 ## 23. Assistant intake and delegation
 
 The Assistant now decides whether a human message answers an approval, requests a private draft, continues an existing task, opens a configured capability task, or stays in conversation. It validates quoted instructions and renders prior conversation as background. The host supplies sender authority, registered capability commands and implementations. The crate has no workspace dependencies. A held-out inventory command carries its own task contract through the same routing function. [Assistant](../../../runtime/crates/jeeves-assistant/src/lib.rs) · [Composition](../../../runtime/crates/jeeves-app-server/src/interaction/mod.rs)
+
+## 24. Terminal ownership across runs
+
+A delayed worker could previously finish a task already owned by its successor. Engine defines task and run states. SQLite checks the latest run, current turn, terminal outcome and human pause before it can commit completion. A repeated terminal verdict preserves its original evidence. A failure to store the completion leaves the checkpoint and run open together. The regression starts two runs, submits the older result, then tries to replace the newer run's cancellation. [States](../../../runtime/crates/jeeves-engine/src/lifecycle.rs) · [Transaction regressions](../../../runtime/crates/jeeves-state/src/completion_tests.rs)

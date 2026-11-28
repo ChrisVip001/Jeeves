@@ -37,7 +37,7 @@ impl TaskRunAdmission<'_> {
         .bind(self.notify_requested)
         .bind(self.notify_target)
         .bind(self.task_id)
-        .bind(self.expected_status)
+        .bind(self.expected_status.as_str())
         .bind(self.lease_owner)
         .bind(self.session_id)
         .bind(self.turn_id)

@@ -69,6 +69,11 @@ async fn task_and_exact_run_completion_commit_or_rollback_together() {
         .await
         .unwrap();
     tasks.set_running("task", "turn").await.unwrap();
+    let boundaries = crate::Checkpoints::new(pool.clone());
+    boundaries
+        .save("turn", "chat", "work", "[]", 0, "{}", Some("run"))
+        .await
+        .unwrap();
     sqlx::query("CREATE TRIGGER fail_completion BEFORE INSERT ON task_completions BEGIN SELECT RAISE(FAIL,'injected completion failure'); END").execute(&pool).await.unwrap();
     assert!(
         tasks
@@ -100,6 +105,10 @@ async fn task_and_exact_run_completion_commit_or_rollback_together() {
             .is_err()
     );
     assert_eq!(runs.get("run").await.unwrap().unwrap().status, "running");
+    assert_eq!(
+        boundaries.get("turn").await.unwrap().unwrap().status,
+        "open"
+    );
     sqlx::query("DROP TRIGGER fail_summary")
         .execute(&pool)
         .await
@@ -119,6 +128,10 @@ async fn task_and_exact_run_completion_commit_or_rollback_together() {
         TaskStatus::Done
     );
     assert_eq!(runs.get("run").await.unwrap().unwrap().status, "completed");
+    assert_eq!(
+        boundaries.get("turn").await.unwrap().unwrap().status,
+        "done"
+    );
     let receipt_run: Option<String> = sqlx::query_scalar("SELECT run_id FROM task_completions WHERE task_id='task' AND status='produced_unverified' ORDER BY id DESC LIMIT 1").fetch_one(&pool).await.unwrap();
     assert_eq!(receipt_run.as_deref(), Some("run"));
     tasks
@@ -316,4 +329,67 @@ async fn cockpit_delivery_reports_the_decisions_of_each_run_in_both_receipts() {
         audit(delivery.approval_decisions.as_ref().unwrap()),
         revision
     );
+}
+
+#[tokio::test]
+async fn a_superseded_run_cannot_finish_a_task_or_replace_a_terminal_receipt() {
+    let home = tempfile::tempdir().unwrap();
+    let pool = crate::open(&home.path().join("state.db")).await.unwrap();
+    let tasks = Tasks::new(pool.clone());
+    let runs = crate::Runs::new(pool.clone());
+    sqlx::query("INSERT INTO agent_tasks(id,title,status,session_id) VALUES('task','work','pending','jeeves-main')").execute(&pool).await.unwrap();
+    for (run, turn) in [("old", "t1"), ("new", "t2")] {
+        runs.start(run, "task", Some("worker"), Some(turn))
+            .await
+            .unwrap();
+        tasks.set_running("task", turn).await.unwrap();
+    }
+    assert!(
+        tasks
+            .finish_run("task", TaskStatus::Done, None, Some("old"))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        tasks
+            .get("task")
+            .await
+            .unwrap()
+            .unwrap()
+            .current_turn_id
+            .as_deref(),
+        Some("t2")
+    );
+    assert!(!runs.reopen("old").await.unwrap());
+    tasks
+        .finish_run(
+            "task",
+            TaskStatus::Cancelled,
+            Some("owner stopped"),
+            Some("new"),
+        )
+        .await
+        .unwrap();
+    assert!(
+        runs.close("new", crate::RunStatus::Waiting, Some("late worker"))
+            .await
+            .is_err()
+    );
+    assert!(
+        tasks
+            .finish_run("task", TaskStatus::Done, None, Some("new"))
+            .await
+            .is_err()
+    );
+    let closed = runs.get("new").await.unwrap().unwrap();
+    assert_eq!(
+        (closed.status.as_str(), closed.stop_reason.as_deref()),
+        ("cancelled", Some("owner stopped"))
+    );
+    let receipts: Vec<String> =
+        sqlx::query_scalar("SELECT status FROM task_completions WHERE run_id='new'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(receipts, ["cancelled"]);
 }

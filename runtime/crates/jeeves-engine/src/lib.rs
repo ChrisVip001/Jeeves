@@ -1,4 +1,5 @@
 //! Admission to a single runtime's active executions. The host supplies cancellation and IO.
+pub mod lifecycle;
 pub mod workflow;
 
 /// The logical step and zero-based proposal ordinal inside one execution round.

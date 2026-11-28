@@ -211,3 +211,7 @@ Engine 按会话回合、执行轮次、模型步骤和步骤内序号标识操�
 ## 23. Assistant 入口与任务交办
 
 Assistant 判断一条消息应答复审批、保存私密草稿、续办原事项、开启已配置能力的任务，或留在主聊天。它验证交办使用的人类原话，并将先前对话标为背景。宿主提供发送者权限、已注册能力命令与具体执行。该库没有工作区依赖，独立验收用未见过的盘点命令，经同一入口传递自身的任务契约。[Assistant](../../../runtime/crates/jeeves-assistant/src/lib.rs) · [宿主装配](../../../runtime/crates/jeeves-app-server/src/interaction/mod.rs)
+
+## 24. 多次执行的结算归属
+
+此前旧执行迟到的结果可以结束已经交给下一次执行的任务。Engine 定义任务和执行状态，SQLite 在提交完成前核对最新执行、当前回合、已有终态和人工暂停。重复结算保留首次证据。完成记录写入失败时，检查点与执行一起保持开放。回归测试先启动两次执行，提交旧结果，再尝试改写新执行的人工取消决定。[状态定义](../../../runtime/crates/jeeves-engine/src/lifecycle.rs) · [事务回归](../../../runtime/crates/jeeves-state/src/completion_tests.rs)
