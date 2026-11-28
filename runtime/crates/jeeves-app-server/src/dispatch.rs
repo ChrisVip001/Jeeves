@@ -480,7 +480,7 @@ async fn dispatch(
                 for message in &mut data {
                     if message.role == MessageRole::User {
                         message.content =
-                            crate::interaction::task_tool::visible_instruction(&message.content)
+                            jeeves_assistant::delegation::visible_instruction(&message.content)
                                 .to_owned();
                     }
                 }

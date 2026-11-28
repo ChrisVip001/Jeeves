@@ -5,11 +5,12 @@ pub(crate) mod receipt;
 pub(crate) mod task_tool;
 #[cfg(test)]
 mod tests;
+pub(super) use crate::rpc_error::{internal, invalid};
 use crate::{EventSink, Server};
+pub use jeeves_assistant::MAIN_SESSION;
+use jeeves_assistant::{CapabilityMode, Intake, Route};
 use jeeves_protocol::*;
 use std::time::Instant;
-pub const MAIN_SESSION: &str = "jeeves-main";
-pub(super) use crate::rpc_error::{internal, invalid};
 
 pub async fn main_session(
     server: &Server,
@@ -181,57 +182,33 @@ async fn execute(
         || p.source
             .as_ref()
             .is_some_and(|source| lark_owner(&settings.home, source));
-    if let Some(reply) = decision::answer(server, p, may_dispatch).await? {
-        return receipt::acknowledge(server, p, id, sink, reply, Instant::now()).await;
-    }
-    let quick = jeeves_research_pack::command(&p.message, jeeves_research_pack::QUICK);
-    let deep = jeeves_research_pack::command(&p.message, jeeves_research_pack::DEEP);
-    if quick.is_some() || deep.is_some() {
-        if p.source.is_some() || p.task_id.is_some() || p.attachments.is_some() {
-            return Err(invalid(
-                "Start a new public-source research request from private main chat",
-            ));
-        }
-        if let Some(questions) = quick {
-            questions.map_err(invalid)?;
-        }
-        if let Some(questions) = deep {
-            questions.map_err(invalid)?;
-            if server.resolved().is_none() {
-                return Err(invalid("Configure a model before starting research"));
-            }
-            let started = Instant::now();
-            let reply = task_tool::start_research(server, p, sink)
-                .await
-                .map_err(invalid)?;
-            return receipt::acknowledge(server, p, id, sink, reply, started).await;
-        }
-    }
-    if p.task_id.is_some() && !may_dispatch {
-        return Err(invalid("Sender may not dispatch task work"));
-    }
-    let text = p.message.trim().trim_end_matches(['。', '.', '!', '！']);
-    let command = [
-        "刚才那个先别发，改成草稿",
-        "先别发，改成草稿",
-        "改成草稿",
-        "hold the send and save a draft",
-        "Hold off on sending that one. Make it a draft",
-    ];
-    if may_dispatch
-        && command.iter().any(|cmd| {
-            text == *cmd
-                || text.strip_suffix(cmd).is_some_and(|prefix| {
-                    prefix.trim().starts_with("mail-") && prefix.split_whitespace().count() == 1
-                })
+    let intake = Intake {
+        message: &p.message,
+        task_id: p.task_id.as_deref(),
+        channel: p.source.is_some(),
+        attachments: p.attachments.is_some(),
+        may_dispatch,
+    };
+    let route = intake
+        .route(|| {
+            [
+                (jeeves_research_pack::QUICK, CapabilityMode::Conversation),
+                (
+                    jeeves_research_pack::DEEP,
+                    CapabilityMode::Task(("Deep research", "researchEvidence")),
+                ),
+            ]
+            .into_iter()
+            .find_map(|(prefix, mode)| {
+                jeeves_research_pack::command(&p.message, prefix)
+                    .map(|command| command.map(|_| mode).map_err(|error| error.to_string()))
+            })
         })
-    {
-        if p.source.is_some() {
-            return Err(invalid(
-                "Use the private main chat to review a mail envelope",
-            ));
-        }
-        let reply = jeeves_state::mail_actions::draft_for_interaction(
+        .map_err(invalid)?;
+    let started = Instant::now();
+    let reply = match route {
+        Route::Approval(answer) => decision::answer(server, p, answer).await?,
+        Route::PrivateDraft(text) => jeeves_state::mail_actions::draft_for_interaction(
             &server.pool,
             &p.session_id,
             p.task_id.as_deref(),
@@ -239,46 +216,73 @@ async fn execute(
             text,
         )
         .await
-        .map_err(internal)?;
-        return receipt::acknowledge(server, p, id, sink, reply, Instant::now()).await;
-    }
-    if let Some(task_id) = &p.task_id {
-        let started = Instant::now();
-        task_tool::owned_task(server, p, task_id)
+        .map_err(internal)?,
+        Route::CapabilityTask((title, check)) => {
+            if server.resolved().is_none() {
+                return Err(invalid("Configure a model before starting research"));
+            }
+            task_tool::start_capability(
+                server,
+                p,
+                sink,
+                title,
+                vec![AcceptanceView {
+                    kind: check.into(),
+                    ..Default::default()
+                }],
+            )
             .await
-            .map_err(invalid)?;
-        let replacement: Option<String> = sqlx::query_scalar(
-            "SELECT responsibility_id FROM responsibility_predecessors WHERE task_id=?",
-        )
-        .bind(task_id)
-        .fetch_optional(&server.pool)
-        .await
-        .map_err(internal)?;
-        if let Some(replacement) = replacement {
-            let reply = format!(
-                "Manage this imported assignment in Recurring Work ({replacement}). Its old history is here. Ask in the main chat to review its new sources and conditions."
-            );
-            return receipt::acknowledge(server, p, id, sink, reply, started).await;
+            .map_err(invalid)?
         }
-        let task = task_tool::continue_task(server, p, task_id, &p.message, &[], sink, || {})
+        Route::FollowUp(task_id) => {
+            task_tool::owned_task(server, p, task_id)
+                .await
+                .map_err(invalid)?;
+            let replacement: Option<String> = sqlx::query_scalar(
+                "SELECT responsibility_id FROM responsibility_predecessors WHERE task_id=?",
+            )
+            .bind(task_id)
+            .fetch_optional(&server.pool)
             .await
-            .map_err(invalid)?;
-        let reply = format!(
-            "Passed your addition to \"{}\"; it keeps using the same workspace.",
-            task.title
-        );
-        return receipt::acknowledge(server, p, id, sink, reply, started).await;
-    }
-    if server.resolved().is_none() {
-        return Err(invalid("Configure a model before sending a message"));
-    }
-    if !may_dispatch {
-        eprintln!(
-            "(jeeves) a message from outside the dispatchers gets a conversation without the task tool"
-        );
-    }
-    let tool = may_dispatch.then(|| task_tool::build(server.clone(), p.clone(), sink.clone()));
-    receipt::conversation(server, p, id, sink, tool.as_ref(), tier, use_inline_task).await
+            .map_err(internal)?;
+            if let Some(replacement) = replacement {
+                let reply = format!(
+                    "Manage this imported assignment in Recurring Work ({replacement}). Its old history is here. Ask in the main chat to review its new sources and conditions."
+                );
+                return receipt::acknowledge(server, p, id, sink, reply, started).await;
+            }
+            let task = task_tool::continue_task(server, p, task_id, &p.message, &[], sink, || {})
+                .await
+                .map_err(invalid)?;
+            format!(
+                "Passed your addition to \"{}\"; it keeps using the same workspace.",
+                task.title
+            )
+        }
+        Route::Conversation { may_delegate } => {
+            if server.resolved().is_none() {
+                return Err(invalid("Configure a model before sending a message"));
+            }
+            if !may_delegate {
+                eprintln!(
+                    "(jeeves) a message from outside the dispatchers gets a conversation without the task tool"
+                );
+            }
+            let tool =
+                may_delegate.then(|| task_tool::build(server.clone(), p.clone(), sink.clone()));
+            return receipt::conversation(
+                server,
+                p,
+                id,
+                sink,
+                tool.as_ref(),
+                tier,
+                use_inline_task,
+            )
+            .await;
+        }
+    };
+    receipt::acknowledge(server, p, id, sink, reply, started).await
 }
 
 fn lark_owner(home: &std::path::Path, source: &InteractionSource) -> bool {

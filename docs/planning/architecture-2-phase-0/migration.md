@@ -204,3 +204,7 @@ An unconfigured host registered three fixture readers for canopy, river and mead
 ## 22. Interaction receipts and committed handoffs
 
 A failed receipt write used to leave both halves of an exchange visible. The Runtime now commits the transcript and replay events together before publishing the completed reply. Direct owner decisions need no model. Task cards read committed handoffs by message identity, including the first successful handoff when a later item in a batch fails. The same fault test covers an ordinary model reply and an owner command. Importing the schema-21 development bundle twice into schema 35 preserved 303 operations and 110 approvals. [Fault tests](../../../runtime/crates/jeeves-app-server/src/interaction/tests/receipts.rs) · [Receipt transaction](../../../runtime/crates/jeeves-state/src/interactions.rs)
+
+## 23. Assistant intake and delegation
+
+The Assistant now decides whether a human message answers an approval, requests a private draft, continues an existing task, opens a configured capability task, or stays in conversation. It validates quoted instructions and renders prior conversation as background. The host supplies sender authority, registered capability commands and implementations. The crate has no workspace dependencies. A held-out inventory command carries its own task contract through the same routing function. [Assistant](../../../runtime/crates/jeeves-assistant/src/lib.rs) · [Composition](../../../runtime/crates/jeeves-app-server/src/interaction/mod.rs)

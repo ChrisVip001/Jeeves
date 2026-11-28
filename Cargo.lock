@@ -1379,6 +1379,7 @@ dependencies = [
  "futures-util",
  "iana-time-zone",
  "jeeves-agent",
+ "jeeves-assistant",
  "jeeves-config",
  "jeeves-connector",
  "jeeves-document-pack",
@@ -1407,6 +1408,10 @@ dependencies = [
  "tempfile",
  "tokio",
 ]
+
+[[package]]
+name = "jeeves-assistant"
+version = "0.18.0"
 
 [[package]]
 name = "jeeves-cli"

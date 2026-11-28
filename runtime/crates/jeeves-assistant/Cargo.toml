@@ -1,0 +1,10 @@
+[package]
+name = "jeeves-assistant"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Human message routing, task delegation and context boundaries"
+
+[lints]
+workspace = true

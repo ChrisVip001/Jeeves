@@ -14,6 +14,7 @@ doctest = false
 [dependencies]
 jeeves-document-pack.workspace = true
 jeeves-records-pack.workspace = true
+jeeves-assistant.workspace = true
 jeeves-workspace.workspace = true
 jeeves-research-pack.workspace = true
 jeeves-evidence.workspace = true

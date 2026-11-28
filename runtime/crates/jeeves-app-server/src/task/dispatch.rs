@@ -213,7 +213,7 @@ pub(crate) async fn active_inputs(
     ).bind(session).fetch_optional(&server.pool).await.map_err(crate::dispatch::internal)?;
     Ok(row.map(|(turn, message)| {
         let mut inputs =
-            vec![crate::interaction::task_tool::visible_instruction(&message).to_owned()];
+            vec![jeeves_assistant::delegation::visible_instruction(&message).to_owned()];
         if let Some(steering) = server.steering_of(&turn) {
             inputs.extend(steering.lock().expect("steering lock").all());
         }

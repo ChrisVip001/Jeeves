@@ -113,7 +113,7 @@ memory     → provider, state
 agent      → provider
 research   → workspace
 document-pack → verification
-records-pack → ∅
+assistant, records-pack → ∅
 research-pack → evidence, state, tools
 verification → protocol, research, state, workspace
 tools      → evidence, memory, protocol, provider, schedule, state, tool-port, workspace
@@ -121,7 +121,7 @@ loop       → engine, evidence, provider, tool-port, workspace
 tool-port  → evidence, provider
 mcp        → protocol, state, tools, workspace
 connector  → config, state, tools
-app-server → agent, config, connector, document-pack, engine, engine-local, evidence, loop, mcp, memory, protocol, provider, research, records-pack, research-pack, schedule, state, tools, verification, workspace
+app-server → agent, assistant, config, connector, document-pack, engine, engine-local, evidence, loop, mcp, memory, protocol, provider, research, records-pack, research-pack, schedule, state, tools, verification, workspace
 ops        → config, connector, mcp, memory, protocol
 eval       → app-server, config, protocol, provider, state, tools
 cli        → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace

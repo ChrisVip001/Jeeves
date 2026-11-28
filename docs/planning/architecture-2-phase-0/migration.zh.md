@@ -207,3 +207,7 @@ Engine 按会话回合、执行轮次、模型步骤和步骤内序号标识操�
 ## 22. 主聊天回执与已提交交办
 
 此前回执写入失败后，会话中仍能看到那次问答。现在 Runtime 将会话与可重放事件一起提交，再发布完成答复。人工确认可以独立于模型运行。任务卡按原消息读取已提交交办，即使批次里的第二项失败，第一项仍然可见。故障测试同时覆盖模型答复和人工指令。开发数据从版本 21 两次导入版本 35 均保留 303 条操作和 110 条审批。[故障测试](../../../runtime/crates/jeeves-app-server/src/interaction/tests/receipts.rs) · [回执事务](../../../runtime/crates/jeeves-state/src/interactions.rs)
+
+## 23. Assistant 入口与任务交办
+
+Assistant 判断一条消息应答复审批、保存私密草稿、续办原事项、开启已配置能力的任务，或留在主聊天。它验证交办使用的人类原话，并将先前对话标为背景。宿主提供发送者权限、已注册能力命令与具体执行。该库没有工作区依赖，独立验收用未见过的盘点命令，经同一入口传递自身的任务契约。[Assistant](../../../runtime/crates/jeeves-assistant/src/lib.rs) · [宿主装配](../../../runtime/crates/jeeves-app-server/src/interaction/mod.rs)
