@@ -78,6 +78,13 @@ async fn a_plan_stays_in_review_until_a_human_activates_it() {
         .await
         .unwrap();
     assert_eq!(output, ["Take a break"]);
+    let settled: Option<String> = sqlx::query_scalar(
+        "SELECT json_extract(checkpoint,'$.phase.Delivered.id') FROM periodic_runs",
+    )
+    .fetch_optional(&server.pool)
+    .await
+    .unwrap();
+    assert!(settled.is_some_and(|receipt| receipt.starts_with("chat:")));
 }
 
 #[tokio::test]

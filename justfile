@@ -406,6 +406,10 @@ smoke-browser:
     {{ python }} {{ justfile_directory() }}/scripts/smoke-browser.py
     {{ python }} {{ justfile_directory() }}/scripts/smoke-remote-browser.py
 
+# Restart the worker before and after main-chat receipt and replay the same due time.
+smoke-clock-chat: build
+    {{ python }} {{ justfile_directory() }}/scripts/smoke-clock-chat.py
+
 # Resident research report with a loopback Feishu service and real approval/read-back.
 smoke-weekly-report *args: build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-weekly-report.py {{ args }}

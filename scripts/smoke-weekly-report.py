@@ -439,6 +439,11 @@ def check_upgrade():
             *original,
             "reminder",
         )
+        chat_migration = next(path for path in migrations if path.name.startswith("0028_"))
+        db.executescript(chat_migration.read_text())
+        assert db.execute("SELECT * FROM periodic_runs").fetchone() == (
+            *original, "reminder", "feishu", None,
+        )
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
 

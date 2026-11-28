@@ -6,6 +6,7 @@ use jeeves_engine_local::{LocalInbox, React, copy_document};
 use jeeves_state::{responsibilities::Responsibilities, responsibility_runs};
 use sqlx::SqlitePool;
 
+mod chat;
 mod feishu;
 mod weekly;
 
@@ -58,7 +59,7 @@ pub(super) async fn unfinished(pool: &SqlitePool) -> Result<Option<String>> {
 pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Result<()> {
     let started = std::time::Instant::now();
     let row: PeriodicRow = sqlx::query_as(
-        "SELECT input,action_kind,revision,checkpoint,deadline_ms,recipient FROM periodic_runs WHERE wake_key=?",
+        "SELECT input,action_kind,revision,checkpoint,deadline_ms,delivery_kind,recipient FROM periodic_runs WHERE wake_key=?",
     ).bind(key).fetch_one(&server.pool).await?;
     let journal = Checkpoint {
         pool: &server.pool,
@@ -78,10 +79,11 @@ pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Res
                 .transpose()?,
             deadline: row.deadline_ms,
         };
-        if let Some(to) = row.recipient.as_deref() {
-            feishu::deliver(server, sink, &mut job, to).await
-        } else {
-            job.private().await
+        match (row.delivery_kind.as_str(), row.recipient.as_deref()) {
+            ("draft", None) => job.private().await,
+            ("chat", None) => chat::deliver(&mut job).await,
+            ("feishu", Some(to)) => feishu::deliver(server, sink, &mut job, to).await,
+            _ => anyhow::bail!("Invalid scheduled delivery destination"),
         }
     }
     .await;
@@ -144,6 +146,7 @@ struct PeriodicRow {
     revision: i64,
     checkpoint: Option<String>,
     deadline_ms: i64,
+    delivery_kind: String,
     recipient: Option<String>,
 }
 
