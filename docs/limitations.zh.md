@@ -230,7 +230,7 @@
   → `runtime/crates/jeeves-state/src/receipts.rs`、`runtime/crates/jeeves-connector/src/{feishu,email}.rs`
 * **边界** — 「完成」由事实而不是模型决定：`fileExists`、`fileContains`、`jsonEquals`、`toolsOk`、`receiptConfirmed`、`commandSucceeds`、`sourceSupports` 每轮之后检查，
   条件不满足就跳过判断器。没有运行的命令检查（exec 关闭、没有沙箱、被拒绝）报 `skipped:`，算未满足。其他（「报告写得好」）不被接受为条件。`fileContains` 是纯子串，不是正则。
-  → `runtime/crates/jeeves-agent/src/verify.rs`
+  → `runtime/crates/jeeves-verification/src/verify.rs`
 * **边界** — 预算每轮检查一次，在下一次模型调用之前，所以单轮可能超出上限；账本如实报告超出，而不是假装在调用中途切断。
   预算不是 provider 计费的预留。
   → `runtime/crates/jeeves-app-server/src/turn/accounting.rs`

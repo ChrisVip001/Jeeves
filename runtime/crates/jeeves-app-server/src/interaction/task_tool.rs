@@ -55,7 +55,7 @@ fn quoted_checks(
     checks: &[AcceptanceView],
 ) -> Result<Vec<AcceptanceView>, String> {
     for check in checks {
-        jeeves_agent::verify::Acceptance::from_view(check)?;
+        jeeves_verification::verify::Acceptance::from_view(check)?;
         for literal in [&check.path, &check.pattern, &check.cwd]
             .into_iter()
             .flatten()

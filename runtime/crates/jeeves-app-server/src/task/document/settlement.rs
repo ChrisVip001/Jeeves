@@ -1,13 +1,13 @@
 use super::*;
-use jeeves_agent::verify::{Acceptance, Verifier};
 use jeeves_engine::workflow::Receipt;
 use jeeves_state::verification::Verifications;
 use jeeves_state::{TaskStatus, Tasks};
+use jeeves_verification::verify::{Acceptance, Verifier};
 
 pub(super) fn check_proposal(task: &TaskRow, run: &Run) -> Result<()> {
     let op = run.prepared()?;
-    for check in
-        jeeves_agent::verify::parse_checked(&task.acceptance_json).map_err(anyhow::Error::msg)?
+    for check in jeeves_verification::verify::parse_checked(&task.acceptance_json)
+        .map_err(anyhow::Error::msg)?
     {
         match check {
             Acceptance::FileExists { path } if path == op.destination => {}
@@ -45,12 +45,12 @@ pub(super) async fn finish(
     };
     let checks = verifier
         .run(
-            &jeeves_agent::verify::parse_checked(&task.acceptance_json)
+            &jeeves_verification::verify::parse_checked(&task.acceptance_json)
                 .map_err(anyhow::Error::msg)?,
         )
         .await;
     ensure!(
-        jeeves_agent::verify::all_passed(&checks),
+        jeeves_verification::verify::all_passed(&checks),
         "Received document did not meet acceptance"
     );
     let views: Vec<_> = checks.iter().map(|c| c.view()).collect();

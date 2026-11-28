@@ -1,11 +1,11 @@
 //! Validate durable constraints before any planning, retrieval, or execution model call.
 use crate::{EventSink, Server};
-use jeeves_agent::verify::Acceptance;
 use jeeves_protocol::{ErrorObject, codes};
 use jeeves_state::TaskRow;
+use jeeves_verification::verify::Acceptance;
 
 pub(crate) fn validate(task: &TaskRow) -> Result<Vec<Acceptance>, String> {
-    let acceptance = jeeves_agent::verify::parse_checked(&task.acceptance_json)?;
+    let acceptance = jeeves_verification::verify::parse_checked(&task.acceptance_json)?;
     if task.max_rounds < 1 {
         return Err("Task round limit must be greater than zero".into());
     }

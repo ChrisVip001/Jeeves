@@ -103,18 +103,21 @@ worker, the ledger writer and the memory-center read surface. HTTP handlers live
 The arrows show direct production dependencies within the workspace. Names omit the common `jeeves-` prefix. The architecture check reads locked Cargo metadata and checks renamed, optional, platform-specific, build and test edges.
 
 ```text
-engine, state, protocol-noop-macros → ∅
+engine, schedule, workspace, protocol-noop-macros → ∅
+state      → workspace
 engine-local → config, engine, provider
 protocol   → protocol-noop-macros
 config     → protocol
 provider   → config, protocol
 memory     → provider, state
-agent      → protocol, provider, state
-tools      → agent, memory, protocol, provider, state
+agent      → provider
+research   → workspace
+verification → protocol, research, state, workspace
+tools      → memory, protocol, provider, schedule, state, workspace
 loop       → provider, tools
-mcp        → protocol, state, tools
+mcp        → protocol, state, tools, workspace
 connector  → config, state, tools
-app-server → agent, config, connector, engine, engine-local, loop, mcp, memory, protocol, provider, state, tools
+app-server → agent, config, connector, engine, engine-local, loop, mcp, memory, protocol, provider, research, schedule, state, tools, verification
 ops        → config, connector, mcp, memory, protocol
 eval       → app-server, config, protocol, provider, state, tools
 cli        → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools

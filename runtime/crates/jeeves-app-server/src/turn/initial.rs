@@ -5,10 +5,10 @@ use super::{
 };
 use crate::Server;
 use chrono::Local;
-use jeeves_agent::verify::Acceptance;
 use jeeves_protocol::{ErrorObject, ServerNotification, TurnAttachment, TurnStartedNotification};
 use jeeves_provider::Resolved;
 use jeeves_state::TaskRow;
+use jeeves_verification::verify::Acceptance;
 use serde::{Deserialize, Serialize};
 use std::sync::{
     Arc,

@@ -1351,7 +1351,7 @@ async fn observation_write_failures_stop_before_continuation_and_keep_known_spen
             .await
             .unwrap();
         let run = server.runs.for_turn(&turn_id).await.unwrap().unwrap();
-        let recorder = jeeves_agent::observe::Recorder {
+        let recorder = jeeves_verification::observe::Recorder {
             steps: &server.steps,
             artifacts: &server.artifacts,
             events: &server.events,

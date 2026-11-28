@@ -33,7 +33,7 @@ use jeeves_protocol::{
 use jeeves_state::{TaskRow, TaskStatus, dispatch::TaskDispatch};
 
 use crate::{EventSink, Server, dispatch::internal, narrow, rpc_error::invalid};
-use jeeves_agent::verify::Acceptance;
+use jeeves_verification::verify::Acceptance;
 
 fn stored<T: serde::de::DeserializeOwned>(field: &str, json: &str) -> Result<T, ErrorObject> {
     serde_json::from_str(json)

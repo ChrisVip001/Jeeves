@@ -86,11 +86,11 @@ Mac 和手机可以搜索任务标题并打开同一执行会话，主聊天汇�
 
 **工作转入任务。** 在一次可恢复的转换里绑定原始消息、确认的目标、当前补充、证据引用、已结算动作、剩余工作和返回位置。即使进程在创建和派发之间停止，重试请求也必须恢复同一个任务。旧的实测值跟着它校验的版本走；新阈值取代旧阈值。复用持久交接与来源所有权检查。任务在转换中保留原有的权限边界。[主对话交接](../../runtime/crates/jeeves-app-server/src/interaction/task_tool.rs) · [任务交接](../../runtime/crates/jeeves-app-server/src/task/handoff.rs)
 
-**工具调用与恢复。** 每个拟议调用都有稳定身份。把有外部效果的调用交给执行器之前，先持久化派发意图；在推进到依赖动作之前，先提交观察到的结果。派发意图与确认结果之间崩溃，会让该调用处于不确定状态。保留「从未准入」与「已提交结果」的证据。独立读取可以各自完成与上报，其对模型的结果仍保持请求顺序。工具边界返回带类型的执行状态、可读输出与证据引用。任务步骤、通知和验收输入都从这些记录派生；不从文本前缀推断状态，不从模型记录重建已执行的调用。[循环](../../runtime/crates/jeeves-loop/src/lib.rs) · [操作记录](../../runtime/crates/jeeves-state/src/operations.rs) · [任务观测](../../runtime/crates/jeeves-agent/src/observe.rs)
+**工具调用与恢复。** 每个拟议调用都有稳定身份。把有外部效果的调用交给执行器之前，先持久化派发意图；在推进到依赖动作之前，先提交观察到的结果。派发意图与确认结果之间崩溃，会让该调用处于不确定状态。保留「从未准入」与「已提交结果」的证据。独立读取可以各自完成与上报，其对模型的结果仍保持请求顺序。工具边界返回带类型的执行状态、可读输出与证据引用。任务步骤、通知和验收输入都从这些记录派生；不从文本前缀推断状态，不从模型记录重建已执行的调用。[循环](../../runtime/crates/jeeves-loop/src/lib.rs) · [操作记录](../../runtime/crates/jeeves-state/src/operations.rs) · [任务观测](../../runtime/crates/jeeves-verification/src/observe.rs)
 
 **模型请求与上下文。** 记录每个请求的目的、执行归属、终止状态和服务商上报的用量。在适配层规范化完整输入、输出和缓存明细。一次请求把完整输入加输出计入任务一次，包括它调用的规划、摘要或评判。上下文占用、任务累计消耗和费用分开保存。失败请求上的未知用量也要保留。续跑和恢复都用当前指令、补充、已结算结果、待定决定和可寻址证据组装上下文。压缩时保留文件、来源和回执引用。对照这份基线评估模型生成摘要的收益与成本。[用量](../../runtime/crates/jeeves-provider/src/lib.rs) · [预算](../../runtime/crates/jeeves-loop/src/budget.rs) · [投影](../../runtime/crates/jeeves-loop/src/projection.rs)
 
-**交付与验收。** 主对话交办、显式任务和续跑共用同一套带类型条件。调研返回带出处的结论，文档返回可打开的产物，代码返回测试过的版本和实测结果，授权发送返回服务回执。主观复核与机械检查分开记录。验收命令按正常执行策略运行。失败条件驱动同一任务内补做，并与后来的实测结果一起保留。[验收器](../../runtime/crates/jeeves-agent/src/verify.rs) · [交付回归](../../runtime/crates/jeeves-app-server/src/interaction/tests/deliverables.rs)
+**交付与验收。** 主对话交办、显式任务和续跑共用同一套带类型条件。调研返回带出处的结论，文档返回可打开的产物，代码返回测试过的版本和实测结果，授权发送返回服务回执。主观复核与机械检查分开记录。验收命令按正常执行策略运行。失败条件驱动同一任务内补做，并与后来的实测结果一起保留。[验收器](../../runtime/crates/jeeves-verification/src/verify.rs) · [交付回归](../../runtime/crates/jeeves-app-server/src/interaction/tests/deliverables.rs)
 
 ## 5. 验收证据
 

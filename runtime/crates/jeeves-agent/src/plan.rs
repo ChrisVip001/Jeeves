@@ -15,7 +15,6 @@
 //! not be able to soften them by re-planning.
 
 use jeeves_provider::{ContentBlock, CreateRequest, Message, Resolved};
-use jeeves_state::Steps;
 use serde_json::Value;
 
 /// A plan only needs a few lines; a long one is a sign the model is padding.
@@ -127,23 +126,4 @@ pub async fn make(
         return Err("the planner returned an empty plan (steps is empty)".to_string());
     }
     Ok(Plan { version, steps })
-}
-
-/// Commit the complete recovery snapshot and readable step rows together.
-pub async fn record(steps: &Steps, task_id: &str, plan: &Plan) -> Result<(), String> {
-    steps
-        .plans()
-        .save(task_id, plan.version, &plan.steps)
-        .await
-        .map_err(|e| e.to_string())
-}
-
-/// Legacy partial step rows are deliberately not treated as complete snapshots.
-pub async fn restore(steps: &Steps, task_id: &str) -> Result<Option<Plan>, String> {
-    steps
-        .plans()
-        .latest(task_id)
-        .await
-        .map(|row| row.map(|(version, steps)| Plan { version, steps }))
-        .map_err(|e| e.to_string())
 }

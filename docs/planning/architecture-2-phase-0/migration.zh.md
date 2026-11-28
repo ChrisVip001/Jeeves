@@ -171,3 +171,7 @@ Phase 0 评审提出先在独立分支替换一个执行入口，覆盖 C01 的�
 委托动作核验来源并产出结果后，宿主冻结正文与读取次数。这些结果与定时提醒共用 Engine 接收端。进程测试在中断派发后更改摘要来源，恢复后校验原文且主聊天仅写入一条消息。[工作器](../../../runtime/crates/jeeves-app-server/src/responsibility/worker.rs) · [重启测试](../../../scripts/smoke-clock-chat.py)
 
 已开通的托管工作区保持一个常驻 Runtime。控制面负责健康检查与部署协调；旧版本中休眠的租户升级后自动重新进入检查并保留身份、凭据与持久卷。Go 夹具先凭三个空产品列表复现旧缩容行为，再验证常驻行为。[控制面](../../../control-plane/README.zh.md) · [回归测试](../../../control-plane/control_test.go)
+
+## 15. 规划、证据与触发器
+
+规划库依赖模型提供方。调用方负责把完整计划写入任务账本并恢复。确定性验收与工具结果观察归属验证库。研究证据检查依赖工作区文件实测，可独立于数据库和模型运行。工具注册和时钟适配器共用计划声明与路径约束。架构检查约束各库的直接依赖。[依赖图](../../architecture.zh.md) · [计划原子提交测试](../../../runtime/crates/jeeves-app-server/src/turn/plan_tests.rs)

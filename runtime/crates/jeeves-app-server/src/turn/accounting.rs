@@ -24,7 +24,7 @@ pub(crate) async fn observe_round(
     turn_id: &str,
     round_id: &str,
     cwd: Option<&std::path::Path>,
-) -> Result<jeeves_agent::observe::Observation, String> {
+) -> Result<jeeves_verification::observe::Observation, String> {
     let rows: Vec<jeeves_state::operations::OperationRow> = sqlx::query_as(
         "SELECT * FROM tool_operations WHERE turn_id=? AND round_id=? ORDER BY rowid",
     )
@@ -43,7 +43,7 @@ pub(crate) async fn observe_round(
             )
         })
         .map(|(op, seq)| {
-            Ok(jeeves_agent::observe::SettledCall {
+            Ok(jeeves_verification::observe::SettledCall {
                 seq,
                 tool: op.tool,
                 input: serde_json::from_str(&op.input_json)?,
@@ -57,7 +57,7 @@ pub(crate) async fn observe_round(
         })
         .collect::<Result<Vec<_>, serde_json::Error>>()
         .map_err(|e| e.to_string())?;
-    Ok(jeeves_agent::observe::observe(
+    Ok(jeeves_verification::observe::observe(
         &calls,
         &format!("{turn_id}:{round_id}"),
         cwd,
@@ -94,7 +94,7 @@ pub(crate) async fn restore_observation(
         task.cwd.as_deref().map(std::path::Path::new),
     )
     .await?;
-    jeeves_agent::observe::Recorder {
+    jeeves_verification::observe::Recorder {
         steps: &server.steps,
         artifacts: &server.artifacts,
         events: &server.events,
@@ -111,7 +111,7 @@ pub(crate) struct RoundCtx<'a> {
     pub(crate) tool_ctx: jeeves_tools::ToolCtx,
     pub(crate) task: Option<&'a TaskRow>,
     pub(crate) run_id: Option<&'a str>,
-    pub(crate) acceptance: &'a [jeeves_agent::verify::Acceptance],
+    pub(crate) acceptance: &'a [jeeves_verification::verify::Acceptance],
     /// Where acceptance paths resolve (the task's own directory, else this turn's).
     pub(crate) verify_root: Option<std::path::PathBuf>,
     pub(crate) research_complete: Option<bool>,
@@ -127,9 +127,9 @@ pub(crate) struct RoundCtx<'a> {
 pub(crate) async fn account_round(
     server: &Server,
     ctx: RoundCtx<'_>,
-    observation: &jeeves_agent::observe::Observation,
+    observation: &jeeves_verification::observe::Observation,
     result: &LoopResult,
-) -> Result<Vec<jeeves_agent::verify::CheckResult>, String> {
+) -> Result<Vec<jeeves_verification::verify::CheckResult>, String> {
     let Some(task) = ctx.task else {
         return Ok(Vec::new());
     };
@@ -141,7 +141,7 @@ pub(crate) async fn account_round(
         )
     })?;
 
-    let recorded = jeeves_agent::observe::Recorder {
+    let recorded = jeeves_verification::observe::Recorder {
         steps: &server.steps,
         artifacts: &server.artifacts,
         events: &server.events,
@@ -182,7 +182,7 @@ pub(crate) async fn account_round(
             ctx.verify_root.as_deref(),
             crate::task::worktree::owned(&server.settings().home, Some(task)),
         );
-        jeeves_agent::verify::Verifier {
+        jeeves_verification::verify::Verifier {
             run_id: run_id.to_string(),
             root: ctx.verify_root,
             steps: server.steps.clone(),
@@ -197,7 +197,7 @@ pub(crate) async fn account_round(
     for (condition, check) in ctx.acceptance.iter().zip(&mut checks) {
         if matches!(
             condition,
-            jeeves_agent::verify::Acceptance::ResearchEvidence
+            jeeves_verification::verify::Acceptance::ResearchEvidence
         ) && let Some(complete) = ctx.research_complete
         {
             check.passed = complete;
@@ -230,10 +230,10 @@ pub(crate) async fn account_round(
             )
             .await
             .map_err(|error| format!("Acceptance evidence could not be committed: {error}"))?;
-        let detail = if jeeves_agent::verify::all_passed(&checks) {
+        let detail = if jeeves_verification::verify::all_passed(&checks) {
             Some("All acceptance checks passed".to_string())
         } else {
-            jeeves_agent::verify::failure_summary(&checks)
+            jeeves_verification::verify::failure_summary(&checks)
         };
         if let Err(e) = server
             .events

@@ -65,9 +65,9 @@ pub struct WritePolicy {
     pub approved_dirs: Arc<Mutex<Vec<PathBuf>>>,
 }
 
-/// **The single containment rule** — see `jeeves_agent::paths`. Re-exported here so the write
+/// **The single containment rule** — see `jeeves_workspace`. Re-exported here so the write
 /// tools and the task verifier cannot drift into two different definitions of "inside".
-pub use jeeves_agent::paths::inside_workspace;
+pub use jeeves_workspace::inside_workspace;
 
 /// The hard gate: `path` (after symlink resolution) must land inside one of `roots`.
 /// Not configurable, not negotiable — approval is never consulted for an outside path.

@@ -43,11 +43,9 @@ impl ManifestSource {
                         "connector manifest resolved outside its configuration directory".into(),
                     );
                 }
-                let (text, _) = jeeves_state::verification::FileMeasurement::read_text_limited(
-                    &real,
-                    128 * 1024,
-                )
-                .map_err(|e| format!("cannot read connector manifest: {e}"))?;
+                let (text, _) =
+                    jeeves_workspace::FileMeasurement::read_text_limited(&real, 128 * 1024)
+                        .map_err(|e| format!("cannot read connector manifest: {e}"))?;
                 serde_json::from_str(&text).map_err(|e| format!("invalid connector.json: {e}"))?
             }
         };

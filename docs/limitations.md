@@ -336,7 +336,7 @@ straight from the file header.
   failing condition skips the judge. A command check that did not run (exec off, no sandbox, refused) is
   reported as `skipped:` and counts as not met. Anything else ("the report is good") is not accepted as a condition. `fileContains` is
   a plain substring, never a regex.
-  → `runtime/crates/jeeves-agent/src/verify.rs`
+  → `runtime/crates/jeeves-verification/src/verify.rs`
 * **Boundary** — Budgets are checked once per round, before the next model call, so a single
   round can overshoot a cap; the ledger reports the overshoot instead of pretending to cut
   mid-call. Budgets are not provider billing reservations.

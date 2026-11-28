@@ -12,11 +12,12 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+jeeves-schedule.workspace = true
+jeeves-workspace.workspace = true
 jeeves-protocol = { workspace = true }
 anyhow = { workspace = true }
 base64 = "0.22"
 chrono = { workspace = true }
-jeeves-agent = { workspace = true }
 jeeves-memory = { workspace = true }
 jsonschema = { workspace = true }
 jeeves-provider = { workspace = true }

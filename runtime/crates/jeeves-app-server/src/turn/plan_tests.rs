@@ -1,4 +1,4 @@
-use crate::plan::{self, Plan};
+use super::{self as plan, Plan};
 use jeeves_state::Steps;
 
 #[tokio::test]

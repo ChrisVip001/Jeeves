@@ -16,6 +16,8 @@ WORKDIR /src
 # change does not rebuild every dependency.
 COPY Cargo.toml Cargo.lock ./
 COPY runtime/crates/jeeves-agent/Cargo.toml ./runtime/crates/jeeves-agent/
+COPY runtime/crates/jeeves-verification/Cargo.toml ./runtime/crates/jeeves-verification/
+COPY runtime/crates/jeeves-research/Cargo.toml ./runtime/crates/jeeves-research/
 COPY runtime/crates/jeeves-app-server/Cargo.toml ./runtime/crates/jeeves-app-server/
 COPY runtime/crates/jeeves-cli/Cargo.toml ./runtime/crates/jeeves-cli/
 COPY runtime/crates/jeeves-config/Cargo.toml ./runtime/crates/jeeves-config/
@@ -31,6 +33,8 @@ COPY protocol/Cargo.toml ./protocol/
 COPY protocol/noop-macros/Cargo.toml ./protocol/noop-macros/
 COPY runtime/crates/jeeves-provider/Cargo.toml ./runtime/crates/jeeves-provider/
 
+COPY runtime/crates/jeeves-schedule/Cargo.toml ./runtime/crates/jeeves-schedule/
+COPY runtime/crates/jeeves-workspace/Cargo.toml ./runtime/crates/jeeves-workspace/
 COPY runtime/crates/jeeves-state/Cargo.toml ./runtime/crates/jeeves-state/
 COPY runtime/crates/jeeves-tools/Cargo.toml ./runtime/crates/jeeves-tools/
 # Every library crate gets an empty lib.rs and the CLI an empty main. Our own stub crates

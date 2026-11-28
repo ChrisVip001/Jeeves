@@ -1,11 +1,4 @@
-//! **The single containment rule of the whole repo**: `path` must land inside `root` after
-//! symlink resolution.
-//!
-//! Two callers need exactly this rule — the write tools (may I write here?) and the task
-//! verifier (may I read this acceptance condition?). Two copies of "is this path inside" would
-//! drift, and the drift would be a security bug, not a cosmetic one. So the implementation lives
-//! here, in the crate both sides depend on, and `jeeves_tools::fs_write` re-exports it.
-
+//! Resolve path containment for writes and verification.
 use std::path::{Path, PathBuf};
 
 /// **The single containment rule**: `path` must land inside `root` after symlink resolution.

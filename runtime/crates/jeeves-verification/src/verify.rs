@@ -253,7 +253,7 @@ pub struct CheckResult {
     pub passed: bool,
     /// Passed: the evidence ("report.md 12.4 KB"). Failed: the measurement ("report.md does not exist").
     pub detail: String,
-    pub artifact: Option<jeeves_state::verification::FileMeasurement>,
+    pub artifact: Option<jeeves_workspace::FileMeasurement>,
 }
 
 impl CheckResult {
@@ -344,32 +344,23 @@ impl Verifier {
         } else {
             root.join(path)
         };
-        crate::paths::inside_workspace(&candidate, root)
+        jeeves_workspace::inside_workspace(&candidate, root)
     }
 
-    fn file_exists(
-        &self,
-        path: &str,
-    ) -> (
-        bool,
-        String,
-        Option<jeeves_state::verification::FileMeasurement>,
-    ) {
+    fn file_exists(&self, path: &str) -> (bool, String, Option<jeeves_workspace::FileMeasurement>) {
         let full = match self.locate(path) {
             Ok(full) => full,
             Err(why) => return (false, why, None),
         };
         match std::fs::metadata(&full) {
-            Ok(meta) if meta.is_file() => {
-                match jeeves_state::verification::FileMeasurement::read(&full) {
-                    Ok(measurement) => (
-                        true,
-                        format!("{} {}", path, human_bytes(measurement.bytes as u64)),
-                        Some(measurement),
-                    ),
-                    Err(error) => (false, format!("Could not measure {path}: {error}"), None),
-                }
-            }
+            Ok(meta) if meta.is_file() => match jeeves_workspace::FileMeasurement::read(&full) {
+                Ok(measurement) => (
+                    true,
+                    format!("{} {}", path, human_bytes(measurement.bytes as u64)),
+                    Some(measurement),
+                ),
+                Err(error) => (false, format!("Could not measure {path}: {error}"), None),
+            },
             Ok(_) => (false, format!("{path} exists but is not a file"), None),
             Err(_) => (false, format!("{path} does not exist"), None),
         }
@@ -380,20 +371,15 @@ impl Verifier {
         path: &str,
         pattern: &str,
         min: usize,
-    ) -> (
-        bool,
-        String,
-        Option<jeeves_state::verification::FileMeasurement>,
-    ) {
+    ) -> (bool, String, Option<jeeves_workspace::FileMeasurement>) {
         let full = match self.locate(path) {
             Ok(full) => full,
             Err(why) => return (false, why, None),
         };
-        let (text, measurement) =
-            match jeeves_state::verification::FileMeasurement::read_text(&full) {
-                Ok(measured) => measured,
-                Err(error) => return (false, format!("Could not read {path}: {error}"), None),
-            };
+        let (text, measurement) = match jeeves_workspace::FileMeasurement::read_text(&full) {
+            Ok(measured) => measured,
+            Err(error) => return (false, format!("Could not read {path}: {error}"), None),
+        };
         let found = text.matches(pattern).count();
         let detail = if found >= min {
             format!("found {found} in {path} (needs {min})")
@@ -408,20 +394,13 @@ impl Verifier {
         path: &str,
         pointer: &str,
         expected: &serde_json::Value,
-    ) -> (
-        bool,
-        String,
-        Option<jeeves_state::verification::FileMeasurement>,
-    ) {
+    ) -> (bool, String, Option<jeeves_workspace::FileMeasurement>) {
         let full = match self.locate(path) {
             Ok(full) => full,
             Err(error) => return (false, error, None),
         };
         let (text, measurement) =
-            match jeeves_state::verification::FileMeasurement::read_text_limited(
-                &full,
-                16 * 1024 * 1024,
-            ) {
+            match jeeves_workspace::FileMeasurement::read_text_limited(&full, 16 * 1024 * 1024) {
                 Ok(value) => value,
                 Err(error) => {
                     return (
@@ -476,7 +455,7 @@ impl Verifier {
         let Some(root) = &self.root else {
             return (false, "no working directory".into());
         };
-        match crate::verify_sources::check(root, &full) {
+        match jeeves_research::check(root, &full) {
             Ok(evidence) => (true, evidence),
             Err(why) => (false, why),
         }

@@ -1,7 +1,7 @@
 //! Render excerpts verified against the owner’s named sources within an explicit time window.
 use super::{Claim, numbers};
 use chrono::{DateTime, Duration, Utc};
-use jeeves_state::verification::FileMeasurement;
+use jeeves_workspace::FileMeasurement;
 use serde::Deserialize;
 use std::{collections::HashMap, path::Path};
 
@@ -15,7 +15,7 @@ struct Evidence {
 }
 
 fn read(root: &Path, relative: &str, limit: u64) -> Result<(String, FileMeasurement), String> {
-    let path = crate::paths::inside_workspace(&root.join(relative), root)?;
+    let path = jeeves_workspace::inside_workspace(&root.join(relative), root)?;
     FileMeasurement::read_text_limited(&path, limit).map_err(|e| format!("{relative}: {e}"))
 }
 
@@ -119,7 +119,7 @@ mod tests {
         let root = dir.path();
         let now: DateTime<Utc> = "2030-01-08T12:00:00Z".parse().unwrap();
         let quote = "12 samples";
-        let hash = jeeves_state::ledger::digest_of(quote.as_bytes());
+        let hash = FileMeasurement::from_bytes(&root.join("snapshot"), quote.as_bytes()).sha256;
         let path = format!("sources/{}.txt", &hash[..16]);
         std::fs::create_dir(root.join("sources")).unwrap();
         std::fs::write(root.join(&path), quote).unwrap();

@@ -1,18 +1,19 @@
 //! Persisted execution-plan loading and bounded revision.
 
 use crate::Server;
+use jeeves_agent::plan::Plan;
 use jeeves_provider::Resolved;
-use jeeves_state::TaskRow;
+use jeeves_state::{Steps, TaskRow};
 
 pub(super) async fn load_plan(
     server: &Server,
     resolved: &Resolved,
     task: Option<&TaskRow>,
-    acceptance: &[jeeves_agent::verify::Acceptance],
+    acceptance: &[jeeves_verification::verify::Acceptance],
 ) -> Option<jeeves_agent::plan::Plan> {
     let mut plan = None;
     if let Some(row) = task {
-        match jeeves_agent::plan::restore(&server.steps, &row.id).await {
+        match restore(&server.steps, &row.id).await {
             Ok(saved) => {
                 plan = saved;
                 if plan.is_none() && server.settings().plan_enabled {
@@ -27,14 +28,12 @@ pub(super) async fn load_plan(
                     )
                     .await
                     {
-                        Ok(made) => {
-                            match jeeves_agent::plan::record(&server.steps, &row.id, &made).await {
-                                Ok(()) => plan = Some(made),
-                                Err(why) => eprintln!(
-                                    "(jeeves) plan not committed; continuing without it: {why}"
-                                ),
-                            }
-                        }
+                        Ok(made) => match record(&server.steps, &row.id, &made).await {
+                            Ok(()) => plan = Some(made),
+                            Err(why) => eprintln!(
+                                "(jeeves) plan not committed; continuing without it: {why}"
+                            ),
+                        },
                         Err(why) => {
                             eprintln!("(jeeves) no plan this round (the turn runs anyway): {why}")
                         }
@@ -54,7 +53,7 @@ pub(super) async fn revise_plan(
     server: &Server,
     resolved: &Resolved,
     task: Option<&TaskRow>,
-    acceptance: &[jeeves_agent::verify::Acceptance],
+    acceptance: &[jeeves_verification::verify::Acceptance],
     mut plan: Option<jeeves_agent::plan::Plan>,
     reason: &str,
 ) -> Option<jeeves_agent::plan::Plan> {
@@ -79,7 +78,7 @@ pub(super) async fn revise_plan(
         )
         .await
         {
-            Ok(revised) => match jeeves_agent::plan::record(&server.steps, id, &revised).await {
+            Ok(revised) => match record(&server.steps, id, &revised).await {
                 Ok(()) => {
                     eprintln!("(jeeves) task {id} moved to plan v{}", revised.version);
                     plan = Some(revised);
@@ -95,3 +94,26 @@ pub(super) async fn revise_plan(
     }
     plan
 }
+
+/// Commit the complete recovery snapshot and readable step rows together.
+pub(crate) async fn record(steps: &Steps, task_id: &str, plan: &Plan) -> Result<(), String> {
+    steps
+        .plans()
+        .save(task_id, plan.version, &plan.steps)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Legacy partial step rows are deliberately not treated as complete snapshots.
+pub(crate) async fn restore(steps: &Steps, task_id: &str) -> Result<Option<Plan>, String> {
+    steps
+        .plans()
+        .latest(task_id)
+        .await
+        .map(|row| row.map(|(version, steps)| Plan { version, steps }))
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+#[path = "plan_tests.rs"]
+mod tests;

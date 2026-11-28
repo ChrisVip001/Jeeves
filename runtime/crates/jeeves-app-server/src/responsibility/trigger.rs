@@ -53,7 +53,7 @@ pub(super) fn validate(trigger: &Trigger, now: DateTime<Utc>, expiry: i64) -> Re
             expression,
             time_zone,
         } => {
-            ensure!(jeeves_agent::cron::valid(expression), "Invalid schedule");
+            ensure!(jeeves_schedule::cron::valid(expression), "Invalid schedule");
             let zone: Tz = time_zone.parse()?;
             ensure!(
                 next_cron(expression, zone, now)?.is_some(),
@@ -95,7 +95,7 @@ fn next_cron(expression: &str, zone: Tz, after: DateTime<Utc>) -> Result<Option<
     let minute = utc(after.timestamp_millis().div_euclid(60_000) * 60_000)?;
     let mut wall = minute.with_timezone(&zone).naive_local();
     for _ in 0..180 {
-        let Some(candidate) = jeeves_agent::cron::next_after(expression, wall) else {
+        let Some(candidate) = jeeves_schedule::cron::next_after(expression, wall) else {
             return Ok(None);
         };
         wall = candidate;
@@ -165,7 +165,7 @@ fn slot(
             let floor = due.max(ms - window_ms);
             while candidate >= floor {
                 let wall = utc(candidate)?.with_timezone(&zone).naive_local();
-                if jeeves_agent::cron::matches(expression, wall)
+                if jeeves_schedule::cron::matches(expression, wall)
                     && zone
                         .from_local_datetime(&wall)
                         .earliest()

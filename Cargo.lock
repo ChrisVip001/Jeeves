@@ -1362,15 +1362,8 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 name = "jeeves-agent"
 version = "0.18.0"
 dependencies = [
- "chrono",
- "jeeves-protocol",
  "jeeves-provider",
- "jeeves-state",
- "serde",
  "serde_json",
- "sqlx",
- "tempfile",
- "tokio",
 ]
 
 [[package]]
@@ -1396,8 +1389,11 @@ dependencies = [
  "jeeves-memory",
  "jeeves-protocol",
  "jeeves-provider",
+ "jeeves-research",
+ "jeeves-schedule",
  "jeeves-state",
  "jeeves-tools",
+ "jeeves-verification",
  "regex",
  "reqwest",
  "ring",
@@ -1535,6 +1531,7 @@ dependencies = [
  "jeeves-protocol",
  "jeeves-state",
  "jeeves-tools",
+ "jeeves-workspace",
  "reqwest",
  "serde",
  "serde_json",
@@ -1618,11 +1615,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "jeeves-research"
+version = "0.18.0"
+dependencies = [
+ "chrono",
+ "jeeves-workspace",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "jeeves-schedule"
+version = "0.18.0"
+dependencies = [
+ "chrono",
+ "serde",
+]
+
+[[package]]
 name = "jeeves-state"
 version = "0.18.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "jeeves-workspace",
  "serde",
  "serde_json",
  "sha2",
@@ -1638,11 +1655,12 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
- "jeeves-agent",
  "jeeves-memory",
  "jeeves-protocol",
  "jeeves-provider",
+ "jeeves-schedule",
  "jeeves-state",
+ "jeeves-workspace",
  "jsonschema",
  "reqwest",
  "serde",
@@ -1650,6 +1668,27 @@ dependencies = [
  "sqlx",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "jeeves-verification"
+version = "0.18.0"
+dependencies = [
+ "jeeves-protocol",
+ "jeeves-research",
+ "jeeves-state",
+ "jeeves-workspace",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "jeeves-workspace"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "sha2",
 ]
 
 [[package]]

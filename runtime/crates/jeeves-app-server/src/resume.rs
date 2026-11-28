@@ -260,7 +260,7 @@ pub(crate) async fn resume_turn(
         None => 0,
     };
     let plan = match &task {
-        Some(task) => match jeeves_agent::plan::restore(&server.steps, &task.id).await {
+        Some(task) => match crate::turn::plan::restore(&server.steps, &task.id).await {
             Ok(plan) => plan,
             Err(error) => {
                 crate::task::contract::stop_recovery(

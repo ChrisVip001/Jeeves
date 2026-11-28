@@ -176,7 +176,7 @@ impl Server {
             let row = state.iter().find(|row| row.name == name);
             let (next_run, next_run_note) = match run_at.as_deref() {
                 Some(at) => (Some(at.to_string()), None),
-                None => match jeeves_agent::schedule::next_run_at(&cron, now) {
+                None => match jeeves_schedule::next_run_at(&cron, now) {
                     Ok(when) => (Some(when), None),
                     Err(why) => (None, Some(why)),
                 },
@@ -233,7 +233,7 @@ impl Server {
         &self,
         p: ScheduleSaveParams,
     ) -> Result<ScheduleChangeResponse, String> {
-        let body = jeeves_agent::schedule::JobBody {
+        let body = jeeves_schedule::JobBody {
             name: p.name,
             cron: p.cron,
             prompt: p.prompt,

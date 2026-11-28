@@ -44,9 +44,7 @@ pub fn step(run_at: NaiveDateTime, catch_up: bool, at: NaiveDateTime, attempted:
 
 /// The stored form `remove_one_shot` matches on.
 pub fn key(run_at: NaiveDateTime) -> String {
-    run_at
-        .format(jeeves_agent::schedule::RUN_AT_FORMAT)
-        .to_string()
+    run_at.format(jeeves_schedule::RUN_AT_FORMAT).to_string()
 }
 
 /// Runs every one-shot job that is due or overdue at `at`.

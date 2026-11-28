@@ -12,6 +12,9 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+jeeves-verification.workspace = true
+jeeves-research.workspace = true
+jeeves-schedule.workspace = true
 jeeves-engine-local.workspace = true
 tempfile = { workspace = true }
 ring = "0.17"

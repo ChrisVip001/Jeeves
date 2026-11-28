@@ -1,8 +1,8 @@
 //! Host side of `jeeves_tools::edit_checks::EditChecks`: run a task's `after: edit` checks in its
 //! worktree through the same exec gate and sandbox as every other check.
 use crate::Server;
-use jeeves_agent::verify::{CommandOutcome, CommandRunner};
 use jeeves_tools::edit_checks::{CheckFut, EditChecks};
+use jeeves_verification::verify::{CommandOutcome, CommandRunner};
 use std::path::PathBuf;
 use std::time::Duration;
 

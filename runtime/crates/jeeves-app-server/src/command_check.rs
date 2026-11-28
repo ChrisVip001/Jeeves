@@ -2,7 +2,7 @@
 //! `run_command`. Exec off, no sandbox, a refusal by the allow table or an unknown outcome all
 //! come back as `Skipped`, never as a pass. Output is kept in the task workspace.
 
-use jeeves_agent::verify::{CommandFut, CommandOutcome, CommandRunner};
+use jeeves_verification::verify::{CommandFut, CommandOutcome, CommandRunner};
 use std::path::PathBuf;
 
 pub(crate) struct ExecRunner {

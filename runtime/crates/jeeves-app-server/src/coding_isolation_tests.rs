@@ -1,6 +1,6 @@
 use super::{repo, rpc};
 use crate::Server;
-use jeeves_agent::verify::{CommandOutcome, CommandRunner};
+use jeeves_verification::verify::{CommandOutcome, CommandRunner};
 use serde_json::{Value, json};
 use std::path::Path;
 

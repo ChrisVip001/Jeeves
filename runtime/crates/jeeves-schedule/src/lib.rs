@@ -7,7 +7,7 @@
 use chrono::{Datelike, NaiveDateTime, TimeDelta, Timelike};
 use serde::Deserialize;
 
-use crate::cron;
+pub mod cron;
 
 /// The delivery modes the scheduler understands. Anything else is refused rather than silently
 /// treated as `outbox`: a job whose result goes somewhere the human did not expect is worse than a
@@ -195,5 +195,4 @@ pub fn next_run_at(cron_text: &str, from: NaiveDateTime) -> Result<String, Strin
 }
 
 #[cfg(test)]
-#[path = "schedule_tests.rs"]
 mod tests;

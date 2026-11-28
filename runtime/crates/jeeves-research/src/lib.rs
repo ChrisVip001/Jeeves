@@ -76,7 +76,7 @@ pub fn check(root: &Path, claims_path: &Path) -> Result<String, String> {
                 .rev()
                 .find(|s| &s.url == url)
                 .ok_or_else(|| format!("claim {id}: no saved snapshot for {url}"))?;
-            let body_path = crate::paths::inside_workspace(&root.join(&snapshot.path), root)
+            let body_path = jeeves_workspace::inside_workspace(&root.join(&snapshot.path), root)
                 .map_err(|e| format!("claim {id}: snapshot path refused ({e})"))?;
             let body = std::fs::read_to_string(&body_path)
                 .map_err(|e| format!("claim {id}: could not read the snapshot of {url}: {e}"))?;

@@ -584,7 +584,7 @@ async fn recovered_goal_uses_the_shared_driver_until_satisfied() {
         )
         .await
         .unwrap();
-    jeeves_agent::plan::record(
+    crate::turn::plan::record(
         &server.steps,
         "resume-goal",
         &jeeves_agent::plan::Plan {

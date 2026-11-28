@@ -11,9 +11,13 @@ members = [
     "runtime/crates/jeeves-mcp",
     "runtime/crates/jeeves-memory",
     "runtime/crates/jeeves-state",
+    "runtime/crates/jeeves-schedule",
+    "runtime/crates/jeeves-workspace",
     "runtime/crates/jeeves-engine",
     "runtime/crates/jeeves-engine-local",
     "runtime/crates/jeeves-agent",
+    "runtime/crates/jeeves-verification",
+    "runtime/crates/jeeves-research",
     "runtime/crates/jeeves-eval",
     "runtime/crates/jeeves-app-server",
     "runtime/crates/jeeves-ops",
@@ -64,6 +68,8 @@ tiktoken-rs = { version = "0.12", default-features = false }
 jeeves-protocol-noop-macros = { path = "protocol/noop-macros" }
 jeeves-protocol = { path = "protocol" }
 jeeves-engine-local = { path = "runtime/crates/jeeves-engine-local" }
+jeeves-schedule = { path = "runtime/crates/jeeves-schedule" }
+jeeves-workspace = { path = "runtime/crates/jeeves-workspace" }
 jeeves-engine = { path = "runtime/crates/jeeves-engine" }
 jeeves-state = { path = "runtime/crates/jeeves-state" }
 jeeves-config = { path = "runtime/crates/jeeves-config" }
@@ -74,6 +80,8 @@ jeeves-loop = { path = "runtime/crates/jeeves-loop" }
 jeeves-mcp = { path = "runtime/crates/jeeves-mcp" }
 jeeves-memory = { path = "runtime/crates/jeeves-memory" }
 jeeves-agent = { path = "runtime/crates/jeeves-agent" }
+jeeves-verification = { path = "runtime/crates/jeeves-verification" }
+jeeves-research = { path = "runtime/crates/jeeves-research" }
 jeeves-eval = { path = "runtime/crates/jeeves-eval" }
 jeeves-app-server = { path = "runtime/crates/jeeves-app-server" }
 jeeves-ops = { path = "runtime/crates/jeeves-ops" }

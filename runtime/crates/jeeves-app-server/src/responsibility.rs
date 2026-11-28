@@ -119,7 +119,7 @@ fn validated_row(
     now: DateTime<Utc>,
 ) -> Result<ResponsibilityRow, ErrorObject> {
     let id = p.id.trim();
-    jeeves_agent::schedule::validate_name(id).map_err(invalid)?;
+    jeeves_schedule::validate_name(id).map_err(invalid)?;
     let purpose = p.purpose.trim();
     if purpose.is_empty() {
         return Err(invalid("a responsibility needs a purpose"));
@@ -129,7 +129,7 @@ fn validated_row(
         return Err(invalid("each responsibility needs named sources"));
     }
     let cron = p.cron.trim();
-    if p.plan.is_none() && !jeeves_agent::cron::valid(cron) {
+    if p.plan.is_none() && !jeeves_schedule::cron::valid(cron) {
         return Err(invalid("invalid five-field responsibility cron"));
     }
     let expires_ms = DateTime::parse_from_rfc3339(&p.expires_at)
@@ -418,7 +418,7 @@ pub(crate) async fn tick(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx
                 .naive_local(),
             None => now.with_timezone(&Local).naive_local(),
         };
-        if jeeves_agent::cron::matches(&cron, local)
+        if jeeves_schedule::cron::matches(&cron, local)
             && rows.claim(&id, revision, now.timestamp_millis()).await?
         {
             eprintln!("(jeeves) responsibility {id} due at {now}; wake recorded");

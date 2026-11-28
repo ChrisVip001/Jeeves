@@ -61,7 +61,7 @@ use history::is_context_overflow;
 use history::load_history;
 pub(crate) use history::strip_echoed_footer;
 
-mod plan;
+pub(crate) mod plan;
 use plan::load_plan;
 
 pub(crate) mod failure;

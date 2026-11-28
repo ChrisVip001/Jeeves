@@ -88,18 +88,21 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 箭头表示 workspace 内的直接生产依赖，节点名省略共同的 `jeeves-` 前缀。架构检查读取锁定的 Cargo 元数据，并检查重命名、可选、平台限定、构建及测试依赖。
 
 ```text
-engine, state, protocol-noop-macros → ∅
+engine, schedule, workspace, protocol-noop-macros → ∅
+state      → workspace
 engine-local → config, engine, provider
 protocol   → protocol-noop-macros
 config     → protocol
 provider   → config, protocol
 memory     → provider, state
-agent      → protocol, provider, state
-tools      → agent, memory, protocol, provider, state
+agent      → provider
+research   → workspace
+verification → protocol, research, state, workspace
+tools      → memory, protocol, provider, schedule, state, workspace
 loop       → provider, tools
-mcp        → protocol, state, tools
+mcp        → protocol, state, tools, workspace
 connector  → config, state, tools
-app-server → agent, config, connector, engine, engine-local, loop, mcp, memory, protocol, provider, state, tools
+app-server → agent, config, connector, engine, engine-local, loop, mcp, memory, protocol, provider, research, schedule, state, tools, verification
 ops        → config, connector, mcp, memory, protocol
 eval       → app-server, config, protocol, provider, state, tools
 cli        → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools

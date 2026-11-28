@@ -181,7 +181,7 @@ the tool boundary. Derive task steps, notifications and verification inputs from
 Remove status inference from text prefixes and reconstruction of executed calls from the model
 transcript. [Loop](../../runtime/crates/jeeves-loop/src/lib.rs) ·
 [Operation records](../../runtime/crates/jeeves-state/src/operations.rs) ·
-[Task observations](../../runtime/crates/jeeves-agent/src/observe.rs)
+[Task observations](../../runtime/crates/jeeves-verification/src/observe.rs)
 
 **Model requests and context.** Record each request's purpose, execution owner, termination and
 provider-reported usage. At the adapter boundary normalize full input, output and cache breakdown.
@@ -201,7 +201,7 @@ documents, the tested version and observed checks for code, and a service receip
 send. Record subjective review separately from mechanical checks. An acceptance command runs under
 normal execution policy. Failed criteria drive correction in the same task and remain visible
 alongside the later measurement.
-[Verifier](../../runtime/crates/jeeves-agent/src/verify.rs) ·
+[Verifier](../../runtime/crates/jeeves-verification/src/verify.rs) ·
 [Delivery regression](../../runtime/crates/jeeves-app-server/src/interaction/tests/deliverables.rs)
 
 ## 5. Acceptance evidence

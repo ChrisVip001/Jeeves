@@ -92,7 +92,7 @@ pub(crate) async fn drive_task(
     let mut goal_condition = task.as_ref().and_then(|task| task.goal_condition.clone());
     let acceptance = match task
         .as_ref()
-        .map(|task| jeeves_agent::verify::parse_checked(&task.acceptance_json))
+        .map(|task| jeeves_verification::verify::parse_checked(&task.acceptance_json))
         .transpose()
     {
         Ok(acceptance) => acceptance.unwrap_or_default(),
@@ -327,7 +327,7 @@ pub(crate) async fn drive_task(
         }
 
         let worked = full.result.tool_calls.iter().any(|call| call.ok());
-        if let Some(reason) = jeeves_agent::verify::failure_summary(&checks) {
+        if let Some(reason) = jeeves_verification::verify::failure_summary(&checks) {
             let who = task_id.as_deref().unwrap_or("(no task)");
             if progress.stalled(&reason, worked) {
                 let reason = format!("No progress after {round_no} rounds: {reason}");

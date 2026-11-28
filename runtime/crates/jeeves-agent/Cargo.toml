@@ -1,28 +1,14 @@
 [package]
 name = "jeeves-agent"
 version.workspace = true
-rust-version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
-description = "Jeeves's deterministic core: acceptance facts, tool observations, execution plans. No protocol, no network."
-
-[lib]
-name = "jeeves_agent"
-path = "src/lib.rs"
-doctest = false
-
-[dev-dependencies]
-sqlx = { workspace = true }
-tempfile = { workspace = true }
-tokio = { workspace = true }
+description = "Model-assisted planning strategy for task execution"
 
 [dependencies]
-chrono = { workspace = true }
-serde = { workspace = true }
-jeeves-provider = { workspace = true }
-jeeves-protocol = { workspace = true }
-jeeves-state = { workspace = true }
-serde_json = { workspace = true }
+jeeves-provider.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
