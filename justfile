@@ -410,6 +410,10 @@ smoke-browser:
 smoke-weekly-report: build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-weekly-report.py
 
+# Count actual message POSTs while killing the scheduled worker around remote acceptance.
+smoke-periodic-feishu: build
+    {{ python }} {{ justfile_directory() }}/scripts/smoke-periodic-feishu.py
+
 # Idle resident MCP OAuth renewal against a loopback token issuer.
 smoke-mcp-renewal: build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-mcp-renewal.py

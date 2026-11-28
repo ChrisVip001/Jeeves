@@ -138,8 +138,14 @@ Phase 0 评审提出先在独立分支替换一个执行入口，覆盖 C01 的�
 
 用第 9 节同一份盘点材料、同一交办指令和真实 DeepSeek Flash 在浏览器工作台复验三次。三份下载的摘要均写出松塔仓位、实物 37 件、差异 2 件，均未推断处理状态。正常、收件前中断和收件后中断分别发出 4、6、6 次真实请求。回归用例同时检查件数及处理状态。此结果覆盖该样本。[生成指令](../../../runtime/crates/jeeves-engine-local/src/react.rs) · [复验脚本](../../../scripts/smoke-workbench-document.py)
 
-已登记的 interval 或 cron 私密文字提醒由周期时钟触发。领取时冻结原文及截止时间；已启用委托的版本授权同一到期时点的一次原文交付。执行复用第 8、9 节的 Engine 和独立收件库，读回字节后才写入原有报告视图。其他交付目标继续使用其原有适配器。[时点领取](../../../runtime/crates/jeeves-state/src/responsibility_runs.rs) · [执行与投影](../../../runtime/crates/jeeves-app-server/src/responsibility/periodic.rs)
+已登记的 interval 或 cron 私密文字提醒由周期时钟触发。领取时冻结原文及截止时间；已启用委托的版本授权同一到期时点的一次原文交付。执行复用第 8、9 节的 Engine 和独立收件库，读回字节后才写入原有报告视图。后续飞书路径迁移见第 11 节。[时点领取](../../../runtime/crates/jeeves-state/src/responsibility_runs.rs) · [执行与投影](../../../runtime/crates/jeeves-app-server/src/responsibility/periodic.rs)
 
 在隔离目录直接登记委托，使用真实 Runtime 时钟，将同一到期时点重复送入调度。SQLite 写锁分别把进程停在派发已记账、收件为 0 份，以及收件已提交、报告尚未结算的位置。在锁内强制终止进程再重启。两例均只有一条唤醒、一条报告、一次接收插入；收件后恢复保留原回执。推进至下一时点后，两次提醒各有独立回执。另两例在中断期间将委托置为暂停且提升版本：收件前暂停最终为 0 份，收件后暂停保留 1 份。周期用例模型请求均为 0。[可复现进程测试](../../../scripts/smoke-periodic-reminder.py)
 
 本阶段的新库和历史增量库都可能显示版本 25。打开数据库时先比对首条迁移校验和，再决定是否需要迁移前快照。对从历史 SQL 重建、带一条既有事项的 v24、v25 临时库分别完成了备份、导入与逐表比对。
+
+## 11. 周期任务外部发送
+
+固定间隔和 cron 的飞书文字提醒在领取时点时进入私密提醒使用的同一个 Engine，两种飞书交付配置均已接入。审批卡展示账号、收件人及完整正文。适配器在消息 POST 前登记一次发送尝试，取得消息 ID 后将 ID 与待核回执一起持久化。[时点领取](../../../runtime/crates/jeeves-state/src/responsibility_runs.rs) · [飞书收件适配器](../../../runtime/crates/jeeves-app-server/src/responsibility/periodic/feishu.rs) · [人工核对与恢复](../../operations.zh.md#周期委托升级)
+
+运行 `just smoke-periodic-feishu`，回环接收端在应答前统计每个消息 POST。测试在等待审批时及重启后重复触发同一时点，并用接收端实际收到的消息核对报告。在取令牌时杀掉进程，当时消息 POST 为零，恢复需重新审批。接收端收件后、应答前杀进程，最终只有一次 POST，委托暂停。消息 ID 已保存后杀进程，恢复只增加一次 GET。另测发送应答丢失、读回应答丢失、正文不符、POST 重定向、拒绝审批和审批预览后更换账号。后一到期时点独立请求审批。上述测试使用真实渠道代码和隔离账号，模型请求均为零。[进程故障测试](../../../scripts/smoke-periodic-feishu.py)
