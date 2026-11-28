@@ -237,3 +237,18 @@ Assistant 判断一条消息应答复审批、保存私密草稿、续办原事�
 两次真实模型周报均生成一次、向受控接收端 POST 一次。生成后重启沿用原审批内容，通过一次回读确认交付。丢失发送应答时，该次委托停在待核对。两份周报均区分了已完成的 12 项审查与待独立核实的 2 项发现。[周报验收](../../../scripts/smoke-weekly-report.py)
 
 第 5 节的双供应方对照和独立盲评仍需第二条获准的真实模型路由和费用预算。真机与托管上线验收分别需要对应环境。本地演练验证了导入与回滚，生产切换另行授权。
+
+## 26. app-server 宿主中的通用任务执行
+
+第 25 节在 `12ad480` 上验证了多条完整任务。此次把同一个工作台任务从两个宿主入口分别追到终态，复现了以下遗漏。验证使用实际进程、临时数据库、受控模型响应及独立计数的本地收件端。
+
+| 边界 | 复现的缺陷 | 当前归属与故障证据 |
+| --- | --- | --- |
+| 执行 | 文档检查点丢失也会抹去选择执行者的依据。通用任务缺失检查点后可以另起一轮。 | 准入事务固定每次运行的执行者，同时保存检查点和开始事件。两方均不能接管对方的运行。删除文档检查点后，任务停下，新增模型请求和交付均为零。[运行准入](../../../runtime/crates/jeeves-state/src/admission.rs) · [数据库约束](../../../runtime/crates/jeeves-state/migrations/0039_task_executor.sql) · [通用恢复测试](../../../runtime/crates/jeeves-app-server/src/task/recovery_tests.rs) |
+| 审批 | 重启后工作台能看到待审文档，在主聊天批准却无法生效。 | 主聊天和 RPC 使用同一条审批命令，按持久化运行记录找到执行者。重放聊天请求、再从卡片提交相反决定，最终只有一条审批决定和一次交付。[审批入口](../../../runtime/crates/jeeves-app-server/src/pending_approvals.rs) · [工作台故障测试](../../../scripts/smoke-workbench-document.py) |
+| 恢复与副作用 | 通用发送工具已将内容送达，本地写回结果失败却被报为模型失败。取消停下的任务后也无法再补录收件方证据。 | 两类策略均先记录派发，再调用适配器。写操作结果无法确认时停止后续操作。重启后接收端只有一份，后续归档未执行，取消任务后仍可登记人工核对结果。若派发记录未写成，发送为零。[Engine 派发边界](../../../runtime/crates/jeeves-engine/src/effect.rs) · [通用 ReAct](../../../runtime/crates/jeeves-loop/src/lib.rs) · [进程测试](../../../scripts/smoke-runtime-contract.py) |
+| 结算与依赖 | 通用运行写入失败仍可返回取消成功。文档完成时可能缺少运行事件，也无法唤醒等待它的通用任务。 | 两种策略通过同一事务保存任务状态、终态事件和所有者回执。收件后注入事件写入故障，重启后只留下一个收件产物和一份验收完成回执。另一个用例只启动一次下游任务。取消提交失败时保留原等待记录和检查点。模型报错又遇到失败回执写入故障时，通用任务仍保留检查点供核对。等待事件与终态事件也分别记录。[任务事务](../../../runtime/crates/jeeves-state/src/tasks.rs) · [依赖唤醒](../../../runtime/crates/jeeves-app-server/src/task/mod.rs) · [取消故障测试](../../../runtime/crates/jeeves-app-server/src/task/waits_tests.rs) |
+
+**仍有差异的部分。** 通用 ReAct 由宿主提供模型、权限及工具，逐项保存工具结果。审阅交付冻结获准的内容，可向指定收件端查证。两者分别读取各自的检查点和授权证据。宿主按准入时绑定的运行身份选择适配器，从同一数据库快照分配恢复工作。独立二进制覆盖文档 ReAct 和确定性流程。要在其中执行任意通用工具任务，仍需装配对应的宿主适配器。[恢复清单](../../../runtime/crates/jeeves-state/src/checkpoints.rs) · [审阅交付](../../../runtime/crates/jeeves-engine/src/workflow.rs) · [独立进程测试](../../../runtime/crates/jeeves-engine-local/tests/process.py)
+
+第 2 节的其余条目沿用第 25 节记录的 Assistant 交办、能力包、上下文计量与外壳边界。本次将版本 21 的开发数据两次导入版本 39，保留 240 条消息、13 次运行、303 条操作、110 条审批和 295 条模型请求。损坏的导入包被拒绝，回滚通过。飞书周期任务和周报使用受控接收端。双供应商真实模型比较、真机和托管环境的排空与唤醒仍需各自的验收环境。[导入演练](../../../scripts/smoke-storage-cutover.py) · [周期飞书](../../../scripts/smoke-periodic-feishu.py) · [周报](../../../scripts/smoke-weekly-report.py)
