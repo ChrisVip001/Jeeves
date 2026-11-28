@@ -156,6 +156,9 @@ async fn process(server: &Server, key: &str) -> Result<()> {
             ("needs_attention", reason, String::new())
         }
     };
+    if status == "needs_attention" {
+        jeeves_state::Checkpoints::review_on(&mut tx, key, Some(key), &detail).await?;
+    }
     let file = (status == "produced" && job.delivery != Delivery::Quiet)
         .then(|| format!("schedule-{}-{}.md", job.name, at.format("%Y%m%d-%H%M")));
     let body = if file.is_some() {

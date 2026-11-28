@@ -94,6 +94,13 @@ impl Responsibilities<'_> {
 
     /// Retain outstanding wakes for review. Resuming cannot deliver a wake from before a stop.
     async fn stop_wakes(tx: &mut sqlx::SqliteConnection, id: &str) -> sqlx::Result<()> {
+        sqlx::query("INSERT INTO responsibility_runs(wake_key,responsibility_id,status,outcome,detail)
+            SELECT w.source_key,?1,'draft','skipped','Authorization changed before the worker started'
+            FROM wake_inbox w JOIN trigger_executions e ON e.wake_key=w.source_key
+            WHERE w.target_task='responsibility:'||?1 AND w.state='pending' AND e.phase IN ('ready','leased') ON CONFLICT(wake_key) DO UPDATE SET status='draft',outcome='skipped',detail=excluded.detail WHERE responsibility_runs.status='preparing'")
+            .bind(id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE trigger_executions SET phase='settled',result=json_object('Skipped','Authorization changed before the worker started')
+            WHERE phase IN ('ready','leased') AND wake_key IN (SELECT wake_key FROM responsibility_runs WHERE responsibility_id=? AND outcome='skipped')").bind(id).execute(&mut *tx).await?;
         sqlx::query(
             "UPDATE wake_inbox SET state='reconcile', settled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
              WHERE target_task=? AND state='pending'",

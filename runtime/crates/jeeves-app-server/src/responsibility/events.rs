@@ -161,6 +161,9 @@ pub(crate) async fn admit(
                 "Event identity reused with different content or cursor",
             ));
         }
+        sqlx::query("UPDATE responsibility_event_positions SET duplicates=duplicates+1 WHERE source=? AND event_type=? AND event_id=?")
+            .bind(&input.source).bind(&input.event_type).bind(&input.event_id).execute(&mut *tx).await.map_err(internal)?;
+        tx.commit().await.map_err(internal)?;
         eprintln!("(jeeves) duplicate event on {} skipped", input.source);
         return Ok(ResponsibilityEventReceipt {
             admitted: 0,
@@ -207,6 +210,7 @@ pub(crate) async fn admit(
         WHERE status='active' AND expires_ms>? AND json_extract(plan_json,'$.trigger.kind')='event'
         AND json_extract(plan_json,'$.trigger.source')=? AND json_extract(plan_json,'$.trigger.eventType')=?",
     ).bind(ms).bind(&input.source).bind(&input.event_type).fetch_all(&mut *tx).await.map_err(internal)?;
+    let subscribers = rows.len();
     let mut admitted = 0;
     for (id, revision, enabled_at) in rows {
         use jeeves_state::responsibility_runs::{Occurrence, admit_on};
@@ -238,9 +242,25 @@ pub(crate) async fn admit(
         .map_err(internal)?
             && skip.is_none()
         {
+            let work=sqlx::query_as::<_,jeeves_state::responsibility_runs::Work>(
+                "SELECT w.source_key AS wake_key,r.id AS responsibility_id,r.plan_json,w.event_json,w.due_ms,r.budget_json,r.expires_ms,w.created_at
+                 FROM wake_inbox w JOIN responsibilities r ON w.target_task='responsibility:'||r.id WHERE w.source_key=?")
+                .bind(&key).fetch_one(&mut *tx).await.map_err(internal)?;
+            super::admission::bind_action(&mut tx, &work)
+                .await
+                .map_err(internal)?;
             admitted += 1;
         }
     }
+    let disposition = if subscribers == 0 {
+        "No active matching responsibility"
+    } else if admitted == 0 {
+        "Skipped; see the per-occurrence report"
+    } else {
+        "Admitted; see the per-occurrence report"
+    };
+    sqlx::query("UPDATE responsibility_event_positions SET disposition=? WHERE source=? AND event_type=? AND event_id=?")
+        .bind(disposition).bind(&input.source).bind(&input.event_type).bind(&input.event_id).execute(&mut *tx).await.map_err(internal)?;
     tx.commit().await.map_err(internal)?;
     eprintln!(
         "(jeeves) event on {} settled; {admitted} responsibilities queued",

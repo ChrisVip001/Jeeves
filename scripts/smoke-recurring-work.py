@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 from queue import Queue
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -146,7 +147,11 @@ class Source(web.fixture.Provider):
                 args.update(
                     action="amend",
                     expectedRevision=1,
-                    fields={"plan": digest_plan("0 15 * * 4", ["calendar"], "nextWeek", "paragraphs")},
+                    fields={
+                        "plan": digest_plan(
+                            "0 15 * * 4", ["calendar"], "nextWeek", "paragraphs"
+                        )
+                    },
                 )
             elif PAUSE in user:
                 args.update(action="pause", expectedRevision=2)
@@ -157,7 +162,10 @@ class Source(web.fixture.Provider):
                     fields={
                         "purpose": "工作安排",
                         "plan": digest_plan(
-                            "0 15 * * 5", ["calendar", "openTasks"], "nextWeek", "paragraphs"
+                            "0 15 * * 5",
+                            ["calendar", "openTasks"],
+                            "nextWeek",
+                            "paragraphs",
                         ),
                     },
                 )
@@ -285,6 +293,18 @@ def event_work(home, managed):
                 "SELECT count(*) FROM responsibility_event_positions"
             ).fetchone() == (1,)
             baseline = db.execute("SELECT count(*) FROM model_requests").fetchone()
+            db.executescript("""
+                CREATE TABLE action_attempts(wake_key TEXT);
+                CREATE TRIGGER count_action AFTER UPDATE OF phase ON trigger_executions
+                WHEN NEW.phase='executing' AND OLD.phase='leased'
+                BEGIN INSERT INTO action_attempts VALUES(NEW.wake_key); END;
+                CREATE TRIGGER hold_match AFTER INSERT ON trigger_executions
+                WHEN NEW.wake_key LIKE '%:message-3'
+                BEGIN UPDATE trigger_executions SET phase='leased',generation=1,lease_until=unixepoch()+3600 WHERE wake_key=NEW.wake_key; END;
+                CREATE TRIGGER fail_handoff BEFORE INSERT ON periodic_runs
+                WHEN NEW.wake_key LIKE '%:message-3' BEGIN SELECT RAISE(ABORT,'injected receiver handoff fault'); END;
+            """)
+
             no_sender = event(1, sender="other@example.test")
             no_pdf = event(2, mime="text/plain")
             matched = event(3)
@@ -303,6 +323,35 @@ def event_work(home, managed):
                     "SELECT coalesce(outcome,status) FROM responsibility_runs ORDER BY rowid"
                 ).fetchall()
 
+            def restart():
+                nonlocal runtime
+                os.killpg(runtime.pid, signal.SIGKILL)
+                runtime.wait(timeout=20)
+                runtime = web.start_runtime(home, port)
+                ready()
+
+            assert db.execute(
+                "SELECT count(*) FROM action_attempts WHERE wake_key LIKE '%:message-3'"
+            ).fetchone() == (0,)
+            db.execute(
+                "UPDATE trigger_executions SET lease_until=0 WHERE phase='leased'"
+            )
+            restart()
+            for _ in range(200):
+                row = db.execute(
+                    "SELECT phase,generation FROM trigger_executions WHERE wake_key LIKE '%:message-3'"
+                ).fetchone()
+                if row == ("prepared", 2):
+                    break
+                time.sleep(0.1)
+            else:
+                raise AssertionError(("missing prepared event", row))
+            assert db.execute(
+                "SELECT count(*) FROM chat_log WHERE source LIKE '%:message-3'"
+            ).fetchone() == (0,)
+            restart()
+            assert post(matched) == {"admitted": 0, "duplicate": True}
+            db.execute("DROP TRIGGER fail_handoff")
             for _ in range(150):
                 if runs() == [("skipped",), ("skipped",), ("confirmed",)]:
                     break
@@ -331,6 +380,15 @@ def event_work(home, managed):
                 runs() == [("skipped",), ("skipped",), ("confirmed",)]
                 and not provider.outbound
             )
+            assert db.execute(
+                "SELECT count(*) FROM action_attempts WHERE wake_key LIKE '%:message-3'"
+            ).fetchone() == (1,)
+            assert db.execute(
+                "SELECT DISTINCT detail FROM responsibility_runs WHERE outcome='skipped'"
+            ).fetchall() == [("No matching records",)]
+            assert db.execute(
+                "SELECT disposition FROM responsibility_event_positions WHERE event_id='message-4'"
+            ).fetchone() == ("No active matching responsibility",)
             print(
                 json.dumps(
                     dict(

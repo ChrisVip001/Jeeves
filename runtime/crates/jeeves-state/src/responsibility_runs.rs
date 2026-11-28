@@ -1,7 +1,7 @@
 //! A scheduled wake may be attempted once. Keep the proposal and the result across restarts.
 use sqlx::{FromRow, SqlitePool};
 
-#[derive(FromRow)]
+#[derive(FromRow, serde::Serialize, serde::Deserialize)]
 pub struct Work {
     pub wake_key: String,
     pub plan_json: String,
@@ -69,54 +69,27 @@ const LEASE_MS: i64 = 30_000;
 pub async fn active(pool: &SqlitePool, key: &str, now: i64) -> sqlx::Result<bool> {
     sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM responsibility_runs p JOIN wake_inbox w ON w.source_key=p.wake_key
         JOIN responsibilities r ON r.id=p.responsibility_id
-        WHERE p.wake_key=? AND p.status='preparing' AND p.lease_until_ms>? AND w.state='pending'
+        WHERE p.wake_key=? AND p.status='preparing' AND EXISTS(SELECT 1 FROM trigger_executions e WHERE e.wake_key=p.wake_key AND e.phase='executing' AND e.lease_until*1000>?) AND w.state='pending'
           AND r.status='active' AND r.revision=w.responsibility_revision AND r.expires_ms>?)")
         .bind(key).bind(now).bind(now).fetch_one(pool).await
 }
 
-pub async fn heartbeat(pool: &SqlitePool, key: &str, now_ms: i64) -> sqlx::Result<bool> {
-    let updated = sqlx::query(
-        "UPDATE responsibility_runs SET lease_until_ms=?
-         WHERE wake_key=? AND status IN ('preparing','awaiting','sending') AND lease_until_ms>?
-         AND (status!='preparing' OR progress_ms>?)
-         AND EXISTS(SELECT 1 FROM wake_inbox w JOIN responsibilities r ON r.id=responsibility_id
-                    WHERE w.source_key=wake_key AND w.state='pending' AND r.status='active'
-                    AND r.revision=w.responsibility_revision AND r.expires_ms>?)",
-    )
-    .bind(now_ms + LEASE_MS)
-    .bind(key)
-    .bind(now_ms)
-    .bind(now_ms - 90_000)
-    .bind(now_ms)
-    .execute(pool)
-    .await?;
-    Ok(updated.rows_affected() == 1)
-}
-
 pub async fn record_tools(pool: &SqlitePool, key: &str, tools: i32) -> sqlx::Result<()> {
-    sqlx::query(
-        "UPDATE responsibility_runs SET tools_used=? WHERE wake_key=? AND status='preparing'",
+    let updated=sqlx::query(
+        "UPDATE responsibility_runs SET tools_used=? WHERE wake_key=? AND status='preparing'
+         AND NOT EXISTS(SELECT 1 FROM trigger_executions e WHERE e.wake_key=responsibility_runs.wake_key
+           AND (e.phase!='executing' OR e.lease_until<=unixepoch()))",
     )
     .bind(tools)
     .bind(key)
     .execute(pool)
     .await?;
+    if updated.rows_affected() != 1 {
+        return Err(sqlx::Error::Protocol(
+            "Occurrence no longer owns the tool budget".into(),
+        ));
+    }
     Ok(())
-}
-
-pub async fn outcome(
-    pool: &SqlitePool,
-    key: &str,
-    status: &str,
-    detail: &str,
-    body: Option<&str>,
-    tools: i32,
-) -> sqlx::Result<()> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query("UPDATE responsibility_runs SET body=?,tools_used=?,outcome=? WHERE wake_key=? AND status='preparing'")
-        .bind(body).bind(tools).bind(status).bind(key).execute(&mut *tx).await?;
-    finish_on(&mut tx, key, "draft", detail, 0).await?;
-    tx.commit().await
 }
 
 pub struct Occurrence<'a> {
@@ -212,7 +185,8 @@ pub async fn recover_before(pool: &SqlitePool, cutoff: Option<i64>) -> sqlx::Res
     let keys: Vec<String> = sqlx::query_scalar(
         "UPDATE responsibility_runs SET status='review',detail='Interrupted attempt; verify before any further delivery'
          WHERE status IN ('preparing','awaiting','sending') AND (? IS NULL OR lease_until_ms<=?)
-         AND NOT EXISTS(SELECT 1 FROM periodic_runs p WHERE p.wake_key=responsibility_runs.wake_key) RETURNING wake_key")
+         AND NOT EXISTS(SELECT 1 FROM periodic_runs p WHERE p.wake_key=responsibility_runs.wake_key)
+         AND NOT EXISTS(SELECT 1 FROM trigger_executions e WHERE e.wake_key=responsibility_runs.wake_key) RETURNING wake_key")
         .bind(cutoff).bind(cutoff).fetch_all(&mut *tx).await?;
     for key in &keys {
         sqlx::query("UPDATE wake_inbox SET state='reconcile',settled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')

@@ -57,6 +57,17 @@ pub(super) async fn unfinished(pool: &SqlitePool) -> Result<Option<String>> {
 }
 
 pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Result<()> {
+    let lock = server.session_write_lock(&format!("periodic:{key}"));
+    let _owner = lock.lock().await;
+    let pending: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM responsibility_runs WHERE wake_key=? AND status='preparing')",
+    )
+    .bind(key)
+    .fetch_one(&server.pool)
+    .await?;
+    if !pending {
+        return Ok(());
+    }
     let started = std::time::Instant::now();
     let row: PeriodicRow = sqlx::query_as(
         "SELECT input,generate_report,revision,checkpoint,deadline_ms,delivery_kind,recipient FROM periodic_runs WHERE wake_key=?",

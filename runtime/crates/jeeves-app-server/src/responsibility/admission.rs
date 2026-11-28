@@ -15,7 +15,7 @@ pub(crate) struct Claim {
 
 pub(super) enum Route {
     Engine,
-    Adapter(ResponsibilityPlan),
+    Action,
     Invalid(String),
 }
 
@@ -114,7 +114,10 @@ pub(crate) async fn take(pool: &SqlitePool, now: i64) -> Result<Option<Claim>> {
                 .execute(&mut *tx).await?;
                 Route::Engine
             }
-            Ok(None) => Route::Adapter(plan),
+            Ok(None) => {
+                bind_action(&mut tx, &work).await?;
+                Route::Action
+            }
             Err(error) => Route::Invalid(error.to_string()),
         },
         Err(error) => Route::Invalid(error.to_string()),
@@ -123,8 +126,18 @@ pub(crate) async fn take(pool: &SqlitePool, now: i64) -> Result<Option<Claim>> {
     Ok(Some(Claim { work, route }))
 }
 
+pub(super) async fn bind_action(conn: &mut sqlx::SqliteConnection, work: &Work) -> Result<()> {
+    jeeves_react_runtime::triggers::bind(
+        conn,
+        &work.wake_key,
+        "action",
+        &serde_json::to_string(work)?,
+    )
+    .await
+}
+
 pub(super) async fn stage_output(
-    pool: &SqlitePool,
+    conn: &mut sqlx::SqliteConnection,
     key: &str,
     delivery: &Delivery,
     body: &str,
@@ -133,17 +146,22 @@ pub(super) async fn stage_output(
 ) -> Result<()> {
     let (kind, recipient) =
         destination(delivery).ok_or_else(|| anyhow::anyhow!("Unsupported recurring delivery"))?;
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("INSERT INTO periodic_runs(wake_key,input,deadline_ms,delivery_kind,recipient) VALUES(?,?,?,?,?)")
-        .bind(key).bind(body).bind(deadline).bind(kind).bind(recipient).execute(&mut *tx).await?;
-    let stored = sqlx::query("UPDATE responsibility_runs SET body=?,tools_used=? WHERE wake_key=?
-        AND lease_until_ms>unixepoch('subsec')*1000 AND EXISTS(SELECT 1 FROM authorized_periodic_runs WHERE wake_key=?)")
-        .bind(body).bind(tools_used).bind(key).bind(key).execute(&mut *tx).await?;
+        .bind(key).bind(body).bind(deadline).bind(kind).bind(recipient).execute(&mut *conn).await?;
+    let stored = sqlx::query(
+        "UPDATE responsibility_runs SET body=?,tools_used=? WHERE wake_key=?
+        AND EXISTS(SELECT 1 FROM authorized_periodic_runs WHERE wake_key=?)",
+    )
+    .bind(body)
+    .bind(tools_used)
+    .bind(key)
+    .bind(key)
+    .execute(&mut *conn)
+    .await?;
     anyhow::ensure!(
         stored.rows_affected() == 1,
         "Responsibility changed or expired before delivery"
     );
-    tx.commit().await?;
     Ok(())
 }
 

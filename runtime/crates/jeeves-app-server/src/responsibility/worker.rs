@@ -9,8 +9,9 @@ use chrono::{DateTime, Utc};
 use jeeves_protocol::{
     BudgetView, ResponsibilityPlan, ResponsibilityReportsResponse, WeeklyReportView,
 };
+use jeeves_react_runtime::triggers::{self, Product};
 use jeeves_state::responsibility_runs::{self as store, Work};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(crate) async fn reports(server: &Server, id: &str) -> Result<ResponsibilityReportsResponse> {
     let rows = store::list(&server.pool, id).await?;
@@ -76,6 +77,10 @@ async fn next_work(server: &Server, sink: &EventSink, now: i64) -> Result<bool> 
         super::periodic::process(server, sink, &key).await?;
         return Ok(true);
     }
+    if let Some(key) = triggers::pending(&server.pool, "action").await?.first() {
+        action_run(server, sink, key).await?;
+        return Ok(true);
+    }
     let Some(work) = admission::take(&server.pool, now).await? else {
         return Ok(false);
     };
@@ -85,68 +90,91 @@ async fn next_work(server: &Server, sink: &EventSink, now: i64) -> Result<bool> 
 
 pub(crate) async fn process(server: &Server, sink: &EventSink, claim: &Claim) -> Result<()> {
     let work = &claim.work;
-    let plan = match &claim.route {
-        Route::Engine => return super::periodic::process(server, sink, &work.wake_key).await,
-        Route::Adapter(plan) => plan,
+    match &claim.route {
+        Route::Engine => super::periodic::process(server, sink, &work.wake_key).await,
+        Route::Action => action_run(server, sink, &work.wake_key).await,
         Route::Invalid(reason) => {
-            eprintln!(
-                "(jeeves) responsibility {} needs review: {reason}",
-                work.wake_key
-            );
-            return Ok(store::finish(&server.pool, &work.wake_key, "review", reason, 0).await?);
+            Ok(store::finish(&server.pool, &work.wake_key, "review", reason, 0).await?)
         }
-    };
-    let started = Instant::now();
-    let budget: BudgetView = serde_json::from_str(&work.budget_json)?;
-    let remaining = (work.expires_ms - Utc::now().timestamp_millis()).max(0) as u64;
-    let max_wall = budget
-        .wall_ms
-        .map_or(remaining, |limit| remaining.min(limit as u64));
-    let execution = tokio::time::timeout(
-        Duration::from_millis(max_wall),
-        prepare_output(
-            server,
-            work,
-            plan,
-            &budget,
-            Utc::now()
-                .timestamp_millis()
-                .saturating_add(max_wall as i64),
-        ),
-    );
-    tokio::pin!(execution);
-    let result = loop {
-        tokio::select! {
-            result = &mut execution => break result,
-            () = tokio::time::sleep(Duration::from_secs(10)) => {
-                if !store::heartbeat(&server.pool, &work.wake_key, Utc::now().timestamp_millis()).await? {
-                    break Ok(Err(anyhow::anyhow!("Execution lease lost, responsibility changed, or no progress; review required")));
-                }
-            }
-        }
-    };
-    let detail = match result {
-        Ok(Ok(true)) => return super::periodic::process(server, sink, &work.wake_key).await,
-        Ok(Ok(false)) => return Ok(()),
-        Ok(Err(error)) => error.to_string(),
-        Err(_) => {
-            "Wall budget or responsibility deadline reached; check the action before retrying"
-                .into()
-        }
-    };
-    let status = "review";
-    store::finish(
-        &server.pool,
-        &work.wake_key,
-        status,
-        &detail,
-        narrow(started.elapsed().as_millis() as i64),
+    }
+}
+
+async fn action_run(server: &Server, sink: &EventSink, key: &str) -> Result<()> {
+    let frozen: String = sqlx::query_scalar(
+        "SELECT input FROM trigger_executions WHERE wake_key=? AND kind='action'",
     )
+    .bind(key)
+    .fetch_one(&server.pool)
     .await?;
-    eprintln!(
-        "(jeeves) responsibility {}: {status} — {detail}",
-        work.wake_key
-    );
+    let work: Work = serde_json::from_str(&frozen)?;
+    let plan: ResponsibilityPlan = serde_json::from_str(&work.plan_json)?;
+    let budget: BudgetView = serde_json::from_str(&work.budget_json)?;
+    let deadline = |start: i64| {
+        budget.wall_ms.map_or(work.expires_ms, |wall| {
+            work.expires_ms.min(start.saturating_add(i64::from(wall)))
+        })
+    };
+    triggers::drive(&server.pool, key, async {
+        let start: i64 =
+            sqlx::query_scalar("SELECT started_ms FROM trigger_executions WHERE wake_key=?")
+                .bind(key)
+                .fetch_one(&server.pool)
+                .await?;
+        let remaining = deadline(start)
+            .saturating_sub(Utc::now().timestamp_millis())
+            .max(0) as u64;
+        tokio::time::timeout(
+            Duration::from_millis(remaining),
+            prepare_output(server, &work, &plan, &budget),
+        )
+        .await
+        .context(
+            "Wall budget or responsibility deadline reached; check the action before retrying",
+        )?
+    })
+    .await?;
+    let mut tx = server.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let Some(result) = triggers::project_on(&mut tx, key).await? else {
+        return Ok(());
+    };
+    let start: i64 =
+        sqlx::query_scalar("SELECT started_ms FROM trigger_executions WHERE wake_key=?")
+            .bind(key)
+            .fetch_one(&mut *tx)
+            .await?;
+    let end = deadline(start);
+    let authorized:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM responsibility_runs a JOIN wake_inbox w ON w.source_key=a.wake_key JOIN responsibilities r ON r.id=a.responsibility_id WHERE a.wake_key=? AND a.status='preparing' AND w.state='pending' AND r.status='active' AND r.revision=w.responsibility_revision AND ?>unixepoch('subsec')*1000)")
+        .bind(key).bind(end).fetch_one(&mut *tx).await?;
+    let result = if !authorized && matches!(result, Product::Body { .. }) {
+        Product::Blocked(
+            "Authorization changed or the occurrence deadline expired before delivery".into(),
+        )
+    } else {
+        result
+    };
+    let skipped = matches!(result, Product::Skipped(_));
+    let staged = matches!(result, Product::Body { .. });
+    match result {
+        Product::Body { body, tools } => {
+            admission::stage_output(&mut tx, key, &plan.delivery, &body, tools, end).await?
+        }
+        Product::Review(reason) => store::finish_on(&mut tx, key, "review", &reason, 0).await?,
+        Product::Blocked(reason) | Product::Skipped(reason) => {
+            let outcome = if skipped { "skipped" } else { "blocked" };
+            sqlx::query(
+                "UPDATE responsibility_runs SET outcome=? WHERE wake_key=? AND status='preparing'",
+            )
+            .bind(outcome)
+            .bind(key)
+            .execute(&mut *tx)
+            .await?;
+            store::finish_on(&mut tx, key, "draft", &reason, 0).await?;
+        }
+    }
+    tx.commit().await?;
+    if staged {
+        super::periodic::process(server, sink, key).await?;
+    }
     Ok(())
 }
 
@@ -155,8 +183,7 @@ async fn prepare_output(
     work: &Work,
     plan: &ResponsibilityPlan,
     budget: &BudgetView,
-    deadline: i64,
-) -> Result<bool> {
+) -> Result<Product> {
     let preflight = async {
         action::validate(plan, budget)?;
         action::preflight(server, plan)?;
@@ -175,18 +202,7 @@ async fn prepare_output(
     .await;
     let adapter = match preflight {
         Ok(adapter) => adapter,
-        Err(error) => {
-            store::outcome(
-                &server.pool,
-                &work.wake_key,
-                "blocked",
-                &error.to_string(),
-                None,
-                0,
-            )
-            .await?;
-            return Ok(false);
-        }
+        Err(error) => return Ok(Product::Blocked(error.to_string())),
     };
     let at = match work.due_ms {
         Some(due) => {
@@ -212,30 +228,11 @@ async fn prepare_output(
         &plan.action.config,
     )
     .await?;
-    ensure!(
-        Utc::now().timestamp_millis() < deadline,
-        "Responsibility deadline reached"
-    );
-    if let Some(body) = result.body {
-        admission::stage_output(
-            &server.pool,
-            &work.wake_key,
-            &plan.delivery,
-            &body,
-            result.tools_used,
-            deadline,
-        )
-        .await?;
-        return Ok(true);
-    }
-    store::outcome(
-        &server.pool,
-        &work.wake_key,
-        "skipped",
-        "No matching records",
-        None,
-        result.tools_used,
-    )
-    .await?;
-    Ok(false)
+    Ok(match result.body {
+        Some(body) => Product::Body {
+            body,
+            tools: result.tools_used,
+        },
+        None => Product::Skipped("No matching records".into()),
+    })
 }

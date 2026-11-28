@@ -18,7 +18,8 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-const USAGE: &str = "\nJeeves — your personal assistant\n\nUsage:\n    jeeves                terminal chat\n    jeeves schedule acknowledge <name>   release an interrupted scheduled slot (jobs themselves fire inside the Runtime)
+const USAGE: &str = "\nJeeves — your personal assistant\n\nUsage:\n    jeeves                terminal chat\n    jeeves schedule history <name>       inspect cron, responsibility or signed-source outcomes
+    jeeves schedule acknowledge <name>   release an interrupted scheduled slot (jobs themselves fire inside the Runtime)
     jeeves engine …       run or review a standalone document or general tool task
     jeeves home export|import <dir>   move this home (backup, another machine, local ⇄ cloud)
     jeeves memory         rebuild the plaintext memory library / backfill the ledger\n    jeeves connector …    list connectors; feishu login/status/send; calendar test\n    jeeves mcp …          list MCP servers; login runs browser OAuth; serve exposes memory as an MCP server\n    jeeves skill …        skills: list / export --to claude,codex / install <url|path> / update [index]\n    jeeves eval [path]    deterministic eval (offline 0/1, must be 100% to pass = release gate)\n    jeeves eval --replay  replay eval: recorded conversations + expected event sequences (reads evals/replay/)\n    jeeves judge [path]   one real model turn + a judge scores it (needs a key; the score never blocks a release)\n    jeeves research [path] research-quality: separate citation/review/overall scores on unseen sources (recorded only)\n    jeeves bench [path]   long-task benchmark: success rate and resume rate (recorded only, never blocks)\n    jeeves service …      install / uninstall / status / print a launchd or systemd user unit (nothing starts without --start)\n    jeeves runtime        start the private Runtime HTTP API\n    jeeves app-server     start the JSON-RPC server (stdin/stdout, newline-delimited JSON)\n    jeeves --version      print the version\n\nEnvironment:\n    JEEVES_HOME           state directory, ./.jeeves by default (state.db, SOUL.md, traces/ live here)\n    JEEVES_PORT           private Runtime port, 7777 by default\n";
@@ -149,19 +150,26 @@ async fn main() -> Result<()> {
             memory_cmd::run(&settings, &args).await
         }
         Some("schedule") => {
-            let mut settings = jeeves_config::Settings::from_env();
-            settings.home = home();
-            settings.ensure_home()?;
-            let server = jeeves_app_server::open(&settings).await?;
             let args: Vec<String> = std::env::args().skip(2).collect();
             match args.as_slice() {
                 [] => anyhow::bail!(
                     "jeeves schedule no longer runs a separate process: the Runtime (`jeeves app-server` / `jeeves runtime`) fires jobs. Use `jeeves schedule acknowledge <name>` to release an interrupted slot."
                 ),
+                [action, name] if action == "history" => {
+                    let rows =
+                        jeeves_state::schedule_completions::history(&home().join("state.db"), name)
+                            .await?;
+                    println!("{}", serde_json::to_string_pretty(&rows)?);
+                    Ok(())
+                }
                 [action, name] if action == "acknowledge" => {
+                    let mut settings = jeeves_config::Settings::from_env();
+                    settings.home = home();
+                    settings.ensure_home()?;
+                    let server = jeeves_app_server::open(&settings).await?;
                     jeeves_app_server::acknowledge_schedule(&server, name).await
                 }
-                _ => anyhow::bail!("Usage: jeeves schedule [acknowledge <name>]"),
+                _ => anyhow::bail!("Usage: jeeves schedule history|acknowledge <name>"),
             }
         }
         Some("runtime") => {

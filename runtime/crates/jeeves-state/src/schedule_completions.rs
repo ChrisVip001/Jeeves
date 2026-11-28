@@ -35,6 +35,32 @@ pub struct ScheduleOutputRow {
 pub struct ScheduleCompletions {
     pool: SqlitePool,
 }
+#[derive(FromRow, serde::Serialize)]
+pub struct TriggerHistory {
+    pub kind: String,
+    pub occurrence: String,
+    pub status: String,
+    pub detail: String,
+    pub duplicates: i64,
+}
+
+/// Read trigger dispositions while the resident Runtime retains its exclusive execution lock.
+pub async fn history(path: &std::path::Path, name: &str) -> Result<Vec<TriggerHistory>> {
+    use sqlx::Connection;
+    let mut conn = sqlx::SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(path)
+            .read_only(true),
+    )
+    .await?;
+    Ok(sqlx::query_as("SELECT kind,occurrence,status,detail,duplicates FROM (
+        SELECT 'cron' AS kind, minute AS occurrence,status,detail,0 AS duplicates,rowid AS seq FROM schedule_completions WHERE name=?1
+        UNION ALL SELECT 'cron',minute,'skipped',reason,0,rowid FROM schedule_skips WHERE name=?1
+        UNION ALL SELECT 'responsibility',wake_key,coalesce(outcome,status),detail,0,rowid FROM responsibility_runs WHERE responsibility_id=?1
+        UNION ALL SELECT 'signed event',event_type||':'||event_id,'received',coalesce(disposition,'Historical receipt'),duplicates,rowid FROM responsibility_event_positions WHERE source=?1
+    ) ORDER BY kind,seq DESC").bind(name).fetch_all(&mut conn).await?)
+}
+
 impl ScheduleCompletions {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }

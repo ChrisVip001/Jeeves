@@ -56,9 +56,12 @@ pub async fn drive(
             tokio::select! {
                 result=&mut execute=>break result.unwrap_or_else(|error|Product::Review(format!("{error:#}"))),
                 ()=tokio::time::sleep(std::time::Duration::from_secs(8))=>{
-                    let renewed=sqlx::query("UPDATE trigger_executions SET lease_until=unixepoch()+30 WHERE wake_key=? AND generation=? AND phase='executing' AND lease_until>unixepoch()")
+                    let renewed=sqlx::query("UPDATE trigger_executions SET lease_until=unixepoch()+30 WHERE wake_key=? AND generation=? AND phase='executing' AND lease_until>unixepoch()
+                        AND (kind='cron' OR EXISTS(SELECT 1 FROM wake_inbox w JOIN responsibilities r ON w.target_task='responsibility:'||r.id
+                            WHERE w.source_key=trigger_executions.wake_key AND w.state='pending' AND r.status='active' AND r.revision=w.responsibility_revision AND r.expires_ms>unixepoch('subsec')*1000
+                            AND started_ms>(unixepoch('subsec')-90)*1000))")
                         .bind(key).bind(generation).execute(pool).await?;
-                    ensure!(renewed.rows_affected()==1,"Trigger execution lease expired; stopped before delivery");
+                    ensure!(renewed.rows_affected()==1,"Trigger lease expired, authorization changed or preparation stalled; stopped before delivery");
                 }
             }
         };
@@ -85,4 +88,100 @@ pub async fn project_on(conn: &mut SqliteConnection, key: &str) -> Result<Option
     let result:Option<String>=sqlx::query_scalar("UPDATE trigger_executions SET phase='settled' WHERE wake_key=? AND phase='prepared' RETURNING result")
         .bind(key).fetch_optional(conn).await?;
     Ok(result.map(|s| serde_json::from_str(&s)).transpose()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    async fn fixture() -> (tempfile::TempDir, SqlitePool) {
+        let home = tempfile::tempdir().unwrap();
+        let pool = jeeves_state::open(&home.path().join("state.db"))
+            .await
+            .unwrap();
+        jeeves_state::WakeInbox::new(pool.clone())
+            .wake("wake", "fixture", "")
+            .await
+            .unwrap();
+        bind(&mut pool.acquire().await.unwrap(), "wake", "action", "{}")
+            .await
+            .unwrap();
+        (home, pool)
+    }
+
+    #[tokio::test]
+    async fn stale_owner_and_duplicate_drive_cannot_execute_or_project_twice() {
+        let (_home, pool) = fixture().await;
+        let old = claim(&pool, "wake").await.unwrap().unwrap();
+        sqlx::query("UPDATE trigger_executions SET lease_until=0")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let calls = AtomicUsize::new(0);
+        let drive_one = || {
+            drive(&pool, "wake", async {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok(Product::Body {
+                    body: "delivered".into(),
+                    tools: 0,
+                })
+            })
+        };
+        let (a, b) = tokio::join!(drive_one(), drive_one());
+        a.unwrap();
+        b.unwrap();
+        assert!(!start(&pool, "wake", old).await.unwrap());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let mut crash = pool.begin().await.unwrap();
+        assert!(project_on(&mut crash, "wake").await.unwrap().is_some());
+        crash.rollback().await.unwrap();
+        let mut retry = pool.begin().await.unwrap();
+        assert!(matches!(
+            project_on(&mut retry, "wake").await.unwrap(),
+            Some(Product::Body { .. })
+        ));
+        retry.commit().await.unwrap();
+        assert!(
+            project_on(&mut pool.acquire().await.unwrap(), "wake")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn worker_returning_after_dispatch_expiry_cannot_replace_review() {
+        let (_home, pool) = fixture().await;
+        let (entered, active) = tokio::sync::oneshot::channel();
+        let (release, wait) = tokio::sync::oneshot::channel();
+        let old = drive(&pool, "wake", async {
+            entered.send(()).unwrap();
+            wait.await.unwrap();
+            Ok(Product::Body {
+                body: "late".into(),
+                tools: 0,
+            })
+        });
+        let recovery = async {
+            active.await.unwrap();
+            sqlx::query("UPDATE trigger_executions SET lease_until=0")
+                .execute(&pool)
+                .await
+                .unwrap();
+            drive(&pool, "wake", async {
+                panic!("replayed dispatched execution")
+            })
+            .await
+            .unwrap();
+            release.send(()).unwrap();
+        };
+        let (returned, ()) = tokio::join!(old, recovery);
+        assert!(returned.is_err());
+        assert!(matches!(
+            project_on(&mut pool.acquire().await.unwrap(), "wake")
+                .await
+                .unwrap(),
+            Some(Product::Review(_))
+        ));
+    }
 }

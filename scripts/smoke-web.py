@@ -44,7 +44,7 @@ def start_runtime(home, port, extra_env=None):
     env.update(JEEVES_HOME=str(home), JEEVES_PORT=str(port), JEEVES_PROVIDER='ollama', JEEVES_OPS_TOKEN=RUNTIME_TOKEN, JEEVES_WRITE='1', JEEVES_SEARCH_DDG='0')
     env.update(extra_env or {})
     with (Path(home) / 'server.log').open('a') as log:
-        process = subprocess.Popen([str(binary), 'runtime'], env=env, stdout=log, stderr=subprocess.STDOUT)
+        process = subprocess.Popen([str(binary), 'runtime'], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     return process
 
 

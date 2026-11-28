@@ -160,6 +160,10 @@ impl Checkpoints {
         } else {
             false
         };
+        if let Some(run) = run_id {
+            let stale:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM trigger_executions WHERE kind='cron' AND wake_key=? AND (phase!='executing' OR lease_until<=unixepoch()))").bind(run).fetch_one(&mut *tx).await?;
+            anyhow::ensure!(!stale, "Cron worker no longer owns this execution");
+        }
         anyhow::ensure!(
             !paused || (!operations.is_empty() && operations.iter().all(|op| op.output.is_some())),
             "Task was paused before its next execution boundary"
@@ -284,7 +288,7 @@ impl Checkpoints {
         Ok(current)
     }
 
-    async fn review_on(
+    pub async fn review_on(
         conn: &mut sqlx::SqliteConnection,
         turn_id: &str,
         run_id: Option<&str>,
