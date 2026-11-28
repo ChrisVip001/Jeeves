@@ -387,7 +387,11 @@ Presets constrain model tools and session hooks. Conversation ledgers, usage rec
 
 ## Capability negotiation
 
-New shells call `session/capabilities` once at connection time. `protocolVersion` is bumped only on a breaking wire change; unsupported feature names come back explicitly rather than being ignored, so an older client talking to a newer engine never guesses. Platform and transport are diagnostic labels, never permission boundaries.
+The workbench calls authenticated `POST /api/session/capabilities` through the Go gateway. It uses the same contract as `session/capabilities` over stdio. Clients declare their integer wire revision in `protocolVersion` or omit it to discover the server revision. The optional `clientVersion` identifies the application release for diagnostics. On a match, `accepted` and `unsupported` partition the requested feature names. An explicit revision mismatch returns `INVALID_PARAMS` with `clientProtocolVersion` and `serverProtocolVersion` in `data`. Platform, transport and version confer no permissions.
+
+Both the workbench and the Runtime health probe check the revision in the reply. The workbench enables actions after compatibility is confirmed and keeps drafts across a retry. An incompatible child process fails startup or makes the running instance return HTTP 503 on its health check.
+
+Post `{"action":"runs","taskId":"…"}` to `/api/task` for the same history as `task/runs`. The generated `RunStatus` enum defines the six allowed values. An unknown stored status fails the entire read and leaves the underlying data available for investigation.
 
 ## Main human interaction
 

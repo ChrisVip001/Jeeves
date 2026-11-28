@@ -8,7 +8,7 @@
 
 像平常说话一样，把想办的事告诉 Jeeves。它可以回答问题、查价比较、改进程序，也能接手持续多天的复杂工作。你可以先说清情况，Jeeves 会提炼要达成的结果，再把带出处的比较、文件、经过测试的代码或已获授权操作的回执交回对话。[从对话到交付](docs/design/main-entry.zh.md)
 
-云端用户经统一网关登录。新工作区启动期间可以先写下要交办的事。Rust Runtime 按租户隔离任务与数据。源码可通过 `just local-up` 在本机浏览器使用。[架构](docs/architecture.zh.md) · [统一网关](gateway/README.zh.md) · [云端部署](control-plane/README.zh.md)
+云端用户经统一网关登录。新工作区启动期间可以先写下要交办的事。若工作台与 Runtime 协议版本不同，草稿会保留，修复版本后可重试。Rust Runtime 按租户隔离任务与数据。源码可通过 `just local-up` 在本机浏览器使用。[架构](docs/architecture.zh.md) · [统一网关](gateway/README.zh.md) · [云端部署](control-plane/README.zh.md)
 
 在对话中选工作目录、交办或续办事项并处理审批。即使未配置模型，也能答复待处理的审批。重启后，可以在主聊天或工作台审批卡上答复同一份待审文档。发送结果无法确认时，事项会保留操作记录，供你向收件方核对。事项回执列出本次执行中获准和被拒绝的操作。账号、设备和连接管理可从菜单打开。[工作台指南](docs/design/main-entry.zh.md)
 

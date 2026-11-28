@@ -356,7 +356,11 @@ SHA-256 一致；助手文本或不匹配的引文被拒绝。到期时间从原
 
 ## 能力协商
 
-新的外壳在连接时调用一次 `session/capabilities`。`protocolVersion` 只在破坏性协议变更时递增；不支持的能力名会明确返回，而不是被静默忽略，这样旧客户端连到新引擎时不必猜测。`platform` 与 `transport` 只是诊断标签，绝不是权限边界。
+工作台经已鉴权的 Go 网关调用 `POST /api/session/capabilities`，与 stdio 的 `session/capabilities` 共用协议。客户端在 `protocolVersion` 中声明它支持的整数版本；省略此字段可以发现服务端版本。`clientVersion` 是应用发布版本，仅供诊断。版本匹配时，`accepted` 与 `unsupported` 列出所声明能力的协商结果。显式版本不匹配时，Runtime 返回 `INVALID_PARAMS`，并在 `data` 中给出 `clientProtocolVersion` 和 `serverProtocolVersion`。平台、传输方式与版本都不授予权限。
+
+工作台和 Runtime 健康探测也检查实际响应版本。工作台只有确认兼容才启用操作，启动期间写下的草稿可在重试后继续。探测发现子进程版本不兼容时，启动失败；已启动实例的健康检查返回 HTTP 503。
+
+使用 `POST /api/task` 提交 `{"action":"runs","taskId":"…"}` 可读取与 `task/runs` 相同的历史。生成的 `RunStatus` 枚举限定六种状态。历史包含无法识别的状态时，整个读取返回错误，并保留原始数据用于核对。
 
 ## 主交互入口
 
