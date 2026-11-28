@@ -90,7 +90,7 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 ```text
 engine, evidence, schedule, workspace, protocol-noop-macros → ∅
 state      → engine, evidence, workspace
-react-runtime → config, engine, evidence, loop, protocol, provider, state, tools
+react-runtime → config, engine, evidence, loop, protocol, provider, research-pack, state, tools
 engine-local → config, engine
 engine-local [react] → loop, mcp, provider, react-runtime, state, tools
 protocol   → protocol-noop-macros, settings
@@ -119,7 +119,7 @@ cli        → app-server, config, connector, engine-local, eval, mcp, memory, o
 
 文档能力包选择单文件验收契约，并在人工审批前校验正文。收件后宿主独立读回工作区文件并执行验收。
 
-研究能力包负责解释商户价格和时刻表问题、收集网页观察并生成结论。宿主为长期任务提供研究存储，快速查询可在内存中完成。工具与执行循环通过独立证据库交换带类型的观察结果。
+公共研究包负责解析问题、记录网页正文、校验引文并生成报告。工作台与独立程序通过共享 ReAct 适配器打开已注册的流程。快速答复使用内存会话，长期任务按 Run 保存证据，只有明确续办未完成的研究才会关联上一次运行。执行循环向调用方提供观察记录和输出控制。[注册流程](../runtime/crates/jeeves-react-runtime/src/public_research.rs) · [运行证据迁移](../runtime/crates/jeeves-state/migrations/0045_public_research_runs.sql)
 
 对于注册的研究流程，共享 ReAct 适配器在准入时解析版本声明、绑定摘要，只向模型提供用户授权且由声明映射的调用。共享任务驱动在交付前按原 Run 的操作记录核实映射来源。各主题的规则与来源映射保存在已安装的声明中。[能力包注册](../runtime/crates/jeeves-react-runtime/src/capability_pack.rs) · [来源核验](../runtime/crates/jeeves-react-runtime/src/evidence_scope.rs)
 
@@ -157,7 +157,7 @@ cli        → app-server, config, connector, engine-local, eval, mcp, memory, o
 
 完整通知集见 [protocol.md](protocol.zh.md#turnstart-的通知序列)。
 
-独立程序和工作台都用[同一个轮次驱动器](../runtime/crates/jeeves-react-runtime/src/driver.rs)实测结果、决定补做或自检，并判断用户给定的目标条件。轮次切换在[同一事务](../runtime/crates/jeeves-react-runtime/src/round_ledger.rs)中保存验收证据、下一轮反馈、自检标记和连续停滞次数。重启从这个边界继续。需要命令验收或研究证据时，工作台提供获准的命令执行器和研究观测。
+独立程序和工作台都用[同一个轮次驱动器](../runtime/crates/jeeves-react-runtime/src/driver.rs)实测结果、决定补做或自检，并判断用户给定的目标条件。轮次切换在[同一事务](../runtime/crates/jeeves-react-runtime/src/round_ledger.rs)中保存验收证据、下一轮反馈、自检标记和连续停滞次数。重启从这个边界继续。需要命令验收时，工作台提供获准的执行器。
 
 验收补做与目标续跑会把用户原始委托和本轮反馈一起交给模型。检查点分别保存原始委托和当前轮的模型对话，恢复时可以接续对应轮次，历史中保留用户实际交办的内容。
 

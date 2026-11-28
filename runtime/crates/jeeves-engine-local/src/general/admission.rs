@@ -64,14 +64,13 @@ pub(super) async fn start(
                 .fetch_one(&mut *tx)
                 .await?;
         ensure!(
-            stored
-                == evidence_reads
-                    .as_ref()
-                    .map(serde_json::to_string)
-                    .transpose()?
-                && jeeves_react_runtime::evidence_scope::saved_pack(proof.as_deref())?.as_deref()
-                    == pack.map(|(_, id)| id)
-                && original == goal
+            jeeves_react_runtime::evidence_scope::same_grant(
+                stored.as_deref(),
+                proof.as_deref(),
+                evidence_reads.as_ref(),
+                pack.map(|(_, id)| id),
+                goal
+            )? && original == goal
                 && route == binding
                 && checks == acceptance
                 && goal_condition.as_deref() == condition
@@ -105,11 +104,12 @@ pub(super) async fn start(
         None,
     )
     .await?;
-    if let Some(reads) = evidence_reads {
+    if pack.is_some() || evidence_reads.is_some() {
         jeeves_react_runtime::evidence_scope::save(
             &mut tx,
             id,
-            &reads,
+            goal,
+            evidence_reads.as_ref(),
             acceptance,
             pack,
             registry.context("Missing evidence registry")?,

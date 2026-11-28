@@ -9,6 +9,7 @@ impl State {
             (questions.len() as u32 + 1).max(4)
         };
         Self {
+            quote_limit: MAX_QUOTE,
             bindings: vec![None; questions.len()],
             questions,
             price_queries: BTreeMap::new(),
@@ -253,7 +254,8 @@ impl State {
                 .filter(|observation| observation.valid_receipt())
                 .context("Unknown or unverified observation; fetch a source first")?;
             ensure!(
-                observation.matches_quote(&citation.quote),
+                citation.quote.chars().count() <= self.quote_limit
+                    && observation.matches_quote(&citation.quote),
                 "Quote is not an exact, bounded passage from the observation"
             );
             bodies.insert(observation.digest.as_str());

@@ -373,14 +373,25 @@ pub async fn run(turn: Turn<'_>) -> Result<LoopResult> {
 /// Preflight reads use normal admission, checkpointing and observation. An answer
 /// gate is independent of preflight; it can also review model-selected reads.
 pub async fn run_with_evidence(
-    mut turn: Turn<'_>,
+    turn: Turn<'_>,
     preflight: Option<WebPreflight>,
     gate: Option<evidence::AnswerGate<'_>>,
 ) -> Result<LoopResult> {
-    if gate.is_some() {
+    run_observed(turn, preflight, gate, false).await
+}
+
+/// An external projector may retain observations and supply the owner-facing answer.
+pub async fn run_observed(
+    mut turn: Turn<'_>,
+    preflight: Option<WebPreflight>,
+    gate: Option<evidence::AnswerGate<'_>>,
+    external_projection: bool,
+) -> Result<LoopResult> {
+    let guarded = gate.is_some() || external_projection;
+    if guarded {
         turn.on_text = None;
     }
-    let mut result = run_inner(turn, preflight, gate.is_some(), false).await?;
+    let mut result = run_inner(turn, preflight, guarded, external_projection).await?;
     if let Some(gate) = gate {
         if result.interrupted {
             result.reply.clear();
@@ -389,12 +400,6 @@ pub async fn run_with_evidence(
         }
     }
     Ok(result)
-}
-
-/// Runs read-only research and preserves observed tool results when the provider stops.
-pub async fn run_research(mut turn: Turn<'_>) -> Result<LoopResult> {
-    turn.on_text = None;
-    run_inner(turn, None, true, true).await
 }
 
 async fn run_inner(
@@ -525,7 +530,7 @@ async fn run_inner(
     let mut continuations = 0u32;
     let mut continued_reply = String::new();
     let mut empty_nudged = false;
-    let stop_detail = 'research_round: loop {
+    let stop_detail = 'round: loop {
         let iteration = iterations.saturating_add(1);
         if turn
             .interrupt
@@ -691,8 +696,7 @@ async fn run_inner(
                     recovered_overflow = true;
                 }
                 Some(Err(_)) if retain_reads_on_provider_error => {
-                    break 'research_round "The research model stopped before the round finished"
-                        .into();
+                    break 'round "The model stopped before the round finished".into();
                 }
                 Some(Err(error)) => return Err(error.into()),
                 None => {

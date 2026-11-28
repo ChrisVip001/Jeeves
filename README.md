@@ -59,7 +59,7 @@ Tell Jeeves what you need in your own words — even if the request is still vag
 - **Resume an interrupted task** with its original assignment, even after a restart during model routing. If usage for the interrupted request is unknown, Jeeves asks whether to continue. [Task execution admission](docs/internals/06-app-server.md#task-execution-admission)
 - **Converse** in the terminal, the dashboard, or a connected chat. See [Feishu chat and approval cards](docs/guide.md#lark--feishu).
 - **Check flight seat advice** in the owner’s main chat. The dated-flight shortcut separates a public flight match from your booking and gives no exact seat advice without verified layout evidence. [What counts as a match](docs/internals/04-tools.md#web)
-- **Research public sources** and see which supplied pages were read and which conclusions still need verification. [Public research](docs/guide.md#13-public-research)
+- **Research public sources** with an exact list of permitted pages. Resume a durable report with its original rules and inspect each cited excerpt. [Public research](docs/guide.md#13-public-research)
 - **Use Feishu business capabilities** through the official CLI and the `feishu-cli` skill (`just install-feishu-cli`); existing exec permissions and approvals apply
 - **Remember**: semantic facts (FTS5, CJK-capable), dated episodes and procedural Skills, with local keyword retrieval on each full turn ([docs/architecture.md](docs/architecture.md))
 - **Show its memory**: the dashboard's memory center opens the ledger, the memory library and the context meter; `/compact [focus]` compacts on demand ([docs/operations.md](docs/operations.md))

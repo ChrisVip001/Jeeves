@@ -1666,6 +1666,7 @@ dependencies = [
  "jeeves-loop",
  "jeeves-protocol",
  "jeeves-provider",
+ "jeeves-research-pack",
  "jeeves-state",
  "jeeves-tools",
  "jeeves-verification",

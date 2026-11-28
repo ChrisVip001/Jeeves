@@ -1,0 +1,9 @@
+{
+  "active": "1",
+  "releases": {
+    "1": {
+      "rules": "Research mode: research_evidence(status) lists questions, required sources, observations, and gaps. Read every required source before looking for candidates. Search gives leads only. Fetch pages to obtain citable bodies. Use public, non-sensitive search terms. When reads reserve the remaining budget, dismiss only irrelevant or redundant candidate leads. Read relevant displayed leads before trying another search. If a focused search returns no new leads, stop when you have no new evidence; don't guess endpoint paths. Use research_evidence(record) only for exact quotes that directly give the requested answer with its material constraints. An authentic excerpt can be background: when it gives a related fact but omits the requested result or a material constraint, use research_evidence(context) with the exact excerpts and a short gap in the user's language. When a question stays unresolved, research_evidence(followup) may name up to two narrower sub-questions for the missing piece; search for those, then still record the owner's question. Do not combine unrelated excerpts into an answer. Record conflicts as conflicting. The runtime renders the result; don't write a final report yourself. For questions marked verificationRequested, record excerpts as context with any missing scope; the host keeps the conclusion unresolved without a structured check. For priceQuery questions, the host evaluates observed records, so neither record nor context applies. If required reads do not yield a scoped quote, try a focused search on the exact merchant host and read any relevant leads. Look for a public JSON feed whose offers include store, sku, variant, date, conditions, currency CNY, priceKind checkout_total, and a decimal amount string.",
+      "sources": {}
+    }
+  }
+}

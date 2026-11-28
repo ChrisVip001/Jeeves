@@ -133,17 +133,13 @@ async fn deep(server: &Server, date: &str, timeout: Duration) -> (String, usize)
         }
         eprintln!("Deep read {id} did not persist a recognizable page body.");
     }
-    let session = jeeves_research_pack::Session::open(
-        Some(jeeves_state::research::ResearchStore::new(
-            server.pool.clone(),
-            id.to_string(),
-        )),
-        "Continue",
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    let (reply, complete) = session.render().await;
+    let raw: String =
+        sqlx::query_scalar("SELECT state_json FROM research_evidence WHERE task_id=?")
+            .bind(id)
+            .fetch_one(&server.pool)
+            .await
+            .unwrap();
+    let (reply, complete) = jeeves_research_pack::render_saved(&raw).unwrap();
     assert!(!complete);
     assert_unresolved(&reply);
     (reply, observations)
@@ -319,17 +315,13 @@ async fn deepseek_merchant_deep_reads_required_sources() {
         Duration::from_secs(90),
     )
     .await;
-    let session = jeeves_research_pack::Session::open(
-        Some(jeeves_state::research::ResearchStore::new(
-            server.pool.clone(),
-            id.to_string(),
-        )),
-        "Continue",
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    let (reply, complete) = session.render().await;
+    let raw: String =
+        sqlx::query_scalar("SELECT state_json FROM research_evidence WHERE task_id=?")
+            .bind(id)
+            .fetch_one(&server.pool)
+            .await
+            .unwrap();
+    let (reply, complete) = jeeves_research_pack::render_saved(&raw).unwrap();
     let accounting = provider.accounting();
     let opened = reads.lock().unwrap().clone();
     eprintln!("Merchant real-model deep-required {accounting} reads={opened:?}");

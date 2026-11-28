@@ -256,7 +256,16 @@ async fn run(
             let mut lines = Vec::new();
             for ((item, acceptance), span) in items.iter().zip(checks).zip(fresh) {
                 lines.push(
-                    start_one(server, p, sink, &context, item, acceptance, invocation).await?,
+                    start_one(
+                        server,
+                        p,
+                        sink,
+                        &context,
+                        item,
+                        acceptance,
+                        (invocation, None),
+                    )
+                    .await?,
                 );
                 spans.lock().expect("span lock").push(span);
             }
@@ -297,18 +306,29 @@ pub(super) async fn start_capability(
     server: &Server,
     p: &InteractionStartParams,
     sink: &EventSink,
-    title: &str,
-    acceptance: Vec<AcceptanceView>,
+    cmd: jeeves_react_runtime::capability_pack::TaskCommand,
 ) -> Result<String, String> {
     let item = Item {
-        title: title.into(),
+        title: cmd.title.into(),
         document_inputs: None,
         instruction: p.message.clone(),
         acceptance: vec![],
         after_task_ids: vec![],
         goal_draft: None,
     };
-    start_one(server, p, sink, "", &item, acceptance, None).await
+    start_one(
+        server,
+        p,
+        sink,
+        "",
+        &item,
+        vec![AcceptanceView {
+            kind: cmd.check.into(),
+            ..Default::default()
+        }],
+        (None, Some(cmd.pack)),
+    )
+    .await
 }
 
 async fn start_one(
@@ -318,7 +338,7 @@ async fn start_one(
     context: &str,
     item: &Item,
     acceptance: Vec<AcceptanceView>,
-    invocation: Option<&str>,
+    (invocation, pack): (Option<&str>, Option<&str>),
 ) -> Result<String, String> {
     let document = crate::task::document::prepare(
         server,
@@ -340,7 +360,7 @@ async fn start_one(
     let task = crate::task::create_with_handoff(
         server,
         TaskCreateParams {
-            capability_pack: None,
+            capability_pack: pack.map(str::to_owned),
             evidence_reads: None,
             depends_on_task_ids: (!item.after_task_ids.is_empty())
                 .then(|| item.after_task_ids.clone()),

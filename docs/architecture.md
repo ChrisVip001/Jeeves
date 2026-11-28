@@ -105,7 +105,7 @@ The arrows show direct production dependencies within the workspace. Names omit 
 ```text
 engine, evidence, schedule, workspace, protocol-noop-macros → ∅
 state      → engine, evidence, workspace
-react-runtime → config, engine, evidence, loop, protocol, provider, state, tools
+react-runtime → config, engine, evidence, loop, protocol, provider, research-pack, state, tools
 engine-local → config, engine
 engine-local [react] → loop, mcp, provider, react-runtime, state, tools
 protocol   → protocol-noop-macros, settings
@@ -140,7 +140,7 @@ The reasoning loop receives a turn-scoped operation gateway with tool schemas, r
 
 The document pack selects a single-file contract and verifies the proposed bytes before human review. The host independently reads and checks the received workspace file.
 
-The research pack interprets merchant and timetable questions, collects web observations, and renders conclusions. The host supplies the research store for durable tasks. Quick lookups can run in memory. Tools and the loop exchange typed observations through the evidence crate.
+The public research pack owns question parsing, observed page bodies, citation validation and report rendering. The shared ReAct adapter opens its registered procedure for both hosts. Quick replies use an in-memory session. Durable reports keep evidence per Run, with an explicit parent link for a requested continuation of incomplete work. The loop exposes observation and output controls to its caller. [Registered procedure](../runtime/crates/jeeves-react-runtime/src/public_research.rs) · [Run evidence migration](../runtime/crates/jeeves-state/migrations/0045_public_research_runs.sql)
 
 For registered research procedures, the shared ReAct adapter resolves a versioned declaration, binds its digest at admission, and projects only its owner-authorized source calls. The shared task driver checks mapped evidence against Run operations before final delivery. Topic-specific rules and source mappings live in the installed declaration. [Pack registration](../runtime/crates/jeeves-react-runtime/src/capability_pack.rs) · [Evidence verification](../runtime/crates/jeeves-react-runtime/src/evidence_scope.rs)
 
@@ -174,7 +174,7 @@ user message
 
 The full notification set is in [protocol.md](protocol.md#turnstart-notification-sequence).
 
-Both hosts use the [shared round driver](../runtime/crates/jeeves-react-runtime/src/driver.rs) to measure the result, decide on correction or self-check, and judge a human goal condition. A [single transaction](../runtime/crates/jeeves-react-runtime/src/round_ledger.rs) binds the check evidence to the next round, its feedback, the self-check marker and consecutive stalls. A restart resumes from that boundary. The workbench supplies an authorized command runner and research evidence when applicable.
+Both hosts use the [shared round driver](../runtime/crates/jeeves-react-runtime/src/driver.rs) to measure the result, decide on correction or self-check, and judge a human goal condition. A [single transaction](../runtime/crates/jeeves-react-runtime/src/round_ledger.rs) binds the check evidence to the next round, its feedback, the self-check marker and consecutive stalls. A restart resumes from that boundary. The workbench supplies an authorized command runner when applicable.
 
 Consecutive acceptance and goal rounds carry the original human assignment alongside the latest feedback. The checkpoint stores the assignment separately from the current model transcript so recovery can continue the correct round and preserve the user’s request in history.
 

@@ -712,11 +712,19 @@ use jeeves_evidence::WebReceipt;
 /// An invocation-local capture. Direct reads are chosen by the host, never by tool input.
 #[derive(Default)]
 pub struct WebReadCapture {
+    exact: bool,
     direct: bool,
     observation: std::sync::OnceLock<(WebReceipt, usize)>,
 }
 
 impl WebReadCapture {
+    pub fn exact() -> Self {
+        Self {
+            exact: true,
+            ..Self::direct()
+        }
+    }
+
     pub fn direct() -> Self {
         Self {
             direct: true,
@@ -1302,7 +1310,7 @@ pub fn fetch_url_with_primary(primary: Option<crate::Handler>) -> Tool {
                 let (page, effective) = match extracted {
                     Some(page) => (page, None),
                     None => {
-                        let (page, effective) = read_page(&url, false).await?;
+                        let (page, effective) = read_page(&url, false, ctx.web_receipt.as_ref().is_some_and(|c| c.exact)).await?;
                         (page, Some(effective))
                     }
                 };
@@ -1344,6 +1352,7 @@ fn keep_search_snapshot(dir: &std::path::Path, query: &str, url: &str, text: &st
 pub(crate) async fn read_page(
     url_text: &str,
     allow_private: bool,
+    exact: bool,
 ) -> Result<(PageText, reqwest::Url)> {
     let mut url = reqwest::Url::parse(url_text)
         .map_err(|e| anyhow::anyhow!("Could not parse the URL ({url_text}): {e}"))?;
@@ -1364,6 +1373,10 @@ pub(crate) async fn read_page(
             .map_err(|e| anyhow::anyhow!("Could not fetch {url}: {e}"))?;
         let status = response.status();
         if status.is_redirection() {
+            anyhow::ensure!(
+                !exact,
+                "An exact source grant does not authorize following a redirect"
+            );
             let Some(location) = response
                 .headers()
                 .get(reqwest::header::LOCATION)

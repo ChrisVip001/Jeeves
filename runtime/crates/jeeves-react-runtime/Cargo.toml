@@ -15,6 +15,7 @@ jeeves-evidence.workspace = true
 jeeves-loop.workspace = true
 jeeves-protocol.workspace = true
 jeeves-provider.workspace = true
+jeeves-research-pack.workspace = true
 jeeves-state.workspace = true
 jeeves-verification.workspace = true
 jeeves-tools.workspace = true

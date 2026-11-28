@@ -129,13 +129,14 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
         policies.snapshot(id).map_err(anyhow::Error::msg)?.is_some(),
         "Missing durable session policy"
     );
+    let public = jeeves_react_runtime::evidence_scope::uses_public(pool, id).await?;
     let client = jeeves_mcp::McpClient::connect_config(home, &model.config).await;
     let run = cp.run_id.as_deref().context("Missing run")?;
     if let Err(error) = jeeves_react_runtime::evidence_scope::resolve(
         pool,
         run,
         home,
-        &tool_registry(&client, &model.local.settings),
+        &tool_registry(&client, &model.local.settings, public),
     )
     .await
     {
@@ -197,7 +198,11 @@ async fn execute(
         "Configured MCP tool unavailable: {}",
         client.warnings().join(", ")
     );
-    let mut registry = tool_registry(client, &model.settings);
+    let mut registry = tool_registry(
+        client,
+        &model.settings,
+        jeeves_react_runtime::evidence_scope::uses_public(pool, id).await?,
+    );
     registry.set_execution_policy(policies.clone());
     let owner = Arc::new(Console::new(turn, pool));
     let broker = Arc::new(SessionBroker {
@@ -331,7 +336,7 @@ async fn execute(
             session_id: id,
             turn_id: turn,
             run_id: Some(run),
-            result: &outcome.full,
+            result: &outcome.full.result,
             goal_status: outcome.goal_status.as_deref(),
             goal_rounds: outcome.round_no,
             decision: Some(outcome.decision),
@@ -361,7 +366,7 @@ impl LocalRounds<'_> {
         number: i32,
         message: &str,
         resume: Option<Resume>,
-    ) -> Result<jeeves_loop::LoopResult> {
+    ) -> Result<jeeves_react_runtime::RoundResult> {
         let session = self.id.to_owned();
         let run = self.run.to_owned();
         let turn = self.turn.to_owned();
@@ -418,13 +423,13 @@ impl LocalRounds<'_> {
                 self.ctx.clone(),
                 &self.model.settings,
                 self.model.ceiling,
-                Reasoning::General(None, None),
+                Reasoning::default(),
             )
             .await
     }
 }
 impl RoundHost for LocalRounds<'_> {
-    type Output = jeeves_loop::LoopResult;
+    type Output = jeeves_react_runtime::RoundResult;
     type Error = anyhow::Error;
     async fn next(&mut self, number: i32, message: &str) -> Result<Self::Output> {
         self.execute(number, message, None).await
@@ -437,8 +442,15 @@ impl RoundHost for LocalRounds<'_> {
 pub(super) fn tool_registry(
     client: &jeeves_mcp::McpClient,
     settings: &jeeves_config::Settings,
+    public: bool,
 ) -> ToolRegistry {
     let mut registry = ToolRegistry::new();
+    if public {
+        registry.register(jeeves_tools::web::fetch_url());
+        if jeeves_tools::web::search_ready() {
+            registry.register(jeeves_tools::web::search_web());
+        }
+    }
     registry.register(jeeves_tools::fs::read_file());
     registry.register(jeeves_tools::search::glob_tool());
     registry.register(jeeves_tools::search::grep_tool());

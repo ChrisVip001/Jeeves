@@ -191,17 +191,9 @@ async fn execute(
     };
     let route = intake
         .route(|| {
-            [
-                (jeeves_research_pack::QUICK, CapabilityMode::Conversation),
-                (
-                    jeeves_research_pack::DEEP,
-                    CapabilityMode::Task(("Deep research", "researchEvidence")),
-                ),
-            ]
-            .into_iter()
-            .find_map(|(prefix, mode)| {
-                jeeves_research_pack::command(&p.message, prefix)
-                    .map(|command| command.map(|_| mode).map_err(|error| error.to_string()))
+            jeeves_react_runtime::capability_pack::command(&p.message).map(|r| {
+                r.map(|task| task.map_or(CapabilityMode::Conversation, CapabilityMode::Task))
+                    .map_err(|e| e.to_string())
             })
         })
         .map_err(invalid)?;
@@ -217,22 +209,13 @@ async fn execute(
         )
         .await
         .map_err(internal)?,
-        Route::CapabilityTask((title, check)) => {
+        Route::CapabilityTask(cmd) => {
             if server.resolved().is_none() {
                 return Err(invalid("Configure a model before starting research"));
             }
-            task_tool::start_capability(
-                server,
-                p,
-                sink,
-                title,
-                vec![AcceptanceView {
-                    kind: check.into(),
-                    ..Default::default()
-                }],
-            )
-            .await
-            .map_err(invalid)?
+            task_tool::start_capability(server, p, sink, cmd)
+                .await
+                .map_err(invalid)?
         }
         Route::FollowUp(task_id) => {
             task_tool::owned_task(server, p, task_id)

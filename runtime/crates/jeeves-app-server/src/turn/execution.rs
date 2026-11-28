@@ -16,7 +16,7 @@ use jeeves_provider::{Resolved, TextSink};
 /// The output of one full loop.
 pub(crate) struct FullTurn {
     pub(crate) result: LoopResult,
-    pub(crate) research_complete: Option<bool>,
+    pub(crate) verification: Option<Result<(), &'static str>>,
     /// What history/compaction looked like for this turn — straight into the trace.
     pub(crate) history: HistoryStats,
 }
@@ -112,20 +112,14 @@ pub(crate) async fn full_turn(
         None => false,
     };
     let channel_chat = turn_id.starts_with(jeeves_protocol::CHANNEL_TURN_PREFIX);
-    let shared = channel_chat || scoped_task || evidence_only;
-    let research = if !shared && (run.is_some() || session_id == crate::interaction::MAIN_SESSION) {
-        jeeves_research_pack::Session::open(
-            run.as_ref().map(|r| {
-                jeeves_state::research::ResearchStore::new(server.pool.clone(), r.task_id.clone())
-            }),
-            message,
-        )
-        .await
-        .map_err(crate::rpc_error::internal)?
-    } else {
-        None
-    };
-
+    let chat_pack =
+        if run.is_none() && !channel_chat && session_id == crate::interaction::MAIN_SESSION {
+            jeeves_react_runtime::capability_pack::chat(&settings.home, message)
+                .map_err(crate::rpc_error::invalid)?
+        } else {
+            None
+        };
+    let shared = channel_chat || scoped_task || evidence_only || chat_pack.is_some();
     let chat_operations = if channel_chat || evidence_only {
         crate::turn::operations::ChatContext {
             unresolved: false,
@@ -140,18 +134,17 @@ pub(crate) async fn full_turn(
         crate::task::handoff::load(server, turn_id, session_id).await?
     };
 
-    let memory_context = if shared || research.is_some() {
+    let memory_context = if shared {
         String::new()
     } else {
         retrieve_memory(server, message, &settings, &frame).await
     };
 
-    let mut skill_loader =
-        jeeves_memory::skills::SkillLoader::new(if shared || research.is_some() {
-            Vec::new()
-        } else {
-            jeeves_memory::skills::SkillLoader::dirs_for(&settings.home)
-        });
+    let mut skill_loader = jeeves_memory::skills::SkillLoader::new(if shared {
+        Vec::new()
+    } else {
+        jeeves_memory::skills::SkillLoader::dirs_for(&settings.home)
+    });
     let skill_hits = skill_loader.hits_capped(message, settings.skill_body_tokens.max(1) as usize);
     let skills = skill_hits.section;
     let skill_index = skill_loader.index_text(settings.skill_index_tokens.max(1) as usize);
@@ -243,9 +236,6 @@ pub(crate) async fn full_turn(
         }
         turn_tools.register_exclusive(tool);
     }
-    if let Some(research) = &research {
-        turn_tools = research.restrict(turn_tools);
-    }
     let reserve = jeeves_provider::tokens::estimate_text(&soul)
         + jeeves_provider::tokens::estimate_text(&memory_context)
         + jeeves_provider::tokens::estimate_text(&skills)
@@ -293,7 +283,7 @@ pub(crate) async fn full_turn(
             }
         }
     };
-    let memory_index = if shared || research.is_some() {
+    let memory_index = if shared {
         String::new()
     } else {
         jeeves_memory::mirror::recall_catalog(
@@ -307,7 +297,7 @@ pub(crate) async fn full_turn(
         })
     };
 
-    let instructions = if !evidence_only && research.is_none() {
+    let instructions = if !evidence_only && chat_pack.is_none() {
         turn_cwd.as_deref().and_then(crate::agents_md::discover)
     } else {
         None
@@ -346,7 +336,6 @@ pub(crate) async fn full_turn(
     };
     let search_policy = jeeves_research_pack::lookup::select(
         main_chat
-            && research.is_none()
             && !shared
             && !chat_operations.unresolved
             && owner_run.is_none()
@@ -374,9 +363,6 @@ pub(crate) async fn full_turn(
             prompt.tail.push_str(super::prompt::WEB_LOOKUP_RULES);
         }
         prompt.tail.push_str(search_policy.prompt);
-        if research.is_some() {
-            prompt.tail.push_str(jeeves_research_pack::NOTE);
-        }
         prompt.tail.push_str(&chat_operations.prompt);
         prompt.tail.push_str(server.permission_note(session_id));
         prompt
@@ -529,7 +515,7 @@ pub(crate) async fn full_turn(
         server
             .catalog
             .output_ceiling(&resolved.provider_id, &resolved.model, settings.max_tokens);
-    let mut result: LoopResult = loop {
+    let output = loop {
         let round = jeeves_react_runtime::Round {
             task_store: Some(server.pool.clone()),
             system_prefix: Some(prompt.stable.clone()),
@@ -546,13 +532,10 @@ pub(crate) async fn full_turn(
             steering: steering.clone(),
             resume: resume.clone(),
         };
-        let reasoning = if research.is_some() {
-            jeeves_react_runtime::Reasoning::Research
-        } else {
-            jeeves_react_runtime::Reasoning::General(
-                preflight.take(),
-                search_policy.answer.as_deref(),
-            )
+        let reasoning = jeeves_react_runtime::Reasoning {
+            preflight: preflight.take(),
+            answer: search_policy.answer.as_deref(),
+            chat_pack: chat_pack.as_ref(),
         };
         let attempt = round
             .execute(
@@ -597,26 +580,9 @@ pub(crate) async fn full_turn(
         }
     };
 
-    let research_complete = if let Some(research) = research {
-        if result.interrupted {
-            result.reply.clear();
-            Some(false)
-        } else {
-            let (mut reply, complete) = research.render().await;
-            if result.stop_detail.is_some() {
-                reply.push_str(
-                    "\n\nThe research run stopped early; the excerpts above are all it recorded.",
-                );
-            }
-            result.reply = reply;
-            Some(complete && result.stop_detail.is_none())
-        }
-    } else {
-        None
-    };
     Ok(FullTurn {
-        result,
-        research_complete,
+        result: output.result,
+        verification: output.verification,
         history: history_stats,
     })
 }

@@ -272,7 +272,7 @@ impl TaskDispatch {
             changed == 1,
             "Research is not waiting on a safe, settled continuation"
         );
-        let changed = sqlx::query("UPDATE task_dispatch SET message=?,attachments_json='[]',turn_id='task-turn:'||lower(hex(randomblob(16))),state='pending' WHERE task_id=? AND state='finished'")
+        let changed = sqlx::query("UPDATE task_dispatch SET research_parent_run=(SELECT r.id FROM task_runs r WHERE r.task_id=task_dispatch.task_id AND r.turn_id=task_dispatch.turn_id),message=?,attachments_json='[]',turn_id='task-turn:'||lower(hex(randomblob(16))),state='pending' WHERE task_id=? AND state='finished'")
             .bind(message).bind(task_id).execute(&mut *tx).await?.rows_affected();
         ensure!(
             changed == 1,

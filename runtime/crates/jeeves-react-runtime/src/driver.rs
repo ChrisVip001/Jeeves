@@ -153,7 +153,7 @@ pub async fn drive<H: RoundHost>(
                 );
             }
             if matches!(decision, TaskDecision::Done)
-                && let Err(error) = ctx.ledger.verify_delivery(ctx.home).await
+                && let Err(error) = ctx.ledger.verify_delivery(ctx.home, &result.reply).await
             {
                 break (
                     TaskDecision::NeedsAttention(format!(

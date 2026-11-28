@@ -275,15 +275,19 @@ pub(crate) async fn create_with_handoff(
             "a task takes either a confirmed goal or a drafted one, not both",
         ));
     }
-    if params.capability_pack.is_some() && params.evidence_reads.is_none() {
-        return Err(invalid(
-            "A capability pack requires explicit evidence grants",
-        ));
-    }
+    let pack = jeeves_react_runtime::capability_pack::select(
+        params.capability_pack.as_deref(),
+        handoff
+            .filter(|_| params.capability_pack.is_some())
+            .map(|h| h.instruction),
+        params.evidence_reads.is_some(),
+    )
+    .map_err(|e| invalid(e.to_string()))?;
     let tier = crate::route::clean_tier(params.tier.as_deref())?;
     let (edit_checks, final_checks) = split_checks(&params.code_checks)?;
     let mut acceptance = params.acceptance.clone();
     acceptance.extend(final_checks);
+    jeeves_react_runtime::capability_pack::require_checks(pack, &mut acceptance);
     let acceptance_json = normalise_acceptance(&acceptance)?;
     let budget_json = normalise_budget(params.budget.as_ref())?;
     let id = workspace::task_id();
@@ -335,7 +339,7 @@ pub(crate) async fn create_with_handoff(
         max_rounds,
         tier: tier.as_deref(),
     };
-    let evidence_registry = if params.evidence_reads.is_some() {
+    let evidence_registry = if params.evidence_reads.is_some() || pack.is_some() {
         let settings = server.settings();
         server.mcp.refresh(&settings.home).await;
         Some(crate::enabled_tools(
@@ -350,16 +354,14 @@ pub(crate) async fn create_with_handoff(
         .await
         .map_err(internal)?;
     let pack_home = server.settings().home;
-    if let (Some(reads), Some(registry)) = (&params.evidence_reads, &evidence_registry) {
+    if let Some(registry) = &evidence_registry {
         jeeves_react_runtime::evidence_scope::save(
             &mut tx,
             &id,
-            reads,
+            handoff.map_or(title, |h| h.instruction),
+            params.evidence_reads.as_ref(),
             &acceptance_json,
-            params
-                .capability_pack
-                .as_deref()
-                .map(|id| (pack_home.as_path(), id)),
+            pack.map(|id| (pack_home.as_path(), id)),
             registry,
         )
         .await

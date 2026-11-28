@@ -26,13 +26,7 @@ impl RoundOutput for FullTurn {
         &self.result
     }
     fn research(&self) -> Option<Result<(), &'static str>> {
-        self.research_complete.map(|complete| {
-            if complete {
-                Ok(())
-            } else {
-                Err(jeeves_research_pack::INCOMPLETE)
-            }
-        })
+        self.verification
     }
 }
 

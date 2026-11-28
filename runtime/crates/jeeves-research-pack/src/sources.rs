@@ -21,7 +21,8 @@ pub(super) fn requests_verification(question: &str) -> bool {
 }
 
 pub(super) fn directive(line: &str) -> Option<&str> {
-    line.strip_prefix("source ")
+    line.strip_prefix("only source ")
+        .or_else(|| line.strip_prefix("source "))
         .map(str::trim_start)
         .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
 }

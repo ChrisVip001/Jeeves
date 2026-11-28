@@ -164,7 +164,9 @@ async fn follows_redirects_and_wraps_the_body_as_external_data() {
             "",
         ),
     ]);
-    let (page, effective) = read_page(&format!("{base}/start"), true).await.unwrap();
+    let (page, effective) = read_page(&format!("{base}/start"), true, false)
+        .await
+        .unwrap();
     assert!(page.complete);
     assert_eq!(effective.as_str(), format!("{base}/final"));
     let out = page.text;
@@ -193,7 +195,7 @@ async fn redirect_loops_stop_at_the_cap() {
         String::new(),
         "Location: /loop\r\n",
     )]);
-    let err = read_page(&format!("{base}/loop"), true)
+    let err = read_page(&format!("{base}/loop"), true, false)
         .await
         .unwrap_err()
         .to_string();
@@ -203,7 +205,7 @@ async fn redirect_loops_stop_at_the_cap() {
 #[tokio::test]
 async fn http_errors_are_honest() {
     let base = spawn_server(vec![("/gone", 404, "text/plain", "gone".into(), "")]);
-    let err = read_page(&format!("{base}/gone"), true)
+    let err = read_page(&format!("{base}/gone"), true, false)
         .await
         .unwrap_err()
         .to_string();
@@ -219,7 +221,9 @@ async fn the_output_is_capped_with_an_honest_marker() {
         "char".repeat(60_000),
         "",
     )]);
-    let (page, _) = read_page(&format!("{base}/long"), true).await.unwrap();
+    let (page, _) = read_page(&format!("{base}/long"), true, false)
+        .await
+        .unwrap();
     assert!(!page.complete);
     let out = page.text;
     assert!(out.contains("truncated at 50000"), "{out}");
@@ -689,7 +693,9 @@ async fn an_http_partial_response_cannot_produce_a_complete_page() {
         "a section".into(),
         "Content-Range: bytes 0-8/42\r\n",
     )]);
-    let (page, _) = read_page(&format!("{base}/partial"), true).await.unwrap();
+    let (page, _) = read_page(&format!("{base}/partial"), true, false)
+        .await
+        .unwrap();
     assert!(!page.complete);
     assert!(page.text.contains("partial response"));
 }
@@ -704,7 +710,9 @@ async fn a_json_feed_can_include_html_descriptions_without_losing_the_record_fie
         body.into(),
         "",
     )]);
-    let (page, _) = read_page(&format!("{base}/quotes"), true).await.unwrap();
+    let (page, _) = read_page(&format!("{base}/quotes"), true, false)
+        .await
+        .unwrap();
     assert!(page.complete);
     assert!(page.text.contains(body), "{}", page.text);
 }

@@ -15,39 +15,38 @@ use tokio::sync::Mutex;
 mod price;
 mod sources;
 mod state;
+mod verification;
+pub use verification::{check_snapshot, render_saved, verify_report};
 
 const MAX_QUESTIONS: usize = 8;
 const MAX_FOLLOW_UPS: usize = 2;
 const MAX_TOTAL_QUESTIONS: usize = 16;
 const MAX_OBSERVATIONS: usize = 16;
 const MAX_DISPLAY: usize = 16_000;
-const MAX_QUOTE: usize = 1_000;
+pub const MAX_QUOTE: usize = 1_000;
 const DEEP_WEB_ATTEMPTS: u32 = 20;
 
 pub const INCOMPLETE: &str =
     "Research has unresolved or conflicting evidence; the partial findings are not final";
 pub const QUICK: &str = "/web_research";
 pub const DEEP: &str = "/deep_research";
-pub const NOTE: &str = concat!(
-    "\nResearch mode: research_evidence(status) lists questions, required sources, observations, and gaps. ",
-    "Read every required source before looking for candidates. Search gives leads only. Fetch pages to obtain citable bodies. ",
-    "Use public, non-sensitive search terms. When reads reserve the remaining budget, dismiss only irrelevant or redundant candidate leads. ",
-    "Read relevant displayed leads before trying another search. If a focused search returns no new leads, stop when you have no new evidence; don't guess endpoint paths. ",
-    "Use research_evidence(record) only for exact quotes that directly give the requested answer with its material constraints. ",
-    "An authentic excerpt can be background: when it gives a related fact but omits the requested result or a material constraint, ",
-    "use research_evidence(context) with the exact excerpts and a short gap in the user's language. ",
-    "When a question stays unresolved, research_evidence(followup) may name up to two narrower sub-questions for the missing piece; search for those, then still record the owner's question. ",
-    "Do not combine unrelated excerpts into an answer. Record conflicts as conflicting. The runtime renders the result; don't write a final report yourself. ",
-    "For questions marked verificationRequested, record excerpts as context with any missing scope; the host keeps the conclusion unresolved without a structured check. ",
-    "For priceQuery questions, the host evaluates observed records, so neither record nor context applies. ",
-    "If required reads do not yield a scoped quote, try a focused search on the exact merchant host and read any relevant leads. ",
-    "Look for a public JSON feed whose offers include store, sku, variant, date, conditions, currency CNY, priceKind checkout_total, and a decimal amount string."
-);
+pub const ID: &str = "public-research";
+pub const REGISTRATION: &str = include_str!("../public-research.json");
 
 pub struct Request {
     questions: Vec<String>,
     price_queries: BTreeMap<usize, price::Query>,
     required_sources: Vec<String>,
+}
+
+impl Request {
+    pub fn check_sources(&self, allowed: &[String]) -> Result<()> {
+        ensure!(
+            self.required_sources.iter().all(|u| allowed.contains(u)),
+            "A required page is outside the authorized sources"
+        );
+        Ok(())
+    }
 }
 
 pub fn command(message: &str, prefix: &str) -> Option<Result<Request>> {
@@ -85,9 +84,15 @@ pub fn command(message: &str, prefix: &str) -> Option<Result<Request>> {
     })())
 }
 
+fn default_quote_limit() -> usize {
+    MAX_QUOTE
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct State {
+    #[serde(skip, default = "default_quote_limit")]
+    quote_limit: usize,
     questions: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     price_queries: BTreeMap<usize, price::Query>,
@@ -121,88 +126,6 @@ struct Observation {
     fetched_at: String,
     #[serde(default)]
     receipt: Option<WebReceipt>,
-}
-
-impl Observation {
-    fn new(expected: &str, capture: &WebReadCapture, output: &str) -> Result<Self> {
-        let receipt = capture.get();
-        let (requested, effective) = match SourceRead::fetched(receipt) {
-            SourceRead::Read {
-                requested,
-                effective,
-            } => (requested, effective),
-            SourceRead::Incomplete => {
-                anyhow::bail!("Source read was incomplete; no citable observation was recorded")
-            }
-            _ => anyhow::bail!(
-                "Source read supplied no bound receipt; no citable observation was recorded"
-            ),
-        };
-        ensure!(
-            source_url(requested)? == expected,
-            "Source receipt does not match the requested URL"
-        );
-        let text = capture
-            .page_body(output)
-            .context("Source receipt did not identify its body")?;
-        ensure!(!text.trim().is_empty(), "Source returned no citable body");
-        Ok(Self {
-            url: source_url(effective)?,
-            text: text.to_owned(),
-            digest: jeeves_state::ledger::digest_of(text.as_bytes()),
-            fetched_at: chrono::Utc::now().to_rfc3339(),
-            receipt: receipt.cloned(),
-        })
-    }
-
-    fn valid_receipt(&self) -> bool {
-        let SourceRead::Read {
-            requested,
-            effective,
-        } = SourceRead::fetched(self.receipt.as_ref())
-        else {
-            return false;
-        };
-        source_url(requested).is_ok() && source_url(effective).is_ok_and(|url| url == self.url)
-    }
-
-    fn requested_url(&self) -> Option<&str> {
-        match SourceRead::fetched(self.receipt.as_ref()) {
-            SourceRead::Read { requested, .. } => Some(requested),
-            _ => None,
-        }
-    }
-
-    fn intact(&self) -> bool {
-        self.valid_receipt() && self.digest == jeeves_state::ledger::digest_of(self.text.as_bytes())
-    }
-
-    fn matches_url(&self, url: &str) -> bool {
-        if !self.valid_receipt() {
-            return false;
-        }
-        let Some(WebReceipt::Page { requested, .. }) = &self.receipt else {
-            return false;
-        };
-        self.url == url || source_url(requested).is_ok_and(|requested| requested == url)
-    }
-
-    fn matches_quote(&self, quote: &str) -> bool {
-        self.valid_receipt()
-            && (4..=MAX_QUOTE).contains(&quote.chars().count())
-            && quote.trim() == quote
-            && self.text.contains(quote)
-            && self.digest == jeeves_state::ledger::digest_of(self.text.as_bytes())
-    }
-
-    fn display(&self) -> &str {
-        let end = self
-            .text
-            .char_indices()
-            .nth(MAX_DISPLAY)
-            .map_or(self.text.len(), |(i, _)| i);
-        &self.text[..end]
-    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -248,38 +171,59 @@ pub struct Session {
     state: Arc<Mutex<State>>,
     /// Task identity comes from the host, never a tool parameter.
     durable: Option<ResearchStore>,
+    quote_limit: usize,
+    urls: Option<Vec<String>>,
 }
 
 impl Session {
-    pub async fn open(durable: Option<ResearchStore>, message: &str) -> Result<Option<Self>> {
-        if let Some(store) = &durable {
-            let state_json = store.load().await?;
-            if let Some(data) = state_json {
-                return Ok(Some(Self {
-                    state: Arc::new(Mutex::new(serde_json::from_str::<State>(&data)?.restore())),
-                    durable,
-                }));
+    pub async fn assigned(
+        durable: Option<ResearchStore>,
+        message: &str,
+        prefix: &str,
+        urls: Option<Vec<String>>,
+        quote_limit: usize,
+    ) -> Result<Option<Self>> {
+        let restored = if let Some(store) = &durable {
+            match store.load().await? {
+                Some(state) => Some(state),
+                None => {
+                    let parent = store.inherited().await?;
+                    if let Some(raw) = &parent {
+                        store.save(raw).await?;
+                    }
+                    parent
+                }
             }
-        }
-        let questions = if let Some(store) = &durable {
-            let instruction = store.instruction().await?;
-            instruction
-                .as_deref()
-                .and_then(|message| command(message, DEEP))
         } else {
-            command(message, QUICK)
+            None
         };
-        let Some(questions) = questions else {
+        if let Some(data) = restored {
+            let mut state = serde_json::from_str::<State>(&data)?.restore();
+            state.quote_limit = quote_limit;
+            if let Some(req) = command(message, prefix) {
+                state.check_assignment(req?, urls.as_deref())?;
+            }
+            return Ok(Some(Self {
+                state: Arc::new(Mutex::new(state)),
+                durable,
+                quote_limit,
+                urls,
+            }));
+        }
+        let Some(request) = command(message, prefix) else {
             return Ok(None);
         };
-        let request = questions?;
+        let request = request?;
         let mut state = State::new(request.questions, durable.is_some());
+        state.quote_limit = quote_limit;
         state.price_queries = request.price_queries;
         state.required_sources = request.required_sources;
         state.limit = state.limit.max(state.required_sources.len() as u32);
         let session = Self {
             state: Arc::new(Mutex::new(state.clone())),
             durable,
+            quote_limit,
+            urls,
         };
         session.save(&state).await?;
         Ok(Some(session))
@@ -317,7 +261,7 @@ impl Session {
                 "question":{"type":"integer","minimum":1},
                 "conflicting":{"type":"boolean"},
                 "gap":{"type":"string","minLength":1,"maxLength":240},
-                "citations":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"object","required":["source","quote"],"properties":{"source":{"type":"integer","minimum":1},"quote":{"type":"string","minLength":4,"maxLength":MAX_QUOTE}},"additionalProperties":false}}
+                "citations":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"object","required":["source","quote"],"properties":{"source":{"type":"integer","minimum":1},"quote":{"type":"string","minLength":4,"maxLength":self.quote_limit}},"additionalProperties":false}}
             },"additionalProperties":false}),
             handler: Arc::new(move |_,args| {
                 let session=session.clone();
@@ -351,7 +295,9 @@ impl Session {
             .map(str::to_owned)
             .collect::<Vec<_>>()
         {
-            if !matches!(name.as_str(), "search_web" | "fetch_url") {
+            if !matches!(name.as_str(), "search_web" | "fetch_url")
+                || (self.urls.is_some() && name == "search_web")
+            {
                 tools = tools.without(&name);
             }
         }
@@ -372,6 +318,16 @@ impl Session {
                         None
                     };
                     if let Some(url) = &url {
+                        ensure!(
+                            session
+                                .urls
+                                .as_ref()
+                                .is_none_or(|allowed| allowed.contains(url)
+                                    && args["url"].as_str() == Some(url.as_str()))
+                                && (session.urls.is_none()
+                                    || args.as_object().is_some_and(|o| o.len() == 1)),
+                            "URL or arguments outside the original public research grant"
+                        );
                         let state = session.state.lock().await;
                         if let Some((i, observation)) = state
                             .observations
@@ -410,7 +366,11 @@ impl Session {
                     session.update(|state| state.charge_web(is_fetch)).await?;
                     let capture = url.as_ref().map(|url| {
                         args["url"] = json!(url);
-                        let capture = Arc::new(WebReadCapture::direct());
+                        let capture = Arc::new(if session.urls.is_some() {
+                            WebReadCapture::exact()
+                        } else {
+                            WebReadCapture::direct()
+                        });
                         ctx.web_receipt = Some(capture.clone());
                         capture
                     });
@@ -448,6 +408,13 @@ impl Session {
                     };
                     let capture = capture.context("Missing source read capture")?;
                     let observation = Observation::new(&url, &capture, &body)?;
+                    ensure!(
+                        session
+                            .urls
+                            .as_ref()
+                            .is_none_or(|allowed| allowed.contains(&observation.url)),
+                        "Unapproved effective source"
+                    );
                     session.update(move |state| {
                         if let Some((position, known)) = state.observations.iter().enumerate()
                             .find(|(_, known)| known.valid_receipt() && known.url == observation.url && known.digest == observation.digest)
@@ -471,7 +438,7 @@ impl Session {
     }
 }
 
-fn source_url(raw: &str) -> Result<String> {
+pub fn source_url(raw: &str) -> Result<String> {
     let mut url = url::Url::parse(raw)?;
     ensure!(
         matches!(url.scheme(), "https" | "http")

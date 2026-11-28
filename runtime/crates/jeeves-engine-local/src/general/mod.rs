@@ -116,14 +116,22 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
                 jeeves_react_runtime::contract::acceptance_json(criteria.unwrap_or("[]"))
                     .map_err(anyhow::Error::msg)?;
             ensure!(!goal.trim().is_empty(), "Empty assignment");
-            ensure!(
-                pack.is_none() || evidence_reads.is_some(),
-                "A capability pack requires explicit evidence grants"
-            );
+            pack = jeeves_react_runtime::capability_pack::select(
+                pack,
+                Some(goal),
+                evidence_reads.is_some(),
+            )?;
+            let public = Some(jeeves_react_runtime::public_research::ID);
+            let acceptance = if pack == public {
+                jeeves_react_runtime::public_research::acceptance(&acceptance)?
+            } else {
+                acceptance
+            };
             let model = Model::open(home, profile)?;
-            let registry = if evidence_reads.is_some() {
+            let registry = if evidence_reads.is_some() || pack == public {
                 let client = jeeves_mcp::McpClient::connect_config(home, &model.config).await;
-                let registry = execution::tool_registry(&client, &model.local.settings);
+                let registry =
+                    execution::tool_registry(&client, &model.local.settings, pack == public);
                 client.close().await;
                 Some(registry)
             } else {
