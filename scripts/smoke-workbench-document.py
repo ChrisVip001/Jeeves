@@ -1,0 +1,642 @@
+#!/usr/bin/env python3
+"""Main conversation → document Engine → workbench review and download, with real process exits."""
+
+import argparse
+from contextlib import closing, ExitStack, suppress
+from gateway_fixture import gateway
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import http.client
+import importlib.util
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location(
+    "web_smoke", ROOT / "scripts/smoke-web.py"
+)
+web = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(web)
+SOURCE = "盘点日期 2026-11-25；仓位 松塔；实物 37 件；差异 2 件；下次复核 12 月 3 日。"
+GOAL = "请在工作台新建一个可独立恢复的事项，只使用上传的盘点记录，写一份简短的中文交接摘要到 handover.md。正文保留仓位、实物件数和差异。唯一的验收条件是 handover.md 文件存在。主聊天只负责交办，交付前让我在事项里审阅全文。"
+DEST = "handover.md"
+
+
+def wait_for(check, timeout=90):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        result = check()
+        if result:
+            return result
+        time.sleep(0.08)
+    raise AssertionError("timed out waiting for " + check.__name__)
+
+
+def db(home, name, query, args=()):
+    with closing(sqlite3.connect(home / name)) as conn:
+        return conn.execute(query, args).fetchall()
+
+
+class Model(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        payload = self.rfile.read(int(self.headers["Content-Length"]))
+        request = json.loads(payload)
+        tools = {t["function"]["name"] for t in request.get("tools", [])}
+        purpose = (
+            "document"
+            if "propose_delivery" in tools
+            else ("main" if "task" in tools else "auxiliary")
+        )
+        if len(self.server.calls) >= 10:
+            self.send_error(429, "case model request budget exhausted")
+            return
+        self.server.calls.append(purpose)
+        if self.server.live:
+            assert self.path in ("/chat/completions", "/v1/chat/completions")
+            remote = http.client.HTTPSConnection("api.deepseek.com", timeout=100)
+            try:
+                remote.request(
+                    "POST",
+                    "/chat/completions",
+                    body=payload,
+                    headers={
+                        "Authorization": "Bearer " + self.server.key,
+                        "Content-Type": "application/json",
+                    },
+                )
+                response = remote.getresponse()
+                body = response.read()
+                self.server.responses.append(
+                    [response.status, response.getheader("x-request-id")]
+                )
+                self.send_response(response.status)
+                self.send_header(
+                    "Content-Type",
+                    response.getheader("Content-Type", "application/json"),
+                )
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            finally:
+                remote.close()
+            return
+        messages = request["messages"]
+        tool_reply = messages[-1]["role"] == "tool"
+        if purpose == "document" and tool_reply:
+            assert messages[-1]["content"] == SOURCE
+            name, arguments = (
+                "propose_delivery",
+                {"body": "# 盘点交接\n松塔仓位实物 37 件，差异 2 件。"},
+            )
+        elif purpose == "document":
+            name, arguments = "read_source", {}
+        elif purpose == "main" and not tool_reply:
+            name, arguments = (
+                "task",
+                {
+                    "action": "create",
+                    "items": [
+                        {
+                            "title": "库存交接",
+                            "instruction": GOAL,
+                            "documentInputs": "uploadOnly",
+                            "acceptance": [{"kind": "fileExists", "path": DEST}],
+                        }
+                    ],
+                },
+            )
+        else:
+            name = None
+        if name:
+            delta = {
+                "tool_calls": [
+                    {
+                        "id": "call-" + name,
+                        "type": "function",
+                        "function": {
+                            "name": name,
+                            "arguments": json.dumps(arguments, ensure_ascii=False),
+                        },
+                    }
+                ]
+            }
+        else:
+            delta = {
+                "content": "已交办。"
+                if purpose == "main"
+                else '{"retrieve":false,"query":"","reason":"fixture"}'
+            }
+        finish = "tool_calls" if name else "stop"
+        usage = {"prompt_tokens": 50, "completion_tokens": 10}
+        if request.get("stream"):
+            if name:
+                delta["tool_calls"][0]["index"] = 0
+            body = (
+                "data: "
+                + json.dumps(
+                    {"choices": [{"index": 0, "delta": delta, "finish_reason": None}]}
+                )
+                + "\n\ndata: "
+                + json.dumps(
+                    {
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": finish}],
+                        "usage": usage,
+                    }
+                )
+                + "\n\ndata: [DONE]\n\n"
+            ).encode()
+        else:
+            body = json.dumps(
+                {
+                    "choices": [
+                        {
+                            "message": {"role": "assistant", **delta},
+                            "finish_reason": finish,
+                        }
+                    ],
+                    "usage": usage,
+                }
+            ).encode()
+        self.send_response(200)
+        self.send_header(
+            "Content-Type",
+            "text/event-stream" if request.get("stream") else "application/json",
+        )
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class Runtime:
+    def __init__(self, home):
+        self.home = home
+        self.process = None
+        self.owner_group = None
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        self.base = f"http://127.0.0.1:{self.port}"
+
+    def start(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("JEEVES_")}
+        env.update(
+            JEEVES_HOME=str(self.home),
+            JEEVES_PORT=str(self.port),
+            JEEVES_OPS_TOKEN=web.RUNTIME_TOKEN,
+            JEEVES_WRITE="1",
+            JEEVES_LLM_RETRIES="0",
+            JEEVES_SEARCH_DDG="0",
+            JEEVES_DOCUMENT_PROXY="local-fixture",
+        )
+        with (self.home / "server.log").open("a") as log:
+            self.process = subprocess.Popen(
+                [ROOT / "target/debug/jeeves", "runtime"],
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+
+        def ready():
+            assert self.process.poll() is None, "Runtime stopped before becoming ready"
+            try:
+                return web.request(self.base, "/api/session/main")
+            except OSError:
+                return False
+
+        wait_for(ready, 30)
+        owner = int((self.home / "app-server.lock").read_text())
+        parent = subprocess.check_output(
+            ["ps", "-o", "ppid=", "-p", str(owner)], text=True
+        )
+        assert int(parent) == self.process.pid
+        self.owner_group = os.getpgid(owner)
+        assert self.owner_group in (owner, self.process.pid)
+
+    def kill(self):
+        if self.process is not None:
+            group = self.process.pid
+            groups = dict.fromkeys(
+                g for g in (self.owner_group, group) if g is not None
+            )
+            for target in groups:
+                with suppress(ProcessLookupError):
+                    os.killpg(target, signal.SIGKILL)
+            self.process.wait(timeout=10)
+            self.process = None
+
+            self.owner_group = None
+
+            def group_exited():
+                processes = subprocess.run(
+                    ["ps", "-p", ",".join(map(str, groups)), "-o", "pid="],
+                    capture_output=True,
+                    text=True,
+                )
+                assert processes.returncode in (0, 1)
+                return not processes.stdout.strip()
+
+            wait_for(group_exited, 10)
+
+    def call(self, path, payload=None):
+        return web.request(self.base, path, payload, timeout=110)
+
+    def assign(self):
+        req = urllib.request.Request(
+            self.base + "/api/upload?name=stock.txt",
+            data=SOURCE.encode(),
+            headers={
+                "Authorization": "Bearer " + web.RUNTIME_TOKEN,
+                "Content-Type": "application/octet-stream",
+            },
+        )
+        with urllib.request.urlopen(req) as response:
+            upload = json.load(response)["path"]
+        self.message = {
+            "sessionId": "jeeves-main",
+            "messageId": "inventory-01",
+            "message": f"（附件：{self.home}/{upload}）\n{GOAL}",
+        }
+        self.interact()
+
+    def interact(self):
+        req = urllib.request.Request(
+            self.base + "/api/interaction",
+            data=json.dumps(self.message).encode(),
+            headers={
+                "Authorization": "Bearer " + web.RUNTIME_TOKEN,
+                "Content-Type": "application/json",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=150) as response:
+            events = [
+                json.loads(line[6:]) for line in response if line.startswith(b"data: ")
+            ]
+        assert not any(e.get("type") == "error" for e in events), events[-1:]
+        return events
+
+    def review(self):
+        def pending():
+            tasks = self.call("/api/tasks")["tasks"]
+            assert len(tasks) <= 1
+            if tasks and tasks[0]["status"] in (
+                "needs_attention",
+                "failed",
+                "done",
+                "cancelled",
+            ):
+                raise AssertionError(
+                    str((tasks[0]["status"], tasks[0].get("lastStopReason")))
+                )
+            requests = self.call("/api/approval/pending?sessionId=jeeves-main")[
+                "approvals"
+            ]
+            if requests:
+                req = requests[0]["request"]
+                assert (
+                    req["tool"] == "deliver_document"
+                    and req["turnId"] == tasks[0]["currentTurnId"]
+                ), req["tool"]
+                return tasks[0]["id"], req
+
+        return wait_for(pending)
+
+    def approve(self, req):
+        return self.call(
+            "/api/approval",
+            {
+                **{k: req[k] for k in ("turnId", "requestId", "version")},
+                "approved": True,
+                "remember": "once",
+            },
+        )
+
+    def phase(self, task):
+        return json.loads(
+            db(
+                self.home,
+                "state.db",
+                "SELECT checkpoint FROM workbench_documents WHERE task_id=?",
+                (task,),
+            )[0][0]
+        )["phase"]
+
+
+def browser_action(workspace, cookie, channel, action, **fields):
+    params = dict(
+        workspace=workspace, cookie=cookie, channel=channel, action=action, **fields
+    )
+    reply = subprocess.run(
+        ["node", ROOT / "scripts/smoke-workbench-document.mjs"],
+        input=json.dumps(params),
+        text=True,
+        stdout=subprocess.PIPE,
+        check=True,
+        timeout=210,
+    )
+    return json.loads(reply.stdout)
+
+
+def exercise(home, model, mode, channel):
+    home.mkdir(parents=True)
+    profile = {
+        "id": "fixture",
+        "provider": "deepseek" if model.live else "ollama",
+        "model": "deepseek-flash" if model.live else "fixture",
+        "small_model": "deepseek-flash" if model.live else "fixture",
+        "base_url": f"http://127.0.0.1:{model.server_port}",
+        "key_source": "env:JEEVES_DOCUMENT_PROXY",
+    }
+    (home / "models.json").write_text(
+        json.dumps({"active": "fixture", "profiles": [profile]})
+    )
+    (home / "settings.json").write_text(
+        json.dumps({"consolidateEvery": 1000, "graphWorkflows": False})
+    )
+    model.calls.clear()
+    model.responses.clear()
+    rt = Runtime(home)
+    with ExitStack() as stack:
+        stack.callback(rt.kill)
+        rt.start()
+        if channel:
+            _, workspace, cookie = stack.enter_context(
+                gateway(rt.base, home, web.RUNTIME_TOKEN)
+            )
+
+            def ui(action, **fields):
+                return browser_action(workspace, cookie, channel, action, **fields)
+
+            rt.message = ui("assign", source=SOURCE, goal=GOAL)
+        else:
+            rt.assign()
+        task, approval = rt.review()
+        preview = approval["argsPreview"].split("\n\n", 1)[1]
+        assert all(x in preview for x in ("松塔", "37", "2")), preview
+        calls = list(model.calls)
+        assert "main" in calls and calls.count("document") >= 2
+        rt.interact()
+        assert model.calls == calls
+        assert not rt.approve(dict(approval, version=approval["version"] - 1))[
+            "accepted"
+        ]
+
+        def allow(card):
+            result = (
+                ui("approve", task=task, approval=card) if channel else rt.approve(card)
+            )
+            assert result["accepted"]
+
+        if mode in ("controls", "deny", "cancel"):
+            assert not model.live, "negative controls use the scripted provider"
+            params = dict(
+                sessionId="jeeves-main", expectedRevision=1, confirmFullAccess=False
+            )
+            rt.call("/api/session/permission", dict(params, mode="readOnly"))
+            assert not rt.approve(approval)["accepted"]
+            assert (
+                rt.call("/api/approval/pending?sessionId=jeeves-main")["approvals"]
+                == []
+            )
+            rt.call(
+                "/api/session/permission",
+                dict(params, mode="standard", expectedRevision=2),
+            )
+            _, replacement = rt.review()
+            assert (
+                approval["requestId"] != replacement["requestId"]
+                and replacement["argsPreview"] == approval["argsPreview"]
+            )
+            rt.call("/api/task", dict(action="suspend", taskId=task))
+            assert not rt.approve(replacement)["accepted"]
+            rt.kill()
+            rt.start()
+            assert rt.call("/api/tasks")["tasks"][0]["status"] == "suspended"
+            rt.call("/api/task", dict(action="resume", taskId=task))
+            _, approval = rt.review()
+            assert (
+                replacement["version"] != approval["version"]
+                and not rt.approve(replacement)["accepted"]
+            )
+            if mode in ("deny", "cancel"):
+                if mode == "deny":
+                    assert rt.call(
+                        "/api/approval",
+                        {
+                            **{
+                                k: approval[k]
+                                for k in ("turnId", "requestId", "version")
+                            },
+                            "approved": False,
+                            "remember": "once",
+                        },
+                    )["accepted"]
+                else:
+                    rt.call("/api/task", dict(action="cancel", taskId=task))
+                wait_for(
+                    lambda: rt.call("/api/tasks")["tasks"][0]["status"] == "cancelled"
+                )
+                rt.kill()
+                rt.start()
+                assert rt.call("/api/tasks")["tasks"][0]["status"] == "cancelled"
+                assert db(
+                    home, "engine/inbox.sqlite", "SELECT count(*) FROM documents"
+                ) == [(0,)]
+                assert db(
+                    home, "state.db", "SELECT closed FROM workbench_documents"
+                ) == [(1,)]
+                assert not rt.approve(approval)["accepted"] and model.calls == calls
+                return dict(mode=mode, requests=calls, deliveryAttempts=0)
+        at_kill = None
+        receiver = home / "engine/inbox.sqlite"
+        with closing(sqlite3.connect(receiver)) as r:
+            r.executescript(
+                "CREATE TABLE send_attempts(id TEXT); CREATE TRIGGER count_sends BEFORE INSERT ON documents BEGIN INSERT INTO send_attempts VALUES(new.operation); END;"
+            )
+            if mode in ("before", "after"):
+                r.execute("BEGIN IMMEDIATE")
+            allow(approval)
+            if mode in ("before", "after"):
+                wait_for(lambda: rt.phase(task) == "Dispatched", 4)
+                with closing(sqlite3.connect(home / "state.db")) as j:
+                    if mode == "after":
+                        j.execute("BEGIN IMMEDIATE")
+                        r.rollback()
+                        wait_for(
+                            lambda: (
+                                db(
+                                    home,
+                                    "engine/inbox.sqlite",
+                                    "SELECT COUNT(*) FROM documents",
+                                )[0][0]
+                                == 1
+                            ),
+                            4,
+                        )
+                    at_kill = db(
+                        home, "engine/inbox.sqlite", "SELECT count(*) FROM documents"
+                    )[0][0]
+                    assert at_kill == (1 if mode == "after" else 0)
+                    rt.kill()
+                    r.rollback()
+                    j.rollback()
+                rt.start()
+                if mode == "before":
+                    _, fresh = rt.review()
+                    assert (
+                        fresh["version"] != approval["version"]
+                        and fresh["argsPreview"] == approval["argsPreview"]
+                    )
+                    assert not rt.approve(approval)["accepted"]
+                    allow(fresh)
+
+        def complete():
+            t = rt.call("/api/tasks")["tasks"][0]
+            assert t["status"] not in ("needs_attention", "failed", "cancelled"), t.get(
+                "lastStopReason"
+            )
+            return t["status"] == "done"
+
+        wait_for(complete)
+        rt.kill()
+        rt.start()
+        assert complete()
+        artifacts = rt.call("/api/task", {"action": "artifacts", "taskId": task})
+        entry = artifacts["artifacts"][0]
+        data = rt.call(
+            "/api/task", {"action": "file", "taskId": task, "path": entry["path"]}
+        )
+        received, receipt = db(
+            home, "engine/inbox.sqlite", "SELECT body,receipt FROM documents"
+        )[0]
+        if channel:
+            assert ui("read", task=task, filename=DEST, document=preview)
+        assert (
+            data["filename"] == DEST
+            and base64.b64decode(data["data"]) == preview.encode() == received.encode()
+        )
+        assert db(
+            home, "engine/inbox.sqlite", "SELECT count(*) FROM send_attempts"
+        ) == [(1,)]
+        assert db(
+            home,
+            "state.db",
+            "SELECT count(*) FROM task_dispatch WHERE task_id=?",
+            (task,),
+        ) == [(0,)]
+        assert db(
+            home,
+            "state.db",
+            "SELECT count(*) FROM task_completions WHERE task_id=? AND status='done' AND verification_id IS NOT NULL",
+            (task,),
+        ) == [(1,)]
+        latest = artifacts["latestDelivery"]
+        assert (
+            latest["status"] == "done"
+            and receipt in latest["summary"]
+            and latest["approvalDecisions"]
+        )
+        assert model.calls == calls
+        assert db(
+            home, "state.db", "SELECT status FROM task_runs WHERE task_id=?", (task,)
+        ) == [("completed",)]
+        assert (
+            len(
+                db(
+                    home,
+                    "state.db",
+                    "SELECT content FROM chat_log WHERE source='task_completion' AND task_id=? AND instr(content,?)>0",
+                    (task, receipt),
+                )
+            )
+            == 1
+        )
+        assert db(home, "engine/inbox.sqlite", "SELECT count(*) FROM documents") == [
+            (1,)
+        ]
+        charged = db(
+            home,
+            "state.db",
+            "SELECT count(*),sum(input_tokens+output_tokens) FROM model_requests WHERE task_id=? AND charged=1",
+            (task,),
+        )[0]
+        assert charged[0] == calls.count("document") and charged[1] > 0
+        assert db(
+            home, "state.db", "SELECT spent_tokens FROM agent_tasks WHERE id=?", (task,)
+        ) == [(charged[1],)]
+        return dict(
+            mode=mode,
+            task=task,
+            model=profile["model"],
+            requests=calls,
+            providerResponses=model.responses.copy(),
+            browser=channel,
+            receivedAtKill=at_kill,
+            deliveryAttempts=1,
+            receipt=receipt,
+            sha256=hashlib.sha256(preview.encode()).hexdigest(),
+            document=preview,
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="use the official DeepSeek API with DEEPSEEK_API_KEY",
+    )
+    parser.add_argument(
+        "--browser",
+        choices=["chrome", "chromium"],
+        help="use the actual workbench for assignment, review and file preview",
+    )
+    parser.add_argument(
+        "--case",
+        choices=["normal", "before", "after", "controls", "deny", "cancel"],
+        action="append",
+    )
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    with (
+        tempfile.TemporaryDirectory() as temp,
+        ThreadingHTTPServer(("127.0.0.1", 0), Model) as model,
+    ):
+        root = (args.output or Path(temp)).resolve()
+        model.live, model.calls, model.responses = args.live, [], []
+        model.key = os.environ.pop("DEEPSEEK_API_KEY") if args.live else None
+        threading.Thread(target=model.serve_forever, daemon=True).start()
+        for mode in args.case or ("normal", "before", "after"):
+            assert not (root / mode).exists(), "Use a fresh isolated output directory"
+            try:
+                result = exercise(root / mode, model, mode, args.browser)
+            except Exception:
+                print(
+                    json.dumps(
+                        dict(mode=mode, requests=model.calls, responses=model.responses)
+                    ),
+                    flush=True,
+                )
+                raise
+            if args.output:
+                (root / mode / "result.json").write_text(
+                    json.dumps(result, ensure_ascii=False, indent=2)
+                )
+            print(json.dumps(result, ensure_ascii=False), flush=True)
+
+
+if __name__ == "__main__":
+    main()

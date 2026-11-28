@@ -114,3 +114,19 @@ One local entry point admits both strategies. ReAct asks the configured provider
 Eight tests exercised 13 process scenarios. The scripted loopback provider received 18 requests across the suite, with zero for copy. Each successful run in the two kill windows made one receiver write. Holding a write lock until approval expired also required a fresh review before the receiver could accept the document.
 
 This acceptance covers document delivery and recovery for one local OS account. Workbench chat, scheduled responsibilities, development data and external delivery still use their existing entry points. Migrating an existing task path will require the same receiver-side acceptance. Dual-provider quality, channel receipts and hosted failures retain the gates in sections 4 and 5.
+
+## 9. Main-chat delegation to a workbench document
+
+The selected task transforms one uploaded text into a Markdown file. The live main-chat model invokes the existing delegation tool. Its transaction admits the first Engine checkpoint directly. The receiver, workspace file, verification and main-chat receipt supply independent evidence. All three assignments had zero rows in the previous dispatch queue. A later follow-up starts a distinct execution. [Handoff transaction](../../../runtime/crates/jeeves-app-server/src/interaction/handoff.rs) · [Workbench host](../../../runtime/crates/jeeves-app-server/src/task/document/mod.rs) · [Operating guide](../../operations.md#workbench-document-delivery)
+
+On 2026-11-28, Chrome uploaded a synthetic stock record under a disposable account, requested `handover.md`, compared the full preview, clicked **Allow once** in the task and downloaded the file. DeepSeek served `deepseek-flash`. The fault cases killed both the Runtime and database-owning execution process groups after the first approval. SQLite write locks held the boundary until both exited. Each completed case restarted one more time. [Browser steps](../../../scripts/smoke-workbench-document.mjs) · [Fault injection and receiver assertions](../../../scripts/smoke-workbench-document.py)
+
+| Scenario | Main / document requests | Received at kill | Final deliveries / chat receipts | Receiver receipt ID |
+| --- | --- | --- | --- | --- |
+| Normal | 4 / 2 | — | 1 / 1 | `3be5c5dcf48537ca95925bc82892d24d` |
+| Before receipt | 3 / 2 | 0 | 1 / 1 | `72cf386b0d48fe05483911a288622ee0` |
+| After receipt, before settlement | 4 / 2 | 1 | 1 / 1 | `ba6ca002ea23c4f792d9ccd97a11408f` |
+
+The final three cases issued 17 upstream HTTP requests, all answered with 200. Recovery made zero further model requests. Absence reopened the same text for approval and rejected the old version. A received document reused its existing receipt. Each case compared the entire reviewed text, receiver bytes and downloaded file, and observed one committed insertion and one verification-bound completion. Development trials consumed 47 additional live requests, including two invalid fault trials which killed the HTTP host while its separately grouped execution process survived. Scripted cases also cover read-only policy, stale review, pause/resume, denial and cancellation. The normal live sample inferred that the two-item discrepancy was still unprocessed. File existence, byte equality and a receiver receipt do not establish that inference.
+
+Build the CLI, gateway and workbench, then run `python3 scripts/smoke-workbench-document.py --browser chrome`. Add `--live` with `DEEPSEEK_API_KEY` for real model calls. Supply a fresh `--output` directory to retain the receipts and document bytes. The receiving boundary here is the local workbench. External channel delivery and cross-model quality comparison retain the gates in sections 4 and 5.
