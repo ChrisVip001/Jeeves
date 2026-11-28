@@ -20,10 +20,8 @@
 //! cron is a **hand-written five-field matcher** (min hour day month weekday),
 //! supporting `*`, `*/step`, `a-b` ranges, `a,b` lists — no dependency for one field.
 //!
-//! State and crash recovery (M4b: dispatch advances next_run first): schedule
-//! state lives in state.db's `schedule_state` table. Before firing,
-//! `claim` the slot, then execute; after settling, `confirm` — a crash in between
-//! requires human reconciliation. `catch_up` applies only to missed triggers that were never claimed.
+//! The slot, wake and Engine run are admitted atomically. A fresh worker can reclaim an
+//! undispatched lease or project stored output. An uncertain execution stays held for review.
 //!
 //! Each job also has `delivery`: `outbox` (default, writes a file) | `notify` (file
 //! plus notifier, for people away from the screen) | `quiet` (log only, so high-
@@ -255,6 +253,7 @@ pub async fn run(server: Server) -> Result<()> {
     }
 
     crate::wake::reconcile_unsettled_schedules(&server).await;
+    fire::recover(&server).await?;
     let startup = Utc::now();
     for job in initial.into_iter().filter(|job| job.run_at.is_none()) {
         let now0 = startup.with_timezone(&chrono::Local).naive_local();
@@ -277,6 +276,17 @@ pub async fn run(server: Server) -> Result<()> {
                     "(jeeves) job '{}' has an unsettled trigger at {claimed}; review external effects, then use jeeves schedule acknowledge <name>. It is not replayed.",
                     job.name
                 );
+                if let Ok(after) = NaiveDateTime::parse_from_str(&claimed, "%Y-%m-%dT%H:%M") {
+                    gap::record_skips(
+                        &server,
+                        &job,
+                        after,
+                        now0,
+                        None,
+                        "Previous occurrence still owns this schedule",
+                    )
+                    .await?;
+                }
                 fired.insert(job.name.clone(), now0.format("%Y-%m-%dT%H:%M").to_string());
                 continue;
             }
@@ -302,11 +312,16 @@ pub async fn run(server: Server) -> Result<()> {
                 + chrono::TimeDelta::try_minutes(1).expect("once a minute is always valid"))
             .max(now0 - chrono::TimeDelta::try_days(7).expect("once a week is always valid"));
             if let Some(missed) = last_missed(&job, from, now0) {
+                let selected = (job.catch_up || cron_matches(&job.cron, now0)).then_some(missed);
+                let reason = if job.catch_up {
+                    "Superseded by the latest catch-up minute"
+                } else {
+                    "Catch-up disabled"
+                };
+                gap::record_skips(&server, &job, last, now0, selected, reason).await?;
                 if !job.catch_up {
-                    if missed.format("%Y-%m-%dT%H:%M").to_string()
-                        != now0.format("%Y-%m-%dT%H:%M").to_string()
-                    {
-                        fire::skipped(&server, &job.name, missed, "Catch-up disabled").await?;
+                    if selected.is_none() {
+                        eprintln!("(jeeves) schedule '{}': catch-up disabled", job.name);
                     }
                     continue;
                 }

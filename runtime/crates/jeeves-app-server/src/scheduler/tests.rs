@@ -648,6 +648,18 @@ mod gap_reconcile_tests {
                 .as_deref(),
             Some("2026-09-22T08:01")
         );
+        let skips: Vec<(String, String)> =
+            sqlx::query_as("SELECT minute,reason FROM schedule_skips WHERE name='brief'")
+                .fetch_all(&server.pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            skips,
+            [(
+                "2026-09-22T08:00".into(),
+                "Superseded by the latest catch-up minute".into()
+            )]
+        );
     }
 
     #[tokio::test]

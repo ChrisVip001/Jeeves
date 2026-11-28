@@ -332,9 +332,12 @@ pub async fn finish_receipt(
         .map(|text| jeeves_provider::truncate_chars(text, 1200));
     let commit=async {
         let mut tx=pool.begin_with("BEGIN IMMEDIATE").await?;
+        let stale: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM trigger_executions WHERE wake_key=? AND kind='cron' AND (phase!='executing' OR lease_until<=unixepoch()))")
+            .bind(run_id).fetch_one(&mut *tx).await?;
+        anyhow::ensure!(!stale, "Expired cron worker cannot settle a task");
         Tasks::finish_run_on(&mut tx,task_id,status,reason,run_id,summary.as_deref()).await?;
         if status==TaskStatus::Done {
-            sqlx::query("UPDATE trigger_executions SET completed_reply=? WHERE wake_key=? AND kind='cron' AND phase='executing' AND completed_reply IS NULL AND lease_until>unixepoch()")
+            sqlx::query("UPDATE trigger_executions SET completed_reply=? WHERE wake_key=? AND kind='cron' AND phase='executing' AND completed_reply IS NULL")
                 .bind(reply.unwrap_or_default()).bind(run_id).execute(&mut *tx).await?;
         }
         tx.commit().await?;

@@ -5,6 +5,10 @@ import asyncio
 from datetime import datetime, timedelta
 import importlib.util
 import json
+import os
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -19,10 +23,13 @@ reply = "Signed inventory record. " * 90 + "End of full report."
 
 class Model(contracts.Fixture):
     executions = 0
+    hold_reply = False
 
     def answer(self, message):
         if message.get("tools"):
             self.executions += 1
+            if self.hold_reply:
+                self.release.wait(20)
             return [contracts.text(reply)]
         return [contracts.text('{"retrieve":false}')]
 
@@ -41,8 +48,23 @@ async def exercise(home):
         json.dumps(dict(active="fixture", profiles=[profile]))
     )
 
+    received = []
+    release = threading.Event()
+
+    class Receiver(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            received.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            release.wait(12)
+
+    receiver = ThreadingHTTPServer(("127.0.0.1", 0), Receiver)
+    threading.Thread(target=receiver.serve_forever, daemon=True).start()
+    (home / "notify.json").write_text(json.dumps({"slack": f"http://127.0.0.1:{receiver.server_port}"}))
+
     async def boot():
-        return await contracts.recovery.App.start(contracts.BINARY, home, home)
+        return await contracts.recovery.App.start(contracts.BINARY, home, home, extra_env={"JEEVES_NOTIFY": "1"})
 
     app = None
     try:
@@ -53,7 +75,7 @@ async def exercise(home):
         cron = f"{due.minute} {due.hour} {due.day} {due.month} *"
         with sqlite3.connect(home / "state.db", isolation_level=None) as db:
             db.execute(
-                "INSERT INTO schedule_jobs(name,cron,prompt) VALUES('probe',?,'Produce full report')",
+                "INSERT INTO schedule_jobs(name,cron,prompt,delivery) VALUES('probe',?,'Produce full report','notify')",
                 (cron,),
             )
             db.execute(
@@ -102,13 +124,16 @@ async def exercise(home):
                 "SELECT output_written_at FROM schedule_completions"
             ).fetchall() == [(None,)]
             await app.kill()
+            assert not received
             db.execute("DROP TRIGGER lose_file_ack")
             app = await boot()
             await wait(
                 "SELECT state FROM wake_inbox WHERE target_task='probe'",
                 [("delivered",)],
             )
+            await contracts.recovery.wait_for(lambda: len(received) == 1, "receiver accepted the cron notice")
             await app.kill()
+            release.set()
             db.execute(
                 "UPDATE schedule_state SET last_fired_minute=? WHERE name='probe'",
                 (last,),
@@ -124,12 +149,39 @@ async def exercise(home):
             assert db.execute(
                 "SELECT count(*) FROM schedule_completions"
             ).fetchone() == (1,)
+            assert db.execute("SELECT status FROM task_completions WHERE task_id LIKE 'schedule:probe:%'").fetchall() == [("produced_unverified",)]
+            history = json.loads(subprocess.check_output(
+                [contracts.BINARY, "schedule", "history", "probe"], env=dict(os.environ, JEEVES_HOME=str(home))
+            ))
+            assert any(r["status"] == "skipped" and r["detail"] == "Occurrence already admitted" for r in history), history
+            assert any(r["kind"] == "cron notification" and r["status"] == "review" for r in history), history
+            assert len(received) == 1 and "probe" in received[0]["text"], received
             print(
-                "PASS cron: expired first lease, one model execution, one Run, one unmodified outbox file across receipt loss and replay"
+                "PASS cron: expired first lease, one model execution, one Run, one unmodified outbox file and one HTTP receipt despite lost acknowledgment and replay"
             )
+            await app.kill()
+            db.execute("DROP TRIGGER hold_cron")
+            db.execute("INSERT INTO schedule_jobs(name,cron,prompt,delivery) VALUES('inflight',?,'Check stock','quiet')", (cron,))
+            db.execute("INSERT INTO schedule_state(name,last_fired_minute) VALUES('inflight',?)", (last,))
+            model.hold_reply = True
+            app = await boot()
+            await contracts.recovery.wait_for(lambda: model.executions == 2, "in-flight model request")
+            await app.kill()
+            model.release.set()
+            db.execute("UPDATE trigger_executions SET lease_until=0 WHERE phase='executing'")
+            for _ in range(2):
+                app = await boot()
+                await wait("SELECT status FROM schedule_completions WHERE name='inflight'", [("needs_attention",)])
+                await app.kill()
+            assert model.executions == 2 and len(received) == 1
+            assert db.execute("SELECT status,notify_requested FROM task_completions WHERE task_id LIKE 'schedule:inflight:%'").fetchall() == [("needs_attention", 0)]
+            print("PASS in-flight cron: one observed model execution, no completion delivery, held for review after two restarts")
     finally:
         if app:
             await app.kill()
+        release.set()
+        receiver.shutdown()
+        receiver.server_close()
         model.close()
 
 

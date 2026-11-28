@@ -83,7 +83,13 @@ pub(super) async fn tick(
                 }
             }
             Step::Drop => {
-                drop_missed(server, job, &when).await;
+                if let Err(error) = drop_missed(server, job, &when).await {
+                    fired.remove(&job.name);
+                    eprintln!(
+                        "(jeeves) could not record missed one-shot {}: {error}",
+                        job.name
+                    );
+                }
                 continue;
             }
             _ => job.clone(),
@@ -94,35 +100,25 @@ pub(super) async fn tick(
     }
 }
 
-async fn drop_missed(server: &crate::Server, job: &Job, when: &str) {
+async fn drop_missed(server: &crate::Server, job: &Job, when: &str) -> anyhow::Result<()> {
     let why = if job.catch_up {
         "more than a week late"
     } else {
         "catch_up is off"
     };
-    eprintln!(
-        "(jeeves) one-shot job '{}' missed its {when} time ({why}); not run, removed",
-        job.name
-    );
-    remove(server, &job.name, when).await;
-    append_run_log(
-        &server.settings().home,
-        &run_log_line(&job.name, when, "missed", why, 0, false),
-    );
-}
-
-/// Removes the one-shot declaration; a failure is said, and the next start reports it again.
-pub(super) async fn remove(server: &crate::Server, name: &str, when: &str) {
-    match jeeves_state::ScheduleJobs::new(server.state_pool())
-        .remove_one_shot(name, when)
-        .await
-    {
-        Ok(true) => eprintln!("(jeeves) one-shot job '{name}' ({when}) removed"),
-        Ok(false) => eprintln!(
-            "(jeeves) one-shot job '{name}' was changed after {when} was set; the new declaration stays"
-        ),
-        Err(error) => {
-            eprintln!("(jeeves) one-shot job '{name}' could not be removed: {error}")
-        }
+    let mut tx = server.pool.begin_with("BEGIN IMMEDIATE").await?;
+    if jeeves_state::ScheduleJobs::remove_once_on(&mut tx, &job.name, when).await? {
+        sqlx::query("INSERT OR IGNORE INTO schedule_skips(name,minute,reason) VALUES(?,replace(?,' ','T'),?)")
+            .bind(&job.name).bind(when).bind(why).execute(&mut *tx).await?;
+        tx.commit().await?;
+        eprintln!(
+            "(jeeves) one-shot job '{}' missed its {when} time ({why}); removed",
+            job.name
+        );
+        append_run_log(
+            &server.settings().home,
+            &run_log_line(&job.name, when, "missed", why, 0, false),
+        );
     }
+    Ok(())
 }

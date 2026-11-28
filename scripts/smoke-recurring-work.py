@@ -389,6 +389,15 @@ def event_work(home, managed):
             assert db.execute(
                 "SELECT disposition FROM responsibility_event_positions WHERE event_id='message-4'"
             ).fetchone() == ("No active matching responsibility",)
+            binary = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "debug/jeeves"
+            def history(name):
+                return json.loads(subprocess.check_output(
+                    [binary, "schedule", "history", name], env=dict(os.environ, JEEVES_HOME=str(home))
+                ))
+            source_history = history(EVENT_SOURCE)
+            assert any(r["occurrence"].endswith(":message-3") and r["duplicates"] == 3 for r in source_history)
+            assert any(r["detail"] == "No active matching responsibility" for r in source_history)
+            assert sum(r["detail"] == "No matching records" for r in history("expense-alert")) == 2
             print(
                 json.dumps(
                     dict(

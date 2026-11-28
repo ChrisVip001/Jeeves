@@ -7,7 +7,7 @@
 
 use chrono::{NaiveDateTime, TimeDelta, Timelike};
 
-use super::{Job, last_missed};
+use super::{Job, Server, last_missed};
 
 /// Same cap as startup catch-up: older misses are not worth a scan.
 const LOOKBACK_DAYS: i64 = 7;
@@ -35,6 +35,40 @@ pub fn missed_in_gap(job: &Job, after: NaiveDateTime, now: NaiveDateTime) -> Opt
         return None;
     }
     last_missed(job, from, to)
+}
+
+/// Audit each matching minute in the bounded catch-up window except the selected slot.
+pub(super) async fn record_skips(
+    server: &Server,
+    job: &Job,
+    after: NaiveDateTime,
+    through: NaiveDateTime,
+    selected: Option<NaiveDateTime>,
+    reason: &str,
+) -> anyhow::Result<()> {
+    let end = minute_start(through);
+    let mut at =
+        (minute_start(after) + TimeDelta::minutes(1)).max(end - TimeDelta::days(LOOKBACK_DAYS));
+    let mut minutes = Vec::new();
+    while at <= end {
+        if selected.map(minute_start) != Some(at) && super::cron_matches(&job.cron, at) {
+            minutes.push(at.format("%Y-%m-%dT%H:%M").to_string());
+        }
+        at += TimeDelta::minutes(1);
+    }
+    if !minutes.is_empty() {
+        sqlx::query(
+            "INSERT OR IGNORE INTO schedule_skips(name,minute,reason)
+            SELECT ?1,value,?2 FROM json_each(?3) WHERE NOT EXISTS(
+            SELECT 1 FROM wake_inbox WHERE source_key='schedule:'||?1||':'||value)",
+        )
+        .bind(&job.name)
+        .bind(reason)
+        .bind(serde_json::to_string(&minutes)?)
+        .execute(&server.pool)
+        .await?;
+    }
+    Ok(())
 }
 
 /// What to do with one job's miss.
@@ -73,9 +107,6 @@ pub(super) async fn reconcile(
         now.format("%Y-%m-%d %H:%M")
     );
     for job in jobs.iter().filter(|job| job.run_at.is_none()) {
-        if job.catch_up && super::cron_matches(&job.cron, now) {
-            continue;
-        }
         let after = match schedules.last_fired(&job.name).await {
             Ok(Some(text)) => NaiveDateTime::parse_from_str(&text, "%Y-%m-%dT%H:%M")
                 .ok()
@@ -84,19 +115,34 @@ pub(super) async fn reconcile(
         };
         let missed = missed_in_gap(job, after, now);
         let pending = matches!(schedules.pending_claim(&job.name).await, Ok(Some(_)));
+        let current_due = super::cron_matches(&job.cron, now);
+        let reason = if pending {
+            "Previous occurrence still owns this schedule"
+        } else if job.catch_up {
+            "Superseded by the latest catch-up minute"
+        } else {
+            "Catch-up disabled"
+        };
+        let selected = missed.filter(|_| !pending && job.catch_up && !current_due);
+        if let Err(error) = record_skips(
+            server,
+            job,
+            after,
+            minute_start(now) - TimeDelta::minutes(1),
+            selected,
+            reason,
+        )
+        .await
+        {
+            eprintln!("(jeeves) could not record skipped triggers: {error}");
+        }
+        if job.catch_up && current_due {
+            continue;
+        }
         match verdict(job, missed, pending) {
             Verdict::Nothing => {}
             Verdict::Blocked | Verdict::Report(_) => {
-                if let Some(at) = missed {
-                    let reason = if pending {
-                        "Previous occurrence awaits reconciliation"
-                    } else {
-                        "Catch-up disabled"
-                    };
-                    if let Err(error) = super::fire::skipped(server, &job.name, at, reason).await {
-                        eprintln!("(jeeves) could not record missed trigger: {error}");
-                    }
-                }
+                eprintln!("(jeeves) schedule '{}': {reason}", job.name);
             }
             Verdict::Fire(at) => {
                 eprintln!(

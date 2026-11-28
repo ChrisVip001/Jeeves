@@ -66,7 +66,7 @@ impl ScheduleJobs {
         Self::remove_once_on(&mut *self.pool.acquire().await?, name, run_at).await
     }
 
-    pub(crate) async fn remove_once_on(
+    pub async fn remove_once_on(
         conn: &mut sqlx::SqliteConnection,
         name: &str,
         run_at: &str,

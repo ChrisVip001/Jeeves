@@ -438,6 +438,10 @@ smoke-periodic-feishu: build
 smoke-mcp-renewal: build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-mcp-renewal.py
 
+smoke-cron-execution *args:
+    cd {{ justfile_directory() }} && cargo build --bin jeeves
+    {{ python }} {{ justfile_directory() }}/scripts/smoke-cron-execution.py {{args}}
+
 smoke-recurring-work *args: gateway-build
     cd {{ justfile_directory() }} && cargo build --bin jeeves
     {{ python }} {{ justfile_directory() }}/scripts/smoke-recurring-work.py {{args}}

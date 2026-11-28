@@ -255,6 +255,7 @@ impl Runs {
     pub async fn open_runs(&self) -> Result<Vec<RunRow>> {
         Ok(sqlx::query_as::<_, RunRow>(&format!(
             "SELECT {COLS} FROM task_runs WHERE status = 'running'
+             AND NOT EXISTS(SELECT 1 FROM trigger_executions e WHERE e.kind='cron' AND e.wake_key=task_runs.id)
              AND executor='react'
              ORDER BY started_at ASC, rowid ASC"
         ))

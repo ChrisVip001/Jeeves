@@ -127,6 +127,33 @@ pub(crate) async fn deliver(rows: &Completions, notifier: &dyn Notifier) {
                     status: row.status,
                     preview,
                 };
+                if row.engine_owned {
+                    let delivery = async {
+                        if schedules
+                            .reserve_notice(&row.name, &row.minute, target.as_deref())
+                            .await?
+                        {
+                            let receipt = notifier.send_once(event.message()).await;
+                            schedules
+                                .record_notice(
+                                    &row.name,
+                                    &row.minute,
+                                    receipt.as_ref().err().map(String::as_str),
+                                )
+                                .await?;
+                            receipt.map_err(anyhow::Error::msg)?;
+                        }
+                        anyhow::Ok(())
+                    }
+                    .await;
+                    if let Err(error) = delivery {
+                        eprintln!(
+                            "(jeeves) schedule '{}' notification requires review: {error}",
+                            row.name
+                        );
+                    }
+                    continue;
+                }
                 match notifier.enqueue_once(&format!("schedule:{}:{}", row.name, row.minute), event)
                 {
                     Ok(()) => {

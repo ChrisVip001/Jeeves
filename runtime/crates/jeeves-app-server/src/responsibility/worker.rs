@@ -233,6 +233,9 @@ async fn prepare_output(
             body,
             tools: result.tools_used,
         },
-        None => Product::Skipped("No matching records".into()),
+        None => {
+            store::record_tools(&server.pool, &work.wake_key, result.tools_used).await?;
+            Product::Skipped("No matching records".into())
+        }
     })
 }

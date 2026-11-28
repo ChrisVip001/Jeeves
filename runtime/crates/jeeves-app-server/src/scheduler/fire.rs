@@ -42,6 +42,7 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
     let minute = at.format("%Y-%m-%dT%H:%M").to_string();
     let key = format!("schedule:{}:{minute}", job.name);
     let session = format!("schedule:{}", job.name);
+    let cwd = crate::turn::session_cwd(server, &session).await;
     let once = job.run_at.map(super::once::key);
     let delivery = match job.delivery {
         Delivery::Outbox => "outbox",
@@ -80,14 +81,14 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
             goal_draft: None,
             acceptance_json: "[]",
             budget_json: "{}",
-            cwd: None,
+            cwd: cwd.as_deref().and_then(std::path::Path::to_str),
             max_rounds: 1,
             tier: None,
         },
         None,
     )
     .await?;
-    let input = crate::turn::initial::StartInput::new(None, None, None);
+    let input = crate::turn::initial::StartInput::new(cwd.as_deref(), None, None);
     jeeves_react_runtime::lifecycle::admit_on(
         &mut tx,
         TaskRunAdmission {
@@ -131,6 +132,7 @@ async fn process(server: &Server, key: &str) -> Result<()> {
     } = serde_json::from_str(&frozen)?;
     let minute = at.format("%Y-%m-%dT%H:%M").to_string();
     triggers::drive(&server.pool,key,async {
+        if let Err(reason) = server.home_capacity().await { return Ok(Product::Blocked(reason)); }
         let cp=server.checkpoints.get(key).await?.context("Missing cron checkpoint")?;
         crate::resume::resume_turn(server,&EventSink::channel().0,cp,None).await;
         let (reply,reason):(Option<String>,Option<String>)=sqlx::query_as("SELECT e.completed_reply,t.last_stop_reason FROM trigger_executions e JOIN agent_tasks t ON t.id=e.wake_key WHERE e.wake_key=?")

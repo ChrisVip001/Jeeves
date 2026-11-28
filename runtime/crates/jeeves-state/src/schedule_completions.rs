@@ -15,6 +15,7 @@ pub struct ScheduleCompletion<'a> {
 }
 #[derive(Debug, FromRow)]
 pub struct ScheduleCompletionRow {
+    pub engine_owned: bool,
     pub name: String,
     pub minute: String,
     pub status: String,
@@ -55,6 +56,10 @@ pub async fn history(path: &std::path::Path, name: &str) -> Result<Vec<TriggerHi
     .await?;
     Ok(sqlx::query_as("SELECT kind,occurrence,status,detail,duplicates FROM (
         SELECT 'cron' AS kind, minute AS occurrence,status,detail,0 AS duplicates,rowid AS seq FROM schedule_completions WHERE name=?1
+        UNION ALL SELECT 'cron notification',minute,
+            CASE WHEN notice_confirmed_at IS NULL THEN 'review' ELSE 'delivered' END,
+            coalesce(notice_error, CASE WHEN notice_confirmed_at IS NULL THEN 'Dispatch started; verify receiver before any further action' ELSE 'Receiver acknowledged' END),0,rowid
+            FROM schedule_completions WHERE name=?1 AND notice_started_at IS NOT NULL
         UNION ALL SELECT 'cron',minute,'skipped',reason,0,rowid FROM schedule_skips WHERE name=?1
         UNION ALL SELECT 'responsibility',wake_key,coalesce(outcome,status),detail,0,rowid FROM responsibility_runs WHERE responsibility_id=?1
         UNION ALL SELECT 'signed event',event_type||':'||event_id,'received',coalesce(disposition,'Historical receipt'),duplicates,rowid FROM responsibility_event_positions WHERE source=?1
@@ -178,8 +183,32 @@ impl ScheduleCompletions {
         Ok(())
     }
     pub async fn pending(&self) -> Result<Vec<ScheduleCompletionRow>> {
-        Ok(sqlx::query_as("SELECT name,minute,status,detail,preview,notify_target FROM schedule_completions WHERE notify_requested=1 AND enqueued_at IS NULL AND (output_path IS NULL OR output_written_at IS NOT NULL) ORDER BY rowid LIMIT 100")
+        Ok(sqlx::query_as("SELECT name,minute,status,detail,preview,notify_target,
+            EXISTS(SELECT 1 FROM trigger_executions WHERE wake_key='schedule:'||c.name||':'||c.minute AND kind='cron') AS engine_owned
+            FROM schedule_completions c WHERE notify_requested=1 AND enqueued_at IS NULL AND notice_started_at IS NULL AND (output_path IS NULL OR output_written_at IS NOT NULL) ORDER BY rowid LIMIT 100")
             .fetch_all(&self.pool).await?)
+    }
+    pub async fn reserve_notice(
+        &self,
+        name: &str,
+        minute: &str,
+        target: Option<&str>,
+    ) -> Result<bool> {
+        Ok(sqlx::query("UPDATE schedule_completions SET notice_started_at=datetime('now')
+            WHERE name=? AND minute=? AND notify_target IS ? AND notify_requested=1 AND enqueued_at IS NULL
+            AND notice_started_at IS NULL AND (output_path IS NULL OR output_written_at IS NOT NULL)")
+            .bind(name).bind(minute).bind(target).execute(&self.pool).await?.rows_affected()==1)
+    }
+    pub async fn record_notice(&self, name: &str, minute: &str, error: Option<&str>) -> Result<()> {
+        let changed = sqlx::query("UPDATE schedule_completions SET notice_error=?1,
+            notice_confirmed_at=CASE WHEN ?1 IS NULL THEN datetime('now') END
+            WHERE name=?2 AND minute=?3 AND notice_started_at IS NOT NULL AND notice_confirmed_at IS NULL AND notice_error IS NULL")
+            .bind(error).bind(name).bind(minute).execute(&self.pool).await?;
+        ensure!(
+            changed.rows_affected() == 1,
+            "No pending notification dispatch"
+        );
+        Ok(())
     }
     pub async fn pending_outputs(&self) -> Result<Vec<ScheduleOutputRow>> {
         Ok(sqlx::query_as("SELECT name,minute,output_path,output,output_revision,output_checkpoint FROM schedule_completions WHERE output_path IS NOT NULL AND output_written_at IS NULL ORDER BY rowid LIMIT 100")

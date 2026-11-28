@@ -600,7 +600,8 @@ impl Tasks {
                 suspend_reason='the process restarted; an unfinished turn resumes automatically if it can',
                 last_stop_reason='the process restarted; an unfinished turn resumes automatically if it can',
                 updated_at=datetime('now')
-             WHERE status='running' AND NOT EXISTS(SELECT 1 FROM active_document_runs d WHERE d.task_id=agent_tasks.id) AND NOT EXISTS(SELECT 1 FROM responsibility_predecessors w WHERE w.task_id=agent_tasks.id)
+             WHERE status='running' AND NOT EXISTS(SELECT 1 FROM trigger_executions e WHERE e.kind='cron' AND e.wake_key=agent_tasks.current_turn_id)
+             AND NOT EXISTS(SELECT 1 FROM active_document_runs d WHERE d.task_id=agent_tasks.id) AND NOT EXISTS(SELECT 1 FROM responsibility_predecessors w WHERE w.task_id=agent_tasks.id)
              RETURNING {COLS}"))
             .fetch_all(&self.pool).await?;
         Ok(rows)
