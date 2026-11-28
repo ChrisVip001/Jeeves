@@ -558,6 +558,7 @@ export const UI_EN: Record<string, string> = {
   "什么时候再动": "When it moves next",
   "修改文件": "Edit files",
   "做到哪了": "Where it is",
+  "交付已审阅的文档": "Deliver the reviewed document",
   "写入一个文件": "Write a file",
   "凭什么这么说": "On what evidence",
   "动作": "Action",

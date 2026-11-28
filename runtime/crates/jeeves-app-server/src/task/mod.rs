@@ -16,6 +16,7 @@
 //! * **Nothing is silent.** Every transition sends `TaskUpdated` (the hub folds it into a ping)
 //!   and the reason is stored, not dropped.
 
+pub(crate) mod document;
 pub(crate) mod files;
 pub(crate) mod git_checkpoint;
 pub(crate) mod integration;
@@ -688,6 +689,14 @@ async fn resume_ready(
     let control = server.session_write_lock(&format!("task-control:{}", row.id));
     let _control = control.lock().await;
     let row = reload(server, &params.task_id).await?;
+    if document::owns(server, &row.id).await.map_err(internal)? {
+        document::resume(server, sink, &row)
+            .await
+            .map_err(invalid)?;
+        return Ok(TaskEnvelope {
+            task: view(server, &reload(server, &row.id).await?).await?,
+        });
+    }
     let waits = jeeves_state::waits::JobWaits::new(server.pool.clone());
     let pauses = jeeves_state::human_pauses::HumanPauses::new(server.pool.clone());
     let human_paused = pauses
@@ -796,6 +805,14 @@ pub(crate) async fn cancel(
     let control = server.session_write_lock(&format!("task-control:{}", row.id));
     let _control = control.lock().await;
     let row = reload(server, &params.task_id).await?;
+    if document::owns(server, &row.id).await.map_err(internal)? {
+        document::cancel(server, sink, &row)
+            .await
+            .map_err(invalid)?;
+        return Ok(TaskEnvelope {
+            task: view(server, &reload(server, &row.id).await?).await?,
+        });
+    }
     let waits = jeeves_state::waits::JobWaits::new(server.pool.clone());
 
     if row.status.is_terminal() {
@@ -863,6 +880,7 @@ pub(crate) async fn cancel(
 
 pub(crate) mod contract;
 pub(crate) mod dispatch;
+
 pub(crate) mod handoff;
 pub(crate) mod inputs;
 pub(crate) mod operations;

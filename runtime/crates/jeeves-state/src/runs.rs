@@ -255,7 +255,9 @@ impl Runs {
     /// the caller needs them in order to walk their steps.
     pub async fn open_runs(&self) -> Result<Vec<RunRow>> {
         Ok(sqlx::query_as::<_, RunRow>(&format!(
-            "SELECT {COLS} FROM task_runs WHERE status = 'running' ORDER BY started_at ASC, rowid ASC"
+            "SELECT {COLS} FROM task_runs WHERE status = 'running'
+             AND NOT EXISTS(SELECT 1 FROM workbench_documents d WHERE d.task_id=task_runs.task_id AND d.closed=0)
+             ORDER BY started_at ASC, rowid ASC"
         ))
         .fetch_all(&self.pool)
         .await?)

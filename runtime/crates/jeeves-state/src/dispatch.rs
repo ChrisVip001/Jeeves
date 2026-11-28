@@ -224,10 +224,10 @@ impl TaskDispatch {
         let changed = sqlx::query(
             "UPDATE agent_tasks SET status='pending',finished_at=NULL,current_turn_id=NULL,
                 last_stop_reason=NULL,acceptance_json=?,checks_json='[]',rounds_used=0
-             WHERE id=? AND status='done' AND goal_condition IS NULL AND EXISTS(
+             WHERE id=? AND status='done' AND goal_condition IS NULL AND (EXISTS(
                  SELECT 1 FROM task_dispatch d WHERE d.task_id=agent_tasks.id AND d.state='finished'
                  AND (agent_tasks.acceptance_json='[]' OR d.origin_message_id IS NOT NULL)
-             )",
+             ) OR EXISTS(SELECT 1 FROM workbench_documents w JOIN conversation_handoffs h ON h.task_id=w.task_id WHERE w.task_id=agent_tasks.id AND w.closed=1))",
         )
         .bind(acceptance_json)
         .bind(task_id)
@@ -238,8 +238,11 @@ impl TaskDispatch {
             changed == 1,
             "Only a completed conversational task can accept a new follow-up; inspect other task states first"
         );
-        sqlx::query("UPDATE task_dispatch SET message=?,attachments_json=?,turn_id='task-turn:'||lower(hex(randomblob(16))),state='pending' WHERE task_id=? AND state='finished'")
+        let updated = sqlx::query("UPDATE task_dispatch SET message=?,attachments_json=?,turn_id='task-turn:'||lower(hex(randomblob(16))),state='pending' WHERE task_id=? AND state='finished'")
             .bind(message).bind(attachments).bind(task_id).execute(&mut *tx).await?;
+        if updated.rows_affected() == 0 {
+            Self::enqueue_on(&mut tx, task_id, message, attachments, Some(message_id)).await?;
+        }
         Self::record_amendment(&mut tx, task_id, message_id, message).await?;
         tx.commit().await?;
         Ok(())
@@ -313,7 +316,7 @@ impl TaskDispatch {
         let rows: Vec<ProgressRow> = sqlx::query_as(
             "SELECT t.id,t.title,t.status,t.last_stop_reason,t.acceptance_json,
                     EXISTS(SELECT 1 FROM pending_task_dependencies w WHERE w.task_id=t.id) AS waiting_for_dependencies
-             FROM agent_tasks t WHERE t.session_id=? AND (EXISTS(SELECT 1 FROM task_dispatch d WHERE d.task_id=t.id) OR EXISTS(SELECT 1 FROM responsibility_predecessors w WHERE w.task_id=t.id)) ORDER BY t.rowid DESC LIMIT 5")
+             FROM agent_tasks t WHERE t.session_id=? AND (EXISTS(SELECT 1 FROM workbench_documents w WHERE w.task_id=t.id) OR EXISTS(SELECT 1 FROM task_dispatch d WHERE d.task_id=t.id) OR EXISTS(SELECT 1 FROM responsibility_predecessors w WHERE w.task_id=t.id)) ORDER BY t.rowid DESC LIMIT 5")
             .bind(owner_session).fetch_all(&self.pool).await?;
         Ok(rows
             .into_iter()

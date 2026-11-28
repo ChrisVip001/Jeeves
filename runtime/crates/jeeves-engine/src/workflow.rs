@@ -223,6 +223,21 @@ impl Run {
         self.transition(journal, Phase::Ready).await
     }
 
+    /// Resume under an exclusive owner command. The host persists this revision with the task transition.
+    pub fn resume_document(&mut self, invalid_proposal: bool) -> Result<()> {
+        if self.phase == Phase::ModelPending
+            || (self.phase == Phase::AwaitingApproval && invalid_proposal)
+        {
+            ensure!(self.attempts.len() < MAX_ATTEMPTS, "model budget exhausted");
+            self.operation = None;
+            self.phase = Phase::Ready;
+        } else if self.phase == Phase::Approved {
+            self.phase = Phase::AwaitingApproval;
+        }
+        self.revision += 1;
+        Ok(())
+    }
+
     async fn transition(&mut self, journal: &impl Journal, phase: Phase) -> Result<()> {
         let previous = self.revision;
         self.phase = phase;

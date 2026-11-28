@@ -94,6 +94,11 @@ pub(crate) async fn list(
             },
         });
     }
+    approvals.extend(
+        crate::task::document::pending(server, &owner)
+            .await
+            .map_err(invalid)?,
+    );
     approvals.sort_by(|a, b| {
         a.request
             .turn_id

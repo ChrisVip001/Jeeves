@@ -33,7 +33,7 @@ PRODUCTION = {
     "loop": ("provider", "tools"),
     "mcp": ("protocol", "state", "tools"),
     "connector": ("config", "state", "tools"),
-    "app-server": ("agent", "config", "connector", "engine", "loop", "mcp", "memory", "protocol", "provider", "state", "tools"),
+    "app-server": ("agent", "config", "connector", "engine", "engine-local", "loop", "mcp", "memory", "protocol", "provider", "state", "tools"),
     "ops": ("config", "connector", "mcp", "memory", "protocol"),
     "eval": ("app-server", "config", "protocol", "provider", "state", "tools"),
     "cli": ("app-server", "config", "connector", "engine-local", "eval", "mcp", "memory", "ops", "protocol", "provider", "state", "tools"),

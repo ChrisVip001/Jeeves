@@ -114,13 +114,13 @@ tools      → agent, memory, protocol, provider, state
 loop       → provider, tools
 mcp        → protocol, state, tools
 connector  → config, state, tools
-app-server → agent, config, connector, engine, loop, mcp, memory, protocol, provider, state, tools
+app-server → agent, config, connector, engine, engine-local, loop, mcp, memory, protocol, provider, state, tools
 ops        → config, connector, mcp, memory, protocol
 eval       → app-server, config, protocol, provider, state, tools
 cli        → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools
 ```
 
-Tests additionally allow `loop → state` and `eval → memory`. `engine` owns live execution slots, per-session exclusion and the operation, review, reconciliation and settlement rules for standalone document runs. `engine-local` supplies the strategies, SQLite checkpoints and separate receiving inbox. It builds and runs independently. Chat task execution remains in app-server. [Standalone document execution](operations.md#standalone-document-execution) [Dependency rules](../scripts/check_architecture.py)
+Tests additionally allow `loop → state` and `eval → memory`. `engine` owns live execution slots, per-session exclusion and the operation, review, reconciliation and settlement rules for standalone document runs. `engine-local` supplies the strategies, SQLite checkpoints and separate receiving inbox. It builds and runs independently. For a workbench single-upload Markdown assignment, app-server binds the conversation handoff and Engine checkpoint in one task transaction. The host supplies the workbench approval and result views. The Engine drives the run using the same receiver as its standalone command. Other task classes retain their existing execution owners. [Standalone document execution](operations.md#standalone-document-execution) [Dependency rules](../scripts/check_architecture.py)
 
 Dependencies point one way and never cycle. `jeeves-eval` drives the core through the same
 public API (`Server`, `run_turn`, `install_provider`) as every client: whatever an eval can

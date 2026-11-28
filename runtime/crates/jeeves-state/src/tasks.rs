@@ -432,12 +432,25 @@ impl Tasks {
         run_id: Option<&str>,
         summary: Option<&str>,
     ) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        Self::finish_run_on(&mut tx, id, status, reason, run_id, summary).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn finish_run_on(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        id: &str,
+        status: TaskStatus,
+        reason: Option<&str>,
+        run_id: Option<&str>,
+        summary: Option<&str>,
+    ) -> Result<()> {
         if !status.is_terminal() {
             return Err(anyhow::anyhow!(
                 "finish only takes terminal states; got {status} (for anything else use suspend / needs_attention)"
             ));
         }
-        let mut tx = self.pool.begin().await?;
         if let Some(run_id) = run_id {
             let run_status = match status {
                 TaskStatus::Done => "completed",
@@ -446,12 +459,12 @@ impl Tasks {
                 _ => unreachable!("terminal status checked above"),
             };
             let changed = sqlx::query("UPDATE task_runs SET status=?,stop_reason=?,ended_at=datetime('now') WHERE id=? AND task_id=?")
-                .bind(run_status).bind(reason).bind(run_id).bind(id).execute(&mut *tx).await?.rows_affected();
+                .bind(run_status).bind(reason).bind(run_id).bind(id).execute(&mut **tx).await?.rows_affected();
             anyhow::ensure!(changed == 1, "Task completion run binding is missing");
         }
 
         if status == TaskStatus::Done {
-            crate::verification::Verifications::require_completion(&mut tx, id, run_id).await?;
+            crate::verification::Verifications::require_completion(tx, id, run_id).await?;
         }
         let previous_completion = if summary.is_some() && run_id.is_some() {
             Some(
@@ -459,7 +472,7 @@ impl Tasks {
                     "SELECT COALESCE(MAX(id),0) FROM task_completions WHERE task_id=?",
                 )
                 .bind(id)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await?,
             )
         } else {
@@ -475,14 +488,14 @@ impl Tasks {
         .bind(reason)
         .bind(reason)
         .bind(id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         if let Some(run) = run_id {
             sqlx::query(
                 "UPDATE task_dispatch SET state='finished',finished_at=datetime('now')
                  WHERE task_id=? AND state='interrupted' AND turn_id=(
                      SELECT COALESCE(turn_id,id) FROM task_runs WHERE id=? AND task_id=task_dispatch.task_id)"
-            ).bind(id).bind(run).execute(&mut *tx).await?;
+            ).bind(id).bind(run).execute(&mut **tx).await?;
         }
         if let (Some(summary), Some(previous), Some(run)) = (summary, previous_completion, run_id) {
             sqlx::query(
@@ -492,14 +505,13 @@ impl Tasks {
             .bind(id)
             .bind(run)
             .bind(previous)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
             sqlx::query("UPDATE chat_log SET content=content||char(10)||char(10)||?
                 WHERE session_id='jeeves-main' AND source='task_completion' AND task_id=?
                 AND notice_key IN (SELECT CAST(id AS TEXT) FROM task_completions WHERE task_id=? AND run_id=? AND id>?)")
-                .bind(summary).bind(id).bind(id).bind(run).bind(previous).execute(&mut *tx).await?;
+                .bind(summary).bind(id).bind(id).bind(run).bind(previous).execute(&mut **tx).await?;
         }
-        tx.commit().await?;
         Ok(())
     }
 
@@ -584,7 +596,7 @@ impl Tasks {
                 suspend_reason='the process restarted; an unfinished turn resumes automatically if it can',
                 last_stop_reason='the process restarted; an unfinished turn resumes automatically if it can',
                 updated_at=datetime('now')
-             WHERE status='running' AND NOT EXISTS(SELECT 1 FROM responsibility_predecessors w WHERE w.task_id=agent_tasks.id)
+             WHERE status='running' AND NOT EXISTS(SELECT 1 FROM workbench_documents d WHERE d.task_id=agent_tasks.id AND d.closed=0) AND NOT EXISTS(SELECT 1 FROM responsibility_predecessors w WHERE w.task_id=agent_tasks.id)
              RETURNING {COLS}"))
             .fetch_all(&self.pool).await?;
         Ok(rows)

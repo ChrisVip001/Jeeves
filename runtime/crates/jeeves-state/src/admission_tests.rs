@@ -267,3 +267,30 @@ async fn an_interruption_either_side_of_completion_preserves_follow_up() {
         assert_eq!(Runs::new(pool).count_by_task("t").await.unwrap(), 1);
     }
 }
+
+#[tokio::test]
+async fn completed_workbench_document_queues_only_the_new_followup() {
+    let (_home, pool) = fixture().await;
+    let queue = TaskDispatch::new(pool.clone());
+    let tasks = Tasks::new(pool.clone());
+    sqlx::query("INSERT INTO conversation_handoffs(task_id,session_id,message_id,instruction,context,evidence_json)
+                 VALUES('t','owner','initial','summarize the upload','','[]')")
+        .execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO workbench_documents(task_id,version,revision,checkpoint,closed) VALUES('t',1,7,'{}',1)")
+        .execute(&pool).await.unwrap();
+    tasks.finish("t", TaskStatus::Done).await.unwrap();
+    assert!(queue.get("t").await.unwrap().is_none());
+    queue
+        .continue_finished("t", "translate the delivered file", "[]", "followup", "[]")
+        .await
+        .unwrap();
+    let dispatch = queue.get("t").await.unwrap().unwrap();
+    assert_eq!(dispatch.message, "translate the delivered file");
+    assert_eq!(dispatch.state, "pending");
+    assert!(
+        queue
+            .continue_finished("t", "translate the delivered file", "[]", "followup", "[]")
+            .await
+            .is_err()
+    );
+}

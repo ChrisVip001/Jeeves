@@ -34,6 +34,8 @@ const action = computed(() => {
   switch (tool.value) {
     case "run_command":
       return t("在任务执行环境运行一条命令");
+    case "deliver_document":
+      return t("交付已审阅的文档");
     case "write_file":
       return t("写入一个文件");
     case "edit":
@@ -49,7 +51,7 @@ const action = computed(() => {
   }
 });
 /** Full access still asks before a send that cannot be taken back, so a send card never offers it. */
-const outward = computed(() => ["feishu_send", "email_send"].includes(tool.value));
+const outward = computed(() => ["feishu_send", "email_send", "deliver_document"].includes(tool.value));
 const workspace = computed(() => props.task?.worktreePath ?? props.task?.cwd);
 const title = computed(() => props.task?.title ?? t("主会话里的一步"));
 </script>

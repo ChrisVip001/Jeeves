@@ -6,14 +6,15 @@ use anyhow::{Context, Result, bail, ensure};
 use jeeves_engine::workflow::{
     Action, Assignment, Driver, MAX_DOCUMENT_BYTES, Phase, Run, Strategy, digest,
 };
-use react::React;
+pub use react::React;
 use serde_json::json;
 use std::{
     fs::{self, File},
     io::Read,
     path::Path,
 };
-use store::{LocalInbox, Runs};
+pub use store::LocalInbox;
+use store::Runs;
 
 const USAGE: &str = "start ID copy SOURCE DEST | start ID react SOURCE DEST PROFILE GOAL | drive ID | status ID | approve ID REV DIGEST | deny ID REV DIGEST | retry-model ID REV | read ID";
 
@@ -24,10 +25,7 @@ pub async fn command(home: &Path, args: &[String]) -> Result<()> {
     let dir = home.join("engine");
     let start = cmd == "start";
     if start {
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.recursive(true).create(&dir)?;
+        prepare_directory(&dir)?;
     }
     let runs = Runs::open(&dir, start).await?;
     let _owner = if matches!(
@@ -153,5 +151,13 @@ fn print_status(run: &Run) -> Result<()> {
             "reviews": run.reviews, "operation": op, "approvalDigest": op.map(|op| op.digest()),
         }))?
     );
+    Ok(())
+}
+
+pub fn prepare_directory(dir: &Path) -> Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.recursive(true).create(dir)?;
     Ok(())
 }

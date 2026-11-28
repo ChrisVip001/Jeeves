@@ -972,6 +972,14 @@ async fn dispatch(
                 .map(str::trim)
                 .filter(|actor| !actor.is_empty())
                 .unwrap_or(crate::server::controls::OWNER);
+            if p.turn_id.starts_with(crate::task::document::PREFIX) {
+                return respond(ApprovalRespondResponse {
+                    accepted: crate::task::document::answer(server, sink, &p, actor)
+                        .await
+                        .map_err(internal)?,
+                    answered_by: None,
+                });
+            }
             let accepted = server
                 .answer_approval_checked(
                     &p.turn_id,

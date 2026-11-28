@@ -206,3 +206,66 @@ pub(crate) async fn read(
     .await
     .map_err(internal)?
 }
+
+pub(super) fn read_upload(home: &Path, day: &OsStr, name: &OsStr) -> anyhow::Result<String> {
+    let dir = Dir::open_ambient_dir(home, ambient_authority())?
+        .open_dir_nofollow("uploads")?
+        .open_dir_nofollow(day)?;
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No).nonblock(true);
+    let file = dir.open_with(name, &options)?;
+    let meta = file.metadata()?;
+    let limit = jeeves_engine::workflow::MAX_DOCUMENT_BYTES;
+    anyhow::ensure!(
+        meta.is_file() && meta.nlink() == 1 && meta.len() <= limit as u64,
+        "Expected one regular UTF-8 document up to 64 KiB"
+    );
+    let mut body = String::new();
+    file.take(limit as u64 + 1).read_to_string(&mut body)?;
+    anyhow::ensure!(body.len() <= limit, "Source grew beyond the document limit");
+    Ok(body)
+}
+
+pub(super) fn materialize(
+    home: &Path,
+    task: &TaskRow,
+    name: &str,
+    body: &str,
+    operation: &str,
+) -> anyhow::Result<PathBuf> {
+    use std::io::Write;
+    let workspace = Workspace::open(home, task)
+        .ok_or_else(|| io::Error::other("Document workspace unavailable"))?;
+    let path = workspace
+        .relative(name)
+        .filter(|p| p.components().count() == 1)
+        .ok_or_else(|| io::Error::other("Invalid document name"))?;
+    let staging = format!(".document-{operation}");
+    match workspace.dir.remove_file(&staging) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    match workspace.dir.symlink_metadata(path) {
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let mut options = OpenOptions::new();
+            options
+                .write(true)
+                .create_new(true)
+                .follow(FollowSymlinks::No);
+            let mut stage = workspace.dir.open_with(&staging, &options)?;
+            stage.write_all(body.as_bytes())?;
+            stage.sync_all()?;
+            workspace.dir.hard_link(&staging, &workspace.dir, path)?;
+            workspace.dir.remove_file(&staging)?;
+        }
+        Err(e) => return Err(e.into()),
+    }
+    anyhow::ensure!(
+        workspace.read(path)? == body.as_bytes(),
+        "Workspace file differs from the received document"
+    );
+    workspace.dir.try_clone()?.into_std_file().sync_all()?;
+    Ok(workspace.root.join(path))
+}

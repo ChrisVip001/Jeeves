@@ -1390,6 +1390,7 @@ dependencies = [
  "jeeves-config",
  "jeeves-connector",
  "jeeves-engine",
+ "jeeves-engine-local",
  "jeeves-loop",
  "jeeves-mcp",
  "jeeves-memory",

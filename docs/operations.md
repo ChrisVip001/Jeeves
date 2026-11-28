@@ -37,6 +37,12 @@ For a transformation, start with `jeeves engine start inventory-01 react invento
 
 `engine/runs.sqlite` holds the execution checkpoint. `engine/inbox.sqlite` holds the receiver identity, received bytes and receipts. The local OS account owns both stores. A destination is a label in that inbox. A receipt confirms placement of the approved document at that destination. Human readership and delivery through an external channel require separate evidence.
 
+## Workbench document delivery
+
+Choose the automatic workspace in the main chat and attach one UTF-8 text file (`.txt` or `.md`, up to 64 KiB). Ask for a Markdown file by name, using only the upload, and specify a file-exists or literal-text acceptance check. This path uses a configured user-owned model profile and a session with file writes enabled. Open the task in **Work**, review the filename and complete body, then choose **Allow once** or **Deny**. After delivery, preview or download the file in that task. Tasks requiring additional sources, other actions or a selected project directory use their respective task routes.
+
+The workbench commits the conversation handoff, execution identity and initial Engine checkpoint together in `state.db`. After the receiver commits the approved bytes, the workbench verifies the workspace file and records the task completion and main-chat receipt. After interruption, confirmed absence at the receiver reopens the same text for fresh review. An existing receipt restores the file and completion. An interrupted model request requires an explicit **Resume** before another attempt.
+
 ## Terminal conversation
 
 ```bash

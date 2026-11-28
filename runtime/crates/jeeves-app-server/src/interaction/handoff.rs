@@ -3,6 +3,7 @@ use jeeves_protocol::InteractionStartParams;
 use sqlx::SqliteConnection;
 
 pub(crate) struct Assignment<'a> {
+    pub document: Option<crate::task::document::Input>,
     pub request: &'a InteractionStartParams,
     pub instruction: &'a str,
     pub invocation: Option<&'a str>,
@@ -34,6 +35,11 @@ impl Assignment<'_> {
                 },
             )
             .await?;
+        }
+        if let Some(document) = &self.document {
+            return document
+                .admit(conn, id, &p.session_id, self.instruction)
+                .await;
         }
         let attachments = serde_json::to_string(&p.attachments.as_deref().unwrap_or_default())?;
         jeeves_state::dispatch::TaskDispatch::enqueue_on(

@@ -31,6 +31,8 @@ list: show the 20 newest tasks in this conversation.";
 struct Item {
     title: String,
     instruction: String,
+    #[serde(rename = "documentInputs", default)]
+    document_inputs: Option<crate::task::document::Sources>,
     #[serde(default)]
     acceptance: Vec<AcceptanceView>,
     #[serde(default)]
@@ -123,6 +125,7 @@ pub(super) fn build(server: Server, p: InteractionStartParams, sink: EventSink) 
                         "properties": {
                             "title": {"type": "string", "description": "Short summary of the requested outcome in the human's language"},
                             "instruction": {"type": "string", "description": "Exact contiguous substring of the human's message"},
+                            "documentInputs": {"type":"string","enum":["uploadOnly","additionalContext"],"description":"For a Markdown deliverable based on an uploaded text file, specify uploadOnly when the uploaded text and copied instruction contain everything needed. Use additionalContext if it requires chat history, other sources, or other actions."},
                             "acceptance": acceptance_schema(),
                             "after_task_ids": {"type":"array","maxItems":8,"uniqueItems":true,"items":{"type":"string"},"description":"Existing task IDs whose verified delivery the human explicitly asked to wait for"},
                             "goal_draft": {"type": "string", "description": "One sentence naming what must be true for this to count as done; takes effect only after the person confirms it. Omit when acceptance already measures the outcome."}
@@ -323,6 +326,7 @@ pub(super) async fn start_research(
 ) -> Result<String, String> {
     let item = Item {
         title: "Deep research".into(),
+        document_inputs: None,
         instruction: p.message.clone(),
         acceptance: vec![],
         after_task_ids: vec![],
@@ -352,7 +356,17 @@ async fn start_one(
     acceptance: Vec<AcceptanceView>,
     invocation: Option<&str>,
 ) -> Result<String, String> {
+    let document = crate::task::document::prepare(
+        server,
+        p,
+        item.document_inputs,
+        &acceptance,
+        item.after_task_ids.is_empty() && item.goal_draft.is_none(),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     let packet = super::handoff::Assignment {
+        document,
         request: p,
         invocation,
         instruction: &item.instruction,
@@ -382,7 +396,11 @@ async fn start_one(
     .await
     .map_err(|e| e.message)?
     .task;
-    crate::task::dispatch::kick(server.clone(), sink.clone());
+    if packet.document.is_some() {
+        crate::task::document::kick(server, sink, &task.id);
+    } else {
+        crate::task::dispatch::kick(server.clone(), sink.clone());
+    }
     let mut line = format!("• {} ({}): queued", item.title, task.id);
     if let Some(waiting) = task.waiting_for_task_ids {
         line.push_str(&format!(
@@ -474,6 +492,12 @@ pub(super) async fn continue_task(
     let lock = server.session_write_lock(&format!("task-control:{task_id}"));
     let _guard = lock.lock().await;
     let task = owned_task(server, p, task_id).await?;
+    if crate::task::document::owns(server, task_id)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        return Err("This document is bound to its approved source and objective; use the task controls or add a follow-up after delivery".into());
+    }
     let has_attachments = p.attachments.as_ref().is_some_and(|a| !a.is_empty());
     let queue = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone());
     if !acceptance.is_empty() && task.status != jeeves_state::TaskStatus::Done {
