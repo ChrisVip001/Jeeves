@@ -388,6 +388,7 @@ async fn seat_advice_can_search_nearby_without_inventing_a_seat_map() {
             attachments: None,
             source: Some(jeeves_protocol::InteractionSource {
                 channel: "lark".into(),
+                account_id: None,
                 chat_id: "chat".into(),
                 message_id: "guest-message".into(),
                 sender_id: "guest".into(),

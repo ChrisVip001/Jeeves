@@ -2097,6 +2097,82 @@
       "title": "CapabilityState",
       "type": "string"
     },
+    "ChannelNotice": {
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "chatId",
+        "id",
+        "messageId",
+        "text"
+      ],
+      "title": "ChannelNotice",
+      "type": "object"
+    },
+    "ChannelNoticeAck": {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "remoteId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "accountId",
+        "id",
+        "remoteId"
+      ],
+      "title": "ChannelNoticeAck",
+      "type": "object"
+    },
+    "ChannelNoticeClaim": {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "accountId"
+      ],
+      "title": "ChannelNoticeClaim",
+      "type": "object"
+    },
+    "ChannelNoticeResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "notice": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ChannelNotice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "title": "ChannelNoticeResponse",
+      "type": "object"
+    },
     "CheckView": {
       "description": "One condition's latest measured verdict. Same order as `AgentTaskView.acceptance`.",
       "properties": {
@@ -3646,6 +3722,13 @@
     "InteractionSource": {
       "description": "Where a dispatched message came from, kept on every task it creates so the report can go back to the same place.",
       "properties": {
+        "accountId": {
+          "description": "Receiving application identity, when supplied by the authenticated channel adapter.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "channel": {
           "description": "`lark` today.",
           "type": "string"

@@ -312,6 +312,7 @@ mod dispatch_tests {
     fn from(sender: &str) -> InteractionSource {
         InteractionSource {
             channel: "lark".into(),
+            account_id: None,
             chat_id: "oc".into(),
             message_id: "om".into(),
             sender_id: sender.into(),

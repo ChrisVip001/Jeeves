@@ -276,9 +276,13 @@ export class JeevesBridge {
     return this.#client.request(METHODS.TASK_WAKE, params);
   }
 
-  /** One task as the Runtime sees it (its `source` says where to report). */
-  async task(taskId: string): Promise<AgentTaskView> {
-    return (await this.#client.request(METHODS.TASK_GET, { taskId })).task;
+  async claimNotice(accountId: string) {
+    return (await this.#client.request(METHODS.CHANNEL_NOTICE_CLAIM, {accountId})).notice;
+  }
+
+  async ackNotice(accountId: string, id: string, remoteId: string): Promise<void> {
+    const accepted = await this.#client.request(METHODS.CHANNEL_NOTICE_ACK, {accountId, id, remoteId});
+    if (!accepted) throw new Error("Runtime could not match the notice acknowledgment");
   }
 
   /** Close app-server. It finishes writing queued frames before exiting. */

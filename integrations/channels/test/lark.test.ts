@@ -132,7 +132,7 @@ class FakeLark {
       const content = JSON.parse(String(body["content"])) as Record<string, unknown>;
       this.posts.push({ url, kind: String(body["msg_type"]), content });
       if (body["msg_type"] === "text") this.said.push(content["text"] as string);
-      return reply(200, { code: 0 });
+      return reply(200, { code: 0, data: {message_id: "om_notice"} });
     }
     throw new Error(`the fake Feishu does not handle this path: ${url}`);
   };
@@ -744,6 +744,7 @@ test("every accepted Feishu message retains its verified source", async () => {
 
   assert.deepEqual(seen[0]?.source, {
     channel: "lark",
+    accountId: "cli_test",
     chatId: "oc_g",
     messageId: "om_1",
     senderId: "ou_owner",
@@ -759,7 +760,7 @@ test("every accepted Feishu message retains its verified source", async () => {
 test("a report goes out as a reply to the dispatching message", async () => {
   const world = harness({}, async () => "ok");
   await world.connect();
-  await world.adapter.report("oc_g", "om_1", "Done: fix the site");
+  assert.equal(await world.adapter.report("oc_g", "om_1", "Done: fix the site"), "om_notice");
   await waitFor(() => world.lark.asked.some((url) => url.includes("/messages/om_1/reply")), "the reply call");
   assert.ok(world.lark.said.length >= 1);
   await world.stop();

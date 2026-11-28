@@ -843,6 +843,22 @@ async fn dispatch(
             respond(crate::task::view_of(server, &p.session_id).await?)
         }
 
+        methods::CHANNEL_NOTICE_CLAIM => {
+            let p: jeeves_protocol::ChannelNoticeClaim = parse(params, method)?;
+            respond(
+                crate::task::notices::claim(&server.pool, &p.account_id)
+                    .await
+                    .map_err(internal)?,
+            )
+        }
+        methods::CHANNEL_NOTICE_ACK => {
+            let p: jeeves_protocol::ChannelNoticeAck = parse(params, method)?;
+            respond(
+                crate::task::notices::ack(&server.pool, p)
+                    .await
+                    .map_err(internal)?,
+            )
+        }
         methods::TASK_EVENTS => {
             let p: jeeves_protocol::TaskEventsParams = parse(params, method)?;
             respond(crate::task::events(server, p).await?)

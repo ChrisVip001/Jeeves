@@ -679,7 +679,7 @@ export class LarkAdapter implements ChannelAdapter {
     const conversation = `lark:${chatId}`;
     this.#log("Text message accepted; forwarding to Jeeves");
 
-    const origin = { channel: "lark", chatId, messageId: message.message_id ?? "", senderId: openId };
+    const origin = { channel: "lark", accountId: this.#appId, chatId, messageId: message.message_id ?? "", senderId: openId };
     const source = inGroup && this.#dispatchers.has(openId) ? origin : undefined;
     const originApprovalSource = !source && this.#canApproveOwnTurn(openId) && this.#onApproval
       ? origin
@@ -931,13 +931,11 @@ export class LarkAdapter implements ChannelAdapter {
     return true;
   }
 
-  /**
-   * Post a report into the group the task came from, as a reply to the message that dispatched
-   * it, so it lands in that thread. Failures are logged, never thrown: a lost report must not
-   * stop the gateway.
-   */
-  async report(chatId: string, messageId: string, text: string): Promise<void> {
-    await this.#say(chatId, text, messageId === "" ? undefined : messageId);
+  /** Submit one status notice and return the channel's acknowledgment. */
+  async report(chatId: string, messageId: string, text: string): Promise<string> {
+    const id = await this.#post(chatId, "text", { text }, messageId || undefined);
+    if (!id) throw new Error("Feishu returned no message ID for the notice");
+    return id;
   }
 
   /** Post an interactive card into the chat, replying to `messageId` when available. */
@@ -949,7 +947,7 @@ export class LarkAdapter implements ChannelAdapter {
     await this.#post(chatId, "text", { text }, replyTo);
   }
 
-  async #post(chatId: string, kind: string, content: unknown, replyTo?: string): Promise<void> {
+  async #post(chatId: string, kind: string, content: unknown, replyTo?: string): Promise<string | undefined> {
     for (let attempt = 0; ; attempt += 1) {
       const token = await this.#accessToken();
       const url =
@@ -968,9 +966,9 @@ export class LarkAdapter implements ChannelAdapter {
           content: JSON.stringify(content),
         }),
       });
-      const body = (await response.json()) as { code?: number; msg?: string };
+      const body = (await response.json()) as { code?: number; msg?: string; data?: { message_id?: string } };
 
-      if (body.code === 0) return;
+      if (response.ok && body.code === 0) return body.data?.message_id;
 
       const stale = body.code === 99_991_663 || body.code === 99_991_661;
       if (stale && attempt === 0) {

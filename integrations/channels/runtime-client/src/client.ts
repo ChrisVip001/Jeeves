@@ -49,6 +49,9 @@ import type {
   TaskSignalParams,
   TaskSignalResponse,
   TaskEnvelope,
+  ChannelNoticeClaim,
+  ChannelNoticeResponse,
+  ChannelNoticeAck,
   TaskEventsParams,
   TaskWakeParams,
   TaskWakeResponse,
@@ -150,6 +153,8 @@ export interface Methods {
     params: TaskReconcileParams;
     result: TaskOperationsResponse;
   };
+  [METHODS.CHANNEL_NOTICE_CLAIM]: { params: ChannelNoticeClaim; result: ChannelNoticeResponse };
+  [METHODS.CHANNEL_NOTICE_ACK]: { params: ChannelNoticeAck; result: boolean };
   [METHODS.TASK_EVENTS]: {
     params: TaskEventsParams;
     result: TaskEventsResponse;

@@ -49,6 +49,8 @@ Open **Connections** in Settings to see the configured capabilities together, wi
 
 ### Lark / Feishu
 
+A task dispatched through Lark can post a short status update to its originating thread. Each new terminal transition has its own notice. If the bridge restarts after reserving a notice and the channel acknowledgment is missing, check the conversation and the task in Work. The bridge only claims notices addressed to its application. Tasks created before the source application ID was recorded keep their history in Work.
+
 Lark uses a long connection, so no public address is needed. In the developer console create a self-built app and note the App ID and App Secret, then:
 
 1. Enable **bot capability**.

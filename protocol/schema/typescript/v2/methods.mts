@@ -47,6 +47,8 @@ export const METHODS = {
   TASK_WAKE: "task/wake",
   TASK_LIST: "task/list",
   TASK_VIEW: "task/view",
+  CHANNEL_NOTICE_CLAIM: "channel/noticeClaim",
+  CHANNEL_NOTICE_ACK: "channel/noticeAck",
   TASK_EVENTS: "task/events",
   CONNECTOR_TOOLS: "connector/tools",
   CONNECTOR_TOOLS_SET: "connector/tools/set",

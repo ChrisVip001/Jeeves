@@ -6,6 +6,10 @@
  */
 export type InteractionSource = {
   /**
+   * Receiving application identity, when supplied by the authenticated channel adapter.
+   */
+  accountId?: string;
+  /**
    * `lark` today.
    */
   channel: string;

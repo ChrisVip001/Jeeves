@@ -177,6 +177,7 @@ async fn external_message_uses_main_without_disclosing_owner_history_or_tools() 
         task_id: None,
         source: Some(jeeves_protocol::InteractionSource {
             channel: "lark".into(),
+            account_id: None,
             chat_id: "channel-chat".into(),
             sender_id: "guest".into(),
             message_id: "chat-message".into(),
@@ -219,6 +220,7 @@ async fn one_handoff_commits_its_feishu_origin_and_only_that_sender_in_that_chat
                 task_id,
                 source: Some(InteractionSource {
                     channel: "lark".into(),
+                    account_id: None,
                     chat_id: chat.into(),
                     sender_id: sender.into(),
                     message_id: key.into(),

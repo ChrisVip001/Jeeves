@@ -87,6 +87,8 @@ pub mod methods {
     pub const TASK_LIST: &str = "task/list";
     pub const TASK_VIEW: &str = "task/view";
     /// Task events after a cursor, oldest first (the timeline a reconnecting client replays).
+    pub const CHANNEL_NOTICE_CLAIM: &str = "channel/noticeClaim";
+    pub const CHANNEL_NOTICE_ACK: &str = "channel/noticeAck";
     pub const TASK_EVENTS: &str = "task/events";
     pub const TASK_GET: &str = "task/get";
     /// Every capability (model, MCP server, connector) with whether it can be used right now.
@@ -950,6 +952,39 @@ pub struct TaskListResponse {
     pub tasks: Vec<AgentTaskView>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct ChannelNoticeClaim {
+    pub account_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct ChannelNotice {
+    pub id: String,
+    pub chat_id: String,
+    pub message_id: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct ChannelNoticeResponse {
+    pub notice: Option<ChannelNotice>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct ChannelNoticeAck {
+    pub account_id: String,
+    pub id: String,
+    pub remote_id: String,
+}
+
 /// `task/events`: every task event after `cursor` (absent = from the start), oldest first.
 /// The cursor is opaque to clients: pass back `nextCursor` to continue.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
@@ -1803,6 +1838,10 @@ pub struct InteractionStartParams {
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase", export_to = "v2/")]
 pub struct InteractionSource {
+    /// Receiving application identity, when supplied by the authenticated channel adapter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub account_id: Option<String>,
     /// `lark` today.
     pub channel: String,
     pub chat_id: String,

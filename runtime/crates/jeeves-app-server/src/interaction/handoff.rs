@@ -29,6 +29,7 @@ impl Assignment<'_> {
                 id,
                 &jeeves_state::task_sources::TaskSource {
                     channel: origin.channel.clone(),
+                    account_id: origin.account_id.clone(),
                     chat_id: origin.chat_id.clone(),
                     message_id: origin.message_id.clone(),
                     sender_id: origin.sender_id.clone(),

@@ -8,6 +8,7 @@ use sqlx::SqlitePool;
 /// crate does not depend on.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct TaskSource {
+    pub account_id: Option<String>,
     pub channel: String,
     pub chat_id: String,
     pub message_id: String,
@@ -24,14 +25,15 @@ pub async fn insert(
     source: &TaskSource,
 ) -> Result<()> {
     sqlx::query(
-        "INSERT OR REPLACE INTO task_sources (task_id, channel, chat_id, message_id, sender_id)
-         VALUES (?, ?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO task_sources (task_id, channel, chat_id, message_id, sender_id, account_id)
+         VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(task_id)
     .bind(&source.channel)
     .bind(&source.chat_id)
     .bind(&source.message_id)
     .bind(&source.sender_id)
+    .bind(&source.account_id)
     .execute(conn)
     .await?;
     Ok(())
@@ -39,7 +41,7 @@ pub async fn insert(
 
 pub async fn get(pool: &SqlitePool, task_id: &str) -> Result<Option<TaskSource>> {
     Ok(sqlx::query_as::<_, TaskSource>(
-        "SELECT channel, chat_id, message_id, sender_id FROM task_sources WHERE task_id = ?",
+        "SELECT channel, chat_id, message_id, sender_id, account_id FROM task_sources WHERE task_id = ?",
     )
     .bind(task_id)
     .fetch_optional(pool)
@@ -56,6 +58,7 @@ mod tests {
         let pool = crate::db::open(&dir.path().join("state.db")).await.unwrap();
         let source = TaskSource {
             channel: "lark".into(),
+            account_id: Some("test-app".into()),
             chat_id: "oc_1".into(),
             message_id: "om_1".into(),
             sender_id: "ou_1".into(),

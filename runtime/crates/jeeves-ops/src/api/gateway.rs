@@ -10,6 +10,8 @@ fn allowed(method: &str) -> bool {
     [
         methods::INTERACTION_START,
         methods::SESSION_MAIN,
+        methods::CHANNEL_NOTICE_CLAIM,
+        methods::CHANNEL_NOTICE_ACK,
         methods::TASK_GET,
         methods::TASK_WAKE,
         methods::APPROVAL_PENDING,

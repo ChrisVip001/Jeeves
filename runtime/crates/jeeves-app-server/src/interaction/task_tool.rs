@@ -471,6 +471,7 @@ pub(super) async fn owned_task(
             .map_err(|error| error.to_string())?;
         if !origin.is_some_and(|origin| {
             origin.channel == source.channel
+                && origin.account_id == source.account_id
                 && origin.chat_id == source.chat_id
                 && origin.sender_id == source.sender_id
         }) {

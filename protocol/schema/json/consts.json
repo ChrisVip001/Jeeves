@@ -27,6 +27,8 @@
     "BROWSER_START": "browser/start",
     "CAPABILITY_LIST": "capability/list",
     "CAPABILITY_PROBE": "capability/probe",
+    "CHANNEL_NOTICE_ACK": "channel/noticeAck",
+    "CHANNEL_NOTICE_CLAIM": "channel/noticeClaim",
     "CONFIG_READ": "config/read",
     "CONFIG_WRITE": "config/write",
     "CONNECTOR_CATALOG": "connector/catalog",

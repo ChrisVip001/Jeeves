@@ -72,13 +72,16 @@ const adapter = new LarkAdapter(
     (await bridge.ask(conversation, text, source, requestId, originApprovalSource)).reply,
 );
 
-bridge.onTaskUpdated(
-  taskReporter({
-    task: (taskId) => bridge.task(taskId),
-    send: (chatId, messageId, text) => adapter.report(chatId, messageId, text),
-    onLog: (text) => console.error(`[lark] ${text}`),
-  }),
-);
+const report = taskReporter({
+  claim: () => bridge.claimNotice(appId),
+  send: (notice) => adapter.report(notice.chatId, notice.messageId, notice.text),
+  ack: (id, remoteId) => bridge.ackNotice(appId, id, remoteId),
+  onLog: (text) => console.error(`[lark] ${text}`),
+});
+bridge.onTaskUpdated(() => void report());
+const noticePoll = setInterval(() => void report(), 30_000);
+noticePoll.unref();
+void report();
 
 bridge.onApprovalRequested(
   approvalRelay({
@@ -96,6 +99,7 @@ bridge.onApprovalRequested(
 );
 
 const shutdown = (): void => {
+  clearInterval(noticePoll);
   adapter.stop();
   bridge.close();
 };

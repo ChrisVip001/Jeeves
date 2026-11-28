@@ -20,6 +20,7 @@ pub(crate) mod document;
 pub(crate) mod files;
 pub(crate) mod git_checkpoint;
 pub(crate) mod integration;
+pub(crate) mod notices;
 pub(crate) mod review;
 mod workspace;
 pub(crate) mod worktree;
@@ -54,6 +55,7 @@ pub(crate) async fn view(server: &Server, row: &TaskRow) -> Result<AgentTaskView
     let source = match jeeves_state::task_sources::get(&server.pool, &row.id).await {
         Ok(source) => source.map(|s| jeeves_protocol::InteractionSource {
             channel: s.channel,
+            account_id: s.account_id,
             chat_id: s.chat_id,
             message_id: s.message_id,
             sender_id: s.sender_id,
