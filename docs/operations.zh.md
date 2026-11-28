@@ -52,6 +52,14 @@ jeeves engine general status note-01
 jeeves engine general reconcile note-01 OPERATION CHECKPOINT_DIGEST reconciled_success '收件端记录的消息 ID 和内容'
 ```
 
+新建任务时可用 `--acceptance` 指定机器可验收的条件，也可用 `--goal-condition` 提供供模型评判的文字条件。例子中的 `/count` 必须是数字 37。可用轮数由 `goalMaxRounds` 指定，默认五轮。独立命令可验证工作区文件，命令类验收需要宿主提供获准的执行器。
+
+```sh
+jeeves engine general start inventory-01 PROFILE 'Copy the count from inventory-source.json into inventory.json' --acceptance '[{"kind":"jsonEquals","path":"inventory.json","pointer":"/count","expectedJson":"37"}]'
+```
+
+运行 `just smoke-general-rounds` 可复验两端的补做与恢复。设置 `DEEPSEEK_API_KEY` 后加 `--live` 可用真实模型复验，加 `--output 目录` 可保留 SQLite 回执和工作区产物。
+
 ## 工作台文档交付
 
 在主聊天选择自动工作区，上传一份 UTF-8 文本（`.txt` 或 `.md`，最多 64 KiB）。说明只使用这份材料，并指定一个 Markdown 或 JSON 输出文件。两种格式均支持文件存在和包含指定文字的验收条件。JSON 正文必须能解析，还可用 JSON 指针校验字段值与类型。确认草拟的完成条件会更新审批请求，审批时可同时核对该条件与文件全文。此路径使用已配置的自有模型和允许写文件的会话。在「工作」打开事项，核对文件名与完整正文后选择「允许一次」或「拒绝」。交付后可在同一事项预览并下载文件。需要额外材料、其他操作或指定项目目录的任务走相应的任务入口。

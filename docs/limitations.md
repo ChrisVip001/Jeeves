@@ -203,7 +203,7 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   retrieval), so its verdict can be wrong; it may only continue a round, never get anything past
   a permission check. Goals are set by humans only (`goalCondition` on the task row). After a
   terminal outcome the loop stops and waits for a human.
-  → `runtime/crates/jeeves-app-server/src/goal.rs`
+  → `runtime/crates/jeeves-react-runtime/src/judge.rs`
 * **Deliberate** — `steer` lands at an iteration boundary; a sentence added just before the
   turn ends is still written to `chat_log` (`meta.steer`). "Do this once you are done" is
   `turn/follow-up` (a durable queue that survives restart, one message at a time). After a
@@ -340,7 +340,7 @@ straight from the file header.
 * **Boundary** — Budgets are checked once per round, before the next model call, so a single
   round can overshoot a cap; the ledger reports the overshoot instead of pretending to cut
   mid-call. Budgets are not provider billing reservations.
-  → `runtime/crates/jeeves-app-server/src/turn/accounting.rs`
+  → `runtime/crates/jeeves-react-runtime/src/contract.rs`
 * **Boundary** — Resuming after a crash happens when a process starts, only for checkpoints
   younger than `JEEVES_RESUME_MAX_AGE` (default 60 minutes) — except checkpoints of an open task that has a budget with room left, which resume at any age; older chat checkpoints are marked `abandoned`
   (a status, not a deletion). Notifications are not replayed; whoever missed them reads the chat

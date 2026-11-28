@@ -53,6 +53,14 @@ When `drive` displays an approval, inspect the tool, destination and arguments. 
 jeeves engine general reconcile note-01 OPERATION CHECKPOINT_DIGEST reconciled_success 'Message ID and content found at the receiver'
 ```
 
+At admission, use `--acceptance` for machine checks and `--goal-condition` for a human condition evaluated by the goal judge. This example requires the number 37 at `/count`. New tasks use the configured `goalMaxRounds` (default five). The standalone command can verify workspace files. Command-based checks require a host with an authorized command runner.
+
+```sh
+jeeves engine general start inventory-01 PROFILE 'Copy the count from inventory-source.json into inventory.json' --acceptance '[{"kind":"jsonEquals","path":"inventory.json","pointer":"/count","expectedJson":"37"}]'
+```
+
+Run `just smoke-general-rounds` to repeat correction and recovery on both hosts. Add `--live` with `DEEPSEEK_API_KEY` for a real model. Use `--output DIRECTORY` to retain the SQLite receipts and workspace artifacts.
+
 ## Workbench document delivery
 
 Choose the automatic workspace in the main chat and attach one UTF-8 text file (`.txt` or `.md`, up to 64 KiB). Name one Markdown or JSON output and specify that the upload supplies the source. Both formats support existence and literal-text checks. JSON results must parse, and a JSON Pointer can require a typed value. Confirming a drafted completion condition changes the review request. Read that condition alongside the complete file before approving. This path uses a configured user-owned model profile and a session with file writes enabled. Open the task in **Work**, review the filename and complete body, then choose **Allow once** or **Deny**. After delivery, preview or download the file in that task. Tasks requiring additional sources, other actions or a selected project directory use their respective task routes.

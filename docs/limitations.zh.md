@@ -140,7 +140,7 @@
   → `runtime/crates/jeeves-tools/src/todo.rs`
 * **刻意** — `/goal` 判断器只看对话（便宜模型，无工具，无检索），所以它的结论可能出错；它只能让一轮继续，
   不能让任何东西绕过权限检查。目标只能由人设置（任务行上的 `goalCondition`）。出现终态后循环停止，等人。
-  → `runtime/crates/jeeves-app-server/src/goal.rs`
+  → `runtime/crates/jeeves-react-runtime/src/judge.rs`
 * **刻意** — `steer` 在迭代边界生效；回合结束前一刻补进的话仍会写入 `chat_log`（`meta.steer`）。「做完之后再做这件事」
   用 `turn/follow-up`（持久队列，重启后保留，一次一条）。重启后，不确定的领取保留为 `needs_attention`，从不自动重放。
   排队的 follow-up 只在下一轮开始时才出现在 SSE 流里。
@@ -233,7 +233,7 @@
   → `runtime/crates/jeeves-verification/src/verify.rs`
 * **边界** — 预算每轮检查一次，在下一次模型调用之前，所以单轮可能超出上限；账本如实报告超出，而不是假装在调用中途切断。
   预算不是 provider 计费的预留。
-  → `runtime/crates/jeeves-app-server/src/turn/accounting.rs`
+  → `runtime/crates/jeeves-react-runtime/src/contract.rs`
 * **边界** — 崩溃后的恢复发生在进程启动时，且只针对比 `JEEVES_RESUME_MAX_AGE`（默认 60 分钟）更新的检查点——有预算且预算未用完的未结束任务的检查点例外，不论多久都恢复；更老的聊天检查点标为 `abandoned`
   （一种状态，不是删除）。通知不重放；错过的人去读聊天记录。人工打断，或回合在进程内出错，同样把检查点标为 `abandoned`，
   所以进程结束后仍为 `open` 的检查点只可能意味着崩溃。

@@ -275,3 +275,16 @@ The browser entered a real assignment in the main conversation, opened Work and 
 The two approvals in the third row cover separate attempts. The first approved process stopped before its inbox write. The owner confirmed absence and reviewed a fresh request. The scripted model also tried to send again during its normal self-check. The Engine returned the existing receipt and the inbox stayed at one note.
 
 A further restart test aged the checkpoint by 48 hours after the receiver wrote the note and before it acknowledged delivery. The previous startup path abandoned the checkpoint with an outstanding operation. The Engine now checks the operation before applying automatic expiration. The real-model rerun made five HTTP requests, required one workbench approval and produced one external note and one main-chat receipt. [Automatic recovery](../../../runtime/crates/jeeves-react-runtime/src/restore.rs)
+
+## 29. General task rounds and verified delivery
+
+The workbench previously owned the correction loop, goal judge and self-check. The independent general command capped the task at one round and could settle directly on model end-of-turn. Both entry points now call the [Engine round driver](../../../runtime/crates/jeeves-react-runtime/src/driver.rs). The [workbench adapter](../../../runtime/crates/jeeves-app-server/src/turn/driver.rs) and [standalone adapter](../../../runtime/crates/jeeves-engine-local/src/general/execution.rs) supply execution and host capabilities. [Assessment](../../../runtime/crates/jeeves-react-runtime/src/driver/assessment.rs) decides whether to continue, stop for attention or settle. Each task round can reread the requested file bytes when it starts with fresh model context.
+
+The [process test](../../../scripts/smoke-general-rounds.py) assigns a copy from an inventory source into a JSON artifact under a fixed acceptance condition, numeric `/count == 37`. The controlled source initially reports 36. After the first failed measurement commits, the test blocks the next request before upstream dispatch, kills the host, updates the source to 37, then restarts the same run. Both real DeepSeek Flash runs read the new evidence and passed. The test compares the delivered file hash to the verification record. One further restart and replay added zero model requests and zero terminal receipts.
+
+| Entry point | Successful upstream HTTP requests | Checks in original run | Final receipts |
+|---|---:|---|---:|
+| Standalone command | 7 | Fail, pass | 1 |
+| Workbench task RPC | 8 | Fail, pass | 1 (also posted once to main chat) |
+
+The scripted suite also interrupts the single self-check, exercises the human goal judge, restores consecutive stalls and injects a failed continuation write. In the last case the failed measurement and next checkpoint roll back together, leaving the task open for attention. This acceptance measures local artifact delivery through the independent process and the workbench protocol.

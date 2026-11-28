@@ -170,6 +170,8 @@ user message
 
 The full notification set is in [protocol.md](protocol.md#turnstart-notification-sequence).
 
+Both hosts use the [shared round driver](../runtime/crates/jeeves-react-runtime/src/driver.rs) to measure the result, decide on correction or self-check, and judge a human goal condition. A [single transaction](../runtime/crates/jeeves-react-runtime/src/progress.rs) binds the check evidence to the next round, its feedback, the self-check marker and consecutive stalls. A restart resumes from that boundary. The workbench supplies an authorized command runner and research evidence when applicable.
+
 Consecutive acceptance and goal rounds carry the original human assignment alongside the latest feedback. The checkpoint stores the assignment separately from the current model transcript so recovery can continue the correct round and preserve the user’s request in history.
 
 ## Key mechanisms
