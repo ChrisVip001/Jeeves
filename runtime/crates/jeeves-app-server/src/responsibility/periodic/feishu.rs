@@ -103,7 +103,7 @@ impl Receiver for FeishuInbox<'_> {
             updated.rows_affected() == 1,
             "Reminder is no longer active or delivery exceeds budget"
         );
-        let request = feishu::send_approval(&config, self.to, &op.body)?;
+        let request = feishu::send_approval(&config, &self.home, self.to, &op.body)?;
         let expires = request
             .action
             .as_ref()

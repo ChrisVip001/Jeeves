@@ -150,12 +150,12 @@ where
         config.live && config.permits(to),
         "live Feishu delivery to this recipient is disabled"
     );
+    let request = send_approval(config, &ctx.home, to, text)?;
     let Some(broker) = ctx.approval.clone() else {
         bail!(
             "Sending a Feishu message for real would have to ask a person first, and there is no interface to answer — nothing was sent this time."
         );
     };
-    let request = send_approval(config, to, text)?;
     let outcome = broker.request(request).await;
     if !outcome.approved() {
         return Ok(Delivery::Denied(outcome));
@@ -173,7 +173,13 @@ where
     })
 }
 
-pub fn send_approval(config: &FeishuConfig, to: &str, text: &str) -> Result<ApprovalRequest> {
+pub fn send_approval(
+    config: &FeishuConfig,
+    home: &std::path::Path,
+    to: &str,
+    text: &str,
+) -> Result<ApprovalRequest> {
+    required_secret(config, home)?;
     let content_hash = jeeves_state::ledger::digest_of(text.as_bytes());
     let identity = config.identity().map_err(anyhow::Error::msg)?;
     let account = format!("{}:{}:{identity}", config.base_url, config.app_id);
@@ -198,18 +204,16 @@ pub fn send_approval(config: &FeishuConfig, to: &str, text: &str) -> Result<Appr
     })
 }
 
+fn required_secret(config: &FeishuConfig, home: &std::path::Path) -> Result<String> {
+    config.secret(home).with_context(||format!("the Feishu app_secret could not be found ({}) — put it in the keychain or an environment variable first.",config.app_secret))
+}
+
 pub async fn access_token(
     config: &FeishuConfig,
     home: &std::path::Path,
     cache: &TokenCache,
 ) -> Result<String> {
-    let Some(secret) = config.secret(home) else {
-        bail!(
-            "the Feishu app_secret could not be found ({}) — put it in the keychain or an environment variable first.",
-            config.app_secret
-        );
-    };
-
+    let secret = required_secret(config, home)?;
     Ok(match config.identity().map_err(anyhow::Error::msg)? {
         "user" => crate::feishu_oauth::access_token(config, home).await?,
         _ => match cache.get() {
