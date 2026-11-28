@@ -90,13 +90,24 @@ pub(crate) async fn full_turn(
     } else {
         false
     };
-    let evidence_reads = match &run {
-        Some(r) => jeeves_react_runtime::evidence_scope::load(&server.pool, &r.task_id)
-            .await
-            .map_err(crate::rpc_error::internal)?,
-        None => None,
+    if let Some((added, removed)) = server.mcp.refresh(&settings.home).await {
+        eprintln!(
+            "(jeeves) MCP tools rebuilt between turns: added [{}], removed [{}]",
+            added.join(", "),
+            removed.join(", ")
+        );
+    }
+    let current_tools =
+        crate::connector_settings::apply(&settings.home, &server.mcp.apply(&server.tools));
+    let evidence_only = match &run {
+        Some(r) => {
+            jeeves_react_runtime::evidence_scope::resolve(&server.pool, &r.id, &current_tools)
+                .await
+                .map_err(crate::rpc_error::internal)?
+                .is_some()
+        }
+        None => false,
     };
-    let evidence_only = evidence_reads.is_some();
     let channel_chat = turn_id.starts_with(jeeves_protocol::CHANNEL_TURN_PREFIX);
     let shared = channel_chat || scoped_task || evidence_only;
     let research = if !shared && (run.is_some() || session_id == crate::interaction::MAIN_SESSION) {
@@ -174,15 +185,6 @@ pub(crate) async fn full_turn(
             thin_soul_for(&settings.soul_mode, &resolved.provider_id),
         )
     };
-    if let Some((added, removed)) = server.mcp.refresh(&settings.home).await {
-        eprintln!(
-            "(jeeves) MCP tools rebuilt between turns: added [{}], removed [{}]",
-            added.join(", "),
-            removed.join(", ")
-        );
-    }
-    let current_tools =
-        crate::connector_settings::apply(&settings.home, &server.mcp.apply(&server.tools));
     let mut turn_tools = crate::enabled_tools(&current_tools, &settings)
         .session_view_with(server.activation_set(session_id));
     if channel_chat {
@@ -534,7 +536,6 @@ pub(crate) async fn full_turn(
             images: user_images.clone(),
             limits: limits.clone(),
             context_factor: factor,
-            evidence_reads: evidence_reads.clone(),
             observer: observer.clone(),
             on_text: Some(on_text.clone()),
             interrupt: interrupt.clone(),

@@ -115,12 +115,21 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
                     .map_err(anyhow::Error::msg)?;
             ensure!(!goal.trim().is_empty(), "Empty assignment");
             let model = Model::open(home, profile)?;
+            let registry = if evidence_reads.is_some() {
+                let client = jeeves_mcp::McpClient::connect_config(home, &model.config).await;
+                let registry = execution::tool_registry(&client, &model.local.settings);
+                client.close().await;
+                Some(registry)
+            } else {
+                None
+            };
             admission::start(
                 &pool,
                 id,
                 &model.binding,
                 admission::Assignment {
                     goal,
+                    registry: registry.as_ref(),
                     evidence_reads,
                     acceptance: &acceptance,
                     condition,

@@ -21,6 +21,7 @@
 //! Without `mcp.json` MCP is simply not configured: no file read, no process, no network.
 
 pub mod config;
+mod evidence;
 pub mod manifest;
 pub mod oauth;
 pub mod renewal;
@@ -106,6 +107,8 @@ pub struct Connection {
     /// How to build a **new** transport when the old one dies. `None` = the connection was handed
     /// in already built (tests); there is nothing to rebuild from.
     spec: Option<TransportSpec>,
+    handshake: Option<(Value, Vec<ToolMeta>)>,
+    release: Option<evidence::Release>,
     breaker: Mutex<Breaker>,
     policy: BreakerPolicy,
 }
@@ -124,6 +127,8 @@ impl Connection {
             name: name.to_string(),
             transport: Mutex::new(transport),
             spec: None,
+            handshake: None,
+            release: None,
             breaker: Mutex::new(Breaker::default()),
             policy,
         }
@@ -154,8 +159,24 @@ impl Connection {
         let Some(spec) = &self.spec else {
             return Err("this connection kept no configuration, so it cannot be rebuilt (restarting Jeeves reconnects)".to_string());
         };
+        if let Some(release) = &self.release {
+            release.check()?;
+        }
         let mut fresh = Transport::connect(spec).await?;
-        fresh.initialize().await?;
+        let hello = fresh.initialize().await?;
+        if let Some((original, tools)) = &self.handshake
+            && (original.get("serverInfo") != hello.get("serverInfo")
+                || original.get("protocolVersion") != hello.get("protocolVersion")
+                || tools != &fresh.list_tools().await?)
+        {
+            return Err(
+                "Reconnected MCP server changed its identity or tool contract; refresh before use"
+                    .into(),
+            );
+        }
+        if let Some(release) = &self.release {
+            release.check()?;
+        }
         *self.transport.lock().await = fresh;
         Ok(())
     }
@@ -247,6 +268,8 @@ impl Connection {
 /// A connected server: its connection + the tools it reported.
 #[derive(Clone)]
 struct Server {
+    route: String,
+    evidence_releases: std::collections::BTreeMap<String, String>,
     name: String,
     connection: Arc<Connection>,
     tools: Vec<ToolMeta>,
@@ -374,9 +397,19 @@ impl McpClient {
             }
         }
 
-        match self.open(&name, &target).await {
+        let release = match evidence::Release::measure(spec) {
+            Ok(release) => release,
+            Err(why) => {
+                self.warnings
+                    .push(format!("Cannot verify entrypoint for {name}: {why}"));
+                return;
+            }
+        };
+        match self.open(&name, &target, release).await {
             Ok((connection, tools, list_changed)) => {
                 self.servers.push(Server {
+                    route: evidence::route(spec, &target, connection.release.as_ref()),
+                    evidence_releases: spec.evidence_releases.clone(),
                     name,
                     connection,
                     manifest,
@@ -402,6 +435,7 @@ impl McpClient {
         &self,
         name: &str,
         target: &TransportSpec,
+        release: Option<evidence::Release>,
     ) -> Result<(Arc<Connection>, Vec<ToolMeta>, bool), String> {
         let mut transport = with_timeout("connect timed out", Transport::connect(target)).await?;
         let initialized = with_timeout("handshake timed out", transport.initialize()).await?;
@@ -413,14 +447,14 @@ impl McpClient {
         if tools.is_empty() && !list_changed {
             return Err("the server reported no tools at all".to_string());
         }
-        Ok((
-            Arc::new(
-                Connection::with_policy(name, transport, BreakerPolicy::default())
-                    .with_spec(target.clone()),
-            ),
-            tools,
-            list_changed,
-        ))
+        let mut connection = Connection::with_policy(name, transport, BreakerPolicy::default())
+            .with_spec(target.clone());
+        if let Some(r) = &release {
+            r.check()?;
+        }
+        connection.release = release;
+        connection.handshake = Some((initialized, tools.clone()));
+        Ok((Arc::new(connection), tools, list_changed))
     }
 
     /// Servers advertising dynamic tool lists are queried at turn boundaries. This also
@@ -484,7 +518,7 @@ impl McpClient {
     pub fn tools(&self) -> Vec<Tool> {
         self.classified_tools()
             .into_iter()
-            .map(|(tool, _)| tool)
+            .map(|(tool, _, _)| tool)
             .collect()
     }
 
@@ -492,7 +526,7 @@ impl McpClient {
     /// for classification even when the model-facing tool name has to be disambiguated.
     pub fn register_tools(&self, registry: &mut jeeves_tools::ToolRegistry) -> Vec<String> {
         let mut added = Vec::new();
-        for (tool, effect) in self.classified_tools() {
+        for (tool, effect, origin) in self.classified_tools() {
             if registry.get(&tool.name).is_some()
                 || jeeves_tools::permissions::proven_read(&tool.name)
             {
@@ -502,6 +536,7 @@ impl McpClient {
                 );
                 continue;
             }
+            registry.bind_connector(tool.name.clone(), origin);
             added.push(tool.name.clone());
             if effect.is_read() {
                 registry.register_with_effect(tool, effect);
@@ -512,7 +547,13 @@ impl McpClient {
         added
     }
 
-    fn classified_tools(&self) -> Vec<(Tool, jeeves_tools::ToolEffect)> {
+    fn classified_tools(
+        &self,
+    ) -> Vec<(
+        Tool,
+        jeeves_tools::ToolEffect,
+        jeeves_tools::evidence::Origin,
+    )> {
         let mut out = Vec::new();
         let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
         for server in &self.servers {
@@ -536,6 +577,41 @@ impl McpClient {
                 }
                 let effect = rule.map_or_default(|r| r.effect);
                 let scope = rule.and_then(|r| r.resource.clone());
+                let hello = connection.handshake.as_ref().map(|(hello, _)| hello);
+                let identity = hello
+                    .and_then(|h| h.pointer("/serverInfo/name"))
+                    .and_then(Value::as_str)
+                    .filter(|v| !v.trim().is_empty());
+                let protocol = hello
+                    .and_then(|h| h.get("protocolVersion"))
+                    .and_then(Value::as_str)
+                    .filter(|v| !v.trim().is_empty());
+                let verifiable = match &connection.spec {
+                    Some(TransportSpec::Stdio { env, .. }) => {
+                        connection.release.is_some() && env.is_some()
+                    }
+                    Some(TransportSpec::Http { .. }) => true,
+                    _ => false,
+                };
+                let version = identity
+                    .filter(|_| {
+                        verifiable && meta.input_schema.as_ref().is_some_and(Value::is_object)
+                    })
+                    .and(protocol)
+                    .and_then(|_| hello?.pointer("/serverInfo/version")?.as_str())
+                    .unwrap_or_default();
+                let contract =
+                    serde_json::to_vec(&(&server.route, identity, protocol, &tname, &scope))
+                        .expect("serializable tool binding");
+                let origin = jeeves_tools::evidence::Origin {
+                    contract: format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(contract)),
+                    version: version.into(),
+                    artifact: connection
+                        .release
+                        .as_ref()
+                        .map(|r| r.artifact.sha256.clone()),
+                    compatible: server.evidence_releases.clone(),
+                };
                 out.push((
                     Tool {
                         name,
@@ -568,6 +644,7 @@ impl McpClient {
                         }),
                     },
                     effect,
+                    origin,
                 ));
             }
         }

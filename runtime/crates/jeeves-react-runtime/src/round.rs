@@ -40,7 +40,6 @@ pub struct Round {
     pub message: String,
     pub images: Vec<ContentBlock>,
     pub limits: Option<RunLimits>,
-    pub evidence_reads: Option<crate::evidence_scope::EvidenceReads>,
     pub context_factor: Option<f64>,
     pub observer: Option<Observer>,
     pub on_text: Option<TextSink>,
@@ -65,8 +64,18 @@ impl Round {
         output_ceiling: i32,
         reasoning: Reasoning<'_>,
     ) -> anyhow::Result<LoopResult> {
+        let reads = match ctx.task_run_id.as_deref() {
+            Some(run) => {
+                let pool = self
+                    .task_store
+                    .as_ref()
+                    .ok_or_else(|| anyhow::anyhow!("Missing evidence store"))?;
+                crate::evidence_scope::resolve(pool, run, registry).await?
+            }
+            None => None,
+        };
         let evidence_registry;
-        let registry = if let Some(reads) = &self.evidence_reads {
+        let registry = if let Some(reads) = &reads {
             evidence_registry = registry.evidence_view(reads)?;
             self.system_prefix = None;
             self.history.clear();

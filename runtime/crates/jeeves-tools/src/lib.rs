@@ -26,6 +26,7 @@ mod code_map;
 pub mod computer_use;
 pub mod edit_checks;
 pub mod edit_match;
+pub mod evidence;
 pub mod exec;
 pub mod file_seen;
 pub mod fs;
@@ -231,6 +232,7 @@ pub type Activator = Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
 
 #[derive(Clone, Default)]
 pub struct ToolRegistry {
+    evidence_origins: BTreeMap<String, evidence::Origin>,
     evidence_reads: Option<Arc<jeeves_protocol::EvidenceReads>>,
     policy: Option<Arc<dyn permissions::ExecutionPolicy>>,
     resources: Option<Arc<dyn resources::ResourceCoordinator>>,
@@ -290,6 +292,7 @@ impl ToolRegistry {
     /// then never affect each other, and tools are `Arc`-wrapped, so cloning is cheap.
     pub fn without(&self, name: &str) -> Self {
         let mut copy = self.clone();
+        copy.evidence_origins.remove(name);
         copy.tools.remove(name);
         copy.validators.remove(name);
         copy.effects.remove(name);
@@ -308,6 +311,7 @@ impl ToolRegistry {
     pub fn readonly(&self) -> Self {
         let mut copy = self.clone();
         for name in &self.exclusive {
+            copy.evidence_origins.remove(name);
             copy.tools.remove(name);
             copy.validators.remove(name);
             copy.effects.remove(name);

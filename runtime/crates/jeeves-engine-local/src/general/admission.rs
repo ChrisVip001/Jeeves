@@ -19,6 +19,7 @@ pub(super) struct Input {
 }
 
 pub(super) struct Assignment<'a> {
+    pub registry: Option<&'a jeeves_tools::ToolRegistry>,
     pub evidence_reads: Option<jeeves_react_runtime::evidence_scope::EvidenceReads>,
     pub goal: &'a str,
     pub acceptance: &'a str,
@@ -34,6 +35,7 @@ pub(super) async fn start(
 ) -> Result<()> {
     let Assignment {
         goal,
+        registry,
         evidence_reads,
         acceptance,
         condition,
@@ -100,7 +102,14 @@ pub(super) async fn start(
     )
     .await?;
     if let Some(reads) = evidence_reads {
-        jeeves_react_runtime::evidence_scope::save(&mut tx, id, &reads, acceptance).await?;
+        jeeves_react_runtime::evidence_scope::save(
+            &mut tx,
+            id,
+            &reads,
+            acceptance,
+            registry.context("Missing evidence registry")?,
+        )
+        .await?;
     }
     if let Some(input) = input {
         ExternalWaits::define_on(

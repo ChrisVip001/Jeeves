@@ -103,7 +103,7 @@ async def scenario(root, host, fault):
     script = private / "connector.py"
     script.write_text(CONNECTOR)
     rules = {name: dict(effect="read") for name in ("approved", "withheld")}
-    server = dict(name="register", command=sys.executable, args=[str(script), str(private)],
+    server = dict(name="register", evidence_entrypoint=str(script), env={}, command=sys.executable, args=[str(script), str(private)],
                   manifest=dict(category="other", tools=rules))
     (home / "mcp.json").write_text(json.dumps(dict(servers=[server])))
     model = Model(root, fault)

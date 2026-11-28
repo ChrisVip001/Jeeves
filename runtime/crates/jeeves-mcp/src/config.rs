@@ -30,6 +30,12 @@ use serde::{Deserialize, Serialize};
 /// clean as a hand-written one — no `"url": null` noise.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct ServerSpec {
+    /// Releases the operator trusts to implement this server's existing read contract.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub evidence_releases: BTreeMap<String, String>,
+    /// For an interpreter, the absolute script path passed as its first argument.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_entrypoint: Option<PathBuf>,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manifest: Option<crate::manifest::ManifestSource>,

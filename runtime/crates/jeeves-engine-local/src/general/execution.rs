@@ -92,9 +92,36 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
         .await
         .context("Missing task binding")?;
     let bound: Binding = serde_json::from_str(&binding)?;
-    let model = Model::open(home, &bound.profile)?;
+    let model = match Model::open(home, &bound.profile) {
+        Ok(model) => model,
+        Err(error) if task.evidence_only => {
+            jeeves_react_runtime::contract::hold(
+                pool,
+                &cp,
+                &format!("Evidence grant requires review: {error}"),
+            )
+            .await?;
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+    let same_model = (bound.version, &bound.profile, &bound.route)
+        == (
+            model.binding.version,
+            &model.binding.profile,
+            &model.binding.route,
+        );
+    if task.evidence_only && !same_model {
+        jeeves_react_runtime::contract::hold(
+            pool,
+            &cp,
+            "Evidence grant requires review: original model route changed",
+        )
+        .await?;
+        return Ok(());
+    }
     ensure!(
-        bound == model.binding,
+        task.evidence_only || bound == model.binding,
         "The configured model or tool connection changed; restore the approved run configuration"
     );
     let policies = Policies::load(pool.clone(), None).await;
@@ -102,11 +129,35 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
         policies.snapshot(id).map_err(anyhow::Error::msg)?.is_some(),
         "Missing durable session policy"
     );
+    let client = jeeves_mcp::McpClient::connect_config(home, &model.config).await;
+    let run = cp.run_id.as_deref().context("Missing run")?;
+    if let Err(error) = jeeves_react_runtime::evidence_scope::resolve(
+        pool,
+        run,
+        &tool_registry(&client, &model.local.settings),
+    )
+    .await
+    {
+        client.close().await;
+        if error.is::<jeeves_react_runtime::evidence_scope::ReviewRequired>() {
+            return Ok(());
+        }
+        return Err(error);
+    }
+    if !human
+        && task.status == TaskStatus::NeedsAttention
+        && task
+            .last_stop_reason
+            .as_deref()
+            .is_some_and(|s| s.starts_with(jeeves_react_runtime::evidence_scope::REVIEW))
+    {
+        client.close().await;
+        return Ok(());
+    }
     if task.status == TaskStatus::NeedsAttention {
         jeeves_react_runtime::lifecycle::authorize_resume(pool, id, &cp, &cp.messages_json).await?;
     }
     jeeves_react_runtime::lifecycle::resume(pool, id, &cp).await?;
-    let client = jeeves_mcp::McpClient::connect_config(home, &model.config).await;
     let turn = cp.turn_id.clone();
     let run = cp.run_id.clone();
     let execution = execute(pool, cp, messages, model.local, policies, &client);
@@ -145,18 +196,7 @@ async fn execute(
         "Configured MCP tool unavailable: {}",
         client.warnings().join(", ")
     );
-    let mut registry = ToolRegistry::new();
-    registry.register(jeeves_tools::fs::read_file());
-    registry.register(jeeves_tools::search::glob_tool());
-    registry.register(jeeves_tools::search::grep_tool());
-    if model.settings.write_enabled {
-        jeeves_react_runtime::tools::register_file_writes(
-            &mut registry,
-            &model.settings,
-            Arc::new(Mutex::new(model.settings.write_allow_dirs.clone())),
-        );
-    }
-    client.register_tools(&mut registry);
+    let mut registry = tool_registry(client, &model.settings);
     registry.set_execution_policy(policies.clone());
     let owner = Arc::new(Console::new(turn, pool));
     let broker = Arc::new(SessionBroker {
@@ -360,7 +400,6 @@ impl LocalRounds<'_> {
             message.push_str(&serde_json::to_string(&input)?);
         }
         let round = Round {
-            evidence_reads: jeeves_react_runtime::evidence_scope::load(self.pool, self.id).await?,
             context_factor: Chat::new(self.pool.clone()).context_factor(self.id).await?,
             limits,
             task_store: Some(self.pool.clone()),
@@ -391,4 +430,24 @@ impl RoundHost for LocalRounds<'_> {
     fn goal(&self, round: i32, status: &str, reason: &str) {
         eprintln!("(jeeves) goal round {round}: {status}: {reason}");
     }
+}
+
+pub(super) fn tool_registry(
+    client: &jeeves_mcp::McpClient,
+    settings: &jeeves_config::Settings,
+) -> ToolRegistry {
+    let mut registry = ToolRegistry::new();
+    registry.register(jeeves_tools::fs::read_file());
+    registry.register(jeeves_tools::search::glob_tool());
+    registry.register(jeeves_tools::search::grep_tool());
+    if settings.write_enabled {
+        jeeves_react_runtime::tools::register_file_writes(
+            &mut registry,
+            settings,
+            Arc::new(Mutex::new(settings.write_allow_dirs.clone())),
+        );
+    }
+
+    client.register_tools(&mut registry);
+    registry
 }

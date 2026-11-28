@@ -44,6 +44,10 @@ jeeves engine read inventory-01
 
 要限定证据来源，在工作台的 `task/create` 中传入 `evidenceReads`，或在独立命令的 `general start` 后附加 `--evidence-reads '{"register_approved":[{"page":"inventory"}]}'`。每项均需匹配已配置的只读工具及完整参数。空对象表示不允许工具读取。此模式可用工具记录或已确认回执进行机器验收。进行中可在工作台向任务发送修订，或执行 `jeeves engine general revise TASK RUN MESSAGE_ID "修订内容"`。从 `general status TASK` 读取 Run ID。重复同一修订可复用同一消息 ID。
 
+本地 MCP 连接器用作限定证据来源时，在 `mcp.json` 对应服务中填写绝对路径 `command`、显式环境对象 `env`（空环境用 `{}`）和绝对路径 `evidence_entrypoint`。入口必须是命令本身或作为首个参数传入的脚本。若要允许此任务使用未来版本，创建任务前在 `evidence_releases` 中填写准确的 MCP 服务版本及对应入口文件的小写 SHA-256 摘要，升级时保留这项信任配置。连接路径、启动程序、只读工具契约、资源和获准参数均须匹配。文件度量覆盖入口和启动程序，连接器所用依赖及声明资源的实际含义由运营者核实。
+
+证据授权无法核实时，任务进入 `needs_attention` 并记录原因。恢复原先可信的配置和程序、核对来源后，在工作台继续任务或执行 `jeeves engine general resume TASK`。原授权凭据缺失时，需要重新交办并指定授权范围。旧任务不会从新安装的连接器自动补领授权。
+
 ```sh
 jeeves engine general start note-01 PROFILE '用已配置的投递工具向测试收件箱提交一条库存通知'
 jeeves engine general drive note-01

@@ -32,7 +32,7 @@ pub struct TaskRow {
     pub goal_draft: Option<String>,
     /// Acceptance conditions as JSON (`[{"kind":"fileExists","path":"report.md"}]`).
     pub acceptance_json: String,
-    pub evidence_reads: Option<String>,
+    pub evidence_only: bool,
     /// The latest measured verdict per condition, same order as `acceptance_json`.
     pub checks_json: String,
     /// Budget as JSON (`{"wallMs":…,"tokens":…,"tools":…}`); absent keys = no cap.
@@ -58,7 +58,7 @@ pub struct TaskRow {
     pub finished_at: Option<String>,
 }
 
-const COLS: &str = "parent_task_id, id, session_id, title, goal_condition, goal_draft, acceptance_json, evidence_reads, checks_json, \
+const COLS: &str = "parent_task_id, id, session_id, title, goal_condition, goal_draft, acceptance_json, (evidence_reads IS NOT NULL OR evidence_bindings IS NOT NULL) AS evidence_only, checks_json, \
                     budget_json, spent_wall_ms, spent_tokens, spent_tools, cwd, status, \
                     rounds_used, max_rounds, tier, current_turn_id, suspend_reason, \
                     last_stop_reason, created_at, updated_at, finished_at";

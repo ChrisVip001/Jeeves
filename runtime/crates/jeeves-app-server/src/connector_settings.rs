@@ -15,6 +15,15 @@ pub(crate) fn register_native(
     tool: jeeves_tools::Tool,
 ) {
     let effect = jeeves_mcp::manifest::builtin(id).tools[&tool.name].effect;
+    registry.bind_connector(
+        tool.name.clone(),
+        jeeves_tools::evidence::Origin {
+            contract: id.into(),
+            version: String::new(),
+            artifact: None,
+            compatible: Default::default(),
+        },
+    );
     if effect.is_read() {
         registry.register_with_effect(tool, effect);
     } else {

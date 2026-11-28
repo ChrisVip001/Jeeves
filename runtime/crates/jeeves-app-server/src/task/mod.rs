@@ -330,12 +330,22 @@ pub(crate) async fn create_with_handoff(
         max_rounds,
         tier: tier.as_deref(),
     };
+    let evidence_registry = if params.evidence_reads.is_some() {
+        let settings = server.settings();
+        server.mcp.refresh(&settings.home).await;
+        Some(crate::enabled_tools(
+            &crate::connector_settings::apply(&settings.home, &server.mcp.apply(&server.tools)),
+            &settings,
+        ))
+    } else {
+        None
+    };
     let mut tx = server.pool.begin().await.map_err(internal)?;
     jeeves_state::Tasks::insert(&mut tx, task, parent)
         .await
         .map_err(internal)?;
-    if let Some(reads) = &params.evidence_reads {
-        jeeves_react_runtime::evidence_scope::save(&mut tx, &id, reads, &acceptance_json)
+    if let (Some(reads), Some(registry)) = (&params.evidence_reads, &evidence_registry) {
+        jeeves_react_runtime::evidence_scope::save(&mut tx, &id, reads, &acceptance_json, registry)
             .await
             .map_err(|e| invalid(e.to_string()))?;
     }

@@ -45,6 +45,10 @@ The local account can run an assignment with a user-owned model profile, a priva
 
 For an evidence-only assignment, supply `evidenceReads` on workbench `task/create`, or add `--evidence-reads '{"register_approved":[{"page":"inventory"}]}'` to standalone `general start`. Each entry must match a configured read tool and its complete arguments. An empty object permits zero tool reads. Machine acceptance in this mode uses recorded tool outcomes or confirmed receipts. To revise a running assignment, send a follow-up to that task in the workbench or run `jeeves engine general revise TASK RUN MESSAGE_ID "Updated instruction"`. Read the Run ID from `general status TASK`. Reuse the message ID when retrying the same revision.
 
+For a local MCP evidence source, configure an absolute `command`, an explicit `env` object (use `{}` for an empty environment) and an absolute `evidence_entrypoint` in the server entry in `mcp.json`. The entrypoint must be the command itself or the script passed as its first argument. To allow a future release on this assignment, set `evidence_releases` before creating the task. Its keys are exact MCP server versions and its values are the lowercase SHA-256 digests of those entrypoint files. Retain the trusted version and digest in the current configuration during the upgrade. The configured route, launcher, read tool contract, resource and approved arguments must still match. The measurement covers the entrypoint and launcher. The operator is responsible for the connector's dependencies and the meaning of its declared resource.
+
+A task in `needs_attention` shows the reason its evidence grant could not be verified. Restore the original trusted configuration and connector, check the source, then resume from the workbench or with `jeeves engine general resume TASK`. If the original proof is missing, create a new assignment with explicit grants. An old task is never authorized from the replacement connector alone.
+
 ```sh
 jeeves engine general start note-01 PROFILE 'Use the configured delivery tool to send one stock notice to the test inbox'
 jeeves engine general drive note-01

@@ -99,7 +99,7 @@ impl<'a> RoundLedger<'a> {
     }
 
     pub(crate) async fn recent_history(&self) -> anyhow::Result<Vec<(String, String)>> {
-        if self.task.is_some_and(|t| t.evidence_reads.is_some()) {
+        if self.task.is_some_and(|t| t.evidence_only) {
             return Ok(Vec::new());
         }
         Chat::new(self.pool.clone())
