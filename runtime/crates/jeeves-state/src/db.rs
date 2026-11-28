@@ -41,10 +41,27 @@ pub async fn open(path: &Path) -> Result<SqlitePool> {
     if applied > target && !matches!(applied, 24 | 25) {
         anyhow::bail!("database schema {applied} is newer than supported schema {target}");
     }
-    if applied > 0 && applied != target {
+    let legacy = if matches!(applied, 24 | 25) {
+        let first: Option<Vec<u8>> =
+            sqlx::query_scalar("SELECT checksum FROM _sqlx_migrations WHERE version=1")
+                .fetch_optional(&pool)
+                .await?;
+        first.as_deref()
+            != Some(
+                MIGRATOR
+                    .iter()
+                    .next()
+                    .context("missing baseline")?
+                    .checksum
+                    .as_ref(),
+            )
+    } else {
+        false
+    };
+    if applied > 0 && (applied != target || legacy) {
         backup_before_upgrade(&pool, &absolute, target).await?;
     }
-    if matches!(applied, 24 | 25) {
+    if legacy {
         adopt_incremental_baseline(&pool).await?;
     }
     MIGRATOR.run(&pool).await.context("migrations failed")?;

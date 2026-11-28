@@ -104,6 +104,8 @@ by other agents are labelled `source: mcp` so the origin stays visible.
 
 ## Recurring work upgrades
 
+An activated interval or cron reminder with private draft delivery uses one Engine operation per due time. It copies the approved text and exposes the receiver receipt in the occurrence report. Repeated ticks for the same due time share that record. The next due time gets a new receipt. After a pause, revision or expiry, restart may settle an existing receipt only.
+
 A saved briefing enabled through the prior launch environment appears in Work with its run history. Review the desired sources, time and destination in chat. [Recurring work](design/main-entry.md#6-recurring-work)
 
 ## Driving it from a script

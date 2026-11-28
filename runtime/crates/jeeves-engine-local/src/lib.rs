@@ -133,7 +133,7 @@ fn now() -> Result<u64> {
         .as_secs())
 }
 
-fn copy_document(run: &Run) -> Action {
+pub fn copy_document(run: &Run) -> Action {
     if run.observed_source {
         Action::Deliver(run.assignment.source.clone())
     } else {

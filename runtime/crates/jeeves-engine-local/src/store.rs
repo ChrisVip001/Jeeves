@@ -91,7 +91,9 @@ impl LocalInbox {
         let db = database(&dir.join("inbox.sqlite"), create)
             .await
             .context("opening local receiver")?;
-        if create {
+        if create && !sqlx::query_scalar::<_,bool>(
+            "SELECT count(*)=2 FROM sqlite_schema WHERE type='table' AND name IN ('receiver','documents')"
+        ).fetch_one(&db).await? {
             let mut tx = db.begin().await?;
             sqlx::query("CREATE TABLE IF NOT EXISTS receiver (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL)").execute(&mut *tx).await?;
             sqlx::query("INSERT OR IGNORE INTO receiver VALUES (1, lower(hex(randomblob(16))))")

@@ -56,18 +56,10 @@ pub(crate) async fn run(
             }
             Err(error) => eprintln!("(jeeves) responsibility lease recovery failed: {error}"),
         }
-        match store::take(&server.pool, now).await {
-            Ok(Some(work)) => {
-                if let Err(error) = process(&server, &sink, &work).await {
-                    eprintln!(
-                        "(jeeves) responsibility {} bookkeeping failed: {error}",
-                        work.wake_key
-                    );
-                }
-                continue;
-            }
-            Err(error) => eprintln!("(jeeves) responsibility inbox unavailable: {error}"),
-            Ok(None) => {}
+        match next_work(&server, &sink, now).await {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(error) => eprintln!("(jeeves) responsibility worker: {error}"),
         }
         tokio::select! {
             _ = stop.changed() => break,
@@ -77,7 +69,28 @@ pub(crate) async fn run(
     Ok(())
 }
 
+async fn next_work(server: &Server, sink: &EventSink, now: i64) -> Result<bool> {
+    if let Some(key) = super::periodic::unfinished(&server.pool).await? {
+        super::periodic::process(server, &key).await?;
+        return Ok(true);
+    }
+    let Some(work) = store::take(&server.pool, now).await? else {
+        return Ok(false);
+    };
+    process(server, sink, &work).await?;
+    Ok(true)
+}
+
 pub(crate) async fn process(server: &Server, sink: &EventSink, work: &Work) -> Result<()> {
+    if sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM periodic_reminders WHERE wake_key=?)",
+    )
+    .bind(&work.wake_key)
+    .fetch_one(&server.pool)
+    .await?
+    {
+        return super::periodic::process(server, &work.wake_key).await;
+    }
     let started = Instant::now();
     let budget: BudgetView = serde_json::from_str(&work.budget_json)?;
     let remaining = (work.expires_ms - Utc::now().timestamp_millis()).max(0) as u64;

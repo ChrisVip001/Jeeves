@@ -13,6 +13,7 @@ pub(crate) mod digest;
 pub(crate) mod events;
 mod fetch;
 mod model;
+mod periodic;
 #[cfg(test)]
 mod plans_tests;
 mod records;

@@ -28,6 +28,8 @@ Mac 源码版可以[在已登录的 Chrome 中打开任务标签页](docs/config
 
 本地可通过 `jeeves engine` 交办文档处理或原文复制，核对拟交付的全文，再凭接收端回执读取成品。[独立文档执行](docs/operations.zh.md#独立文档执行) 工作台也可上传一份文本并从主聊天交办 Markdown 文档。在「工作」中审阅全文、允许一次，再查看或下载已验收的文件。[工作台文档交付](docs/operations.zh.md#工作台文档交付)
 
+已启用的私密定时提醒也在「我的工作」中按时点保存原文及收件回执。[周期委托](docs/operations.zh.md#周期委托升级)
+
 ## 安装
 
 从仓库根目录运行 `just build`、`just check` 和 `just release-package`。参见[仓库布局](docs/architecture.zh.md#模块职责)。

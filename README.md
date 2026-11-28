@@ -28,6 +28,8 @@ Coding tasks can run an approved CLI in a private Git worktree. A parent can int
 
 Use `jeeves engine` to assign a local document transformation or copy, review the exact proposed text and read the result against its receiver receipt. [Standalone document execution](docs/operations.md#standalone-document-execution) You can also attach a text file in the main chat and delegate a Markdown document. Open **Work** to review the whole proposal, allow delivery once and download the verified file. [Workbench document delivery](docs/operations.md#workbench-document-delivery)
 
+Activated private recurring reminders keep the approved text and a receipt per due time in Work. [Recurring work](docs/operations.md#recurring-work-upgrades)
+
 ## Install
 
 Develop from the repository root with `just build`, `just check` and `just release-package`. See the [repository layout](docs/architecture.md#module-responsibilities).

@@ -68,6 +68,20 @@ pub async fn take_key(
         ).bind(&work.wake_key).bind(&work.responsibility_id)
             .bind(now_ms + LEASE_MS).bind(now_ms)
             .execute(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO periodic_reminders(wake_key,text,deadline_ms)
+             SELECT ?,json_extract(plan_json,'$.action.config.text'),
+                    min(expires_ms,coalesce(? + json_extract(budget_json,'$.wallMs'),expires_ms))
+             FROM responsibilities WHERE id=? AND json_extract(plan_json,'$.action.kind')='reminder'
+             AND json_extract(plan_json,'$.action.version')=1
+             AND json_extract(plan_json,'$.trigger.kind') IN ('every','cron')
+             AND json_extract(plan_json,'$.delivery.kind')='draft'",
+        )
+        .bind(&work.wake_key)
+        .bind(now_ms)
+        .bind(&work.responsibility_id)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(candidate)
@@ -259,7 +273,8 @@ pub async fn recover_before(pool: &SqlitePool, cutoff: Option<i64>) -> sqlx::Res
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let keys: Vec<String> = sqlx::query_scalar(
         "UPDATE responsibility_runs SET status='review',detail='Interrupted attempt; verify before any further delivery'
-         WHERE status IN ('preparing','awaiting','sending') AND (? IS NULL OR lease_until_ms<=?) RETURNING wake_key")
+         WHERE status IN ('preparing','awaiting','sending') AND (? IS NULL OR lease_until_ms<=?)
+         AND NOT EXISTS(SELECT 1 FROM periodic_reminders p WHERE p.wake_key=responsibility_runs.wake_key) RETURNING wake_key")
         .bind(cutoff).bind(cutoff).fetch_all(&mut *tx).await?;
     for key in &keys {
         sqlx::query("UPDATE wake_inbox SET state='reconcile',settled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
