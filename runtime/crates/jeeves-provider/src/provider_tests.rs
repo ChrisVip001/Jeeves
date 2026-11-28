@@ -43,7 +43,18 @@ fn anthropic_parse_handles_text_and_tool_use() {
 fn anthropic_parse_survives_missing_usage() {
     let body = json!({"content": [{"type": "text", "text": "hi"}]});
     let response = parse_message(&body).expect("parse");
-    assert_eq!(response.usage, Usage::default());
+    assert_eq!(
+        response.usage,
+        Usage {
+            incomplete: true,
+            ..Usage::default()
+        }
+    );
+    let explicit_zero = json!({"content": [], "usage": {"input_tokens":0, "output_tokens":0}});
+    assert_eq!(
+        parse_message(&explicit_zero).unwrap().usage,
+        Usage::default()
+    );
     assert_eq!(response.stop_reason, StopReason::EndTurn);
 }
 
