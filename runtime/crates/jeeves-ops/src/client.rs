@@ -159,16 +159,23 @@ impl AppServer {
     pub(crate) async fn probe(
         &self,
     ) -> Result<jeeves_protocol::SessionCapabilitiesResponse, ErrorObject> {
-        self.request(
-            jeeves_protocol::methods::SESSION_CAPABILITIES,
-            serde_json::json!(jeeves_protocol::SessionCapabilitiesParams {
-                platform: "web".into(),
-                transport: "stdio".into(),
-                client_version: Some(env!("CARGO_PKG_VERSION").into()),
-                features: vec![],
-            }),
-        )
-        .await
+        let answer: jeeves_protocol::SessionCapabilitiesResponse = self
+            .request(
+                jeeves_protocol::methods::SESSION_CAPABILITIES,
+                serde_json::json!(jeeves_protocol::SessionCapabilitiesParams {
+                    platform: "web".into(),
+                    transport: "stdio".into(),
+                    client_version: Some(env!("CARGO_PKG_VERSION").into()),
+                    protocol_version: Some(jeeves_protocol::PROTOCOL_VERSION),
+                    features: vec![],
+                }),
+            )
+            .await?;
+        jeeves_protocol::check_protocol_version(
+            jeeves_protocol::PROTOCOL_VERSION,
+            answer.protocol_version,
+        )?;
+        Ok(answer)
     }
 
     /// Drain: close the child's stdin so it stops taking requests and finishes the turns in

@@ -533,20 +533,24 @@ pub(crate) async fn runs(server: &Server, task_id: &str) -> Result<TaskRunsRespo
         .map_err(internal)?;
     Ok(TaskRunsResponse {
         runs: rows
-            .iter()
-            .map(|row| RunView {
-                id: row.id.clone(),
-                status: row.status.clone(),
-                rounds: row.rounds,
-                tokens_in: narrow(row.tokens_in),
-                tokens_out: narrow(row.tokens_out),
-                tools_ok: narrow(row.tools_ok),
-                tools_failed: narrow(row.tools_failed),
-                stop_reason: row.stop_reason.clone(),
-                started_at: row.started_at.clone(),
-                ended_at: row.ended_at.clone(),
+            .into_iter()
+            .map(|row| {
+                Ok(RunView {
+                    id: row.id,
+                    status: serde_json::from_value(row.status.into()).map_err(|error| {
+                        internal(format!("Cannot read stored run status: {error}"))
+                    })?,
+                    rounds: row.rounds,
+                    tokens_in: narrow(row.tokens_in),
+                    tokens_out: narrow(row.tokens_out),
+                    tools_ok: narrow(row.tools_ok),
+                    tools_failed: narrow(row.tools_failed),
+                    stop_reason: row.stop_reason,
+                    started_at: row.started_at,
+                    ended_at: row.ended_at,
+                })
             })
-            .collect(),
+            .collect::<Result<_, ErrorObject>>()?,
     })
 }
 

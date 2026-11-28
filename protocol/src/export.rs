@@ -317,6 +317,7 @@ macro_rules! protocol_types {
             TaskGitCheckpointPolicyParams,
             TaskGitCheckpointPolicyResponse,
             TaskGetParams,
+            RunStatus,
             RunView,
             TaskRunsResponse,
             ArtifactView,
@@ -395,6 +396,14 @@ fn write_consts(out_dir: &Path) -> Result<(), String> {
             .collect::<Vec<_>>(),
     );
 
+    write_const_ts(
+        out_dir,
+        "version",
+        &format!(
+            "export const PROTOCOL_VERSION = {};\n",
+            crate::PROTOCOL_VERSION
+        ),
+    )?;
     write_const_ts(out_dir, "codes", &codes_module)?;
     write_const_ts(out_dir, "methods", &methods_module)
 }
@@ -425,6 +434,7 @@ fn method_entries() -> Vec<(&'static str, &'static str)> {
         ("TURN_START", m::TURN_START),
         ("INTERACTION_START", m::INTERACTION_START),
         ("SESSION_MAIN", m::SESSION_MAIN),
+        ("SESSION_CAPABILITIES", m::SESSION_CAPABILITIES),
         ("TURN_INTERRUPT", m::TURN_INTERRUPT),
         ("DEVICE_PAIR", m::DEVICE_PAIR),
         ("DEVICE_REVOKE", m::DEVICE_REVOKE),

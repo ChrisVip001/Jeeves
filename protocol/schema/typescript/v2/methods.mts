@@ -7,6 +7,7 @@ export const METHODS = {
   TURN_START: "turn/start",
   INTERACTION_START: "interaction/start",
   SESSION_MAIN: "session/main",
+  SESSION_CAPABILITIES: "session/capabilities",
   TURN_INTERRUPT: "turn/interrupt",
   DEVICE_PAIR: "device/pair",
   DEVICE_REVOKE: "device/revoke",

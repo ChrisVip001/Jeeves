@@ -5767,6 +5767,19 @@
       "title": "RunResponse",
       "type": "object"
     },
+    "RunStatus": {
+      "description": "Public state of one task execution.",
+      "enum": [
+        "running",
+        "waiting",
+        "suspended",
+        "completed",
+        "failed",
+        "cancelled"
+      ],
+      "title": "RunStatus",
+      "type": "string"
+    },
     "RunView": {
       "description": "One execution of a task. A task may run several times; each attempt is its own account.",
       "properties": {
@@ -5787,8 +5800,7 @@
           "type": "string"
         },
         "status": {
-          "description": "running / waiting / suspended / completed / failed / cancelled.",
-          "type": "string"
+          "$ref": "#/definitions/RunStatus"
         },
         "stopReason": {
           "type": [
@@ -6587,6 +6599,7 @@
       "description": "One shell's declaration at connection time. `platform` / `transport` are labels for diagnostics, not a permission boundary: the engine never branches on them.",
       "properties": {
         "clientVersion": {
+          "description": "Diagnostic application release.",
           "type": [
             "string",
             "null"
@@ -6602,6 +6615,14 @@
         "platform": {
           "description": "e.g. \"web\", \"macos\", \"windows\", \"android\", \"harmony\".",
           "type": "string"
+        },
+        "protocolVersion": {
+          "description": "The wire revision this client speaks. Omit to discover the server revision.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "transport": {
           "description": "How this shell reaches the engine: \"http-sse\", \"tauri-ipc\", \"ffi\", \"stdio\".",

@@ -53,9 +53,6 @@ pub async fn handle(server: &Server, request: JsonRpcRequest, sink: EventSink) {
     sink.response(message);
 }
 
-/// Bumped only on a breaking change to the wire contract. A shell declares what it can do;
-/// the engine answers which of those it actually supports, so an old client never guesses.
-pub(crate) const PROTOCOL_VERSION: i32 = 1;
 pub(crate) const SUPPORTED_FEATURES: &[&str] = &[
     "streaming",
     "images",
@@ -82,9 +79,15 @@ async fn dispatch(
     match method {
         methods::SESSION_CAPABILITIES => {
             let p: SessionCapabilitiesParams = parse(params, method)?;
+            if let Some(version) = p.protocol_version {
+                jeeves_protocol::check_protocol_version(
+                    version,
+                    jeeves_protocol::PROTOCOL_VERSION,
+                )?;
+            }
             let (accepted, unsupported) = negotiate(p.features);
             respond(SessionCapabilitiesResponse {
-                protocol_version: PROTOCOL_VERSION,
+                protocol_version: jeeves_protocol::PROTOCOL_VERSION,
                 accepted,
                 unsupported,
             })

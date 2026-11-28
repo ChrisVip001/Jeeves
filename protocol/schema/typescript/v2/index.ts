@@ -282,6 +282,7 @@ export type * from "./TaskGitCheckpointResponse";
 export type * from "./TaskGitCheckpointPolicyParams";
 export type * from "./TaskGitCheckpointPolicyResponse";
 export type * from "./TaskGetParams";
+export type * from "./RunStatus";
 export type * from "./RunView";
 export type * from "./TaskRunsResponse";
 export type * from "./ArtifactView";

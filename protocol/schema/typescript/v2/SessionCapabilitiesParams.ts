@@ -13,7 +13,14 @@ export type SessionCapabilitiesParams = {
    * How this shell reaches the engine: "http-sse", "tauri-ipc", "ffi", "stdio".
    */
   transport: string;
+  /**
+   * Diagnostic application release.
+   */
   clientVersion?: string | null;
+  /**
+   * The wire revision this client speaks. Omit to discover the server revision.
+   */
+  protocolVersion?: number;
   /**
    * Capability names this shell can render or supply, e.g. "streaming", "images",
    * "approval", "attachments". Unknown names are refused, not silently ignored.

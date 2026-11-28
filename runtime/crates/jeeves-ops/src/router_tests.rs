@@ -22,17 +22,26 @@ async fn health_probe_sends_complete_capability_parameters() {
     assert_eq!(request["method"], "session/capabilities");
     let valid: Result<jeeves_protocol::SessionCapabilitiesParams, _> =
         serde_json::from_value(request["params"].clone());
-    if valid.is_ok() {
-        fake.respond(
-            &request["id"],
-            json!({"protocolVersion":2,"accepted":[],"unsupported":[]}),
-        )
-        .await;
-    } else {
-        fake.fail(&request["id"], -32602, "missing capability parameters")
-            .await;
-    }
+    assert_eq!(
+        valid.unwrap().protocol_version,
+        Some(jeeves_protocol::PROTOCOL_VERSION)
+    );
+    fake.respond(
+        &request["id"],
+        json!({"protocolVersion":jeeves_protocol::PROTOCOL_VERSION,"accepted":[],"unsupported":[]}),
+    )
+    .await;
     assert_eq!(probe.await.unwrap(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn health_rejects_a_child_answering_with_an_incompatible_protocol() {
+    let (app, mut fake) = fake();
+    let router = router(Gate::single(Arc::new(app), "fixture".into()));
+    let probe = tokio::spawn(status_of(router, "/healthz", None));
+    let request = fake.next_request().await;
+    fake.respond(&request["id"], json!({"protocolVersion":jeeves_protocol::PROTOCOL_VERSION+1,"accepted":[],"unsupported":[]})).await;
+    assert_eq!(probe.await.unwrap(), StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[tokio::test]

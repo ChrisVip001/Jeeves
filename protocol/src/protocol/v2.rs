@@ -19,6 +19,22 @@ use serde::{Deserialize, Serialize};
 
 use crate::{JsonSchema, TS};
 
+/// Incompatible wire revisions use distinct integers, independently of the application release.
+pub const PROTOCOL_VERSION: i32 = 1;
+
+pub fn check_protocol_version(client: i32, server: i32) -> Result<(), crate::ErrorObject> {
+    if client == server {
+        return Ok(());
+    }
+    Err(crate::ErrorObject {
+        code: crate::codes::INVALID_PARAMS,
+        message: format!("Incompatible protocol versions: client {client}, server {server}"),
+        data: Some(
+            serde_json::json!({"clientProtocolVersion":client,"serverProtocolVersion":server}),
+        ),
+    })
+}
+
 /// Durable turn ID prefix for a channel-scoped interaction.
 pub const CHANNEL_TURN_PREFIX: &str = "channel-turn:";
 
@@ -1235,14 +1251,26 @@ pub struct TaskGetParams {
     pub task_id: String,
 }
 
+/// Public state of one task execution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub enum RunStatus {
+    Running,
+    Waiting,
+    Suspended,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
 /// One execution of a task. A task may run several times; each attempt is its own account.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase", export_to = "v2/")]
 pub struct RunView {
     pub id: String,
-    /// running / waiting / suspended / completed / failed / cancelled.
-    pub status: String,
+    pub status: RunStatus,
     pub rounds: i32,
     pub tokens_in: i32,
     pub tokens_out: i32,
@@ -2912,8 +2940,13 @@ pub struct SessionCapabilitiesParams {
     pub platform: String,
     /// How this shell reaches the engine: "http-sse", "tauri-ipc", "ffi", "stdio".
     pub transport: String,
+    /// Diagnostic application release.
     #[ts(optional = nullable)]
     pub client_version: Option<String>,
+    /// The wire revision this client speaks. Omit to discover the server revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub protocol_version: Option<i32>,
     /// Capability names this shell can render or supply, e.g. "streaming", "images",
     /// "approval", "attachments". Unknown names are refused, not silently ignored.
     pub features: Vec<String>,

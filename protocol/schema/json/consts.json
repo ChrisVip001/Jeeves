@@ -79,6 +79,7 @@
     "SCHEDULE_LIST": "schedule/list",
     "SCHEDULE_REMOVE": "schedule/remove",
     "SCHEDULE_SAVE": "schedule/save",
+    "SESSION_CAPABILITIES": "session/capabilities",
     "SESSION_GET": "session/get",
     "SESSION_LIST": "session/list",
     "SESSION_MAIN": "session/main",
