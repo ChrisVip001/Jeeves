@@ -228,10 +228,8 @@ impl InitialExecution<'_> {
                 },
             ));
         }
-        let mut message = assignment.to_owned();
-        if let Some(current) = &plan {
-            message = format!("{message}\n\n{}", current.brief());
-        }
+        let message =
+            jeeves_react_runtime::planning::with_plan(assignment.to_owned(), plan.as_ref());
 
         let retries = Arc::new(AtomicI32::new(0));
         let retry_sink = retry_outlet(sink, turn_id, retries.clone());

@@ -33,6 +33,10 @@ CRITERIA = [
 class Model(contracts.Fixture):
     def answer(self, request):
         messages = request["messages"]
+        if "You are planning a long-running task" in str(messages[0]):
+            self.plan_versions = getattr(self, "plan_versions", 0) + 1
+            steps = [f"Consult inventory revision {self.plan_versions}", "Copy the count"]
+            return [contracts.text(json.dumps(dict(steps=steps)))]
         if "You are deciding whether a long-running goal" in str(
             request["messages"][0]
         ):
@@ -50,6 +54,10 @@ class Model(contracts.Fixture):
             ]
         if not request.get("tools"):
             return [contracts.text('{"retrieve":false}')]
+        if getattr(self, "plan_versions", 0):
+            marker = f"Consult inventory revision {self.plan_versions}"
+            if marker in str(messages):
+                self.seen_plans.add(self.plan_versions)
         last = messages[-1]
         if last["role"] != "tool":
             if "Self-check before delivery" in str(last["content"]):
@@ -148,6 +156,7 @@ async def exercise(root, host, key, mode="correct"):
         gate.paused, gate.release = threading.Event(), threading.Event()
         gate.fixture = None if key else Model(root, host, "openai")
         if gate.fixture:
+            gate.fixture.seen_plans = set()
             stack.callback(gate.fixture.close)
         threading.Thread(target=gate.serve_forever, daemon=True).start()
         stack.callback(gate.shutdown)
@@ -167,7 +176,6 @@ async def exercise(root, host, key, mode="correct"):
             json.dumps(
                 dict(
                     graphWorkflows=False,
-                    planEnabled=False,
                     writeEnabled=True,
                     consolidateEvery=1000,
                 )
@@ -175,6 +183,7 @@ async def exercise(root, host, key, mode="correct"):
         )
         env = dict(
             JEEVES_WRITE="1",
+            JEEVES_PLAN="1" if not key and mode == "correct" else "0",
             JEEVES_DOCUMENT_PROXY="loopback-fixture",
             JEEVES_LLM_TIMEOUT="100",
             JEEVES_LLM_RETRIES="0",
@@ -408,6 +417,8 @@ async def exercise(root, host, key, mode="correct"):
                 db,
                 "SELECT c.verification_id=v.id FROM task_completions c JOIN task_verifications v ON v.rowid=(SELECT MAX(rowid) FROM task_verifications) WHERE c.status='done'",
             ) == [(1,)]
+            if gate.fixture:
+                assert gate.fixture.seen_plans == {1, 2}, gate.fixture.seen_plans
             count = len(gate.statuses)
             assert count and gate.statuses == [200] * count
             if host == "workbench":

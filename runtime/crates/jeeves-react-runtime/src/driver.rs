@@ -199,14 +199,11 @@ pub async fn drive<H: RoundHost>(
             )
             .await;
         }
-        let mut message = format!(
+        let message = format!(
             "Original assignment:\n{}\n\nContinue from recorded progress, respecting subsequent human decisions. Verify the remaining work before reporting completion.\nRound feedback: {feedback}",
             ctx.assignment
         );
-        if let Some(plan) = &ctx.plan {
-            message.push_str("\n\n");
-            message.push_str(&plan.brief());
-        }
+        let message = crate::planning::with_plan(message, ctx.plan.as_ref());
         let next = round_no + 1;
         if let Err(error) = crate::progress::advance(
             &ctx,

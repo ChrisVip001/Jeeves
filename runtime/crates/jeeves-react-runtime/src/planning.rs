@@ -4,6 +4,14 @@ pub use jeeves_agent::plan::Plan;
 use jeeves_provider::Resolved;
 use jeeves_state::{Steps, TaskRow};
 
+pub fn with_plan(mut message: String, plan: Option<&Plan>) -> String {
+    if let Some(plan) = plan {
+        message.push_str("\n\n");
+        message.push_str(&plan.brief());
+    }
+    message
+}
+
 pub async fn load_plan(
     steps: &Steps,
     enabled: bool,

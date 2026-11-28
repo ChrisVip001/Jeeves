@@ -284,7 +284,9 @@ The [process test](../../../scripts/smoke-general-rounds.py) assigns a copy from
 
 | Entry point | Successful upstream HTTP requests | Checks in original run | Final receipts |
 |---|---:|---|---:|
-| Standalone command | 7 | Fail, pass | 1 |
-| Workbench task RPC | 8 | Fail, pass | 1 (also posted once to main chat) |
+| Standalone command | 10 | Fail, pass | 1 |
+| Workbench task RPC | 9 | Fail, pass | 1 (also posted once to main chat) |
 
 The scripted suite also interrupts the single self-check, exercises the human goal judge, restores consecutive stalls and injects a failed continuation write. In the last case the failed measurement and next checkpoint roll back together, leaving the task open for attention. This acceptance measures local artifact delivery through the independent process and the workbench protocol.
+
+A second scripted regression enables optional planning. The standalone host previously saved the initial plan but omitted it from the first model request. Both hosts now use the same plan prompt assembly. The regression checks the first version actually reaches the initial model request and the revised version reaches execution after restart.
