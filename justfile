@@ -136,6 +136,10 @@ smoke-capability-pack *args:
     cargo build --locked -p jeeves-cli -p jeeves-engine-local
     {{ python }} {{ justfile_directory() }}/scripts/smoke-capability-pack.py {{args}}
 
+smoke-public-research *args:
+    cargo build --locked -p jeeves-cli -p jeeves-engine-local
+    {{ python }} {{ justfile_directory() }}/scripts/smoke-public-research.py {{args}}
+
 smoke-evidence-upgrade *args:
     cargo build --locked -p jeeves-cli -p jeeves-engine-local
     {{ python }} {{ justfile_directory() }}/scripts/smoke-evidence-upgrade.py {{args}}
