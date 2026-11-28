@@ -12,16 +12,18 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+jeeves-workspace.workspace = true
+jeeves-tool-port.workspace = true
 jeeves-evidence.workspace = true
 anyhow = { workspace = true }
 jeeves-provider = { workspace = true }
-jeeves-tools = { workspace = true }
 serde_json = { workspace = true }
 #   sync    = Interrupt's Notify (the cancellation token behind turn/interrupt)
 #   macros  = tokio::select! (racing the model call / tool run against the cancellation)
 tokio = { workspace = true }
 
 [dev-dependencies]
+jeeves-tools.workspace = true
 jeeves-state = { workspace = true }
 tempfile = { workspace = true }
 

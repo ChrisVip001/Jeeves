@@ -23,7 +23,7 @@ CFG_ALLOWLIST = {
 # Direct internal production edges. An addition is an architectural decision.
 PRODUCTION = {
     "engine-local": ("config", "engine", "provider"),
-    "engine": (), "protocol-noop-macros": (), "state": ("workspace",), "workspace": (), "schedule": (),
+    "engine": (), "protocol-noop-macros": (), "state": ("evidence", "workspace"), "workspace": (), "schedule": (),
     "protocol": ("protocol-noop-macros",),
     "config": ("protocol",),
     "provider": ("config", "protocol"),
@@ -33,16 +33,17 @@ PRODUCTION = {
     "research-pack": ("evidence", "state", "tools"),
     "evidence": (),
     "verification": ("protocol", "research", "state", "workspace"),
-    "tools": ("evidence", "memory", "protocol", "provider", "schedule", "state", "workspace"),
-    "loop": ("evidence", "provider", "tools"),
+    "tools": ("evidence", "memory", "protocol", "provider", "schedule", "state", "tool-port", "workspace"),
+    "loop": ("evidence", "provider", "tool-port", "workspace"),
+    "tool-port": ("evidence", "provider"),
     "mcp": ("protocol", "state", "tools", "workspace"),
     "connector": ("config", "state", "tools"),
-    "app-server": ("agent", "config", "connector", "engine", "engine-local", "evidence", "loop", "mcp", "memory", "protocol", "provider", "research", "research-pack", "schedule", "state", "tools", "verification"),
+    "app-server": ("agent", "config", "connector", "engine", "engine-local", "evidence", "loop", "mcp", "memory", "protocol", "provider", "research", "research-pack", "schedule", "state", "tools", "verification", "workspace"),
     "ops": ("config", "connector", "mcp", "memory", "protocol"),
     "eval": ("app-server", "config", "protocol", "provider", "state", "tools"),
     "cli": ("app-server", "config", "connector", "engine-local", "eval", "mcp", "memory", "ops", "protocol", "provider", "state", "tools", "workspace"),
 }
-TEST_ONLY = {"loop": ("state",), "eval": ("memory",)}
+TEST_ONLY = {"loop": ("state", "tools"), "eval": ("memory",)}
 errors: list[str] = []
 
 

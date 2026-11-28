@@ -287,7 +287,7 @@ pub(super) fn fold_one(
     let address = match spill_address(&call.output) {
         Some(address) => Some(address.to_string()),
         None if chars > FOLD_SPILL_CHARS => spill_dir.and_then(|dir| {
-            let spilled = jeeves_tools::spill::spill_text(dir, &call.output, "fold");
+            let spilled = jeeves_workspace::spill::spill_text(dir, &call.output, "fold");
             if spilled.is_none() {
                 eprintln!(
                     "(jeeves) could not keep the full output of {} ({chars} chars) for later turns; only its first line survives",

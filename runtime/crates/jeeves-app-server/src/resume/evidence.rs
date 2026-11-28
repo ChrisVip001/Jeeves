@@ -18,7 +18,7 @@ async fn settle_known_calls(
     let mut settled = Vec::new();
     for (id, (tool, input)) in pending {
         let output = if jeeves_tools::permissions::proven_read_call(tool, input) {
-            jeeves_state::operations::ToolOutput::failure(INTERRUPTED_READ.into())
+            jeeves_evidence::ToolOutput::failure(INTERRUPTED_READ.into())
         } else if matches!(
             tool,
             crate::interaction::task_tool::NAME | "selected_price_watch"
@@ -28,7 +28,7 @@ async fn settle_known_calls(
             else {
                 return Ok(0);
             };
-            jeeves_state::operations::ToolOutput::success(receipt)
+            jeeves_evidence::ToolOutput::success(receipt)
         } else {
             return Ok(0);
         };

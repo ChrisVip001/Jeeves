@@ -89,7 +89,7 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 
 ```text
 engine, evidence, schedule, workspace, protocol-noop-macros → ∅
-state      → workspace
+state      → evidence, workspace
 engine-local → config, engine, provider
 protocol   → protocol-noop-macros
 config     → protocol
@@ -99,19 +99,22 @@ agent      → provider
 research   → workspace
 research-pack → evidence, state, tools
 verification → protocol, research, state, workspace
-tools      → evidence, memory, protocol, provider, schedule, state, workspace
-loop       → evidence, provider, tools
+tools      → evidence, memory, protocol, provider, schedule, state, tool-port, workspace
+loop       → evidence, provider, tool-port, workspace
+tool-port  → evidence, provider
 mcp        → protocol, state, tools, workspace
 connector  → config, state, tools
-app-server → agent, config, connector, engine, engine-local, evidence, loop, mcp, memory, protocol, provider, research, research-pack, schedule, state, tools, verification
+app-server → agent, config, connector, engine, engine-local, evidence, loop, mcp, memory, protocol, provider, research, research-pack, schedule, state, tools, verification, workspace
 ops        → config, connector, mcp, memory, protocol
 eval       → app-server, config, protocol, provider, state, tools
 cli        → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
 
+推理循环通过本回合的操作接口获取工具描述、只读并发规则、进度和结果未知信号。宿主将授权、资源租约和调用身份绑定到具体工具。大输出写入共享工作区的溢出存储。
+
 研究能力包负责解释商户价格和时刻表问题、收集网页观察并生成结论。宿主为长期任务提供研究存储，快速查询可在内存中完成。工具与执行循环通过独立证据库交换带类型的观察结果。
 
-测试额外允许 `loop → state` 和 `eval → memory`。`engine` 持有 Runtime 的执行名额与会话互斥，并驱动独立文档任务的操作、审批、对账和结算。`engine-local` 注入策略、SQLite 检查点和独立收件箱；单独构建它即可运行这一流程。对于工作台交办的单附件 Markdown 事项，app-server 在同一事务中保存聊天交办和 Engine 检查点，并提供审批与结果视图。Engine 驱动运行并复用独立命令的收件端。周期私密提醒和飞书文字提醒使用同一 Engine 复制策略及按时点保存的检查点。飞书研究周报使用同一 Engine 的单次生成策略。请求模型前持久化已核验证据与本次生成记录，返回的提案和报告正文一起提交。各收件端提供审批依据与交付证据。飞书适配器在 POST 前持久化发送记录，按远端消息 ID 读回消息。[独立文档执行](operations.zh.md#独立文档执行) [依赖规则](../scripts/check_architecture.py)
+测试额外允许 `loop → state, tools` 和 `eval → memory`。`engine` 持有 Runtime 的执行名额与会话互斥，并驱动独立文档任务的操作、审批、对账和结算。`engine-local` 注入策略、SQLite 检查点和独立收件箱；单独构建它即可运行这一流程。对于工作台交办的单附件 Markdown 事项，app-server 在同一事务中保存聊天交办和 Engine 检查点，并提供审批与结果视图。Engine 驱动运行并复用独立命令的收件端。周期私密提醒和飞书文字提醒使用同一 Engine 复制策略及按时点保存的检查点。飞书研究周报使用同一 Engine 的单次生成策略。请求模型前持久化已核验证据与本次生成记录，返回的提案和报告正文一起提交。各收件端提供审批依据与交付证据。飞书适配器在 POST 前持久化发送记录，按远端消息 ID 读回消息。[独立文档执行](operations.zh.md#独立文档执行) [依赖规则](../scripts/check_architecture.py)
 
 依赖单向、从不成环。`jeeves-eval` 通过与所有客户端相同的公开 API（`Server`、`run_turn`、
 `install_provider`）驱动内核：评测能黑盒驱动的，任何前端都能。

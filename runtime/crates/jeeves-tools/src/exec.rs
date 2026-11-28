@@ -697,7 +697,7 @@ pub async fn execute_process(
         combined.push_str(&err);
     }
     let combined = scrub(combined, policy);
-    let output = match crate::spill::stub(
+    let output = match jeeves_workspace::spill::stub(
         policy.spill_dir.as_deref(),
         &combined,
         MAX_OUTPUT_CHARS,

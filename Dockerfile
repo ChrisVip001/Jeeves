@@ -18,6 +18,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY runtime/crates/jeeves-agent/Cargo.toml ./runtime/crates/jeeves-agent/
 COPY runtime/crates/jeeves-research-pack/Cargo.toml ./runtime/crates/jeeves-research-pack/
 COPY runtime/crates/jeeves-evidence/Cargo.toml ./runtime/crates/jeeves-evidence/
+COPY runtime/crates/jeeves-tool-port/Cargo.toml ./runtime/crates/jeeves-tool-port/
 COPY runtime/crates/jeeves-verification/Cargo.toml ./runtime/crates/jeeves-verification/
 COPY runtime/crates/jeeves-research/Cargo.toml ./runtime/crates/jeeves-research/
 COPY runtime/crates/jeeves-app-server/Cargo.toml ./runtime/crates/jeeves-app-server/

@@ -43,7 +43,7 @@ fn operation(output: Option<&str>) -> OperationSnapshot {
         tool_use_id: "call".into(),
         tool: "external_write".into(),
         input_json: r#"{"value":42}"#.into(),
-        output: output.map(|text| crate::operations::ToolOutput::success(text.into())),
+        output: output.map(|text| jeeves_evidence::ToolOutput::success(text.into())),
     }
 }
 async fn save(

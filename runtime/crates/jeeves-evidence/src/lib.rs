@@ -58,3 +58,25 @@ pub struct WebPreflight {
     pub refine: Option<SearchRefinement>,
     pub follow: Option<ReadFollow>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ToolOutput {
+    pub success: bool,
+    pub text: String,
+}
+
+impl ToolOutput {
+    pub fn success(text: String) -> Self {
+        Self {
+            success: true,
+            text,
+        }
+    }
+
+    pub fn failure(text: String) -> Self {
+        Self {
+            success: false,
+            text,
+        }
+    }
+}

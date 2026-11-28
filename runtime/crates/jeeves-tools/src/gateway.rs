@@ -1,0 +1,59 @@
+//! Binds the registry and the host's grants to the current turn.
+use super::{ToolCtx, ToolRegistry};
+use jeeves_provider::ToolSchema;
+use jeeves_tool_port::{Access, Gateway, Invocation, Observation, TurnOperations};
+use std::sync::Arc;
+
+struct BoundRegistry {
+    registry: ToolRegistry,
+    ctx: ToolCtx,
+}
+
+impl ToolRegistry {
+    pub fn bind(&self, ctx: ToolCtx) -> TurnOperations {
+        TurnOperations {
+            session_id: ctx.session_id.clone(),
+            spill_dir: ctx.home.join("spill"),
+            search_max: ctx.turn_limits.search_max,
+            on_uncertain: ctx.on_uncertain.clone(),
+            gateway: Arc::new(BoundRegistry {
+                registry: self.clone(),
+                ctx,
+            }),
+        }
+    }
+}
+
+impl Gateway for BoundRegistry {
+    fn schemas(&self) -> Vec<ToolSchema> {
+        self.registry.schemas()
+    }
+
+    fn contains(&self, name: &str) -> bool {
+        self.registry.get(name).is_some()
+    }
+
+    fn access(&self, name: &str) -> Access {
+        if !self.registry.effect(name).is_read() {
+            Access::Mutation
+        } else if self.registry.is_exclusive(name) {
+            Access::ExclusiveRead
+        } else {
+            Access::ConcurrentRead
+        }
+    }
+
+    fn invoke(&self, call: Invocation) -> Observation<'_> {
+        let mut ctx = self.ctx.clone();
+        ctx.invocation_id = Some(call.id);
+        ctx.on_uncertain = Some(call.on_uncertain);
+        if call.on_delta.is_some() {
+            ctx.on_delta = call.on_delta;
+        }
+        Box::pin(async move {
+            self.registry
+                .execute_observed(ctx, &call.name, call.input)
+                .await
+        })
+    }
+}

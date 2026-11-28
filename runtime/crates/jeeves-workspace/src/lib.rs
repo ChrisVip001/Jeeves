@@ -1,5 +1,8 @@
 //! Filesystem evidence and path confinement shared by workspace readers and writers.
 mod paths;
+pub mod spill;
+#[cfg(test)]
+mod spill_tests;
 use anyhow::{Result, ensure};
 pub use paths::inside_workspace;
 use sha2::{Digest, Sha256};

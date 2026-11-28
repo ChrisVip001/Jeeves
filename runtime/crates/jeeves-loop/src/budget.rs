@@ -201,7 +201,7 @@ pub fn trim_tool_results(
         }
         let text = result_text(messages, message, block).to_string();
         let Some(stub) =
-            jeeves_tools::spill::stub(spill_dir, &text, stub_budget(budget), "tool-result")
+            jeeves_workspace::spill::stub(spill_dir, &text, stub_budget(budget), "tool-result")
         else {
             continue;
         };

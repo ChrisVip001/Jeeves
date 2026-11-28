@@ -81,8 +81,7 @@ async fn run_child(
         history: prompt.history,
         user_message: prompt.user_message,
         user_images: Vec::new(),
-        tools,
-        ctx,
+        operations: tools.bind(ctx),
         run_limits: None,
         context_budget: Some(
             (context_window as usize * 4 / 5)

@@ -25,7 +25,7 @@ use anyhow::Result;
 use jeeves_provider::{
     ContentBlock, CreateRequest, Message, Provider, Role, StopReason, TextSink, Usage,
 };
-use jeeves_tools::{ToolCtx, ToolRegistry};
+use jeeves_tool_port::{Access, Gateway, Invocation, Notice, TurnOperations};
 use serde_json::Value;
 
 pub mod budget;
@@ -175,7 +175,7 @@ pub struct ToolCheckpoint {
     pub tool_use_id: String,
     pub tool: String,
     pub input: serde_json::Value,
-    pub output: Option<jeeves_tools::ToolOutput>,
+    pub output: Option<jeeves_evidence::ToolOutput>,
 }
 
 /// The current tool batch only; prior conversation is never admitted as new work.
@@ -295,8 +295,7 @@ pub struct Turn<'a> {
     /// base64'd by app-server). Empty = plain text turn, zero overhead. They ride only
     /// on the **first** user message — later rounds of the same turn carry tool results.
     pub user_images: Vec<ContentBlock>,
-    pub tools: &'a ToolRegistry,
-    pub ctx: ToolCtx,
+    pub operations: TurnOperations,
     pub run_limits: Option<budget::RunLimits>,
     pub context_budget: Option<usize>,
     pub context_window: Option<u32>,
@@ -331,13 +330,13 @@ pub struct Turn<'a> {
 /// batch, which makes it a barrier in both directions. Request order is preserved — the
 /// round's results are assembled in that order regardless of completion order.
 fn plan_segments(
-    tools: &ToolRegistry,
+    tools: &dyn Gateway,
     uses: Vec<(&str, &str, &Value)>,
 ) -> Vec<Vec<(String, String, Value)>> {
     let mut segments: Vec<Vec<(String, String, Value)>> = Vec::new();
     let mut open_shared = false;
     for (id, name, input) in uses {
-        let exclusive = tools.is_exclusive(name) || !tools.effect(name).is_read();
+        let exclusive = tools.access(name) != Access::ConcurrentRead;
         if !exclusive
             && open_shared
             && let Some(last) = segments.last_mut()
@@ -421,7 +420,7 @@ async fn run_inner(
     let preflight = preflight.filter(|preflight| {
         turn.resume.is_none()
             && turn.run_limits.is_none()
-            && turn.tools.get(preflight.initial.0.name()).is_some()
+            && turn.operations.gateway.contains(preflight.initial.0.name())
     });
     let (mut pending, mut refine, mut follow) = match preflight {
         Some(WebPreflight {
@@ -513,7 +512,6 @@ async fn run_inner(
         0
     };
     let mut tool_calls: Vec<ToolOutcome> = Vec::new();
-    let spill_dir = turn.ctx.home.join("spill");
     let mut last_estimate = 0usize;
     let mut last_observed = 0usize;
     let mut sent_len = 0usize;
@@ -583,9 +581,9 @@ async fn run_inner(
         let mut request_messages = messages.clone();
         let trim = budget::trim_tool_results(
             &mut request_messages,
-            Some(&spill_dir),
+            Some(&turn.operations.spill_dir),
             &turn.tool_result_budget,
-            &turn.ctx.session_id,
+            &turn.operations.session_id,
         );
         let mut projected = trim.trimmed > 0;
         if let Some(compacted) = context_budget
@@ -607,7 +605,7 @@ async fn run_inner(
                 .as_deref()
                 .map(jeeves_provider::tokens::estimate_text)
                 .unwrap_or(0);
-        let mut schemas = turn.tools.schemas();
+        let mut schemas = turn.operations.gateway.schemas();
         let next_input = if projected {
             jeeves_provider::tokens::estimate_messages(&request_messages)
                 + system_tokens
@@ -853,7 +851,7 @@ async fn run_inner(
         let mut results = Vec::new();
         let mut progressed = false;
         let uncertain = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        for segment in plan_segments(turn.tools, uses) {
+        for segment in plan_segments(turn.operations.gateway.as_ref(), uses) {
             if let Some(cancel) = turn.interrupt.as_ref()
                 && cancel.is_cancelled()
             {
@@ -911,32 +909,34 @@ async fn run_inner(
             }
             let mut set = tokio::task::JoinSet::new();
             for (position, (id, name, input)) in segment.iter().enumerate() {
-                let registry = turn.tools.clone();
-                let mut ctx = turn.ctx.clone();
-                ctx.invocation_id = Some(format!("{round_id}:{iteration}:{id}"));
+                let gateway = turn.operations.gateway.clone();
                 let uncertain = uncertain.clone();
-                let host_notice = ctx.on_uncertain.clone();
-                ctx.on_uncertain = Some(Arc::new(move |reason| {
+                let host_notice = turn.operations.on_uncertain.clone();
+                let on_uncertain = Arc::new(move |reason: &str| {
                     uncertain.store(true, std::sync::atomic::Ordering::Release);
                     if let Some(notice) = &host_notice {
                         notice(reason);
                     }
-                }));
-                if let Some(notify) = &notify {
-                    let notify = notify.clone();
+                });
+                let on_delta = notify.clone().map(|notify| {
                     let id = id.clone();
-                    ctx.on_delta = Some(Arc::new(move |chunk: &str| {
+                    Arc::new(move |chunk: &str| {
                         notify(LoopEvent::ToolDelta {
                             tool_use_id: id.clone(),
-                            chunk: chunk.to_string(),
+                            chunk: chunk.to_owned(),
                         });
-                    }));
-                }
-                let name = name.clone();
-                let input = input.clone();
+                    }) as Notice
+                });
+                let call = Invocation {
+                    id: format!("{round_id}:{iteration}:{id}"),
+                    name: name.clone(),
+                    input: input.clone(),
+                    on_uncertain,
+                    on_delta,
+                };
                 set.spawn(async move {
                     let started = Instant::now();
-                    let (output, receipt) = registry.execute_observed(ctx, &name, input).await;
+                    let (output, receipt) = gateway.invoke(call).await;
                     (
                         position,
                         output,
@@ -947,7 +947,7 @@ async fn run_inner(
             }
 
             type CompletedCall = (
-                jeeves_tools::ToolOutput,
+                jeeves_evidence::ToolOutput,
                 Option<jeeves_evidence::WebReceipt>,
                 i64,
             );
@@ -1030,15 +1030,15 @@ async fn run_inner(
             if let Some(note) = panic_note {
                 if !segment
                     .iter()
-                    .all(|(_, name, _)| turn.tools.effect(name).is_read())
+                    .all(|(_, name, _)| turn.operations.gateway.access(name) != Access::Mutation)
                 {
                     uncertain.store(true, std::sync::atomic::Ordering::Release);
-                    if let Some(notice) = &turn.ctx.on_uncertain {
+                    if let Some(notice) = &turn.operations.on_uncertain {
                         notice(&note);
                     }
                 }
                 for slot in slots.iter_mut().filter(|slot| slot.is_none()) {
-                    *slot = Some((jeeves_tools::ToolOutput::failure(note.clone()), None, 0));
+                    *slot = Some((jeeves_evidence::ToolOutput::failure(note.clone()), None, 0));
                 }
             }
 
@@ -1064,7 +1064,7 @@ async fn run_inner(
                 if preflight_tool == Some(WebTool::Search)
                     && let Some(refine) = refine.take()
                     && source == evidence::SourceRead::Lead
-                    && turn.ctx.turn_limits.search_max > 1
+                    && turn.operations.search_max > 1
                 {
                     pending = refine(&output).map(|input| (WebTool::Search, input));
                 }

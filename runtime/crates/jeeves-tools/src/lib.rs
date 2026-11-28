@@ -13,8 +13,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use anyhow::Result;
+pub use jeeves_evidence::ToolOutput;
 use jeeves_provider::ToolSchema;
-pub use jeeves_state::operations::ToolOutput;
 use jeeves_state::{Chat, Episodes, Facts};
 use serde_json::Value;
 
@@ -30,6 +30,7 @@ pub mod exec;
 pub mod file_seen;
 pub mod fs;
 pub mod fs_write;
+mod gateway;
 pub mod handlers;
 pub mod jobs;
 pub mod memory_admin;
@@ -45,7 +46,6 @@ pub mod roots;
 pub mod schedules;
 pub mod search;
 pub mod snapshot;
-pub mod spill;
 pub mod subagent;
 pub mod todo;
 mod tool_name;
@@ -70,10 +70,6 @@ mod subagent_tests;
 #[cfg(test)]
 #[path = "approval_tests.rs"]
 mod approval_tests;
-
-#[cfg(test)]
-#[path = "spill_tests.rs"]
-mod spill_tests;
 
 #[cfg(test)]
 #[path = "report_tests.rs"]

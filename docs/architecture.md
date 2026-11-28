@@ -104,7 +104,7 @@ The arrows show direct production dependencies within the workspace. Names omit 
 
 ```text
 engine, evidence, schedule, workspace, protocol-noop-macros → ∅
-state      → workspace
+state      → evidence, workspace
 engine-local → config, engine, provider
 protocol   → protocol-noop-macros
 config     → protocol
@@ -114,17 +114,20 @@ agent      → provider
 research   → workspace
 research-pack → evidence, state, tools
 verification → protocol, research, state, workspace
-tools      → evidence, memory, protocol, provider, schedule, state, workspace
-loop       → evidence, provider, tools
+tools      → evidence, memory, protocol, provider, schedule, state, tool-port, workspace
+loop       → evidence, provider, tool-port, workspace
+tool-port  → evidence, provider
 mcp        → protocol, state, tools, workspace
 connector  → config, state, tools
-app-server → agent, config, connector, engine, engine-local, evidence, loop, mcp, memory, protocol, provider, research, research-pack, schedule, state, tools, verification
+app-server → agent, config, connector, engine, engine-local, evidence, loop, mcp, memory, protocol, provider, research, research-pack, schedule, state, tools, verification, workspace
 ops        → config, connector, mcp, memory, protocol
 eval       → app-server, config, protocol, provider, state, tools
 cli        → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
 
-Tests additionally allow `loop → state` and `eval → memory`. `engine` owns live execution slots, per-session exclusion and the operation, review, reconciliation and settlement rules for standalone document runs. `engine-local` supplies the strategies, SQLite checkpoints and separate receiving inbox. It builds and runs independently. For a workbench single-upload Markdown assignment, app-server binds the conversation handoff and Engine checkpoint in one task transaction. The host supplies the workbench approval and result views. The Engine drives the run using the same receiver as its standalone command. Scheduled private and Feishu text reminders use the same Engine copy strategy and occurrence journal. Feishu research reports use single-attempt generation in the same Engine. The journal commits the verified excerpts and model reservation before the request, then commits the proposal and its report body together. Each receiver supplies its approval policy and evidence of delivery. The Feishu adapter persists the send attempt before POST and reads the remote message by ID. [Standalone document execution](operations.md#standalone-document-execution) [Dependency rules](../scripts/check_architecture.py)
+Tests additionally allow `loop → state, tools` and `eval → memory`. `engine` owns live execution slots, per-session exclusion and the operation, review, reconciliation and settlement rules for standalone document runs. `engine-local` supplies the strategies, SQLite checkpoints and separate receiving inbox. It builds and runs independently. For a workbench single-upload Markdown assignment, app-server binds the conversation handoff and Engine checkpoint in one task transaction. The host supplies the workbench approval and result views. The Engine drives the run using the same receiver as its standalone command. Scheduled private and Feishu text reminders use the same Engine copy strategy and occurrence journal. Feishu research reports use single-attempt generation in the same Engine. The journal commits the verified excerpts and model reservation before the request, then commits the proposal and its report body together. Each receiver supplies its approval policy and evidence of delivery. The Feishu adapter persists the send attempt before POST and reads the remote message by ID. [Standalone document execution](operations.md#standalone-document-execution) [Dependency rules](../scripts/check_architecture.py)
+
+The reasoning loop receives a turn-scoped operation gateway with tool schemas, read concurrency, progress and uncertainty signals. The host binds grants, resource leases and invocation identity to the concrete registry. Oversized results use shared workspace spill storage.
 
 The research pack interprets merchant and timetable questions, collects web observations, and renders conclusions. The host supplies the research store for durable tasks. Quick lookups can run in memory. Tools and the loop exchange typed observations through the evidence crate.
 

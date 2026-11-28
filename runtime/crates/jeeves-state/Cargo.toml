@@ -12,6 +12,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+jeeves-evidence.workspace = true
 jeeves-workspace.workspace = true
 # A fact's vector is stored as JSON array text (see facts.rs).
 serde_json = { workspace = true }
