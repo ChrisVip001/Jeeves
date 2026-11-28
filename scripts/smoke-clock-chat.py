@@ -236,8 +236,53 @@ def check_settlement_upgrade():
         )
 
 
+def check_clock_upgrade():
+    migrations = sorted((ROOT / "runtime/crates/jeeves-state/migrations").glob("*.sql"))
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        for migration in migrations:
+            if migration.name.startswith("0037_"):
+                break
+            db.executescript(migration.read_text())
+        options = {"timeZone": "Asia/Tokyo"}
+        sources = ["tasks"]
+        db.executemany(
+            """INSERT INTO responsibilities
+            (id,purpose,sources_json,cron,expires_ms,budget_json,enabled_ms,status,digest_json)
+            VALUES(?, '已核准的委托', ?, '0 8 * * *', 4102444800000, '{}', 0, ?, ?)""",
+            [
+                ("old", json.dumps(sources), "active", json.dumps(options)),
+                ("declaration", "[]", "paused", None),
+            ],
+        )
+        db.executemany(
+            """INSERT INTO wake_inbox(source_key,target_task,state,responsibility_revision)
+            VALUES(?, 'responsibility:old', ?, 1)""",
+            [("responsibility:old:42", "pending"), ("held-event", "reconcile")],
+        )
+        history = db.execute("SELECT * FROM responsibility_revisions ORDER BY 1,2").fetchall()
+        db.executescript(migration.read_text())
+        plan, due = db.execute("SELECT plan_json,next_due_ms FROM responsibilities WHERE id='old'").fetchone()
+        assert due == 0 and json.loads(plan) == {
+            "trigger": {"kind": "cron", "expression": "0 8 * * *", "timeZone": "Asia/Tokyo"},
+            "action": {"kind": "digest", "version": 1, "config": {"sources": sources, "options": options}},
+            "delivery": {"kind": "chat"},
+        }
+        assert db.execute("SELECT plan_json,status FROM responsibilities WHERE id='declaration'").fetchone() == (None, "paused")
+        assert db.execute("SELECT source_key,state,due_ms,responsibility_revision FROM wake_inbox ORDER BY 1").fetchall() == [
+            ("held-event", "reconcile", None, 1),
+            ("responsibility:old:42", "pending", 2520000, 1),
+        ]
+        assert db.execute("SELECT * FROM responsibility_revisions ORDER BY 1,2").fetchall() == history
+        for table in ["responsibility_runs", "receipts"]:
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        print("PASS digest upgrade preserved approved inputs, historical wake IDs and revision evidence", flush=True)
+
+
 async def main():
     check_settlement_upgrade()
+    check_clock_upgrade()
     for trigger, after, alteration in [
         ("at", False, None),
         ("after", True, None),
