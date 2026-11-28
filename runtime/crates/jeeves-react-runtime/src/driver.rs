@@ -2,14 +2,13 @@
 mod assessment;
 
 use self::assessment::assess;
-use crate::measurement::{RoundCtx, account_round, observe_round};
+use crate::measurement::RoundCtx;
 use crate::progress::Progress;
+pub use crate::round_ledger::RoundLedger;
 use crate::settlement::TaskDecision;
 use jeeves_loop::LoopResult;
 use jeeves_provider::Resolved;
-use jeeves_state::{TaskRow, Tasks};
 use jeeves_verification::verify::CommandRunner;
-use sqlx::SqlitePool;
 use std::{future::Future, path::PathBuf, sync::Arc, time::Instant};
 /// A run that did real work but has no mechanical checks gets one round to compare its result
 /// with the original request before it is delivered. A self-report is still not a measurement:
@@ -17,11 +16,7 @@ use std::{future::Future, path::PathBuf, sync::Arc, time::Instant};
 const SELF_CHECK: &str = "Self-check before delivery: re-read the original assignment above and check every requirement against what you actually produced. Open the files you wrote and rerun what can be rerun. Fix anything missing or wrong now. Then give the person the final result, and say plainly what you could not verify. Do not claim checks you did not run.";
 
 pub struct TaskRounds<'a> {
-    pub pool: &'a SqlitePool,
-    pub task: Option<&'a TaskRow>,
-    pub run_id: Option<&'a str>,
-    pub session: &'a str,
-    pub turn: &'a str,
+    pub ledger: RoundLedger<'a>,
     pub assignment: &'a str,
     pub root: Option<PathBuf>,
     pub worktree: bool,
@@ -83,11 +78,14 @@ pub async fn drive<H: RoundHost>(
 ) -> Result<DrivenTask<H::Output>, H::Error> {
     let setup = async {
         let acceptance = ctx
+            .ledger
             .task
             .map(|task| jeeves_verification::verify::parse_checked(&task.acceptance_json))
             .transpose()?
             .unwrap_or_default();
-        let progress = Progress::restore(ctx.pool, ctx.run_id, round_no)
+        let progress = ctx
+            .ledger
+            .restore_progress(round_no)
             .await
             .map_err(|error| format!("Cannot restore round progress: {error}"))?;
         Ok::<_, String>((acceptance, progress))
@@ -106,46 +104,25 @@ pub async fn drive<H: RoundHost>(
     };
     let (decision, goal_status) = loop {
         let result = full.result();
-        let observation =
-            match observe_round(ctx.pool, ctx.turn, &result.round_id, ctx.root.as_deref()).await {
-                Ok(value) => value,
-                Err(reason) => {
-                    break (
-                        TaskDecision::NeedsAttention(reason),
-                        Some("accounting-failed".into()),
-                    );
-                }
-            };
-        if let Some(task) = ctx.task
-            && let Err(error) = Tasks::new(ctx.pool.clone())
-                .record_round(&task.id, round_no)
-                .await
-        {
-            break (
-                TaskDecision::NeedsAttention(format!("Cannot record task round: {error}")),
-                Some("accounting-failed".into()),
-            );
-        }
-        let checks = match account_round(
-            ctx.pool,
-            RoundCtx {
-                commands: if acceptance.is_empty() {
-                    None
-                } else {
-                    host.commands()
+        let (observation, checks) = match ctx
+            .ledger
+            .measure(
+                round_no,
+                RoundCtx {
+                    commands: if acceptance.is_empty() {
+                        None
+                    } else {
+                        host.commands()
+                    },
+                    acceptance: &acceptance,
+                    verify_root: ctx.root.clone(),
+                    research: full.research(),
+                    started,
+                    wall_offset_ms,
                 },
-                task: ctx.task,
-                run_id: ctx.run_id,
-                acceptance: &acceptance,
-                verify_root: ctx.root.clone(),
-                research: full.research(),
-                started,
-                wall_offset_ms,
-            },
-            &observation,
-            result,
-        )
-        .await
+                result,
+            )
+            .await
         {
             Ok(checks) => checks,
             Err(reason) => {
@@ -166,9 +143,7 @@ pub async fn drive<H: RoundHost>(
         )
         .await;
         if let Action::Stop(decision, status) = action {
-            if let Err(error) =
-                crate::measurement::commit_checks(&ctx, &result.round_id, &checks).await
-            {
+            if let Err(error) = ctx.ledger.commit_checks(&result.round_id, &checks).await {
                 break (
                     TaskDecision::NeedsAttention(format!(
                         "Acceptance evidence could not be committed: {error}"
@@ -189,10 +164,9 @@ pub async fn drive<H: RoundHost>(
         };
         if let Some(failure) = revision {
             ctx.plan = crate::planning::revise_plan(
-                &jeeves_state::Steps::new(ctx.pool.clone()),
+                &ctx.ledger,
                 ctx.plan_enabled,
                 ctx.planner,
-                ctx.task,
                 &acceptance,
                 ctx.plan.take(),
                 failure,
@@ -205,16 +179,17 @@ pub async fn drive<H: RoundHost>(
         );
         let message = crate::planning::with_plan(message, ctx.plan.as_ref());
         let next = round_no + 1;
-        if let Err(error) = crate::progress::advance(
-            &ctx,
-            &full.result().round_id,
-            next,
-            &message,
-            &progress,
-            &checks,
-            matches!(action, Action::SelfCheck),
-        )
-        .await
+        if let Err(error) = ctx
+            .ledger
+            .advance(
+                &full.result().round_id,
+                next,
+                &message,
+                &progress,
+                &checks,
+                matches!(action, Action::SelfCheck),
+            )
+            .await
         {
             break (
                 TaskDecision::NeedsAttention(format!("Cannot commit next task round: {error}")),

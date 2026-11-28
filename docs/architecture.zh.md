@@ -153,7 +153,7 @@ cli        → app-server, config, connector, engine-local, eval, mcp, memory, o
 
 完整通知集见 [protocol.md](protocol.zh.md#turnstart-的通知序列)。
 
-独立程序和工作台都用[同一个轮次驱动器](../runtime/crates/jeeves-react-runtime/src/driver.rs)实测结果、决定补做或自检，并判断用户给定的目标条件。轮次切换在[同一事务](../runtime/crates/jeeves-react-runtime/src/progress.rs)中保存验收证据、下一轮反馈、自检标记和连续停滞次数。重启从这个边界继续。需要命令验收或研究证据时，工作台提供获准的命令执行器和研究观测。
+独立程序和工作台都用[同一个轮次驱动器](../runtime/crates/jeeves-react-runtime/src/driver.rs)实测结果、决定补做或自检，并判断用户给定的目标条件。轮次切换在[同一事务](../runtime/crates/jeeves-react-runtime/src/round_ledger.rs)中保存验收证据、下一轮反馈、自检标记和连续停滞次数。重启从这个边界继续。需要命令验收或研究证据时，工作台提供获准的命令执行器和研究观测。
 
 验收补做与目标续跑会把用户原始委托和本轮反馈一起交给模型。检查点分别保存原始委托和当前轮的模型对话，恢复时可以接续对应轮次，历史中保留用户实际交办的内容。
 

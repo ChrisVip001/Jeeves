@@ -106,6 +106,17 @@ class Gate(BaseHTTPRequestHandler):
                     db.execute(
                         "CREATE TRIGGER reject_transition BEFORE INSERT ON task_events WHEN NEW.kind='round_continuation' BEGIN SELECT RAISE(ABORT,'injected transition failure'); END"
                     )
+        messages = json.loads(raw)["messages"]
+        last = messages[-1]
+        if (
+            state.mode == "history-failure"
+            and last.get("tool_call_id") == "write-count"
+        ):
+            with sqlite3.connect(state.db) as db:
+                db.execute(
+                    "INSERT INTO chat_log(session_id,role,content) "
+                    "SELECT session_id,'user',X'FF' FROM turn_checkpoints WHERE status='open'"
+                )
         if (
             rows(
                 state.db,
@@ -143,7 +154,8 @@ class Gate(BaseHTTPRequestHandler):
 
 
 async def exercise(root, host, key, mode="correct"):
-    criteria = [] if mode in ("self-check", "goal") else CRITERIA
+    criteria = [] if mode in ("self-check", "goal", "history-failure") else CRITERIA
+    goal_condition = "Inventory reviewed" if mode in ("goal", "history-failure") else None
     root.mkdir(parents=True)
     home = root / "home"
     home.mkdir()
@@ -248,6 +260,7 @@ async def exercise(root, host, key, mode="correct"):
                                 cwd=str(root),
                                 maxRounds=5,
                                 acceptance=criteria,
+                                goalCondition=goal_condition,
                             ),
                         )
                     )["task"]["id"]
@@ -265,8 +278,8 @@ async def exercise(root, host, key, mode="correct"):
                             "--acceptance",
                             json.dumps(criteria),
                             *(
-                                ["--goal-condition", "Inventory reviewed"]
-                                if mode == "goal"
+                                ["--goal-condition", goal_condition]
+                                if goal_condition
                                 else []
                             ),
                         )
@@ -309,6 +322,20 @@ async def exercise(root, host, key, mode="correct"):
 
         try:
             await start(first=True)
+            if mode == "history-failure":
+                await general.recovery.wait_for(
+                    lambda: gate.paused.is_set() or rows(
+                        db, "SELECT 1 FROM agent_tasks WHERE status='needs_attention'"
+                    ),
+                    "unreadable goal evidence",
+                )
+                assert rows(
+                    db, "SELECT status FROM agent_tasks WHERE last_stop_reason LIKE 'Cannot read goal history%'"
+                ) == [("needs_attention",)]
+                assert getattr(gate.fixture, "evaluations", 0) == 0 and not terminal()
+                assert rows(db, "SELECT round_no FROM turn_checkpoints") == [(1,)]
+                print(f"PASS {host} unreadable goal history: zero judge calls and zero deliveries", flush=True)
+                return
             if mode == "rollback":
                 await general.recovery.wait_for(
                     lambda: rows(
@@ -457,6 +484,9 @@ if __name__ == "__main__":
                 parser.error("unknown host")
             output = (args.output or Path(tmp)).resolve()
             asyncio.run(exercise(output / host, host, key))
+            if not key:
+                for mode in ("history-failure", "rollback"):
+                    asyncio.run(exercise(output / f"{host}-{mode}", host, None, mode))
             if not key and host == "standalone":
-                for mode in ("self-check", "goal", "stall", "rollback"):
+                for mode in ("self-check", "goal", "stall"):
                     asyncio.run(exercise(output / mode, host, None, mode))

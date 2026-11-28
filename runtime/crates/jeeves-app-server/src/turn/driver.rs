@@ -4,7 +4,7 @@ use crate::Server;
 use jeeves_protocol::ErrorObject;
 use jeeves_provider::Resolved;
 pub(crate) use jeeves_react_runtime::driver::DrivenTask;
-use jeeves_react_runtime::driver::{RoundHost, RoundOutput, TaskRounds};
+use jeeves_react_runtime::driver::{RoundHost, RoundLedger, RoundOutput, TaskRounds};
 use jeeves_state::TaskRow;
 
 pub(crate) struct DriveTask<'a> {
@@ -114,11 +114,13 @@ pub(crate) async fn drive_task(
         "planning",
     );
     let rounds = TaskRounds {
-        pool: &server.pool,
-        task: task.as_ref(),
-        run_id: run.as_deref(),
-        session: frame.session_id,
-        turn: frame.turn_id,
+        ledger: RoundLedger::new(
+            &server.pool,
+            task.as_ref(),
+            run.as_deref(),
+            frame.session_id,
+            frame.turn_id,
+        ),
         assignment: host.assignment,
         root: frame.turn_cwd,
         worktree: frame.worktree.is_some(),

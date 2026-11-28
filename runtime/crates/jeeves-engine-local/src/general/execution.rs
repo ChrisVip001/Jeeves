@@ -2,7 +2,7 @@ use super::{Binding, Model, approval::Console};
 use anyhow::{Context, Result, ensure};
 use jeeves_loop::{CheckpointSink, Resume};
 use jeeves_provider::{Message, Resolved};
-use jeeves_react_runtime::driver::{RoundHost, TaskRounds};
+use jeeves_react_runtime::driver::{RoundHost, RoundLedger, TaskRounds};
 use jeeves_react_runtime::{
     Reasoning, Round,
     permissions::{Policies, SessionBroker},
@@ -265,11 +265,7 @@ async fn execute(
     );
     let outcome = jeeves_react_runtime::driver::drive(
         TaskRounds {
-            pool,
-            task: Some(&task),
-            run_id: Some(run),
-            session: id,
-            turn,
+            ledger: RoundLedger::new(pool, Some(&task), Some(run), id, turn),
             assignment: &cp.user_message,
             root: Some(workspace),
             worktree: false,

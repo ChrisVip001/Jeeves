@@ -84,15 +84,7 @@ pub async fn judge(
 }
 
 /// Give the tool-free judge the recent conversation and the current reply.
-pub(crate) async fn judge_transcript(
-    pool: &sqlx::SqlitePool,
-    session_id: &str,
-    reply: &str,
-) -> String {
-    let history = jeeves_state::Chat::new(pool.clone())
-        .session_history(session_id)
-        .await
-        .unwrap_or_default();
+pub(crate) fn judge_transcript(history: &[(String, String)], reply: &str) -> String {
     if history.is_empty() {
         return format!("assistant: {reply}");
     }

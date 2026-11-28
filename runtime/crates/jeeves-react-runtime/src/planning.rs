@@ -57,15 +57,15 @@ pub async fn load_plan(
     plan
 }
 
-pub async fn revise_plan(
-    steps: &Steps,
+pub(crate) async fn revise_plan(
+    ledger: &crate::driver::RoundLedger<'_>,
     enabled: bool,
     resolved: &Resolved,
-    task: Option<&TaskRow>,
     acceptance: &[jeeves_verification::verify::Acceptance],
     mut plan: Option<jeeves_agent::plan::Plan>,
     reason: &str,
 ) -> Option<jeeves_agent::plan::Plan> {
+    let task = ledger.task;
     let task_id = task.map(|row| row.id.as_str());
     if let (Some(id), Some(current)) = (task_id, plan.as_ref())
         && enabled
@@ -87,7 +87,7 @@ pub async fn revise_plan(
         )
         .await
         {
-            Ok(revised) => match record(steps, id, &revised).await {
+            Ok(revised) => match ledger.save_plan(id, &revised).await {
                 Ok(()) => {
                     eprintln!("(jeeves) task {id} moved to plan v{}", revised.version);
                     plan = Some(revised);

@@ -89,10 +89,8 @@ pub async fn restore_observation(
 
 /// What one round's accounting needs. A struct because the fields would otherwise be seven
 /// positional parameters that all mean different things.
-pub struct RoundCtx<'a> {
+pub(crate) struct RoundCtx<'a> {
     pub commands: Option<std::sync::Arc<dyn jeeves_verification::verify::CommandRunner>>,
-    pub task: Option<&'a TaskRow>,
-    pub run_id: Option<&'a str>,
     pub acceptance: &'a [jeeves_verification::verify::Acceptance],
     /// Where acceptance paths resolve (the task's own directory, else this turn's).
     pub verify_root: Option<std::path::PathBuf>,
@@ -106,17 +104,19 @@ pub struct RoundCtx<'a> {
 ///
 /// Cost: N `stat`s + one INSERT batch, no model call. When a condition fails this saves the
 /// judge call the old flow would have spent being talked into "done".
-pub async fn account_round(
+pub(crate) async fn account_round(
     pool: &SqlitePool,
+    task: Option<&TaskRow>,
+    run_id: Option<&str>,
     ctx: RoundCtx<'_>,
     observation: &jeeves_verification::observe::Observation,
     result: &LoopResult,
 ) -> Result<Vec<jeeves_verification::verify::CheckResult>, String> {
-    let Some(task) = ctx.task else {
+    let Some(task) = task else {
         return Ok(Vec::new());
     };
 
-    let run_id = ctx.run_id.ok_or_else(|| {
+    let run_id = run_id.ok_or_else(|| {
         format!(
             "task {} has no run; accounting cannot be committed",
             task.id
@@ -217,28 +217,5 @@ pub(super) async fn record_checks(
     let detail = jeeves_verification::verify::failure_summary(checks)
         .unwrap_or_else(|| "All acceptance checks passed".into());
     jeeves_state::Events::append_on(conn, &task.id, Some(run), "verify", Some(&detail)).await?;
-    Ok(())
-}
-
-pub(super) async fn commit_checks(
-    ctx: &crate::driver::TaskRounds<'_>,
-    round: &str,
-    checks: &[jeeves_verification::verify::CheckResult],
-) -> anyhow::Result<()> {
-    if checks.is_empty() {
-        return Ok(());
-    }
-    let mut tx = ctx.pool.begin_with("BEGIN IMMEDIATE").await?;
-    record_checks(
-        &mut tx,
-        ctx.task
-            .ok_or_else(|| anyhow::anyhow!("Missing verified task"))?,
-        ctx.run_id
-            .ok_or_else(|| anyhow::anyhow!("Missing verified run"))?,
-        round,
-        checks,
-    )
-    .await?;
-    tx.commit().await?;
     Ok(())
 }

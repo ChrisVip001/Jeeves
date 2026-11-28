@@ -81,6 +81,13 @@ def check_crate_edges() -> None:
                               "move the implementation to its owning layer or revise the documented boundary")
 
 
+def check_round_storage() -> None:
+    runtime = ROOT / "runtime/crates/jeeves-react-runtime/src"
+    for src in [runtime / "driver.rs", *(runtime / "driver").rglob("*.rs")]:
+        if re.search(r"\b(?:sqlx|jeeves_state)\s*::", src.read_text()):
+            errors.append(f"{rel(src)}: access round storage through RoundLedger")
+
+
 def check_platform_cfg() -> None:
     sources = [*ROOT.glob("runtime/crates/*/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/noop-macros/src/**/*.rs")]
     for src in sorted(sources):
@@ -138,6 +145,7 @@ def check_desktop_imports() -> None:
 
 def main() -> None:
     check_crate_edges()
+    check_round_storage()
     check_platform_cfg()
     check_ts_edges()
     check_desktop_imports()

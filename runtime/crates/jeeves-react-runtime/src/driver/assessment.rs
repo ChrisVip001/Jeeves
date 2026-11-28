@@ -1,6 +1,6 @@
 //! Decide whether a measured round can settle or requires further work.
 use super::{Action, Progress, RoundHost, RoundOutput, TaskDecision, TaskRounds};
-use jeeves_state::{Events, Tasks};
+use crate::round_ledger::PendingInput;
 
 pub(super) async fn assess<H: RoundHost>(
     ctx: &TaskRounds<'_>,
@@ -11,9 +11,9 @@ pub(super) async fn assess<H: RoundHost>(
     progress: &mut Progress,
     round_no: i32,
 ) -> Action {
-    let task = ctx.task;
+    let task = ctx.ledger.task;
     let task_id = task.map(|t| t.id.as_str());
-    let run_id = ctx.run_id;
+    let run_id = ctx.ledger.run_id;
     let max_rounds = ctx.max_rounds;
     let goal_rounds = round_no;
     let result = full.result();
@@ -29,15 +29,12 @@ pub(super) async fn assess<H: RoundHost>(
     }
 
     if let Some(id) = task_id {
-        match Tasks::new(ctx.pool.clone()).get(id).await {
+        match ctx.ledger.current_task(id).await {
             Ok(Some(fresh)) => {
                 goal_condition = fresh.goal_condition.clone();
                 if let Err(over) = crate::contract::budget_remaining(&fresh) {
                     eprintln!("(jeeves) task {id} stopped on its budget: {over}");
-                    if let Err(e) = Events::new(ctx.pool.clone())
-                        .append(id, run_id, "budget", Some(&over))
-                        .await
-                    {
+                    if let Err(e) = ctx.ledger.record_budget_stop(id, &over).await {
                         eprintln!("(jeeves) budget event not recorded: {e}");
                     }
                     return Action::Stop(
@@ -71,10 +68,7 @@ pub(super) async fn assess<H: RoundHost>(
     }
 
     if let Some(task) = task {
-        match jeeves_state::Jobs::new(ctx.pool.clone())
-            .for_task(&task.id)
-            .await
-        {
+        match ctx.ledger.jobs(&task.id).await {
             Ok(jobs) if jobs.iter().any(|job| job.status == "running") => {
                 eprintln!("(jeeves) task {} is waiting for background jobs", task.id);
                 return Action::Stop(
@@ -107,38 +101,25 @@ pub(super) async fn assess<H: RoundHost>(
     }
 
     if let Some(task) = task {
-        let inputs = jeeves_state::external_waits::ExternalWaits::new(ctx.pool.clone());
-        match inputs.awaiting(&task.id, run_id).await {
-            Ok(Some(input)) => match inputs.expired(&task.id).await {
-                Ok(false) => {
-                    return Action::Stop(
-                        TaskDecision::WaitingForInput(input.condition_id),
-                        Some("waiting-input".into()),
-                    );
-                }
-                Ok(true) => {
-                    return Action::Stop(
-                        TaskDecision::NeedsAttention(
-                            "Expected input did not arrive before its deadline".into(),
-                        ),
-                        Some("input-expired".into()),
-                    );
-                }
-                Err(error) => {
-                    return Action::Stop(
-                        TaskDecision::NeedsAttention(format!(
-                            "Cannot verify task input deadline: {error}"
-                        )),
-                        Some("input-unavailable".into()),
-                    );
-                }
-            },
-            Ok(None) => (),
-            Err(error) => {
+        match ctx.ledger.pending_input(&task.id).await {
+            Ok(Some(PendingInput::Waiting(condition))) => {
                 return Action::Stop(
-                    TaskDecision::NeedsAttention(format!(
-                        "Cannot verify task input condition: {error}"
-                    )),
+                    TaskDecision::WaitingForInput(condition),
+                    Some("waiting-input".into()),
+                );
+            }
+            Ok(Some(PendingInput::Expired)) => {
+                return Action::Stop(
+                    TaskDecision::NeedsAttention(
+                        "Expected input did not arrive before its deadline".into(),
+                    ),
+                    Some("input-expired".into()),
+                );
+            }
+            Ok(None) => (),
+            Err(reason) => {
+                return Action::Stop(
+                    TaskDecision::NeedsAttention(reason),
                     Some("input-unavailable".into()),
                 );
             }
@@ -228,7 +209,15 @@ pub(super) async fn assess<H: RoundHost>(
         );
     };
 
-    let transcript = crate::judge::judge_transcript(ctx.pool, ctx.session, &result.reply).await;
+    let history = match ctx.ledger.recent_history().await {
+        Ok(history) => history,
+        Err(error) => {
+            let reason = format!("Cannot read goal history: {error}");
+            host.goal(goal_rounds, "blocked", &reason);
+            return Action::Stop(TaskDecision::NeedsAttention(reason), Some("blocked".into()));
+        }
+    };
+    let transcript = crate::judge::judge_transcript(&history, &result.reply);
     let judgement = match crate::judge::judge(ctx.judge, condition, &transcript).await {
         Ok(judgement) => judgement,
         Err(why) => {
