@@ -26,7 +26,7 @@ Open a turn in the memory center to review its recorded tool calls and results. 
 
 Coding tasks can run an approved CLI in a private Git worktree. A parent can integrate completed child checkpoints and run its own final tests. [Coding task protocol](docs/protocol.md)
 
-Use `jeeves engine` to assign a local document transformation or copy, review the exact proposed text and read the result against its receiver receipt. [Standalone document execution](docs/operations.md#standalone-document-execution) You can also attach a text file in the main chat and delegate a Markdown document. Open **Work** to review the whole proposal, allow delivery once and download the verified file. [Workbench document delivery](docs/operations.md#workbench-document-delivery)
+Use `jeeves engine` to assign a local document transformation or copy, review the exact proposed text and read the result against its receiver receipt. [Standalone document execution](docs/operations.md#standalone-document-execution) You can also attach a text file in the main chat and delegate a Markdown document. Open **Work** to review the whole proposal, allow delivery once and download the verified file. [Workbench document delivery](docs/operations.md#workbench-document-delivery) Scheduled file deliveries resume from a saved output and verify a receipt in the local outbox.
 
 Work keeps one draft per research reporting period. The model writes from verified excerpts, and you review the exact report before it goes to Feishu. Scheduled reminders in main chat include a message receipt in Work. Feishu reminders ask for approval per delivery. [Recurring work](docs/operations.md#recurring-work-upgrades)
 

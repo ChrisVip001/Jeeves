@@ -85,13 +85,10 @@ pub(crate) async fn settle(server: &Server, key: &str, reconcile: bool) {
 /// Startup: a scheduled firing still pending was claimed but never settled. It is never
 /// redelivered; it waits for a human (`schedule acknowledge`) without blocking other jobs.
 pub(crate) async fn reconcile_unsettled_schedules(server: &Server) {
-    let inbox = jeeves_state::WakeInbox::new(server.pool.clone());
-    if let Ok(rows) = inbox.pending().await {
-        for row in rows
-            .iter()
-            .filter(|row| row.source_key.starts_with("schedule:"))
-        {
-            settle(server, &row.source_key, true).await;
-        }
+    let rows = jeeves_state::schedule_completions::ScheduleCompletions::new(server.pool.clone());
+    match rows.reconcile_unfinished_turns().await {
+        Ok(0) => {}
+        Ok(n) => eprintln!("(jeeves) {n} interrupted schedule turns require review"),
+        Err(error) => eprintln!("(jeeves) failed to reconcile scheduled turns: {error}"),
     }
 }

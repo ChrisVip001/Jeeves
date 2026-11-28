@@ -48,7 +48,7 @@ async fn schedule_settlement_and_production_rollback_together() {
     .unwrap();
     assert_eq!(rows.pending_outputs().await.unwrap()[0].output, "body");
     assert!(rows.pending().await.unwrap().is_empty());
-    rows.output_written("job", "2026-11-13T08:00")
+    rows.save_output("job", "2026-11-13T08:00", 0, "test receipt", true)
         .await
         .unwrap();
     let notices = rows.pending().await.unwrap();

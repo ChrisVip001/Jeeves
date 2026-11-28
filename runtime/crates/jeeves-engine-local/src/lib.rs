@@ -1,4 +1,6 @@
 //! Standalone command host. The local OS account owns the Engine home and its human review interface.
+mod file_inbox;
+pub use file_inbox::FileInbox;
 mod react;
 mod store;
 

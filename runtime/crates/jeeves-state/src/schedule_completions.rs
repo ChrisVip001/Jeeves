@@ -28,6 +28,8 @@ pub struct ScheduleOutputRow {
     pub minute: String,
     pub output_path: String,
     pub output: String,
+    pub output_revision: i64,
+    pub output_checkpoint: Option<String>,
 }
 #[derive(Clone)]
 pub struct ScheduleCompletions {
@@ -103,6 +105,7 @@ impl ScheduleCompletions {
                 status.as_deref() == Some(row.status),
                 "No matching schedule claim or outcome"
             );
+            return Ok(());
         } else {
             let inserted=sqlx::query("INSERT INTO schedule_completions(name,minute,status,detail,output,preview,output_path,notify_requested,notify_target)
                 VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING")
@@ -122,16 +125,18 @@ impl ScheduleCompletions {
                 );
             }
         }
-        crate::WakeInbox::settle_on(
-            conn,
-            &format!("schedule:{}:{}", row.name, row.minute),
-            if row.status == "needs_attention" {
-                "reconcile"
-            } else {
-                "delivered"
-            },
-        )
-        .await?;
+        if row.output_path.is_none() || row.status == "needs_attention" {
+            crate::WakeInbox::settle_on(
+                conn,
+                &format!("schedule:{}:{}", row.name, row.minute),
+                if row.status == "needs_attention" {
+                    "reconcile"
+                } else {
+                    "delivered"
+                },
+            )
+            .await?;
+        }
         Ok(())
     }
     pub async fn pending(&self) -> Result<Vec<ScheduleCompletionRow>> {
@@ -139,13 +144,38 @@ impl ScheduleCompletions {
             .fetch_all(&self.pool).await?)
     }
     pub async fn pending_outputs(&self) -> Result<Vec<ScheduleOutputRow>> {
-        Ok(sqlx::query_as("SELECT name,minute,output_path,output FROM schedule_completions WHERE output_path IS NOT NULL AND output_written_at IS NULL ORDER BY rowid LIMIT 100")
+        Ok(sqlx::query_as("SELECT name,minute,output_path,output,output_revision,output_checkpoint FROM schedule_completions WHERE output_path IS NOT NULL AND output_written_at IS NULL ORDER BY rowid LIMIT 100")
             .fetch_all(&self.pool).await?)
     }
-    pub async fn output_written(&self, name: &str, minute: &str) -> Result<()> {
-        sqlx::query("UPDATE schedule_completions SET output_written_at=datetime('now') WHERE name=? AND minute=?")
-            .bind(name).bind(minute).execute(&self.pool).await?;
+    pub async fn save_output(
+        &self,
+        name: &str,
+        minute: &str,
+        previous: i64,
+        checkpoint: &str,
+        received: bool,
+    ) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        let changed = sqlx::query("UPDATE schedule_completions SET output_revision=output_revision+1,
+            output_checkpoint=?,output_written_at=CASE WHEN ? THEN datetime('now') ELSE NULL END
+            WHERE name=? AND minute=? AND output_revision=? AND output_path IS NOT NULL AND output_written_at IS NULL")
+            .bind(checkpoint).bind(received).bind(name).bind(minute).bind(previous)
+            .execute(&mut *tx).await?.rows_affected();
+        ensure!(changed == 1, "Stale file delivery checkpoint");
+        if received {
+            crate::WakeInbox::settle_on(&mut tx, &format!("schedule:{name}:{minute}"), "delivered")
+                .await?;
+        }
+        tx.commit().await?;
         Ok(())
+    }
+    pub async fn reconcile_unfinished_turns(&self) -> Result<u64> {
+        Ok(sqlx::query("UPDATE wake_inbox SET state='reconcile',settled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                WHERE state='pending' AND source_key LIKE 'schedule:%' AND NOT EXISTS (
+                    SELECT 1 FROM schedule_completions c WHERE c.name=wake_inbox.target_task
+                        AND wake_inbox.source_key='schedule:' || c.name || ':' || c.minute
+                        AND c.output_path IS NOT NULL AND c.status='produced')")
+            .execute(&self.pool).await?.rows_affected())
     }
     pub async fn output_delivered(&self, name: &str, minute: &str) -> Result<bool> {
         Ok(sqlx::query_scalar("SELECT output_written_at IS NOT NULL FROM schedule_completions WHERE name=? AND minute=?")

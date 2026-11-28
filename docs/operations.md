@@ -215,6 +215,8 @@ firing per minute at most, jobs run one at a time, skill edits are picked up
 without a restart. Keep the Runtime up with [`jeeves service`](#keeping-it-running); a job missed while it was down is
 caught up once on the next start (only the latest missed minute, looking back at most seven days; `catch_up` off drops it).
 
+For a scheduled file, the Runtime freezes the full text before dispatch. The Engine records delivery after reading back matching bytes. A restart can settle an existing file without rewriting it. If someone moves the file before its receipt is recorded, restore the original bytes at the recorded path to reconcile the delivery. The notification waits for that receipt.
+
 Both sources show up in the dashboard under **Work → Long-term**, below the
 standing responsibilities: one row per job with its cron, its prompt, the next fire, the
 last fire, and where the result goes. Rows that come from a skill are greyed and read-only
