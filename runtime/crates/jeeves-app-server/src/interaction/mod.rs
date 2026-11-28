@@ -207,7 +207,7 @@ async fn execute(
         .map_err(invalid)?;
     let started = Instant::now();
     let reply = match route {
-        Route::Approval(answer) => decision::answer(server, p, answer).await?,
+        Route::Approval(answer) => decision::answer(server, sink, p, answer).await?,
         Route::PrivateDraft(text) => jeeves_state::mail_actions::draft_for_interaction(
             &server.pool,
             &p.session_id,

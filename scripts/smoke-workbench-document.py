@@ -296,10 +296,10 @@ class Runtime:
         }
         self.interact()
 
-    def interact(self):
+    def interact(self, message=None):
         req = urllib.request.Request(
             self.base + "/api/interaction",
-            data=json.dumps(self.message).encode(),
+            data=json.dumps(self.message if message is None else message).encode(),
             headers={
                 "Authorization": "Bearer " + web.RUNTIME_TOKEN,
                 "Content-Type": "application/json",
@@ -439,6 +439,18 @@ def exercise(home, model, mode, channel):
         ]
 
         def allow(card):
+            if mode == "chat-approval":
+                rt.kill()
+                rt.start()
+                assert rt.review()[1]["requestId"] == card["requestId"]
+                command = dict(sessionId="jeeves-main", messageId="after-restart-approval",
+                               taskId=task, message=f"approve {card['requestId']} v{card['version']}")
+                rt.interact(command)
+                rt.interact(command)
+                assert db(home, "state.db", "SELECT outcome FROM approval_log WHERE request_id=?",
+                          (card["requestId"],)) == [("approved",)]
+                assert rt.approve(card) == {"accepted": False, "answeredBy": "owner"}
+                return
             result = (
                 ui("approve", task=task, approval=card) if channel else rt.approve(card)
             )
@@ -650,7 +662,7 @@ def main():
     )
     parser.add_argument(
         "--case",
-        choices=["normal", "before", "after", "controls", "deny", "cancel"],
+        choices=["normal", "before", "after", "controls", "deny", "cancel", "chat-approval"],
         action="append",
     )
     parser.add_argument("--output", type=Path)

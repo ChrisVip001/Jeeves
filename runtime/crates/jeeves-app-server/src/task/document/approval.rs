@@ -84,6 +84,7 @@ pub(crate) async fn pending(server: &Server, owner: &str) -> Result<Vec<PendingA
 pub(crate) async fn answer(
     server: &Server,
     sink: &EventSink,
+    id: &str,
     p: &ApprovalRespondParams,
     actor: &str,
 ) -> Result<bool> {
@@ -91,10 +92,6 @@ pub(crate) async fn answer(
         actor == crate::server::controls::OWNER && matches!(p.remember, RememberScope::Once),
         "Only a one-time workbench owner decision can authorize this delivery"
     );
-    let id = p
-        .turn_id
-        .strip_prefix(PREFIX)
-        .context("Invalid document turn")?;
     let lock = server.session_write_lock(&format!("task-control:{id}"));
     let _guard = lock.lock().await;
     if !owns(server, id).await? {

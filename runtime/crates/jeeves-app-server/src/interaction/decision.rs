@@ -1,10 +1,11 @@
 //! Explicit human answers from the owner chat. Models have no approval tool.
-use super::{internal, invalid};
+use super::internal;
 use crate::Server;
 use jeeves_protocol::{ErrorObject, InteractionStartParams, RememberScope};
 
 pub(super) async fn answer(
     server: &Server,
+    sink: &crate::EventSink,
     p: &InteractionStartParams,
     answer: jeeves_assistant::Approval<'_>,
 ) -> Result<String, ErrorObject> {
@@ -29,17 +30,20 @@ pub(super) async fn answer(
     let Some((turn, task)) = target else {
         return Ok("此审批已过期或版本已变更。 Approval unavailable or superseded.".into());
     };
-    let accepted = server
-        .answer_approval_checked(
-            &turn,
-            id,
+    let decision = crate::pending_approvals::answer(
+        server,
+        sink,
+        &jeeves_protocol::ApprovalRespondParams {
+            turn_id: turn,
+            request_id: id.into(),
             approved,
-            RememberScope::Once,
-            Some(version),
-            crate::server::controls::OWNER,
-        )
-        .map_err(invalid)?;
-    Ok(if accepted {
+            remember: RememberScope::Once,
+            version: Some(version),
+            actor: None,
+        },
+    )
+    .await?;
+    Ok(if decision.accepted {
         format!(
             "{} · {task} · {id} v{version}",
             if approved {

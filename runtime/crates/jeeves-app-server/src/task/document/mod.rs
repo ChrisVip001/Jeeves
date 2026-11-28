@@ -230,6 +230,11 @@ async fn load(pool: &SqlitePool, id: &str) -> Result<Run> {
     Ok(run)
 }
 
+pub(crate) async fn for_turn(server: &Server, turn: &str) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar("SELECT r.task_id FROM task_runs r JOIN workbench_documents d ON d.task_id=r.task_id WHERE r.turn_id=? AND r.id='document:'||d.task_id")
+        .bind(turn).fetch_optional(&server.pool).await?)
+}
+
 pub(crate) async fn owns(server: &Server, id: &str) -> Result<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM workbench_documents WHERE task_id=? AND closed=0)",

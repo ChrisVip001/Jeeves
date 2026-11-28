@@ -5,7 +5,7 @@
 //! ordering must be controlled by itself, so it does not take the "return value" route.
 
 use jeeves_protocol::{
-    ApprovalLogParams, ApprovalRespondParams, ApprovalRespondResponse, ConfigReadParams,
+    ApprovalLogParams, ApprovalRespondParams, ConfigReadParams,
     ConfigReadResponse, ConfigWriteParams, ConfigWriteResponse, ErrorObject, JSONRPC_VERSION,
     JsonRpcError, JsonRpcMessage, JsonRpcRequest, JsonRpcResponse, MemoryForgetParams,
     MemoryForgetResponse, MemoryListEpisodesParams, MemoryListEpisodesResponse, MemoryListParams,
@@ -982,50 +982,7 @@ async fn dispatch(
 
         methods::APPROVAL_RESPOND => {
             let p: ApprovalRespondParams = parse(params, method)?;
-            let actor = p
-                .actor
-                .as_deref()
-                .map(str::trim)
-                .filter(|actor| !actor.is_empty())
-                .unwrap_or(crate::server::controls::OWNER);
-            if p.turn_id.starts_with(crate::task::document::PREFIX) {
-                return respond(ApprovalRespondResponse {
-                    accepted: crate::task::document::answer(server, sink, &p, actor)
-                        .await
-                        .map_err(internal)?,
-                    answered_by: None,
-                });
-            }
-            let accepted = server
-                .answer_approval_checked(
-                    &p.turn_id,
-                    &p.request_id,
-                    p.approved,
-                    p.remember,
-                    p.version,
-                    actor,
-                )
-                .map_err(|message| ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message,
-                    data: None,
-                })?;
-            let answered_by = if accepted {
-                None
-            } else {
-                match server.approval_log.decided(&p.turn_id, &p.request_id).await {
-                    Ok(Some((outcome, who)))
-                        if matches!(outcome.as_str(), "approved" | "denied") =>
-                    {
-                        Some(who)
-                    }
-                    _ => None,
-                }
-            };
-            respond(ApprovalRespondResponse {
-                accepted,
-                answered_by,
-            })
+            respond(crate::pending_approvals::answer(server, sink, &p).await?)
         }
 
         other => match crate::memory_center::handle(server, other, params).await {

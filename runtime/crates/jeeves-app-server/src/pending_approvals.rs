@@ -107,3 +107,51 @@ pub(crate) async fn list(
     });
     Ok(ApprovalPendingResponse { approvals })
 }
+
+/// All owner decisions use the same executor selection and durable acknowledgement.
+pub(crate) async fn answer(
+    server: &Server,
+    sink: &crate::EventSink,
+    p: &jeeves_protocol::ApprovalRespondParams,
+) -> Result<jeeves_protocol::ApprovalRespondResponse, ErrorObject> {
+    let actor = p
+        .actor
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or(crate::server::controls::OWNER);
+    let accepted = if let Some(task) = crate::task::document::for_turn(server, &p.turn_id)
+        .await
+        .map_err(crate::dispatch::internal)?
+    {
+        crate::task::document::answer(server, sink, &task, p, actor)
+            .await
+            .map_err(invalid)?
+    } else {
+        server
+            .answer_approval_checked(
+                &p.turn_id,
+                &p.request_id,
+                p.approved,
+                p.remember,
+                p.version,
+                actor,
+            )
+            .map_err(invalid)?
+    };
+    let answered_by = if accepted {
+        None
+    } else {
+        server
+            .approval_log
+            .decided(&p.turn_id, &p.request_id)
+            .await
+            .map_err(crate::dispatch::internal)?
+            .filter(|(outcome, _)| matches!(outcome.as_str(), "approved" | "denied"))
+            .map(|(_, who)| who)
+    };
+    Ok(jeeves_protocol::ApprovalRespondResponse {
+        accepted,
+        answered_by,
+    })
+}
