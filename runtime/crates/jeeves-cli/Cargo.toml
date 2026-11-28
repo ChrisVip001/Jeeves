@@ -12,6 +12,7 @@ name = "jeeves"
 path = "src/main.rs"
 
 [dependencies]
+jeeves-workspace.workspace = true
 anyhow = { workspace = true }
 chrono = { workspace = true }
 jeeves-app-server = { workspace = true }

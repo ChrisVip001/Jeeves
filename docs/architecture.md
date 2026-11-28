@@ -120,7 +120,7 @@ connector  → config, state, tools
 app-server → agent, config, connector, engine, engine-local, loop, mcp, memory, protocol, provider, research, schedule, state, tools, verification
 ops        → config, connector, mcp, memory, protocol
 eval       → app-server, config, protocol, provider, state, tools
-cli        → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools
+cli        → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
 
 Tests additionally allow `loop → state` and `eval → memory`. `engine` owns live execution slots, per-session exclusion and the operation, review, reconciliation and settlement rules for standalone document runs. `engine-local` supplies the strategies, SQLite checkpoints and separate receiving inbox. It builds and runs independently. For a workbench single-upload Markdown assignment, app-server binds the conversation handoff and Engine checkpoint in one task transaction. The host supplies the workbench approval and result views. The Engine drives the run using the same receiver as its standalone command. Scheduled private and Feishu text reminders use the same Engine copy strategy and occurrence journal. Feishu research reports use single-attempt generation in the same Engine. The journal commits the verified excerpts and model reservation before the request, then commits the proposal and its report body together. Each receiver supplies its approval policy and evidence of delivery. The Feishu adapter persists the send attempt before POST and reads the remote message by ID. [Standalone document execution](operations.md#standalone-document-execution) [Dependency rules](../scripts/check_architecture.py)

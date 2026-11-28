@@ -242,11 +242,9 @@ Runtime 得在运行。「明天下午三点提醒我」也一样，会存成一
 0600）。`traces/`、`outbox/` 是可再生成的
 派生物。
 
-`jeeves home export <目录>` 把整个 home 写到一个新目录：`state.db` 是一致性快照（Jeeves 运行中
-也能导出），其余文件原样拷贝，`jeeves-home.json` 写明格式与 schema 版本。`jeeves home import
-<目录>` 把它恢复到一个空的 `JEEVES_HOME`，并把较旧的 schema 迁移到最新。换机器、本地与云端
-之间搬家都用这一对命令。密钥与登录不导出（`secrets.json`、`mcp-auth/`、
-`connector-auth/`），导入后需要重新填写。目标目录必须位于源目录之外。复制和数据库检查成功后，完整的备份或恢复后的 home 才会出现在目标位置。
+`jeeves home export <目录>` 按源库现有版本制作快照，一并复制项目锁文件等普通文件。格式 2 清单记录每个收录文件的 SHA-256。导出跳过 Runtime 锁、符号链接、`secrets.json`、`mcp-auth/` 和 `connector-auth/`，凭据应单独保管。在线导出可获得一致的 SQLite 快照。正式切换前应停写，让工作区文件及其他存储保持在同一时点。
+
+`jeeves home import <目录>` 向空的 `JEEVES_HOME` 恢复，先核对文件清单，再迁移数据库、检查完整性和外键、合并 WAL，最后发布暂存目录。旧格式 1 备份保留版本校验。迁移后需重新登录。运行 `python3 scripts/smoke-storage-cutover.py --home <源目录>` 可离线演练两次导入、损坏备份拒绝及升级前数据库恢复。外部工作树和设备凭据需另外保全。
 
 ## 表结构变更：expand / migrate / contract
 

@@ -64,6 +64,9 @@ pub async fn open(path: &Path) -> Result<SqlitePool> {
     if legacy {
         adopt_incremental_baseline(&pool).await?;
     }
+    if applied == 21 {
+        adopt_browser_development_history(&pool).await?;
+    }
     MIGRATOR.run(&pool).await.context("migrations failed")?;
     Ok(pool)
 }
@@ -91,6 +94,49 @@ async fn backup_before_upgrade(pool: &SqlitePool, db: &Path, target: i64) -> Res
         Err(err) if err.error.kind() == std::io::ErrorKind::AlreadyExists => (),
         Err(err) => return Err(err.into()),
     }
+    Ok(())
+}
+
+/// A development home applied the exact browser migration before research evidence took slot 21.
+async fn adopt_browser_development_history(pool: &SqlitePool) -> Result<()> {
+    use sqlx::migrate::Migrate;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let browser = MIGRATOR
+        .iter()
+        .find(|m| m.version == 22)
+        .context("missing browser migration")?;
+    let recorded: Option<Vec<u8>> = sqlx::query_scalar("SELECT checksum FROM _sqlx_migrations WHERE version=21 AND success=1 AND description='browser provider'")
+        .fetch_optional(&mut *tx).await?;
+    if recorded.as_deref() != Some(browser.checksum.as_ref()) {
+        return Ok(());
+    }
+    let previous: Vec<(i64,Vec<u8>)> = sqlx::query_as("SELECT version,checksum FROM _sqlx_migrations WHERE success=1 AND version<21 ORDER BY version")
+        .fetch_all(&mut *tx).await?;
+    anyhow::ensure!(
+        previous
+            .iter()
+            .map(|(v, hash)| (*v, hash.as_slice()))
+            .eq(MIGRATOR
+                .iter()
+                .filter(|m| m.version < 21)
+                .map(|m| (m.version, m.checksum.as_ref()))),
+        "Unrecognized history before the browser migration"
+    );
+    let matches: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pragma_table_info('browser_sessions') WHERE name='provider' AND type='TEXT' AND [notnull]=1 AND dflt_value=?) AND NOT EXISTS(SELECT 1 FROM sqlite_master WHERE name='research_evidence')")
+        .bind("'local'").fetch_one(&mut *tx).await?;
+    anyhow::ensure!(
+        matches,
+        "Browser migration history differs from the stored schema"
+    );
+    sqlx::query("UPDATE _sqlx_migrations SET version=22 WHERE version=21")
+        .execute(&mut *tx)
+        .await?;
+    let evidence = MIGRATOR
+        .iter()
+        .find(|m| m.version == 21)
+        .context("missing evidence migration")?;
+    tx.apply(evidence).await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -179,6 +225,52 @@ pub async fn snapshot(pool: &SqlitePool, dest: &Path) -> Result<i64> {
     schema_version(pool).await
 }
 
+/// Copy the source schema as it stands. A backup must never migrate the source home.
+pub async fn export_snapshot(source: &Path, dest: &Path) -> Result<i64> {
+    if !source.try_exists()? {
+        let pool = open(dest).await?;
+        pool.close().await;
+    } else {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::new().filename(source).read_only(true))
+            .await?;
+        sqlx::query("VACUUM INTO ?")
+            .bind(dest.to_string_lossy().as_ref())
+            .execute(&pool)
+            .await?;
+        pool.close().await;
+    }
+    snapshot_version(dest).await
+}
+
+/// Verify the migrated staging database and checkpoint it into one portable file before publication.
+pub async fn seal_import(path: &Path) -> Result<()> {
+    use sqlx::{Connection, SqliteConnection};
+    let mut conn =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(path)).await?;
+    let mode: String = sqlx::query_scalar("PRAGMA journal_mode=DELETE")
+        .fetch_one(&mut conn)
+        .await?;
+    anyhow::ensure!(mode == "delete", "Could not seal the staged WAL");
+    let integrity: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")
+        .fetch_all(&mut conn)
+        .await?;
+    anyhow::ensure!(
+        integrity == ["ok"],
+        "Staged database failed integrity checking"
+    );
+    let violation = sqlx::query("PRAGMA foreign_key_check")
+        .fetch_optional(&mut conn)
+        .await?;
+    anyhow::ensure!(
+        violation.is_none(),
+        "Staged database contains a broken foreign key"
+    );
+    conn.close().await?;
+    Ok(())
+}
+
 /// Inspect an exported database before migration. Opening read-only never creates a fresh store.
 pub async fn snapshot_version(path: &Path) -> Result<i64> {
     let pool = SqlitePoolOptions::new()
@@ -207,6 +299,47 @@ pub fn known_schema_version() -> i64 {
 mod tests {
     use super::*;
     use sqlx::migrate::Migrate;
+
+    #[tokio::test]
+    async fn the_exact_development_browser_history_upgrades_without_migrating_the_export_source()
+    -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let original = directory.path().join("original.db");
+        let pool = SqlitePool::connect_with(
+            SqliteConnectOptions::new()
+                .filename(&original)
+                .create_if_missing(true),
+        )
+        .await?;
+        let mut conn = pool.acquire().await?;
+        conn.ensure_migrations_table().await?;
+        for migration in MIGRATOR
+            .iter()
+            .filter(|m| m.version < 21 || m.version == 22)
+        {
+            conn.apply(migration).await?;
+        }
+        sqlx::query("UPDATE _sqlx_migrations SET version=21 WHERE version=22")
+            .execute(&mut *conn)
+            .await?;
+        drop(conn);
+        pool.close().await;
+        let copy = directory.path().join("copy.db");
+        assert_eq!(export_snapshot(&original, &copy).await?, 21);
+        for _ in 0..2 {
+            let imported = open(&copy).await?;
+            assert_eq!(schema_version(&imported).await?, known_schema_version());
+            let descriptions: Vec<String> = sqlx::query_scalar("SELECT description FROM _sqlx_migrations WHERE version IN (21,22) ORDER BY version").fetch_all(&imported).await?;
+            assert_eq!(descriptions, ["research evidence", "browser provider"]);
+            imported.close().await;
+        }
+        assert_eq!(snapshot_version(&original).await?, 21);
+        assert_eq!(
+            snapshot_version(&backup_path(&copy, known_schema_version())).await?,
+            21
+        );
+        Ok(())
+    }
 
     #[tokio::test]
     async fn v22_checkpoint_survives_upgrade_backup_and_reopen() -> Result<()> {

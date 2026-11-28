@@ -254,14 +254,9 @@ and conversation, the source of truth), `SOUL.md` (persona), `skills/`
 (procedural memory), `mcp-auth/` (OAuth tokens, 0600). `traces/`
 and `outbox/` are regenerable derivatives.
 
-`jeeves home export <dir>` writes the whole home to a new directory: `state.db` as a
-consistent snapshot (safe while Jeeves runs), every other file as it is, and
-`jeeves-home.json` with the format and schema version. `jeeves home import <dir>`
-restores it into an empty `JEEVES_HOME` and migrates an older schema forward. The
-same pair moves a home to another machine or between local and cloud. Keys and
-sign-ins are left out (`secrets.json`, `mcp-auth/`, `connector-auth/`); give
-them again after an import. Choose a destination outside the source tree. The finished
-bundle or restored home appears at the destination after copying and database checks succeed.
+`jeeves home export <dir>` copies the source database at its current schema and includes regular files such as project lockfiles. The version 2 manifest records each included file’s SHA-256. Exports exclude Runtime locks, symlinks, `secrets.json`, `mcp-auth/` and `connector-auth/`. Keep credential backups separate. A live export gives a consistent SQLite snapshot. Stop writers for a cutover so workspace files and other stores correspond to the same point in time.
+
+`jeeves home import <dir>` restores into an empty `JEEVES_HOME`. It checks the file inventory before migrating, checks SQLite integrity and foreign keys, seals the WAL, then publishes the staged directory. Older format 1 bundles retain schema verification. Sign in again after moving. Rehearse two offline imports, rejection of a damaged bundle and recovery of the pre-upgrade database with `python3 scripts/smoke-storage-cutover.py --home <source-home>`. External worktrees and device credentials need their own preservation procedure.
 
 ## Schema changes: expand, migrate, contract
 

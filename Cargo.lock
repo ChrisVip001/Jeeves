@@ -1423,6 +1423,7 @@ dependencies = [
  "jeeves-provider",
  "jeeves-state",
  "jeeves-tools",
+ "jeeves-workspace",
  "reqwest",
  "serde_json",
  "tempfile",

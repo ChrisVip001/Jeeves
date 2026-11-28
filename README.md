@@ -105,6 +105,8 @@ Twelve LLM providers are pre-adapted (`jeeves-provider`), including local Ollama
 
 Interrupted work with model-specific reasoning resumes on the original model endpoint. [Model fallback and recovery](docs/configuration.md#fallback-models)
 
+Home exports include a file integrity manifest. [Backup and restore](docs/operations.md#data-and-backups)
+
 ## Documentation
 
 | Document | Content |

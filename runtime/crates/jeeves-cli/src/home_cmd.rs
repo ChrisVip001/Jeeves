@@ -15,7 +15,8 @@ use anyhow::{Context, Result, bail};
 use serde_json::json;
 
 const MANIFEST: &str = "jeeves-home.json";
-const FORMAT: i64 = 1;
+const FORMAT: i64 = 2;
+type Inventory = std::collections::BTreeMap<String, String>;
 const SKIP: &[&str] = &[
     "state.db",
     "state.db-wal",
@@ -43,12 +44,16 @@ async fn export(home: &Path, out: &Path) -> Result<()> {
             .context("export destination has no parent")?,
     )?;
     let out = stage.path();
-    let pool = jeeves_state::open(&home.join("state.db")).await?;
-    let schema = jeeves_state::db::snapshot(&pool, &out.join("state.db")).await?;
-    pool.close().await;
-    let files = copy_tree(home, out)?;
+    let db = out.join("state.db");
+    let schema = jeeves_state::db::export_snapshot(&home.join("state.db"), &db).await?;
+    let mut files = copy_tree(home, out)?;
+    files.insert(
+        "state.db".into(),
+        jeeves_workspace::FileMeasurement::read(&db)?.sha256,
+    );
     let manifest = json!({
         "format": FORMAT,
+        "sha256": files,
         "schema": schema,
         "jeeves": env!("CARGO_PKG_VERSION"),
         "exportedAt": chrono::Utc::now().to_rfc3339(),
@@ -57,9 +62,10 @@ async fn export(home: &Path, out: &Path) -> Result<()> {
     std::fs::write(out.join(MANIFEST), serde_json::to_string_pretty(&manifest)?)?;
     publish(stage, &destination)?;
     println!(
-        "Exported {} to {} (schema {schema}, {files} files). Keys and sign-ins are not included.",
+        "Exported {} to {} (schema {schema}, {} files). Keys and sign-ins are not included.",
         home.display(),
-        destination.display()
+        destination.display(),
+        files.len()
     );
     Ok(())
 }
@@ -72,7 +78,8 @@ async fn import(home: &Path, bundle: &Path) -> Result<()> {
         )
     })?;
     let manifest: serde_json::Value = serde_json::from_str(&raw)?;
-    if manifest["format"].as_i64() != Some(FORMAT) {
+    let format = manifest["format"].as_i64();
+    if !matches!(format, Some(1 | FORMAT)) {
         bail!(
             "unknown export format {}; this jeeves reads format {FORMAT}",
             manifest["format"]
@@ -101,23 +108,42 @@ async fn import(home: &Path, bundle: &Path) -> Result<()> {
             .parent()
             .context("import destination has no parent")?,
     )?;
-    let files = copy_tree(bundle, stage.path())?;
+    let mut files = copy_tree(bundle, stage.path())?;
     let staged_db = stage.path().join("state.db");
     std::fs::copy(db, &staged_db)?;
+    files.insert(
+        "state.db".into(),
+        jeeves_workspace::FileMeasurement::read(&staged_db)?.sha256,
+    );
     let actual = jeeves_state::db::snapshot_version(&staged_db)
         .await
         .context("could not verify the exported database schema")?;
     if schema != actual {
         bail!("manifest schema {schema} differs from database schema {actual}");
     }
+    if format == Some(FORMAT) {
+        let expected: Inventory = serde_json::from_value(manifest["sha256"].clone())
+            .context("invalid export file inventory")?;
+        if files != expected {
+            let changed = expected
+                .keys()
+                .chain(files.keys())
+                .find(|key| expected.get(*key) != files.get(*key));
+            bail!(
+                "Export file inventory differs at {}; import stopped before migration",
+                changed.map(String::as_str).unwrap_or("unknown file")
+            );
+        }
+    }
     let pool = jeeves_state::open(&staged_db).await?;
     let now = jeeves_state::db::schema_version(&pool).await?;
     pool.close().await;
+    jeeves_state::db::seal_import(&staged_db).await?;
     publish(stage, &destination)?;
     println!(
         "Imported into {} (schema {schema} → {now}, {} files). Add model keys and sign in to connectors again.",
         home.display(),
-        files + 1
+        files.len()
     );
     Ok(())
 }
@@ -143,9 +169,9 @@ fn publish(stage: tempfile::TempDir, destination: &Path) -> Result<()> {
     std::fs::rename(stage.path(), destination).context("could not publish the completed home")
 }
 
-/// Copy everything under `from` into `to`, skipping `SKIP` at the top level and any `*.lock`.
-fn copy_tree(from: &Path, to: &Path) -> Result<usize> {
-    let mut copied = 0;
+/// Copy everything under `from` into `to`, preserving project lockfiles and excluding host runtime locks.
+fn copy_tree(from: &Path, to: &Path) -> Result<Inventory> {
+    let mut copied = Inventory::new();
     let mut stack: Vec<PathBuf> = vec![PathBuf::new()];
     while let Some(rel) = stack.pop() {
         for entry in std::fs::read_dir(from.join(&rel))? {
@@ -154,7 +180,9 @@ fn copy_tree(from: &Path, to: &Path) -> Result<usize> {
             let name_str = name.to_string_lossy();
             if (rel.is_empty()
                 && (SKIP.contains(&name_str.as_ref()) || name_str.starts_with(".jeeves-config-")))
-                || name_str.ends_with(".lock")
+                || (rel.is_empty() && name_str.ends_with(".lock"))
+                || (rel.parent() == Some(Path::new("outbox/notifications"))
+                    && name_str == ".admission.lock")
             {
                 continue;
             }
@@ -165,7 +193,22 @@ fn copy_tree(from: &Path, to: &Path) -> Result<usize> {
                 stack.push(child);
             } else if kind.is_file() {
                 std::fs::copy(from.join(&child), to.join(&child))?;
-                copied += 1;
+                let key = child
+                    .iter()
+                    .map(|component| match component.to_str() {
+                        Some(name) => name.replace('%', "%25"),
+                        None => component
+                            .as_encoded_bytes()
+                            .iter()
+                            .map(|byte| format!("%{byte:02X}"))
+                            .collect(),
+                    })
+                    .collect::<Vec<String>>()
+                    .join("/");
+                copied.insert(
+                    key,
+                    jeeves_workspace::FileMeasurement::read(&to.join(&child))?.sha256,
+                );
             }
         }
     }
@@ -191,6 +234,8 @@ mod tests {
         .unwrap();
         std::fs::write(home.join(".jeeves-config-fixture"), "unpublished").unwrap();
         std::fs::write(home.join("app-server.lock"), "").unwrap();
+        std::fs::create_dir_all(home.join("workspaces/code")).unwrap();
+        std::fs::write(home.join("workspaces/code/Cargo.lock"), "pinned").unwrap();
         let pool = jeeves_state::open(&home.join("state.db")).await.unwrap();
         jeeves_state::Chat::new(pool.clone())
             .append_exchange("hello", "hi", "main", "cli", None)
@@ -202,6 +247,10 @@ mod tests {
         export(&home, &bundle).await.expect("export");
         assert!(!bundle.join("secrets.json").exists(), "keys never leave");
         assert!(!bundle.join("app-server.lock").exists());
+        assert_eq!(
+            std::fs::read(bundle.join("workspaces/code/Cargo.lock")).unwrap(),
+            b"pinned"
+        );
         assert!(
             !bundle
                 .join(jeeves_config::models::MODEL_CHANGE_FILE)
@@ -231,6 +280,13 @@ mod tests {
         );
         assert!(!refused.join("SOUL.md").exists());
         std::fs::write(manifest_path, manifest).unwrap();
+
+        std::fs::write(bundle.join("workspaces/code/Cargo.lock"), "tampered").unwrap();
+        let damaged = root.path().join("damaged");
+        let error = import(&damaged, &bundle).await.unwrap_err().to_string();
+        assert!(error.contains("workspaces/code/Cargo.lock"), "{error}");
+        assert!(!damaged.join("state.db").exists());
+        std::fs::write(bundle.join("workspaces/code/Cargo.lock"), "pinned").unwrap();
 
         let moved = root.path().join("moved");
         import(&moved, &bundle).await.expect("import");

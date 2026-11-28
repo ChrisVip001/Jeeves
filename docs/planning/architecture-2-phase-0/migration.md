@@ -172,3 +172,9 @@ Provisioned hosted workspaces keep one resident Runtime. The control plane recon
 ## 15. Planning, evidence and triggers
 
 The planning crate depends on the model provider. Its caller saves and restores complete plans in the task ledger. Deterministic acceptance and tool observations live in verification. Research evidence checks depend on workspace measurements and can run without a database or model. Tool registration and clock adapters share schedule declarations and confined path resolution. The architecture check enforces the direct dependency graph. [Dependency graph](../../architecture.md) · [Atomic plan tests](../../../runtime/crates/jeeves-app-server/src/turn/plan_tests.rs)
+
+## 16. Offline development-data rehearsal
+
+The original development database had the same browser migration bytes as current migration 22, recorded at slot 21. The importer checks the preceding migration checksums and the actual browser schema before moving that receipt and applying the missing research migration in a single transaction. Other checksum mismatches still stop the upgrade. [Schema adoption](../../../runtime/crates/jeeves-state/src/db.rs)
+
+A read-only export of schema 21 produced a 176-file bundle. Two independent offline imports into schema 32 preserved 240 chat messages, eight tasks, 13 runs, eight artifact records, seven verification records, 303 tool operations, 110 approvals and 295 historical model requests. Neither import invented physical attempts. Each pre-upgrade database retained the checked original rows. Adding an unlisted file stopped publication. The source remained at version 21. The rehearsal did not open external worktrees, activate a worker or exercise a hosted deployment. [Rehearsal](../../../scripts/smoke-storage-cutover.py)

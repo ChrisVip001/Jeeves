@@ -38,7 +38,7 @@ PRODUCTION = {
     "app-server": ("agent", "config", "connector", "engine", "engine-local", "loop", "mcp", "memory", "protocol", "provider", "research", "schedule", "state", "tools", "verification"),
     "ops": ("config", "connector", "mcp", "memory", "protocol"),
     "eval": ("app-server", "config", "protocol", "provider", "state", "tools"),
-    "cli": ("app-server", "config", "connector", "engine-local", "eval", "mcp", "memory", "ops", "protocol", "provider", "state", "tools"),
+    "cli": ("app-server", "config", "connector", "engine-local", "eval", "mcp", "memory", "ops", "protocol", "provider", "state", "tools", "workspace"),
 }
 TEST_ONLY = {"loop": ("state",), "eval": ("memory",)}
 errors: list[str] = []
