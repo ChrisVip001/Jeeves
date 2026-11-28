@@ -205,7 +205,7 @@ class Fixture:
             if self.case in ("before", "route-change", "switch-active"):
                 self.pause()
             send = use("sent", "testfeishu_send", value=REPORT)
-            if self.case == "lost":
+            if self.case in ("lost", "receipt-write"):
                 return [send, write("archive", "archive.md", REPORT)]
             return [send]
         if "archive" not in ids:
@@ -270,7 +270,7 @@ async def scenario(case, wire="anthropic"):
         program = recovery.MCP_PROGRAM.replace(
             "'name':'commit'", "'name':'send'"
         ).replace("mode=='after_effect'", "mode=='lost'")
-        if case in ("before", "lost", "settled"):
+        if case in ("before", "lost", "settled", "receipt-write"):
             program = program.replace(
                 "  append('requests')",
                 """  with open(root/'received.jsonl','a') as f:
@@ -385,6 +385,15 @@ async def scenario(case, wire="anthropic"):
             if case == "budget":
                 params["budget"] = dict(tokens=26)
             task = (await app.request("task/create", params))["task"]["id"]
+            if case == "intent-write":
+                with sqlite3.connect(home / "state.db") as disk:
+                    disk.execute("""CREATE TRIGGER reject_send_intent BEFORE INSERT ON tool_operations
+                        WHEN NEW.tool='testfeishu_send' BEGIN SELECT RAISE(ABORT,'intent write failed'); END""")
+            if case == "receipt-write":
+                with sqlite3.connect(home / "state.db") as disk:
+                    disk.execute("""CREATE TRIGGER interrupt_tool_receipt BEFORE UPDATE OF status ON tool_operations
+                        WHEN NEW.tool='testfeishu_send' AND NEW.status='succeeded'
+                        BEGIN SELECT RAISE(ABORT,'receipt write failed'); END""")
             await app.request(
                 "task/start",
                 dict(
@@ -395,6 +404,91 @@ async def scenario(case, wire="anthropic"):
                 ),
             )
             with sqlite3.connect(home / "state.db", isolation_level=None) as db:
+                if case == "intent-write":
+                    await recovery.status(app, task, "failed")
+                    assert recovery.count(root / "commits") == 0
+                    await stop()
+                    await boot()
+                    assert (
+                        recovery.count(root / "commits") == 0
+                        and not (work / "archive.md").exists()
+                    )
+                    print(
+                        "PASS uncommitted generic send intent: zero sends across restart",
+                        flush=True,
+                    )
+                    return
+                if case == "receipt-write":
+
+                    def state():
+                        return db.execute(
+                            "SELECT status FROM agent_tasks WHERE id=?", (task,)
+                        ).fetchone()[0]
+
+                    await recovery.wait_for(
+                        lambda: state() in ("failed", "needs_attention", "done"),
+                        "receipt failure",
+                    )
+                    assert state() == "needs_attention", state()
+                    assert recovery.count(root / "commits") == 1
+                    requests = fixture.request_count
+                    await stop()
+                    db.execute("DROP TRIGGER interrupt_tool_receipt")
+                    await boot()
+                    assert (await app.request("task/get", {"taskId": task}))["task"][
+                        "status"
+                    ] == "needs_attention"
+                    inspection = await app.request("task/operations", {"taskId": task})
+                    op = next(
+                        op
+                        for op in inspection["operations"]
+                        if op["tool"] == "testfeishu_send"
+                    )
+                    assert op["status"] == "intent" and inspection["checkpointDigest"]
+                    try:
+                        await app.request("task/resume", {"taskId": task})
+                    except RuntimeError:
+                        pass
+                    assert (
+                        state() == "needs_attention"
+                        and fixture.request_count == requests
+                    )
+                    assert (
+                        recovery.count(root / "commits") == 1
+                        and not (work / "archive.md").exists()
+                    )
+                    counted = [
+                        json.loads(line)
+                        for line in (root / "received.jsonl").read_text().splitlines()
+                    ]
+                    assert counted == [{"value": REPORT}]
+                    await app.request(
+                        "task/reconcile",
+                        dict(
+                            taskId=task,
+                            operationId=op["id"],
+                            checkpointDigest=inspection["checkpointDigest"],
+                            resolution="reconciled_success",
+                            evidence="Controlled receiver contains exactly one copy of the reviewed report.",
+                        ),
+                    )
+                    ledger = await app.request("task/operations", {"taskId": task})
+                    assert {
+                        v["toolUseId"]: v["status"] for v in ledger["operations"]
+                    } == {
+                        "report": "succeeded",
+                        "sent": "reconciled_success",
+                        "archive": "not_executed",
+                    }
+                    assert (
+                        fixture.request_count == requests
+                        and recovery.count(root / "commits") == 1
+                    )
+                    print(
+                        "PASS generic send receipt write failed; one receive, no replay, owner review",
+                        flush=True,
+                    )
+                    return
                 if case == "context":
                     await recovery.wait_for(
                         lambda: (root / "pause").exists(), "amendment boundary"
@@ -577,7 +671,7 @@ async def scenario(case, wire="anthropic"):
 
 
 async def main():
-    for case in ("before", "lost", "settled", "budget", "criteria", "context", "route-change", "switch-active"):
+    for case in ("before", "lost", "settled", "budget", "criteria", "context", "route-change", "switch-active", "receipt-write", "intent-write"):
         await scenario(case)
     await scenario("budget", "openai")
 

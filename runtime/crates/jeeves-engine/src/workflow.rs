@@ -413,12 +413,19 @@ impl Run {
                     if !validity.contains(&clock()?) {
                         return self.transition(journal, Phase::AwaitingApproval).await;
                     }
-                    self.transition(journal, Phase::Dispatched).await?;
+                    let intent = crate::effect::DispatchIntent::record(
+                        self.transition(journal, Phase::Dispatched),
+                    )
+                    .await?;
                     if !validity.contains(&clock()?) {
                         return self.transition(journal, Phase::AwaitingApproval).await;
                     }
-                    inbox.publish(self.prepared()?).await?;
-                    return self.reconcile(journal, inbox).await;
+                    let (sent, attempt) = intent.invoke(inbox.publish(self.prepared()?)).await;
+                    sent?;
+                    return attempt
+                        .confirm(self.reconcile(journal, inbox))
+                        .await
+                        .map_err(anyhow::Error::msg);
                 }
                 Phase::Dispatched => return self.reconcile(journal, inbox).await,
                 _ => return Ok(()),

@@ -25,7 +25,7 @@ use anyhow::Result;
 use jeeves_provider::{
     ContentBlock, CreateRequest, Message, Provider, Role, StopReason, TextSink, Usage,
 };
-use jeeves_tool_port::{Access, Gateway, Invocation, Notice, TurnOperations};
+use jeeves_tool_port::{Access, Invocation, Notice, TurnOperations};
 use serde_json::Value;
 
 pub mod budget;
@@ -324,32 +324,6 @@ pub struct Turn<'a> {
     /// Resume instead of starting fresh: `user_message`, `history` and `user_images` are
     /// ignored, the loop continues from the checkpointed working memory.
     pub resume: Option<Resume>,
-}
-
-/// Group one round's calls into batches that may run together.
-///
-/// A read-only call joins the batch before it; an exclusive call is its own single-call
-/// batch, which makes it a barrier in both directions. Request order is preserved — the
-/// round's results are assembled in that order regardless of completion order.
-fn plan_segments(
-    tools: &dyn Gateway,
-    uses: Vec<(&str, &str, &Value)>,
-) -> Vec<Vec<(String, String, Value)>> {
-    let mut segments: Vec<Vec<(String, String, Value)>> = Vec::new();
-    let mut open_shared = false;
-    for (id, name, input) in uses {
-        let exclusive = tools.access(name) != Access::ConcurrentRead;
-        if !exclusive
-            && open_shared
-            && let Some(last) = segments.last_mut()
-        {
-            last.push((id.to_string(), name.to_string(), input.clone()));
-            continue;
-        }
-        segments.push(vec![(id.to_string(), name.to_string(), input.clone())]);
-        open_shared = !exclusive;
-    }
-    segments
 }
 
 /// Recovery sees only the prefix that has reached dispatch and the results already observed.
@@ -864,7 +838,12 @@ async fn run_inner(
         let mut results = Vec::new();
         let mut progressed = false;
         let uncertain = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        for segment in plan_segments(turn.operations.gateway.as_ref(), uses) {
+        let calls = uses
+            .into_iter()
+            .map(|(id, name, input)| (id.to_owned(), name.to_owned(), input.clone()));
+        for segment in jeeves_engine::effect::batches(calls, |(_, name, _)| {
+            turn.operations.gateway.access(name) == Access::ConcurrentRead
+        }) {
             if let Some(cancel) = turn.interrupt.as_ref()
                 && cancel.is_cancelled()
             {
@@ -903,57 +882,67 @@ async fn run_inner(
             if admitted == segment.len() {
                 admissions.extend_from_slice(&proposals[admitted..]);
             }
-            if let Some(save) = checkpoint(iteration - 1, &results, &admissions) {
-                save.await.map_err(jeeves_provider::ProviderError::Api)?;
-            }
-            for (id, name, input) in &segment {
-                if let Some(notify) = &notify {
-                    notify(LoopEvent::ToolStart {
-                        tool_use_id: id.clone(),
-                        name: name.clone(),
-                        args: input.clone(),
-                    });
+            let intent = jeeves_engine::effect::DispatchIntent::record(async {
+                if let Some(save) = checkpoint(iteration - 1, &results, &admissions) {
+                    save.await?;
                 }
-            }
-            let mut set = tokio::task::JoinSet::new();
-            for (position, (id, name, input)) in segment.iter().enumerate() {
-                let gateway = turn.operations.gateway.clone();
-                let uncertain = uncertain.clone();
-                let host_notice = turn.operations.on_uncertain.clone();
-                let on_uncertain = Arc::new(move |reason: &str| {
-                    uncertain.store(true, std::sync::atomic::Ordering::Release);
-                    if let Some(notice) = &host_notice {
-                        notice(reason);
+                Ok::<_, String>(())
+            })
+            .await
+            .map_err(jeeves_provider::ProviderError::Api)?;
+            let (mut set, attempt) = intent
+                .invoke(async {
+                    for (id, name, input) in &segment {
+                        if let Some(notify) = &notify {
+                            notify(LoopEvent::ToolStart {
+                                tool_use_id: id.clone(),
+                                name: name.clone(),
+                                args: input.clone(),
+                            });
+                        }
                     }
-                });
-                let on_delta = notify.clone().map(|notify| {
-                    let id = id.clone();
-                    Arc::new(move |chunk: &str| {
-                        notify(LoopEvent::ToolDelta {
-                            tool_use_id: id.clone(),
-                            chunk: chunk.to_owned(),
+                    let mut set = tokio::task::JoinSet::new();
+                    for (position, (id, name, input)) in segment.iter().enumerate() {
+                        let gateway = turn.operations.gateway.clone();
+                        let uncertain = uncertain.clone();
+                        let host_notice = turn.operations.on_uncertain.clone();
+                        let on_uncertain = Arc::new(move |reason: &str| {
+                            uncertain.store(true, std::sync::atomic::Ordering::Release);
+                            if let Some(notice) = &host_notice {
+                                notice(reason);
+                            }
                         });
-                    }) as Notice
-                });
-                let call = Invocation {
-                    id: format!("{round_id}:{}", operations[position].position.key()),
-                    name: name.clone(),
-                    input: input.clone(),
-                    on_uncertain,
-                    on_delta,
-                };
-                set.spawn(async move {
-                    let started = Instant::now();
-                    let (output, receipt) = gateway.invoke(call).await;
-                    (
-                        position,
-                        output,
-                        receipt,
-                        started.elapsed().as_millis() as i64,
-                    )
-                });
-            }
+                        let on_delta = notify.clone().map(|notify| {
+                            let id = id.clone();
+                            Arc::new(move |chunk: &str| {
+                                notify(LoopEvent::ToolDelta {
+                                    tool_use_id: id.clone(),
+                                    chunk: chunk.to_owned(),
+                                });
+                            }) as Notice
+                        });
+                        let call = Invocation {
+                            id: format!("{round_id}:{}", operations[position].position.key()),
+                            name: name.clone(),
+                            input: input.clone(),
+                            on_uncertain,
+                            on_delta,
+                        };
+                        set.spawn(async move {
+                            let started = Instant::now();
+                            let (output, receipt) = gateway.invoke(call).await;
+                            (
+                                position,
+                                output,
+                                receipt,
+                                started.elapsed().as_millis() as i64,
+                            )
+                        });
+                    }
 
+                    set
+                })
+                .await;
             type CompletedCall = (
                 jeeves_evidence::ToolOutput,
                 Option<jeeves_evidence::WebReceipt>,
@@ -1099,8 +1088,29 @@ async fn run_inner(
                 } else {
                     iteration - 1
                 };
-                if let Some(save) = checkpoint(completed, &results, &operations) {
-                    save.await.map_err(jeeves_provider::ProviderError::Api)?;
+                if let Err(error) = attempt
+                    .confirm(async {
+                        if let Some(save) = checkpoint(completed, &results, &operations) {
+                            save.await?;
+                        }
+                        Ok::<_, String>(())
+                    })
+                    .await
+                {
+                    if segment.iter().all(|(_, name, _)| {
+                        turn.operations.gateway.access(name) != Access::Mutation
+                    }) {
+                        return Err(jeeves_provider::ProviderError::Api(error.0).into());
+                    }
+                    let reason = error.to_string();
+                    eprintln!("(jeeves) {reason}");
+                    uncertain.store(true, std::sync::atomic::Ordering::Release);
+                    if let Some(notice) = &turn.operations.on_uncertain {
+                        notice(&reason);
+                    }
+                    for call in tool_calls.iter_mut().rev().take(segment.len()) {
+                        call.success = false;
+                    }
                 }
             }
             if let Some(notify) = &notify {
@@ -1120,7 +1130,7 @@ async fn run_inner(
                     }
                 }
             }
-            if unresolved {
+            if uncertain.load(std::sync::atomic::Ordering::Acquire) {
                 break;
             }
         }

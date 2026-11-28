@@ -1,4 +1,5 @@
 //! Admission to a single runtime's active executions. The host supplies cancellation and IO.
+pub mod effect;
 pub mod lifecycle;
 pub mod workflow;
 
