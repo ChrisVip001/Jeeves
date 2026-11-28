@@ -113,7 +113,9 @@ pub(crate) async fn drive_task(
         run.as_deref(),
         "planning",
     );
+    let settings = server.settings();
     let rounds = TaskRounds {
+        home: &settings.home,
         ledger: RoundLedger::new(
             &server.pool,
             task.as_ref(),

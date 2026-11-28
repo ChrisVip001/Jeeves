@@ -275,6 +275,11 @@ pub(crate) async fn create_with_handoff(
             "a task takes either a confirmed goal or a drafted one, not both",
         ));
     }
+    if params.capability_pack.is_some() && params.evidence_reads.is_none() {
+        return Err(invalid(
+            "A capability pack requires explicit evidence grants",
+        ));
+    }
     let tier = crate::route::clean_tier(params.tier.as_deref())?;
     let (edit_checks, final_checks) = split_checks(&params.code_checks)?;
     let mut acceptance = params.acceptance.clone();
@@ -344,10 +349,21 @@ pub(crate) async fn create_with_handoff(
     jeeves_state::Tasks::insert(&mut tx, task, parent)
         .await
         .map_err(internal)?;
+    let pack_home = server.settings().home;
     if let (Some(reads), Some(registry)) = (&params.evidence_reads, &evidence_registry) {
-        jeeves_react_runtime::evidence_scope::save(&mut tx, &id, reads, &acceptance_json, registry)
-            .await
-            .map_err(|e| invalid(e.to_string()))?;
+        jeeves_react_runtime::evidence_scope::save(
+            &mut tx,
+            &id,
+            reads,
+            &acceptance_json,
+            params
+                .capability_pack
+                .as_deref()
+                .map(|id| (pack_home.as_path(), id)),
+            registry,
+        )
+        .await
+        .map_err(|e| invalid(e.to_string()))?;
     }
     for prerequisite in dependencies {
         TaskDispatch::add_dependency_on(&mut tx, &id, prerequisite)

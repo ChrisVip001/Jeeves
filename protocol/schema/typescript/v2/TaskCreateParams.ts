@@ -8,6 +8,10 @@ import type { CodeCheckSpec } from "./CodeCheckSpec";
  */
 export type TaskCreateParams = {
   /**
+   * Owner-selected research pack. Its mapped source calls require explicit evidence grants.
+   */
+  capabilityPack?: string;
+  /**
    * Optional evidence-only task. Each permitted read has one exact argument object.
    */
   evidenceReads?: Record<string, Array<Record<string, unknown>>>;

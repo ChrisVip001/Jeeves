@@ -100,12 +100,15 @@ pub(crate) async fn full_turn(
     let current_tools =
         crate::connector_settings::apply(&settings.home, &server.mcp.apply(&server.tools));
     let evidence_only = match &run {
-        Some(r) => {
-            jeeves_react_runtime::evidence_scope::resolve(&server.pool, &r.id, &current_tools)
-                .await
-                .map_err(crate::rpc_error::internal)?
-                .is_some()
-        }
+        Some(r) => jeeves_react_runtime::evidence_scope::resolve(
+            &server.pool,
+            &r.id,
+            &settings.home,
+            &current_tools,
+        )
+        .await
+        .map_err(crate::rpc_error::internal)?
+        .is_some(),
         None => false,
     };
     let channel_chat = turn_id.starts_with(jeeves_protocol::CHANNEL_TURN_PREFIX);

@@ -17,6 +17,7 @@ const SELF_CHECK: &str = "Self-check before delivery: re-read the original assig
 
 pub struct TaskRounds<'a> {
     pub ledger: RoundLedger<'a>,
+    pub home: &'a std::path::Path,
     pub assignment: &'a str,
     pub root: Option<PathBuf>,
     pub worktree: bool,
@@ -149,6 +150,17 @@ pub async fn drive<H: RoundHost>(
                         "Acceptance evidence could not be committed: {error}"
                     )),
                     Some("accounting-failed".into()),
+                );
+            }
+            if matches!(decision, TaskDecision::Done)
+                && let Err(error) = ctx.ledger.verify_delivery(ctx.home).await
+            {
+                break (
+                    TaskDecision::NeedsAttention(format!(
+                        "{}: {error}",
+                        crate::evidence_scope::REVIEW
+                    )),
+                    Some("evidence-review".into()),
                 );
             }
             break (decision, status);

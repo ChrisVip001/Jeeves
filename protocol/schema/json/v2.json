@@ -7280,6 +7280,13 @@
           ],
           "description": "Caps on the whole task's spend. Absent dimensions are uncapped."
         },
+        "capabilityPack": {
+          "description": "Owner-selected research pack. Its mapped source calls require explicit evidence grants.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "codeChecks": {
           "default": [],
           "description": "Test-loop checks for a coding task. `after: \"final\"` becomes a `commandSucceeds` acceptance condition; `after: \"edit\"` runs after every `edit` / `apply_patch` and its output (4 KB at most) is appended to that tool's result.",

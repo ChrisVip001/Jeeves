@@ -121,6 +121,8 @@ cli        → app-server, config, connector, engine-local, eval, mcp, memory, o
 
 研究能力包负责解释商户价格和时刻表问题、收集网页观察并生成结论。宿主为长期任务提供研究存储，快速查询可在内存中完成。工具与执行循环通过独立证据库交换带类型的观察结果。
 
+对于注册的研究流程，共享 ReAct 适配器在准入时解析版本声明、绑定摘要，只向模型提供用户授权且由声明映射的调用。共享任务驱动在交付前按原 Run 的操作记录核实映射来源。各主题的规则与来源映射保存在已安装的声明中。[能力包注册](../runtime/crates/jeeves-react-runtime/src/capability_pack.rs) · [来源核验](../runtime/crates/jeeves-react-runtime/src/evidence_scope.rs)
+
 从数据库版本 39 起，任务准入时就固定本次运行的执行策略。工作台的两类策略在同一事务里写入任务、运行、开始事件和各自的检查点。启动恢复从同一份数据库快照选取工作，主聊天和协议审批均按运行记录找到执行方。通用 ReAct 工具调用和审阅后交付都经过 Engine 的派发准入和结果确认。通用工具逐项保存观察结果，审阅交付保留获准的内容和收件方证据。两类任务在同一事务中结算任务、运行事件和所有者回执，提交后再唤醒依赖任务。
 
 独立 Engine 和工作台的通用 ReAct 任务调用 `jeeves-react-runtime::Round::execute`。该库将任务准入和初始检查点放入同一事务，恢复时校验归属，将人工核对证据绑定到已停止的操作及检查点摘要，并在收尾时记录运行、任务与交付回执。模型计量、会话权限和工具执行也由该库绑定。[生命周期命令](../runtime/crates/jeeves-react-runtime/src/lifecycle.rs) · [任务收尾](../runtime/crates/jeeves-react-runtime/src/settlement.rs)独立命令提供本地账号身份、已配置的 MCP 连接和标准输入审批。工作台提供用户会话、审批卡、设备和任务事件。[独立通用工具任务](operations.zh.md#独立通用工具任务)

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::Path;
 
-const USAGE: &str = "general start ID PROFILE GOAL [--acceptance JSON] [--goal-condition TEXT] [--wait-input JSON] [--evidence-reads JSON] | general drive ID | general revise ID RUN MESSAGE_ID INSTRUCTION | general pause ID | general resume ID | general signal ID SOURCE KEY EVENT JSON | general rerun ID REQUEST_KEY | general status ID | general reconcile ID OPERATION CHECKPOINT_DIGEST RESOLUTION EVIDENCE";
+const USAGE: &str = "general start ID PROFILE GOAL [--acceptance JSON] [--goal-condition TEXT] [--wait-input JSON] [--evidence-reads JSON] [--capability-pack ID] | general drive ID | general revise ID RUN MESSAGE_ID INSTRUCTION | general pause ID | general resume ID | general signal ID SOURCE KEY EVENT JSON | general rerun ID REQUEST_KEY | general status ID | general reconcile ID OPERATION CHECKPOINT_DIGEST RESOLUTION EVIDENCE";
 
 #[derive(Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -89,6 +89,7 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
     let pool = jeeves_state::open(&dir.join("state.db")).await?;
     match (cmd.as_str(), rest) {
         ("start", [profile, goal, options @ ..]) => {
+            let mut pack = None;
             let mut evidence_reads = None;
             let mut criteria = None;
             let mut condition = None;
@@ -100,6 +101,7 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
                     "--evidence-reads" if evidence_reads.is_none() => {
                         evidence_reads = Some(serde_json::from_str(&pair[1])?)
                     }
+                    "--capability-pack" if pack.is_none() => pack = Some(pair[1].as_str()),
                     "--wait-input" if wait_input.is_none() => {
                         wait_input = Some(serde_json::from_str(&pair[1])?)
                     }
@@ -114,6 +116,10 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
                 jeeves_react_runtime::contract::acceptance_json(criteria.unwrap_or("[]"))
                     .map_err(anyhow::Error::msg)?;
             ensure!(!goal.trim().is_empty(), "Empty assignment");
+            ensure!(
+                pack.is_none() || evidence_reads.is_some(),
+                "A capability pack requires explicit evidence grants"
+            );
             let model = Model::open(home, profile)?;
             let registry = if evidence_reads.is_some() {
                 let client = jeeves_mcp::McpClient::connect_config(home, &model.config).await;
@@ -129,6 +135,7 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
                 &model.binding,
                 admission::Assignment {
                     goal,
+                    pack: pack.map(|id| (home, id)),
                     registry: registry.as_ref(),
                     evidence_reads,
                     acceptance: &acceptance,

@@ -19,6 +19,7 @@ pub(super) struct Input {
 }
 
 pub(super) struct Assignment<'a> {
+    pub pack: Option<(&'a std::path::Path, &'a str)>,
     pub registry: Option<&'a jeeves_tools::ToolRegistry>,
     pub evidence_reads: Option<jeeves_react_runtime::evidence_scope::EvidenceReads>,
     pub goal: &'a str,
@@ -35,6 +36,7 @@ pub(super) async fn start(
 ) -> Result<()> {
     let Assignment {
         goal,
+        pack,
         registry,
         evidence_reads,
         acceptance,
@@ -56,8 +58,8 @@ pub(super) async fn start(
             description,
             expires_at,
         });
-        let stored: Option<String> =
-            sqlx::query_scalar("SELECT evidence_reads FROM agent_tasks WHERE id=?")
+        let (stored, proof): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT evidence_reads,evidence_bindings FROM agent_tasks WHERE id=?")
                 .bind(id)
                 .fetch_one(&mut *tx)
                 .await?;
@@ -67,6 +69,8 @@ pub(super) async fn start(
                     .as_ref()
                     .map(serde_json::to_string)
                     .transpose()?
+                && jeeves_react_runtime::evidence_scope::saved_pack(proof.as_deref())?.as_deref()
+                    == pack.map(|(_, id)| id)
                 && original == goal
                 && route == binding
                 && checks == acceptance
@@ -107,6 +111,7 @@ pub(super) async fn start(
             id,
             &reads,
             acceptance,
+            pack,
             registry.context("Missing evidence registry")?,
         )
         .await?;

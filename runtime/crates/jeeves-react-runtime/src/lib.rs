@@ -7,6 +7,7 @@ mod round;
 mod round_ledger;
 pub mod tools;
 pub use round::{Reasoning, Round, budget_tokens};
+mod capability_pack;
 pub mod contract;
 pub mod driver;
 pub mod evidence_scope;

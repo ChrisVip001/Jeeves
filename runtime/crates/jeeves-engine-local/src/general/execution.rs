@@ -134,6 +134,7 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
     if let Err(error) = jeeves_react_runtime::evidence_scope::resolve(
         pool,
         run,
+        home,
         &tool_registry(&client, &model.local.settings),
     )
     .await
@@ -305,6 +306,7 @@ async fn execute(
     );
     let outcome = jeeves_react_runtime::driver::drive(
         TaskRounds {
+            home,
             ledger: RoundLedger::new(pool, Some(&task), Some(run), id, turn),
             assignment: &cp.user_message,
             root: Some(workspace),

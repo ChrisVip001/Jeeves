@@ -884,6 +884,10 @@ pub type EvidenceReads =
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase", export_to = "v2/")]
 pub struct TaskCreateParams {
+    /// Owner-selected research pack. Its mapped source calls require explicit evidence grants.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub capability_pack: Option<String>,
     /// Optional evidence-only task. Each permitted read has one exact argument object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "Record<string, Array<Record<string, unknown>>>")]

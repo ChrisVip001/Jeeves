@@ -58,6 +58,16 @@ impl<'a> RoundLedger<'a> {
         Ok((observation, checks))
     }
 
+    pub(crate) async fn verify_delivery(&self, home: &std::path::Path) -> anyhow::Result<()> {
+        if let Some(task) = self.task.filter(|task| task.evidence_only) {
+            let run = self
+                .run_id
+                .ok_or_else(|| anyhow::anyhow!("Missing evidence Run"))?;
+            crate::evidence_scope::verify_delivery(self.pool, &task.id, run, home).await?;
+        }
+        Ok(())
+    }
+
     pub(crate) async fn current_task(&self, id: &str) -> anyhow::Result<Option<TaskRow>> {
         Tasks::new(self.pool.clone()).get(id).await
     }

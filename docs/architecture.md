@@ -142,6 +142,8 @@ The document pack selects a single-file contract and verifies the proposed bytes
 
 The research pack interprets merchant and timetable questions, collects web observations, and renders conclusions. The host supplies the research store for durable tasks. Quick lookups can run in memory. Tools and the loop exchange typed observations through the evidence crate.
 
+For registered research procedures, the shared ReAct adapter resolves a versioned declaration, binds its digest at admission, and projects only its owner-authorized source calls. The shared task driver checks mapped evidence against Run operations before final delivery. Topic-specific rules and source mappings live in the installed declaration. [Pack registration](../runtime/crates/jeeves-react-runtime/src/capability_pack.rs) · [Evidence verification](../runtime/crates/jeeves-react-runtime/src/evidence_scope.rs)
+
 Dependencies point one way and never cycle. `jeeves-eval` drives the core through the same
 public API (`Server`, `run_turn`, `install_provider`) as every client: whatever an eval can
 drive black-box, any frontend can.

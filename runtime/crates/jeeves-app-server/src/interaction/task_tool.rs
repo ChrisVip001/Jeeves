@@ -340,6 +340,7 @@ async fn start_one(
     let task = crate::task::create_with_handoff(
         server,
         TaskCreateParams {
+            capability_pack: None,
             evidence_reads: None,
             depends_on_task_ids: (!item.after_task_ids.is_empty())
                 .then(|| item.after_task_ids.clone()),
