@@ -86,15 +86,18 @@ pub(super) async fn reconcile(
         let pending = matches!(schedules.pending_claim(&job.name).await, Ok(Some(_)));
         match verdict(job, missed, pending) {
             Verdict::Nothing => {}
-            Verdict::Blocked => eprintln!(
-                "(jeeves) job '{}' missed a trigger while the clock jumped, but it has an unsettled one; not replayed. Review, then `jeeves schedule acknowledge {}`",
-                job.name, job.name
-            ),
-            Verdict::Report(at) => eprintln!(
-                "(jeeves) job '{}' missed its {} trigger while the clock jumped; catch_up is off, so it was not run",
-                job.name,
-                at.format("%Y-%m-%d %H:%M")
-            ),
+            Verdict::Blocked | Verdict::Report(_) => {
+                if let Some(at) = missed {
+                    let reason = if pending {
+                        "Previous occurrence awaits reconciliation"
+                    } else {
+                        "Catch-up disabled"
+                    };
+                    if let Err(error) = super::fire::skipped(server, &job.name, at, reason).await {
+                        eprintln!("(jeeves) could not record missed trigger: {error}");
+                    }
+                }
+            }
             Verdict::Fire(at) => {
                 eprintln!(
                     "(jeeves) job '{}' missed its {} trigger while the clock jumped; running it once now",

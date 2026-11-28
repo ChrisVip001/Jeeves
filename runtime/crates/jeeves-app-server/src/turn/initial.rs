@@ -31,7 +31,7 @@ pub(crate) struct StartInput {
 }
 
 impl StartInput {
-    pub(super) fn new(
+    pub(crate) fn new(
         cwd: Option<&std::path::Path>,
         tier: Option<String>,
         attachments: Option<Vec<TurnAttachment>>,

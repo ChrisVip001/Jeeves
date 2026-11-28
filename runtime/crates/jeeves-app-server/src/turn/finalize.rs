@@ -334,16 +334,5 @@ pub(crate) async fn finalize_turn(
     drop(write_guard);
 
     sink.notification(completed);
-    let review = suspended_reason.map(str::to_owned).or_else(|| {
-        if result.stop_reason != jeeves_provider::StopReason::EndTurn {
-            Some(format!("Model stopped with {:?}", result.stop_reason))
-        } else {
-            goal_status.filter(|status| !matches!(status.as_str(), "satisfied" | "verified"))
-        }
-    });
-    Ok(super::TurnOutcome {
-        turn_id,
-        reply: result.reply,
-        review,
-    })
+    Ok(super::TurnOutcome { turn_id })
 }

@@ -47,7 +47,7 @@ pub mod once;
 use fire::fire;
 
 /// Where output is delivered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Delivery {
     /// Writes `<home>/outbox/` (default — scheduled output is a file read at leisure).
     Outbox,
@@ -74,7 +74,7 @@ impl Delivery {
 }
 
 /// One scheduled job.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Job {
     pub name: String,
     /// Five-field cron: `min hour day month weekday`.
@@ -241,6 +241,7 @@ pub async fn run(server: Server) -> Result<()> {
         Err(why) => eprintln!("(jeeves) {why}"),
     }
     let pool = server.state_pool();
+    fire::recover(&server).await?;
     let initial = load_jobs(&home, &pool).await;
     if initial.is_empty() {
         eprintln!(
@@ -300,11 +301,15 @@ pub async fn run(server: Server) -> Result<()> {
             let from = (last
                 + chrono::TimeDelta::try_minutes(1).expect("once a minute is always valid"))
             .max(now0 - chrono::TimeDelta::try_days(7).expect("once a week is always valid"));
-            if let Some(missed) = job
-                .catch_up
-                .then(|| last_missed(&job, from, now0))
-                .flatten()
-            {
+            if let Some(missed) = last_missed(&job, from, now0) {
+                if !job.catch_up {
+                    if missed.format("%Y-%m-%dT%H:%M").to_string()
+                        != now0.format("%Y-%m-%dT%H:%M").to_string()
+                    {
+                        fire::skipped(&server, &job.name, missed, "Catch-up disabled").await?;
+                    }
+                    continue;
+                }
                 eprintln!(
                     "(jeeves) job '{}' missed its {} trigger; catching up now",
                     job.name,
@@ -332,6 +337,9 @@ pub async fn run(server: Server) -> Result<()> {
 
     let mut last_tick = startup;
     loop {
+        if let Err(error) = fire::recover(&server).await {
+            eprintln!("(jeeves) cron execution recovery: {error}");
+        }
         server.flush_completion_notices().await;
         let now = Utc::now();
         if let Err(error) = crate::responsibility::tick(&server, now).await {

@@ -18,13 +18,10 @@ pub(crate) enum Origin<'a> {
     Direct,
     Conversation(ConversationTurn<'a>, Option<&'a jeeves_tools::Tool>),
     Task(&'a jeeves_state::dispatch::DispatchRow, &'a str),
-    Clock(&'a str),
 }
 
 pub(crate) struct TurnOutcome {
     pub turn_id: String,
-    pub reply: String,
-    pub review: Option<String>,
 }
 
 pub async fn run_turn(
@@ -74,7 +71,6 @@ pub(crate) async fn execute_turn(
 
     let mut task = match &origin {
         Origin::Task(row, _) => server.tasks.get(&row.task_id).await,
-        Origin::Clock(_) => Ok(None),
         Origin::Conversation(turn, _) if !turn.use_inline_task => Ok(None),
         _ => server.tasks.active(&session_id).await,
     }
@@ -99,7 +95,6 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
 
     let turn_id = match &origin {
         Origin::Task(row, _) => row.turn_id.clone(),
-        Origin::Clock(key) => (*key).to_owned(),
         Origin::Conversation(turn, _) => {
             jeeves_protocol::interaction_turn_id(turn.message_id, turn.channel)
         }

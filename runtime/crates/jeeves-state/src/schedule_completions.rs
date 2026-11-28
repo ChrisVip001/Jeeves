@@ -47,22 +47,34 @@ impl ScheduleCompletions {
         prompt: &str,
         one_shot: Option<&str>,
     ) -> Result<bool> {
-        let mut tx = self.pool.begin().await?;
-        if !crate::Schedules::claim_once_on(&mut tx, name, minute).await? {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let admitted = Self::admit_on(&mut tx, name, minute, prompt, one_shot).await?;
+        if admitted {
+            tx.commit().await?;
+        }
+        Ok(admitted)
+    }
+    pub async fn admit_on(
+        tx: &mut sqlx::SqliteConnection,
+        name: &str,
+        minute: &str,
+        prompt: &str,
+        one_shot: Option<&str>,
+    ) -> Result<bool> {
+        if !crate::Schedules::claim_once_on(&mut *tx, name, minute).await? {
             return Ok(false);
         }
         if let Some(when) = one_shot
-            && !crate::ScheduleJobs::remove_once_on(&mut tx, name, when).await?
+            && !crate::ScheduleJobs::remove_once_on(&mut *tx, name, when).await?
         {
             return Ok(false);
         }
         let wake = format!("schedule:{name}:{minute}");
         ensure!(
-            crate::WakeInbox::wake_on(&mut tx, &wake, name, prompt).await?
+            crate::WakeInbox::wake_on(&mut *tx, &wake, name, prompt).await?
                 == crate::WakeOutcome::Queued,
             "Schedule wake already exists without a matching claim; review the occurrence"
         );
-        tx.commit().await?;
         Ok(true)
     }
     pub async fn settle(&self, row: ScheduleCompletion<'_>) -> Result<()> {
@@ -182,7 +194,7 @@ impl ScheduleCompletions {
 
     pub async fn reconcile_unfinished_turns(&self) -> Result<u64> {
         Ok(sqlx::query("UPDATE wake_inbox SET state='reconcile',settled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                WHERE state='pending' AND source_key LIKE 'schedule:%' AND NOT EXISTS (
+                WHERE state='pending' AND source_key LIKE 'schedule:%' AND NOT EXISTS (SELECT 1 FROM trigger_executions e WHERE e.wake_key=wake_inbox.source_key) AND NOT EXISTS (
                     SELECT 1 FROM schedule_completions c WHERE c.name=wake_inbox.target_task
                         AND wake_inbox.source_key='schedule:' || c.name || ':' || c.minute
                         AND c.output_path IS NOT NULL AND c.status='produced')")
@@ -202,7 +214,8 @@ impl ScheduleCompletions {
         let mut tx = self.pool.begin().await?;
         let minute: Option<String> = sqlx::query_scalar(
             "UPDATE schedule_state SET last_fired_minute=claimed_minute, claimed_minute=NULL,
-             updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE name=? AND claimed_minute IS NOT NULL
+             updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE name=? AND claimed_minute IS NOT NULL AND NOT EXISTS(SELECT 1 FROM trigger_executions e
+                WHERE e.wake_key='schedule:'||schedule_state.name||':'||schedule_state.claimed_minute AND e.phase!='settled')
              RETURNING last_fired_minute",
         ).bind(name).fetch_optional(&mut *tx).await?;
         let Some(minute) = minute else {

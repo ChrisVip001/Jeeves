@@ -330,10 +330,17 @@ pub async fn finish_receipt(
         .map(str::trim)
         .filter(|text| !text.is_empty())
         .map(|text| jeeves_provider::truncate_chars(text, 1200));
-    if let Err(error) = Tasks::new(pool.clone())
-        .finish_run_with_summary(task_id, status, reason, run_id, summary.as_deref())
-        .await
-    {
+    let commit=async {
+        let mut tx=pool.begin_with("BEGIN IMMEDIATE").await?;
+        Tasks::finish_run_on(&mut tx,task_id,status,reason,run_id,summary.as_deref()).await?;
+        if status==TaskStatus::Done {
+            sqlx::query("UPDATE trigger_executions SET completed_reply=? WHERE wake_key=? AND kind='cron' AND phase='executing' AND completed_reply IS NULL AND lease_until>unixepoch()")
+                .bind(reply.unwrap_or_default()).bind(run_id).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        anyhow::Ok(())
+    }.await;
+    if let Err(error) = commit {
         let message =
             format!("Task outcome could not be committed; completion is not confirmed: {error}");
         eprintln!("(jeeves) {message}");

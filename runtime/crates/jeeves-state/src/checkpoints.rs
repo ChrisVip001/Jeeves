@@ -365,7 +365,7 @@ impl Checkpoints {
         Ok(sqlx::query_as::<_, CheckpointRow>(
             "SELECT turn_id, session_id, user_message, messages_json, iterations, usage_json,
                     status, run_id, step_seq, plan_version, updated_at, round_id, round_no, start_input_json, operation_step
-             FROM turn_checkpoints c WHERE status='open' AND NOT EXISTS(SELECT 1 FROM task_runs r WHERE r.executor='reviewed_document' AND (r.id=c.run_id OR r.turn_id=c.turn_id)) ORDER BY c.rowid ASC",
+             FROM turn_checkpoints c WHERE status='open' AND NOT EXISTS(SELECT 1 FROM trigger_executions e WHERE e.kind='cron' AND e.wake_key=c.run_id) AND NOT EXISTS(SELECT 1 FROM task_runs r WHERE r.executor='reviewed_document' AND (r.id=c.run_id OR r.turn_id=c.turn_id)) ORDER BY c.rowid ASC",
         )
         .fetch_all(conn)
         .await?)

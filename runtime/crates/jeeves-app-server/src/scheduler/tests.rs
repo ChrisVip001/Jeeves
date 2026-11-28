@@ -612,7 +612,8 @@ mod gap_reconcile_tests {
                 .fetch_all(&server.pool)
                 .await
                 .unwrap();
-        assert_eq!(ledger, [("schedule:brief:2026-09-22T08:00".into(), None)]);
+        let key = "schedule:brief:2026-09-22T08:00";
+        assert_eq!(ledger, [(key.into(), Some(key.into()))]);
         let runs: i64 =
             sqlx::query_scalar("SELECT count(*) FROM task_runs WHERE task_id='other-task'")
                 .fetch_one(&server.pool)
