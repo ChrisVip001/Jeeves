@@ -132,6 +132,10 @@ smoke-general-context:
     cargo build --locked -p jeeves-cli -p jeeves-engine-local
     {{ python }} {{ justfile_directory() }}/scripts/smoke-general-context.py
 
+smoke-evidence-upgrade *args:
+    cargo build --locked -p jeeves-cli -p jeeves-engine-local
+    {{ python }} {{ justfile_directory() }}/scripts/smoke-evidence-upgrade.py {{args}}
+
 smoke-general-rounds *args:
     cargo build --locked -p jeeves-cli -p jeeves-engine-local
     {{ python }} {{ justfile_directory() }}/scripts/smoke-general-rounds.py {{args}}
