@@ -278,6 +278,22 @@ def expired(c):
     assert len(c.verified(0)["reviews"]) == 2
 
 
+def checkpoint_format(c):
+    c.start()
+    c.track()
+    with closing(sqlite3.connect(c.root / "runs.sqlite")) as db:
+        db.execute("UPDATE runs SET checkpoint=json_set(checkpoint,'$.workflow','workflow-v99')")
+        db.commit()
+    c.cmd("drive", "R", error="workflow-v99")
+    assert c.effects() == 0 and len(c.server.requests) == 0 and c.phase() == "Ready"
+    with closing(sqlite3.connect(c.root / "runs.sqlite")) as db:
+        db.execute("UPDATE runs SET checkpoint=json_remove(checkpoint,'$.workflow')")
+        db.commit()
+    c.review(c.proposal())
+    assert c.query("runs.sqlite", "SELECT json_extract(checkpoint,'$.workflow') FROM runs") == [("document-v1",)]
+    c.verified(2 if c.mode == "react" else 0)
+
+
 def evidence(c):
     c.start()
     c.track()
@@ -311,5 +327,5 @@ if __name__ == "__main__":
             crash(c, accepted=scenario == "crash-after")
         else:
             {"review": review, "model": interrupted_model, "model-after-read": lambda c: interrupted_model(c, 2), "bad-model": bad_model, "evidence": evidence,
-             "single-attempt": single_attempt, "expired": expired}[scenario](c)
+             "checkpoint-format": checkpoint_format, "single-attempt": single_attempt, "expired": expired}[scenario](c)
         print(f"{mode} {scenario}: PASS, loopback HTTP requests={len(server.requests)}")

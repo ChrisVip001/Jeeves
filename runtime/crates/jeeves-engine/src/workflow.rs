@@ -77,8 +77,17 @@ pub enum Phase {
     Delivered(Receipt),
 }
 
+#[derive(Default, Debug, Serialize, Deserialize)]
+enum WorkflowVersion {
+    #[default]
+    #[serde(rename = "document-v1")]
+    DocumentV1,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Run {
+    #[serde(default)]
+    workflow: WorkflowVersion,
     pub execution_id: String,
     pub assignment: Assignment,
     pub revision: i64,
@@ -164,6 +173,7 @@ impl Run {
             ensure!(!goal.trim().is_empty(), "ReAct requires an objective");
         }
         Ok(Self {
+            workflow: WorkflowVersion::DocumentV1,
             execution_id,
             assignment,
             revision: 0,

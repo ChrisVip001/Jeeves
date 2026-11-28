@@ -58,3 +58,10 @@ fn one_reservation_one_http_request_on_parameter_error() {
 fn expired_approval_requires_a_new_review() {
     scenario("expired", "copy");
 }
+
+#[test]
+fn unknown_workflow_fails_closed_and_legacy_runs_upgrade() {
+    for strategy in ["copy", "react"] {
+        scenario("checkpoint-format", strategy);
+    }
+}
