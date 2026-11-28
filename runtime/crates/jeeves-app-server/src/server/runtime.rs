@@ -428,7 +428,11 @@ impl Server {
                         "(jeeves) restored background-job wait for task {}",
                         wait.task_id
                     );
-                    crate::task::waits::arm(self.clone(), sink.clone(), wait);
+                    crate::task::waits::arm(
+                        self.clone(),
+                        sink.clone(),
+                        crate::wake::Wake::Jobs(wait),
+                    );
                 }
             }
             Err(e) => eprintln!("(jeeves) durable job waits could not be restored: {e}"),
@@ -445,7 +449,11 @@ impl Server {
                         "(jeeves) restored external-input wait for task {}",
                         wait.task_id
                     );
-                    crate::input_wake::arm(self.clone(), sink.clone(), wait);
+                    crate::task::waits::arm(
+                        self.clone(),
+                        sink.clone(),
+                        crate::wake::Wake::Input(wait),
+                    );
                 }
             }
             Err(error) => eprintln!("(jeeves) external-input waits could not be restored: {error}"),

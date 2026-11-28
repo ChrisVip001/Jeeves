@@ -128,6 +128,10 @@ smoke-general-rounds *args:
     cargo build --locked -p jeeves-cli -p jeeves-engine-local
     {{ python }} {{ justfile_directory() }}/scripts/smoke-general-rounds.py {{args}}
 
+smoke-general-waits *args:
+    cargo build --locked -p jeeves-cli -p jeeves-engine-local
+    {{ python }} {{ justfile_directory() }}/scripts/smoke-general-waits.py {{args}}
+
 smoke-general-handoff *args: gateway-build
     cargo build --locked -p jeeves-cli
     {{ python }} {{ justfile_directory() }}/scripts/smoke-general-handoff.py {{args}}

@@ -71,6 +71,31 @@ async fn save(
 }
 
 #[tokio::test]
+async fn human_pause_blocks_new_dispatch_but_keeps_a_late_observation() {
+    let (_home, pool, checkpoints, ledger) = fixture().await;
+    save(&checkpoints, "[]", &[operation(None)]).await.unwrap();
+    Tasks::new(pool)
+        .suspend("task", Some("pause"))
+        .await
+        .unwrap();
+    let mut late = operation(None);
+    late.tool_use_id = "late".into();
+    assert!(save(&checkpoints, "[1]", &[late]).await.is_err());
+    assert!(save(&checkpoints, "[1]", &[]).await.is_err());
+    save(&checkpoints, "[2]", &[operation(Some("receipt"))])
+        .await
+        .unwrap();
+    let cp = checkpoints.get("turn").await.unwrap().unwrap();
+    assert_eq!(
+        (cp.status.as_str(), cp.messages_json.as_str()),
+        ("suspended", "[2]")
+    );
+    let ops = ledger.list("task").await.unwrap();
+    assert_eq!(ops.len(), 1);
+    assert_eq!(ops[0].status, "succeeded");
+}
+
+#[tokio::test]
 async fn intent_and_result_commit_with_the_exact_boundary_and_cannot_be_reused() {
     let (home, pool, checkpoints, operations) = fixture().await;
     save(&checkpoints, "[]", &[operation(None)]).await.unwrap();

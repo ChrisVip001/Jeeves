@@ -1,5 +1,4 @@
 use super::input_wake_tests::{fixture, rpc, wait_status};
-use crate::EventSink;
 use serde_json::json;
 
 #[tokio::test]
@@ -25,8 +24,13 @@ async fn an_expiry_observation_cannot_replace_a_later_human_pause() {
     )
     .await
     .unwrap();
-    let (sink, _receiver) = EventSink::channel();
-    crate::input_wake::review_expired(&server, &sink, &wait).await;
+    assert!(matches!(
+        crate::wake::Wake::Input(wait)
+            .poll(&server.pool, false)
+            .await
+            .unwrap(),
+        jeeves_react_runtime::waits::Poll::Inactive
+    ));
     assert_eq!(
         server
             .tasks

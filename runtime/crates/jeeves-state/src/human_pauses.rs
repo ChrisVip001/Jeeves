@@ -18,6 +18,57 @@ impl HumanPauses {
                 .await?,
         )
     }
+    pub async fn release_wait(&self, task: &str) -> Result<()> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let wait: Option<(String,String,String)> = sqlx::query_as(
+            "SELECT c.turn_id,r.id,r.stop_reason FROM task_pause_fences p
+             JOIN agent_tasks t ON t.id=p.task_id JOIN turn_checkpoints c ON c.turn_id=t.current_turn_id
+             JOIN task_runs r ON r.id=c.run_id AND r.task_id=t.id
+             WHERE t.id=? AND t.status='suspended' AND c.status='suspended' AND r.status='waiting'
+             AND ((r.stop_reason=? AND EXISTS(SELECT 1 FROM task_input_waits w WHERE w.task_id=t.id AND w.run_id=r.id AND w.turn_id=c.turn_id AND w.state='cancelled'))
+               OR (r.stop_reason=? AND EXISTS(SELECT 1 FROM task_job_waits w WHERE w.task_id=t.id AND w.run_id=r.id AND w.turn_id=c.turn_id AND w.state='cancelled')))"
+        ).bind(task).bind(crate::external_waits::INPUT_WAIT_REASON).bind(crate::waits::JOB_WAIT_REASON).fetch_optional(&mut *tx).await?;
+        if let Some((turn, run, reason)) = wait {
+            let (rearm, status) = if reason == crate::external_waits::INPUT_WAIT_REASON {
+                (
+                    "UPDATE task_input_waits SET state='waiting' WHERE task_id=? AND run_id=? AND turn_id=? AND state='cancelled'",
+                    "waiting_input",
+                )
+            } else {
+                (
+                    "UPDATE task_job_waits SET state='waiting' WHERE task_id=? AND run_id=? AND turn_id=? AND state='cancelled'",
+                    "waiting_jobs",
+                )
+            };
+            let changed = sqlx::query(rearm)
+                .bind(task)
+                .bind(&run)
+                .bind(&turn)
+                .execute(&mut *tx)
+                .await?;
+            anyhow::ensure!(
+                changed.rows_affected() == 1,
+                "Wait changed before human continuation"
+            );
+            sqlx::query("UPDATE turn_checkpoints SET status=? WHERE turn_id=?")
+                .bind(status)
+                .bind(turn)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE agent_tasks SET suspend_reason=?,last_stop_reason=? WHERE id=?")
+                .bind(&reason)
+                .bind(&reason)
+                .bind(task)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM task_pause_fences WHERE task_id=?")
+                .bind(task)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
     /// Commit human authorization, task activation and its recovery boundary together.
     pub async fn resume_checkpoint(
         &self,

@@ -606,53 +606,20 @@ pub(crate) async fn suspend(
     let control = server.session_write_lock(&format!("task-control:{}", row.id));
     let _control = control.lock().await;
     let row = reload(server, &params.task_id).await?;
-    let waits = jeeves_state::waits::JobWaits::new(server.pool.clone());
-
-    let job_wait = waits
-        .get(&row.id)
-        .await
-        .ok()
-        .flatten()
-        .filter(|wait| wait.state == "waiting");
-    let inputs = jeeves_state::external_waits::ExternalWaits::new(server.pool.clone());
-    let input_wait = inputs
-        .waiting(&row.id)
-        .await
-        .map_err(|error| invalid(format!("Cannot read input wait: {error}")))?
-        .filter(|wait| wait.state == "waiting");
-    if row.status == TaskStatus::Suspended && job_wait.is_none() && input_wait.is_none() {
-        return Ok(TaskEnvelope {
-            task: view(server, &row).await?,
-        });
-    }
-    if !matches!(
-        row.status,
-        TaskStatus::Running
-            | TaskStatus::Pending
-            | TaskStatus::NeedsAttention
-            | TaskStatus::Suspended
-    ) {
-        return Err(invalid(format!(
-            "the task has already ended ({}), so there is nothing to pause",
-            row.status
-        )));
-    }
     let reason = params
         .reason
         .as_deref()
         .unwrap_or("paused by the user")
         .to_string();
+    jeeves_react_runtime::waits::pause(&server.pool, &row.id, &reason)
+        .await
+        .map_err(invalid)?;
     server.browser.stop_task(&row.id, false).await;
     if let Some(turn_id) = &row.current_turn_id
         && !server.suspend_turn(turn_id)
     {
         eprintln!("(jeeves) task {turn_id} is no longer running; marking it suspended");
     }
-    server
-        .tasks
-        .suspend(&row.id, Some(&reason))
-        .await
-        .map_err(|e| invalid(format!("the pause was not recorded: {e}")))?;
     let row = reload(server, &row.id).await?;
     notify(sink, &row, Some(&reason));
     Ok(TaskEnvelope {
@@ -718,37 +685,13 @@ async fn resume_ready(
             task: view(server, &reload(server, &row.id).await?).await?,
         });
     }
-    let waits = jeeves_state::waits::JobWaits::new(server.pool.clone());
-    let pauses = jeeves_state::human_pauses::HumanPauses::new(server.pool.clone());
-    let human_paused = pauses
-        .is_paused(&row.id)
+    if let Some(wait) = jeeves_react_runtime::waits::resumed_wait(&server.pool, &row)
         .await
-        .map_err(|error| invalid(format!("Cannot verify human pause: {error}")))?;
-
-    if !human_paused
-        && row.status == TaskStatus::Suspended
-        && row.suspend_reason.as_deref() == Some(jeeves_state::waits::JOB_WAIT_REASON)
-        && let Ok(Some(wait)) = waits.get(&row.id).await
-        && wait.state == "waiting"
+        .map_err(invalid)?
     {
         crate::task::waits::arm(server.clone(), sink.clone(), wait);
         return Ok(TaskEnvelope {
-            task: view(server, &row).await?,
-        });
-    }
-    if !human_paused
-        && row.status == TaskStatus::Suspended
-        && row.suspend_reason.as_deref() == Some(jeeves_state::external_waits::INPUT_WAIT_REASON)
-    {
-        let wait = jeeves_state::external_waits::ExternalWaits::new(server.pool.clone())
-            .waiting(&row.id)
-            .await
-            .map_err(|error| invalid(format!("Cannot read input wait: {error}")))?
-            .filter(|wait| wait.state == "waiting")
-            .ok_or_else(|| invalid("Input wait is unavailable; reconcile before continuing"))?;
-        crate::input_wake::arm(server.clone(), sink.clone(), wait);
-        return Ok(TaskEnvelope {
-            task: view(server, &row).await?,
+            task: view(server, &reload(server, &row.id).await?).await?,
         });
     }
     if row.status == TaskStatus::Running {
@@ -779,19 +722,9 @@ async fn resume_ready(
     }
     let mut checkpoint = crate::task::recovery::checkpoint(server, &row).await?;
     if let Some(checkpoint) = &mut checkpoint {
-        crate::task::recovery::require_known(checkpoint)?;
-        let expected_messages = checkpoint.messages_json.clone();
-        crate::task::inputs::prepare_manual_resume(server, checkpoint)
+        jeeves_react_runtime::waits::resume_checkpoint(&server.pool, &row.id, checkpoint)
             .await
-            .map_err(|error| invalid(format!("Cannot prepare continuation: {error}")))?;
-        jeeves_react_runtime::lifecycle::authorize_resume(
-            &server.pool,
-            &row.id,
-            checkpoint,
-            &expected_messages,
-        )
-        .await
-        .map_err(|error| invalid(format!("Cannot commit human continuation: {error}")))?;
+            .map_err(invalid)?;
     } else {
         if jeeves_state::dispatch::TaskDispatch::new(server.pool.clone())
             .get(&row.id)

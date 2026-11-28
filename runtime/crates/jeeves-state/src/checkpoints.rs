@@ -153,7 +153,17 @@ impl Checkpoints {
             round_no.is_none_or(|number| number > 0),
             "Invalid checkpoint round number"
         );
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let paused = if let Some(run) = run_id {
+            sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM task_pause_fences p JOIN task_runs r ON r.task_id=p.task_id WHERE r.id=?)")
+                .bind(run).fetch_one(&mut *tx).await?
+        } else {
+            false
+        };
+        anyhow::ensure!(
+            !paused || (!operations.is_empty() && operations.iter().all(|op| op.output.is_some())),
+            "Task was paused before its next execution boundary"
+        );
         let saved = sqlx::query(
             "INSERT INTO turn_checkpoints
                  (turn_id, session_id, user_message, messages_json, iterations, usage_json,
@@ -172,16 +182,17 @@ impl Checkpoints {
                  round_no = excluded.round_no,
                  operation_step = CASE WHEN turn_checkpoints.round_id IS excluded.round_id
                     THEN max(turn_checkpoints.operation_step,excluded.operation_step) ELSE excluded.operation_step END,
-                 status = 'open',
+                 status = CASE WHEN ? THEN 'suspended' ELSE 'open' END,
                  updated_at = datetime('now')
-             WHERE turn_checkpoints.start_input_json IS NULL OR (
+             WHERE (NOT ? OR (turn_checkpoints.run_id=excluded.run_id AND turn_checkpoints.round_id=excluded.round_id AND turn_checkpoints.status='suspended'))
+               AND (turn_checkpoints.start_input_json IS NULL OR (
                  turn_checkpoints.run_id=excluded.run_id AND turn_checkpoints.session_id=excluded.session_id
                  AND turn_checkpoints.status='open' AND EXISTS(
                      SELECT 1 FROM task_runs r JOIN agent_tasks t ON t.id=r.task_id
                      WHERE r.id=excluded.run_id AND t.current_turn_id=excluded.turn_id
                        AND t.status='running' AND r.status='running'
                        AND NOT EXISTS(SELECT 1 FROM task_pause_fences p WHERE p.task_id=t.id)
-                 ))",
+                 )))",
         )
         .bind(turn_id)
         .bind(session_id)
@@ -194,6 +205,7 @@ impl Checkpoints {
         .bind(round_id)
         .bind(round_no)
         .bind(operations.iter().filter_map(|op| op.position.map(|p| p.step)).max().unwrap_or(0))
+        .bind(paused).bind(paused)
         .execute(&mut *tx)
         .await?;
         anyhow::ensure!(
@@ -249,6 +261,35 @@ impl Checkpoints {
     /// Recovery failures cannot reopen terminal tasks, revoke pauses, or stop a newer run.
     pub async fn review(&self, turn_id: &str, run_id: Option<&str>, reason: &str) -> Result<()> {
         let mut tx = self.pool.begin().await?;
+        Self::review_on(&mut tx, turn_id, run_id, reason).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn review_wait(
+        &self,
+        turn: &str,
+        run: &str,
+        status: &str,
+        reason: &str,
+    ) -> Result<bool> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let current: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM turn_checkpoints c JOIN task_runs r ON r.id=c.run_id JOIN agent_tasks t ON t.id=r.task_id WHERE c.turn_id=? AND c.run_id=? AND c.status=? AND r.status='waiting' AND t.current_turn_id=c.turn_id AND t.status='suspended' AND NOT EXISTS(SELECT 1 FROM task_pause_fences p WHERE p.task_id=t.id))")
+            .bind(turn).bind(run).bind(status).fetch_one(&mut *tx).await?;
+        if current {
+            Self::review_on(&mut tx, turn, Some(run), reason).await?;
+            sqlx::query("UPDATE task_input_waits SET state='cancelled' WHERE run_id=? AND turn_id=? AND state='waiting'").bind(run).bind(turn).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(current)
+    }
+
+    async fn review_on(
+        conn: &mut sqlx::SqliteConnection,
+        turn_id: &str,
+        run_id: Option<&str>,
+        reason: &str,
+    ) -> Result<()> {
         if let Some(run_id) = run_id {
             let changed=sqlx::query("UPDATE agent_tasks SET status='needs_attention',suspend_reason=?,last_stop_reason=?,current_turn_id=NULL,updated_at=datetime('now')
                 WHERE status IN ('pending','running','suspended','needs_attention')
@@ -258,17 +299,16 @@ impl Checkpoints {
                     WHERE c.turn_id=? AND r.id=? AND (r.session_id IS NULL OR r.session_id=c.session_id)
                     AND (r.turn_id=c.turn_id OR (r.turn_id IS NULL AND r.id=c.turn_id))
                     AND r.id=(SELECT latest.id FROM task_runs latest WHERE latest.task_id=r.task_id ORDER BY latest.started_at DESC,latest.rowid DESC LIMIT 1))")
-                .bind(reason).bind(reason).bind(turn_id).bind(turn_id).bind(run_id).execute(&mut *tx).await?.rows_affected();
+                .bind(reason).bind(reason).bind(turn_id).bind(turn_id).bind(run_id).execute(&mut *conn).await?.rows_affected();
             if changed == 1 {
                 sqlx::query("UPDATE task_runs SET status='waiting',stop_reason=?,ended_at=datetime('now') WHERE id=? AND status IN ('running','waiting','suspended')")
-                    .bind(reason).bind(run_id).execute(&mut *tx).await?;
+                    .bind(reason).bind(run_id).execute(&mut *conn).await?;
             }
             sqlx::query("UPDATE task_job_waits SET state='cancelled' WHERE run_id=? AND turn_id=? AND state='waiting'")
-                .bind(run_id).bind(turn_id).execute(&mut *tx).await?;
+                .bind(run_id).bind(turn_id).execute(&mut *conn).await?;
         }
         sqlx::query("UPDATE turn_checkpoints SET status='suspended',updated_at=datetime('now') WHERE turn_id=? AND status IN ('open','suspended','waiting_jobs','waiting_input')")
-            .bind(turn_id).execute(&mut *tx).await?;
-        tx.commit().await?;
+            .bind(turn_id).execute(&mut *conn).await?;
         Ok(())
     }
 

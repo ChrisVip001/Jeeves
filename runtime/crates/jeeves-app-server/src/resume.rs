@@ -212,7 +212,7 @@ pub(crate) async fn resume_turn(
         None => None,
     };
     if let Some(wait) = &waiting {
-        match wait.claim(server, &row.messages_json).await {
+        match wait.claim(&server.pool, &row.messages_json).await {
             Ok(true) => eprintln!(
                 "(jeeves) task {} input dependencies settled; resuming authorized work",
                 wait.task_id()

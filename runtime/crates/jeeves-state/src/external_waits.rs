@@ -82,6 +82,15 @@ impl ExternalWaits {
     }
 
     pub async fn define(&self, input: NewInputCondition<'_>) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        Self::define_on(&mut tx, input).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    pub async fn define_on(
+        conn: &mut sqlx::SqliteConnection,
+        input: NewInputCondition<'_>,
+    ) -> Result<()> {
         for (name, value, cap) in [
             ("condition id", input.condition_id, 256),
             ("source", input.source, 256),
@@ -93,9 +102,8 @@ impl ExternalWaits {
                 "Invalid input {name}"
             );
         }
-        let mut tx = self.pool.begin().await?;
         let task = sqlx::query("UPDATE agent_tasks SET updated_at=datetime('now') WHERE id=? AND status='pending' AND current_turn_id IS NULL AND NOT EXISTS(SELECT 1 FROM task_runs WHERE task_id=agent_tasks.id)")
-            .bind(input.task_id).execute(&mut *tx).await?.rows_affected();
+            .bind(input.task_id).execute(&mut *conn).await?.rows_affected();
         ensure!(
             task == 1,
             "Input conditions must be declared before the task starts"
@@ -104,13 +112,12 @@ impl ExternalWaits {
             let valid: bool =
                 sqlx::query_scalar("SELECT COALESCE(julianday(?) > julianday('now'),0)")
                     .bind(expires)
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut *conn)
                     .await?;
             ensure!(valid, "Input deadline must be a valid future timestamp");
         }
         sqlx::query("INSERT INTO task_input_conditions(condition_id,task_id,source,event_key,description,expires_at) VALUES(?,?,?,?,?,?)")
-            .bind(input.condition_id).bind(input.task_id).bind(input.source).bind(input.event_key).bind(input.description).bind(input.expires_at).execute(&mut *tx).await?;
-        tx.commit().await?;
+            .bind(input.condition_id).bind(input.task_id).bind(input.source).bind(input.event_key).bind(input.description).bind(input.expires_at).execute(&mut *conn).await?;
         Ok(())
     }
     pub async fn get(&self, task_id: &str) -> Result<Option<InputCondition>> {
@@ -140,6 +147,28 @@ impl ExternalWaits {
         event_id: &str,
         payload_json: &str,
     ) -> Result<bool> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let (_, fresh) = Self::signal_on(
+            &mut tx,
+            condition_id,
+            source,
+            event_key,
+            event_id,
+            payload_json,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(fresh)
+    }
+
+    pub async fn signal_on(
+        conn: &mut sqlx::SqliteConnection,
+        condition_id: &str,
+        source: &str,
+        event_key: &str,
+        event_id: &str,
+        payload_json: &str,
+    ) -> Result<(String, bool)> {
         ensure!(
             !event_id.trim().is_empty() && event_id.len() <= 256,
             "Invalid input event id"
@@ -149,21 +178,14 @@ impl ExternalWaits {
             "Input payload exceeds 16384 bytes"
         );
         let payload: serde_json::Value = serde_json::from_str(payload_json)?;
-        let mut tx = self.pool.begin().await?;
-        let locked = sqlx::query(
-            "UPDATE task_input_conditions SET condition_id=condition_id WHERE condition_id=?",
-        )
-        .bind(condition_id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        ensure!(locked == 1, "Input condition is unavailable");
+
         let condition: InputCondition = sqlx::query_as(&format!(
             "SELECT {CONDITION_COLS} FROM task_input_conditions WHERE condition_id=?"
         ))
         .bind(condition_id)
-        .fetch_one(&mut *tx)
-        .await?;
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Input condition is unavailable"))?;
         ensure!(
             condition.source == source && condition.event_key == event_key,
             "Input source or correlation key does not match"
@@ -173,7 +195,7 @@ impl ExternalWaits {
         )
         .bind(source)
         .bind(event_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await?;
         if let Some((original, body)) = existing {
             ensure!(
@@ -181,28 +203,26 @@ impl ExternalWaits {
                     && serde_json::from_str::<serde_json::Value>(&body)? == payload,
                 "Input event id was already used for different data"
             );
-            tx.commit().await?;
-            return Ok(false);
+            return Ok((condition.task_id, false));
         }
         let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_tasks WHERE id=? AND status IN ('pending','running','suspended','needs_attention'))")
-            .bind(&condition.task_id).fetch_one(&mut *tx).await?;
+            .bind(&condition.task_id).fetch_one(&mut *conn).await?;
         ensure!(active, "Input task has ended");
         ensure!(
             condition.event_id.is_none(),
             "Input condition already has an immutable result"
         );
         let expired: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM task_input_conditions WHERE condition_id=? AND expires_at IS NOT NULL AND COALESCE(julianday(expires_at)<=julianday('now'),1))")
-            .bind(condition_id).fetch_one(&mut *tx).await?;
+            .bind(condition_id).fetch_one(&mut *conn).await?;
         ensure!(
             !expired,
             "Input condition has expired; human review is required"
         );
         sqlx::query("INSERT INTO task_input_events(source,event_id,condition_id,payload_json) VALUES(?,?,?,?)")
-            .bind(source).bind(event_id).bind(condition_id).bind(payload_json).execute(&mut *tx).await?;
+            .bind(source).bind(event_id).bind(condition_id).bind(payload_json).execute(&mut *conn).await?;
         sqlx::query("UPDATE task_input_conditions SET event_id=?,payload_json=?,received_at=datetime('now') WHERE condition_id=?")
-            .bind(event_id).bind(payload_json).bind(condition_id).execute(&mut *tx).await?;
-        tx.commit().await?;
-        Ok(true)
+            .bind(event_id).bind(payload_json).bind(condition_id).execute(&mut *conn).await?;
+        Ok((condition.task_id, true))
     }
     /// Only data actually included in this run's prompt can satisfy its input obligation.
     pub async fn for_prompt(&self, task_id: &str, run_id: &str) -> Result<Option<InputCondition>> {

@@ -32,7 +32,6 @@ mod devices;
 mod dispatch;
 mod edit_check_host;
 mod image_meta;
-mod input_wake;
 mod interaction;
 pub use interaction::{MAIN_SESSION, main_session, submit_main};
 mod job_delivery;

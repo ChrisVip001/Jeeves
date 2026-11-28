@@ -22,14 +22,6 @@ pub(crate) async fn checkpoint(
         .map_err(blocked)
 }
 
-pub(crate) fn require_known(checkpoint: &CheckpointRow) -> Result<(), ErrorObject> {
-    jeeves_react_runtime::lifecycle::require_known(checkpoint).map_err(blocked)
-}
-
-pub(crate) fn require_known_messages(messages: &[Message]) -> Result<(), ErrorObject> {
-    jeeves_react_runtime::lifecycle::require_known_messages(messages).map_err(blocked)
-}
-
 pub(crate) fn pending_tools(
     messages: &[Message],
 ) -> Result<BTreeMap<&str, (&str, &serde_json::Value)>, ErrorObject> {

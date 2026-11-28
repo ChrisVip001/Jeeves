@@ -146,7 +146,7 @@ async fn a_human_receipt_resolves_only_its_operation_and_requires_explicit_conti
         jeeves_state::TaskStatus::NeedsAttention
     );
     let cp = server.checkpoints.get("turn").await.unwrap().unwrap();
-    crate::task::recovery::require_known(&cp).unwrap();
+    jeeves_react_runtime::lifecycle::require_known(&cp).unwrap();
     assert!(cp.messages_json.contains("Human reconciliation:"));
     crate::task::resume(
         &server,

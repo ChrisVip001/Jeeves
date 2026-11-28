@@ -310,8 +310,12 @@ async fn competing_wake_workers_continue_the_task_only_once() {
         .unwrap()
         .unwrap();
     let (sink, _receiver) = EventSink::channel();
-    arm(server.clone(), sink.clone(), wait.clone());
-    arm(server.clone(), sink, wait);
+    arm(
+        server.clone(),
+        sink.clone(),
+        crate::wake::Wake::Jobs(wait.clone()),
+    );
+    arm(server.clone(), sink, crate::wake::Wake::Jobs(wait));
     jeeves_state::Jobs::new(server.pool.clone())
         .record_finished("job", "completed", Some(0))
         .await
@@ -426,8 +430,9 @@ async fn a_corrupt_job_checkpoint_is_reviewed_atomically_and_can_be_retried() {
         .unwrap();
     sqlx::query("CREATE TRIGGER hold_wait BEFORE UPDATE OF state ON task_job_waits WHEN NEW.state='cancelled' BEGIN SELECT RAISE(ABORT,'fixture read-only wait'); END")
         .execute(&server.pool).await.unwrap();
-    let (sink, _rx) = EventSink::channel();
-    crate::task::waits::resume_waiting(&server, &sink, wait.clone(), &[]).await;
+    let _ = crate::wake::Wake::Jobs(wait.clone())
+        .poll(&server.pool, false)
+        .await;
     assert_eq!(
         waits.get("waiting-task").await.unwrap().unwrap().state,
         "waiting"
@@ -456,7 +461,9 @@ async fn a_corrupt_job_checkpoint_is_reviewed_atomically_and_can_be_retried() {
         .execute(&server.pool)
         .await
         .unwrap();
-    crate::task::waits::resume_waiting(&server, &sink, wait.clone(), &[]).await;
+    let _ = crate::wake::Wake::Jobs(wait.clone())
+        .poll(&server.pool, false)
+        .await;
     assert_eq!(
         waits.get("waiting-task").await.unwrap().unwrap().state,
         "cancelled"

@@ -1,20 +1,18 @@
 //! A local OS owner drives general tool work and reconciles uncertain calls in a separate task store.
+mod admission;
 mod approval;
 mod execution;
 
 use anyhow::{Context, Result, bail, ensure};
 use jeeves_mcp::config::Config;
 use jeeves_react_runtime::model::LocalProfile;
-use jeeves_state::{
-    Checkpoints, NewTask, TaskStatus, Tasks, admission::TaskRunAdmission,
-    operations::ToolOperations,
-};
+use jeeves_react_runtime::{input, lifecycle, waits};
+use jeeves_state::{Tasks, operations::ToolOperations};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::SqlitePool;
 use std::path::Path;
 
-const USAGE: &str = "general start ID PROFILE GOAL [--acceptance JSON] [--goal-condition TEXT] | general drive ID | general status ID | general reconcile ID OPERATION CHECKPOINT_DIGEST RESOLUTION EVIDENCE";
+const USAGE: &str = "general start ID PROFILE GOAL [--acceptance JSON] [--goal-condition TEXT] [--wait-input JSON] | general drive ID | general pause ID | general resume ID | general signal ID SOURCE KEY EVENT JSON | general rerun ID REQUEST_KEY | general status ID | general reconcile ID OPERATION CHECKPOINT_DIGEST RESOLUTION EVIDENCE";
 
 #[derive(Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -71,27 +69,36 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
     );
     let dir = home.join("engine/general");
     super::prepare_directory(&dir)?;
-    let _owner = if cmd != "status" {
-        let lock = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(dir.join(jeeves_engine::workflow::digest(&["run", id])))?;
-        lock.try_lock().context("Another process owns this run")?;
-        Some(lock)
-    } else {
-        None
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dir.join(jeeves_engine::workflow::digest(&["run", id])))?;
+    let mut owns_run = match lock.try_lock() {
+        Ok(()) => true,
+        Err(std::fs::TryLockError::WouldBlock)
+            if matches!(cmd.as_str(), "status" | "pause" | "signal") =>
+        {
+            false
+        }
+        Err(error) => {
+            return Err(anyhow::Error::new(error).context("Another process owns this run"));
+        }
     };
     let pool = jeeves_state::open(&dir.join("state.db")).await?;
     match (cmd.as_str(), rest) {
         ("start", [profile, goal, options @ ..]) => {
             let mut criteria = None;
             let mut condition = None;
+            let mut wait_input = None;
             let (flags, rest) = options.as_chunks::<2>();
             ensure!(rest.is_empty(), "{USAGE}");
             for pair in flags {
                 match pair[0].as_str() {
+                    "--wait-input" if wait_input.is_none() => {
+                        wait_input = Some(serde_json::from_str(&pair[1])?)
+                    }
                     "--acceptance" if criteria.is_none() => criteria = Some(pair[1].as_str()),
                     "--goal-condition" if condition.is_none() && !pair[1].trim().is_empty() => {
                         condition = Some(pair[1].as_str())
@@ -104,18 +111,44 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
                     .map_err(anyhow::Error::msg)?;
             ensure!(!goal.trim().is_empty(), "Empty assignment");
             let model = Model::open(home, profile)?;
-            start(
+            admission::start(
                 &pool,
                 id,
-                goal,
                 &model.binding,
-                &acceptance,
-                condition,
-                model.local.settings.goal_max_rounds,
+                admission::Assignment {
+                    goal,
+                    acceptance: &acceptance,
+                    condition,
+                    input: wait_input,
+                    max_rounds: model.local.settings.goal_max_rounds,
+                },
             )
             .await?;
         }
-        ("drive", []) => execution::drive(home, &pool, id).await?,
+        ("drive", []) => execution::drive(home, &pool, id, false).await?,
+        ("resume", []) => execution::drive(home, &pool, id, true).await?,
+        ("pause", []) => {
+            waits::pause(&pool, id, "paused by the user").await?;
+            if !owns_run {
+                lock.lock()?;
+                owns_run = true;
+            }
+        }
+        ("signal", [source, key, event, payload]) => {
+            let (_, fresh) = input::signal(
+                &pool,
+                &format!("{id}:input"),
+                source,
+                key,
+                event,
+                &serde_json::from_str(payload)?,
+            )
+            .await?;
+            if !fresh {
+                eprintln!("(jeeves) duplicate input event acknowledged for task {id}");
+            }
+        }
+        ("rerun", [key]) => admission::rerun(&pool, id, key).await?,
         ("status", []) => (),
         ("reconcile", [operation, digest, resolution, evidence]) => {
             jeeves_react_runtime::lifecycle::reconcile(
@@ -135,12 +168,15 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
         .get(id)
         .await?
         .context("Task not found")?;
-    let cp = Checkpoints::new(pool.clone())
-        .get(id)
+    let cp = lifecycle::checkpoint(&pool, &task)
         .await?
         .context("Missing checkpoint")?;
-    jeeves_react_runtime::lifecycle::restore_intents(&pool, &task, Some(&cp), |_| false).await?;
+    if owns_run {
+        jeeves_react_runtime::lifecycle::restore_intents(&pool, &task, Some(&cp), |_| false)
+            .await?;
+    }
     let ledger = ToolOperations::new(pool.clone()).list(id).await?;
+    let run_receipts:Vec<(String,String)>=sqlx::query_as("SELECT run_id,status FROM task_completions WHERE task_id=? AND run_id IS NOT NULL ORDER BY rowid").bind(id).fetch_all(&pool).await?;
     let receipts: Vec<(String, Option<String>)> =
         sqlx::query_as("SELECT status,summary FROM task_completions WHERE task_id=? ORDER BY id")
             .bind(id)
@@ -148,86 +184,9 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
             .await?;
     println!(
         "{}",
-        json!({"task":id,"status":task.status.as_str(),"reason":task.last_stop_reason,"receipts":receipts,
+        json!({"task":id,"runId":cp.run_id,"runReceipts":run_receipts,"status":task.status.as_str(),"reason":task.last_stop_reason,"receipts":receipts,
         "checkpointDigest":jeeves_state::ledger::digest_of(cp.messages_json.as_bytes()),"operations":ledger.into_iter()
           .map(|o|json!({"id":o.id,"tool":o.tool,"input":o.input_json,"status":o.status,"output":o.output_preview,"evidence":o.evidence})).collect::<Vec<_>>() })
     );
-    Ok(())
-}
-
-async fn start(
-    pool: &SqlitePool,
-    id: &str,
-    goal: &str,
-    binding: &Binding,
-    acceptance: &str,
-    condition: Option<&str>,
-    max_rounds: i32,
-) -> Result<()> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let saved: Option<(String, Option<String>, String,Option<String>)> = sqlx::query_as(
-        "SELECT c.user_message,r.binding,t.acceptance_json,t.goal_condition FROM turn_checkpoints c JOIN agent_tasks t ON t.id=c.run_id JOIN run_model_routes r ON r.run_id=c.run_id WHERE c.turn_id=?",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let input = serde_json::to_string(binding)?;
-    if let Some((original, previous, previous_contract, previous_condition)) = saved {
-        ensure!(
-            original == goal
-                && previous_condition.as_deref() == condition
-                && previous_contract == acceptance
-                && previous.as_deref() == Some(&input),
-            "This run ID already has another assignment, route or acceptance contract"
-        );
-        return Ok(());
-    }
-    sqlx::query("INSERT INTO sessions(id) VALUES(?)")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("INSERT INTO session_permissions(session_id,mode,revision) VALUES(?,'standard',1)")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    Tasks::insert(
-        &mut tx,
-        NewTask {
-            id,
-            session_id: Some(id),
-            title: goal,
-            goal_condition: condition,
-            goal_draft: None,
-            acceptance_json: acceptance,
-            budget_json: "{}",
-            cwd: None,
-            max_rounds,
-            tier: None,
-        },
-        None,
-    )
-    .await?;
-    jeeves_react_runtime::lifecycle::admit_on(
-        &mut tx,
-        TaskRunAdmission {
-            task_id: id,
-            session_id: id,
-            run_id: id,
-            turn_id: id,
-            expected_status: TaskStatus::Pending,
-            lease_owner: None,
-            notify_requested: false,
-            notify_target: None,
-        },
-        goal,
-        &input,
-    )
-    .await?;
-    sqlx::query("INSERT INTO run_model_routes(run_id,binding) VALUES(?,?)")
-        .bind(id)
-        .bind(input)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
     Ok(())
 }

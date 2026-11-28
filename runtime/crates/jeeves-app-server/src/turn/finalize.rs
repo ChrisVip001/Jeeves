@@ -262,7 +262,7 @@ pub(crate) async fn finalize_turn(
             .await
         && wait.state == "waiting"
     {
-        crate::task::waits::arm(server.clone(), sink.clone(), wait);
+        crate::task::waits::arm(server.clone(), sink.clone(), crate::wake::Wake::Jobs(wait));
     }
 
     if input_wait_committed
@@ -273,7 +273,7 @@ pub(crate) async fn finalize_turn(
                 .await
         && wait.state == "waiting"
     {
-        crate::input_wake::arm(server.clone(), sink.clone(), wait);
+        crate::task::waits::arm(server.clone(), sink.clone(), crate::wake::Wake::Input(wait));
     }
 
     if let Some(worker) = server.memory_worker.as_ref() {
