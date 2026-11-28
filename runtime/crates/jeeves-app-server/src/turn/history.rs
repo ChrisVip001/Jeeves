@@ -49,28 +49,6 @@ pub(super) fn is_context_overflow(error: &anyhow::Error) -> bool {
         .is_some_and(jeeves_provider::ProviderError::is_context_overflow)
 }
 
-/// The transcript for the judge: the session's recent turns, with this turn's reply appended.
-///
-/// The judge **only reads the conversation** (no tools, no retrieval): what it must answer is "does this
-/// conversation show the goal is met"; looking at anything else only makes it start doing the model's work.
-pub(super) async fn judge_transcript(server: &Server, session_id: &str, reply: &str) -> String {
-    let history = server
-        .chat
-        .session_history(session_id)
-        .await
-        .unwrap_or_default();
-    if history.is_empty() {
-        return format!("assistant: {reply}");
-    }
-    let mut out = String::new();
-    let recent = history.len().saturating_sub(8);
-    for (role, content) in &history[recent..] {
-        out.push_str(&format!("{role}: {content}\n"));
-    }
-    out.push_str(&format!("assistant: {reply}"));
-    out
-}
-
 /// Emit one goal-loop notification (`GoalRound` is the only answer to "why another round ran").
 pub(super) fn notify_goal(
     sink: &crate::EventSink,

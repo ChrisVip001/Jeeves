@@ -255,19 +255,21 @@ pub(crate) async fn resume_turn(
         None => 0,
     };
     let plan = match &task {
-        Some(task) => match crate::turn::plan::restore(&server.steps, &task.id).await {
-            Ok(plan) => plan,
-            Err(error) => {
-                crate::task::contract::stop_recovery(
-                    server,
-                    sink,
-                    &row,
-                    &format!("Cannot restore task plan: {error}"),
-                )
-                .await;
-                return false;
+        Some(task) => {
+            match jeeves_react_runtime::planning::restore(&server.steps, &task.id).await {
+                Ok(plan) => plan,
+                Err(error) => {
+                    crate::task::contract::stop_recovery(
+                        server,
+                        sink,
+                        &row,
+                        &format!("Cannot restore task plan: {error}"),
+                    )
+                    .await;
+                    return false;
+                }
             }
-        },
+        }
         None => None,
     };
     if let Some(task) = &task {

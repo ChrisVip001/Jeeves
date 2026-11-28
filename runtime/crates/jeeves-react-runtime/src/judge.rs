@@ -1,26 +1,4 @@
-//! The judge: the one call that decides whether "keep going until X" has arrived.
-//!
-//! This module owns the **question**, not the state. The loop lives in `turn.rs`; the goal lives
-//! on the task row (`agent_tasks.goal_condition` / `rounds_used` / `max_rounds`). There used to be
-//! an in-process table here mirroring the row — a second copy of the truth, restored at boot and
-//! kept in step by hand. It is gone (0.17): a goal that needs a durable loop is stored on the task
-//! row itself, so there is one place to read and nothing to reconcile. A goal resolved inside a
-//! conversation never creates a row here.
-//!
-//! Three constraints survive from the original design:
-//!
-//! * **The judge uses only the cheap model, has no tools, and only reads the conversation**: it looks
-//!   once and states a conclusion; it is not allowed to act. With tools it becomes a second executor — and its judgement should never have side effects.
-//! * **Rounds are capped**: `JEEVES_GOAL_MAX_ROUNDS` (default 5). Beyond that the status becomes `round-limit`,
-//!   **telling the user honestly it is not done**: no faking completion, no clearing the goal — the record stays, the human decides.
-//! * **Only a human can set/change/clear**: the model has no `/goal` tool; it cannot even see this
-//!   path. So "the model assigning itself work" is not forbidden here — it does not exist.
-//!
-//! A terminal verdict (satisfied / impossible / round-limit / blocked) is recorded on the task row,
-//! not on a goal object: the loop no longer continues on its own, it waits for the next human
-//! message or a `/goal`. Otherwise every turn would re-ask the same judgement, wasting money while
-//! staging "already stopped" as "still running".
-
+//! Evaluate a human-owned goal against the recorded conversation without tools.
 use jeeves_provider::{ContentBlock, CreateRequest, Message, Resolved};
 use serde_json::Value;
 
@@ -103,4 +81,26 @@ pub async fn judge(
         impossible,
         reason,
     })
+}
+
+/// Give the tool-free judge the recent conversation and the current reply.
+pub(crate) async fn judge_transcript(
+    pool: &sqlx::SqlitePool,
+    session_id: &str,
+    reply: &str,
+) -> String {
+    let history = jeeves_state::Chat::new(pool.clone())
+        .session_history(session_id)
+        .await
+        .unwrap_or_default();
+    if history.is_empty() {
+        return format!("assistant: {reply}");
+    }
+    let mut out = String::new();
+    let recent = history.len().saturating_sub(8);
+    for (role, content) in &history[recent..] {
+        out.push_str(&format!("{role}: {content}\n"));
+    }
+    out.push_str(&format!("assistant: {reply}"));
+    out
 }

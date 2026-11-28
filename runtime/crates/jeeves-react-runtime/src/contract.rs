@@ -1,6 +1,13 @@
 //! Validate acceptance, budget and external waits before admitting or restoring model work.
 use jeeves_state::TaskRow;
 use jeeves_verification::verify::Acceptance;
+/// Validate the public acceptance contract before creating the standalone task.
+pub fn acceptance_json(json: &str) -> Result<String, String> {
+    jeeves_verification::verify::parse_checked(json)?;
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    Ok(value.to_string())
+}
+
 pub fn validate(task: &TaskRow) -> Result<Vec<Acceptance>, String> {
     let acceptance = jeeves_verification::verify::parse_checked(&task.acceptance_json)?;
     if task.max_rounds < 1 {
@@ -181,4 +188,55 @@ pub async fn hold(
     jeeves_state::Checkpoints::new(pool.clone())
         .review(&row.turn_id, row.run_id.as_deref(), &reason)
         .await
+}
+
+/// The round sees its full usage, including checkpointed spend. Credit only the
+/// part of that same round already charged to the task's durable totals.
+pub async fn active_limits(
+    pool: &sqlx::SqlitePool,
+    task_id: &str,
+    run_id: &str,
+    resume: Option<&jeeves_loop::Resume>,
+) -> Result<Option<jeeves_loop::budget::RunLimits>, String> {
+    let task = jeeves_state::Tasks::new(pool.clone())
+        .get(task_id)
+        .await
+        .map_err(|e| format!("Cannot read task budget: {e}"))?
+        .ok_or_else(|| "Task disappeared during execution".to_string())?;
+    let budget = task_budget(&task)?;
+    if budget.tokens.is_none() && budget.tools.is_none() && budget.wall_ms.is_none() {
+        return Ok(None);
+    }
+    let charged = match resume {
+        Some(point) => jeeves_state::Runs::new(pool.clone())
+            .round_account(run_id, &point.round_id)
+            .await
+            .map_err(|e| format!("Cannot read checkpoint accounting: {e}"))?,
+        None => Default::default(),
+    };
+    let remaining = |cap: i32, spent: i64, credit: i64| {
+        i64::from(cap)
+            .saturating_sub(spent.saturating_sub(credit).max(0))
+            .max(0)
+    };
+    Ok(Some(jeeves_loop::budget::RunLimits {
+        tokens: budget.tokens.map(|cap| {
+            remaining(
+                cap,
+                task.spent_tokens,
+                charged.tokens_in.saturating_add(charged.tokens_out),
+            )
+        }),
+        tools: budget.tools.map(|cap| {
+            remaining(
+                cap,
+                task.spent_tools,
+                charged.tools_ok.saturating_add(charged.tools_failed),
+            ) as usize
+        }),
+        deadline: budget.wall_ms.map(|cap| {
+            tokio::time::Instant::now()
+                + std::time::Duration::from_millis(remaining(cap, task.spent_wall_ms, 0) as u64)
+        }),
+    }))
 }

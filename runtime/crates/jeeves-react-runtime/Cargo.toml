@@ -8,6 +8,7 @@ description = "General ReAct execution with model, permission, tool and checkpoi
 
 [dependencies]
 anyhow.workspace = true
+jeeves-agent.workspace = true
 jeeves-config.workspace = true
 jeeves-engine.workspace = true
 jeeves-evidence.workspace = true
@@ -17,6 +18,7 @@ jeeves-provider.workspace = true
 jeeves-state.workspace = true
 jeeves-verification.workspace = true
 jeeves-tools.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 tokio.workspace = true

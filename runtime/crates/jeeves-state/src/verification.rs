@@ -139,6 +139,31 @@ impl Verifications {
         checks_json: &str,
         files: &[FileMeasurement],
     ) -> Result<String> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let id = Self::record_on(
+            &mut tx,
+            task_id,
+            run_id,
+            round_id,
+            acceptance_json,
+            checks_json,
+            files,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    /// Join the transaction that publishes this measurement and its correction boundary.
+    pub async fn record_on(
+        conn: &mut sqlx::SqliteConnection,
+        task_id: &str,
+        run_id: &str,
+        round_id: &str,
+        acceptance_json: &str,
+        checks_json: &str,
+        files: &[FileMeasurement],
+    ) -> Result<String> {
         let acceptance: serde_json::Value = serde_json::from_str(acceptance_json)?;
         let checks: serde_json::Value = serde_json::from_str(checks_json)?;
         ensure!(
@@ -165,15 +190,15 @@ impl Verifications {
         let files_json = serde_json::to_string(&files)?;
         let payload =
             serde_json::to_vec(&(task_id, run_id, round_id, &acceptance, &checks, &files))?;
-        let mut tx = self.pool.begin().await?;
+
         let changed=sqlx::query("UPDATE agent_tasks SET checks_json=?,updated_at=datetime('now') WHERE id=? AND acceptance_json=? AND status IN ('running','suspended','needs_attention') AND EXISTS(SELECT 1 FROM task_runs r WHERE r.id=? AND r.task_id=agent_tasks.id AND r.id=(SELECT latest.id FROM task_runs latest WHERE latest.task_id=r.task_id ORDER BY latest.started_at DESC,latest.rowid DESC LIMIT 1))")
-            .bind(checks_json).bind(task_id).bind(acceptance_json).bind(run_id).execute(&mut *tx).await?.rows_affected();
+            .bind(checks_json).bind(task_id).bind(acceptance_json).bind(run_id).execute(&mut *conn).await?.rows_affected();
         ensure!(
             changed == 1,
             "Task contract or execution changed before verification commit"
         );
         let previous:Option<VerificationRow>=sqlx::query_as("SELECT * FROM task_verifications WHERE task_id=? AND run_id=? ORDER BY rowid DESC LIMIT 1")
-            .bind(task_id).bind(run_id).fetch_optional(&mut *tx).await?;
+            .bind(task_id).bind(run_id).fetch_optional(&mut *conn).await?;
         if let Some(previous) = &previous {
             previous.verify()?;
             if previous.round_id == round_id
@@ -181,13 +206,12 @@ impl Verifications {
                 && previous.checks_json == checks_json
                 && previous.files_json == files_json
             {
-                tx.commit().await?;
                 return Ok(previous.id.clone());
             }
         }
         let previous_id = previous.map(|row| row.id);
         let measured_at: String = sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut *conn)
             .await?;
         let id = crate::ledger::digest_of(&serde_json::to_vec(&(
             previous_id.as_deref(),
@@ -196,8 +220,7 @@ impl Verifications {
         ))?);
         sqlx::query("INSERT INTO task_verifications(id,task_id,run_id,round_id,acceptance_json,checks_json,files_json,previous_id,measured_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING")
             .bind(&id).bind(task_id).bind(run_id).bind(round_id).bind(acceptance_json)
-            .bind(checks_json).bind(&files_json).bind(&previous_id).bind(&measured_at).execute(&mut *tx).await?;
-        tx.commit().await?;
+            .bind(checks_json).bind(&files_json).bind(&previous_id).bind(&measured_at).execute(&mut *conn).await?;
         Ok(id)
     }
 }

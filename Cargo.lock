@@ -1658,6 +1658,7 @@ name = "jeeves-react-runtime"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "jeeves-agent",
  "jeeves-config",
  "jeeves-engine",
  "jeeves-evidence",
@@ -1667,6 +1668,7 @@ dependencies = [
  "jeeves-state",
  "jeeves-tools",
  "jeeves-verification",
+ "serde",
  "serde_json",
  "sqlx",
  "tokio",

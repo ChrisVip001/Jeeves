@@ -1342,9 +1342,14 @@ async fn observation_write_failures_stop_before_continuation_and_keep_known_spen
         .fetch_one(&server.pool)
         .await
         .unwrap();
-        let observation = crate::turn::observe_round(&server, &turn_id, &round_id, Some(&work))
-            .await
-            .unwrap();
+        let observation = jeeves_react_runtime::measurement::observe_round(
+            &server.pool,
+            &turn_id,
+            &round_id,
+            Some(&work),
+        )
+        .await
+        .unwrap();
         assert_eq!(observation.steps.len(), 1);
         sqlx::query("DROP TRIGGER fail_observation")
             .execute(&server.pool)

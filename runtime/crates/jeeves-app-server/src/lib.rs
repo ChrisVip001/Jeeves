@@ -31,7 +31,6 @@ mod desktop;
 mod devices;
 mod dispatch;
 mod edit_check_host;
-mod goal;
 mod image_meta;
 mod input_wake;
 mod interaction;

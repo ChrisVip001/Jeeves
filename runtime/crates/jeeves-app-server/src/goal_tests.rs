@@ -81,7 +81,7 @@ async fn a_self_contradicting_judgement_counts_as_not_done() {
         r#"{"ok": true, "impossible": true, "reason": "cannot say"}"#,
     )]));
     let resolved = resolved_with(mock);
-    let judgement = crate::goal::judge(&resolved, "goal", "conversation")
+    let judgement = jeeves_react_runtime::judge::judge(&resolved, "goal", "conversation")
         .await
         .expect("it was judged");
     assert!(!judgement.ok && !judgement.impossible, "{judgement:?}");
@@ -95,7 +95,7 @@ async fn a_self_contradicting_judgement_counts_as_not_done() {
 async fn a_judge_that_does_not_answer_json_is_an_error() {
     let mock = Arc::new(Mock::new(vec![Mock::text("I think that is about enough")]));
     let resolved = resolved_with(mock);
-    let outcome = crate::goal::judge(&resolved, "goal", "conversation").await;
+    let outcome = jeeves_react_runtime::judge::judge(&resolved, "goal", "conversation").await;
     assert!(outcome.is_err(), "no JSON means an error: {outcome:?}");
 }
 

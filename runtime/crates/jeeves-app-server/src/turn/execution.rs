@@ -427,13 +427,18 @@ pub(crate) async fn full_turn(
         frame.worktree.clone()
     };
     let limits = match &run {
-        Some(run) => super::accounting::active_limits(server, run, resume.as_ref())
-            .await
-            .map_err(|message| ErrorObject {
-                code: codes::INTERNAL_ERROR,
-                message,
-                data: None,
-            })?,
+        Some(run) => jeeves_react_runtime::contract::active_limits(
+            &server.pool,
+            &run.task_id,
+            &run.id,
+            resume.as_ref(),
+        )
+        .await
+        .map_err(|message| ErrorObject {
+            code: codes::INTERNAL_ERROR,
+            message,
+            data: None,
+        })?,
         None => None,
     };
     ctx.task_run_id = run.map(|run| run.id);

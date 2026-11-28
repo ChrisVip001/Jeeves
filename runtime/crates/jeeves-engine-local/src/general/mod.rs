@@ -14,7 +14,7 @@ use serde_json::json;
 use sqlx::SqlitePool;
 use std::path::Path;
 
-const USAGE: &str = "general start ID PROFILE GOAL | general drive ID | general status ID | general reconcile ID OPERATION CHECKPOINT_DIGEST RESOLUTION EVIDENCE";
+const USAGE: &str = "general start ID PROFILE GOAL [--acceptance JSON] [--goal-condition TEXT] | general drive ID | general status ID | general reconcile ID OPERATION CHECKPOINT_DIGEST RESOLUTION EVIDENCE";
 
 #[derive(Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -85,10 +85,35 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
     };
     let pool = jeeves_state::open(&dir.join("state.db")).await?;
     match (cmd.as_str(), rest) {
-        ("start", [profile, goal]) => {
+        ("start", [profile, goal, options @ ..]) => {
+            let mut criteria = None;
+            let mut condition = None;
+            let (flags, rest) = options.as_chunks::<2>();
+            ensure!(rest.is_empty(), "{USAGE}");
+            for pair in flags {
+                match pair[0].as_str() {
+                    "--acceptance" if criteria.is_none() => criteria = Some(pair[1].as_str()),
+                    "--goal-condition" if condition.is_none() && !pair[1].trim().is_empty() => {
+                        condition = Some(pair[1].as_str())
+                    }
+                    _ => bail!("{USAGE}"),
+                }
+            }
+            let acceptance =
+                jeeves_react_runtime::contract::acceptance_json(criteria.unwrap_or("[]"))
+                    .map_err(anyhow::Error::msg)?;
             ensure!(!goal.trim().is_empty(), "Empty assignment");
             let model = Model::open(home, profile)?;
-            start(&pool, id, goal, &model.binding).await?;
+            start(
+                &pool,
+                id,
+                goal,
+                &model.binding,
+                &acceptance,
+                condition,
+                model.local.settings.goal_max_rounds,
+            )
+            .await?;
         }
         ("drive", []) => execution::drive(home, &pool, id).await?,
         ("status", []) => (),
@@ -130,19 +155,30 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
     Ok(())
 }
 
-async fn start(pool: &SqlitePool, id: &str, goal: &str, binding: &Binding) -> Result<()> {
+async fn start(
+    pool: &SqlitePool,
+    id: &str,
+    goal: &str,
+    binding: &Binding,
+    acceptance: &str,
+    condition: Option<&str>,
+    max_rounds: i32,
+) -> Result<()> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let saved: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT c.user_message,r.binding FROM turn_checkpoints c JOIN run_model_routes r ON r.run_id=c.run_id WHERE c.turn_id=?",
+    let saved: Option<(String, Option<String>, String,Option<String>)> = sqlx::query_as(
+        "SELECT c.user_message,r.binding,t.acceptance_json,t.goal_condition FROM turn_checkpoints c JOIN agent_tasks t ON t.id=c.run_id JOIN run_model_routes r ON r.run_id=c.run_id WHERE c.turn_id=?",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
     let input = serde_json::to_string(binding)?;
-    if let Some((original, previous)) = saved {
+    if let Some((original, previous, previous_contract, previous_condition)) = saved {
         ensure!(
-            original == goal && previous.as_deref() == Some(&input),
-            "This run ID already has another assignment or route"
+            original == goal
+                && previous_condition.as_deref() == condition
+                && previous_contract == acceptance
+                && previous.as_deref() == Some(&input),
+            "This run ID already has another assignment, route or acceptance contract"
         );
         return Ok(());
     }
@@ -160,12 +196,12 @@ async fn start(pool: &SqlitePool, id: &str, goal: &str, binding: &Binding) -> Re
             id,
             session_id: Some(id),
             title: goal,
-            goal_condition: None,
+            goal_condition: condition,
             goal_draft: None,
-            acceptance_json: "[]",
+            acceptance_json: acceptance,
             budget_json: "{}",
             cwd: None,
-            max_rounds: 1,
+            max_rounds,
             tier: None,
         },
         None,

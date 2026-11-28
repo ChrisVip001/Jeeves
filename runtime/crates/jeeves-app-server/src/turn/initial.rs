@@ -177,7 +177,13 @@ impl InitialExecution<'_> {
         let plan = super::interruptible(
             frame.interrupt.as_ref(),
             "task planning",
-            load_plan(server, &planner, task.as_ref(), &acceptance),
+            load_plan(
+                &server.steps,
+                server.settings().plan_enabled,
+                &planner,
+                task.as_ref(),
+                &acceptance,
+            ),
         )
         .await
         .flatten();

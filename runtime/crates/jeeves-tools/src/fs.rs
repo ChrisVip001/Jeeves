@@ -12,8 +12,8 @@
 //!   never mid-line; truncation appends `[Use offset=N to continue.]` so the model can
 //!   page by itself instead of guessing at the cut part.
 //! * **Unchanged-content short circuit**: re-reading the same slice of the same file in the
-//!   same session returns an "unchanged" placeholder — repeat reads of one file are the
-//!   model's most common waste; this drops the cost to near zero. Hash in memory, cache only.
+//!   same chat session returns an "unchanged" placeholder — repeat reads of one file are the
+//!   model's most common waste. Task rounds can start with fresh working memory, so they always receive the requested slice.
 //!
 //! Error paths (all follow the "tool errors are `Error:` text" contract):
 //!
@@ -220,6 +220,9 @@ async fn execute_read(
         }
     }
 
+    if ctx.task_run_id.is_some() {
+        return Ok(out);
+    }
     let mut hasher = DefaultHasher::new();
     out.hash(&mut hasher);
     let digest = hasher.finish();

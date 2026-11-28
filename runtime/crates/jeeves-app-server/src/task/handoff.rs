@@ -45,7 +45,7 @@ pub(crate) async fn load(
     let acceptance: Value = serde_json::from_str(&task.acceptance_json).map_err(failed)?;
     let budget: Value = serde_json::from_str(&task.budget_json).map_err(failed)?;
     let previous_checks: Value = serde_json::from_str(&task.checks_json).map_err(failed)?;
-    let plan = crate::turn::plan::restore(&server.steps, &task.id)
+    let plan = jeeves_react_runtime::planning::restore(&server.steps, &task.id)
         .await
         .map_err(failed)?
         .map(|plan| json!({"version":plan.version,"steps":plan.steps}));

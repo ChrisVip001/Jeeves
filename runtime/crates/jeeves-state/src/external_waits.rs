@@ -48,6 +48,19 @@ pub struct ExternalWaits {
     pool: SqlitePool,
 }
 impl ExternalWaits {
+    /// Input remains outstanding until this run actually consumed it.
+    pub async fn awaiting(
+        &self,
+        task_id: &str,
+        run_id: Option<&str>,
+    ) -> anyhow::Result<Option<InputCondition>> {
+        Ok(self.get(task_id).await?.filter(|input| {
+            input.event_id.is_none()
+                || run_id.is_none()
+                || input.consumed_run_id.as_deref() != run_id
+        }))
+    }
+
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
     }

@@ -1,7 +1,6 @@
 //! Turn lifecycle facade; stages share the same fresh/recovered execution contracts.
 
 pub(crate) mod driver;
-mod progress;
 
 mod entry;
 pub(crate) mod initial;
@@ -21,11 +20,8 @@ pub(crate) use lifecycle::fail_turn;
 pub(crate) use lifecycle::new_turn_id;
 use lifecycle::retry_outlet;
 mod accounting;
-pub(crate) use accounting::RoundCtx;
-pub(crate) use accounting::TaskDecision;
-pub(crate) use accounting::account_round;
-pub(crate) use accounting::budget_overrun;
-pub(crate) use accounting::{observe_round, restore_observation};
+pub(crate) use jeeves_react_runtime::settlement::TaskDecision;
+
 pub(crate) use jeeves_react_runtime::meter;
 mod context;
 use context::PRELOOP_TIMEOUT;
@@ -60,8 +56,10 @@ use history::is_context_overflow;
 use history::load_history;
 pub(crate) use history::strip_echoed_footer;
 
-pub(crate) mod plan;
-use plan::load_plan;
+#[cfg(test)]
+#[path = "turn/plan_tests.rs"]
+mod plan_tests;
+use jeeves_react_runtime::planning::load_plan;
 
 pub(crate) mod failure;
 pub(crate) mod operations;
