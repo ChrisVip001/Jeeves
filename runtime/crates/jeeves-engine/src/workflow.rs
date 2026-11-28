@@ -130,18 +130,23 @@ pub struct Decision {
     pub usage: Usage,
 }
 
-pub trait Model {
-    fn decide(
-        &self,
-        goal: &str,
-        observation: Option<&str>,
-        continuation: &[String],
-    ) -> impl Future<Output = Result<Decision>>;
+pub type ModelDecision<'a> = std::pin::Pin<Box<dyn Future<Output = Result<Decision>> + Send + 'a>>;
+
+pub trait Model: Sync {
+    fn decide<'a>(
+        &'a self,
+        goal: &'a str,
+        observation: Option<&'a str>,
+        continuation: &'a [String],
+    ) -> ModelDecision<'a>;
 }
 
-pub enum Driver<'a, M> {
+pub enum Driver<'a> {
     Deterministic(fn(&Run) -> Action),
-    ReAct { model: &'a M, route: &'a str },
+    ReAct {
+        model: &'a dyn Model,
+        route: &'a str,
+    },
 }
 
 pub trait Journal {
@@ -320,11 +325,7 @@ impl Run {
         }
     }
 
-    async fn decide(
-        &mut self,
-        journal: &impl Journal,
-        driver: &Driver<'_, impl Model>,
-    ) -> Result<()> {
+    async fn decide(&mut self, journal: &impl Journal, driver: &Driver<'_>) -> Result<()> {
         let phase = match (&self.assignment.strategy, driver) {
             (Strategy::Copy, Driver::Deterministic(plan)) => self.apply(plan(self))?,
             (
@@ -384,7 +385,7 @@ impl Run {
         &mut self,
         journal: &impl Journal,
         inbox: &impl Inbox,
-        driver: Option<Driver<'_, impl Model>>,
+        driver: Option<Driver<'_>>,
         clock: impl Fn() -> Result<u64>,
     ) -> Result<()> {
         loop {

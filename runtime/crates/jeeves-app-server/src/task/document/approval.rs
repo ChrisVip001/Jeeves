@@ -130,23 +130,18 @@ pub(super) struct ReviewedModel<'a> {
 }
 
 impl jeeves_engine::workflow::Model for ReviewedModel<'_> {
-    async fn decide(
-        &self,
-        goal: &str,
-        source: Option<&str>,
-        continuation: &[String],
-    ) -> Result<jeeves_engine::workflow::Decision> {
-        match self.condition {
-            Some(condition) => {
-                self.model
-                    .decide(
-                        &format!("{goal}\n\nOwner-confirmed completion condition:\n{condition}"),
-                        source,
-                        continuation,
-                    )
-                    .await
-            }
-            None => self.model.decide(goal, source, continuation).await,
-        }
+    fn decide<'a>(
+        &'a self,
+        goal: &'a str,
+        source: Option<&'a str>,
+        continuation: &'a [String],
+    ) -> jeeves_engine::workflow::ModelDecision<'a> {
+        let Some(condition) = self.condition else {
+            return self.model.decide(goal, source, continuation);
+        };
+        Box::pin(async move {
+            let goal = format!("{goal}\n\nOwner-confirmed completion condition:\n{condition}");
+            self.model.decide(&goal, source, continuation).await
+        })
     }
 }

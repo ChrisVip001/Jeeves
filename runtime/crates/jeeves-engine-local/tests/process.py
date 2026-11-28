@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -316,12 +317,75 @@ def evidence(c):
     c.cmd("drive", "R", error="different receiver identity")
 
 
+def build_variant(directory, minimal):
+    args = ["cargo", "build", "--locked", "-p", "jeeves-engine-local", "--message-format=json"]
+    if minimal:
+        args.append("--no-default-features")
+    output = subprocess.check_output(args, text=True)
+    [exe] = [item["executable"] for line in output.splitlines()
+             if (item := json.loads(line)).get("executable") and item["target"]["kind"] == ["bin"]]
+    target = directory / (("minimal-" if minimal else "full-") + Path(exe).name)
+    shutil.copy2(exe, target)
+    return target
+
+
+def switch_builds(root, server):
+    minimal = build_variant(root, minimal=True)
+    full = build_variant(root, minimal=False)
+    for mode in ("copy", "react"):
+        home = root / mode
+        home.mkdir()
+        case = Case(full, home, mode, server)
+        admitted = case.start()
+        case.track()
+        case.binary = minimal
+        assert case.cmd("status", "R") == admitted
+        if mode == "react":
+            case.cmd("start", "new", "react", case.source, "dst", "local", "goal", error="requires the react feature")
+            case.cmd("general", "start", error="requires the react feature")
+            case.cmd("drive", "R", error="requires the react feature")
+            case.cmd("retry-model", "R", admitted["revision"], error="requires the react feature")
+            assert case.cmd("status", "R") == admitted and not server.requests
+            assert not (case.root / "general").exists()
+            assert case.query("runs.sqlite", "SELECT id FROM runs") == [("R",)]
+            case.binary = full
+        proposal = case.proposal()
+        case.binary = minimal
+        if mode == "react":
+            case.cmd("approve", "R", proposal["revision"], proposal["approvalDigest"], error="requires the react feature")
+            assert case.cmd("status", "R") == proposal
+            case.binary = full
+            approved = case.review(proposal)
+            case.binary = minimal
+            case.cmd("drive", "R", error="requires the react feature")
+            assert case.effects() == 0
+            assert case.review(approved, "deny")["phase"] == "Denied"
+            case.binary = full
+            assert case.cmd("drive", "R")["phase"] == "Denied"
+            assert case.effects() == 0 and len(server.requests) == 2
+        else:
+            settings = home / "settings.json"
+            settings.write_text('{"writeEnabled": "bad"}')
+            case.cmd("approve", "R", proposal["revision"], proposal["approvalDigest"], error="invalid JSON data")
+            assert case.cmd("status", "R") == proposal and case.effects() == 0
+            settings.write_text("{}")
+            case.review(proposal)
+            case.binary = full
+            delivered = case.verified(0)
+            case.binary = minimal
+            assert case.verified(0) == delivered
+    print("PASS two builds, shared copy receipt, unsupported model execution held, revocation honored")
+
+
 if __name__ == "__main__":
-    binary, scenario, mode = sys.argv[1:]
     with tempfile.TemporaryDirectory() as home, ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
         server.requests, server.hold, server.invalid, server.reject_parameter = [], False, False, False
         server.arrived, server.release = threading.Event(), threading.Event()
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        if sys.argv[1:] == ["--builds"]:
+            switch_builds(Path(home), server)
+            sys.exit(0)
+        binary, scenario, mode = sys.argv[1:]
         c = Case(binary, Path(home), mode, server)
         if scenario.startswith("crash-"):
             crash(c, accepted=scenario == "crash-after")

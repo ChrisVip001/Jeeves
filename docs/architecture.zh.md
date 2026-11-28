@@ -91,7 +91,8 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 engine, evidence, schedule, workspace, protocol-noop-macros → ∅
 state      → engine, evidence, workspace
 react-runtime → config, engine, evidence, loop, protocol, provider, state, tools
-engine-local → config, engine, loop, mcp, provider, react-runtime, state, tools
+engine-local → config, engine
+engine-local [react] → loop, mcp, provider, react-runtime, state, tools
 protocol   → protocol-noop-macros, settings
 config     → settings
 settings   → ∅

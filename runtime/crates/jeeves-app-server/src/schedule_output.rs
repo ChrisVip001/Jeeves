@@ -1,7 +1,7 @@
 //! Deliver a frozen scheduled result through the Engine using the standing local outbox grant.
 use anyhow::{Result, ensure};
 use jeeves_engine::workflow::{Assignment, Driver, Journal, Phase, Run, Strategy};
-use jeeves_engine_local::{FileInbox, React, copy_document};
+use jeeves_engine_local::{FileInbox, copy_document};
 use jeeves_state::schedule_completions::{ScheduleCompletions, ScheduleOutputRow};
 use std::path::Path;
 
@@ -63,7 +63,7 @@ async fn materialize(
         run.drive(
             &journal,
             &inbox,
-            Some(Driver::<React>::Deterministic(copy_document)),
+            Some(Driver::Deterministic(copy_document)),
             clock,
         )
         .await?;

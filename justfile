@@ -120,6 +120,10 @@ test-research-publication:
 smoke-runtime-contract: build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-runtime-contract.py
 
+smoke-engine-builds:
+    cargo test --locked -p jeeves-engine-local --no-default-features
+    {{ python }} {{ justfile_directory() }}/runtime/crates/jeeves-engine-local/tests/process.py --builds
+
 smoke-general-react:
     cargo build --locked -p jeeves-cli -p jeeves-engine-local
     {{ python }} {{ justfile_directory() }}/scripts/smoke-general-react.py
@@ -404,7 +408,7 @@ eval-responsibility:
 
 # ---- Run all checks in one command ----------------------------------------------
 # gate sits last: beyond green tests and lint, the deterministic eval must also pass 100%.
-check: fmt-check go-check check-app-server-schema check-architecture check-comments check-doc-paths check-doc-links check-env-reads check-tool-docs check-config-docs check-i18n ts-check eval eval-replay eval-morning-briefing eval-responsibility
+check: fmt-check go-check check-app-server-schema check-architecture smoke-engine-builds check-comments check-doc-paths check-doc-links check-env-reads check-tool-docs check-config-docs check-i18n ts-check eval eval-replay eval-morning-briefing eval-responsibility
     cd {{ root }} && cargo clippy --workspace --all-targets -- -D warnings
     cd {{ root }} && cargo test --workspace
 

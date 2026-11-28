@@ -2,7 +2,7 @@
 use crate::{EventSink, Server};
 use anyhow::{Context, Result, ensure};
 use jeeves_engine::workflow::{Assignment, Driver, Inbox, Journal, Phase, Run, Strategy};
-use jeeves_engine_local::{LocalInbox, React, copy_document};
+use jeeves_engine_local::{LocalInbox, copy_document};
 use jeeves_state::{responsibilities::Responsibilities, responsibility_runs};
 use sqlx::SqlitePool;
 
@@ -249,7 +249,7 @@ impl PeriodicJob<'_> {
             run.drive(
                 &self.journal,
                 inbox,
-                Some(Driver::<React>::Deterministic(copy_document)),
+                Some(Driver::Deterministic(copy_document)),
                 clock,
             )
             .await?;

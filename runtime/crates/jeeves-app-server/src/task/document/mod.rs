@@ -350,8 +350,7 @@ async fn drive(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
         drop(slot);
         control.lock().await
     } else {
-        run.drive(&journal, &inbox, None::<Driver<'_, React>>, clock)
-            .await?;
+        run.drive(&journal, &inbox, None, clock).await?;
         held
     };
     if !server

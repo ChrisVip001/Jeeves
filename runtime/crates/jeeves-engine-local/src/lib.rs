@@ -1,7 +1,9 @@
 //! Standalone command host. The local OS account owns the Engine home and its human review interface.
 mod file_inbox;
+#[cfg(feature = "react")]
 mod general;
 pub use file_inbox::FileInbox;
+#[cfg(feature = "react")]
 mod react;
 mod store;
 
@@ -9,6 +11,7 @@ use anyhow::{Context, Result, bail, ensure};
 use jeeves_engine::workflow::{
     Action, Assignment, Driver, MAX_DOCUMENT_BYTES, Phase, Run, Strategy, digest,
 };
+#[cfg(feature = "react")]
 pub use react::React;
 use serde_json::json;
 use std::{
@@ -19,16 +22,29 @@ use std::{
 pub use store::LocalInbox;
 use store::Runs;
 
-const USAGE: &str = "start ID copy SOURCE DEST | start ID react SOURCE DEST PROFILE GOAL | drive ID | status ID | approve ID REV DIGEST | deny ID REV DIGEST | retry-model ID REV | read ID | general start|drive|status|reconcile ...";
+const USAGE: &str = "start ID copy SOURCE DEST | drive ID | status ID | approve ID REV DIGEST | deny ID REV DIGEST | read ID";
+#[cfg(feature = "react")]
+const MODEL_USAGE: &str = " | start ID react SOURCE DEST PROFILE GOAL | retry-model ID REV | general start|drive|status|reconcile ...";
+#[cfg(not(feature = "react"))]
+const MODEL_USAGE: &str = "";
 
 pub async fn command(home: &Path, args: &[String]) -> Result<()> {
+    #[cfg(feature = "react")]
     if let Some((cmd, rest)) = args.split_first()
         && cmd == "general"
     {
         return general::command(home, rest).await;
     }
+    #[cfg(not(feature = "react"))]
+    if matches!(
+        args.first().map(String::as_str),
+        Some("general" | "retry-model")
+    ) || matches!(args, [cmd, _, strategy, ..] if cmd == "start" && strategy == "react")
+    {
+        bail!("This command requires the react feature");
+    }
     let [cmd, id, rest @ ..] = args else {
-        bail!("{USAGE}");
+        bail!("{USAGE}{MODEL_USAGE}");
     };
     let dir = home.join("engine");
     let start = cmd == "start";
@@ -53,16 +69,17 @@ pub async fn command(home: &Path, args: &[String]) -> Result<()> {
     };
     let mut run = if start {
         let [mode, source, destination, options @ ..] = rest else {
-            bail!("{USAGE}");
+            bail!("{USAGE}{MODEL_USAGE}");
         };
         let strategy = match (mode.as_str(), options) {
             ("copy", []) => Strategy::Copy,
+            #[cfg(feature = "react")]
             ("react", [profile, goal]) => Strategy::React {
                 profile: profile.clone(),
                 route: React::open(home, profile)?.route,
                 goal: goal.clone(),
             },
-            _ => bail!("{USAGE}"),
+            _ => bail!("{USAGE}{MODEL_USAGE}"),
         };
         let mut snapshot = String::new();
         File::open(source)?
@@ -80,6 +97,12 @@ pub async fn command(home: &Path, args: &[String]) -> Result<()> {
     } else {
         runs.load(id).await?
     };
+    #[cfg(not(feature = "react"))]
+    if !matches!(run.assignment.strategy, Strategy::Copy)
+        && matches!(cmd.as_str(), "drive" | "approve")
+    {
+        bail!("This run requires the react feature");
+    }
     match (cmd.as_str(), rest) {
         ("start", _) | ("status", []) => {}
         ("drive", []) => {
@@ -88,9 +111,11 @@ pub async fn command(home: &Path, args: &[String]) -> Result<()> {
                 inbox.id == run.assignment.inbox,
                 "different receiver identity"
             );
+            #[cfg(feature = "react")]
             let model;
             let driver = match (&run.phase, &run.assignment.strategy) {
                 (Phase::Ready, Strategy::Copy) => Some(Driver::Deterministic(copy_document)),
+                #[cfg(feature = "react")]
                 (Phase::Ready, Strategy::React { profile, .. }) => {
                     model = React::open(home, profile)?;
                     Some(Driver::ReAct {
@@ -121,6 +146,7 @@ pub async fn command(home: &Path, args: &[String]) -> Result<()> {
             )
             .await?
         }
+        #[cfg(feature = "react")]
         ("retry-model", [revision]) => run.retry_model(&runs, revision.parse()?).await?,
         ("read", []) => {
             let Phase::Delivered(receipt) = &run.phase else {
@@ -130,7 +156,7 @@ pub async fn command(home: &Path, args: &[String]) -> Result<()> {
             print!("{}", inbox.read_delivered(run.prepared()?, receipt).await?);
             return Ok(());
         }
-        _ => bail!("{USAGE}"),
+        _ => bail!("{USAGE}{MODEL_USAGE}"),
     }
     print_status(&run)
 }

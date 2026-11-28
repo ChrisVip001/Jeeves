@@ -106,7 +106,8 @@ The arrows show direct production dependencies within the workspace. Names omit 
 engine, evidence, schedule, workspace, protocol-noop-macros → ∅
 state      → engine, evidence, workspace
 react-runtime → config, engine, evidence, loop, protocol, provider, state, tools
-engine-local → config, engine, loop, mcp, provider, react-runtime, state, tools
+engine-local → config, engine
+engine-local [react] → loop, mcp, provider, react-runtime, state, tools
 protocol   → protocol-noop-macros, settings
 config     → settings
 settings   → ∅

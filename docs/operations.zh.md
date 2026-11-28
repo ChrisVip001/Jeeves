@@ -32,6 +32,8 @@ jeeves engine read inventory-01
 
 若需要根据目标改写原文，第一条改用 `jeeves engine start inventory-01 react inventory.txt stockroom PROFILE '用一句话概括库存'`。`PROFILE` 是本机用户自有模型档案的 ID。模型通过工具读取源文档并提出结果，最多预留六次请求；模型线路在准入时固定。复制流程无需模型配置。两条路径接受最多 64 KiB 的 UTF-8 源文档，交付同样有 64 KiB 上限。直接构建独立命令用 `cargo build --locked -p jeeves-engine-local`，将示例中的 `jeeves engine` 替换为 `target/debug/jeeves-engine-local`。
 
+仅部署确定性文档复制时，可用 `cargo build --locked -p jeeves-engine-local --no-default-features` 构建同一命令。两个构建可在同一 `JEEVES_HOME` 下接续复制任务，使用原审批和收件回执。最小构建允许查看模型任务和撤销待发送的许可；启动、批准或继续模型执行需要带默认功能的构建。
+
 `status ID` 展示当前版本、操作、人工决定和按决策轮次记录的模型尝试。`deny ID REV DIGEST` 可在派发前拒绝或撤销许可。一次批准的有效期取自审批超时配置。若进程在接收端附近退出，重启后运行 `drive ID` 对账。已收件时直接结算，确认缺件后回到审批，证据冲突或接收端身份变化时保留待核对状态。模型请求中断会保留未知用量；操作人可用 `retry-model ID REV` 授权再次尝试，再运行 `drive ID`。
 
 `engine/runs.sqlite` 保存执行检查点，`engine/inbox.sqlite` 保存接收端身份、交付正文与回执。两者都属于该本地账号。目的地是收件箱内的标签。回执证明指定正文已写入该处，实际人工阅读或外部渠道送达各需独立证据。

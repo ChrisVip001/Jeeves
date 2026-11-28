@@ -16,6 +16,7 @@ WORKDIR /src
 # change does not rebuild every dependency.
 COPY Cargo.toml Cargo.lock ./
 COPY runtime/crates/jeeves-agent/Cargo.toml ./runtime/crates/jeeves-agent/
+COPY runtime/crates/jeeves-react-runtime/Cargo.toml ./runtime/crates/jeeves-react-runtime/
 COPY runtime/crates/jeeves-research-pack/Cargo.toml ./runtime/crates/jeeves-research-pack/
 COPY runtime/crates/jeeves-document-pack/Cargo.toml ./runtime/crates/jeeves-document-pack/
 COPY runtime/crates/jeeves-records-pack/Cargo.toml ./runtime/crates/jeeves-records-pack/
@@ -37,6 +38,7 @@ COPY runtime/crates/jeeves-memory/Cargo.toml ./runtime/crates/jeeves-memory/
 COPY runtime/crates/jeeves-ops/Cargo.toml ./runtime/crates/jeeves-ops/
 COPY protocol/Cargo.toml ./protocol/
 COPY protocol/noop-macros/Cargo.toml ./protocol/noop-macros/
+COPY protocol/settings/Cargo.toml ./protocol/settings/
 COPY runtime/crates/jeeves-provider/Cargo.toml ./runtime/crates/jeeves-provider/
 
 COPY runtime/crates/jeeves-schedule/Cargo.toml ./runtime/crates/jeeves-schedule/
@@ -46,7 +48,7 @@ COPY runtime/crates/jeeves-tools/Cargo.toml ./runtime/crates/jeeves-tools/
 # Every library crate gets an empty lib.rs and the CLI an empty main. Our own stub crates
 # may fail to link against each other; `|| true` is fine because only the dependency
 # artefacts are wanted from this step.
-RUN for crate in runtime/crates/jeeves-*/ protocol/ protocol/noop-macros/; do mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
+RUN for crate in runtime/crates/jeeves-*/ protocol/ protocol/noop-macros/ protocol/settings/; do mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
     && rm runtime/crates/jeeves-cli/src/lib.rs \
     && echo 'fn main() {}' > runtime/crates/jeeves-cli/src/main.rs \
     && cargo build --release --locked -p jeeves-cli || true

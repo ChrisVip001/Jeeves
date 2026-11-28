@@ -63,7 +63,12 @@ def check_crate_edges() -> None:
     )
     packages = json.loads(result.stdout)["packages"]
     members = {p["name"] for p in packages}
+    cache_stage = (ROOT / "Dockerfile").read_text().split("COPY runtime ./runtime")[0]
+    copied = set(re.findall(r"^COPY (\S+/Cargo\.toml) ", cache_stage, re.MULTILINE))
     for package in packages:
+        manifest = rel(Path(package["manifest_path"]))
+        if manifest not in copied:
+            errors.append(f"Docker dependency build is missing the workspace manifest {manifest}")
         name = package["name"]
         crate = name.removeprefix("jeeves-")
         if crate not in PRODUCTION:
@@ -82,6 +87,23 @@ def check_crate_edges() -> None:
                               "move the implementation to its owning layer or revise the documented boundary")
 
 
+def check_minimal_engine() -> None:
+    host = "jeeves-engine-local"
+    result = subprocess.run(
+        ["cargo", "tree", "--locked", "-p", host, "--no-default-features", "--edges",
+         "normal,build", "--prefix", "none", "--format", "{p}|{f}"],
+        cwd=ROOT, check=True, capture_output=True, text=True,
+    )
+    allowed = {host, "jeeves-engine", "jeeves-config", "jeeves-settings"}
+    for row in set(result.stdout.splitlines()):
+        package, features = row.split("|", 1)
+        name = package.split()[0]
+        if name.startswith("jeeves-") and name not in allowed:
+            errors.append(f"{host}: the minimal build links {name}; put that capability behind a feature")
+        if name in allowed and features.removesuffix(" (*)").strip():
+            errors.append(f"{host}: unexpected minimal build features for {name}: {features}")
+
+
 def check_round_storage() -> None:
     runtime = ROOT / "runtime/crates/jeeves-react-runtime/src"
     for src in [runtime / "driver.rs", *(runtime / "driver").rglob("*.rs")]:
@@ -90,7 +112,7 @@ def check_round_storage() -> None:
 
 
 def check_platform_cfg() -> None:
-    sources = [*ROOT.glob("runtime/crates/*/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/noop-macros/src/**/*.rs")]
+    sources = [*ROOT.glob("runtime/crates/*/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
     for src in sorted(sources):
         path = rel(src)
         if path in CFG_ALLOWLIST:
@@ -146,6 +168,7 @@ def check_desktop_imports() -> None:
 
 def main() -> None:
     check_crate_edges()
+    check_minimal_engine()
     check_round_storage()
     check_platform_cfg()
     check_ts_edges()

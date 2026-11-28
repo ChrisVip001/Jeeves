@@ -1,6 +1,6 @@
 //! One provider decision consumes the committed source observation and proposes one action.
 use anyhow::{Context, Result, bail, ensure};
-use jeeves_engine::workflow::{Action, Decision, Model, Usage};
+use jeeves_engine::workflow::{Action, Decision, Model, ModelDecision, Usage};
 use jeeves_provider::{
     ContentBlock, CreateRequest, Message, Resolved, Role, StopReason, ToolSchema,
 };
@@ -30,10 +30,8 @@ impl React {
             route: local.route,
         })
     }
-}
 
-impl Model for React {
-    async fn decide(
+    async fn propose(
         &self,
         goal: &str,
         observation: Option<&str>,
@@ -109,5 +107,16 @@ impl Model for React {
                 output_tokens: (!response.usage.incomplete).then_some(response.usage.output_tokens),
             },
         })
+    }
+}
+
+impl Model for React {
+    fn decide<'a>(
+        &'a self,
+        goal: &'a str,
+        observation: Option<&'a str>,
+        continuation: &'a [String],
+    ) -> ModelDecision<'a> {
+        Box::pin(self.propose(goal, observation, continuation))
     }
 }
