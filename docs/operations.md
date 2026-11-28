@@ -379,23 +379,20 @@ Recovery of a task after a restart still waits on worker slot 0, so with several
 
 ## Schedule recovery and delivery
 
-Task and schedule completion notifications use a stable receipt key when entering the local webhook outbox. Reopening the producer after enqueue or after confirmed delivery cannot create a second local notice. A receiver that accepted the HTTP request just before its response was lost may still see a duplicate.
+A generic cron job keeps its original scheduled minute across catch-up and restart. Admission commits its wake, Task, Run, checkpoint and any matching one-shot removal together. A signed event commits its cursor, identity and each authorized assignment together. Delivering the same signed event again returns a duplicate receipt. Reusing its identity with different content or a different cursor is rejected.
 
-A machine that sleeps while the Runtime keeps its process is not a process that was down. The scheduler notices that an entire scheduled minute passed between two observations and runs one reconcile pass over the gap with the same rules as startup catch-up: the latest missed, unclaimed trigger fires once (never a chain, at most seven days back); a job with `catch_up` off is reported on stderr and not run; a claimed, unsettled trigger is never replayed. Waits declared with `task/wait` already poll the wall clock every second, so a deadline that passed during sleep is handled on the first poll after wake.
-
-Catch-up uses the originally scheduled minute as its occurrence ID. Admitting a job commits the claim, wake and matching one-shot removal together. Recording its output and settling its wake also share a transaction.
-
-`catch_up` only covers missed triggers that were never claimed. An unsettled claimed trigger may already have produced external effects: restart does not replay it, and later minutes cannot overwrite it. Stop the Runtime, review the actual effects, then run:
+The Engine can replace an expired worker before execution starts. After dispatch it recovers a stored result. If the worker disappeared before recording the outcome, the occurrence goes to review and further execution stops. For cron, review the effects and stop the Runtime before using the acknowledgement command to release the held minute. Other jobs continue.
 
 ```sh
+jeeves schedule history morning-news
+jeeves schedule history expense-inbox
+jeeves schedule history expense-alert
 jeeves schedule acknowledge morning-news
 ```
 
-Every firing is first recorded in the wake inbox under the key `schedule:<name>:<minute>`; a repeated key is skipped with a stderr line and a notification, never silently. After a restart a firing that was claimed but not settled moves to `reconcile` and is never redelivered. It blocks only its own job until acknowledged; other scheduled jobs keep firing.
+The history command works while the Runtime is open. Use the cron name for per-minute outcomes, the signed source name for event IDs and duplicate counts, and the responsibility ID for each action's result or skip reason. The scheduler considers up to seven days of missed minutes and can catch up the latest eligible one. It records minutes skipped by catch-up policy or a preceding claim. Historical event receipts created before disposition tracking show their original identity with limited detail.
 
-This releases the reviewed old claim without replaying it; future authorized triggers may proceed. Do not bypass an unreviewed outcome by deleting state, changing the clock or repeatedly starting it. Failed claim persistence prevents model execution.
-
-SQLite stores the result, settlement and delivery intent. A failed outbox write retries from stored content; different existing content is retained for review rather than replacing human edits. With notifications enabled, enqueue follows confirmed file delivery and stays tied to the original configured destination across retries/restart. `produced` denotes generated output, not domain acceptance or user readership.
+For file delivery the Engine verifies the existing file against stored content after restart. Conflicting file contents require review. With cron delivery set to `notify`, a produced report goes to the outbox first. The Runtime then reserves one request to the original configured webhook. A missing response or interrupted dispatch remains visible in history for receiver-side verification. Ordinary task notifications and previously queued webhook notices retain their existing retry policy.
 
 ## Browser hold across a restart
 

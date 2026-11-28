@@ -30,7 +30,7 @@ Use `jeeves engine` to assign a local document transformation or copy, review th
 
 Assign a tool task from the main chat and approve its exact outgoing arguments in Work. The standalone Engine accepts the same task lifecycle. If the receiver’s answer goes missing, the task waits for you to check its inbox. A confirmed send is carried into the final receipt. With a file acceptance condition, a failed check returns the assignment to the same run for correction. The verified result has one final receipt. While a task is paused, matching input is saved for its original run to use when you resume. [Standalone general tool tasks](docs/operations.md#standalone-general-tool-tasks)
 
-Work keeps one draft per research reporting period. The model writes from verified excerpts, and you review the exact report before it goes to Feishu. Scheduled reminders in main chat include a message receipt in Work. Feishu reminders ask for approval per delivery. A schedule with only a purpose records a wake for review. [Recurring work](docs/operations.md#recurring-work-upgrades)
+Work keeps one draft per research reporting period. The model writes from verified excerpts, and you review the exact report before it goes to Feishu. Scheduled reminders in main chat include a message receipt in Work. Feishu reminders ask for approval per delivery. A schedule with only a purpose records a wake for review. Use `jeeves schedule history` to inspect cron and signed-event outcomes and skipped triggers. [Recurring work](docs/operations.md#recurring-work-upgrades)
 
 Restarted tasks retain the model profile originally selected for the run.
 
