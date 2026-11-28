@@ -483,3 +483,41 @@ async fn a_corrupt_job_checkpoint_is_reviewed_atomically_and_can_be_retried() {
     );
     assert_eq!(mock.received.lock().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn cancellation_receipt_and_wait_roll_back_when_run_close_fails() {
+    let (server, mock, _home) = fixture().await;
+    let (sink, _receiver) = EventSink::channel();
+    let query = || async {
+        sqlx::query_as::<_,(String,String,String,String,i64)>(
+            "SELECT t.status,r.status,c.status,w.state,(SELECT count(*) FROM task_completions WHERE task_id=t.id AND run_id=r.id AND status='cancelled')
+             FROM agent_tasks t JOIN task_job_waits w ON w.task_id=t.id JOIN task_runs r ON r.id=w.run_id
+             JOIN turn_checkpoints c ON c.run_id=r.id WHERE t.id='waiting-task'").fetch_one(&server.pool).await.unwrap()
+    };
+    let before = query().await;
+    let params = || jeeves_protocol::TaskActionParams {
+        task_id: "waiting-task".into(),
+        reason: Some("owner stop".into()),
+    };
+    sqlx::query("CREATE TRIGGER reject_cancel BEFORE UPDATE OF status ON task_runs WHEN NEW.status='cancelled' BEGIN SELECT RAISE(ABORT,'run write fault'); END").execute(&server.pool).await.unwrap();
+    assert!(crate::task::cancel(&server, &sink, params()).await.is_err());
+    assert_eq!(query().await, before);
+    sqlx::query("DROP TRIGGER reject_cancel")
+        .execute(&server.pool)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        crate::task::cancel(&server, &sink, params()).await.unwrap();
+    }
+    assert_eq!(
+        query().await,
+        (
+            "cancelled".into(),
+            "cancelled".into(),
+            "abandoned".into(),
+            "cancelled".into(),
+            1
+        )
+    );
+    assert_eq!(mock.received.lock().unwrap().len(), 1);
+}

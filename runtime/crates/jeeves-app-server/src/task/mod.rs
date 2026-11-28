@@ -815,41 +815,21 @@ pub(crate) async fn cancel(
             task: view(server, &reload(server, &row.id).await?).await?,
         });
     }
-    let waits = jeeves_state::waits::JobWaits::new(server.pool.clone());
-
     if row.status.is_terminal() {
         return Ok(TaskEnvelope {
             task: view(server, &row).await?,
         });
     }
     let reason = params.reason.as_deref().unwrap_or("cancelled by the user");
+    server
+        .tasks
+        .cancel(&row.id, reason)
+        .await
+        .map_err(|e| invalid(format!("The cancellation was not recorded: {e}")))?;
     server.browser.stop_task(&row.id, true).await;
     if let Some(turn_id) = &row.current_turn_id {
         server.interrupt_turn(turn_id);
-        if let Err(e) = server.checkpoints.finish(turn_id, "abandoned").await {
-            eprintln!(
-                "(jeeves) the checkpoint was not marked when cancelling (the cancellation itself is unaffected): {e}"
-            );
-        }
     }
-    server
-        .tasks
-        .finish(&row.id, TaskStatus::Cancelled)
-        .await
-        .map_err(|e| invalid(format!("the cancellation was not recorded: {e}")))?;
-    if let Err(e) = waits.cancel(&row.id).await {
-        eprintln!(
-            "(jeeves) cancelled task {} still has a job wait to clean up: {e}",
-            row.id
-        );
-    }
-    if let Err(error) = jeeves_state::external_waits::ExternalWaits::new(server.pool.clone())
-        .cancel(&row.id)
-        .await
-    {
-        eprintln!("(jeeves) cancelled task input wait could not be closed: {error}");
-    }
-
     if let (Some(host), Ok(jobs)) = (
         &server.jobs,
         jeeves_state::Jobs::new(server.pool.clone())
@@ -860,17 +840,6 @@ pub(crate) async fn cancel(
             if let Err(e) = host.kill(&job.owner, &job.id).await {
                 eprintln!("(jeeves) task job {} could not be stopped: {e}", job.id);
             }
-        }
-    }
-    if let Ok(runs) = server.runs.list_by_task(&row.id, 50).await {
-        for run in runs
-            .iter()
-            .filter(|run| matches!(run.status.as_str(), "running" | "waiting" | "suspended"))
-        {
-            let _ = server
-                .runs
-                .close(&run.id, jeeves_state::RunStatus::Cancelled, Some(reason))
-                .await;
         }
     }
     let row = reload(server, &row.id).await?;

@@ -318,6 +318,29 @@ impl Tasks {
         Ok(changed == 1)
     }
 
+    /// Cancel the latest active execution, including tasks still waiting for their first run.
+    pub async fn cancel(&self, task: &str, reason: &str) -> Result<()> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let owner: Option<(String,String)> = sqlx::query_as(
+            "SELECT id,status FROM task_runs WHERE task_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1"
+        ).bind(task).fetch_optional(&mut *tx).await?;
+        let run = owner
+            .as_ref()
+            .filter(|(_, status)| matches!(status.as_str(), "running" | "waiting" | "suspended"))
+            .map(|(id, _)| id.as_str());
+        Self::finish_run_on(
+            &mut tx,
+            task,
+            TaskStatus::Cancelled,
+            Some(reason),
+            run,
+            None,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Terminal state: `done` / `failed` / `cancelled`. Closes the row and stamps the time.
     pub async fn finish(&self, id: &str, status: TaskStatus) -> Result<()> {
         self.finish_with_reason(id, status, None).await
@@ -396,6 +419,39 @@ impl Tasks {
             );
         }
 
+        if let Some(run) = run_id {
+            sqlx::query("UPDATE agent_tasks SET current_turn_id=(SELECT COALESCE(turn_id,id) FROM task_runs WHERE id=?) WHERE id=? AND current_turn_id IS NULL")
+                .bind(run).bind(id).execute(&mut **tx).await?;
+        }
+        if status == TaskStatus::Cancelled {
+            sqlx::query(
+                "UPDATE task_runs SET status='cancelled',stop_reason=?,ended_at=datetime('now')
+                WHERE task_id=? AND status IN ('running','waiting','suspended')",
+            )
+            .bind(reason)
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+            sqlx::query("UPDATE turn_checkpoints SET status='abandoned',updated_at=datetime('now')
+                WHERE run_id IN (SELECT id FROM task_runs WHERE task_id=?) AND status IN ('open','suspended','waiting_input','waiting_jobs')")
+                .bind(id).execute(&mut **tx).await?;
+            sqlx::query(
+                "UPDATE task_job_waits SET state='cancelled' WHERE task_id=? AND state='waiting'",
+            )
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+            sqlx::query(
+                "UPDATE task_input_waits SET state='cancelled' WHERE task_id=? AND state='waiting'",
+            )
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+            sqlx::query("DELETE FROM task_pause_fences WHERE task_id=?")
+                .bind(id)
+                .execute(&mut **tx)
+                .await?;
+        }
         if status == TaskStatus::Done {
             crate::verification::Verifications::require_completion(tx, id, run_id).await?;
         }
