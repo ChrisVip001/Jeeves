@@ -1,6 +1,6 @@
 //! Evaluate a human-owned goal against the recorded conversation without tools.
 use jeeves_provider::{ContentBlock, CreateRequest, Message, Resolved};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// How many characters of transcript the judge may read at most (a cheap model, but not free).
 const JUDGE_TRANSCRIPT_CHARS: usize = 8_000;
@@ -21,9 +21,11 @@ pub async fn judge(
     condition: &str,
     transcript: &str,
 ) -> Result<Judgement, String> {
-    let system = "You are deciding whether a long-running goal has been met. Judge only from the conversation record you were given — you cannot call tools, and you should not do the work yourself.\nReply with one JSON object and nothing else:\n{\"ok\": bool, \"impossible\": bool, \"reason\": \"one sentence\"}\nok means the goal has been met; impossible means it cannot be done under the current conditions. They cannot both be true. reason states the evidence in one sentence, in English.";
-    let looked: String = transcript.chars().take(JUDGE_TRANSCRIPT_CHARS).collect();
-    let user = format!("Goal: {condition}\n\nConversation record:\n{looked}");
+    let system = "You are deciding whether a long-running goal has been met. Use the assignment, the recorded exchanges and the current reply as evidence. If omitted history is needed to verify the goal, mark it unmet. You cannot call tools or do the work yourself.\nReply with one JSON object and nothing else:\n{\"ok\": bool, \"impossible\": bool, \"reason\": \"one sentence\"}\nok means the goal has been met; impossible means it cannot be done under the current conditions. They cannot both be true. reason states the evidence in one sentence, in English.";
+    if transcript.chars().count() > JUDGE_TRANSCRIPT_CHARS {
+        return Err("Conversation record exceeds the goal judge's evidence limit".into());
+    }
+    let user = format!("Goal: {condition}\n\nConversation record:\n{transcript}");
 
     let response = resolved
         .client
@@ -83,16 +85,60 @@ pub async fn judge(
     })
 }
 
-/// Give the tool-free judge the recent conversation and the current reply.
-pub(crate) fn judge_transcript(history: &[(String, String)], reply: &str) -> String {
-    if history.is_empty() {
-        return format!("assistant: {reply}");
+/// Keep the assignment and candidate reply intact. Add complete exchanges, newest first
+/// by priority and chronological in the record sent to the judge.
+pub(crate) fn judge_transcript(
+    assignment: &str,
+    history: &[(String, String)],
+    reply: &str,
+) -> Result<String, String> {
+    let encode = |start: usize| {
+        let exchanges: Vec<_> = history[start..]
+            .iter()
+            .map(|(question, answer)| json!({"user": question, "assistant": answer}))
+            .collect();
+        json!({
+            "assignment": assignment, "reply": reply, "recentExchanges": exchanges,
+            "earlierExchangesOmitted": start != 0,
+        })
+        .to_string()
+    };
+    let mut record = encode(history.len());
+    if record.chars().count() > JUDGE_TRANSCRIPT_CHARS {
+        return Err("Assignment and current reply exceed the goal judge's evidence limit".into());
     }
-    let mut out = String::new();
-    let recent = history.len().saturating_sub(8);
-    for (role, content) in &history[recent..] {
-        out.push_str(&format!("{role}: {content}\n"));
+    for start in (history.len().saturating_sub(8)..history.len()).rev() {
+        let candidate = encode(start);
+        if candidate.chars().count() > JUDGE_TRANSCRIPT_CHARS {
+            break;
+        }
+        record = candidate;
     }
-    out.push_str(&format!("assistant: {reply}"));
-    out
+    Ok(record)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_an_oversized_current_reply_or_assignment_before_judging() {
+        let oversized = "文".repeat(JUDGE_TRANSCRIPT_CHARS);
+        assert!(judge_transcript("short", &[], &oversized).is_err());
+        assert!(judge_transcript(&oversized, &[], "short").is_err());
+    }
+
+    #[test]
+    fn keeps_at_most_eight_complete_exchanges_in_order() {
+        let history: Vec<_> = (0..12)
+            .map(|n| (format!("q{n}"), format!("a{n}")))
+            .collect();
+        let record: Value =
+            serde_json::from_str(&judge_transcript("job", &history, "done").unwrap()).unwrap();
+        let exchanges = record["recentExchanges"].as_array().unwrap();
+        assert_eq!(exchanges.len(), 8);
+        assert_eq!(exchanges[0], json!({"user":"q4", "assistant":"a4"}));
+        assert_eq!(exchanges[7], json!({"user":"q11", "assistant":"a11"}));
+        assert_eq!(record["earlierExchangesOmitted"], true);
+    }
 }

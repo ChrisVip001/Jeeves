@@ -209,22 +209,25 @@ pub(super) async fn assess<H: RoundHost>(
         );
     };
 
-    let history = match ctx.ledger.recent_history().await {
-        Ok(history) => history,
-        Err(error) => {
-            let reason = format!("Cannot read goal history: {error}");
-            host.goal(goal_rounds, "blocked", &reason);
-            return Action::Stop(TaskDecision::NeedsAttention(reason), Some("blocked".into()));
-        }
-    };
-    let transcript = crate::judge::judge_transcript(&history, &result.reply);
-    let judgement = match crate::judge::judge(ctx.judge, condition, &transcript).await {
+    let judgement = async {
+        let history = ctx
+            .ledger
+            .recent_history()
+            .await
+            .map_err(|e| format!("Cannot read goal history: {e}"))?;
+        let transcript = crate::judge::judge_transcript(ctx.assignment, &history, &result.reply)?;
+        crate::judge::judge(ctx.judge, condition, &transcript)
+            .await
+            .map_err(|why| format!("Judge failure: {why}"))
+    }
+    .await;
+    let judgement = match judgement {
         Ok(judgement) => judgement,
         Err(why) => {
             host.goal(goal_rounds, "blocked", &why);
             eprintln!("(jeeves) goal loop stopped: {why}");
             return Action::Stop(
-                TaskDecision::NeedsAttention(format!("Judge failure: {why}")),
+                TaskDecision::NeedsAttention(why),
                 Some("blocked".to_string()),
             );
         }

@@ -40,6 +40,13 @@ class Model(contracts.Fixture):
         if "You are deciding whether a long-running goal" in str(
             request["messages"][0]
         ):
+            if getattr(self, "inspect_goal_record", False):
+                record = json.loads(messages[-1]["content"].split("Conversation record:\n", 1)[1])
+                assert record["assignment"] == GOAL
+                assert "库存文件已写入" in record["reply"]
+                assert {"user": "保留最新批注", "assistant": "收到批注"} in record["recentExchanges"]
+                assert record["earlierExchangesOmitted"] and "旧" * 20 not in str(record)
+                assert len(json.dumps(record, ensure_ascii=False, separators=(",", ":"))) <= 8000
             self.evaluations = getattr(self, "evaluations", 0) + 1
             return [
                 contracts.text(
@@ -78,7 +85,7 @@ class Model(contracts.Fixture):
                     content=json.dumps(dict(count=n)),
                 )
             ]
-        return [contracts.text("库存文件已写入，请验收。")]
+        return [contracts.text(self.reply)]
 
 
 def rows(db, query):
@@ -108,6 +115,17 @@ class Gate(BaseHTTPRequestHandler):
                     )
         messages = json.loads(raw)["messages"]
         last = messages[-1]
+        if (
+            state.mode == "goal" and last.get("tool_call_id") == "write-count"
+            and not state.fixture.evaluations
+        ):
+            with sqlite3.connect(state.db) as db:
+                db.executemany(
+                    "INSERT INTO chat_log(session_id,role,content) "
+                    "SELECT session_id,?,? FROM turn_checkpoints WHERE status='open'",
+                    [("user", "旧" * 9000), ("assistant", "旧回复"),
+                     ("user", "保留最新批注"), ("assistant", "收到批注")],
+                )
         if (
             state.mode == "history-failure"
             and last.get("tool_call_id") == "write-count"
@@ -154,8 +172,8 @@ class Gate(BaseHTTPRequestHandler):
 
 
 async def exercise(root, host, key, mode="correct"):
-    criteria = [] if mode in ("self-check", "goal", "history-failure") else CRITERIA
-    goal_condition = "Inventory reviewed" if mode in ("goal", "history-failure") else None
+    goal_condition = "Inventory reviewed" if mode in ("goal", "history-failure", "oversized-reply") else None
+    criteria = [] if mode == "self-check" or goal_condition else CRITERIA
     root.mkdir(parents=True)
     home = root / "home"
     home.mkdir()
@@ -168,7 +186,10 @@ async def exercise(root, host, key, mode="correct"):
         gate.paused, gate.release = threading.Event(), threading.Event()
         gate.fixture = None if key else Model(root, host, "openai")
         if gate.fixture:
+            gate.fixture.reply = "文" * 8001 if mode == "oversized-reply" else "库存文件已写入，请验收。"
             gate.fixture.seen_plans = set()
+            gate.fixture.evaluations = 0
+            gate.fixture.inspect_goal_record = mode == "goal"
             stack.callback(gate.fixture.close)
         threading.Thread(target=gate.serve_forever, daemon=True).start()
         stack.callback(gate.shutdown)
@@ -322,19 +343,22 @@ async def exercise(root, host, key, mode="correct"):
 
         try:
             await start(first=True)
-            if mode == "history-failure":
+            if mode in ("history-failure", "oversized-reply"):
                 await general.recovery.wait_for(
                     lambda: gate.paused.is_set() or rows(
                         db, "SELECT 1 FROM agent_tasks WHERE status='needs_attention'"
                     ),
-                    "unreadable goal evidence",
+                    "blocked goal judgement",
                 )
-                assert rows(
-                    db, "SELECT status FROM agent_tasks WHERE last_stop_reason LIKE 'Cannot read goal history%'"
-                ) == [("needs_attention",)]
+                [(status, reason)] = rows(db, "SELECT status,last_stop_reason FROM agent_tasks")
+                assert status == "needs_attention"
+                if mode == "history-failure":
+                    assert reason.startswith("Cannot read goal history")
+                else:
+                    assert "exceed the goal judge's evidence limit" in reason
                 assert getattr(gate.fixture, "evaluations", 0) == 0 and not terminal()
                 assert rows(db, "SELECT round_no FROM turn_checkpoints") == [(1,)]
-                print(f"PASS {host} unreadable goal history: zero judge calls and zero deliveries", flush=True)
+                print(f"PASS {host} {mode}: zero judge calls and zero deliveries", flush=True)
                 return
             if mode == "rollback":
                 await general.recovery.wait_for(
@@ -485,8 +509,8 @@ if __name__ == "__main__":
             output = (args.output or Path(tmp)).resolve()
             asyncio.run(exercise(output / host, host, key))
             if not key:
-                for mode in ("history-failure", "rollback"):
+                for mode in ("history-failure", "oversized-reply", "rollback", "goal"):
                     asyncio.run(exercise(output / f"{host}-{mode}", host, None, mode))
             if not key and host == "standalone":
-                for mode in ("self-check", "goal", "stall"):
+                for mode in ("self-check", "stall"):
                     asyncio.run(exercise(output / mode, host, None, mode))
