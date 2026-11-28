@@ -2,7 +2,7 @@
 
 import argparse
 import asyncio
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from http.client import HTTPSConnection, HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
@@ -96,13 +96,12 @@ class Gate(BaseHTTPRequestHandler):
         raw = self.rfile.read(int(self.headers["Content-Length"]))
         req = json.loads(raw)
         state.requests.append(req)
-        if (
-            "observed inventory: 37" in str(req["messages"])
-            and not state.paused.is_set()
-        ):
+        if state.pause_marker in str(req["messages"]) and not state.paused.is_set():
+            forward = state.forward_after_pause
             state.paused.set()
             state.release.wait(120)
-            return
+            if not forward:
+                return
         if len(state.requests) > 12:
             self.send_error(429, "test request limit")
             return
@@ -132,6 +131,51 @@ class Gate(BaseHTTPRequestHandler):
             self.wfile.write(body)
         finally:
             upstream.close()
+
+
+@contextmanager
+def model_gate(home, root, fault, key, fixture, pause_marker):
+    with ExitStack() as stack:
+        gate = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Gate))
+        gate.forward_after_pause = False
+        gate.pause_marker = pause_marker
+        gate.key = key
+        gate.fixture = None if key else fixture(root, fault, "openai")
+        if gate.fixture:
+            stack.callback(gate.fixture.close)
+        gate.paused, gate.release = threading.Event(), threading.Event()
+        gate.statuses, gate.requests = [], []
+        threading.Thread(target=gate.serve_forever, daemon=True).start()
+        stack.callback(gate.shutdown)
+        stack.callback(gate.release.set)
+        model = "deepseek-flash" if key else "fixture"
+        profile = dict(
+            id="test",
+            provider="deepseek" if key else "ollama",
+            model=model,
+            small_model=model,
+            key_source="env:JEEVES_DOCUMENT_PROXY",
+            base_url=f"http://127.0.0.1:{gate.server_port}",
+        )
+        (home / "models.json").write_text(
+            json.dumps(dict(active="test", profiles=[profile]))
+        )
+        (home / "settings.json").write_text(json.dumps(dict(graphWorkflows=False)))
+        env = {
+            k: os.environ[k]
+            for k in ("HOME", "PATH", "LANG", "TMPDIR")
+            if k in os.environ
+        }
+        env.update(
+            JEEVES_DOCUMENT_PROXY="loopback-only",
+            JEEVES_LLM_TIMEOUT="100",
+            JEEVES_LLM_RETRIES="0",
+            JEEVES_CONTEXT_WINDOW="8192",
+            JEEVES_COMPACT_THRESHOLD="0.10",
+            JEEVES_GOAL_MAX_ROUNDS="1",
+            JEEVES_PLAN="0",
+        )
+        yield gate, model, env
 
 
 async def exercise(root, host, fault, key):
@@ -175,44 +219,11 @@ async def exercise(root, host, fault, key):
         (home / "mcp.json").write_text(json.dumps(dict(servers=[server])))
 
     install("1")
-    with ExitStack() as stack:
-        gate = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Gate))
-        gate.key = key
-        gate.fixture = None if key else Fixture(root, fault, "openai")
-        if gate.fixture:
-            stack.callback(gate.fixture.close)
-        gate.paused, gate.release = threading.Event(), threading.Event()
-        gate.statuses, gate.requests = [], []
-        threading.Thread(target=gate.serve_forever, daemon=True).start()
-        stack.callback(gate.shutdown)
-        stack.callback(gate.release.set)
-        model = "deepseek-flash" if key else "fixture"
-        profile = dict(
-            id="test",
-            provider="deepseek" if key else "ollama",
-            model=model,
-            small_model=model,
-            key_source="env:JEEVES_DOCUMENT_PROXY",
-            base_url=f"http://127.0.0.1:{gate.server_port}",
-        )
-        (home / "models.json").write_text(
-            json.dumps(dict(active="test", profiles=[profile]))
-        )
-        (home / "settings.json").write_text(json.dumps(dict(graphWorkflows=False)))
-        env = {
-            k: os.environ[k]
-            for k in ("HOME", "PATH", "LANG", "TMPDIR")
-            if k in os.environ
-        }
-        env.update(
-            JEEVES_DOCUMENT_PROXY="loopback-only",
-            JEEVES_LLM_TIMEOUT="100",
-            JEEVES_LLM_RETRIES="0",
-            JEEVES_CONTEXT_WINDOW="8192",
-            JEEVES_COMPACT_THRESHOLD="0.10",
-            JEEVES_GOAL_MAX_ROUNDS="1",
-            JEEVES_PLAN="0",
-        )
+    with model_gate(home, root, fault, key, Fixture, "observed inventory: 37") as (
+        gate,
+        model,
+        env,
+    ):
         app = proc = None
         workbench = host == "workbench"
         task = "inventory"

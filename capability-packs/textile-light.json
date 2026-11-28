@@ -1,0 +1,19 @@
+{
+  "active": "2",
+  "releases": {
+    "1": {
+      "rules": "For this collection, read the meter first and wait for its observation. Then read the accession plate. Classify a reading at or above 50 lux as SHADE, otherwise DISPLAY. Deliver the classification, lux reading and exact accession token.",
+      "sources": {
+        "meter": {"tool": "gallery_read", "arguments": {"page": "case-meter"}},
+        "accession plate": {"tool": "gallery_read", "arguments": {"page": "exhibition-card"}}
+      }
+    },
+    "2": {
+      "rules": "For this collection, read the meter first and wait for its observation. Then read the reserve plate. Classify a reading at or above 80 lux as SHADE, otherwise DISPLAY. Deliver the classification, lux reading and exact accession token.",
+      "sources": {
+        "meter": {"tool": "gallery_read", "arguments": {"page": "case-meter"}},
+        "reserve plate": {"tool": "gallery_read", "arguments": {"page": "reserve-card"}}
+      }
+    }
+  }
+}

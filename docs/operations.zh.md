@@ -48,6 +48,10 @@ jeeves engine read inventory-01
 
 证据授权无法核实时，任务进入 `needs_attention` 并记录原因。恢复原先可信的配置和程序、核对来源后，在工作台继续任务或执行 `jeeves engine general resume TASK`。原授权凭据缺失时，需要重新交办并指定授权范围。旧任务不会从新安装的连接器自动补领授权。
 
+注册研究能力包时，将 JSON 声明放入 `$JEEVES_HOME/capability-packs/<id>.json`。ID 可使用英文字母、数字、下划线和连字符。文件通过 `active` 在 `releases` 中选择新交办使用的版本。每个版本声明供模型执行的 `rules`，以及按名称映射的 `sources`；每个来源指定已配置的只读 `tool` 和完整的 `arguments`。[纺织品展柜示例](../capability-packs/textile-light.json) 将展柜记录仪和藏品凭证映射到读取工具，照度阈值是示例馆藏规则。
+
+工作台在 `task/create` 指定 `capabilityPack`，独立命令在 `general start` 指定 `--capability-pack ID`。用 `evidenceReads` 或 `--evidence-reads` 显式授权全部映射调用，多给的授权不进入能力包的工具视图。升级时安装新版声明并切换 `active`，保留仍准许旧任务使用的版本；删除对应版本即撤回。恢复时核对交办版本的摘要、规则、映射及来源凭据。交付前再核对原版本仍注册、原 Run 的每个映射调用都有成功读取结果。缺少读取记录或原版本无法核实时，任务停下来等待核对。
+
 ```sh
 jeeves engine general start note-01 PROFILE '用已配置的投递工具向测试收件箱提交一条库存通知'
 jeeves engine general drive note-01
