@@ -1,5 +1,5 @@
 use super::*;
-use chrono::Duration;
+use chrono::{Duration, Local};
 use jeeves_protocol::codes;
 use jeeves_state::WakeInbox;
 use jeeves_tools::notify::{Notifier, NotifyEvent};
@@ -215,6 +215,72 @@ async fn first_tick_after_downtime_expires_old_work_and_only_claims_matching_dut
 }
 
 #[tokio::test]
+async fn an_unobserved_declaration_records_one_wake_without_acquiring_an_action() {
+    let home = tempfile::tempdir().unwrap();
+    let server = boot(&home, Default::default()).await;
+    let mut duty = contract();
+    let now = start();
+    let due = now + Duration::minutes(1);
+    use chrono::Timelike;
+    duty.cron = format!("{} * * * *", due.with_timezone(&Local).minute());
+    register(&server, duty, now).await.unwrap();
+    let late = due + Duration::minutes(1);
+    for _ in 0..2 {
+        tick(&server, late).await.unwrap();
+    }
+    let rows: Vec<(String, Option<i64>)> = sqlx::query_as("SELECT payload,due_ms FROM wake_inbox")
+        .fetch_all(&server.pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, [(contract().purpose, Some(due.timestamp_millis()))]);
+    assert!(
+        admission::take(&server.pool, late.timestamp_millis())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_clock_version_holds_its_wakes_and_other_timers_continue() {
+    let home = tempfile::tempdir().unwrap();
+    let server = boot(&home, Default::default()).await;
+    let now = start();
+    for id in ["broken", "ready"] {
+        let mut duty = contract();
+        duty.id = id.into();
+        register(&server, duty, now).await.unwrap();
+    }
+    sqlx::query("UPDATE responsibilities SET plan_json='{\"trigger\":{\"kind\":\"futureClock\"}}' WHERE id='broken'")
+        .execute(&server.pool).await.unwrap();
+    tick(&server, now).await.unwrap();
+    let states: Vec<(String, String)> =
+        sqlx::query_as("SELECT id,status FROM responsibilities ORDER BY id")
+            .fetch_all(&server.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        states,
+        [
+            ("broken".into(), "paused".into()),
+            ("ready".into(), "active".into())
+        ]
+    );
+    let duties = list(&server, now).await.unwrap().responsibilities;
+    assert!(
+        duties[0]
+            .migration_note
+            .as_ref()
+            .unwrap()
+            .contains("schedule")
+    );
+    assert!(duties[0].contract.plan.is_none());
+    let wakes = WakeInbox::new(server.pool.clone()).pending().await.unwrap();
+    assert_eq!(wakes.len(), 1);
+    assert_eq!(wakes[0].target_task, "responsibility:ready");
+}
+
+#[tokio::test]
 async fn failed_wake_insert_rolls_back_the_claim_for_retry() {
     let home = tempfile::tempdir().unwrap();
     let server = boot(&home, Default::default()).await;
@@ -257,10 +323,20 @@ async fn editing_fences_the_old_clock_and_preserves_each_claimed_revision() {
     assert_ne!(a.is_ok(), b.is_ok());
     let later = now + Duration::minutes(1);
     assert!(
-        !Responsibilities(&server.pool)
-            .claim("weekly", 1, later.timestamp_millis())
-            .await
-            .unwrap()
+        !jeeves_state::responsibility_clock::admit(
+            &server.pool,
+            jeeves_state::responsibility_clock::Claim {
+                id: "weekly",
+                revision: 1,
+                due: later.timestamp_millis(),
+                selected: later.timestamp_millis(),
+                now: later.timestamp_millis(),
+                next: None,
+                recent: true,
+            }
+        )
+        .await
+        .unwrap()
     );
     tick(&server, later).await.unwrap();
     let rows:Vec<(String,i32,String)>=sqlx::query_as("SELECT w.state,h.revision,json_extract(h.definition,'$.purpose') FROM wake_inbox w JOIN responsibility_revisions h ON w.target_task='responsibility:' || h.responsibility_id AND w.responsibility_revision=h.revision ORDER BY w.rowid")

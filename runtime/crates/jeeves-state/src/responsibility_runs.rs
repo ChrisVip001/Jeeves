@@ -4,12 +4,10 @@ use sqlx::{FromRow, SqlitePool};
 #[derive(FromRow)]
 pub struct Work {
     pub wake_key: String,
-    pub plan_json: Option<String>,
+    pub plan_json: String,
     pub event_json: Option<String>,
     pub due_ms: Option<i64>,
     pub responsibility_id: String,
-    pub sources_json: String,
-    pub digest_json: Option<String>,
     pub budget_json: String,
     pub expires_ms: i64,
     pub created_at: String,
@@ -43,13 +41,10 @@ pub async fn list(pool: &SqlitePool, id: &str) -> sqlx::Result<Vec<Report>> {
 /// Claim one eligible wake inside the host transaction that also freezes its execution route.
 pub async fn take_on(conn: &mut sqlx::SqliteConnection, now_ms: i64) -> sqlx::Result<Option<Work>> {
     let candidate: Option<Work> = sqlx::query_as(
-        "SELECT w.source_key AS wake_key, r.id AS responsibility_id, r.sources_json,
-                r.digest_json,
-                r.plan_json,w.event_json,coalesce(w.due_ms,CASE WHEN r.digest_json IS NOT NULL
-                    THEN CAST(substr(w.source_key,length(w.target_task)+2) AS INTEGER)*60000 END) AS due_ms,
+        "SELECT w.source_key AS wake_key, r.id AS responsibility_id, r.plan_json,w.event_json,w.due_ms,
                 r.budget_json,r.expires_ms,w.created_at
          FROM wake_inbox w JOIN responsibilities r ON w.target_task='responsibility:' || r.id
-         WHERE w.state='pending' AND (r.plan_json IS NOT NULL OR r.research_task_id IS NOT NULL OR r.digest_json IS NOT NULL)
+         WHERE w.state='pending' AND r.plan_json IS NOT NULL
            AND w.responsibility_revision=r.revision AND r.status='active' AND r.expires_ms>?
            AND NOT EXISTS (SELECT 1 FROM responsibility_runs p WHERE p.wake_key=w.source_key)
            AND NOT EXISTS (SELECT 1 FROM responsibility_runs p WHERE p.responsibility_id=r.id AND p.status IN ('preparing','awaiting','sending'))
@@ -143,8 +138,8 @@ pub async fn admit_on(
         "pending"
     };
     let inserted = sqlx::query(
-        "INSERT INTO wake_inbox(source_key,target_task,responsibility_revision,due_ms,event_json,state)
-         VALUES(?,'responsibility:'||?,?,?,?,?) ON CONFLICT(source_key) DO NOTHING",
+        "INSERT INTO wake_inbox(source_key,target_task,responsibility_revision,due_ms,event_json,state,payload)
+         VALUES(?1,'responsibility:'||?2,?3,?4,?5,?6,COALESCE((SELECT purpose FROM responsibilities WHERE id=?2 AND plan_json IS NULL),'')) ON CONFLICT(source_key) DO NOTHING",
     ).bind(wake.key).bind(wake.id).bind(wake.revision).bind(wake.due_ms)
      .bind(wake.data).bind(state).execute(&mut *conn).await?.rows_affected() == 1;
     if let Some(reason) = wake.skip.filter(|_| inserted) {

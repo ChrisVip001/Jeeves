@@ -42,6 +42,7 @@ pub mod queue;
 pub mod receipts;
 pub mod research;
 pub mod responsibilities;
+pub mod responsibility_clock;
 pub mod responsibility_runs;
 pub mod runs;
 pub mod schedule_completions;

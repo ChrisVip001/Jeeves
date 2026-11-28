@@ -3,6 +3,7 @@ use sqlx::{FromRow, SqlitePool};
 
 #[derive(Debug, FromRow)]
 pub struct ResponsibilityRow {
+    pub declaration_zone: Option<String>,
     pub clock_owner: String,
     pub migration_note: Option<String>,
     pub revision: i32,
@@ -36,8 +37,8 @@ impl Responsibilities<'_> {
     ) -> sqlx::Result<bool> {
         let result = sqlx::query(
             "INSERT INTO responsibilities
-             (id, purpose, sources_json, cron, expires_ms, budget_json, enabled_ms, research_task_id,feishu_recipient,digest_json,plan_json,next_due_ms)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+             (id, purpose, sources_json, cron, expires_ms, budget_json, enabled_ms, research_task_id,feishu_recipient,digest_json,plan_json,next_due_ms,declaration_zone)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
         )
         .bind(&row.id)
         .bind(&row.purpose)
@@ -49,7 +50,7 @@ impl Responsibilities<'_> {
         .bind(&row.research_task_id).bind(&row.feishu_recipient)
         .bind(&row.digest_json)
         .bind(&row.plan_json)
-        .bind(row.next_due_ms)
+        .bind(row.next_due_ms).bind(&row.declaration_zone)
         .execute(conn)
         .await?;
         Ok(result.rows_affected() == 1)
@@ -74,10 +75,10 @@ impl Responsibilities<'_> {
         now: i64,
     ) -> sqlx::Result<Option<ResponsibilityRow>> {
         let updated = sqlx::query_as(
-            "UPDATE responsibilities SET purpose=?,sources_json=?,cron=?,expires_ms=?,budget_json=?,research_task_id=?,feishu_recipient=?,digest_json=?,plan_json=?,next_due_ms=?,
+            "UPDATE responsibilities SET purpose=?,sources_json=?,cron=?,expires_ms=?,budget_json=?,research_task_id=?,feishu_recipient=?,digest_json=?,plan_json=?,next_due_ms=?,declaration_zone=?,
              revision=revision+1,migration_note=NULL,enabled_ms=? WHERE clock_owner='cron' AND id=? AND revision=? AND expires_ms>? AND status!='expired' AND (migration_note IS NULL OR ? IS NOT NULL) RETURNING *"
         ).bind(&row.purpose).bind(&row.sources_json).bind(&row.cron).bind(row.expires_ms)
-         .bind(&row.budget_json).bind(&row.research_task_id).bind(&row.feishu_recipient).bind(&row.digest_json).bind(&row.plan_json).bind(row.next_due_ms).bind(now).bind(&row.id)
+         .bind(&row.budget_json).bind(&row.research_task_id).bind(&row.feishu_recipient).bind(&row.digest_json).bind(&row.plan_json).bind(row.next_due_ms).bind(&row.declaration_zone).bind(now).bind(&row.id)
          .bind(expected).bind(now).bind(&row.plan_json).fetch_optional(&mut *conn).await?;
         if updated.is_some() {
             Self::stop_wakes(conn, &row.id).await?;
@@ -91,21 +92,6 @@ impl Responsibilities<'_> {
             .await
     }
 
-    pub async fn candidates(
-        &self,
-        now: i64,
-    ) -> sqlx::Result<Vec<(String, String, i32, Option<String>)>> {
-        sqlx::query_as(
-            "SELECT id, cron, revision, json_extract(digest_json,'$.timeZone') FROM responsibilities
-             WHERE clock_owner='cron' AND plan_json IS NULL AND status='active' AND enabled_ms<=? AND (last_slot IS NULL OR last_slot<?)
-             ORDER BY id",
-        )
-        .bind(now)
-        .bind(now.div_euclid(60_000))
-        .fetch_all(self.0)
-        .await
-    }
-
     /// Retain outstanding wakes for review. Resuming cannot deliver a wake from before a stop.
     async fn stop_wakes(tx: &mut sqlx::SqliteConnection, id: &str) -> sqlx::Result<()> {
         sqlx::query(
@@ -116,6 +102,24 @@ impl Responsibilities<'_> {
         .execute(tx)
         .await?;
         Ok(())
+    }
+
+    pub async fn hold_clock(
+        &self,
+        id: &str,
+        revision: i32,
+        due: i64,
+        reason: &str,
+    ) -> sqlx::Result<bool> {
+        let mut tx = self.0.begin().await?;
+        let changed=sqlx::query("UPDATE responsibilities SET status='paused',revision=revision+1,migration_note=?,next_due_ms=NULL
+            WHERE id=? AND revision=? AND next_due_ms=? AND status='active'")
+            .bind(reason).bind(id).bind(revision).bind(due).execute(&mut *tx).await?.rows_affected()==1;
+        if changed {
+            Self::stop_wakes(&mut tx, id).await?;
+        }
+        tx.commit().await?;
+        Ok(changed)
     }
 
     pub async fn expire(&self, now: i64) -> sqlx::Result<Vec<String>> {
@@ -186,35 +190,5 @@ impl Responsibilities<'_> {
             .fetch_optional(&mut *conn)
             .await?;
         Ok(row.map(|row| (row, changed)))
-    }
-
-    pub async fn claim(&self, id: &str, revision: i32, now: i64) -> sqlx::Result<bool> {
-        let slot = now.div_euclid(60_000);
-        let mut tx = self.0.begin().await?;
-        let purpose: Option<String> = sqlx::query_scalar(
-            "UPDATE responsibilities SET last_slot=?
-             WHERE clock_owner='cron' AND id=? AND revision=? AND status='active' AND enabled_ms<=? AND expires_ms>?
-             AND (last_slot IS NULL OR last_slot<?) RETURNING purpose",
-        )
-        .bind(slot)
-        .bind(id)
-        .bind(revision)
-        .bind(now)
-        .bind(now)
-        .bind(slot)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if let Some(purpose) = &purpose {
-            let target = format!("responsibility:{id}");
-            sqlx::query("INSERT INTO wake_inbox(source_key,target_task,payload,responsibility_revision) VALUES(?,?,?,?)")
-                .bind(format!("{target}:{slot}"))
-                .bind(target)
-                .bind(purpose)
-                .bind(revision)
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
-        Ok(purpose.is_some())
     }
 }

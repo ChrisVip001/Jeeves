@@ -318,24 +318,21 @@ pub(super) async fn sample(
     Ok(preview.body.unwrap_or_else(|| "No matching records".into()))
 }
 
-pub(super) fn legacy_digest(
-    work: &jeeves_state::responsibility_runs::Work,
-) -> Result<ResponsibilityPlan> {
-    let options: ResponsibilityDigest = serde_json::from_str(
-        work.digest_json
-            .as_deref()
-            .context("Responsibility has no executable action")?,
-    )?;
-    Ok(ResponsibilityPlan {
+pub(super) fn digest_plan(
+    cron: &str,
+    sources: &[String],
+    options: ResponsibilityDigest,
+) -> ResponsibilityPlan {
+    ResponsibilityPlan {
         trigger: jeeves_protocol::ResponsibilityTrigger::Cron {
-            expression: String::new(),
+            expression: cron.into(),
             time_zone: options.time_zone.clone(),
         },
         action: ResponsibilityAction {
             kind: DIGEST.kind.into(),
             version: 1,
-            config: json!({"sources":serde_json::from_str::<Value>(&work.sources_json)?,"options":options}),
+            config: json!({"sources":sources,"options":options}),
         },
         delivery: ResponsibilityDelivery::Chat,
-    })
+    }
 }

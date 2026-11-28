@@ -1,6 +1,6 @@
 //! Human RPCs declare a duty. The resident clock records due wakes without acquiring tool grants.
 use crate::{Server, dispatch::internal, rpc_error::invalid};
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Utc};
 use jeeves_protocol::{
     BudgetView, ErrorObject, ResponsibilityContract, ResponsibilityListResponse,
     ResponsibilitySetPausedParams, ResponsibilityStatus, ResponsibilityView,
@@ -80,11 +80,16 @@ fn view(row: ResponsibilityRow) -> Result<ResponsibilityView, ErrorObject> {
 fn plan(
     row: &ResponsibilityRow,
 ) -> Result<Option<jeeves_protocol::ResponsibilityPlan>, ErrorObject> {
-    row.plan_json
+    match row
+        .plan_json
         .as_deref()
         .map(serde_json::from_str)
         .transpose()
-        .map_err(internal)
+    {
+        Ok(plan) => Ok(plan),
+        Err(_) if row.migration_note.is_some() => Ok(None),
+        Err(error) => Err(internal(error)),
+    }
 }
 
 fn contract(row: ResponsibilityRow) -> Result<ResponsibilityContract, ErrorObject> {
@@ -101,6 +106,7 @@ fn contract(row: ResponsibilityRow) -> Result<ResponsibilityContract, ErrorObjec
         digest: row
             .digest_json
             .as_deref()
+            .filter(|_| legacy)
             .map(serde_json::from_str)
             .transpose()
             .map_err(internal)?,
@@ -190,6 +196,7 @@ fn validated_row(
         trigger::validate(&plan.trigger, now, expires_ms).map_err(invalid)?;
     }
     Ok(ResponsibilityRow {
+        declaration_zone: None,
         migration_note: None,
         plan_json: p
             .plan
@@ -254,7 +261,29 @@ fn activate(
             "delivery":{"kind":"connector","connector":"feishu","recipient":recipient}
         }).to_string());
     }
-    if let Some(plan) = plan(&row)? {
+    if let Some(options) = &row.digest_json {
+        let options: jeeves_protocol::ResponsibilityDigest =
+            serde_json::from_str(options).map_err(internal)?;
+        let sources: Vec<String> = serde_json::from_str(&row.sources_json).map_err(internal)?;
+        row.plan_json = Some(
+            serde_json::to_string(&action::digest_plan(&row.cron, &sources, options))
+                .map_err(internal)?,
+        );
+    }
+    if row.digest_json.is_some() || row.plan_json.is_none() {
+        let clock = match plan(&row)? {
+            Some(plan) => plan.trigger,
+            None => {
+                let zone = trigger::local_zone().map_err(invalid)?.to_string();
+                row.declaration_zone = Some(zone.clone());
+                jeeves_protocol::ResponsibilityTrigger::Cron {
+                    expression: row.cron.clone(),
+                    time_zone: zone,
+                }
+            }
+        };
+        row.next_due_ms = trigger::initial_cron_minute(&clock, now).map_err(invalid)?;
+    } else if let Some(plan) = plan(&row)? {
         row.next_due_ms = trigger::first(&plan.trigger, now).map_err(invalid)?;
     }
     Ok(row)
@@ -407,24 +436,5 @@ pub(crate) async fn set_paused(
 
 pub(crate) async fn tick(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
     expire(server, now).await?;
-    trigger::tick(server, now).await?;
-    let rows = Responsibilities(&server.pool);
-    for (id, cron, revision, zone) in rows.candidates(now.timestamp_millis()).await? {
-        let local = match zone {
-            Some(zone) => now
-                .with_timezone(
-                    &zone
-                        .parse::<chrono_tz::Tz>()
-                        .map_err(|e| sqlx::Error::Protocol(e.to_string()))?,
-                )
-                .naive_local(),
-            None => now.with_timezone(&Local).naive_local(),
-        };
-        if jeeves_schedule::cron::matches(&cron, local)
-            && rows.claim(&id, revision, now.timestamp_millis()).await?
-        {
-            eprintln!("(jeeves) responsibility {id} due at {now}; wake recorded");
-        }
-    }
-    Ok(())
+    trigger::tick(server, now).await
 }

@@ -104,6 +104,8 @@ by other agents are labelled `source: mcp` so the origin stays visible.
 
 ## Recurring work upgrades
 
+The shared clock records the original due minute for a purpose-only declaration. Its wake carries the reviewed purpose. Executing tools or delivering content requires an approved action. An older digest uses its reviewed sources, time zone and main-chat destination.
+
 Fixed-text reminders support a specific time, a delay after activation, a fixed interval and cron. For main-chat or private draft delivery, the activated plan authorizes one Engine operation per due time. The occurrence report includes the receiver receipt. For main chat, the worker checks the stored message ID, session, source and exact text on recovery. A missing or edited message puts that occurrence into **review**. Repeated ticks for the same due time share that record. The next due time gets a new receipt. After a pause, revision or expiry, restart may settle an existing receipt only.
 
 For actions that read sources or produce a draft, the worker saves the complete output and read count before delivery. After that commit, recovery delivers the saved bytes even if a source has changed. An interrupted action with no committed result stays in review.

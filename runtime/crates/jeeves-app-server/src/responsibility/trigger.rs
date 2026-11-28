@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, LocalResult, TimeZone, Utc};
 use chrono_tz::Tz;
 use jeeves_protocol::{ResponsibilityPlan, ResponsibilityTrigger as Trigger};
-use sqlx::SqlitePool;
+use jeeves_state::responsibility_clock as claim;
 
 const CATCH_UP_MS: i64 = 15 * 60_000;
 
@@ -102,6 +102,13 @@ fn next_cron(expression: &str, zone: Tz, after: DateTime<Utc>) -> Result<Option<
         }
     }
     bail!("Could not find the next local slot")
+}
+
+pub(super) fn initial_cron_minute(trigger: &Trigger, now: DateTime<Utc>) -> Result<Option<i64>> {
+    first(
+        trigger,
+        utc(now.timestamp_millis().div_euclid(60_000) * 60_000 - 1)?,
+    )
 }
 
 pub(super) fn first(trigger: &Trigger, now: DateTime<Utc>) -> Result<Option<i64>> {
@@ -223,41 +230,92 @@ pub(super) fn local_zone() -> Result<Tz> {
     })
 }
 
-async fn initialize_imported_clock(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
-    let rows: Vec<(String, i32, String, Option<i64>)> = sqlx::query_as(
-        "SELECT id,revision,plan_json,last_slot FROM responsibilities WHERE status='active' AND next_due_ms=0
-         AND expires_ms>? ORDER BY id LIMIT 64",
-    )
-    .bind(now.timestamp_millis())
-    .fetch_all(&server.pool)
-    .await?;
-    for (id, revision, json, last_slot) in rows {
-        let mut plan: ResponsibilityPlan =
-            serde_json::from_str(&json).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
-        let Trigger::Cron { time_zone, .. } = &mut plan.trigger else {
-            continue;
+#[derive(sqlx::FromRow)]
+struct ImportedClock {
+    id: String,
+    revision: i32,
+    plan_json: Option<String>,
+    cron: String,
+    last_slot: Option<i64>,
+    has_digest: bool,
+}
+
+impl ImportedClock {
+    fn initialize(&self, now: DateTime<Utc>) -> Result<(Option<String>, Tz, Option<i64>)> {
+        let mut plan: Option<ResponsibilityPlan> = self
+            .plan_json
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()?;
+        let zone = match &plan {
+            Some(ResponsibilityPlan {
+                trigger: Trigger::Cron { time_zone, .. },
+                ..
+            }) if self.has_digest => time_zone.parse()?,
+            Some(ResponsibilityPlan {
+                trigger: Trigger::Cron { .. },
+                ..
+            })
+            | None => local_zone()?,
+            Some(_) => bail!("Imported clock is missing its cron trigger"),
         };
-        let zone = local_zone();
-        let zone = match zone {
-            Ok(zone) => zone,
-            Err(error) => {
-                let reason = format!("Confirm the schedule time zone before resuming: {error}");
-                sqlx::query("UPDATE responsibilities SET status='paused',migration_note=?,revision=revision+1,next_due_ms=NULL WHERE id=? AND revision=? AND status='active' AND next_due_ms=0")
-                    .bind(&reason).bind(&id).bind(revision).execute(&server.pool).await?;
-                eprintln!("(jeeves) responsibility {id} paused: {reason}");
-                continue;
-            }
+        let clock = Trigger::Cron {
+            expression: self.cron.clone(),
+            time_zone: zone.to_string(),
         };
-        *time_zone = zone.to_string();
-        let after = last_slot
+        if let Some(plan) = &mut plan {
+            plan.trigger = clock.clone();
+        }
+        let after = self
+            .last_slot
             .and_then(|slot| slot.checked_mul(60_000))
             .and_then(DateTime::from_timestamp_millis)
             .map_or(now, |last| now.max(last));
-        let due = first(&plan.trigger, after).map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
-        sqlx::query("UPDATE responsibilities SET next_due_ms=?,plan_json=? WHERE id=? AND revision=? AND status='active' AND next_due_ms=0")
-            .bind(due).bind(serde_json::to_string(&plan).map_err(|e| sqlx::Error::Decode(Box::new(e)))?)
-            .bind(&id).bind(revision).execute(&server.pool).await?;
-        eprintln!("(jeeves) responsibility {id} moved to the shared timer in {zone}");
+        Ok((
+            plan.as_ref().map(serde_json::to_string).transpose()?,
+            zone,
+            first(&clock, after)?,
+        ))
+    }
+}
+
+async fn hold(
+    server: &Server,
+    id: &str,
+    revision: i32,
+    due: i64,
+    error: anyhow::Error,
+) -> sqlx::Result<()> {
+    let reason = format!("Review the stored schedule before resuming: {error}");
+    if jeeves_state::responsibilities::Responsibilities(&server.pool)
+        .hold_clock(id, revision, due, &reason)
+        .await?
+    {
+        eprintln!("(jeeves) responsibility {id} paused: {reason}");
+    }
+    Ok(())
+}
+
+async fn initialize_imported_clock(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
+    let clocks:Vec<ImportedClock>=sqlx::query_as(
+        "SELECT id,revision,plan_json,cron,last_slot,digest_json IS NOT NULL AS has_digest FROM responsibilities
+         WHERE status='active' AND next_due_ms=0 AND expires_ms>? ORDER BY id LIMIT 64"
+    ).bind(now.timestamp_millis()).fetch_all(&server.pool).await?;
+    for clock in clocks {
+        match clock.initialize(now) {
+            Ok((plan, zone, due)) => {
+                let declaration = plan.is_none().then(|| zone.to_string());
+                let changed=sqlx::query("UPDATE responsibilities SET next_due_ms=?,plan_json=?,declaration_zone=? WHERE id=? AND revision=? AND status='active' AND next_due_ms=0")
+                    .bind(due).bind(plan).bind(declaration).bind(&clock.id).bind(clock.revision).execute(&server.pool).await?;
+                if changed.rows_affected() == 1 {
+                    eprintln!(
+                        "(jeeves) responsibility {} moved to the shared timer in {zone}",
+                        clock.id
+                    );
+                }
+            }
+            Err(error) => hold(server, &clock.id, clock.revision, 0, error).await?,
+        }
     }
     Ok(())
 }
@@ -266,21 +324,27 @@ pub(super) async fn tick(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx
     initialize_imported_clock(server, now).await?;
     let ms = now.timestamp_millis();
     let rows: Vec<(String, i32, i64, String, i64)> = sqlx::query_as(
-        "SELECT id, revision, next_due_ms, plan_json, enabled_ms FROM responsibilities
-         WHERE status='active' AND next_due_ms<=? AND expires_ms>? AND plan_json IS NOT NULL
+        "SELECT id, revision, next_due_ms, coalesce(plan_json->'$.trigger',json_object('kind','cron','expression',cron,'timeZone',declaration_zone)),
+         CASE WHEN plan_json IS NULL OR digest_json IS NOT NULL THEN enabled_ms - enabled_ms%60000 ELSE enabled_ms END
+         FROM responsibilities
+         WHERE status='active' AND next_due_ms BETWEEN 1 AND ?1 AND expires_ms>?1 AND enabled_ms<=?1
          ORDER BY next_due_ms LIMIT 64",
     )
-    .bind(ms)
     .bind(ms)
     .fetch_all(&server.pool)
     .await?;
     for (id, revision, due, json, enabled) in rows {
-        let plan: ResponsibilityPlan =
-            serde_json::from_str(&json).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
-        let window = CATCH_UP_MS;
-        let (selected, next) = slot(&plan.trigger, due, now, window)
-            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
-        let recent = selected >= enabled && ms - selected <= window;
+        let selected = serde_json::from_str(&json)
+            .map_err(anyhow::Error::from)
+            .and_then(|trigger| slot(&trigger, due, now, CATCH_UP_MS));
+        let (selected, next) = match selected {
+            Ok(slot) => slot,
+            Err(error) => {
+                hold(server, &id, revision, due, error).await?;
+                continue;
+            }
+        };
+        let recent = selected >= enabled && ms - selected <= CATCH_UP_MS;
         let claim = claim::Claim {
             id: &id,
             revision,
@@ -299,62 +363,4 @@ pub(super) async fn tick(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx
         }
     }
     Ok(())
-}
-
-mod claim {
-    use super::*;
-    use jeeves_state::responsibility_runs::{Occurrence, admit_on};
-
-    pub(super) struct Claim<'a> {
-        pub id: &'a str,
-        pub revision: i32,
-        pub due: i64,
-        pub selected: i64,
-        pub next: Option<i64>,
-        pub now: i64,
-        pub recent: bool,
-    }
-
-    pub(super) async fn admit(pool: &SqlitePool, claim: Claim<'_>) -> Result<bool, sqlx::Error> {
-        let Claim {
-            id,
-            revision,
-            due,
-            selected,
-            next,
-            now,
-            recent,
-        } = claim;
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-        let changed = sqlx::query(
-            "UPDATE responsibilities SET next_due_ms=?,last_slot=? WHERE id=? AND revision=?
-             AND status='active' AND expires_ms>? AND next_due_ms=?",
-        )
-        .bind(next)
-        .bind(selected.div_euclid(60_000))
-        .bind(id)
-        .bind(revision)
-        .bind(now)
-        .bind(due)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected()
-            == 1;
-        if changed {
-            admit_on(
-                &mut tx,
-                Occurrence {
-                    id,
-                    key: &format!("responsibility:{id}:time:{selected}"),
-                    revision,
-                    due_ms: Some(selected),
-                    data: None,
-                    skip: (!recent).then_some("Outside the catch-up window or paused at this slot"),
-                },
-            )
-            .await?;
-        }
-        tx.commit().await?;
-        Ok(changed)
-    }
 }

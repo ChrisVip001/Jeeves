@@ -105,10 +105,7 @@ pub(crate) async fn take(pool: &SqlitePool, now: i64) -> Result<Option<Claim>> {
         tx.commit().await?;
         return Ok(None);
     };
-    let plan = match &work.plan_json {
-        Some(json) => serde_json::from_str(json).map_err(anyhow::Error::from),
-        None => action::legacy_digest(&work),
-    };
+    let plan = serde_json::from_str(&work.plan_json);
     let route = match plan {
         Ok(plan) => match freeze(&work, &plan, now) {
             Ok(Some(frozen)) => {

@@ -30,7 +30,7 @@ pub(crate) fn tool(server: Server, turn: String, message: String) -> Tool {
         choosing an existing id and expectedRevision. If several match, ask. Create or amend leaves a review for the owner. 
         Describe the pending change. Never claim activation, pausing or delivery before human confirmation. 
         The owner reviews the card. Keep the reply brief. Describe only fields on the card. Use an explicit time 
-        zone and tell the person any assumed time or expiry.",Local::now().to_rfc3339()),
+        zone and tell the person any assumed time or expiry.",chrono::Local::now().to_rfc3339()),
         input_schema:json!({"type":"object","required":["action"],"additionalProperties":false,"properties":{
             "action":{"type":"string","enum":["list","capabilities","create","amend","pause","resume"]},"id":{"type":"string","description":"Stable lowercase ASCII slug; list existing duties to find an id."},"expectedRevision":{"type":"integer"},
             "fields":{"type":"object","description":"On amendment supply changed top-level fields only. Use the capabilities catalog to select the action and delivery.","additionalProperties":false,"properties":{
