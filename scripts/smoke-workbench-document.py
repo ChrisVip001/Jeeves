@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import sqlite3
@@ -385,7 +386,15 @@ def exercise(home, model, mode, channel):
             rt.assign()
         task, approval = rt.review()
         preview = approval["argsPreview"].split("\n\n", 1)[1]
-        assert all(x in preview for x in ("松塔", "37", "2")), preview
+        assert (
+            "松塔" in preview
+            and re.search(r"37\s*件", preview)
+            and re.search(r"差异[^\n\d]{0,14}2\s*件", preview)
+        ), preview
+        assert not re.search(
+            r"(?:尚未|仍未|未曾|未|待|已)(?:被)?(?:处理|核对|解决|查明|对账)|查明原因|更新记录",
+            preview,
+        ), preview
         calls = list(model.calls)
         assert "main" in calls and calls.count("document") >= 2
         rt.interact()
