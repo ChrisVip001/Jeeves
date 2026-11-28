@@ -101,6 +101,7 @@ conversation model, tried in order. It works in both `fixed` and `auto` mode.
 - Each switch sends a `turn/retry` notification whose reason starts with
   `switching to fallback <id>`. Later calls in the same turn start at the profile that
   answered; the next turn tries the main profile again.
+- Encrypted reasoning, private thinking and signed tool calls stay with the provider endpoint, wire and model that issued them. After a restart the Runtime locates that route in the configured chain. If it is unavailable, or an older checkpoint lacks its origin, the turn reports the issue before contacting a model. A new turn can start from the visible conversation.
 - A request with an image skips backups whose profile cannot see images.
 - Usage is recorded under the provider and model that answered.
 - Only the main conversation model falls back. Routing, summaries, memory and screen

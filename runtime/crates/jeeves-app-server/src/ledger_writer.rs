@@ -201,6 +201,7 @@ pub fn entries_for_turn(
             Role::User => {
                 for block in &message.content {
                     match block {
+                        ContentBlock::ContinuationRoute { .. } => {}
                         ContentBlock::Text { text } => {
                             if !user_recorded && text == user_message {
                                 user_recorded = true;

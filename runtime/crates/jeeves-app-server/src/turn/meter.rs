@@ -94,6 +94,7 @@ impl Meter {
         request: CreateRequest,
         stream: Option<TextSink>,
     ) -> Result<CreateResponse, ProviderError> {
+        self.inner.validate_continuation(&request)?;
         self.charge_reported().await?;
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO model_requests(session_id,turn_id,task_id,run_id,round_id,purpose,provider,model)
@@ -127,6 +128,9 @@ impl Meter {
     }
 }
 impl Provider for Meter {
+    fn continuation_route(&self, model: &str) -> Option<String> {
+        self.inner.continuation_route(model)
+    }
     fn create(&self, request: CreateRequest) -> Reply<'_> {
         Box::pin(self.invoke(request, None))
     }

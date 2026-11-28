@@ -267,7 +267,14 @@ impl Server {
     /// model twice is just a slower failure.
     pub(crate) fn fallback_targets(&self, current: &Resolved) -> Vec<(String, Resolved, bool)> {
         let routes = load_routes(&self.settings().home);
-        let mut seen = vec![(current.provider_id.clone(), current.model.clone())];
+        let identity = |model: &Resolved| {
+            (
+                model.provider_id.clone(),
+                model.model.clone(),
+                model.client.continuation_route(&model.model),
+            )
+        };
+        let mut seen = vec![identity(current)];
         let mut targets = Vec::new();
         for id in routes.fallback {
             let resolved = match self.resolved_profile(&id) {
@@ -277,7 +284,7 @@ impl Server {
                     continue;
                 }
             };
-            let key = (resolved.provider_id.clone(), resolved.model.clone());
+            let key = identity(&resolved);
             if seen.contains(&key) {
                 eprintln!(
                     "(jeeves) fallback profile '{id}' skipped: {} / {} is already in the chain",
@@ -304,7 +311,7 @@ impl Server {
                         continue;
                     }
                 };
-                let key = (resolved.provider_id.clone(), resolved.model.clone());
+                let key = identity(&resolved);
                 if seen.contains(&key) {
                     continue;
                 }

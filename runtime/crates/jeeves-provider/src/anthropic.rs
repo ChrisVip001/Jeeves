@@ -16,7 +16,7 @@ use crate::{
     TextSink, Usage, sse,
 };
 
-const DEFAULT_BASE: &str = "https://api.anthropic.com";
+pub(crate) const DEFAULT_BASE: &str = "https://api.anthropic.com";
 /// Pinned version, not chasing new — an API version bump is a behavior change, hence explicit.
 const API_VERSION: &str = "2023-06-01";
 

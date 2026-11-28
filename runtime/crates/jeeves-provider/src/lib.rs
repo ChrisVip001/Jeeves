@@ -16,6 +16,7 @@
 
 pub mod anthropic;
 pub mod capabilities;
+mod continuation;
 pub mod error;
 pub mod fallback;
 pub mod mock;
@@ -45,6 +46,10 @@ pub enum Role {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ContentBlock {
+    /// Local checkpoint metadata stripped before the physical request.
+    ContinuationRoute {
+        route: String,
+    },
     /// OpenAI-compatible thinking continuation; never rendered as assistant answer text.
     OpenAiReasoning {
         text: String,
@@ -311,6 +316,19 @@ pub type TextSink = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
 /// trait object, and app-server needs to box different providers into one `Box<dyn Provider>`.
 /// The boxed form equals what `#[async_trait]` generates, minus the macro dependency.
 pub trait Provider: Send + Sync {
+    fn validate_continuation(&self, request: &CreateRequest) -> Result<(), ProviderError> {
+        if let Some(required) = continuation::required(&request.messages)?
+            && self.continuation_route(&request.model).as_deref() != Some(required)
+        {
+            return Err(continuation::wrong_route());
+        }
+        Ok(())
+    }
+
+    fn continuation_route(&self, _model: &str) -> Option<String> {
+        None
+    }
+
     fn create(
         &self,
         request: CreateRequest,
@@ -336,6 +354,14 @@ pub trait Provider: Send + Sync {
 
 /// Native continuation data must never be silently dropped or sent to a different wire.
 pub(crate) fn reject_responses_continuation(request: &CreateRequest) -> Result<(), ProviderError> {
+    if request
+        .messages
+        .iter()
+        .flat_map(|message| &message.content)
+        .any(|block| matches!(block, ContentBlock::ContinuationRoute { .. }))
+    {
+        return Err(continuation::wrong_route());
+    }
     if request
         .messages
         .iter()
@@ -649,14 +675,11 @@ fn resolve_transport(
     let base_url = settings.base_url.clone().or_else(|| info.base_url.clone());
     let timeout = Duration::from_secs(settings.llm_timeout_secs.max(1) as u64);
 
-    let builder = reqwest::Client::builder().timeout(timeout);
+    let builder = reqwest::Client::builder()
+        .timeout(timeout)
+        .redirect(reqwest::redirect::Policy::none());
     let (builder, max_retries) = if single_destination {
-        (
-            builder
-                .redirect(reqwest::redirect::Policy::none())
-                .retry(reqwest::retry::never()),
-            0,
-        )
+        (builder.retry(reqwest::retry::never()), 0)
     } else {
         (builder, settings.llm_retries.max(0) as u32)
     };
@@ -681,6 +704,14 @@ fn resolve_transport(
         provider_id: info.id.clone(),
         client: Arc::new(capabilities::Checked {
             inner: client,
+            provider: info.id.clone(),
+            endpoint: base_url.unwrap_or_else(|| {
+                match info.wire {
+                    Wire::Anthropic => anthropic::DEFAULT_BASE,
+                    Wire::Responses | Wire::OpenAi => openai::DEFAULT_BASE,
+                }
+                .into()
+            }),
             main_model: model.clone(),
             tools: caps.and_then(|caps| caps.tools).unwrap_or(true),
             wire: info.wire,

@@ -167,6 +167,7 @@ pub fn to_responses(request: &CreateRequest) -> Result<Value, ProviderError> {
         };
         for block in &message.content {
             match block {
+                ContentBlock::ContinuationRoute { .. } => return Err(crate::continuation::wrong_route()),
                 ContentBlock::Text { text } => parts.push(if message.role == Role::Assistant {
                     json!({"type":"output_text", "text": text, "annotations": []})
                 } else { json!({"type":"input_text", "text": text}) }),

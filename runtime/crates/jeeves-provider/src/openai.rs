@@ -19,7 +19,7 @@ use crate::{
     TextSink, Usage, sse,
 };
 
-const DEFAULT_BASE: &str = "https://api.openai.com/v1";
+pub(crate) const DEFAULT_BASE: &str = "https://api.openai.com/v1";
 
 pub struct Client {
     http: HttpClient,

@@ -58,6 +58,7 @@ fn estimate_message(message: &Message) -> usize {
             .content
             .iter()
             .map(|block| match block {
+                ContentBlock::ContinuationRoute { .. } => 0,
                 ContentBlock::Text { text } | ContentBlock::OpenAiReasoning { text } => {
                     estimate_text(text)
                 }

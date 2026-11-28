@@ -312,3 +312,93 @@ fn rescue_admits_only_quota_and_network() {
     assert!(!Target::rescue_admits(&http(403)));
     assert!(!Target::rescue_admits(&ProviderError::Api("x".into())));
 }
+
+#[tokio::test]
+async fn a_legacy_unbound_continuation_never_reaches_a_model() {
+    let primary = Arc::new(Mock::with_outcomes(vec![Err(http(503))]));
+    let backup = Arc::new(Mock::new(vec![Mock::text("unexpected")]));
+    let chain = Fallback::new(
+        target("main", &primary, false),
+        vec![target("spare", &backup, false)],
+    );
+    let mut request = request("main-main");
+    request.messages.push(Message {
+        role: Role::Assistant,
+        content: vec![ContentBlock::OpenAiReasoning {
+            text: "private".into(),
+        }],
+    });
+    let result = chain.create(request).await;
+    assert!(primary.received.lock().unwrap().is_empty());
+    assert!(backup.received.lock().unwrap().is_empty());
+    assert!(result.is_err());
+}
+
+fn checked_target(endpoint: &str, mock: &Arc<Mock>) -> Target {
+    let mut target = target("same", mock, false);
+    target.client = Arc::new(crate::capabilities::Checked {
+        inner: mock.clone(),
+        provider: "same-profile".into(),
+        endpoint: endpoint.into(),
+        main_model: target.model.clone(),
+        tools: true,
+        wire: crate::Wire::OpenAi,
+    });
+    target
+}
+
+#[tokio::test]
+async fn a_reopened_turn_sends_opaque_content_only_to_its_actual_origin() {
+    let first = Arc::new(Mock::with_outcomes(vec![Err(http(503))]));
+    let mut answer = Mock::text("answer");
+    answer.content.insert(
+        0,
+        ContentBlock::OpenAiReasoning {
+            text: "private".into(),
+        },
+    );
+    let original = Arc::new(Mock::new(vec![answer]));
+    let chain = Fallback::new(
+        checked_target("https://a.test", &first),
+        vec![checked_target("https://b.test", &original)],
+    );
+    let reply = chain.create(request("same-main")).await.unwrap();
+    let bytes = serde_json::to_vec(&Message {
+        role: Role::Assistant,
+        content: reply.content,
+    })
+    .unwrap();
+    drop(chain);
+    let first = Arc::new(Mock::new(vec![Mock::text("unexpected")]));
+    let resumed = Arc::new(Mock::with_outcomes(vec![
+        Ok(Mock::text("ok")),
+        Err(http(503)),
+    ]));
+    let reopened = Fallback::new(
+        checked_target("https://a.test", &first),
+        vec![checked_target("https://b.test", &resumed)],
+    );
+    let mut next = request("same-main");
+    next.messages.push(serde_json::from_slice(&bytes).unwrap());
+    let out = reopened
+        .stream(next.clone(), Arc::new(|_| {}))
+        .await
+        .unwrap();
+    assert_eq!(out.text(), "ok");
+    assert!(reopened.create(next.clone()).await.is_err());
+    assert!(first.received.lock().unwrap().is_empty());
+    {
+        let received = resumed.received.lock().unwrap();
+        assert_eq!(received.len(), 2);
+        assert_eq!(received[0].messages[1].content.len(), 2);
+        assert!(
+            matches!(&received[0].messages[1].content[0], ContentBlock::OpenAiReasoning{text} if text == "private")
+        );
+    }
+    let changed = Fallback::new(checked_target("https://other.test", &first), vec![]);
+    assert!(changed.create(next.clone()).await.is_err());
+    next.model = "same-small".into();
+    assert!(reopened.create(next).await.is_err());
+    assert!(first.received.lock().unwrap().is_empty());
+    assert_eq!(resumed.received.lock().unwrap().len(), 2);
+}

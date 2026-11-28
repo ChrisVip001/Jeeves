@@ -255,7 +255,8 @@ fn render(request: &CreateRequest) -> String {
                 jeeves_provider::ContentBlock::Image { media_type, data } => {
                     text.push_str(&format!("[image {media_type} {}b]", data.len()));
                 }
-                jeeves_provider::ContentBlock::ResponseItem { .. } => {}
+                jeeves_provider::ContentBlock::ResponseItem { .. }
+                | jeeves_provider::ContentBlock::ContinuationRoute { .. } => {}
                 jeeves_provider::ContentBlock::OpenAiReasoning { .. }
                 | jeeves_provider::ContentBlock::Thinking { .. }
                 | jeeves_provider::ContentBlock::RedactedThinking { .. } => {}

@@ -35,6 +35,8 @@ pub fn validate(caps: Option<&ModelCapabilities>, wire: Wire, model: &str) -> Re
 
 pub(crate) struct Checked {
     pub inner: Arc<dyn Provider>,
+    pub provider: String,
+    pub endpoint: String,
     pub main_model: String,
     pub tools: bool,
     pub wire: Wire,
@@ -57,18 +59,52 @@ impl Checked {
         Ok(())
     }
 }
+impl Checked {
+    async fn request(
+        &self,
+        mut request: CreateRequest,
+        sink: Option<TextSink>,
+    ) -> Result<CreateResponse, ProviderError> {
+        self.admit(&request)?;
+        let route = crate::continuation::fingerprint(
+            &self.provider,
+            self.wire,
+            &self.endpoint,
+            &request.model,
+        );
+        if crate::continuation::required(&request.messages)?
+            .is_some_and(|required| required != route)
+        {
+            return Err(crate::continuation::wrong_route());
+        }
+        for message in &mut request.messages {
+            message
+                .content
+                .retain(|block| !matches!(block, crate::ContentBlock::ContinuationRoute { .. }));
+        }
+        let mut response = match sink {
+            Some(sink) => self.inner.stream(request, sink).await?,
+            None => self.inner.create(request).await?,
+        };
+        crate::continuation::attach(&mut response.content, route);
+        Ok(response)
+    }
+}
+
 impl Provider for Checked {
+    fn continuation_route(&self, model: &str) -> Option<String> {
+        Some(crate::continuation::fingerprint(
+            &self.provider,
+            self.wire,
+            &self.endpoint,
+            model,
+        ))
+    }
     fn create(&self, request: CreateRequest) -> Reply<'_> {
-        Box::pin(async move {
-            self.admit(&request)?;
-            self.inner.create(request).await
-        })
+        Box::pin(self.request(request, None))
     }
     fn stream(&self, request: CreateRequest, sink: TextSink) -> Reply<'_> {
-        Box::pin(async move {
-            self.admit(&request)?;
-            self.inner.stream(request, sink).await
-        })
+        Box::pin(self.request(request, Some(sink)))
     }
 }
 
@@ -91,6 +127,8 @@ mod tests {
         let inner = Arc::new(Counted(AtomicUsize::new(0)));
         let checked = Checked {
             inner: inner.clone(),
+            endpoint: "fixture".into(),
+            provider: "test".into(),
             main_model: "main".into(),
             tools: false,
             wire: Wire::Responses,
@@ -117,6 +155,8 @@ mod tests {
         assert_eq!(inner.0.load(Ordering::SeqCst), 0);
         let incompatible = Checked {
             inner: inner.clone(),
+            endpoint: "fixture".into(),
+            provider: "test".into(),
             main_model: "gpt-6.1-sol".into(),
             tools: true,
             wire: Wire::OpenAi,

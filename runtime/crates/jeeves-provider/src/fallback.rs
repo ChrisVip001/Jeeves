@@ -154,6 +154,29 @@ impl Fallback {
         request: CreateRequest,
         sink: Option<TextSink>,
     ) -> Result<CreateResponse, ProviderError> {
+        if let Some(origin) = crate::continuation::required(&request.messages)? {
+            let index = self
+                .chain
+                .iter()
+                .enumerate()
+                .find_map(|(index, target)| {
+                    let model = self
+                        .model_for(&request.model, target)
+                        .or_else(|| (index == 0).then(|| request.model.clone()))?;
+                    (target.client.continuation_route(&model).as_deref() == Some(origin))
+                        .then_some(index)
+                })
+                .ok_or_else(crate::continuation::wrong_route)?;
+            let response = self.attempt(index, &request, sink.as_ref()).await.map_err(
+                |failure| match failure {
+                    Failure::Refused(error)
+                    | Failure::Shown(error)
+                    | Failure::Switchable(error) => error,
+                },
+            )?;
+            self.current.store(index, Ordering::Release);
+            return Ok(response);
+        }
         if self.model_for(&request.model, &self.chain[0]).is_none() {
             return self.direct(request, sink).await;
         }

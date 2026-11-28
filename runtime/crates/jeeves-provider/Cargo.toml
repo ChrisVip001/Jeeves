@@ -12,6 +12,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+sha2.workspace = true
 jeeves-protocol = { workspace = true }
 tiktoken-rs = { workspace = true }
 bytes = { workspace = true }
