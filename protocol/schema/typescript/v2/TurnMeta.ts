@@ -13,8 +13,8 @@ export type TurnMeta = {
   /**
    * The model that actually answered this turn: the small model when the graph routed quick, recorded as-is.
    */
-  model: string;
-  provider: string;
+  model: string | null;
+  provider: string | null;
   /**
    * Token usage for this turn. The historical flaw of only reaching `turnCompleted`
    * without being persisted is fixed: it now lands in chat_log with the meta, so past turns show their cost too.

@@ -685,7 +685,7 @@ export function failureOf(error: unknown): HTMLElement {
 /** The small line when a turn ends: which model, how long, how many tokens. */
 export function turnFooter(turn: TurnCompletedNotification): string {
   const parts = [
-    turn.meta.model,
+    ...(turn.meta.model ? [turn.meta.model] : []),
     t("{iterations} 轮", { iterations: turn.meta.iterations }),
     formatMs(turn.meta.latencyMs),
   ];
@@ -998,7 +998,7 @@ function historyFooter(message: Message): string {
   const meta = message.meta;
   if (meta !== null && meta !== undefined) {
     parts.unshift(
-      meta.model,
+      ...(meta.model ? [meta.model] : []),
       t("{iterations} 轮", { iterations: meta.iterations }),
       formatMs(meta.latencyMs),
     );

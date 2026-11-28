@@ -174,12 +174,17 @@ impl InitialExecution<'_> {
             );
         }
 
-        sink.notification(ServerNotification::TurnStarted(TurnStartedNotification {
-            turn_id: turn_id.to_owned(),
-            session_id: session_id.to_owned(),
-            user_message: assignment.to_owned(),
-            ts: Local::now().to_rfc3339(),
-        }));
+        crate::interaction::receipt::started(
+            server,
+            sink,
+            TurnStartedNotification {
+                turn_id: turn_id.to_owned(),
+                session_id: session_id.to_owned(),
+                user_message: assignment.to_owned(),
+                ts: Local::now().to_rfc3339(),
+            },
+        )
+        .await?;
 
         if recovered {
             sink.notification(ServerNotification::TurnResumed(
@@ -260,6 +265,7 @@ impl InitialExecution<'_> {
             server,
             sink,
             FinishedTurn {
+                recovered,
                 session_id: session_id.to_owned(),
                 turn_id: turn_id.to_owned(),
                 user_message: assignment,

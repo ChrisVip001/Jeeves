@@ -42,6 +42,71 @@ pub struct SessionRow {
     pub cwd: Option<String>,
 }
 
+pub struct Exchange<'a> {
+    pub user: &'a str,
+    pub steers: &'a [String],
+    pub assistant: &'a str,
+    pub session_id: &'a str,
+    pub source: &'a str,
+    pub meta: Option<&'a str>,
+    pub task_id: Option<&'a str>,
+}
+
+impl Exchange<'_> {
+    pub async fn append_on(&self, conn: &mut sqlx::SqliteConnection) -> Result<()> {
+        let Self {
+            user,
+            steers,
+            assistant,
+            session_id,
+            source,
+            meta,
+            task_id,
+        } = *self;
+        sqlx::query(
+            "INSERT INTO chat_log (role, content, session_id, source, task_id)
+             VALUES ('user', ?, ?, ?, ?)",
+        )
+        .bind(user)
+        .bind(session_id)
+        .bind(source)
+        .bind(task_id)
+        .execute(&mut *conn)
+        .await?;
+        for steer in steers {
+            sqlx::query(
+                "INSERT INTO chat_log (role, content, session_id, source, meta, task_id)
+                 VALUES ('user', ?, ?, ?, '{\"steer\":true}', ?)",
+            )
+            .bind(steer)
+            .bind(session_id)
+            .bind(source)
+            .bind(task_id)
+            .execute(&mut *conn)
+            .await?;
+        }
+        sqlx::query(
+            "INSERT INTO chat_log (role, content, session_id, source, meta, task_id)
+             VALUES ('assistant', ?, ?, ?, ?, ?)",
+        )
+        .bind(assistant)
+        .bind(session_id)
+        .bind(source)
+        .bind(meta)
+        .bind(task_id)
+        .execute(&mut *conn)
+        .await?;
+        sqlx::query(
+            "INSERT INTO sessions (id, last_at) VALUES (?, datetime('now'))
+             ON CONFLICT(id) DO UPDATE SET last_at = excluded.last_at",
+        )
+        .bind(session_id)
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+}
+
 #[derive(Clone)]
 pub struct Chat {
     pool: SqlitePool,
@@ -103,53 +168,19 @@ impl Chat {
         meta: Option<&str>,
         task_id: Option<&str>,
     ) -> Result<()> {
-        sqlx::query(
-            "INSERT INTO chat_log (role, content, session_id, source, task_id)
-             VALUES ('user', ?, ?, ?, ?)",
-        )
-        .bind(user)
-        .bind(session_id)
-        .bind(source)
-        .bind(task_id)
-        .execute(&self.pool)
-        .await?;
-        for steer in steers {
-            sqlx::query(
-                "INSERT INTO chat_log (role, content, session_id, source, meta, task_id)
-                 VALUES ('user', ?, ?, ?, '{\"steer\":true}', ?)",
-            )
-            .bind(steer)
-            .bind(session_id)
-            .bind(source)
-            .bind(task_id)
-            .execute(&self.pool)
-            .await?;
+        let mut tx = self.pool.begin().await?;
+        Exchange {
+            user,
+            steers,
+            assistant,
+            session_id,
+            source,
+            meta,
+            task_id,
         }
-        sqlx::query(
-            "INSERT INTO chat_log (role, content, session_id, source, meta, task_id)
-             VALUES ('assistant', ?, ?, ?, ?, ?)",
-        )
-        .bind(assistant)
-        .bind(session_id)
-        .bind(source)
-        .bind(meta)
-        .bind(task_id)
-        .execute(&self.pool)
+        .append_on(&mut tx)
         .await?;
-        self.touch_session(session_id).await?;
-        Ok(())
-    }
-
-    /// Make sure the session row exists and mark it active now. One statement: the list sorts by
-    /// `last_at`, and two conversations from the same second must still be ordered by real use.
-    pub async fn touch_session(&self, session_id: &str) -> Result<()> {
-        sqlx::query(
-            "INSERT INTO sessions (id, last_at) VALUES (?, datetime('now'))
-             ON CONFLICT(id) DO UPDATE SET last_at = excluded.last_at",
-        )
-        .bind(session_id)
-        .execute(&self.pool)
-        .await?;
+        tx.commit().await?;
         Ok(())
     }
 

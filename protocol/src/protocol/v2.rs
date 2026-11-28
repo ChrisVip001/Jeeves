@@ -1496,8 +1496,8 @@ pub struct TurnMeta {
     pub latency_ms: i32,
     pub tools: Vec<ToolCallRecord>,
     /// The model that actually answered this turn: the small model when the graph routed quick, recorded as-is.
-    pub model: String,
-    pub provider: String,
+    pub model: Option<String>,
+    pub provider: Option<String>,
     /// Token usage for this turn. The historical flaw of only reaching `turnCompleted`
     /// without being persisted is fixed: it now lands in chat_log with the meta, so past turns show their cost too.
     #[serde(default)]
@@ -1862,8 +1862,8 @@ pub struct RunResponse {
     pub turn_id: String,
     pub reply: String,
     /// The model that actually answered — the visible proof that a tier pin took effect.
-    pub model: String,
-    pub provider: String,
+    pub model: Option<String>,
+    pub provider: Option<String>,
     /// Why this model was chosen (`tier:fast → mini`, `auto:reasoning → ds-r1`); absent = no routing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route_reason: Option<String>,

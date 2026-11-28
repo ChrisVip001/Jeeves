@@ -508,8 +508,13 @@ async fn chat_turn(
                     .map(|u| format!("token {}+{}", u.input_tokens, u.output_tokens))
                     .unwrap_or_default();
                 println!(
-                    "— {} · {} turns · {}ms{}{}",
-                    completed.meta.model,
+                    "— {}{} turns · {}ms{}{}",
+                    completed
+                        .meta
+                        .model
+                        .as_deref()
+                        .map(|name| format!("{name} · "))
+                        .unwrap_or_default(),
                     completed.iterations,
                     completed.meta.latency_ms,
                     if usage.is_empty() { "" } else { " · " },

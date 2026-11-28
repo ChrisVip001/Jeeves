@@ -55,14 +55,15 @@ pub(super) async fn settle_task(
     } else {
         ("done", None)
     };
-    if !wants_job_wait
+    let carried_task = server.tasks.by_turn(turn_id).await.map_err(internal)?;
+    if (carried_task.is_some() || final_status != "done")
+        && !wants_job_wait
         && !wants_input_wait
         && let Err(e) = server.checkpoints.finish(turn_id, final_status).await
     {
         eprintln!("(jeeves) checkpoint close-out not recorded: {e}");
     }
 
-    let carried_task = server.tasks.by_turn(turn_id).await.map_err(internal)?;
     if let Some(task) = &carried_task {
         let control = server.session_write_lock(&format!("task-control:{}", task.id));
         let _control = control.lock().await;

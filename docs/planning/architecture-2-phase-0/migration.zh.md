@@ -203,3 +203,7 @@ Engine 按会话回合、执行轮次、模型步骤和步骤内序号标识操�
 ## 21. 三来源私密周报
 
 在未配置模型的宿主中注册树冠、河流和草地三个受控观测来源，人工审阅每周触发、来源字段、七天窗口及私密交付，随后批准将河流窗口缩短至一天。每期仅读取三次，模型请求为零。两期分别重复触发，各产生一份收件；独立读回正文与报告一致，窗口外记录均被排除，两期分别标记一处和两处证据缺口。来源格式错误或被撤权另有阻断回归。[组合验收](../../../runtime/crates/jeeves-app-server/src/responsibility/collection_tests.rs) · [记录能力包](../../../runtime/crates/jeeves-records-pack/src/collection.rs)
+
+## 22. 主聊天回执与已提交交办
+
+此前回执写入失败后，会话中仍能看到那次问答。现在 Runtime 将会话与可重放事件一起提交，再发布完成答复。人工确认可以独立于模型运行。任务卡按原消息读取已提交交办，即使批次里的第二项失败，第一项仍然可见。故障测试同时覆盖模型答复和人工指令。开发数据从版本 21 两次导入版本 35 均保留 303 条操作和 110 条审批。[故障测试](../../../runtime/crates/jeeves-app-server/src/interaction/tests/receipts.rs) · [回执事务](../../../runtime/crates/jeeves-state/src/interactions.rs)

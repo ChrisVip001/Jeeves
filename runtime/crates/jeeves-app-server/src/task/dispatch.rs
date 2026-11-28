@@ -2,7 +2,7 @@
 //! their own context. Each running task holds a lease that a heartbeat renews; a lease that stops
 //! being renewed is swept exactly once.
 use crate::{EventSink, Server};
-use jeeves_protocol::{RequestId, TurnStartParams};
+use jeeves_protocol::TurnStartParams;
 use jeeves_state::dispatch::{DispatchOutcome, DispatchRow, TaskDispatch};
 
 /// How long a lease lives without a heartbeat, and how often the heartbeat fires.
@@ -135,7 +135,7 @@ fn spawn_worker(server: Server, sink: EventSink, slot: usize, workers: usize) {
                 return;
             }
             let _beat = Heartbeat::start(queue.clone(), row.clone(), owner.clone());
-            let result = crate::turn::run_turn_inner(
+            let result = crate::turn::execute_turn(
                 &server,
                 TurnStartParams {
                     session_id: Some(row.session_id.clone()),
@@ -149,13 +149,12 @@ fn spawn_worker(server: Server, sink: EventSink, slot: usize, workers: usize) {
                     },
                     ..Default::default()
                 },
-                RequestId::String(format!("dispatch:{}", row.task_id)),
                 &sink,
                 crate::turn::Origin::Task(&row, &owner),
             )
             .await;
             let outcome = match &result {
-                Ok(()) => DispatchOutcome::Completed,
+                Ok(_) => DispatchOutcome::Completed,
                 Err(error) => {
                     eprintln!(
                         "(jeeves) queued task {} stopped: {}",

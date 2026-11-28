@@ -122,7 +122,7 @@ you>  /goal 让测试全绿
 `TurnMeta.routeReason`（可选）说明这一轮的模型是怎么选的：`auto:reasoning → ds-r1`
 或 `fallback: …`；没发生选择时为空。
 
-`TurnStartParams.requestId`（可选，1-120 个 `[A-Za-z0-9_-]` 字符）标明这一轮回答的是哪条消息。同一会话里用同一个 id 再发 `turn/start`，会原样重放第一次那一轮的通知和应答，不再调用模型；同一个 id 配不同的消息或参数会被拒绝。回执存在 `interaction_receipts` 表里（键带 `turn:` 前缀），重启后依然有效。不带 `requestId` 时行为不变。
+`TurnStartParams.requestId`（可选，1-120 个 `[A-Za-z0-9_-]` 字符）标明这一轮回答的是哪条消息。同一会话里用同一个 id 再发 `turn/start`，会原样重放第一次那一轮的通知和应答，不再调用模型；同一个 id 配不同的消息或参数会被拒绝。Runtime 将持久回执绑定到执行 ID，会话记录与可重放的答复一起提交。确定性确认的模型和提供方字段为空。任务卡只列出当前消息实际提交的交办。不带 `requestId` 时行为不变。
 
 `task/artifacts` 的 `latestDelivery` 返回最近一次结束的执行、结果状态、记录时间与摘要。新一轮运行中仍可查看上次回执。`latestDelivery` 与对应的 `session/messages` 完成通知通过 `approvalDecisions` 按决定顺序列出该次执行的请求编号、工具和审批结果。空列表表示本轮没有已记录的决定，字段缺失表示无法关联到具体执行。任务原回复可单独查看。文件的可选 `writtenText` 是写入时记录的完整文本，局部编辑会清除旧文本。
 

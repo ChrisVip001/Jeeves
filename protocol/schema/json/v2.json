@@ -5735,10 +5735,16 @@
       "properties": {
         "model": {
           "description": "The model that actually answered — the visible proof that a tier pin took effect.",
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "provider": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "reply": {
           "type": "string"
@@ -5755,8 +5761,6 @@
         }
       },
       "required": [
-        "model",
-        "provider",
         "reply",
         "turnId"
       ],
@@ -8648,10 +8652,16 @@
         },
         "model": {
           "description": "The model that actually answered this turn: the small model when the graph routed quick, recorded as-is.",
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "provider": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "retries": {
           "default": 0,
@@ -8697,8 +8707,6 @@
       "required": [
         "iterations",
         "latencyMs",
-        "model",
-        "provider",
         "tools"
       ],
       "title": "TurnMeta",

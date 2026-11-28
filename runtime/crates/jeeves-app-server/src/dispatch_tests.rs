@@ -64,9 +64,9 @@ fn broken_telemetry_does_not_take_the_message_with_it() {
         .expect("assistant")
         .meta
         .expect("this telemetry should parse");
-    assert_eq!(meta.model, "qwen");
+    assert_eq!(meta.model.as_deref(), Some("qwen"));
     assert_eq!(meta.iterations, 2);
-    assert_eq!(meta.provider, "dashscope");
+    assert_eq!(meta.provider.as_deref(), Some("dashscope"));
 
     let broken = to_message(row("assistant", Some("this is not JSON"))).expect("assistant");
     assert!(broken.meta.is_none());

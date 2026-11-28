@@ -98,9 +98,15 @@ async fn start_with_tier(
     .map_err(internal)?;
     let lock = server.session_write_lock(&format!("interaction:{}", p.session_id));
     let _guard = lock.lock().await;
-    if !jeeves_state::interactions::claim(&server.pool, &p.session_id, &p.message_id, &input)
-        .await
-        .map_err(internal)?
+    if !jeeves_state::interactions::claim(
+        &server.pool,
+        &p.session_id,
+        &p.message_id,
+        &interaction_turn_id(&p.message_id, p.source.is_some()),
+        &input,
+    )
+    .await
+    .map_err(internal)?
     {
         return receipt::replay(server, (&p.session_id, &p.message_id), &input, id, sink).await;
     }

@@ -2,6 +2,7 @@ mod deliverables;
 mod dependencies;
 mod lookup;
 mod mail;
+mod receipts;
 mod recurring;
 mod research_flow;
 mod research_replay;

@@ -26,7 +26,19 @@ pub(super) async fn answer(
         .and_then(|v| v.parse::<i32>().ok())
         .filter(|_| words.next().is_none())
         .ok_or_else(|| invalid("Include the exact request ID and version shown in the decision"))?;
-    let target:Option<(String,String)>=sqlx::query_as("SELECT p.turn_id,r.task_id FROM pending_approvals p JOIN task_runs r ON r.turn_id=p.turn_id JOIN agent_tasks t ON t.id=r.task_id WHERE p.request_id=? AND p.version=? AND p.expires_at>unixepoch() AND t.session_id=? AND (? IS NULL OR t.id=?)").bind(id).bind(version).bind(&p.session_id).bind(&p.task_id).bind(&p.task_id).fetch_optional(&server.pool).await.map_err(internal)?;
+    let pending = crate::pending_approvals::list(server, &p.session_id).await?;
+    let request = pending
+        .approvals
+        .into_iter()
+        .find(|entry| entry.request.request_id == id && entry.request.version == version);
+    let target = if let Some(entry) = request {
+        let turn = entry.request.turn_id;
+        let task:Option<String> = sqlx::query_scalar("SELECT r.task_id FROM task_runs r JOIN agent_tasks t ON t.id=r.task_id WHERE r.turn_id=? AND t.session_id=? AND (? IS NULL OR t.id=?)")
+            .bind(&turn).bind(&p.session_id).bind(&p.task_id).bind(&p.task_id).fetch_optional(&server.pool).await.map_err(internal)?;
+        task.map(|task| (turn, task))
+    } else {
+        None
+    };
     let Some((turn, task)) = target else {
         return Ok(Some(
             "此审批已过期或版本已变更。 Approval unavailable or superseded.".into(),

@@ -18,7 +18,7 @@ export interface TurnOutcome {
   /** Tools actually used this turn, in call order; repeats count. */
   tools: string[];
   /** The model that really answered. When graph routes to quick that's the small one — as-is. */
-  model: string;
+  model: string | null;
   iterations: number;
 }
 
@@ -135,7 +135,7 @@ interface InFlight {
 /** A completed reply, waiting to be picked up by its own `turn/start` response. */
 interface Completed {
   reply: string;
-  model: string;
+  model: string | null;
   iterations: number;
 }
 

@@ -13,8 +13,8 @@ export type RunResponse = {
   /**
    * The model that actually answered — the visible proof that a tier pin took effect.
    */
-  model: string;
-  provider: string;
+  model: string | null;
+  provider: string | null;
   /**
    * Why this model was chosen (`tier:fast → mini`, `auto:reasoning → ds-r1`); absent = no routing.
    */

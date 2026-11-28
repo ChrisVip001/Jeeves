@@ -1,5 +1,4 @@
 use super::*;
-use crate::Frame;
 use serde_json::{Value, json};
 
 pub(crate) async fn replay(
@@ -69,73 +68,51 @@ pub(super) async fn conversation(
         attachments: p.attachments.clone(),
         ..Default::default()
     };
-    recorded(
+    let outcome = crate::turn::execute_turn(
         server,
-        (&p.session_id, &p.message_id),
         params,
-        id,
         sink,
-        interaction_tool,
-        crate::turn::ConversationTurn {
-            message_id: &p.message_id,
-            channel: p.source.is_some(),
-            use_inline_task: use_inline_task && p.source.is_none(),
-        },
-    )
-    .await
-}
-
-/// Run one turn and keep its result and start/finish notifications under `(session, key)`,
-/// so a retry of the same message replays them instead of running again.
-async fn recorded(
-    server: &Server,
-    (session, key): (&str, &str),
-    params: TurnStartParams,
-    id: RequestId,
-    sink: &EventSink,
-    interaction_tool: Option<&jeeves_tools::Tool>,
-    interaction: crate::turn::ConversationTurn<'_>,
-) -> Result<(), ErrorObject> {
-    let (outlet, mut frames) = EventSink::channel();
-    let (sender, receiver) = tokio::sync::oneshot::channel();
-    let target = sink.clone();
-    tokio::spawn(async move {
-        let mut events = Vec::new();
-        let mut sender = Some(sender);
-        while let Some(frame) = frames.recv().await {
-            match frame {
-                Frame::Notification(event) => {
-                    if matches!(
-                        event,
-                        ServerNotification::TurnStarted(_) | ServerNotification::TurnCompleted(_)
-                    ) {
-                        events.push(event.clone());
-                    }
-                    target.notification(event);
-                }
-                Frame::Response(JsonRpcMessage::Response(response)) => {
-                    if let Some(sender) = sender.take() {
-                        let _ = sender.send((response.result, events.clone()));
-                    }
-                }
-                Frame::Response(response) => target.response(response),
-            }
-        }
-    });
-    crate::turn::run_turn_inner(
-        server,
-        params,
-        id.clone(),
-        &outlet,
-        crate::turn::Origin::Conversation(interaction, interaction_tool),
+        crate::turn::Origin::Conversation(
+            crate::turn::ConversationTurn {
+                message_id: &p.message_id,
+                channel: p.source.is_some(),
+                use_inline_task: use_inline_task && p.source.is_none(),
+            },
+            interaction_tool,
+        ),
     )
     .await?;
-    drop(outlet);
-    let (result, events) = receiver.await.map_err(internal)?;
-    finish(server, (session, key), &result, &events).await?;
-    respond(sink, id, result);
+    respond(sink, id, json!({"turnId":outcome.turn_id}));
     Ok(())
 }
+
+pub(crate) async fn started(
+    server: &Server,
+    sink: &EventSink,
+    started: TurnStartedNotification,
+) -> Result<(), ErrorObject> {
+    let event = ServerNotification::TurnStarted(started.clone());
+    jeeves_state::interactions::record_start(
+        &server.pool,
+        &started.session_id,
+        &started.turn_id,
+        &serde_json::to_string(&event).map_err(internal)?,
+    )
+    .await
+    .map_err(internal)?;
+    sink.notification(event);
+    Ok(())
+}
+
+pub(crate) async fn started_tasks(
+    server: &Server,
+    session: &str,
+    turn: &str,
+) -> Result<Vec<String>, ErrorObject> {
+    sqlx::query_scalar("SELECT h.task_id FROM conversation_handoffs h JOIN interaction_receipts i ON i.session_id=h.session_id AND i.message_id=h.message_id WHERE i.session_id=? AND i.turn_id=? ORDER BY h.rowid")
+        .bind(session).bind(turn).fetch_all(&server.pool).await.map_err(internal)
+}
+
 pub(super) async fn acknowledge(
     server: &Server,
     p: &InteractionStartParams,
@@ -145,15 +122,12 @@ pub(super) async fn acknowledge(
     started: Instant,
 ) -> Result<(), ErrorObject> {
     let turn_id = jeeves_protocol::interaction_turn_id(&p.message_id, p.source.is_some());
-    let resolved = server
-        .resolved()
-        .ok_or_else(|| invalid("Configure a model before sending a message"))?;
     let meta = TurnMeta {
         iterations: 0,
         latency_ms: crate::narrow(started.elapsed().as_millis() as i64),
         tools: vec![],
-        model: resolved.small_model,
-        provider: resolved.provider_id,
+        model: None,
+        provider: None,
         usage: None,
         interrupted: false,
         guard_hits: 0,
@@ -162,19 +136,48 @@ pub(super) async fn acknowledge(
         goal_status: None,
         goal_rounds: 0,
         route_reason: None,
-        started_tasks: vec![],
+        started_tasks: started_tasks(server, &p.session_id, &turn_id).await?,
     };
-    server
-        .chat
-        .append_exchange(
-            &p.message,
-            &reply,
-            &p.session_id,
-            "interaction",
-            Some(&serde_json::to_string(&meta).map_err(internal)?),
-        )
-        .await
-        .map_err(internal)?;
+    let meta_json = serde_json::to_string(&meta).map_err(internal)?;
+    let events = vec![
+        ServerNotification::TurnStarted(TurnStartedNotification {
+            turn_id: turn_id.clone(),
+            session_id: p.session_id.clone(),
+            user_message: p.message.clone(),
+            ts: chrono::Local::now().to_rfc3339(),
+        }),
+        ServerNotification::TurnCompleted(Box::new(TurnCompletedNotification {
+            turn_id: turn_id.clone(),
+            reply: reply.clone(),
+            iterations: 0,
+            usage: meta.usage.clone(),
+            meta,
+        })),
+    ];
+    let result = json!({"turnId":turn_id});
+    jeeves_state::interactions::record_exchange(
+        &server.pool,
+        jeeves_state::chat::Exchange {
+            user: &p.message,
+            steers: &[],
+            assistant: &reply,
+            session_id: &p.session_id,
+            source: "interaction",
+            meta: Some(&meta_json),
+            task_id: None,
+        },
+        jeeves_state::interactions::Completion {
+            turn: &turn_id,
+            close_checkpoint: false,
+            result: &result.to_string(),
+            event: &serde_json::to_string(&events[1]).map_err(internal)?,
+            origin: jeeves_state::interactions::Origin::Acknowledgement(
+                &serde_json::to_string(&events[0]).map_err(internal)?,
+            ),
+        },
+    )
+    .await
+    .map_err(internal)?;
     let settings = server.settings();
     let ledger_sink = crate::ledger_writer::LedgerSink::new(
         &settings.home,
@@ -195,44 +198,12 @@ pub(super) async fn acknowledge(
     {
         eprintln!("(jeeves) interaction ledger write failed: {error}");
     }
-    let events = vec![
-        ServerNotification::TurnStarted(TurnStartedNotification {
-            turn_id: turn_id.clone(),
-            session_id: p.session_id.clone(),
-            user_message: p.message.clone(),
-            ts: chrono::Local::now().to_rfc3339(),
-        }),
-        ServerNotification::TurnCompleted(Box::new(TurnCompletedNotification {
-            turn_id: turn_id.clone(),
-            reply,
-            iterations: 0,
-            usage: meta.usage.clone(),
-            meta,
-        })),
-    ];
-    let result = json!({"turnId":turn_id});
-    finish(server, (&p.session_id, &p.message_id), &result, &events).await?;
+
     for event in events {
         sink.notification(event);
     }
     respond(sink, id, result);
     Ok(())
-}
-async fn finish(
-    server: &Server,
-    (session, key): (&str, &str),
-    result: &Value,
-    events: &[ServerNotification],
-) -> Result<(), ErrorObject> {
-    jeeves_state::interactions::complete(
-        &server.pool,
-        session,
-        key,
-        &result.to_string(),
-        &serde_json::to_string(events).map_err(internal)?,
-    )
-    .await
-    .map_err(internal)
 }
 fn respond(sink: &EventSink, id: RequestId, result: Value) {
     sink.response(JsonRpcMessage::Response(JsonRpcResponse {

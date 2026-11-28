@@ -266,14 +266,14 @@ mod tests {
             ),
         ] {
             input["messageId"] = id.into();
-            crate::interactions::claim(&pool, "main", id, &input.to_string())
+            crate::interactions::claim(&pool, "main", id, id, &input.to_string())
                 .await
                 .unwrap();
-            crate::interactions::complete(&pool, "main", id, "{}", "[]")
+            sqlx::query("UPDATE interaction_receipts SET state='completed',result_json='{}',events_json='[]' WHERE session_id='main' AND message_id=?").bind(id).execute(&pool)
                 .await
                 .unwrap();
             let next = format!("after-{id}");
-            crate::interactions::claim(&pool, "main", &next, "{}")
+            crate::interactions::claim(&pool, "main", &next, &next, "{}")
                 .await
                 .unwrap();
             let reply =

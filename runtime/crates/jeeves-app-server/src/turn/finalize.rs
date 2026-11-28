@@ -15,6 +15,7 @@ use jeeves_provider::Resolved;
 pub(crate) struct FinishedTurn<'a> {
     /// What history/compaction looked like — the trace writes the before/after in turns.
     pub(crate) history: HistoryStats,
+    pub(crate) recovered: bool,
     pub(crate) session_id: String,
     pub(crate) turn_id: String,
     pub(crate) user_message: &'a str,
@@ -59,6 +60,7 @@ pub(crate) async fn finalize_turn(
         goal_status,
         goal_rounds,
         history,
+        recovered,
         started,
         run_id,
         decision: _,
@@ -95,8 +97,8 @@ pub(crate) async fn finalize_turn(
                 duration_ms: Some(narrow(c.duration_ms)),
             })
             .collect(),
-        model: resolved.model.clone(),
-        provider: resolved.provider_id.clone(),
+        model: Some(resolved.model.clone()),
+        provider: Some(resolved.provider_id.clone()),
         usage: Some(TokenUsage {
             input_tokens: narrow(result.usage.input_tokens),
             output_tokens: narrow(result.usage.output_tokens),
@@ -108,16 +110,11 @@ pub(crate) async fn finalize_turn(
         goal_status: goal_status.clone(),
         goal_rounds,
         route_reason: route_reason.clone(),
-        started_tasks: result
-            .tool_calls
-            .iter()
-            .filter(|c| c.name == "task" && c.ok())
-            .flat_map(|c| crate::interaction::task_tool::queued_ids(&c.output))
-            .map(str::to_owned)
-            .collect(),
+        started_tasks: crate::interaction::receipt::started_tasks(server, &session_id, &turn_id)
+            .await?,
     };
 
-    let meta_json = serde_json::to_string(&meta).ok();
+    let meta_json = serde_json::to_string(&meta).map_err(crate::rpc_error::internal)?;
 
     trace::record_turn(
         &settings.home,
@@ -179,27 +176,49 @@ pub(crate) async fn finalize_turn(
     } else {
         false
     };
-    server
-        .chat
-        .append_turn_for(
-            user_message,
-            &steers,
-            &reply,
-            &session_id,
-            if browser_task {
+    let completed = ServerNotification::TurnCompleted(Box::new(TurnCompletedNotification {
+        turn_id: turn_id.clone(),
+        reply: result.reply.clone(),
+        iterations: result.iterations,
+        usage: Some(TokenUsage {
+            input_tokens: narrow(result.usage.input_tokens),
+            output_tokens: narrow(result.usage.output_tokens),
+        }),
+        meta,
+    }));
+    jeeves_state::interactions::record_exchange(
+        &server.pool,
+        jeeves_state::chat::Exchange {
+            user: user_message,
+            steers: &steers,
+            assistant: &reply,
+            session_id: &session_id,
+            source: if browser_task {
                 "browser-task"
             } else {
                 "app-server"
             },
-            meta_json.as_deref(),
-            carried_task.as_ref().map(|task| task.id.as_str()),
-        )
-        .await
-        .map_err(|e| ErrorObject {
-            code: codes::INTERNAL_ERROR,
-            message: format!("Could not write the conversation log: {e}"),
-            data: None,
-        })?;
+            meta: Some(&meta_json),
+            task_id: carried_task.as_ref().map(|task| task.id.as_str()),
+        },
+        jeeves_state::interactions::Completion {
+            turn: &turn_id,
+            close_checkpoint: carried_task.is_none() && suspended_reason.is_none(),
+            result: &serde_json::json!({"turnId":turn_id}).to_string(),
+            event: &serde_json::to_string(&completed).map_err(crate::rpc_error::internal)?,
+            origin: if recovered {
+                jeeves_state::interactions::Origin::Resumed
+            } else {
+                jeeves_state::interactions::Origin::Turn
+            },
+        },
+    )
+    .await
+    .map_err(|e| ErrorObject {
+        code: codes::INTERNAL_ERROR,
+        message: format!("Could not commit the conversation and receipt: {e}"),
+        data: None,
+    })?;
 
     let ledger_sink = crate::ledger_writer::LedgerSink::new(
         &settings.home,
@@ -313,18 +332,7 @@ pub(crate) async fn finalize_turn(
     }
     drop(write_guard);
 
-    sink.notification(ServerNotification::TurnCompleted(Box::new(
-        TurnCompletedNotification {
-            turn_id: turn_id.clone(),
-            reply: result.reply.clone(),
-            iterations: result.iterations,
-            usage: Some(TokenUsage {
-                input_tokens: narrow(result.usage.input_tokens),
-                output_tokens: narrow(result.usage.output_tokens),
-            }),
-            meta,
-        },
-    )));
+    sink.notification(completed);
     let review = suspended_reason.map(str::to_owned).or_else(|| {
         if result.stop_reason != jeeves_provider::StopReason::EndTurn {
             Some(format!("Model stopped with {:?}", result.stop_reason))

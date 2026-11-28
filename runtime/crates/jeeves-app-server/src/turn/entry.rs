@@ -33,17 +33,7 @@ pub async fn run_turn(
     id: RequestId,
     sink: &EventSink,
 ) -> Result<(), ErrorObject> {
-    run_turn_inner(server, params, id, sink, Origin::Direct).await
-}
-
-pub(crate) async fn run_turn_inner(
-    server: &Server,
-    params: TurnStartParams,
-    id: RequestId,
-    sink: &EventSink,
-    origin: Origin<'_>,
-) -> Result<(), ErrorObject> {
-    let outcome = execute_turn(server, params, sink, origin).await?;
+    let outcome = execute_turn(server, params, sink, Origin::Direct).await?;
     sink.response(JsonRpcMessage::Response(JsonRpcResponse {
         jsonrpc: JSONRPC_VERSION.to_string(),
         id,

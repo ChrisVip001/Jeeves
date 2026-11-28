@@ -343,12 +343,24 @@ pub(crate) async fn resume_turn(
             }
         };
     }
-    sink.notification(ServerNotification::TurnStarted(TurnStartedNotification {
-        turn_id: turn_id.clone(),
-        session_id: session_id.clone(),
-        user_message: row.user_message.clone(),
-        ts: chrono::Local::now().to_rfc3339(),
-    }));
+    if let Err(error) = crate::interaction::receipt::started(
+        server,
+        sink,
+        TurnStartedNotification {
+            turn_id: turn_id.clone(),
+            session_id: session_id.clone(),
+            user_message: row.user_message.clone(),
+            ts: chrono::Local::now().to_rfc3339(),
+        },
+    )
+    .await
+    {
+        eprintln!(
+            "(jeeves) cannot record resumed interaction: {}",
+            error.message
+        );
+        return false;
+    }
     sink.notification(ServerNotification::TurnResumed(TurnResumedNotification {
         turn_id: turn_id.clone(),
         session_id: session_id.clone(),
@@ -437,6 +449,7 @@ pub(crate) async fn resume_turn(
                 server,
                 sink,
                 FinishedTurn {
+                    recovered: true,
                     session_id,
                     turn_id,
                     user_message: &row.user_message,
