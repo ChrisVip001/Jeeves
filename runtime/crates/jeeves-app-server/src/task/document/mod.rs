@@ -1,4 +1,4 @@
-//! The owner workbench's single-source Markdown task. Engine checkpoints own execution.
+//! The owner workbench's single-source document task. Engine checkpoints own execution.
 mod approval;
 mod controls;
 mod settlement;
@@ -49,15 +49,6 @@ pub(crate) async fn prepare(
     {
         return Ok(None);
     }
-    let checks = checks
-        .iter()
-        .map(jeeves_verification::verify::Acceptance::from_view)
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(anyhow::Error::msg)?;
-    let Some(contract) = jeeves_document_pack::Contract::select(&checks) else {
-        return Ok(None);
-    };
-    let name = contract.destination;
     let attachments: Vec<_> = request
         .message
         .lines()
@@ -92,16 +83,22 @@ pub(crate) async fn prepare(
     {
         return Ok(None);
     }
-    let models = jeeves_config::models::read_models(&home)?;
-    let Some(profile) = jeeves_config::models::active_profile(&models)
-        .filter(|profile| profile.origin == jeeves_config::models::ModelOrigin::Byok)
-    else {
-        return Ok(None);
-    };
     ensure!(
-        sources == Some(Sources::UploadOnly),
-        "Specify documentInputs for a document task with an uploaded text source"
+        sources.is_some(),
+        "Specify documentInputs: uploadOnly for one reviewed Markdown or JSON output, additionalContext for other tasks or sources"
     );
+    let checks = checks
+        .iter()
+        .map(jeeves_verification::verify::Acceptance::from_view)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(anyhow::Error::msg)?;
+    let contract = jeeves_document_pack::Contract::select(&checks)
+        .context("Provide acceptance for the single requested Markdown or JSON output before delegating an uploadOnly task")?;
+    let name = contract.destination;
+    let models = jeeves_config::models::read_models(&home)?;
+    let profile = jeeves_config::models::active_profile(&models)
+        .filter(|profile| profile.origin == jeeves_config::models::ModelOrigin::Byok)
+        .context("The reviewed document workflow requires a configured personal model profile")?;
     let source = super::files::read_upload(&home, day, filename)?;
     let permission = server
         .permission_view(&request.session_id)

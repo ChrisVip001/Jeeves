@@ -405,3 +405,27 @@ async fn a_declined_draft_leaves_the_task_unjudged() {
     assert_eq!(answered.goal_draft, None);
     assert_eq!(answered.goal_condition, None);
 }
+
+#[tokio::test]
+async fn an_incomplete_upload_handoff_cannot_queue_a_generic_writer() {
+    let (home, server, _) = setup().await;
+    let filename = home.path().join("uploads/20261128/file-inventory.txt");
+    std::fs::create_dir_all(filename.parent().unwrap()).unwrap();
+    std::fs::write(&filename, "Inventory 37").unwrap();
+    let instruction = "Use the uploaded inventory to produce stock.json and let me review it.";
+    let request =
+        serde_json::from_value(json!({"sessionId":"jeeves-main","messageId":"upload-scope",
+        "message":format!("（附件：{}）\n{instruction}",filename.display())}))
+        .unwrap();
+    let tool = super::super::task_tool::build(server.clone(), request, EventSink::channel().0);
+    for sources in [json!(null), json!("uploadOnly")] {
+        let result=(tool.handler)(server.tool_ctx("jeeves-main",None,None),json!({
+            "action":"create","items":[{"title":"Inventory","instruction":instruction,"documentInputs":sources}]
+        })).await;
+        assert!(
+            result.is_err(),
+            "incomplete document handoff escaped review: {result:?}"
+        );
+    }
+    assert!(server.tasks.list(1).await.unwrap().is_empty());
+}
