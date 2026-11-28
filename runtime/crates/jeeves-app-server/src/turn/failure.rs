@@ -1,6 +1,5 @@
 //! Error finalization preserves human controls and commits exact terminal identities together.
 use crate::{EventSink, Server};
-use anyhow::Context;
 use jeeves_state::{RunStatus, TaskStatus};
 
 async fn checkpoint(server: &Server, turn_id: &str, status: &str) {
@@ -9,28 +8,10 @@ async fn checkpoint(server: &Server, turn_id: &str, status: &str) {
     }
 }
 async fn close_run(server: &Server, id: Option<&str>, status: RunStatus, reason: &str) {
-    if let Some(id) = id {
-        if let Err(error) = server.runs.close(id, status, Some(reason)).await {
-            eprintln!("(jeeves) failed run could not be closed: {error}");
-            return;
-        }
-        let recorded = async {
-            let run = server.runs.get(id).await?.context("closed run not found")?;
-            server
-                .events
-                .append(
-                    &run.task_id,
-                    Some(id),
-                    "run_finished",
-                    Some(status.as_str()),
-                )
-                .await?;
-            Ok::<(), anyhow::Error>(())
-        }
-        .await;
-        if let Err(error) = recorded {
-            eprintln!("(jeeves) failed run finish event could not be recorded: {error}");
-        }
+    if let Some(id) = id
+        && let Err(error) = server.runs.close(id, status, Some(reason)).await
+    {
+        eprintln!("(jeeves) failed run could not be closed: {error}");
     }
 }
 

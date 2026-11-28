@@ -67,6 +67,25 @@ pub(crate) async fn resume_turn(
             }
         }
     }
+    let owner = if let Some(id) = row.run_id.as_deref() {
+        match server.runs.get(id).await {
+            Ok(Some(run))
+                if run.executor == jeeves_engine::lifecycle::TaskExecutor::React
+                    && run.turn_id.as_deref().unwrap_or(&run.id) == row.turn_id =>
+            {
+                Some(run)
+            }
+            _ => {
+                eprintln!(
+                    "(jeeves) refusing generic recovery for {}: run ownership does not match",
+                    row.turn_id
+                );
+                return false;
+            }
+        }
+    } else {
+        None
+    };
     let mut row = row;
     let Some(messages) = evidence::recover_messages(server, sink, &mut row).await else {
         return false;
@@ -104,27 +123,20 @@ pub(crate) async fn resume_turn(
     let session_id = row.session_id.clone();
     let turn_id = row.turn_id.clone();
 
-    if row.round_id.is_none()
-        && let Some(id) = row.run_id.as_deref()
-        && let Ok(Some(run)) = server.runs.get(id).await
-        && run.rounds > 0
-    {
+    if row.round_id.is_none() && owner.as_ref().is_some_and(|run| run.rounds > 0) {
         let reason =
             "Legacy checkpoint has no round accounting identity; review spend before resuming";
         crate::task::contract::stop_recovery(server, sink, &row, reason).await;
         return false;
     }
-    let task = match row.run_id.as_deref() {
-        Some(id) => match server.runs.get(id).await {
-            Ok(Some(run)) => match server.tasks.get(&run.task_id).await {
-                Ok(Some(task)) if task.status.is_open() => Some(task),
-                _ => {
-                    eprintln!("(jeeves) resume stopped: the task of run {id} is unavailable");
-                    return false;
-                }
-            },
+    let task = match owner {
+        Some(run) => match server.tasks.get(&run.task_id).await {
+            Ok(Some(task)) if task.status.is_open() => Some(task),
             _ => {
-                eprintln!("(jeeves) resume stopped: run {id} was not found");
+                eprintln!(
+                    "(jeeves) resume stopped: the task of run {} is unavailable",
+                    run.id
+                );
                 return false;
             }
         },

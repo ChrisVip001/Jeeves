@@ -510,3 +510,44 @@ fn call_ids_are_paired_chronologically_across_completed_rounds() {
     assert_eq!(pending["call"].1["value"], 2);
     assert!(crate::task::recovery::pending_tools(&[call(1), call(2)]).is_err());
 }
+
+#[tokio::test]
+async fn missing_active_run_checkpoint_blocks_manual_and_inline_execution() {
+    let (_home, server, mock) = fixture(true, vec![]).await;
+    sqlx::query("DELETE FROM turn_checkpoints WHERE turn_id='run'")
+        .execute(&server.pool)
+        .await
+        .unwrap();
+    let (sink, _receiver) = EventSink::channel();
+    let result = crate::task::resume(
+        &server,
+        &sink,
+        jeeves_protocol::TaskActionParams {
+            task_id: "task".into(),
+            reason: None,
+        },
+    )
+    .await;
+    assert!(
+        result.is_err(),
+        "missing active checkpoint must hold the task for review"
+    );
+    assert_eq!(
+        server.tasks.get("task").await.unwrap().unwrap().status,
+        jeeves_state::TaskStatus::NeedsAttention
+    );
+    let result = crate::turn::run_turn(
+        &server,
+        TurnStartParams {
+            session_id: Some("chat".into()),
+            message: "continue".into(),
+            ..Default::default()
+        },
+        RequestId::Number(2),
+        &sink,
+    )
+    .await;
+    assert!(result.is_err());
+    assert!(mock.received.lock().unwrap().is_empty());
+    assert_eq!(server.runs.count_by_task("task").await.unwrap(), 1);
+}

@@ -1,15 +1,14 @@
 //! Transactional admission of a new task execution.
 use crate::{Events, TaskStatus};
 use anyhow::{Result, ensure};
-use sqlx::SqlitePool;
+use jeeves_engine::lifecycle::TaskExecutor;
+use sqlx::{SqliteConnection, SqlitePool};
 
 pub struct TaskRunAdmission<'a> {
     pub task_id: &'a str,
     pub session_id: &'a str,
     pub turn_id: &'a str,
     pub run_id: &'a str,
-    pub assignment: &'a str,
-    pub start_input_json: &'a str,
     pub expected_status: TaskStatus,
     pub lease_owner: Option<&'a str>,
     pub notify_requested: bool,
@@ -17,13 +16,17 @@ pub struct TaskRunAdmission<'a> {
 }
 
 impl TaskRunAdmission<'_> {
-    pub async fn commit(&self, pool: &SqlitePool) -> Result<()> {
+    pub async fn admit_on(
+        &self,
+        conn: &mut SqliteConnection,
+        executor: TaskExecutor,
+    ) -> Result<()> {
         ensure!(self.expected_status.is_open(), "Task is no longer open");
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let updated = sqlx::query(
             "UPDATE agent_tasks SET status='running', current_turn_id=?, suspend_reason=NULL,
                     completion_notify_requested=?, completion_notify_target=?, updated_at=datetime('now')
              WHERE id=? AND status=? AND current_turn_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM active_document_runs WHERE task_id=agent_tasks.id)
              AND NOT EXISTS (SELECT 1 FROM task_pause_fences WHERE task_id=agent_tasks.id)
              AND CASE WHEN ? IS NOT NULL THEN status='pending' AND EXISTS (
                  SELECT 1 FROM task_dispatch d JOIN task_leases l ON l.task_id=d.task_id
@@ -43,19 +46,34 @@ impl TaskRunAdmission<'_> {
         .bind(self.turn_id)
         .bind(self.lease_owner)
         .bind(self.session_id)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
         ensure!(
             updated.rows_affected() == 1,
             "Task admission changed before execution"
         );
-        sqlx::query("INSERT INTO task_runs(id,task_id,session_id,turn_id) VALUES(?,?,?,?)")
-            .bind(self.run_id)
-            .bind(self.task_id)
-            .bind(self.session_id)
-            .bind(self.turn_id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO task_runs(id,task_id,session_id,turn_id,executor) VALUES(?,?,?,?,?)",
+        )
+        .bind(self.run_id)
+        .bind(self.task_id)
+        .bind(self.session_id)
+        .bind(self.turn_id)
+        .bind(executor.as_str())
+        .execute(&mut *conn)
+        .await?;
+        Events::append_on(conn, self.task_id, Some(self.run_id), "run_started", None).await?;
+        Ok(())
+    }
+
+    pub async fn commit(
+        &self,
+        pool: &SqlitePool,
+        assignment: &str,
+        start_input_json: &str,
+    ) -> Result<()> {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        self.admit_on(&mut tx, TaskExecutor::React).await?;
         sqlx::query(
             "INSERT INTO turn_checkpoints(turn_id,session_id,run_id,user_message,messages_json,start_input_json)
              VALUES(?,?,?,?,'[]',?)"
@@ -63,17 +81,9 @@ impl TaskRunAdmission<'_> {
         .bind(self.turn_id)
         .bind(self.session_id)
         .bind(self.run_id)
-        .bind(self.assignment)
-        .bind(self.start_input_json)
+        .bind(assignment)
+        .bind(start_input_json)
         .execute(&mut *tx)
-        .await?;
-        Events::append_on(
-            &mut tx,
-            self.task_id,
-            Some(self.run_id),
-            "run_started",
-            None,
-        )
         .await?;
         tx.commit().await?;
         Ok(())
@@ -91,7 +101,7 @@ pub async fn resume(
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let changed = sqlx::query(
         "UPDATE task_runs SET status='running',ended_at=NULL,stop_reason=NULL
-         WHERE id=? AND task_id=? AND (turn_id=? OR (turn_id IS NULL AND id=?))
+         WHERE id=? AND task_id=? AND executor='react' AND (turn_id=? OR (turn_id IS NULL AND id=?))
            AND (session_id IS NULL OR session_id=?) AND status IN ('running','waiting','suspended')
            AND id=(SELECT id FROM task_runs WHERE task_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1)
            AND EXISTS(SELECT 1 FROM turn_checkpoints WHERE run_id=? AND turn_id=? AND session_id=? AND status='open')"

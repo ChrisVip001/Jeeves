@@ -8,7 +8,7 @@ pub async fn reconcile(server: &Server, sink: &EventSink) {
         eprintln!("(jeeves) cannot recover reported model usage; recovery stopped: {error}");
         return;
     }
-    let rows = match server.checkpoints.open_rows().await {
+    let work = match server.checkpoints.recovery_plan().await {
         Ok(rows) => rows,
         Err(e) => {
             eprintln!(
@@ -17,10 +17,13 @@ pub async fn reconcile(server: &Server, sink: &EventSink) {
             return;
         }
     };
+    for task in work.documents {
+        crate::task::document::kick(server, sink, &task);
+    }
     let max_age = server.settings().resume_max_age_minutes;
     let now = chrono::Utc::now().naive_utc();
     let clocks = jeeves_state::schedule_completions::ScheduleCompletions::new(server.pool.clone());
-    for row in rows {
+    for row in work.turns {
         if let Err(reason) = crate::turn::restore_observation(server, &row).await {
             crate::task::contract::stop_recovery(server, sink, &row, &reason).await;
             continue;

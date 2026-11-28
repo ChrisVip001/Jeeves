@@ -312,24 +312,17 @@ pub(super) async fn settle_task(
                 },
             }
         };
-        if let Some(run_id) = &run_id {
+        if let Some(run_id) = &run_id
+            && !matches!(
+                run_status,
+                RunStatus::Cancelled | RunStatus::Failed | RunStatus::Completed
+            )
+        {
             server
                 .runs
                 .close(run_id, run_status, verdict_reason.as_deref())
                 .await
                 .map_err(internal)?;
-            if let Err(error) = server
-                .events
-                .append(
-                    &task.id,
-                    Some(run_id),
-                    "run_finished",
-                    Some(run_status.as_str()),
-                )
-                .await
-            {
-                eprintln!("(jeeves) task run finish event could not be recorded: {error}");
-            }
         }
         if final_status == "done"
             && (run_id.is_none() || matches!(run_status, RunStatus::Waiting | RunStatus::Running))
@@ -341,17 +334,7 @@ pub(super) async fn settle_task(
                 .map_err(internal)?;
         }
         if let Ok(Some(row)) = server.tasks.get(&task.id).await {
-            crate::task::notify(sink, &row, verdict_reason.as_deref());
-            if row.status == TaskStatus::Done {
-                let queue = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone());
-                match queue.has_ready_dependents(&row.id).await {
-                    Ok(true) => crate::task::dispatch::kick(server.clone(), sink.clone()),
-                    Ok(false) => (),
-                    Err(error) => {
-                        eprintln!("(jeeves) task {}: dependent lookup failed: {error}", row.id)
-                    }
-                }
-            }
+            crate::task::publish_state(server, sink, &row, verdict_reason.as_deref()).await;
         }
     } else if let Some(run_id) = &run_id {
         server

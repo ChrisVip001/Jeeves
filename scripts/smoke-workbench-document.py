@@ -438,23 +438,106 @@ def exercise(home, model, mode, channel):
             "accepted"
         ]
 
+        if mode == "missing-checkpoint":
+            rt.kill()
+            with closing(sqlite3.connect(home / "state.db")) as disk:
+                disk.execute("DELETE FROM workbench_documents WHERE task_id=?", (task,))
+                disk.commit()
+            rt.start()
+
+            def held():
+                state = rt.call("/api/tasks")["tasks"][0]
+                return state["status"] == "needs_attention"
+
+            wait_for(held)
+            assert db(
+                home,
+                "state.db",
+                "SELECT status FROM task_runs WHERE task_id=?",
+                (task,),
+            ) == [("waiting",)]
+            try:
+                reply = rt.call("/api/task", dict(action="resume", taskId=task))
+            except urllib.error.HTTPError as error:
+                assert b"checkpoint" in error.read().lower()
+            else:
+                assert reply.get("code") == -32602 and "checkpoint" in reply["message"].lower(), reply
+            assert held(), (
+                "missing strategy checkpoint was admitted by the generic task worker"
+            )
+            assert db(
+                home, "engine/inbox.sqlite", "SELECT count(*) FROM documents"
+            ) == [(0,)]
+            assert model.calls == calls
+            return dict(mode=mode, requests=calls, deliveryAttempts=0)
+
         def allow(card):
             if mode == "chat-approval":
                 rt.kill()
                 rt.start()
                 assert rt.review()[1]["requestId"] == card["requestId"]
-                command = dict(sessionId="jeeves-main", messageId="after-restart-approval",
-                               taskId=task, message=f"approve {card['requestId']} v{card['version']}")
+                command = dict(
+                    sessionId="jeeves-main",
+                    messageId="after-restart-approval",
+                    taskId=task,
+                    message=f"approve {card['requestId']} v{card['version']}",
+                )
                 rt.interact(command)
                 rt.interact(command)
-                assert db(home, "state.db", "SELECT outcome FROM approval_log WHERE request_id=?",
-                          (card["requestId"],)) == [("approved",)]
+                assert db(
+                    home,
+                    "state.db",
+                    "SELECT outcome FROM approval_log WHERE request_id=?",
+                    (card["requestId"],),
+                ) == [("approved",)]
                 assert rt.approve(card) == {"accepted": False, "answeredBy": "owner"}
                 return
             result = (
                 ui("approve", task=task, approval=card) if channel else rt.approve(card)
             )
             assert result["accepted"]
+
+        if mode == "dependent":
+            with closing(sqlite3.connect(home / "state.db")) as disk:
+                disk.execute(
+                    "INSERT INTO agent_tasks(id,title,session_id,status) VALUES('next','Follow up','jeeves-main','pending')"
+                )
+                disk.execute(
+                    "INSERT INTO task_dispatch(task_id,session_id,turn_id,message) VALUES('next','next-worker','next-turn','Acknowledge the verified delivery.')"
+                )
+                disk.execute(
+                    "INSERT INTO task_dependencies VALUES('next',?,0)", (task,)
+                )
+                disk.commit()
+            assert db(
+                home, "state.db", "SELECT count(*) FROM ready_task_dispatches"
+            ) == [(0,)]
+            allow(approval)
+            wait_for(
+                lambda: (
+                    db(
+                        home,
+                        "state.db",
+                        "SELECT status FROM agent_tasks WHERE id='next'",
+                    )
+                    == [("done",)]
+                ),
+                8,
+            )
+            assert db(
+                home,
+                "state.db",
+                "SELECT executor,status FROM task_runs WHERE task_id='next'",
+            ) == [("react", "completed")]
+            assert db(
+                home, "engine/inbox.sqlite", "SELECT count(*) FROM documents"
+            ) == [(1,)]
+            return dict(
+                mode=mode,
+                requests=list(model.calls),
+                deliveryAttempts=1,
+                dependentRuns=1,
+            )
 
         if mode in ("controls", "deny", "cancel"):
             assert not model.live, "negative controls use the scripted provider"
@@ -524,6 +607,10 @@ def exercise(home, model, mode, channel):
             )
             if mode in ("before", "after"):
                 r.execute("BEGIN IMMEDIATE")
+            if mode == "settlement-fault":
+                with closing(sqlite3.connect(home / "state.db")) as disk:
+                    disk.execute("""CREATE TRIGGER reject_finish_event BEFORE INSERT ON task_events
+                        WHEN NEW.kind='run_finished' BEGIN SELECT RAISE(ABORT,'finish event fault'); END""")
             allow(approval)
             if mode in ("before", "after"):
                 wait_for(lambda: rt.phase(task) == "Dispatched", 4)
@@ -558,6 +645,17 @@ def exercise(home, model, mode, channel):
                     )
                     assert not rt.approve(approval)["accepted"]
                     allow(fresh)
+
+        if mode == "settlement-fault":
+            wait_for(lambda: rt.call("/api/tasks")["tasks"][0]["status"] in ("done", "needs_attention"))
+            assert rt.call("/api/tasks")["tasks"][0]["status"] == "needs_attention"
+            assert db(home, "state.db", "SELECT count(*) FROM task_completions WHERE status='done'") == [(0,)]
+            assert db(home, "engine/inbox.sqlite", "SELECT count(*) FROM send_attempts") == [(1,)]
+            rt.kill()
+            with closing(sqlite3.connect(home / "state.db")) as disk:
+                disk.execute("DROP TRIGGER reject_finish_event")
+            rt.start()
+            rt.call("/api/task", dict(action="resume", taskId=task))
 
         def complete():
             t = rt.call("/api/tasks")["tasks"][0]
@@ -599,6 +697,8 @@ def exercise(home, model, mode, channel):
             "SELECT count(*) FROM task_completions WHERE task_id=? AND status='done' AND verification_id IS NOT NULL",
             (task,),
         ) == [(1,)]
+        if mode == "settlement-fault":
+            assert db(home, "state.db", "SELECT kind FROM task_events WHERE task_id=? AND kind IN ('run_started','run_finished') ORDER BY seq", (task,)) == [("run_started",), ("run_finished",)]
         latest = artifacts["latestDelivery"]
         assert (
             latest["status"] == "done"
@@ -648,6 +748,26 @@ def exercise(home, model, mode, channel):
         )
 
 
+def check_executor_upgrade():
+    migrations = sorted((ROOT / "runtime/crates/jeeves-state/migrations").glob("*.sql"))
+    with closing(sqlite3.connect(":memory:")) as disk:
+        disk.execute("PRAGMA foreign_keys=ON")
+        for migration in migrations:
+            if migration.name.startswith("0039_"):
+                break
+            disk.executescript(migration.read_text())
+        disk.execute("INSERT INTO agent_tasks(id,title,status) VALUES('old','archived','done')")
+        disk.execute("INSERT INTO workbench_documents(task_id,version,revision,checkpoint,closed) VALUES('old',1,7,'{}',1)")
+        disk.executemany("INSERT INTO task_runs(id,task_id,turn_id,status) VALUES(?,'old',?,?)", [
+            ('document:old','document:old','completed'), ('next','document:other','running')])
+        disk.executescript(migration.read_text())
+        assert disk.execute("SELECT id,executor,status FROM task_runs ORDER BY id").fetchall() == [
+            ("document:old","reviewed_document","completed"), ("next","react","running")]
+        assert disk.execute("SELECT count(*) FROM active_document_runs").fetchone() == (0,)
+        assert disk.execute("SELECT revision,closed FROM workbench_documents").fetchone() == (7,1)
+        assert not disk.execute("PRAGMA foreign_key_check").fetchall()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -662,12 +782,13 @@ def main():
     )
     parser.add_argument(
         "--case",
-        choices=["normal", "before", "after", "controls", "deny", "cancel", "chat-approval"],
+        choices=["normal", "before", "after", "controls", "deny", "cancel", "chat-approval", "missing-checkpoint", "settlement-fault", "dependent"],
         action="append",
     )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--format", choices=["md", "json"], default="md")
     args = parser.parse_args()
+    check_executor_upgrade()
     with (
         tempfile.TemporaryDirectory() as temp,
         ThreadingHTTPServer(("127.0.0.1", 0), Model) as model,
@@ -677,7 +798,10 @@ def main():
         model.live, model.calls, model.responses = args.live, [], []
         model.key = os.environ.pop("DEEPSEEK_API_KEY") if args.live else None
         threading.Thread(target=model.serve_forever, daemon=True).start()
-        for mode in args.case or ("normal", "before", "after"):
+        cases = ["normal", "before", "after"]
+        if not args.live and not args.browser:
+            cases.extend(["chat-approval", "missing-checkpoint", "settlement-fault", "dependent", "controls", "deny", "cancel"])
+        for mode in args.case or cases:
             assert not (root / mode).exists(), "Use a fresh isolated output directory"
             try:
                 result = exercise(root / mode, model, mode, args.browser)

@@ -1,4 +1,31 @@
 //! Durable task and run states shared by execution and persistence.
+/// The strategy that owns one task run, fixed at admission for its entire lifetime.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskExecutor {
+    React,
+    ReviewedDocument,
+}
+
+impl TaskExecutor {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::React => "react",
+            Self::ReviewedDocument => "reviewed_document",
+        }
+    }
+}
+
+impl TryFrom<String> for TaskExecutor {
+    type Error = String;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "react" => Ok(Self::React),
+            "reviewed_document" => Ok(Self::ReviewedDocument),
+            _ => Err(format!("Unknown task executor: {value}")),
+        }
+    }
+}
+
 /// The lifecycle of a task. Terminal states close the row; `needs_attention` does not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskStatus {

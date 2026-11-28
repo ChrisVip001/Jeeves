@@ -120,11 +120,15 @@ pub(crate) async fn answer(
         .map(str::trim)
         .filter(|v| !v.is_empty())
         .unwrap_or(crate::server::controls::OWNER);
-    let accepted = if let Some(task) = crate::task::document::for_turn(server, &p.turn_id)
+    let run = server
+        .runs
+        .for_turn(&p.turn_id)
         .await
-        .map_err(crate::dispatch::internal)?
+        .map_err(crate::dispatch::internal)?;
+    let accepted = if let Some(run) =
+        run.filter(|r| r.executor == jeeves_engine::lifecycle::TaskExecutor::ReviewedDocument)
     {
-        crate::task::document::answer(server, sink, &task, p, actor)
+        crate::task::document::answer(server, sink, &run.task_id, p, actor)
             .await
             .map_err(invalid)?
     } else {

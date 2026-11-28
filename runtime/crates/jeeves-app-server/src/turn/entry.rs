@@ -227,14 +227,17 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
             session_id: &session_id,
             turn_id: &turn_id,
             run_id: &turn_id,
-            assignment: &params.message,
-            start_input_json: &serde_json::to_string(&input).map_err(crate::rpc_error::internal)?,
+
             expected_status: task.status,
             lease_owner: dispatch.as_ref().map(|(_, owner)| *owner),
             notify_requested: server.notifier.is_some(),
             notify_target: target.as_deref(),
         }
-        .commit(&server.pool)
+        .commit(
+            &server.pool,
+            &params.message,
+            &serde_json::to_string(&input).map_err(crate::rpc_error::internal)?,
+        )
         .await
         .map_err(crate::rpc_error::internal)?;
         if let Ok(Some(row)) = server.tasks.get(&task.id).await {

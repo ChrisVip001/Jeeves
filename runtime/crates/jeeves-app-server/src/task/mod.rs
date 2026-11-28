@@ -130,6 +130,25 @@ pub(crate) async fn view(server: &Server, row: &TaskRow) -> Result<AgentTaskView
     })
 }
 
+pub(crate) async fn publish_state(
+    server: &Server,
+    sink: &EventSink,
+    row: &TaskRow,
+    reason: Option<&str>,
+) {
+    notify(sink, row, reason);
+    if row.status == TaskStatus::Done {
+        let queue = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone());
+        match queue.has_ready_dependents(&row.id).await {
+            Ok(true) => crate::task::dispatch::kick(server.clone(), sink.clone()),
+            Ok(false) => (),
+            Err(error) => {
+                eprintln!("(jeeves) task {}: dependent lookup failed: {error}", row.id)
+            }
+        }
+    }
+}
+
 pub(crate) fn notify(sink: &EventSink, row: &TaskRow, reason: Option<&str>) {
     sink.notification(ServerNotification::TaskUpdated(TaskUpdatedNotification {
         task_id: row.id.clone(),

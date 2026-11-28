@@ -45,6 +45,12 @@ pub struct CheckpointRow {
     pub updated_at: String,
 }
 
+/// One recovery inventory from the same database snapshot, partitioned by admitted owner.
+pub struct RecoveryPlan {
+    pub turns: Vec<CheckpointRow>,
+    pub documents: Vec<String>,
+}
+
 /// Borrowed working-memory snapshot written atomically with its execution identity.
 pub struct CheckpointWrite<'a> {
     pub turn_id: &'a str,
@@ -304,12 +310,24 @@ impl Checkpoints {
     /// `rowid` not `updated_at`: two checkpoints inside the same second must still keep
     /// insertion order (SQLite's datetime has one-second resolution).
     pub async fn open_rows(&self) -> Result<Vec<CheckpointRow>> {
+        Self::open_on(&mut *self.pool.acquire().await?).await
+    }
+
+    pub async fn recovery_plan(&self) -> Result<RecoveryPlan> {
+        let mut tx = self.pool.begin().await?;
+        let turns = Self::open_on(&mut tx).await?;
+        let documents = sqlx::query_scalar("SELECT d.task_id FROM active_document_runs d JOIN agent_tasks t ON t.id=d.task_id WHERE t.status='running'").fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(RecoveryPlan { turns, documents })
+    }
+
+    async fn open_on(conn: &mut sqlx::SqliteConnection) -> Result<Vec<CheckpointRow>> {
         Ok(sqlx::query_as::<_, CheckpointRow>(
             "SELECT turn_id, session_id, user_message, messages_json, iterations, usage_json,
                     status, run_id, step_seq, plan_version, updated_at, round_id, round_no, start_input_json, operation_step
-             FROM turn_checkpoints WHERE status = 'open' ORDER BY rowid ASC",
+             FROM turn_checkpoints c WHERE status='open' AND NOT EXISTS(SELECT 1 FROM task_runs r WHERE r.executor='reviewed_document' AND (r.id=c.run_id OR r.turn_id=c.turn_id)) ORDER BY c.rowid ASC",
         )
-        .fetch_all(&self.pool)
+        .fetch_all(conn)
         .await?)
     }
 }

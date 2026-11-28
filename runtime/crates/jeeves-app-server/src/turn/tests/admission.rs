@@ -113,14 +113,13 @@ async fn admit_before_first_round(server: &Server, input: &str) -> jeeves_state:
         turn_id: "original-turn",
         session_id: "fixture",
         task_id: "task",
-        assignment: "Summarize the prior request",
-        start_input_json: input,
+
         expected_status: TaskStatus::Pending,
         lease_owner: None,
         notify_requested: false,
         notify_target: None,
     }
-    .commit(&server.pool)
+    .commit(&server.pool, "Summarize the prior request", input)
     .await
     .unwrap();
     server

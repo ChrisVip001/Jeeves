@@ -30,8 +30,7 @@ fn command() -> TaskRunAdmission<'static> {
         run_id: "r",
         turn_id: "turn",
         session_id: "owner",
-        assignment: "original",
-        start_input_json: r#"{"version":"1"}"#,
+
         expected_status: TaskStatus::Pending,
         lease_owner: None,
         notify_requested: true,
@@ -56,7 +55,7 @@ async fn each_admission_write_rolls_back_then_one_retry_can_commit() {
         .unwrap();
         assert!(
             command()
-                .commit(&pool)
+                .commit(&pool, "original", r#"{"version":"1"}"#)
                 .await
                 .unwrap_err()
                 .to_string()
@@ -85,8 +84,16 @@ async fn each_admission_write_rolls_back_then_one_retry_can_commit() {
             .execute(&pool)
             .await
             .unwrap();
-        command().commit(&pool).await.unwrap();
-        assert!(command().commit(&pool).await.is_err());
+        command()
+            .commit(&pool, "original", r#"{"version":"1"}"#)
+            .await
+            .unwrap();
+        assert!(
+            command()
+                .commit(&pool, "original", r#"{"version":"1"}"#)
+                .await
+                .is_err()
+        );
         let events = crate::Events::new(pool.clone()).list("t", 5).await.unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].run_id.as_deref(), Some("r"));
@@ -112,16 +119,27 @@ async fn the_live_worker_must_own_the_claimed_turn_and_lease() {
         lease_owner: Some("stale"),
         ..command()
     };
-    assert!(start.commit(&pool).await.is_err());
+    assert!(
+        start
+            .commit(&pool, "original", r#"{"version":"1"}"#)
+            .await
+            .is_err()
+    );
     start.lease_owner = Some("worker");
-    start.commit(&pool).await.unwrap();
+    start
+        .commit(&pool, "original", r#"{"version":"1"}"#)
+        .await
+        .unwrap();
     assert_eq!(Runs::new(pool.clone()).count_by_task("t").await.unwrap(), 1);
 }
 
 #[tokio::test]
 async fn recovery_cannot_reopen_half_a_run_or_write_an_initial_boundary_after_pause() {
     let (_home, pool) = fixture().await;
-    command().commit(&pool).await.unwrap();
+    command()
+        .commit(&pool, "original", r#"{"version":"1"}"#)
+        .await
+        .unwrap();
     let runs = Runs::new(pool.clone());
     runs.close("r", crate::RunStatus::Waiting, None)
         .await
@@ -238,7 +256,7 @@ async fn an_interruption_either_side_of_completion_preserves_follow_up() {
             lease_owner: Some("first"),
             ..command()
         }
-        .commit(&pool)
+        .commit(&pool, "original", r#"{"version":"1"}"#)
         .await
         .unwrap();
         if restart_before_completion {
@@ -293,4 +311,38 @@ async fn completed_workbench_document_queues_only_the_new_followup() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn a_reviewed_run_has_one_owner_even_without_its_strategy_checkpoint() {
+    let (_home, pool) = fixture().await;
+    let mut tx = pool.begin().await.unwrap();
+    command()
+        .admit_on(
+            &mut tx,
+            jeeves_engine::lifecycle::TaskExecutor::ReviewedDocument,
+        )
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let plan = Checkpoints::new(pool.clone())
+        .recovery_plan()
+        .await
+        .unwrap();
+    assert!(plan.turns.is_empty());
+    assert_eq!(plan.documents, ["t"]);
+    assert!(
+        Tasks::new(pool.clone())
+            .active("owner")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        sqlx::query("UPDATE task_runs SET executor='react' WHERE id='r'")
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    assert!(sqlx::query("INSERT INTO turn_checkpoints(turn_id,session_id,run_id,user_message,messages_json) VALUES('turn','owner','r','original','[]')").execute(&pool).await.is_err());
 }

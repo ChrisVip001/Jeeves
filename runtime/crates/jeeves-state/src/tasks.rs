@@ -142,6 +142,7 @@ impl Tasks {
         Ok(sqlx::query_as::<_, TaskRow>(&format!(
             "SELECT {COLS} FROM agent_tasks
              WHERE session_id = ? AND status IN ('pending', 'running', 'suspended', 'needs_attention')
+             AND NOT EXISTS(SELECT 1 FROM active_document_runs d WHERE d.task_id=agent_tasks.id)
              AND NOT EXISTS(SELECT 1 FROM task_dispatch d WHERE d.task_id=agent_tasks.id)
              AND NOT EXISTS(SELECT 1 FROM task_dependencies d WHERE d.task_id=agent_tasks.id)
              AND NOT EXISTS(SELECT 1 FROM responsibility_predecessors w WHERE w.task_id=agent_tasks.id)
@@ -321,6 +322,15 @@ impl Tasks {
     /// Cancel the latest active execution, including tasks still waiting for their first run.
     pub async fn cancel(&self, task: &str, reason: &str) -> Result<()> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let state: String = sqlx::query_scalar("SELECT status FROM agent_tasks WHERE id=?")
+            .bind(task)
+            .fetch_one(&mut *tx)
+            .await?;
+        let state = TaskStatus::try_from(state).map_err(anyhow::Error::msg)?;
+        if state == TaskStatus::Cancelled {
+            return Ok(());
+        }
+        anyhow::ensure!(state.is_open(), "Task already ended");
         let owner: Option<(String,String)> = sqlx::query_as(
             "SELECT id,status FROM task_runs WHERE task_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1"
         ).bind(task).fetch_optional(&mut *tx).await?;
@@ -411,12 +421,11 @@ impl Tasks {
                 current.is_open() && (!paused || status == TaskStatus::Cancelled),
                 "Task is terminal or paused by the user"
             );
-            let changed = sqlx::query("UPDATE task_runs SET status=?,stop_reason=?,ended_at=datetime('now') WHERE id=? AND task_id=? AND status IN ('running','waiting','suspended')")
-                .bind(run_status.as_str()).bind(reason).bind(run_id).bind(id).execute(&mut **tx).await?.rows_affected();
             anyhow::ensure!(
-                changed == 1,
+                matches!(attempt.as_str(), "running" | "waiting" | "suspended"),
                 "Task completion cannot replace a terminal run"
             );
+            crate::Runs::close_on(tx, run_id, run_status, reason).await?;
         }
 
         if let Some(run) = run_id {
@@ -433,7 +442,7 @@ impl Tasks {
             .execute(&mut **tx)
             .await?;
             sqlx::query("UPDATE turn_checkpoints SET status='abandoned',updated_at=datetime('now')
-                WHERE run_id IN (SELECT id FROM task_runs WHERE task_id=?) AND status IN ('open','suspended','waiting_input','waiting_jobs')")
+                WHERE (run_id IN (SELECT id FROM task_runs WHERE task_id=?1) OR (run_id IS NULL AND turn_id=(SELECT current_turn_id FROM agent_tasks WHERE id=?1))) AND status IN ('open','suspended','waiting_input','waiting_jobs')")
                 .bind(id).execute(&mut **tx).await?;
             sqlx::query(
                 "UPDATE task_job_waits SET state='cancelled' WHERE task_id=? AND state='waiting'",
@@ -588,7 +597,7 @@ impl Tasks {
                 suspend_reason='the process restarted; an unfinished turn resumes automatically if it can',
                 last_stop_reason='the process restarted; an unfinished turn resumes automatically if it can',
                 updated_at=datetime('now')
-             WHERE status='running' AND NOT EXISTS(SELECT 1 FROM workbench_documents d WHERE d.task_id=agent_tasks.id AND d.closed=0) AND NOT EXISTS(SELECT 1 FROM responsibility_predecessors w WHERE w.task_id=agent_tasks.id)
+             WHERE status='running' AND NOT EXISTS(SELECT 1 FROM active_document_runs d WHERE d.task_id=agent_tasks.id) AND NOT EXISTS(SELECT 1 FROM responsibility_predecessors w WHERE w.task_id=agent_tasks.id)
              RETURNING {COLS}"))
             .fetch_all(&self.pool).await?;
         Ok(rows)

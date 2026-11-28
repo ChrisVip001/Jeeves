@@ -33,12 +33,21 @@ pub(crate) async fn checkpoint(
     };
     let checkpoint = server.checkpoints.get(turn_id).await.map_err(blocked)?;
     if let Some(checkpoint) = &checkpoint {
-        let Some(run) = run else {
+        let Some(run) = run.as_ref() else {
             return Err(blocked("checkpoint has no task execution identity"));
         };
         if checkpoint.run_id.as_deref() != Some(run.id.as_str()) {
             return Err(blocked("checkpoint does not match the task's latest run"));
         }
+    }
+    if checkpoint.is_none()
+        && run.as_ref().is_some_and(|r| {
+            r.executor == jeeves_engine::lifecycle::TaskExecutor::React
+                && r.turn_id.is_some()
+                && matches!(r.status.as_str(), "running" | "waiting" | "suspended")
+        })
+    {
+        return Err(blocked("active task run has no strategy checkpoint"));
     }
     Ok(checkpoint)
 }

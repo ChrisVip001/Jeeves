@@ -20,6 +20,8 @@ pub use jeeves_engine::lifecycle::RunStatus;
 pub struct RunRow {
     pub id: String,
     pub task_id: String,
+    #[sqlx(try_from = "String")]
+    pub executor: jeeves_engine::lifecycle::TaskExecutor,
     pub session_id: Option<String>,
     pub turn_id: Option<String>,
     pub status: String,
@@ -33,7 +35,7 @@ pub struct RunRow {
     pub ended_at: Option<String>,
 }
 
-const COLS: &str = "id, task_id, session_id, turn_id, status, rounds, tokens_in, tokens_out, \
+const COLS: &str = "id, task_id, executor, session_id, turn_id, status, rounds, tokens_in, tokens_out, \
                     tools_ok, tools_failed, stop_reason, started_at, ended_at";
 
 /// Cumulative observations of one stable loop round (including resumed slices).
@@ -161,28 +163,34 @@ impl Runs {
     /// A repeated terminal verdict preserves its original evidence. A different verdict is refused.
     pub async fn close(&self, id: &str, status: RunStatus, reason: Option<&str>) -> Result<()> {
         let mut tx = self.pool.begin().await?;
-        let changed = sqlx::query(
-            "UPDATE task_runs SET status=?, stop_reason=?, ended_at=datetime('now')
-            WHERE id=? AND status IN ('running','waiting','suspended')",
-        )
-        .bind(status.as_str())
-        .bind(reason)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        if changed == 0 {
+        Self::close_on(&mut tx, id, status, reason).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn close_on(
+        conn: &mut sqlx::SqliteConnection,
+        id: &str,
+        status: RunStatus,
+        reason: Option<&str>,
+    ) -> Result<()> {
+        let task:Option<String> = sqlx::query_scalar(
+            "UPDATE task_runs SET status=?,stop_reason=?,ended_at=datetime('now') WHERE id=? AND status IN ('running','waiting','suspended') RETURNING task_id"
+        ).bind(status.as_str()).bind(reason).bind(id).fetch_optional(&mut *conn).await?;
+        if let Some(task) = task {
+            crate::Events::append_on(conn, &task, Some(id), "run_finished", Some(status.as_str()))
+                .await?;
+        } else {
             let existing: Option<String> =
                 sqlx::query_scalar("SELECT status FROM task_runs WHERE id=?")
                     .bind(id)
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(conn)
                     .await?;
             anyhow::ensure!(
                 existing.as_deref() == Some(status.as_str()),
                 "Cannot replace a terminal or missing run"
             );
         }
-        tx.commit().await?;
         Ok(())
     }
 
@@ -242,7 +250,7 @@ impl Runs {
     pub async fn open_runs(&self) -> Result<Vec<RunRow>> {
         Ok(sqlx::query_as::<_, RunRow>(&format!(
             "SELECT {COLS} FROM task_runs WHERE status = 'running'
-             AND NOT EXISTS(SELECT 1 FROM workbench_documents d WHERE d.task_id=task_runs.task_id AND d.closed=0)
+             AND executor='react'
              ORDER BY started_at ASC, rowid ASC"
         ))
         .fetch_all(&self.pool)

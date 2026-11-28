@@ -33,6 +33,8 @@ pub(in crate::task) async fn resume(
         .execute(&mut *tx).await?.rows_affected()==1,"Document changed before resume");
     sqlx::query("UPDATE agent_tasks SET status='running',current_turn_id=?,last_stop_reason=NULL,suspend_reason=NULL,updated_at=datetime('now') WHERE id=?")
         .bind(&run.execution_id).bind(&task.id).execute(&mut *tx).await?;
+    ensure!(sqlx::query("UPDATE task_runs SET status='running',stop_reason=NULL WHERE id=(SELECT id FROM active_document_runs WHERE task_id=?) AND id=?")
+        .bind(&task.id).bind(&run.execution_id).execute(&mut *tx).await?.rows_affected()==1, "Document run no longer owns this task");
     sqlx::query("DELETE FROM task_pause_fences WHERE task_id=?")
         .bind(&task.id)
         .execute(&mut *tx)

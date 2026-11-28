@@ -159,18 +159,21 @@ impl Input {
         .bind(serde_json::to_string(&run)?)
         .execute(&mut *conn)
         .await?;
-        sqlx::query("INSERT INTO task_runs(id,task_id,session_id,turn_id) VALUES(?,?,?,?)")
-            .bind(&turn)
-            .bind(id)
-            .bind(session)
-            .bind(&turn)
-            .execute(&mut *conn)
-            .await?;
-        sqlx::query("UPDATE agent_tasks SET status='running',current_turn_id=? WHERE id=?")
-            .bind(turn)
-            .bind(id)
-            .execute(&mut *conn)
-            .await?;
+        jeeves_state::admission::TaskRunAdmission {
+            task_id: id,
+            session_id: session,
+            turn_id: &turn,
+            run_id: &turn,
+            expected_status: jeeves_state::TaskStatus::Pending,
+            lease_owner: None,
+            notify_requested: false,
+            notify_target: None,
+        }
+        .admit_on(
+            conn,
+            jeeves_engine::lifecycle::TaskExecutor::ReviewedDocument,
+        )
+        .await?;
         Ok(())
     }
 }
@@ -219,7 +222,7 @@ impl Journal for Checkpoints<'_> {
 async fn load(pool: &SqlitePool, id: &str) -> Result<Run> {
     let (revision, json): (i64, String) = sqlx::query_as(
         "SELECT revision,checkpoint FROM workbench_documents WHERE task_id=? AND version=1 AND closed=0",
-    ).bind(id).fetch_one(pool).await?;
+    ).bind(id).fetch_one(pool).await.context("Reviewed document checkpoint unavailable; reconcile before continuing")?;
     let run: Run = serde_json::from_str(&json)?;
     ensure!(
         run.revision == revision
@@ -230,18 +233,13 @@ async fn load(pool: &SqlitePool, id: &str) -> Result<Run> {
     Ok(run)
 }
 
-pub(crate) async fn for_turn(server: &Server, turn: &str) -> Result<Option<String>> {
-    Ok(sqlx::query_scalar("SELECT r.task_id FROM task_runs r JOIN workbench_documents d ON d.task_id=r.task_id WHERE r.turn_id=? AND r.id='document:'||d.task_id")
-        .bind(turn).fetch_optional(&server.pool).await?)
-}
-
 pub(crate) async fn owns(server: &Server, id: &str) -> Result<bool> {
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM workbench_documents WHERE task_id=? AND closed=0)",
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM active_document_runs WHERE task_id=?)")
+            .bind(id)
+            .fetch_one(&server.pool)
+            .await?,
     )
-    .bind(id)
-    .fetch_one(&server.pool)
-    .await?)
 }
 
 pub(crate) fn kick(server: &Server, sink: &EventSink, id: &str) {
@@ -258,33 +256,22 @@ pub(crate) fn kick(server: &Server, sink: &EventSink, id: &str) {
     });
 }
 
-pub(crate) async fn recover(server: &Server, sink: &EventSink) {
-    let pending = sqlx::query_scalar::<_, String>(
-        "SELECT d.task_id FROM workbench_documents d JOIN agent_tasks t ON t.id=d.task_id
-         WHERE d.closed=0 AND t.status='running'",
-    )
-    .fetch_all(&server.pool)
-    .await;
-    match pending {
-        Ok(ids) => {
-            for id in ids {
-                kick(server, sink, &id)
-            }
-        }
-        Err(error) => eprintln!("(jeeves) document recovery failed: {error}"),
-    }
-}
-
 async fn attention(server: &Server, sink: &EventSink, id: &str, reason: &str) -> Result<()> {
-    sqlx::query("UPDATE agent_tasks SET status='needs_attention',last_stop_reason=?,suspend_reason=?,updated_at=datetime('now')
-                 WHERE id=? AND status='running' AND EXISTS(SELECT 1 FROM workbench_documents WHERE task_id=agent_tasks.id AND closed=0)")
-        .bind(reason).bind(reason).bind(id).execute(&server.pool).await?;
+    let mut tx = server.pool.begin().await?;
+    let held = sqlx::query("UPDATE agent_tasks SET status='needs_attention',last_stop_reason=?,suspend_reason=?,updated_at=datetime('now')
+        WHERE id=? AND status='running' AND EXISTS(SELECT 1 FROM active_document_runs d WHERE d.task_id=agent_tasks.id AND d.turn_id=agent_tasks.current_turn_id)")
+        .bind(reason).bind(reason).bind(id).execute(&mut *tx).await?;
+    if held.rows_affected() == 1 {
+        sqlx::query("UPDATE task_runs SET status='waiting',stop_reason=? WHERE id=(SELECT id FROM active_document_runs WHERE task_id=?)")
+            .bind(reason).bind(id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     changed(server, sink, id).await
 }
 
 async fn changed(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
     if let Some(task) = server.tasks.get(id).await? {
-        super::notify(sink, &task, task.last_stop_reason.as_deref());
+        super::publish_state(server, sink, &task, task.last_stop_reason.as_deref()).await;
     }
     Ok(())
 }
