@@ -90,13 +90,19 @@ pub(crate) async fn finish(
             let usage = crate::task::contract::checkpoint_usage(&row.usage_json)?;
             crate::task::contract::charge_checkpoint(server, &row, usage).await?;
         }
-        server
+        Ok::<(), String>(())
+    }
+    .await;
+    let charged = match charged {
+        Ok(()) => server
             .usage
             .check_task_budget_evidence(task_id)
             .await
-            .map_err(|e| e.to_string())
-    }
-    .await;
+            .map_err(|e| e.to_string()),
+        Err(error) => Err(format!(
+            "Known checkpoint usage could not be charged: {error}"
+        )),
+    };
     let accounting_failed = charged.is_err();
     let reason = match charged {
         Ok(()) => message.to_string(),
