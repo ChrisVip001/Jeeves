@@ -201,13 +201,16 @@ pub async fn finish_on(
     detail: &str,
     wall: i32,
 ) -> sqlx::Result<()> {
-    sqlx::query("UPDATE responsibility_runs SET status=?,detail=?,wall_ms=? WHERE wake_key=? AND status NOT IN ('confirmed','draft','denied','review')")
+    let finished = sqlx::query("UPDATE responsibility_runs SET status=?,detail=?,wall_ms=? WHERE wake_key=? AND status NOT IN ('confirmed','draft','denied','review')")
         .bind(status)
         .bind(detail)
         .bind(wall)
         .bind(key)
         .execute(&mut *conn)
         .await?;
+    if finished.rows_affected() == 0 {
+        return Ok(());
+    }
     let wake_state = if matches!(status, "confirmed" | "draft") {
         "delivered"
     } else {
@@ -215,10 +218,12 @@ pub async fn finish_on(
     };
     sqlx::query(
         "UPDATE wake_inbox SET state=?,settled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                 WHERE source_key=? AND state='pending'",
+                 WHERE source_key=? AND (state='pending' OR (state='reconcile' AND ?='delivered'
+                 AND EXISTS(SELECT 1 FROM received_periodic_runs WHERE wake_key=source_key)))",
     )
     .bind(wake_state)
     .bind(key)
+    .bind(wake_state)
     .execute(&mut *conn)
     .await?;
     Ok(())
