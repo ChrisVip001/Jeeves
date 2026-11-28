@@ -293,3 +293,23 @@ Assistant 判断一条消息应答复审批、保存私密草稿、续办原事�
 脚本回归还覆盖自检中断后只自检一次、按人工目标逐轮判定、恢复连续停滞计数，以及注入轮次写入故障。最后一种情况下，失败验收和下一轮检查点一起回滚，任务停待处理。本次验收覆盖独立进程和工作台协议上的本地文件交付。
 
 另一次脚本复审开启了可选计划。此前独立命令虽保存了首版计划，第一轮模型却没有收到它。两端现共用计划提示的装配；脚本检查首次执行确实收到第一版，验收失败并重启后收到第二版。
+
+## 30. 对照目标复审尚未完成的工作
+
+复审源码为 `9aef81e`。第 25 节是当时的本地验收快照，第 27–29 节已补齐通用工具的执行、审批、人工核对、轮次、自检、验收和最终回执。以下对照第 2 节的九行，列出下一次可以实际验证的退出条件。
+
+| 矩阵边界 | 当前实现与剩余工作 | 可验证的退出条件 |
+| --- | --- | --- |
+| 主聊天与 Assistant | 主聊天承接和交办已拆出。设备、会话、审批卡和投影应保留在宿主。目标 L8 的同一事项多次运行、跨端查看与续办仍缺本轮真机证据。[Assistant](../../../runtime/crates/jeeves-assistant/src/lib.rs) | 在配对设备和工作台续办同一事项，逐次读回对应 Run 的产物和回执。 |
+| 通用任务与 Run | 共享驱动能判定等待；后台作业的完成、失败、人工暂停与再次领取，以及外部输入唤醒的路由仍在 app-server。独立命令提供 start、drive、status、reconcile；新任务将 task、session、turn、run 绑定到同一 ID。它已支持中断后接续原 Run，同一 Task 下新建后续 Run 及等待控制尚未形成两端共用的入口。[等待决策](../../../runtime/crates/jeeves-react-runtime/src/driver/assessment.rs) · [作业等待](../../../runtime/crates/jeeves-app-server/src/task/waits.rs) · [外部输入](../../../runtime/crates/jeeves-app-server/src/task/inputs.rs) · [独立准入](../../../runtime/crates/jeeves-engine-local/src/general/mod.rs) | 两端对同一类型任务执行等待、人工暂停、重复信号和重启。断言暂停期间不执行、有效信号只续跑原 Run 一次、后续新 Run 保留独立回执。 |
+| ReAct 与内核依赖 | 独立程序和工作台已有共同驱动，纯内核无工作区内部依赖。共享轮次上下文仍直接接受 SQLite，通用运行库也依赖协议及具体循环；独立程序的正常构建带 MCP 和协议。现有门禁检查声明的工作区依赖种类，尚未证明目标中的最小构建与特性隔离。[轮次输入](../../../runtime/crates/jeeves-react-runtime/src/driver.rs) · [依赖检查](../../../scripts/check_architecture.py) | 给实际可执行的最小构建建立依赖树断言，关闭 MCP、wire 和产品包时仍可完成一条流程。运行用例经窄接口读写状态。 |
+| 持久化与开发数据 | 已用开发库副本完成 v21 到 v39 的双份导入、对账、损坏拒绝和回退。实际工作区、账号与客户端的停写切换仍待单独放行。[第 26 节的导入证据](../../../scripts/smoke-storage-cutover.py) | 在指定切换环境保存快照，核对工作树、账号凭据指针、产物摘要和在途记录，并证实只有一个写入者。 |
+| 周期触发与执行 | 固定提醒、指定周报和准备好的正文已有 Engine 交付。其余动作可经 Adapter 在宿主执行，由 worker 维持租约并写入跳过或失败；有正文才进入共享交付。通用 cron 提示仍由 scheduler 认领、调用宿主回合并结算自己的时点记录。[周期路由](../../../runtime/crates/jeeves-app-server/src/responsibility/admission.rs) · [动作执行](../../../runtime/crates/jeeves-app-server/src/responsibility/worker.rs) · [通用 cron](../../../runtime/crates/jeeves-app-server/src/scheduler/fire.rs) | 用一条通用 cron 和一条签名事件，从触发即绑定持久执行身份。重复触发、工作器过期和中断只保留一条有效运行及交付；已跳过的事件保留原因。 |
+| 权限与副作用 | 第 26–28 节的审批、未知发送停核和终态事务已有故障证据。命令验收由工作台提供授权执行器；独立宿主提供文件、配置的 MCP 工具及本机审批。飞书实际渠道代码已在受控收件方验证。[工作台命令端口](../../../runtime/crates/jeeves-app-server/src/turn/accounting.rs) · [独立工具装配](../../../runtime/crates/jeeves-engine-local/src/general/execution.rs) | 对声明支持的宿主能力分别验证审批、撤权、设备急停及回执读回。若独立宿主需要命令验收，接入授权执行器后验证拒绝与恢复。 |
+| 专业能力 | 研究、文档、结构化记录已拆包；三源私密周报已有组合样例。宿主仍在执行路径选择研究会话，通用循环仍有研究模式。现有样例尚未证明增加新能力只需注册及声明，也未证明包升级时旧 Run 的行为保持固定。[宿主选择](../../../runtime/crates/jeeves-app-server/src/turn/execution.rs) · [执行循环](../../../runtime/crates/jeeves-loop/src/lib.rs) | 加入一个陌生主题和新数据映射，保持核心代码不变；在运行中更换包版本后验证原 Run 继续使用获准版本。 |
+| 上下文与计量 | 路由固定、请求计量和压缩恢复已有回归。工作台仍组装记忆、技能、研究证据、原交办与会话范围；独立命令另组装执行上下文。两端同权限和来源范围下的上下文与恢复证据尚待对照。[工作台回合](../../../runtime/crates/jeeves-app-server/src/turn/execution.rs) · [独立回合](../../../runtime/crates/jeeves-engine-local/src/general/execution.rs) | 在两端注入修订、压缩、受限来源与恢复，逐项比对保留的约束、可读证据、权限和未知用量。 |
+| 协议、客户端与托管 | 运行状态在公开 RunView 中仍是字符串。能力协商返回协议版本和支持的功能，本入口未按客户端声明的版本拒绝不兼容请求。托管保持一个常驻副本；缩零前所需的带代次排空、唤醒和集群故障验收仍开放。[协议](../../../protocol/src/protocol/v2.rs) · [协商](../../../runtime/crates/jeeves-app-server/src/dispatch.rs) · [托管策略](../../../control-plane/README.zh.md) | 跨 Rust、Go、TS 验证状态和版本不兼容时的明确结果。若启用缩零，在真实集群验证新事件使旧排空代次失效、唤醒不漏时点。 |
+
+本次复跑架构检查、六项通用轮次进程用例、33 项 scheduler 测试、9 项作业等待测试和 1 项周期路由测试，均通过。正常依赖树中独立程序含 MCP 与 wire，不含 app-server 或 Assistant。本次新增真实模型请求为零；上一节记录的是同一源码版本的前序实测。
+
+发布验收另有两项证据欠缺。第 4 节要求相关策略对 F01–F08 的每个故障点至少三次，现有专项报告尚未汇总到这一粒度。第 5 节要求冻结基线和候选，在两条真实模型路由上完成 L1–L8 的同题对照、独立盲评和用量成本统计。已有 DeepSeek 实测和脚本回放可作为其中的素材。优先补通用任务的等待、暂停和重复唤醒，可以用本地进程验证，也直接检验宿主是否还负责执行决定。
