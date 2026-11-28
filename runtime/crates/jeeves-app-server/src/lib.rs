@@ -55,6 +55,7 @@ mod permissions_tests;
 mod resources;
 mod responsibility;
 mod resume;
+#[cfg(test)]
 mod resume_task;
 mod route;
 mod rpc_error;

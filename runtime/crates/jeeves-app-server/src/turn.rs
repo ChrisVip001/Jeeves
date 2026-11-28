@@ -24,7 +24,7 @@ mod accounting;
 pub(crate) use accounting::RoundCtx;
 pub(crate) use accounting::TaskDecision;
 pub(crate) use accounting::account_round;
-pub(crate) use accounting::{budget_overrun, budget_remaining};
+pub(crate) use accounting::budget_overrun;
 pub(crate) use accounting::{observe_round, restore_observation};
 pub(crate) use jeeves_react_runtime::meter;
 mod context;

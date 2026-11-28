@@ -62,21 +62,24 @@ pub async fn reconcile(server: &Server, sink: &EventSink) {
         if let Some(age) = age_minutes(&row.updated_at, now)
             && max_age > 0
             && age > i64::from(max_age)
-            && !crate::resume_task::exempt_from_age(server, &row).await
         {
-            eprintln!(
-                "(jeeves) reconcile: turn {} stopped before {} (limit {}), not resuming on its own — to carry on, say that sentence again",
-                row.turn_id,
-                humanize(age),
-                humanize(i64::from(max_age)),
-            );
-            if let Err(error) = server.checkpoints.finish(&row.turn_id, "abandoned").await {
-                eprintln!(
-                    "(jeeves) reconcile: turn {} could not be marked abandoned: {error}",
-                    row.turn_id
-                );
+            match jeeves_react_runtime::restore::expire_stale(&server.pool, &row).await {
+                Ok(false) => {}
+                Ok(true) => {
+                    eprintln!(
+                        "(jeeves) skipped automatic recovery of {} at age {} (limit {})",
+                        row.turn_id,
+                        humanize(age),
+                        humanize(i64::from(max_age))
+                    );
+                    continue;
+                }
+                Err(error) => {
+                    crate::task::contract::stop_recovery(server, sink, &row, &error.to_string())
+                        .await;
+                    continue;
+                }
             }
-            continue;
         }
         eprintln!(
             "(jeeves) reconcile: found unfinished turn {} ({} rounds done), resuming automatically",

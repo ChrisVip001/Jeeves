@@ -117,3 +117,40 @@ async fn settle_known_calls(
     row.messages_json = messages_json;
     Ok(settled.len())
 }
+
+/// Apply the automatic-recovery age limit after checking that it cannot hide a pending effect.
+pub async fn expire_stale(pool: &sqlx::SqlitePool, row: &CheckpointRow) -> Result<bool> {
+    if let Some(run) = &row.run_id {
+        crate::lifecycle::require_known(row)?;
+        jeeves_state::operations::require_settled(&mut *pool.acquire().await?, run).await?;
+        if let Some(owner) = crate::lifecycle::recovery_owner(pool, row).await? {
+            let task = jeeves_state::Tasks::new(pool.clone())
+                .get(&owner.task_id)
+                .await?
+                .context("Missing task for a stale checkpoint")?;
+            if task.status.is_open()
+                && task.status != jeeves_state::TaskStatus::NeedsAttention
+                && matches!(crate::contract::budget_remaining(&task), Ok(true))
+            {
+                return Ok(false);
+            }
+        }
+    }
+    let changed = sqlx::query(
+        "UPDATE turn_checkpoints SET status='abandoned',updated_at=datetime('now')
+        WHERE turn_id=? AND status='open' AND run_id IS ? AND updated_at=? AND messages_json=?",
+    )
+    .bind(&row.turn_id)
+    .bind(&row.run_id)
+    .bind(&row.updated_at)
+    .bind(&row.messages_json)
+    .execute(pool)
+    .await?;
+    if changed.rows_affected() == 0 {
+        eprintln!(
+            "(jeeves) skipped stale recovery snapshot for {}; its checkpoint changed",
+            row.turn_id
+        );
+    }
+    Ok(true)
+}

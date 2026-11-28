@@ -273,3 +273,5 @@ The browser entered a real assignment in the main conversation, opened Work and 
 | Receiver exited without a reply | 4 | 1 | 1 | 1 |
 
 The two approvals in the third row cover separate attempts. The first approved process stopped before its inbox write. The owner confirmed absence and reviewed a fresh request. The scripted model also tried to send again during its normal self-check. The Engine returned the existing receipt and the inbox stayed at one note.
+
+A further restart test aged the checkpoint by 48 hours after the receiver wrote the note and before it acknowledged delivery. The previous startup path abandoned the checkpoint with an outstanding operation. The Engine now checks the operation before applying automatic expiration. The real-model rerun made five HTTP requests, required one workbench approval and produced one external note and one main-chat receipt. [Automatic recovery](../../../runtime/crates/jeeves-react-runtime/src/restore.rs)

@@ -5,6 +5,7 @@ from contextlib import ExitStack
 import importlib.util
 import json
 import os
+import sqlite3
 from pathlib import Path
 import sys
 import tempfile
@@ -146,8 +147,15 @@ def run(root, case, live, channel):
             )
         if case != "normal":
             count = calls()
-            for _ in range(2):
+            for restart in range(2):
                 rt.kill()
+                if case == "after" and restart == 0:
+                    with sqlite3.connect(home / "state.db") as db:
+                        aged = db.execute(
+                            "UPDATE turn_checkpoints SET updated_at=datetime('now','-2 days') WHERE turn_id=?",
+                            (req["turnId"],),
+                        )
+                        assert aged.rowcount == 1
                 rt.start()
                 workbench.wait_for(
                     lambda: (
