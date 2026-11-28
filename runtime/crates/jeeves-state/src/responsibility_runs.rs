@@ -27,7 +27,13 @@ pub struct Report {
 
 pub async fn list(pool: &SqlitePool, id: &str) -> sqlx::Result<Vec<Report>> {
     sqlx::query_as(
-        "SELECT wake_key,coalesce(outcome,status) AS status,body,detail,tools_used,wall_ms FROM responsibility_runs WHERE responsibility_id=? ORDER BY rowid DESC LIMIT 50",
+        "SELECT a.wake_key, coalesce(a.outcome,CASE
+            WHEN a.status='preparing' AND p.recipient IS NOT NULL THEN
+                CASE json_extract(p.checkpoint,'$.phase') WHEN 'AwaitingApproval' THEN 'awaiting'
+                WHEN 'Dispatched' THEN 'sending' ELSE a.status END
+            ELSE a.status END) AS status,a.body,a.detail,a.tools_used,a.wall_ms
+         FROM responsibility_runs a LEFT JOIN periodic_reminders p USING(wake_key)
+         WHERE a.responsibility_id=? ORDER BY a.rowid DESC LIMIT 50",
     )
     .bind(id)
     .fetch_all(pool)
@@ -69,13 +75,15 @@ pub async fn take_key(
             .bind(now_ms + LEASE_MS).bind(now_ms)
             .execute(&mut *tx).await?;
         sqlx::query(
-            "INSERT INTO periodic_reminders(wake_key,text,deadline_ms)
+            "INSERT INTO periodic_reminders(wake_key,text,deadline_ms,recipient)
              SELECT ?,json_extract(plan_json,'$.action.config.text'),
-                    min(expires_ms,coalesce(? + json_extract(budget_json,'$.wallMs'),expires_ms))
+                    min(expires_ms,coalesce(? + json_extract(budget_json,'$.wallMs'),expires_ms)),
+                    json_extract(plan_json,'$.delivery.recipient')
              FROM responsibilities WHERE id=? AND json_extract(plan_json,'$.action.kind')='reminder'
              AND json_extract(plan_json,'$.action.version')=1
              AND json_extract(plan_json,'$.trigger.kind') IN ('every','cron')
-             AND json_extract(plan_json,'$.delivery.kind')='draft'",
+             AND (json_extract(plan_json,'$.delivery.kind') IN ('draft','feishu') OR
+                 (json_extract(plan_json,'$.delivery.kind')='connector' AND json_extract(plan_json,'$.delivery.connector')='feishu'))",
         )
         .bind(&work.wake_key)
         .bind(now_ms)

@@ -71,7 +71,7 @@ pub(crate) async fn run(
 
 async fn next_work(server: &Server, sink: &EventSink, now: i64) -> Result<bool> {
     if let Some(key) = super::periodic::unfinished(&server.pool).await? {
-        super::periodic::process(server, &key).await?;
+        super::periodic::process(server, sink, &key).await?;
         return Ok(true);
     }
     let Some(work) = store::take(&server.pool, now).await? else {
@@ -89,7 +89,7 @@ pub(crate) async fn process(server: &Server, sink: &EventSink, work: &Work) -> R
     .fetch_one(&server.pool)
     .await?
     {
-        return super::periodic::process(server, &work.wake_key).await;
+        return super::periodic::process(server, sink, &work.wake_key).await;
     }
     let started = Instant::now();
     let budget: BudgetView = serde_json::from_str(&work.budget_json)?;

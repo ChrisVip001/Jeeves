@@ -150,23 +150,35 @@ where
         config.live && config.permits(to),
         "live Feishu delivery to this recipient is disabled"
     );
-    let Some(secret) = config.secret(&ctx.home) else {
-        bail!(
-            "the Feishu app_secret could not be found ({}) — put it in the keychain or an environment variable first.",
-            config.app_secret
-        );
-    };
-
     let Some(broker) = ctx.approval.clone() else {
         bail!(
             "Sending a Feishu message for real would have to ask a person first, and there is no interface to answer — nothing was sent this time."
         );
     };
+    let request = send_approval(config, to, text)?;
+    let outcome = broker.request(request).await;
+    if !outcome.approved() {
+        return Ok(Delivery::Denied(outcome));
+    }
+
+    let token = access_token(config, &ctx.home, cache).await?;
+    before_post().await?;
+    let message_id = send_message(config, &token, to, text).await?;
+    let (confirmed, receipt) =
+        record_receipt(ctx, config, &token, &message_id, receipt_owner).await;
+    Ok(Delivery::Sent {
+        message_id,
+        confirmed,
+        receipt,
+    })
+}
+
+pub fn send_approval(config: &FeishuConfig, to: &str, text: &str) -> Result<ApprovalRequest> {
     let content_hash = jeeves_state::ledger::digest_of(text.as_bytes());
     let identity = config.identity().map_err(anyhow::Error::msg)?;
     let account = format!("{}:{}:{identity}", config.base_url, config.app_id);
     let destination = format!("{}:{to}", config.receive_id_type);
-    let request = ApprovalRequest {
+    Ok(ApprovalRequest {
         tool: "feishu_send".to_string(),
         args_preview: format!(
             "Channel: Feishu\nAccount: {account}\nTo: {destination}\nContent digest: {content_hash}\n\n{text}"
@@ -183,14 +195,23 @@ where
             scope: "once".into(),
             expires_at: Some(Utc::now().timestamp() + APPROVAL_TIMEOUT_SECS),
         }),
-    };
-    let outcome = broker.request(request).await;
-    if !outcome.approved() {
-        return Ok(Delivery::Denied(outcome));
-    }
+    })
+}
 
-    let token = match identity {
-        "user" => crate::feishu_oauth::access_token(config, &ctx.home).await?,
+pub async fn access_token(
+    config: &FeishuConfig,
+    home: &std::path::Path,
+    cache: &TokenCache,
+) -> Result<String> {
+    let Some(secret) = config.secret(home) else {
+        bail!(
+            "the Feishu app_secret could not be found ({}) — put it in the keychain or an environment variable first.",
+            config.app_secret
+        );
+    };
+
+    Ok(match config.identity().map_err(anyhow::Error::msg)? {
+        "user" => crate::feishu_oauth::access_token(config, home).await?,
         _ => match cache.get() {
             Some(token) => token,
             None => {
@@ -199,15 +220,6 @@ where
                 token
             }
         },
-    };
-    before_post().await?;
-    let message_id = send_message(config, &token, to, text).await?;
-    let (confirmed, receipt) =
-        record_receipt(ctx, config, &token, &message_id, receipt_owner).await;
-    Ok(Delivery::Sent {
-        message_id,
-        confirmed,
-        receipt,
     })
 }
 
@@ -260,21 +272,54 @@ async fn record_receipt(
 
 /// `GET /im/v1/messages/{id}`: true only when Feishu answers `code 0` for that message.
 async fn read_back(config: &FeishuConfig, token: &str, message_id: &str) -> bool {
-    let url = format!(
-        "{}/open-apis/im/v1/messages/{message_id}",
-        config.base_url.trim_end_matches('/')
-    );
-    let Ok(client) = client() else { return false };
-    let Ok(response) = client.get(url).bearer_auth(token).send().await else {
-        return false;
-    };
-    if !response.status().is_success() {
-        return false;
-    }
-    let Ok(body) = response.json::<Value>().await else {
-        return false;
-    };
-    body.get("code").and_then(Value::as_i64) == Some(0) && response_items_match(&body, message_id)
+    fetch_message(config, token, message_id)
+        .await
+        .is_ok_and(|body| response_items_match(&body, message_id))
+}
+
+async fn fetch_message(config: &FeishuConfig, token: &str, message_id: &str) -> Result<Value> {
+    let mut url = reqwest::Url::parse(&config.base_url)?;
+    url.path_segments_mut()
+        .map_err(|_| anyhow::anyhow!("Invalid Feishu endpoint"))?
+        .pop_if_empty()
+        .extend(["open-apis", "im", "v1", "messages", message_id]);
+    let body: Value = client()?
+        .get(url)
+        .bearer_auth(token)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    anyhow::ensure!(body["code"].as_i64() == Some(0), "Feishu read-back failed");
+    Ok(body)
+}
+
+/// Verify the immutable remote ID and delivered text, including the conversation for chat targets.
+pub async fn verify_text(
+    config: &FeishuConfig,
+    token: &str,
+    id: &str,
+    recipient: &str,
+    text: &str,
+) -> Result<bool> {
+    let packet = fetch_message(config, token, id).await?;
+    Ok(packet
+        .pointer("/data/items")
+        .and_then(|i| i.as_array())
+        .is_some_and(|items| {
+            items.iter().any(|item| {
+                item["message_id"] == id
+                    && item["msg_type"] == "text"
+                    && item["deleted"].as_bool() != Some(true)
+                    && (config.receive_id_type != "chat_id" || item["chat_id"] == recipient)
+                    && item
+                        .pointer("/body/content")
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                        .is_some_and(|v| v["text"] == text)
+            })
+        }))
 }
 
 fn response_items_match(body: &Value, expected: &str) -> bool {
@@ -320,7 +365,12 @@ async fn tenant_token(config: &FeishuConfig, secret: &str) -> Result<String> {
         .ok_or_else(|| anyhow::anyhow!("the Feishu reply has no tenant_access_token"))
 }
 
-async fn send_message(config: &FeishuConfig, token: &str, to: &str, text: &str) -> Result<String> {
+pub async fn send_message(
+    config: &FeishuConfig,
+    token: &str,
+    to: &str,
+    text: &str,
+) -> Result<String> {
     let url = format!(
         "{}/open-apis/im/v1/messages?receive_id_type={}",
         config.base_url.trim_end_matches('/'),
@@ -335,6 +385,7 @@ async fn send_message(config: &FeishuConfig, token: &str, to: &str, text: &str) 
         .await
         .context("could not reach the Feishu message endpoint")?;
     let body: Value = response
+        .error_for_status()?
         .json()
         .await
         .context("the Feishu message endpoint did not return JSON")?;
@@ -355,6 +406,8 @@ async fn send_message(config: &FeishuConfig, token: &str, to: &str, text: &str) 
 
 fn client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
         .timeout(HTTP_TIMEOUT)
         .user_agent(concat!("jeeves/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -368,16 +421,7 @@ pub async fn send_live(
     to: &str,
     text: &str,
 ) -> Result<String> {
-    let Some(secret) = config.secret(home) else {
-        bail!(
-            "the Feishu app_secret could not be found ({}).",
-            config.app_secret
-        );
-    };
-    let token = match config.identity().unwrap_or("app") {
-        "user" => crate::feishu_oauth::access_token(config, home).await?,
-        _ => tenant_token(config, &secret).await?,
-    };
+    let token = access_token(config, home, &TokenCache::default()).await?;
     send_message(config, &token, to, text).await
 }
 

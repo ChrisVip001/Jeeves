@@ -106,6 +106,8 @@ by other agents are labelled `source: mcp` so the origin stays visible.
 
 An activated interval or cron reminder with private draft delivery uses one Engine operation per due time. It copies the approved text and exposes the receiver receipt in the occurrence report. Repeated ticks for the same due time share that record. The next due time gets a new receipt. After a pause, revision or expiry, restart may settle an existing receipt only.
 
+For interval and cron text reminders with live Feishu delivery, approve the account, recipient and exact text for each occurrence in Work. Approval of one occurrence never authorizes the next. Restart before the message POST has been reserved can ask for approval again. After reservation the worker may only read back a known message ID. A matching ID and text (and chat ID for a chat target) confirm delivery. If the response was lost or read-back fails, the report shows **review** and the original active plan revision is paused. Compare the report body and recipient with the Feishu conversation, using the message ID when available. Resume the duty for future occurrences after checking. The held occurrence remains in its history and will never send again.
+
 A saved briefing enabled through the prior launch environment appears in Work with its run history. Review the desired sources, time and destination in chat. [Recurring work](design/main-entry.md#6-recurring-work)
 
 ## Driving it from a script
