@@ -175,7 +175,7 @@ Calibration: at wrap-up the turn stores the last request's provider-measured inp
 
 `jobs.rs` implements `JobRegistry` for `run_command` with `background=true` and the `job` tool (output, list, kill). It shares the foreground `ExecPolicy`, so background is not a way around approval, sandbox or allowlist. Live output sits in a 64 KiB ring that records how many bytes it dropped; every byte is also appended to `<home>/jobs/<pid>-<id>.log` (1 MiB cap, then a marker). `wait=true` waits at most 20 s and says honestly that the job is still running. Start and finish are rows in `state.db`; at startup a job left running is marked interrupted and never rerun. Jobs are owner-scoped: an unknown id and another owner's id give the same answer. While a job runs it holds the mutation gate.
 
-A task whose round ends with jobs still running is suspended in `waiting_jobs`; a poller (`task/waits.rs`, 1 s) resumes it through the same recovery driver when they settle, and external input (`task/signal`) does the same for `waiting_input` (`input_wake.rs`). Both waits are durable and re-armed at boot. Completion notices are delivered from committed outcome rows (`job_delivery.rs`, `completion_delivery.rs`), retried until the notifier accepts them.
+The workbench polls background jobs and connectors. The [shared wait logic](../../runtime/crates/jeeves-react-runtime/src/waits.rs) decides whether the original Run can continue. A human pause survives restart. Once the host has an execution slot, the Engine claims the wait and commits the resumed checkpoint together. Completion notices are delivered from committed outcome rows and retried by `job_delivery.rs` and `completion_delivery.rs`.
 
 ## Main conversation and tasks
 

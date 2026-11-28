@@ -60,6 +60,21 @@ jeeves engine general start inventory-01 PROFILE 'Copy the count from inventory-
 
 运行 `just smoke-general-rounds` 可复验两端的补做与恢复。设置 `DEEPSEEK_API_KEY` 后加 `--live` 可用真实模型复验，加 `--output 目录` 可保留 SQLite 回执和工作区产物。
 
+用以下独立命令声明等待、保存带来源的输入并继续。每一行都启动一个新进程。工作台对应操作是声明等待、暂停、提交输入和继续。
+
+```sh
+jeeves-engine-local general start inventory my-profile "Report the reviewed count" --wait-input '{"source":"reviewer","eventKey":"inventory","description":"Reviewed count"}'
+jeeves-engine-local general drive inventory
+jeeves-engine-local general pause inventory
+jeeves-engine-local general signal inventory reviewer inventory count-001 '{"count":37}'
+jeeves-engine-local general resume inventory
+jeeves-engine-local general rerun inventory follow-up-1
+jeeves-engine-local general drive inventory
+jeeves-engine-local general status inventory
+```
+
+相同来源和事件 ID 重放时，内容必须一致。继续时若输入尚未到达，原 Run 仍等待；输入到达后工作台自动检查，独立程序再次执行 `drive` 即可。已完成任务可用新的请求键重跑原交办，`runReceipts` 按 Run 列出回执。用 `just smoke-general-waits --output 目录` 保留重启和事务故障测试的数据库。
+
 ## 工作台文档交付
 
 在主聊天选择自动工作区，上传一份 UTF-8 文本（`.txt` 或 `.md`，最多 64 KiB）。说明只使用这份材料，并指定一个 Markdown 或 JSON 输出文件。两种格式均支持文件存在和包含指定文字的验收条件。JSON 正文必须能解析，还可用 JSON 指针校验字段值与类型。确认草拟的完成条件会更新审批请求，审批时可同时核对该条件与文件全文。此路径使用已配置的自有模型和允许写文件的会话。在「工作」打开事项，核对文件名与完整正文后选择「允许一次」或「拒绝」。交付后可在同一事项预览并下载文件。需要额外材料、其他操作或指定项目目录的任务走相应的任务入口。

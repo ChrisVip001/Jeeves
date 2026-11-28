@@ -175,7 +175,7 @@ tail   = 时钟（按天）· 能力缺口 · 能力使用说明 · todo · 记�
 
 `jobs.rs` 为带 `background=true` 的 `run_command` 与 `job` 工具（output、list、kill）实现 `JobRegistry`。它与前台共用 `ExecPolicy`，所以后台不是绕开批准、沙箱或白名单的后门。实时输出在 64 KiB 环形缓冲里，并记录丢弃了多少字节；每个字节同时追加到 `<home>/jobs/<pid>-<id>.log`（上限 1 MiB，之后留一条标记）。`wait=true` 最多等 20 秒，并如实说作业仍在运行。开始与结束是 `state.db` 里的行；启动时仍在运行的作业被标记为中断，从不重跑。作业按所有者隔离：未知 id 与他人的 id 给出同样的答复。作业运行期间持有变更闸门。
 
-一个任务的回合结束时若作业仍在运行，任务会以 `waiting_jobs` 挂起；轮询器（`task/waits.rs`，1 秒）在它们结束后通过同一个恢复驱动让其继续，外部输入（`task/signal`）对 `waiting_input` 同理（`input_wake.rs`）。两种等待都是持久的，启动时重新武装。完成通知从已提交的结果行投递（`job_delivery.rs`、`completion_delivery.rs`），重试到 notifier 接受为止。
+工作台轮询后台作业与连接器，通过[共享等待逻辑](../../runtime/crates/jeeves-react-runtime/src/waits.rs)判断原 Run 是否可以继续。人工暂停跨重启生效。工作台取得执行槽位后，由 Engine 在一个事务中认领等待并提交恢复检查点。完成通知从已提交的结果行投递，失败时由 `job_delivery.rs` 和 `completion_delivery.rs` 重试。
 
 ## 主对话与任务
 

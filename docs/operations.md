@@ -61,6 +61,21 @@ jeeves engine general start inventory-01 PROFILE 'Copy the count from inventory-
 
 Run `just smoke-general-rounds` to repeat correction and recovery on both hosts. Add `--live` with `DEEPSEEK_API_KEY` for a real model. Use `--output DIRECTORY` to retain the SQLite receipts and workspace artifacts.
 
+These standalone commands declare an input, pause the task, record evidence and resume. Each command starts a fresh process. The workbench exposes the same controls through its task interface.
+
+```sh
+jeeves-engine-local general start inventory my-profile "Report the reviewed count" --wait-input '{"source":"reviewer","eventKey":"inventory","description":"Reviewed count"}'
+jeeves-engine-local general drive inventory
+jeeves-engine-local general pause inventory
+jeeves-engine-local general signal inventory reviewer inventory count-001 '{"count":37}'
+jeeves-engine-local general resume inventory
+jeeves-engine-local general rerun inventory follow-up-1
+jeeves-engine-local general drive inventory
+jeeves-engine-local general status inventory
+```
+
+Replaying an event from the same source requires identical content. If the expected input is still missing when you resume, the original Run keeps waiting. The workbench checks again automatically. On the standalone host, call `drive` after the input arrives. A new request key reruns the original assignment on the completed task. `runReceipts` lists receipts by Run. Use `just smoke-general-waits --output DIRECTORY` to retain the databases from the restart and transaction fault tests.
+
 ## Workbench document delivery
 
 Choose the automatic workspace in the main chat and attach one UTF-8 text file (`.txt` or `.md`, up to 64 KiB). Name one Markdown or JSON output and specify that the upload supplies the source. Both formats support existence and literal-text checks. JSON results must parse, and a JSON Pointer can require a typed value. Confirming a drafted completion condition changes the review request. Read that condition alongside the complete file before approving. This path uses a configured user-owned model profile and a session with file writes enabled. Open the task in **Work**, review the filename and complete body, then choose **Allow once** or **Deny**. After delivery, preview or download the file in that task. Tasks requiring additional sources, other actions or a selected project directory use their respective task routes.
