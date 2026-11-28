@@ -415,6 +415,33 @@ async def exercise(home, name, key):
             await app.kill()
 
 
+def check_upgrade():
+    migrations = sorted((ROOT / "runtime/crates/jeeves-state/migrations").glob("*.sql"))
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        for migration in migrations:
+            if migration.name.startswith("0027_"):
+                break
+            db.executescript(migration.read_text())
+        db.execute("""INSERT INTO responsibilities(id,purpose,sources_json,cron,expires_ms,budget_json,enabled_ms)
+            VALUES('r','Existing duty','[]','0 9 * * 1',4102444800000,'{}',0)""")
+        db.execute(
+            "INSERT INTO wake_inbox(source_key,target_task,responsibility_revision) VALUES('w','responsibility:r',1)"
+        )
+        db.execute(
+            "INSERT INTO responsibility_runs(wake_key,responsibility_id,status) VALUES('w','r','preparing')"
+        )
+        db.execute("""INSERT INTO periodic_reminders(wake_key,text,deadline_ms,revision,checkpoint,recipient,send_started,message_id)
+            VALUES('w','Original text',4102444800000,7,'{"phase":"Dispatched"}','oc_original',1,'om_original')""")
+        original = db.execute("SELECT * FROM periodic_reminders").fetchone()
+        db.executescript(migration.read_text())
+        assert db.execute("SELECT * FROM periodic_runs").fetchone() == (
+            *original,
+            "reminder",
+        )
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
 async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -423,6 +450,7 @@ async def main():
         help="use the official DeepSeek API via DEEPSEEK_API_KEY",
     )
     args = parser.parse_args()
+    check_upgrade()
     key = os.environ.pop("DEEPSEEK_API_KEY") if args.live else None
     for name in ("restart", "lost-post") if args.live else CASES:
         with tempfile.TemporaryDirectory(prefix="jeeves-weekly-") as tmp:

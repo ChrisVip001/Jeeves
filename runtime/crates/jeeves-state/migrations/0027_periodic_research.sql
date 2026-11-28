@@ -1,7 +1,7 @@
+DROP VIEW authorized_periodic_reminders;
 ALTER TABLE periodic_reminders RENAME TO periodic_runs;
 ALTER TABLE periodic_runs RENAME COLUMN text TO input;
 ALTER TABLE periodic_runs ADD COLUMN action_kind TEXT NOT NULL DEFAULT 'reminder';
-DROP VIEW authorized_periodic_reminders;
 CREATE VIEW authorized_periodic_runs AS
 SELECT p.wake_key FROM periodic_runs p
 JOIN wake_inbox w ON w.source_key=p.wake_key
