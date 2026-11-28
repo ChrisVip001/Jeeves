@@ -93,6 +93,11 @@ class Provider(BaseHTTPRequestHandler):
                 self.chunk({},'tool_calls')
             elif tool_result and 'Sent to oc_final (Feishu message_id om_synthetic)' in str(messages[-1].get('content', '')):
                 self.chunk({'content': PROMOTION_RECEIPT}, 'stop')
+            elif ('Round feedback: Self-check before delivery:' in user and not tool_result
+                  and any(marker in user for marker in ('task-alpha-fixture', 'task-beta-fixture', 'task-follow-fixture'))):
+                self.chunk({'tool_calls': [{'index': 0, 'id': 'fixture-review-file', 'type': 'function',
+                    'function': {'name': 'read_file', 'arguments': json.dumps({'path': 'report.txt'})}}]})
+                self.chunk({}, 'tool_calls')
             elif task_tool and 'task-alpha-fixture' in user and not tool_result:
                 items = [{'title': part.strip(), 'instruction': part.strip()} for part in user.split(';') if part.strip()]
                 self.chunk({'tool_calls': [{'index': 0, 'id': 'fixture-dispatch', 'type': 'function', 'function': {'name': 'task', 'arguments': json.dumps({'action': 'create', 'items': items})}}]})

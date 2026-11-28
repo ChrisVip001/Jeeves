@@ -110,6 +110,10 @@ def run(browser_channel=None):
                 assert (path / 'report.txt').read_text() == row['title'], ((path / 'report.txt').read_text(), row['title'])
             interact(base, 'task-alpha-fixture;task-beta-fixture', 'two-tasks')
             assert len(tasks(base)) == 2, 'retry dispatched duplicate work'
+            for row in rows:
+                ledger = web.request(base, '/api/task', {'action': 'operations', 'taskId': row['id']})
+                writes = [op['status'] for op in ledger['operations'] if op['tool'] == 'write_file']
+                assert writes == ['succeeded'], (row['title'], writes)
             sessions = web.request(base, '/api/data')['sessions']
             assert all(not s['id'].startswith('task-work:') for s in sessions)
             alpha = next(row for row in rows if row['title'] == 'task-alpha-fixture')

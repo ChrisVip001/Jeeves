@@ -252,3 +252,5 @@ Assistant 判断一条消息应答复审批、保存私密草稿、续办原事�
 **仍有差异的部分。** 通用 ReAct 由宿主提供模型、权限及工具，逐项保存工具结果。审阅交付冻结获准的内容，可向指定收件端查证。两者分别读取各自的检查点和授权证据。宿主按准入时绑定的运行身份选择适配器，从同一数据库快照分配恢复工作。独立二进制覆盖文档 ReAct 和确定性流程。要在其中执行任意通用工具任务，仍需装配对应的宿主适配器。[恢复清单](../../../runtime/crates/jeeves-state/src/checkpoints.rs) · [审阅交付](../../../runtime/crates/jeeves-engine/src/workflow.rs) · [独立进程测试](../../../runtime/crates/jeeves-engine-local/tests/process.py)
 
 第 2 节的其余条目沿用第 25 节记录的 Assistant 交办、能力包、上下文计量与外壳边界。本次将版本 21 的开发数据两次导入版本 39，保留 240 条消息、13 次运行、303 条操作、110 条审批和 295 条模型请求。损坏的导入包被拒绝，回滚通过。飞书周期任务和周报使用受控接收端。双供应商真实模型比较、真机和托管环境的排空与唤醒仍需各自的验收环境。[导入演练](../../../scripts/smoke-storage-cutover.py) · [周期飞书](../../../scripts/smoke-periodic-feishu.py) · [周报](../../../scripts/smoke-weekly-report.py)
+
+主聊天集成测试分别交办两项通用任务，重放同一消息，再续办其中一项，并在重新连接后答复审批。两项初次交办各有一次文件写入。测试模型原先会把自查指令写进交付文件，修正后在自查阶段读取已写好的文件。[交互测试](../../../scripts/smoke-interaction.py) · [测试模型](../../../scripts/smoke-desktop.py)
