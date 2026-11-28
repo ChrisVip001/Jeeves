@@ -104,6 +104,7 @@ conversation model, tried in order. It works in both `fixed` and `auto` mode.
 - Encrypted reasoning, private thinking and signed tool calls stay with the provider endpoint, wire and model that issued them. After a restart the Runtime locates that route in the configured chain. If it is unavailable, or an older checkpoint lacks its origin, the turn reports the issue before contacting a model. A new turn can start from the visible conversation.
 - A request with an image skips backups whose profile cannot see images.
 - Usage is recorded under the provider and model that answered.
+- Each HTTP attempt gets a durable dispatch record. A missing token count remains unknown. A task with a token cap pauses further model contact until the person reviews the unknown usage and resumes the task.
 - Only the main conversation model falls back. Routing, summaries, memory and screen
   calls keep their own model.
 - Unknown ids and profiles that repeat the model already in use are skipped with a line on

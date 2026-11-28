@@ -33,7 +33,7 @@ Table families:
 | `agent_tasks`, `task_*`, `task_runs`, `run_*`, `turn_checkpoints`, `jobs`, `job_*` | Long-running tasks, runs, resumable turn state, background jobs |
 | `tool_operations`, `approval_log`, `interaction_receipts`, `browser_sessions` | Operation, approval and interaction records |
 | `schedule_jobs`, `schedule_state`, `schedule_completions` | Schedule declarations and run state |
-| `model_requests`, `historical_turn_usage` | Per-request measurements and historical per-turn totals |
+| `model_requests`, `model_attempts`, `historical_turn_usage` | Logical invocation, selected targets, dispatch intent per HTTP attempt, response status and reported usage. Historical aggregates keep their original granularity. |
 
 ### Facts and episodes
 

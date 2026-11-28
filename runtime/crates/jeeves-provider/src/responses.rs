@@ -20,6 +20,8 @@ impl Client {
     pub fn new(api_key: &str, base_url: Option<&str>, timeout: Duration, max_retries: u32) -> Self {
         let http = reqwest::Client::builder()
             .timeout(timeout)
+            .retry(reqwest::retry::never())
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("build HTTP client");
         Self::with_http(api_key, base_url, http, max_retries)
@@ -309,6 +311,9 @@ pub fn from_responses(value: &Value) -> Result<CreateResponse, ProviderError> {
         content,
         stop_reason,
         usage: Usage {
+            incomplete: !["input_tokens", "output_tokens"]
+                .iter()
+                .all(|field| usage[field].as_i64().is_some_and(|n| n >= 0)),
             input_tokens: number("input_tokens"),
             prompt_tokens: number("input_tokens"),
             output_tokens: number("output_tokens"),

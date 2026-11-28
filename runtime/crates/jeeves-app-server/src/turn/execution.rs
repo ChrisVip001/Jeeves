@@ -634,7 +634,7 @@ fn with_fallback(
             .collect(),
     );
     Resolved {
-        client: Arc::new(chain),
+        client: Arc::new(super::meter::Grouped(Arc::new(chain))),
         ..metered
     }
 }

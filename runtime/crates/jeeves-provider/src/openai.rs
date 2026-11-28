@@ -35,6 +35,8 @@ impl Client {
     pub fn new(api_key: &str, base_url: Option<&str>, timeout: Duration, max_retries: u32) -> Self {
         let http = reqwest::Client::builder()
             .timeout(timeout)
+            .retry(reqwest::retry::never())
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("build HTTP client");
         Self::with_http(api_key, base_url, http, max_retries)
@@ -178,7 +180,10 @@ impl Client {
         let mut tools: BTreeMap<i64, PartialCall> = BTreeMap::new();
         let mut text = String::new();
         let mut reasoning = String::new();
-        let mut usage = Usage::default();
+        let mut usage = Usage {
+            incomplete: true,
+            ..Usage::default()
+        };
         let mut finish_reason: Option<String> = None;
         let mut saw_done = false;
 
@@ -195,6 +200,7 @@ impl Client {
             if let Some(u) = value.get("usage")
                 && !u.is_null()
             {
+                usage.incomplete = !reported_usage(u);
                 usage.input_tokens = u.get("prompt_tokens").and_then(|v| v.as_i64()).unwrap_or(0);
                 usage.output_tokens = u
                     .get("completion_tokens")
@@ -431,6 +437,15 @@ pub fn to_openai(request: &CreateRequest) -> Value {
     body
 }
 
+fn reported_usage(value: &Value) -> bool {
+    ["prompt_tokens", "completion_tokens"].iter().all(|field| {
+        value[field]
+            .as_u64()
+            .and_then(|n| i64::try_from(n).ok())
+            .is_some()
+    })
+}
+
 /// OpenAI shape → Anthropic shape.
 pub fn from_openai(text: &str) -> Result<CreateResponse, ProviderError> {
     let value: Value = serde_json::from_str(text)
@@ -497,6 +512,7 @@ pub fn from_openai(text: &str) -> Result<CreateResponse, ProviderError> {
     }
 
     let usage = Usage {
+        incomplete: !reported_usage(&value["usage"]),
         input_tokens: value
             .pointer("/usage/prompt_tokens")
             .and_then(|v| v.as_i64())

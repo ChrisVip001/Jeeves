@@ -15,6 +15,7 @@
 //!     shares one logic across both paths, and the dashboard's typewriter effect uses it.
 
 pub mod anthropic;
+pub mod attempts;
 pub mod capabilities;
 mod continuation;
 pub mod error;
@@ -146,6 +147,9 @@ pub enum StopReason {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Usage {
+    /// The wire omitted one or both token counts. Local estimates may still size the next prompt.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
     /// Complete input, including cache reads and writes on every wire.
     pub input_tokens: i64,
     pub output_tokens: i64,
@@ -676,12 +680,13 @@ fn resolve_transport(
     let timeout = Duration::from_secs(settings.llm_timeout_secs.max(1) as u64);
 
     let builder = reqwest::Client::builder()
+        .retry(reqwest::retry::never())
         .timeout(timeout)
         .redirect(reqwest::redirect::Policy::none());
-    let (builder, max_retries) = if single_destination {
-        (builder.retry(reqwest::retry::never()), 0)
+    let max_retries = if single_destination {
+        0
     } else {
-        (builder, settings.llm_retries.max(0) as u32)
+        settings.llm_retries.max(0) as u32
     };
     let http = builder.build().map_err(|e| e.to_string())?;
     let client: Arc<dyn Provider> = match info.wire {

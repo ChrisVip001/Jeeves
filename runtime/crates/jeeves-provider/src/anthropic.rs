@@ -34,6 +34,8 @@ impl Client {
     pub fn new(api_key: &str, base_url: Option<&str>, timeout: Duration, max_retries: u32) -> Self {
         let http = reqwest::Client::builder()
             .timeout(timeout)
+            .retry(reqwest::retry::never())
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("build HTTP client");
         Self::with_http(api_key, base_url, http, max_retries)
@@ -287,7 +289,11 @@ impl Client {
         let mut tools: BTreeMap<i64, (String, String, Value, String)> = BTreeMap::new();
         let mut thinking: BTreeMap<i64, ContentBlock> = BTreeMap::new();
         let mut text = String::new();
-        let mut usage = Usage::default();
+        let mut usage = Usage {
+            incomplete: true,
+            ..Usage::default()
+        };
+        let mut input_reported = false;
         let mut stop_reason = StopReason::EndTurn;
         let mut complete = false;
 
@@ -299,6 +305,10 @@ impl Client {
 
             match value.get("type").and_then(|t| t.as_str()) {
                 Some("message_start") => {
+                    input_reported = value
+                        .pointer("/message/usage/input_tokens")
+                        .and_then(Value::as_i64)
+                        .is_some_and(|n| n >= 0);
                     usage.input_tokens = value
                         .pointer("/message/usage/input_tokens")
                         .and_then(|v| v.as_i64())
@@ -411,6 +421,7 @@ impl Client {
                         .pointer("/usage/output_tokens")
                         .and_then(|v| v.as_i64())
                     {
+                        usage.incomplete = !input_reported || out < 0;
                         usage.output_tokens = out;
                     }
                 }
@@ -476,7 +487,11 @@ pub fn parse_message(value: &Value) -> Result<CreateResponse, ProviderError> {
         .get("usage")
         .cloned()
         .and_then(|u| serde_json::from_value::<Usage>(u).ok())
-        .unwrap_or_default();
+        .filter(|u| u.input_tokens >= 0 && u.output_tokens >= 0)
+        .unwrap_or(Usage {
+            incomplete: true,
+            ..Usage::default()
+        });
     usage.prompt_tokens =
         usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens;
     usage.input_tokens = usage.prompt_tokens;

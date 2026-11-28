@@ -132,10 +132,8 @@ impl Model for React {
         Ok(Decision {
             action,
             usage: Usage {
-                input_tokens: (response.usage.input_tokens > 0)
-                    .then_some(response.usage.input_tokens),
-                output_tokens: (response.usage.output_tokens > 0)
-                    .then_some(response.usage.output_tokens),
+                input_tokens: (!response.usage.incomplete).then_some(response.usage.input_tokens),
+                output_tokens: (!response.usage.incomplete).then_some(response.usage.output_tokens),
             },
         })
     }

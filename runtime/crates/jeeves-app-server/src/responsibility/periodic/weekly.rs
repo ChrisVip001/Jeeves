@@ -86,8 +86,8 @@ pub(super) async fn generate(job: &PeriodicJob<'_>, channel: &str, to: &str) -> 
             "Weekly report response was incomplete"
         );
         let usage = Usage {
-            input_tokens: Some(response.usage.input_tokens),
-            output_tokens: Some(response.usage.output_tokens),
+            input_tokens: (!response.usage.incomplete).then_some(response.usage.input_tokens),
+            output_tokens: (!response.usage.incomplete).then_some(response.usage.output_tokens),
         };
         let draft = Message {
             role: jeeves_provider::Role::Assistant,

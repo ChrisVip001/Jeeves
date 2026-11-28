@@ -73,10 +73,10 @@ where
     let started = Instant::now();
     let mut attempt = 0u32;
     loop {
-        let error = match send().await {
+        let error = match crate::attempts::send(send()).await {
             Ok(response) => {
                 let status = response.status().as_u16();
-                if status < 400 {
+                if (200..300).contains(&status) {
                     return Ok(response);
                 }
                 let retry_after = retry_after_secs(&response);

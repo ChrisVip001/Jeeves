@@ -40,6 +40,53 @@ pub(crate) fn for_owner(
     }
 }
 
+tokio::task_local! { static FIRST_TARGET: std::cell::Cell<Option<i64>>; }
+
+/// Every selected target retains the identity of the original logical call.
+pub(super) struct Grouped(pub Arc<dyn Provider>);
+
+impl Provider for Grouped {
+    fn create(&self, request: CreateRequest) -> Reply<'_> {
+        Box::pin(FIRST_TARGET.scope(std::cell::Cell::new(None), self.0.create(request)))
+    }
+    fn stream(&self, request: CreateRequest, sink: TextSink) -> Reply<'_> {
+        Box::pin(FIRST_TARGET.scope(std::cell::Cell::new(None), self.0.stream(request, sink)))
+    }
+}
+
+struct Transport {
+    pool: sqlx::SqlitePool,
+    request: i64,
+}
+
+impl jeeves_provider::attempts::Journal for Transport {
+    fn dispatch(&self) -> jeeves_provider::attempts::Receipt<'_, i64> {
+        Box::pin(async {
+            sqlx::query_scalar("INSERT INTO model_attempts(request_id) VALUES(?) RETURNING id")
+                .bind(self.request)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(db_error)
+        })
+    }
+    fn received(&self, id: i64, status: Option<u16>) -> jeeves_provider::attempts::Receipt<'_, ()> {
+        Box::pin(async move {
+            sqlx::query("UPDATE model_attempts SET transport_state=?,http_status=? WHERE id=?")
+                .bind(if status.is_some() {
+                    "response"
+                } else {
+                    "network_error"
+                })
+                .bind(status.map(i64::from))
+                .bind(id)
+                .execute(&self.pool)
+                .await
+                .map_err(db_error)?;
+            Ok(())
+        })
+    }
+}
+
 struct Meter {
     task: Option<String>,
     pool: sqlx::SqlitePool,
@@ -97,23 +144,41 @@ impl Meter {
         self.inner.validate_continuation(&request)?;
         self.charge_reported().await?;
         let id: i64 = sqlx::query_scalar(
-            "INSERT INTO model_requests(session_id,turn_id,task_id,run_id,round_id,purpose,provider,model)
-             VALUES(?,?,COALESCE(?,(SELECT task_id FROM task_runs WHERE id=?)),?,(SELECT round_id FROM turn_checkpoints WHERE turn_id=? AND run_id IS ? AND ?='execution'),?,?,?)
+            "INSERT INTO model_requests(session_id,turn_id,task_id,run_id,round_id,purpose,provider,model,logical_request_id)
+             VALUES(?,?,COALESCE(?,(SELECT task_id FROM task_runs WHERE id=?)),?,(SELECT round_id FROM turn_checkpoints WHERE turn_id=? AND run_id IS ? AND ?='execution'),?,?,?,?)
              RETURNING id"
         ).bind(&self.session).bind(&self.turn).bind(&self.task).bind(&self.run).bind(&self.run)
          .bind(&self.turn).bind(&self.run).bind(self.purpose)
          .bind(self.purpose).bind(&self.provider).bind(&request.model)
+         .bind(FIRST_TARGET.try_with(std::cell::Cell::get).ok().flatten())
          .fetch_one(&self.pool).await.map_err(db_error)?;
+        let _ = FIRST_TARGET.try_with(|first| {
+            if first.get().is_none() {
+                first.set(Some(id));
+            }
+        });
         let mut pending = PendingRequest {
             id,
             pool: self.pool.clone(),
             finished: false,
         };
-        let result = match stream {
-            Some(sink) => self.inner.stream(request, sink).await,
-            None => self.inner.create(request).await,
+        let invocation = match stream {
+            Some(sink) => self.inner.stream(request, sink),
+            None => self.inner.create(request),
         };
-        let usage = result.as_ref().ok().map(|r| r.usage);
+        let result = jeeves_provider::attempts::with_journal(
+            Arc::new(Transport {
+                pool: self.pool.clone(),
+                request: id,
+            }),
+            invocation,
+        )
+        .await;
+        let usage = result
+            .as_ref()
+            .ok()
+            .map(|r| r.usage)
+            .filter(|usage| !usage.incomplete);
         let termination = match &result {
             Ok(r) => serde_json::to_value(r.stop_reason).expect("stop reason is an enum"),
             Err(_) => serde_json::Value::String("failed".into()),

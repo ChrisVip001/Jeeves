@@ -37,6 +37,9 @@ impl HumanPauses {
              WHERE task_id=? AND turn_id=? AND termination='interrupted' AND run_id=(
                  SELECT run_id FROM turn_checkpoints WHERE turn_id=? AND start_input_json IS NOT NULL)"
         ).bind(task_id).bind(turn_id).bind(turn_id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE model_attempts SET reviewed_at=datetime('now') WHERE reviewed_at IS NULL AND input_tokens IS NULL
+            AND request_id IN (SELECT id FROM model_requests WHERE task_id=? AND termination!='in_flight')")
+            .bind(task_id).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM task_pause_fences WHERE task_id=?")
             .bind(task_id)
             .execute(&mut *tx)

@@ -755,6 +755,7 @@ async fn run_inner(
         };
 
         iterations = iteration;
+        usage.incomplete |= response.usage.incomplete;
         usage.input_tokens += response.usage.input_tokens;
         usage.output_tokens += response.usage.output_tokens;
         usage.cache_read_input_tokens += response.usage.cache_read_input_tokens;

@@ -33,7 +33,7 @@ schema 变更只以 `migrations/` 里带编号的文件存在；当前结构就�
 | `agent_tasks`、`task_*`、`task_runs`、`run_*`、`turn_checkpoints`、`jobs`、`job_*` | 长任务、运行、可续跑的轮次状态、后台作业 |
 | `tool_operations`、`approval_log`、`interaction_receipts`、`browser_sessions` | 操作、审批与交互记录 |
 | `schedule_jobs`、`schedule_state`、`schedule_completions` | 定时任务声明与运行状态 |
-| `model_requests`、`historical_turn_usage` | 逐请求计量及旧版逐回合汇总 |
+| `model_requests`、`model_attempts`、`historical_turn_usage` | 逻辑调用、被选中的路由、逐次 HTTP 派发意图、响应状态及已报告用量。历史汇总保留原粒度。 |
 
 ### 事实与情景
 

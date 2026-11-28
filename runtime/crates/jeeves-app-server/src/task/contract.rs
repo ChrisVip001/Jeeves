@@ -114,6 +114,12 @@ pub(crate) fn checkpoint_usage(json: &str) -> Result<jeeves_provider::Usage, Str
         }
     };
     Ok(jeeves_provider::Usage {
+        incomplete: match fields.get("incomplete") {
+            None => false,
+            Some(value) => value
+                .as_bool()
+                .ok_or("Invalid checkpoint incomplete: expected a boolean")?,
+        },
         input_tokens: count("input_tokens")?,
         output_tokens: count("output_tokens")?,
         cache_read_input_tokens: count("cache_read_input_tokens")?,

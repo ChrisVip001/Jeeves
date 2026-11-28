@@ -945,6 +945,17 @@ async fn a_rate_limited_call_is_retried_and_reported_in_the_meta() {
             }
         }
     }
+    let attempts: Vec<(i64, i64, Option<i64>, Option<i64>)> = sqlx::query_as(
+        "SELECT r.logical_request_id,a.http_status,a.input_tokens,a.output_tokens
+         FROM model_attempts a JOIN model_requests r ON r.id=a.request_id
+         WHERE r.purpose='execution' ORDER BY a.id",
+    )
+    .fetch_all(&server.pool)
+    .await
+    .unwrap();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[0], (attempts[1].0, 429, None, None));
+    assert_eq!(attempts[1], (attempts[0].0, 200, Some(1), Some(1)));
     assert_eq!(retries, 1, "every retry owes a notification");
     assert_eq!(
         meta_retries, 1,
@@ -2124,3 +2135,5 @@ async fn a_video_attachment_is_a_path_in_the_message_not_a_fake_image() {
 }
 
 mod admission;
+
+mod physical;
