@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "protocol",
     "protocol/noop-macros",
+    "protocol/settings",
     "runtime/crates/jeeves-config",
     "runtime/crates/jeeves-provider",
     "runtime/crates/jeeves-tools",
@@ -76,6 +77,7 @@ tiktoken-rs = { version = "0.12", default-features = false }
 # Outside test builds `#[derive(TS)]` / `#[derive(JsonSchema)]` become empty macros, so the
 # protocol crate need not carry ts-rs / schemars into the shipped binary.
 jeeves-protocol-noop-macros = { path = "protocol/noop-macros" }
+jeeves-settings = { path = "protocol/settings" }
 jeeves-protocol = { path = "protocol" }
 jeeves-engine-local = { path = "runtime/crates/jeeves-engine-local" }
 jeeves-schedule = { path = "runtime/crates/jeeves-schedule" }

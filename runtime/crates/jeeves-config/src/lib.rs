@@ -15,7 +15,7 @@ pub mod workspaces;
 
 use std::path::PathBuf;
 
-use jeeves_protocol::SettingsView;
+use jeeves_settings::SettingsView;
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name)
@@ -222,7 +222,7 @@ pub struct Settings {
     /// (deepseek-v4.1-flash next to deepseek-v4-pro), `Some(false)` = text-only. Filled
     /// by `models::apply_profile` — a per-model property, not a per-vendor one.
     pub vision: Option<bool>,
-    pub model_capabilities: Option<jeeves_protocol::ModelCapabilities>,
+    pub model_capabilities: Option<jeeves_settings::ModelCapabilities>,
 
     pub home: PathBuf,
 
@@ -691,7 +691,7 @@ pub fn patch_path(home: &std::path::Path) -> std::path::PathBuf {
 ///
 /// Provider existence is not checked here — `jeeves-config` does not know `PROVIDERS`
 /// (that is the provider layer's business); the caller (app-server) adds that step.
-pub fn validate_patch_values(patch: &jeeves_protocol::SettingsPatch) -> Result<(), String> {
+pub fn validate_patch_values(patch: &jeeves_settings::SettingsPatch) -> Result<(), String> {
     for (key, value) in [
         ("maxTokens", patch.max_tokens),
         ("historyTurns", patch.history_turns),
@@ -767,11 +767,11 @@ fn check_exec_rules(rules: &[String]) -> Result<(), String> {
 
 /// Read the saved patch. A missing file or a parse failure both count as "no patch":
 /// a broken config file must not keep Jeeves from starting — env vars still backstop.
-pub fn load_patch(home: &std::path::Path) -> jeeves_protocol::SettingsPatch {
+pub fn load_patch(home: &std::path::Path) -> jeeves_settings::SettingsPatch {
     read_patch(home).unwrap_or_default()
 }
 
-pub fn read_patch(home: &std::path::Path) -> std::io::Result<jeeves_protocol::SettingsPatch> {
+pub fn read_patch(home: &std::path::Path) -> std::io::Result<jeeves_settings::SettingsPatch> {
     json_file::read(&patch_path(home))
 }
 
@@ -779,7 +779,7 @@ pub fn read_patch(home: &std::path::Path) -> std::io::Result<jeeves_protocol::Se
 /// the file, so after `config/write` resets all fields, "no overrides in this dir" holds.
 pub fn save_patch(
     home: &std::path::Path,
-    patch: &jeeves_protocol::SettingsPatch,
+    patch: &jeeves_settings::SettingsPatch,
 ) -> std::io::Result<()> {
     let path = patch_path(home);
     if patch.is_empty() {
@@ -797,7 +797,7 @@ pub fn save_patch(
 /// **Models and keys are not in this patch**: they belong to `<home>/models.json`
 /// (see models.rs); change them via `model/*` — one path beats two, and leaves no gap for
 /// "keys casually written into settings.json".
-pub fn apply_patch(patch: &jeeves_protocol::SettingsPatch, settings: &mut Settings) {
+pub fn apply_patch(patch: &jeeves_settings::SettingsPatch, settings: &mut Settings) {
     let p = patch;
     if let Some(v) = p.max_tokens {
         settings.max_tokens = v;
@@ -841,7 +841,7 @@ mod config_tests {
     fn a_patch_can_switch_capabilities_on_and_off() {
         let mut settings = Settings::default();
         assert!(!settings.exec_enabled);
-        let on = jeeves_protocol::SettingsPatch {
+        let on = jeeves_settings::SettingsPatch {
             exec_enabled: Some(true),
             write_enabled: Some(true),
             ..Default::default()
@@ -849,7 +849,7 @@ mod config_tests {
         apply_patch(&on, &mut settings);
         assert!(settings.exec_enabled && settings.write_enabled && !settings.delegate_enabled);
         let mut saved = on.clone();
-        saved.merge_newer(&jeeves_protocol::SettingsPatch {
+        saved.merge_newer(&jeeves_settings::SettingsPatch {
             exec_enabled: Some(false),
             ..Default::default()
         });
@@ -928,7 +928,7 @@ mod config_tests {
     #[test]
     fn apply_patch_overlays_only_the_fields_it_carries() {
         let mut s = Settings::default();
-        let patch = jeeves_protocol::SettingsPatch {
+        let patch = jeeves_settings::SettingsPatch {
             max_tokens: Some(4096),
             ..Default::default()
         };
@@ -940,7 +940,7 @@ mod config_tests {
     fn the_byok_rescue_switch_is_applied_from_the_saved_patch() {
         let mut s = Settings::default();
         assert!(!s.model_auto_switch_to_byok, "off by default");
-        let patch = jeeves_protocol::SettingsPatch {
+        let patch = jeeves_settings::SettingsPatch {
             model_auto_switch_to_byok: Some(true),
             ..Default::default()
         };
@@ -952,7 +952,7 @@ mod config_tests {
     /// models.json / the keychain. This assertion pins "the patch has no such gaps".
     #[test]
     fn the_patch_has_no_model_or_key_fields_to_leak() {
-        let patch = jeeves_protocol::SettingsPatch::default();
+        let patch = jeeves_settings::SettingsPatch::default();
         let serialized = serde_json::to_string(&patch).expect("serialise");
         for leaked in [
             "\"provider\":",
@@ -974,12 +974,12 @@ mod config_tests {
 
     #[test]
     fn merge_newer_keeps_newer_values_and_keeps_older_ones_otherwise() {
-        let mut base = jeeves_protocol::SettingsPatch {
+        let mut base = jeeves_settings::SettingsPatch {
             history_turns: Some(5),
             max_tokens: Some(1024),
             ..Default::default()
         };
-        let newer = jeeves_protocol::SettingsPatch {
+        let newer = jeeves_settings::SettingsPatch {
             history_turns: Some(9),
             ..Default::default()
         };
@@ -995,7 +995,7 @@ mod config_tests {
     #[test]
     fn patch_round_trips_through_disk() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let patch = jeeves_protocol::SettingsPatch {
+        let patch = jeeves_settings::SettingsPatch {
             history_turns: Some(20),
             ..Default::default()
         };
@@ -1009,13 +1009,13 @@ mod config_tests {
         let dir = tempfile::tempdir().expect("temp dir");
         save_patch(
             dir.path(),
-            &jeeves_protocol::SettingsPatch {
+            &jeeves_settings::SettingsPatch {
                 history_turns: Some(20),
                 ..Default::default()
             },
         )
         .expect("write one first");
-        save_patch(dir.path(), &jeeves_protocol::SettingsPatch::default()).expect("then clear it");
+        save_patch(dir.path(), &jeeves_settings::SettingsPatch::default()).expect("then clear it");
         assert!(
             !patch_path(dir.path()).exists(),
             "an empty patch must not leave a file"
@@ -1208,7 +1208,7 @@ mod config_tests {
 
     #[test]
     fn patch_validation_reuses_the_same_bounds() {
-        use jeeves_protocol::SettingsPatch;
+        use jeeves_settings::SettingsPatch;
         let bad = SettingsPatch {
             max_tokens: Some(1),
             ..Default::default()

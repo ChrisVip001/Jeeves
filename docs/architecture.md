@@ -107,8 +107,9 @@ engine, evidence, schedule, workspace, protocol-noop-macros → ∅
 state      → engine, evidence, workspace
 react-runtime → config, engine, evidence, loop, protocol, provider, state, tools
 engine-local → config, engine, loop, mcp, provider, react-runtime, state, tools
-protocol   → protocol-noop-macros
-config     → protocol
+protocol   → protocol-noop-macros, settings
+config     → settings
+settings   → ∅
 provider   → config, protocol
 memory     → provider, state
 agent      → provider

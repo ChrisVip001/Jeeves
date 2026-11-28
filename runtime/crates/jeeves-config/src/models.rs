@@ -98,7 +98,7 @@ pub struct ModelProfile {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub vision: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub capabilities: Option<jeeves_protocol::ModelCapabilities>,
+    pub capabilities: Option<jeeves_settings::ModelCapabilities>,
     /// Who owns and pays for this profile. Absent = `byok` (backward compatible).
     #[serde(default, skip_serializing_if = "ModelOrigin::is_default")]
     pub origin: ModelOrigin,

@@ -1443,7 +1443,7 @@ dependencies = [
 name = "jeeves-config"
 version = "0.18.0"
 dependencies = [
- "jeeves-protocol",
+ "jeeves-settings",
  "keyring",
  "libc",
  "serde",
@@ -1624,6 +1624,7 @@ name = "jeeves-protocol"
 version = "0.18.0"
 dependencies = [
  "jeeves-protocol-noop-macros",
+ "jeeves-settings",
  "schemars",
  "serde",
  "serde_json",
@@ -1719,6 +1720,15 @@ version = "0.18.0"
 dependencies = [
  "chrono",
  "serde",
+]
+
+[[package]]
+name = "jeeves-settings"
+version = "0.18.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "ts-rs",
 ]
 
 [[package]]
