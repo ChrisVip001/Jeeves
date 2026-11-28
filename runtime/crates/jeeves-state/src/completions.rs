@@ -13,8 +13,8 @@ pub struct CompletionRow {
     pub reason: String,
     pub notify_target: Option<String>,
 }
-pub(crate) const RECEIPT_APPROVALS: &str = include_str!("receipt_approvals.sql");
-pub(crate) const RECEIPT_STATUS: &str = include_str!("receipt_status.sql");
+pub(crate) const RECEIPT_APPROVALS: &str = include_str!("../migrations/queries/receipt_approvals.sql");
+pub(crate) const RECEIPT_STATUS: &str = include_str!("../migrations/queries/receipt_status.sql");
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
