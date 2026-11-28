@@ -202,7 +202,7 @@ class Fixture:
         if "report" not in ids:
             return [write("report", "report.md", REPORT)]
         if "sent" not in ids and self.case != "budget":
-            if self.case == "before":
+            if self.case in ("before", "route-change", "switch-active"):
                 self.pause()
             send = use("sent", "testfeishu_send", value=REPORT)
             if self.case == "lost":
@@ -348,6 +348,7 @@ async def scenario(case, wire="anthropic"):
                 dict(kind="sourceSupports", path="claims.json"),
                 dict(kind="commandSucceeds", argv=["sh", "test.sh"]),
             ]
+        other = None
         app = None
         approver = None
 
@@ -473,6 +474,36 @@ async def scenario(case, wire="anthropic"):
                 requests_at_kill = fixture.request_count
                 await stop()
                 fixture.release.set()
+                if case in ("route-change", "switch-active"):
+                    other = Fixture(root, "settled", wire)
+                    other.release.set()
+                    profiles = json.loads((home / "models.json").read_text())
+                    original_profile = dict(profiles["profiles"][0])
+                    replacement = f"http://127.0.0.1:{other.http.server_port}"
+                    if case == "switch-active":
+                        profiles["profiles"].append(dict(original_profile, id="replacement", base_url=replacement))
+                        profiles["active"] = "replacement"
+                        (home / "models.json").write_text(json.dumps(profiles))
+                        await boot()
+                        await recovery.status(app, task, "done")
+                        assert other.request_count == 0 and recovery.count(root / "commits") == 1
+                        print("PASS switched active profile; existing task used its original endpoint", flush=True)
+                        return
+                    profiles["profiles"][0]["base_url"] = replacement
+                    (home / "models.json").write_text(json.dumps(profiles))
+                    await boot()
+                    state = await recovery.status(app, task, "needs_attention")
+                    assert "model route" in state["lastStopReason"].lower(), state
+                    assert other.request_count == 0 and not (root / "commits").exists()
+                    await stop()
+                    profiles["profiles"] = [original_profile]
+                    (home / "models.json").write_text(json.dumps(profiles))
+                    await boot()
+                    await app.request("task/resume", dict(taskId=task))
+                    await recovery.status(app, task, "done")
+                    assert other.request_count == 0 and recovery.count(root / "commits") == 1
+                    print("PASS changed endpoint received zero requests; restored route delivered once", flush=True)
+                    return
                 await boot()
                 if case == "lost":
                     await recovery.status(app, task, "needs_attention")
@@ -541,10 +572,12 @@ async def scenario(case, wire="anthropic"):
         finally:
             await stop()
             fixture.close()
+            if other:
+                other.close()
 
 
 async def main():
-    for case in ("before", "lost", "settled", "budget", "criteria", "context"):
+    for case in ("before", "lost", "settled", "budget", "criteria", "context", "route-change", "switch-active"):
         await scenario(case)
     await scenario("budget", "openai")
 

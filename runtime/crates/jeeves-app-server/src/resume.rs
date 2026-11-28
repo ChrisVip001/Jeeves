@@ -177,6 +177,14 @@ pub(crate) async fn resume_turn(
             return false;
         }
     }
+    let restored = crate::run_route::restore(server, &row, &resolved).await;
+    let resolved = match restored {
+        Ok(model) => model,
+        Err(error) => {
+            crate::task::contract::stop_recovery(server, sink, &row, &error.to_string()).await;
+            return false;
+        }
+    };
     let acceptance = if let Some(task) = &task {
         let admission = match crate::task::contract::charge_checkpoint(server, &row, usage).await {
             Ok(()) => match server.tasks.get(&task.id).await {

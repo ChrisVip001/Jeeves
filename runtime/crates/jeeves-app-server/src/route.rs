@@ -171,9 +171,9 @@ impl Server {
         &self,
         base: Resolved,
         line: &str,
-    ) -> (Resolved, Option<String>) {
+    ) -> (Resolved, Option<String>, Option<String>) {
         if line == "language" {
-            return (base, None);
+            return (base, None, None);
         }
         let chosen = {
             let file = self
@@ -183,13 +183,13 @@ impl Server {
             profile_id_for_line(&file, line)
         };
         let Some(id) = chosen else {
-            return (base, None);
+            return (base, None, None);
         };
         match self.resolved_profile(&id) {
-            Ok(resolved) => (resolved, Some(format!("line:{line} → {id}"))),
+            Ok(resolved) => (resolved, Some(format!("line:{line} → {id}")), Some(id)),
             Err(why) => {
                 eprintln!("(jeeves) capability-line profile '{id}' unavailable: {why}");
-                (base, None)
+                (base, None, None)
             }
         }
     }
@@ -203,7 +203,7 @@ impl Server {
         classifier: &Resolved,
         message: &str,
         tier: Option<&str>,
-    ) -> (Resolved, Option<String>) {
+    ) -> (Resolved, Option<String>, Option<String>) {
         let routes = load_routes(&self.settings().home);
         let active_id = {
             let file = self
@@ -219,14 +219,23 @@ impl Server {
                     Some(format!(
                         "tier:{tier}: no profile available, running the active one"
                     )),
+                    None,
                 );
             };
             if active_id.as_deref() == Some(profile_id.as_str()) {
-                return (base, Some(format!("tier:{tier} → {profile_id} (current)")));
+                return (
+                    base,
+                    Some(format!("tier:{tier} → {profile_id} (current)")),
+                    Some(profile_id),
+                );
             }
             return match self.resolved_profile(&profile_id) {
-                Ok(resolved) => (resolved, Some(format!("tier:{tier} → {profile_id}"))),
-                Err(why) => (base, Some(format!("fallback: {why}"))),
+                Ok(resolved) => (
+                    resolved,
+                    Some(format!("tier:{tier} → {profile_id}")),
+                    Some(profile_id),
+                ),
+                Err(why) => (base, Some(format!("fallback: {why}")), None),
             };
         }
         let mode = match std::env::var("JEEVES_MODEL_ROUTE").as_deref() {
@@ -235,7 +244,7 @@ impl Server {
             _ => routes.mode,
         };
         if mode != RouteMode::Auto {
-            return (base, None);
+            return (base, None, None);
         }
         let estimated = tokens::estimate_text(message);
         let window = base.context_window();
@@ -249,14 +258,19 @@ impl Server {
             return (
                 base,
                 Some("auto: no profile available, running the active one".to_string()),
+                None,
             );
         };
         if active_id.as_deref() == Some(profile_id.as_str()) {
-            return (base, None);
+            return (base, None, None);
         }
         match self.resolved_profile(&profile_id) {
-            Ok(resolved) => (resolved, Some(format!("auto:{tier} → {profile_id}"))),
-            Err(why) => (base, Some(format!("fallback: {why}"))),
+            Ok(resolved) => (
+                resolved,
+                Some(format!("auto:{tier} → {profile_id}")),
+                Some(profile_id),
+            ),
+            Err(why) => (base, Some(format!("fallback: {why}")), None),
         }
     }
 

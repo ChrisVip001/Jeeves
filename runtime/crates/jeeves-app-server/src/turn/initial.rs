@@ -87,28 +87,46 @@ impl InitialExecution<'_> {
         let session_id = frame.session_id;
         let turn_id = frame.turn_id;
         let sink = frame.sink;
-        let classifier = super::meter::metered(
-            &server.pool,
-            &resolved,
-            session_id,
-            turn_id,
-            run_id.as_deref(),
-            "routing",
-        );
-        let route = server.resolved_for_turn(
-            resolved.clone(),
-            &classifier,
-            assignment,
-            input.tier.as_deref(),
-        );
-        let (resolved, turn_route) =
-            super::interruptible(frame.interrupt.as_ref(), "model routing", route)
-                .await
-                .unwrap_or((resolved, None));
+        let saved = crate::run_route::load(server, run_id.as_deref())
+            .await
+            .map_err(crate::rpc_error::internal)?;
+        let (resolved, turn_route, profile) = if let Some(saved) = saved.as_ref() {
+            (
+                saved
+                    .resolve(server, &resolved)
+                    .map_err(crate::rpc_error::internal)?,
+                None,
+                None,
+            )
+        } else {
+            let active = server.models.read().expect("models lock").active.clone();
+            let classifier = super::meter::metered(
+                &server.pool,
+                &resolved,
+                session_id,
+                turn_id,
+                run_id.as_deref(),
+                "routing",
+            );
+            let route = server.resolved_for_turn(
+                resolved.clone(),
+                &classifier,
+                assignment,
+                input.tier.as_deref(),
+            );
+            let (resolved, turn_route, tier_profile) =
+                super::interruptible(frame.interrupt.as_ref(), "model routing", route)
+                    .await
+                    .unwrap_or((resolved, None, None));
 
-        let line = super::capability::required_line(input.attachments.as_deref());
-        let (resolved, line_route) = server.resolved_for_line(resolved, line);
-        let turn_route = line_route.or(turn_route);
+            let line = super::capability::required_line(input.attachments.as_deref());
+            let (resolved, line_route, line_profile) = server.resolved_for_line(resolved, line);
+            (
+                resolved,
+                line_route.or(turn_route),
+                line_profile.or(tier_profile).or(active),
+            )
+        };
 
         let user_images = match resolve_attachments(
             server,
@@ -139,6 +157,14 @@ impl InitialExecution<'_> {
                 return Err(error);
             }
         };
+
+        if let Some(id) = run_id.as_deref()
+            && saved.is_none()
+        {
+            crate::run_route::pin(server, id, &resolved, profile)
+                .await
+                .map_err(crate::rpc_error::internal)?;
+        }
 
         let planner = super::meter::metered(
             &server.pool,

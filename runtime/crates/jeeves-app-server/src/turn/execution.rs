@@ -51,7 +51,10 @@ pub(crate) async fn full_turn(
             data: None,
         })?;
     let owner_run = run.as_ref().map(|r| r.id.as_str());
-    let execution = with_fallback(server, resolved, |model| {
+    let backups = crate::run_route::backups(server, owner_run, resolved)
+        .await
+        .map_err(crate::rpc_error::internal)?;
+    let execution = with_fallback(server, resolved, backups, |model| {
         super::meter::metered(
             &server.pool,
             model,
@@ -601,9 +604,9 @@ pub(crate) async fn full_turn(
 fn with_fallback(
     server: &Server,
     primary: &Resolved,
+    backups: Vec<(String, Resolved, bool)>,
     meter: impl Fn(&Resolved) -> Resolved,
 ) -> Resolved {
-    let backups = server.fallback_targets(primary);
     let metered = meter(primary);
     if backups.is_empty() {
         return metered;

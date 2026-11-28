@@ -58,6 +58,7 @@ mod resume;
 mod resume_task;
 mod route;
 mod rpc_error;
+mod run_route;
 mod schedule_output;
 mod scheduler;
 mod server;

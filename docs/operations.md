@@ -312,6 +312,8 @@ From the checkout run `cargo build -p jeeves-cli` and `python3 scripts/smoke-sto
 
 ## Crash recovery has an age limit
 
+A task saves its selected model profile, endpoint fingerprint and eligible backup routes before planning. On restart it uses the original profile even if another is active. A changed or missing route puts the task in review. Restore that profile and then resume. A task imported with an unfinished model round and no route record asks for explicit continuation before using the current route.
+
 A checkpoint left `open` means the last process died mid-turn. At startup Jeeves resumes it —
 the human asked for that work, and continuing is not the model assigning itself anything.
 `JEEVES_RESUME_MAX_AGE` (minutes, default `60`, at most `10080`) bounds how old the row may be;

@@ -30,6 +30,8 @@ Use `jeeves engine` to assign a local document transformation or copy, review th
 
 Work keeps one draft per research reporting period. The model writes from verified excerpts, and you review the exact report before it goes to Feishu. Scheduled reminders in main chat include a message receipt in Work. Feishu reminders ask for approval per delivery. A schedule with only a purpose records a wake for review. [Recurring work](docs/operations.md#recurring-work-upgrades)
 
+Restarted tasks retain the model profile originally selected for the run.
+
 ## Install
 
 Develop from the repository root with `just build`, `just check` and `just release-package`. See the [repository layout](docs/architecture.md#module-responsibilities).
