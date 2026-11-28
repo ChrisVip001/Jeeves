@@ -429,6 +429,17 @@ mod gap_tests {
     }
 
     #[test]
+    fn a_short_stall_recovers_a_whole_unobserved_minute() {
+        let previous = at(2026, 9, 22, 7, 59) + chrono::TimeDelta::seconds(58);
+        let next = at(2026, 9, 22, 8, 1) + chrono::TimeDelta::seconds(1);
+        assert!(is_gap(previous, next));
+        assert_eq!(
+            missed_in_gap(&job("brief", "0 8 * * *"), previous, next),
+            Some(at(2026, 9, 22, 8, 0))
+        );
+    }
+
+    #[test]
     fn a_trigger_inside_the_gap_is_found_once_as_the_latest() {
         let daily = job("brief", "0 8 * * *");
         let missed = missed_in_gap(&daily, at(2026, 9, 21, 23, 0), at(2026, 9, 22, 9, 30));
@@ -608,6 +619,34 @@ mod gap_reconcile_tests {
                 .await
                 .unwrap();
         assert_eq!(runs, 0);
+    }
+
+    #[tokio::test]
+    async fn a_delayed_tick_admits_the_latest_due_occurrence_once() {
+        use chrono::{Local, TimeDelta, Utc};
+        let (_home, server, model) = boot(2).await;
+        let jobs = [job("brief", "0,1 8 * * *")];
+        let mut fired = HashMap::new();
+        let instant = |wall: chrono::NaiveDateTime| {
+            wall.and_local_timezone(Local)
+                .single()
+                .unwrap()
+                .with_timezone(&Utc)
+        };
+        let previous = instant(at(2026, 9, 22, 7, 59)) + TimeDelta::seconds(58);
+        let next = instant(at(2026, 9, 22, 8, 1)) + TimeDelta::seconds(2);
+        for _ in 0..2 {
+            crate::scheduler::tick(&server, &jobs, previous, next, &mut fired).await;
+        }
+        assert_eq!(model.received.lock().unwrap().len(), 1);
+        assert_eq!(
+            jeeves_state::Schedules::new(server.pool.clone())
+                .last_fired("brief")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("2026-09-22T08:01")
+        );
     }
 
     #[tokio::test]

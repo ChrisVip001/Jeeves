@@ -5,25 +5,31 @@
 //! `catch_up` off is reported as missed and left alone. One-shot jobs are skipped: `once` sees
 //! their overdue minute on the next tick. Nothing here is silent.
 
-use chrono::{NaiveDateTime, TimeDelta};
+use chrono::{NaiveDateTime, TimeDelta, Timelike};
 
 use super::{Job, last_missed};
 
-/// The loop ticks every 20 s; more than this between two ticks means the clock jumped.
-pub const GAP_THRESHOLD_SECS: i64 = 90;
 /// Same cap as startup catch-up: older misses are not worth a scan.
 const LOOKBACK_DAYS: i64 = 7;
 
-/// Did the wall clock advance by more than a tick could explain? A clock moving backwards is not a gap.
+fn minute_start(at: NaiveDateTime) -> NaiveDateTime {
+    at.date()
+        .and_hms_opt(at.hour(), at.minute(), 0)
+        .expect("existing hour and minute")
+}
+
+/// A missed cron slot exists only when an entire calendar minute went unobserved.
 pub fn is_gap(last_tick: NaiveDateTime, now: NaiveDateTime) -> bool {
-    (now - last_tick).num_seconds() > GAP_THRESHOLD_SECS
+    (minute_start(now) - minute_start(last_tick)).num_minutes() > 1
 }
 
 /// What a job missed inside the gap: the latest trigger strictly after `after` (the last confirmed
 /// fire, or the last tick) and strictly before the current minute, which the normal path owns.
 pub fn missed_in_gap(job: &Job, after: NaiveDateTime, now: NaiveDateTime) -> Option<NaiveDateTime> {
     let minute = TimeDelta::try_minutes(1).expect("one minute is valid");
-    let from = (after + minute).max(now - TimeDelta::try_days(LOOKBACK_DAYS).expect("days"));
+    let now = minute_start(now);
+    let from =
+        (minute_start(after) + minute).max(now - TimeDelta::try_days(LOOKBACK_DAYS).expect("days"));
     let to = now - minute;
     if from > to {
         return None;
@@ -67,6 +73,9 @@ pub(super) async fn reconcile(
         now.format("%Y-%m-%d %H:%M")
     );
     for job in jobs.iter().filter(|job| job.run_at.is_none()) {
+        if job.catch_up && super::cron_matches(&job.cron, now) {
+            continue;
+        }
         let after = match schedules.last_fired(&job.name).await {
             Ok(Some(text)) => NaiveDateTime::parse_from_str(&text, "%Y-%m-%dT%H:%M")
                 .ok()
@@ -94,7 +103,7 @@ pub(super) async fn reconcile(
                 );
                 let late = Job {
                     prompt: format!(
-                        "{}\n\n(catch-up: the {} trigger was missed because the machine was asleep.)",
+                        "{}\n\n(catch-up: the scheduler missed the {} trigger.)",
                         job.prompt,
                         at.format("%Y-%m-%d %H:%M")
                     ),
