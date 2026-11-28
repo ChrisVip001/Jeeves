@@ -34,6 +34,10 @@ for line in sys.stdin:
         result = {'tools':[{'name':'submit','description':'Send a note to the controlled inbox and return its delivery receipt.',
                   'inputSchema':{'type':'object','properties':{'value':{'type':'string'}},'required':['value'],'additionalProperties':False}}]}
     elif method == 'tools/call':
+        if (root/'mode').read_text() == 'approved-before':
+            (root/'awaiting-receipt').write_text('approved call entered receiver')
+            while (root/'mode').read_text() == 'approved-before':
+                time.sleep(0.02)
         with open(root/'inbox', 'a') as inbox:
             print(json.dumps(message['params']['arguments']), file=inbox, flush=True)
             os.fsync(inbox.fileno())
@@ -75,7 +79,7 @@ def check_approval(tool, preview):
 
 
 def reconciliation(case):
-    if case == "before":
+    if case in ("before", "approved-before"):
         return "not_executed", "Inspected controlled inbox: empty."
     return "reconciled_success", "Controlled inbox shows one note, receipt courier-001."
 

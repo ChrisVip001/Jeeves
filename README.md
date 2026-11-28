@@ -28,7 +28,7 @@ Coding tasks can run an approved CLI in a private Git worktree. A parent can int
 
 Use `jeeves engine` to assign a local document transformation or copy, review the exact proposed text and read the result against its receiver receipt. [Standalone document execution](docs/operations.md#standalone-document-execution) You can also attach a text file in the main chat and delegate a Markdown or JSON document. Open **Work** to review the whole proposal, allow delivery once and download the verified file. [Workbench document delivery](docs/operations.md#workbench-document-delivery) Scheduled file deliveries resume from a saved output and verify a receipt in the local outbox.
 
-You can also assign and approve general tool tasks in the standalone Engine. An uncertain send pauses for the owner to check the receiver before continuing. [Standalone general tool tasks](docs/operations.md#standalone-general-tool-tasks)
+Assign a tool task from the main chat and approve its exact outgoing arguments in Work. The standalone Engine accepts the same task lifecycle. If the receiver’s answer goes missing, the task waits for you to check its inbox. A confirmed send is carried into the final receipt. [Standalone general tool tasks](docs/operations.md#standalone-general-tool-tasks)
 
 Work keeps one draft per research reporting period. The model writes from verified excerpts, and you review the exact report before it goes to Feishu. Scheduled reminders in main chat include a message receipt in Work. Feishu reminders ask for approval per delivery. A schedule with only a purpose records a wake for review. [Recurring work](docs/operations.md#recurring-work-upgrades)
 

@@ -18,7 +18,7 @@ try {
   await page.goto(workspace);
   if (action === "assign") {
     await page.locator("#composer .workspace-picker button").first().waitFor();
-    await page.locator("#file").setInputFiles({ name: "stock.txt", mimeType: "text/plain", buffer: Buffer.from(source) });
+    if (source !== undefined) await page.locator("#file").setInputFiles({ name: "stock.txt", mimeType: "text/plain", buffer: Buffer.from(source) });
     await page.locator("#input").fill(goal);
     const submitted = page.waitForResponse(r => r.url() === workspace + "api/interaction" && r.request().method() === "POST", {timeout: 150000});
     await page.locator("#send").click();

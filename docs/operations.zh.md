@@ -38,7 +38,7 @@ jeeves engine read inventory-01
 
 ## 独立通用工具任务
 
-本机账号可用自有模型档案执行通用 ReAct 任务。工作目录按任务隔离，文件写入受现有开关控制，外部工具来自该账号的 `mcp.json`。运行和操作记录在 `JEEVES_HOME/engine/general/state.db`。工作台使用自己的任务库和审批卡。两个入口复用同一模型回合、工具权限和操作检查点。
+本机账号可用自有模型档案执行通用 ReAct 任务。工作目录按任务隔离，文件写入受现有开关控制，外部工具来自该账号的 `mcp.json`。运行和操作记录在 `JEEVES_HOME/engine/general/state.db`。工作台使用自己的任务库和审批卡。在主聊天交办后打开工作台，核对工具参数并选择「允许一次」。中断后先查看收件端，再为停止的操作登记核对结果。确认未收到时需要重新审批，确认已收到后由原运行报告交付结果。运行 `just smoke-general-handoff` 可复验浏览器和重启流程。给测试进程设置 `DEEPSEEK_API_KEY` 后运行 `just smoke-general-handoff --live` 可用真实 DeepSeek 复验。测试使用独立账号和受控收件箱。
 
 ```sh
 jeeves engine general start note-01 PROFILE '用已配置的投递工具向测试收件箱提交一条库存通知'

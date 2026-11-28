@@ -124,6 +124,10 @@ smoke-general-react:
     cargo build --locked -p jeeves-cli -p jeeves-engine-local
     {{ python }} {{ justfile_directory() }}/scripts/smoke-general-react.py
 
+smoke-general-handoff *args: gateway-build
+    cargo build --locked -p jeeves-cli
+    {{ python }} {{ justfile_directory() }}/scripts/smoke-general-handoff.py {{args}}
+
 smoke-recovery: build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-recovery.py
 

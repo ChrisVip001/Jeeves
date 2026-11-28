@@ -257,3 +257,19 @@ The main-chat integration test handed off two general tasks, retried the same me
 Both hosts ran the same approved MCP send against a controlled inbox. The receiver appends the arguments and flushes them to disk on every call, with no deduplication. Each host passed normal delivery, interruption before approval, interruption after receipt but before acknowledgment, and discarded acknowledgment. DeepSeek Flash made 2, 3, 2 and 2 physical HTTP requests per host respectively, all HTTP 200. Every case produced one received note and one terminal completion. Workbench acceptance used task RPC and the one-time approval response. A scripted model covers the same matrix separately. [Standalone entry](../../../runtime/crates/jeeves-engine-local/src/general/execution.rs) · [Workbench entry](../../../runtime/crates/jeeves-app-server/src/turn/execution.rs) · [Process acceptance](../../../scripts/smoke-general-react.py)
 
 The first tool checkpoint clears the transient start input, so the model and connector binding must survive separately on the run. With an unresolved dispatch, two drives or restarts held for reconciliation and made zero new model requests. Confirmed absence required fresh approval. When the inbox contained the note, the owner recorded its evidence and resumed reporting. The harness checked the task summary and external inbox independently. [Operation checkpoint](../../../runtime/crates/jeeves-react-runtime/src/checkpoint.rs) · [Reconciliation](../../../runtime/crates/jeeves-react-runtime/src/recovery.rs)
+
+## 28. General task admission through the owner’s final receipt
+
+The workbench and the local Engine use the same commands to start a general run, validate its checkpoint, record the owner’s reconciliation and settle the final receipt. The workbench supplies chat handoff evidence, device state, UI approval and task notifications. A stopped run retains its original identity. A durable outstanding operation blocks even a checkpoint whose message history is empty. [Execution boundary](../../architecture.md) · [Transaction regression](../../../runtime/crates/jeeves-state/src/admission_tests.rs)
+
+The browser entered a real assignment in the main conversation, opened Work and clicked Allow once after reading the outgoing arguments. The controlled receiver flushes each incoming note to disk and accepts duplicates. In each interrupted case two restarts left the task waiting for human evidence and made zero model requests. After completion, another restart and replay of the original chat submission left one task run, one terminal receipt and one main-chat delivery. The goal had no machine acceptance criteria, so the completion carries `produced_unverified`. The test independently counted the receiver’s notes and checked the receipt number. [Browser and process test](../../../scripts/smoke-general-handoff.py) · [Receiver](../../../scripts/smoke-general-react.py)
+
+| Interruption | DeepSeek Flash HTTP 200 | Workbench approvals | Received notes | Main-chat receipts |
+|---|---:|---:|---:|---:|
+| Normal | 6 | 1 | 1 | 1 |
+| Before approval | 7 | 1 | 1 | 1 |
+| Approved, before inbox write | 7 | 2 | 1 | 1 |
+| Inbox written, reply outstanding | 4 | 1 | 1 | 1 |
+| Receiver exited without a reply | 4 | 1 | 1 | 1 |
+
+The two approvals in the third row cover separate attempts. The first approved process stopped before its inbox write. The owner confirmed absence and reviewed a fresh request. The scripted model also tried to send again during its normal self-check. The Engine returned the existing receipt and the inbox stayed at one note.
