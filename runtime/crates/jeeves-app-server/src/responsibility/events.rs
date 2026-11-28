@@ -21,14 +21,7 @@ struct Source {
     event_field_examples: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Deserialize, serde::Serialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub(super) enum Field {
-    String,
-    Integer,
-    Boolean,
-    StringArray,
-}
+pub(super) use jeeves_records_pack::Field;
 
 fn sources(server: &Server) -> anyhow::Result<Vec<Source>> {
     let file = server.settings().home.join("webhooks.json");

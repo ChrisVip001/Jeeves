@@ -18,6 +18,7 @@ members = [
     "runtime/crates/jeeves-agent",
     "runtime/crates/jeeves-research-pack",
     "runtime/crates/jeeves-document-pack",
+    "runtime/crates/jeeves-records-pack",
     "runtime/crates/jeeves-evidence",
     "runtime/crates/jeeves-tool-port",
     "runtime/crates/jeeves-verification",
@@ -89,6 +90,7 @@ jeeves-memory = { path = "runtime/crates/jeeves-memory" }
 jeeves-agent = { path = "runtime/crates/jeeves-agent" }
 jeeves-research-pack = { path = "runtime/crates/jeeves-research-pack" }
 jeeves-document-pack = { path = "runtime/crates/jeeves-document-pack" }
+jeeves-records-pack = { path = "runtime/crates/jeeves-records-pack" }
 jeeves-evidence = { path = "runtime/crates/jeeves-evidence" }
 jeeves-tool-port = { path = "runtime/crates/jeeves-tool-port" }
 jeeves-verification = { path = "runtime/crates/jeeves-verification" }

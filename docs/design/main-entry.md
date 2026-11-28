@@ -251,7 +251,7 @@ must satisfy, and the fields to show. The report groups matching rows returned b
 calls in reviewed source order and
 shows up to ten matches per source, with an omitted count. If a read fails or a required field or
 record array is missing, the run history identifies the affected source for review. A successful
-read with no matches is reported as such. The action uses no model requests at run time.
+read with no matches is reported as such. A source can use an RFC 3339 timestamp field and a rolling window ending at the scheduled occurrence. The review can require an explicit evidence gap when no row matches. The action uses no model requests at run time.
 
 A model draft can reference a reviewed version of an installed skill. The owner separately enables
 the source and connector capabilities. Adding a task from existing capabilities requires no engine

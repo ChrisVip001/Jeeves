@@ -199,3 +199,7 @@ Phase 0 评审提出先在独立分支替换一个执行入口，覆盖 C01 的�
 ## 20. 重启后的操作身份
 
 Engine 按会话回合、执行轮次、模型步骤和步骤内序号标识操作。模型提供的调用编号用于配对模型请求与回复。即使一批操作尚未完成，检查点也会在准入事务里记下已分配的最高步骤。恢复测试让模型重复使用同一调用编号，确认中断的读取与下一次成功读取各占一条记录。迁移 34 保留既有操作 ID 和交办引用。[操作记录](../../../runtime/crates/jeeves-state/src/operations.rs) · [恢复测试](../../../runtime/crates/jeeves-app-server/src/resume_tests.rs)
+
+## 21. 三来源私密周报
+
+在未配置模型的宿主中注册树冠、河流和草地三个受控观测来源，人工审阅每周触发、来源字段、七天窗口及私密交付，随后批准将河流窗口缩短至一天。每期仅读取三次，模型请求为零。两期分别重复触发，各产生一份收件；独立读回正文与报告一致，窗口外记录均被排除，两期分别标记一处和两处证据缺口。来源格式错误或被撤权另有阻断回归。[组合验收](../../../runtime/crates/jeeves-app-server/src/responsibility/collection_tests.rs) · [记录能力包](../../../runtime/crates/jeeves-records-pack/src/collection.rs)

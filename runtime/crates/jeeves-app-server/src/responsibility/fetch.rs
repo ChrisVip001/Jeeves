@@ -5,15 +5,9 @@ use super::{
     trigger,
 };
 use anyhow::{Context, Result, ensure};
-use serde::Deserialize;
 use serde_json::{Value, json};
 
-#[derive(Deserialize, Clone)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Fetch {
-    pub(super) tool: String,
-    pub(super) args: Value,
-}
+pub(super) use jeeves_records_pack::Fetch;
 
 pub(super) fn config(value: &Value) -> Result<Fetch> {
     let config: Fetch = serde_json::from_value(value.clone())?;
@@ -92,17 +86,22 @@ pub(super) fn catalog(server: &Server) -> Value {
     )
 }
 
+fn preview(record: &Value) -> Result<String> {
+    let mut text = serde_json::to_string(record)?;
+    if text.len() > 32_000 {
+        text.truncate(text.floor_char_boundary(32_000));
+        text.push('…');
+    }
+    Ok(text)
+}
+
 pub(super) const ADAPTER: Adapter = Adapter {
     kind: "fetch",
     label: "Read from an approved source",
     uses_model: false,
     initial_tools: 1,
     check_source: None,
-    schema: || {
-        json!({"type":"object","required":["tool","args"],"additionalProperties":false,"properties":{
-            "tool":{"type":"string"},"args":{"type":"object"}
-        }})
-    },
+    schema: Fetch::schema,
     describe: |value| {
         let config = config(value)?;
         Ok(vec![format!("{} {}", config.tool, config.args)])
@@ -112,13 +111,8 @@ pub(super) const ADAPTER: Adapter = Adapter {
         Box::pin(async move {
             let source = config(value)?;
             let record = read(input.server, input.wake_key, &source).await?;
-            let mut text = serde_json::to_string(&record)?;
-            if text.len() > 32_000 {
-                text.truncate(32_000);
-                text.push('…');
-            }
             Ok(Output {
-                body: Some(text),
+                body: Some(preview(&record)?),
                 tools_used: 1,
             })
         })
@@ -135,6 +129,13 @@ mod tests {
         assert!(config(&json!({"tool":"Bad Name","args":{}})).is_err());
         assert!(config(&json!({"tool":"calendar_list","args":[]})).is_err());
         assert!(config(&json!({"tool":"calendar_list"})).is_err());
+    }
+
+    #[test]
+    fn long_multibyte_records_remain_readable_in_private_previews() {
+        let projected = preview(&json!({"name":"河".repeat(20_000)})).unwrap();
+        assert!(projected.ends_with('…'));
+        assert!(projected.len() <= 32_003);
     }
 
     #[test]

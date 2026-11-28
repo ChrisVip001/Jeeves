@@ -10,6 +10,8 @@ use jeeves_state::responsibilities::{Responsibilities, ResponsibilityRow};
 pub(crate) mod action;
 pub(crate) mod admission;
 mod collect;
+#[cfg(test)]
+mod collection_tests;
 pub(crate) mod digest;
 pub(crate) mod events;
 mod fetch;

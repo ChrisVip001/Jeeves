@@ -1390,6 +1390,7 @@ dependencies = [
  "jeeves-memory",
  "jeeves-protocol",
  "jeeves-provider",
+ "jeeves-records-pack",
  "jeeves-research",
  "jeeves-research-pack",
  "jeeves-schedule",
@@ -1638,6 +1639,16 @@ dependencies = [
  "thiserror 2.0.20",
  "tiktoken-rs",
  "tokio",
+]
+
+[[package]]
+name = "jeeves-records-pack"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

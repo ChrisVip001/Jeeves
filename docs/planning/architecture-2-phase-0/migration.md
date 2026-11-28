@@ -196,3 +196,7 @@ The document pack accepted a source upload and a JSON Pointer criterion through 
 ## 20. Operation identity after restart
 
 The Engine identifies an operation by its turn, execution round, model step and ordinal within that step. The provider's call ID still pairs the model's request and reply. Checkpoint admission commits the highest allocated step even when the process stops before the batch finishes. Restart tests reuse the same provider ID and verify distinct ledger rows for the interrupted read and the next successful read. Migration 34 retains pre-existing operation IDs and handoff references. [Ledger](../../../runtime/crates/jeeves-state/src/operations.rs) · [Recovery test](../../../runtime/crates/jeeves-app-server/src/resume_tests.rs)
+
+## 21. Three-source private weekly report
+
+An unconfigured host registered three fixture readers for canopy, river and meadow observations. A human reviewed a weekly trigger, the source fields, a seven-day window and private delivery. A later approved revision shortened the river window to one day. The worker made three reads per occurrence and zero model requests. Repeated ticks produced one receiver document per revision. Independent readback found the exact reported bytes, only in-window observations, and one then two explicit evidence gaps. Malformed and revoked sources have separate blocking regressions. [Composition test](../../../runtime/crates/jeeves-app-server/src/responsibility/collection_tests.rs) · [Records pack](../../../runtime/crates/jeeves-records-pack/src/collection.rs)

@@ -264,27 +264,4 @@ fn record_items(record: &Value) -> Vec<String> {
     vec![render(record)]
 }
 
-pub(crate) fn plain(text: &str, max: usize) -> String {
-    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut out: String = words
-        .chars()
-        .take(max)
-        .map(|c| match c {
-            '<' => '‹',
-            '>' => '›',
-            '[' => '［',
-            ']' => '］',
-            '\u{60}' => '＇',
-            '*' => '＊',
-            '_' => '＿',
-            '&' => '＆',
-            '@' => '＠',
-            other if other.is_control() => ' ',
-            other => other,
-        })
-        .collect();
-    if words.chars().nth(max).is_some() {
-        out.push('…');
-    }
-    out
-}
+pub(crate) use jeeves_records_pack::plain;

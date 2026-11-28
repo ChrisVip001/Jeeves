@@ -34,59 +34,7 @@ impl Snapshot {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Predicate {
-    field: String,
-    op: Operator,
-    value: Value,
-}
-
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Operator {
-    Eq,
-    In,
-    Contains,
-    Lt,
-    Gt,
-}
-
-impl Predicate {
-    pub(super) fn schema() -> Value {
-        json!({"type":"object","required":["field","op","value"],"additionalProperties":false,
-            "properties":{"field":{"type":"string"},"op":{"enum":["eq","in","contains","lt","gt"]},"value":{"description":"Literal comparison value in the source field format. Arrays for in; a scalar for contains."}}})
-    }
-
-    pub(super) fn validate(&self) -> Result<()> {
-        ensure!(
-            trigger::slug(&self.field),
-            "Conditions must reference declared field names"
-        );
-        let simple = |v: &Value| v.is_string() || v.is_boolean() || v.as_i64().is_some();
-        let valid = match self.op {
-            Operator::Eq | Operator::Contains => simple(&self.value),
-            Operator::In => self
-                .value
-                .as_array()
-                .is_some_and(|items| (1..=32).contains(&items.len()) && items.iter().all(simple)),
-            Operator::Lt | Operator::Gt => self.value.as_i64().is_some(),
-        };
-        ensure!(valid, "Invalid comparison value for {}", self.field);
-        Ok(())
-    }
-
-    pub(super) fn describe(&self) -> String {
-        let operation = match self.op {
-            Operator::Eq => "equals",
-            Operator::In => "is one of",
-            Operator::Contains => "contains",
-            Operator::Lt => "less than",
-            Operator::Gt => "greater than",
-        };
-        format!("{} {operation} {}", self.field, self.value)
-    }
-}
+use jeeves_records_pack::{Predicate, verdict};
 
 fn config(value: &Value) -> Result<Conditions> {
     let config: Conditions = serde_json::from_value(value.clone())?;
@@ -118,39 +66,12 @@ fn config(value: &Value) -> Result<Conditions> {
     Ok(config)
 }
 
-pub(super) fn less_than(value: &Value, limit: &Value) -> bool {
-    value
-        .as_i64()
-        .zip(limit.as_i64())
-        .is_some_and(|(value, limit)| value < limit)
-}
-
-pub(super) fn verdict(record: &Value, filter: &Predicate) -> Result<bool> {
-    let value = record
-        .get(&filter.field)
-        .with_context(|| format!("Source did not supply {}", filter.field))?;
-    let matches = match filter.op {
-        Operator::Eq => value == &filter.value,
-        Operator::In => filter
-            .value
-            .as_array()
-            .is_some_and(|choices| choices.contains(value)),
-        Operator::Contains => value
-            .as_array()
-            .is_some_and(|items| items.contains(&filter.value)),
-        Operator::Lt => less_than(value, &filter.value),
-        Operator::Gt => less_than(&filter.value, value),
-    };
-    Ok(matches)
-}
-
 pub(super) const ADAPTER: Adapter = Adapter {
     kind: "records.evaluate",
     label: "Check conditions on source records",
     uses_model: false,
     initial_tools: 0,
     check_source: Some(|server, value, fields| {
-        use events::Field;
         let config = config(value)?;
         if config.source.is_some() {
             return Ok(());
@@ -172,28 +93,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
             let field = fields
                 .get(&rule.field)
                 .with_context(|| format!("Source does not declare {}", rule.field))?;
-            let scalar = |value: &Value| match field {
-                Field::String | Field::StringArray => value.is_string(),
-                Field::Integer => value.as_i64().is_some(),
-                Field::Boolean => value.is_boolean(),
-            };
-            let valid = match rule.op {
-                Operator::Contains => *field == Field::StringArray && scalar(&rule.value),
-                Operator::Lt | Operator::Gt => *field == Field::Integer,
-                Operator::Eq => *field != Field::StringArray && scalar(&rule.value),
-                Operator::In => {
-                    *field != Field::StringArray
-                        && rule
-                            .value
-                            .as_array()
-                            .is_some_and(|items| items.iter().all(scalar))
-                }
-            };
-            ensure!(
-                valid,
-                "Comparison does not match the type of {}",
-                rule.field
-            );
+            rule.validate_type(field)?;
         }
         ensure!(
             config
