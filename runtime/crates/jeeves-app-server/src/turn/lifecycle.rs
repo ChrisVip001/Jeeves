@@ -34,44 +34,18 @@ pub(crate) fn checkpoint_outlet(
         let run = run.clone();
         let server = server.clone();
         Box::pin(async move {
-            let messages_json = serde_json::to_string(&cp.messages)
-                .map_err(|e| format!("cannot serialize checkpoint messages: {e}"))?;
-            let usage_json = serde_json::to_string(&cp.usage)
-                .map_err(|e| format!("cannot serialize checkpoint usage: {e}"))?;
-            let operations: Vec<_> = cp
-                .operations
-                .into_iter()
-                .map(|operation| jeeves_state::operations::OperationSnapshot {
-                    position: Some(operation.position),
-                    proposed_only: operation.proposed_only,
-                    tool_use_id: operation.tool_use_id,
-                    tool: operation.tool,
-                    input_json: operation.input.to_string(),
-                    output: operation.output,
-                })
-                .collect();
-            if let Err(e) = checkpoints
-                .save_with_operations(
-                    jeeves_state::checkpoints::CheckpointWrite {
-                        turn_id: &turn_id,
-                        session_id: &session,
-                        user_message: &user_message,
-                        messages_json: &messages_json,
-                        iterations: cp.iterations,
-                        usage_json: &usage_json,
-                        run_id: run.as_deref(),
-                        round_id: Some(&cp.round_id),
-                        round_no: Some(round_no),
-                    },
-                    &operations,
-                )
-                .await
-            {
-                eprintln!("(jeeves) checkpoint persistence failed; stopping execution: {e}");
-                return Err(format!("checkpoint persistence failed: {e}"));
-            }
+            let iterations = cp.iterations;
+            let digest = jeeves_react_runtime::checkpoint::record(
+                &checkpoints,
+                &turn_id,
+                &session,
+                &user_message,
+                run.as_deref(),
+                round_no,
+                cp,
+            )
+            .await?;
             if let Some(run_id) = run.as_deref() {
-                let digest=jeeves_state::ledger::digest_of(serde_json::json!({"round":cp.round_id,"iterations":cp.iterations,"messagesDigest":jeeves_state::ledger::digest_of(messages_json.as_bytes()),"usage":usage_json,"operations":operations.iter().map(|op|(&op.tool_use_id,&op.tool,&op.input_json,&op.output)).collect::<Vec<_>>()}).to_string().as_bytes());
                 if let Err(error) =
                     crate::task::git_checkpoint::record_boundary(&server, &turn_id, run_id, &digest)
                         .await
@@ -86,7 +60,7 @@ pub(crate) fn checkpoint_outlet(
                 TurnCheckpointedNotification {
                     turn_id,
                     session_id: session,
-                    iterations: cp.iterations,
+                    iterations,
                 },
             ));
             Ok(())

@@ -7,6 +7,7 @@ members = [
     "runtime/crates/jeeves-provider",
     "runtime/crates/jeeves-tools",
     "runtime/crates/jeeves-connector",
+    "runtime/crates/jeeves-react-runtime",
     "runtime/crates/jeeves-loop",
     "runtime/crates/jeeves-mcp",
     "runtime/crates/jeeves-memory",
@@ -98,6 +99,7 @@ jeeves-tool-port = { path = "runtime/crates/jeeves-tool-port" }
 jeeves-verification = { path = "runtime/crates/jeeves-verification" }
 jeeves-research = { path = "runtime/crates/jeeves-research" }
 jeeves-eval = { path = "runtime/crates/jeeves-eval" }
+jeeves-react-runtime = { path = "runtime/crates/jeeves-react-runtime" }
 jeeves-app-server = { path = "runtime/crates/jeeves-app-server" }
 jeeves-ops = { path = "runtime/crates/jeeves-ops" }
 

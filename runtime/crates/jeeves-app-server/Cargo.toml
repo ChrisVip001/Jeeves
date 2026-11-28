@@ -12,6 +12,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+jeeves-react-runtime.workspace = true
 jeeves-document-pack.workspace = true
 jeeves-records-pack.workspace = true
 jeeves-assistant.workspace = true

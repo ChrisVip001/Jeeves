@@ -54,16 +54,22 @@ pub(crate) async fn full_turn(
     let backups = crate::run_route::backups(server, owner_run, resolved)
         .await
         .map_err(crate::rpc_error::internal)?;
-    let execution = with_fallback(server, resolved, backups, |model| {
-        super::meter::metered(
-            &server.pool,
-            model,
-            session_id,
-            turn_id,
-            owner_run,
-            "execution",
-        )
-    });
+    let execution = jeeves_react_runtime::model::with_fallback(
+        &server.catalog,
+        settings.max_tokens,
+        resolved,
+        backups,
+        |model| {
+            super::meter::metered(
+                &server.pool,
+                model,
+                session_id,
+                turn_id,
+                owner_run,
+                "execution",
+            )
+        },
+    );
     let summary_model = super::meter::metered(
         &server.pool,
         resolved,
@@ -498,7 +504,6 @@ pub(crate) async fn full_turn(
     };
 
     let mut retried = false;
-    let context_window = settings.context_window.unwrap_or(resolved.context_window());
     let output_ceiling =
         server
             .catalog
@@ -511,23 +516,14 @@ pub(crate) async fn full_turn(
                     + jeeves_provider::tokens::estimate_tools(&turn_tools.schemas()),
             )
             .max(1024);
-        let turn = jeeves_loop::Turn {
+        let round = jeeves_react_runtime::Round {
             system_prefix: Some(prompt.stable.clone()),
-            client: execution.client.as_ref(),
-            model: &resolved.model,
             system: prompt.tail.clone(),
             history: history.clone(),
-            user_message: prompt_message.clone(),
-            user_images: user_images.clone(),
-            operations: turn_tools.bind(ctx.clone()),
-            run_limits: limits.clone(),
+            message: prompt_message.clone(),
+            images: user_images.clone(),
+            limits: limits.clone(),
             context_budget: Some(context_budget),
-            context_window: Some(context_window),
-            max_tokens: output_ceiling,
-            token_budget: Some(settings.turn_token_budget)
-                .filter(|budget| *budget > 0)
-                .map(|budget| budget as usize),
-            tool_result_budget: crate::tool_result_budget(&settings),
             observer: observer.clone(),
             on_text: Some(on_text.clone()),
             interrupt: interrupt.clone(),
@@ -535,12 +531,24 @@ pub(crate) async fn full_turn(
             steering: steering.clone(),
             resume: resume.clone(),
         };
-        let attempt = if research.is_some() {
-            jeeves_loop::run_research(turn).await
+        let reasoning = if research.is_some() {
+            jeeves_react_runtime::Reasoning::Research
         } else {
-            jeeves_loop::run_with_evidence(turn, preflight.take(), search_policy.answer.as_deref())
-                .await
+            jeeves_react_runtime::Reasoning::General(
+                preflight.take(),
+                search_policy.answer.as_deref(),
+            )
         };
+        let attempt = round
+            .execute(
+                &execution,
+                &turn_tools,
+                ctx.clone(),
+                &settings,
+                output_ceiling,
+                reasoning,
+            )
+            .await;
 
         match attempt {
             Ok(result) => break result,
@@ -596,52 +604,4 @@ pub(crate) async fn full_turn(
         research_complete,
         history: history_stats,
     })
-}
-
-/// The turn's main model wrapped in the person's fallback chain (`model-routes.json`
-/// `fallback`). `meter` wraps each target on its own, so usage lands under the provider and
-/// model that actually answered. With no backups configured this is just the metered primary.
-fn with_fallback(
-    server: &Server,
-    primary: &Resolved,
-    backups: Vec<(String, Resolved, bool)>,
-    meter: impl Fn(&Resolved) -> Resolved,
-) -> Resolved {
-    let metered = meter(primary);
-    if backups.is_empty() {
-        return metered;
-    }
-    let target = |label: String, resolved: &Resolved, client, rescue_only| {
-        jeeves_provider::fallback::Target {
-            label,
-            client,
-            model: resolved.model.clone(),
-            small_model: resolved.small_model.clone(),
-            vision: resolved.vision,
-            max_output_tokens: Some(server.catalog.output_ceiling(
-                &resolved.provider_id,
-                &resolved.model,
-                server.settings().max_tokens,
-            )),
-            rescue_only,
-        }
-    };
-    let chain = jeeves_provider::fallback::Fallback::new(
-        target(
-            primary.provider_id.clone(),
-            primary,
-            metered.client.clone(),
-            false,
-        ),
-        backups
-            .iter()
-            .map(|(label, resolved, rescue)| {
-                target(label.clone(), resolved, meter(resolved).client, *rescue)
-            })
-            .collect(),
-    );
-    Resolved {
-        client: Arc::new(super::meter::Grouped(Arc::new(chain))),
-        ..metered
-    }
 }

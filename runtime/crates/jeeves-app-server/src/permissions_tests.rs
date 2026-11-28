@@ -108,7 +108,7 @@ async fn full_access_requires_confirmation_and_survives_restart_without_enabling
         "changed"
     );
     assert_eq!(called.load(Ordering::SeqCst), 1);
-    let restored = super::permissions::Policies::load(server.pool.clone()).await;
+    let restored = super::permissions::load(server.pool.clone()).await;
     assert!(
         jeeves_tools::permissions::ExecutionPolicy::validate(restored.as_ref(), "s", 1).is_ok()
     );

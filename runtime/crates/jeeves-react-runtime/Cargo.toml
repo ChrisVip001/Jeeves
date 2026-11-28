@@ -1,0 +1,23 @@
+[package]
+name = "jeeves-react-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "General ReAct execution with model, permission, tool and checkpoint adapters"
+
+[dependencies]
+anyhow.workspace = true
+jeeves-config.workspace = true
+jeeves-evidence.workspace = true
+jeeves-loop.workspace = true
+jeeves-protocol.workspace = true
+jeeves-provider.workspace = true
+jeeves-state.workspace = true
+jeeves-tools.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

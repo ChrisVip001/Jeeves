@@ -1,5 +1,7 @@
 use jeeves_config::Settings;
-use jeeves_state::{Chat, Episodes, Facts};
+pub(crate) use jeeves_react_runtime::tools::{
+    Injections, enabled_tools, tool_ctx, tool_result_budget,
+};
 use jeeves_tools::ToolCtx;
 use jeeves_tools::ToolRegistry;
 use std::path::PathBuf;
@@ -51,32 +53,6 @@ impl Server {
         }
         ctx
     }
-}
-
-/// The tool names each capability switch controls. `job` goes with `run_command`.
-const EXEC_TOOLS: [&str; 2] = ["run_command", "job"];
-const WRITE_TOOLS: [&str; 3] = ["write_file", "edit", "apply_patch"];
-
-/// The table with every capability the settings leave off taken away. Cheap (tools are `Arc`s),
-/// so a turn takes it fresh: the switches are read at turn start, never at boot.
-pub(crate) fn enabled_tools(all: &ToolRegistry, settings: &Settings) -> ToolRegistry {
-    let mut tools = all.clone();
-    let off = [
-        (settings.exec_enabled, &EXEC_TOOLS[..]),
-        (settings.write_enabled, &WRITE_TOOLS[..]),
-        (
-            settings.delegate_enabled,
-            &[jeeves_tools::subagent::NAME][..],
-        ),
-    ];
-    for (enabled, names) in off {
-        if !enabled {
-            for name in names {
-                tools = tools.without(name);
-            }
-        }
-    }
-    tools
 }
 
 /// The built-in tool table, plus the two live cells the approval answer writes into.
@@ -369,61 +345,5 @@ pub(crate) async fn builtin_tools(
         exec_session_allow,
         write_approved_dirs,
         mcp,
-    }
-}
-
-/// The **only** construction site of the tool execution environment. Both turn and subagent go through it —
-/// writing it twice is just waiting for the day a field is added and one site is missed (a subagent with
-/// half a ctx is very hard to debug).
-/// The in-turn tool-result budget (`JEEVES_TOOL_RESULT_*`). Turn and subagent share one policy — the subagent inherits the parent's discipline.
-pub(crate) fn tool_result_budget(settings: &Settings) -> jeeves_loop::budget::ToolResultBudget {
-    jeeves_loop::budget::ToolResultBudget {
-        total_chars: settings.tool_result_total_chars.max(0) as usize,
-        per_result_chars: settings.tool_result_max_chars.max(0) as usize,
-        keep_recent: settings.tool_result_keep_recent.max(0) as usize,
-    }
-}
-
-/// What gets injected into the handler for this turn: session name, approval channel.
-///
-/// Bundled into a struct instead of adding more parameters: they **always change together** (each new
-/// injected handle would add a line at four call sites), and clippy stops at the 8th parameter anyway.
-#[derive(Clone, Default)]
-pub(crate) struct Injections {
-    pub session_id: String,
-    /// This turn's working directory; None = the process cwd.
-    pub cwd: Option<std::path::PathBuf>,
-    pub approval: Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>>,
-    pub jobs: Option<Arc<dyn jeeves_tools::jobs::JobRegistry>>,
-    pub computer_use: Option<Arc<dyn jeeves_tools::computer_use::ComputerUseHost>>,
-}
-
-pub(crate) fn tool_ctx(
-    facts: &Facts,
-    episodes: &Episodes,
-    chat: &Chat,
-    home: &std::path::Path,
-    injected: Injections,
-) -> ToolCtx {
-    ToolCtx {
-        on_uncertain: None,
-        resource_lease: None,
-        worktree: None,
-        task_run_id: None,
-        invocation_id: None,
-        edit_checks: None,
-        activate: None,
-        facts: facts.clone(),
-        episodes: episodes.clone(),
-        chat: chat.clone(),
-        home: home.to_path_buf(),
-        session_id: injected.session_id,
-        cwd: injected.cwd,
-        approval: injected.approval,
-        turn_limits: std::sync::Arc::new(jeeves_tools::web::TurnLimits::from_env()),
-        jobs: injected.jobs,
-        computer_use: injected.computer_use,
-        on_delta: None,
-        web_receipt: None,
     }
 }

@@ -198,7 +198,7 @@ impl Server {
         let mcp = Arc::new(crate::server::mcp_live::McpLive::new(
             mcp, &boot_home, &mut tools,
         ));
-        let permissions = crate::permissions::Policies::load(pool.clone()).await;
+        let permissions = crate::permissions::load(pool.clone()).await;
         tools.set_execution_policy(permissions.clone());
         tools.set_resources(Arc::new(resources::Mutations::default()));
         let facts = Facts::new(pool.clone());

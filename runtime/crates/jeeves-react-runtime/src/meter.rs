@@ -4,7 +4,7 @@ use std::{future::Future, pin::Pin, sync::Arc};
 
 type Reply<'a> = Pin<Box<dyn Future<Output = Result<CreateResponse, ProviderError>> + Send + 'a>>;
 
-pub(crate) fn metered(
+pub fn metered(
     pool: &sqlx::SqlitePool,
     resolved: &Resolved,
     session: &str,
@@ -15,7 +15,7 @@ pub(crate) fn metered(
     for_owner(pool, resolved, session, turn, None, run, purpose)
 }
 
-pub(crate) fn for_owner(
+pub fn for_owner(
     pool: &sqlx::SqlitePool,
     resolved: &Resolved,
     session: &str,
@@ -43,7 +43,7 @@ pub(crate) fn for_owner(
 tokio::task_local! { static FIRST_TARGET: std::cell::Cell<Option<i64>>; }
 
 /// Every selected target retains the identity of the original logical call.
-pub(super) struct Grouped(pub Arc<dyn Provider>);
+pub struct Grouped(pub Arc<dyn Provider>);
 
 impl Provider for Grouped {
     fn create(&self, request: CreateRequest) -> Reply<'_> {

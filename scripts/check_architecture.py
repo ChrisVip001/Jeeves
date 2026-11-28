@@ -22,6 +22,7 @@ CFG_ALLOWLIST = {
 }
 # Direct internal production edges. An addition is an architectural decision.
 PRODUCTION = {
+    "react-runtime": ("config", "evidence", "loop", "protocol", "provider", "state", "tools"),
     "engine-local": ("config", "engine", "provider"),
     "engine": (), "protocol-noop-macros": (), "state": ("engine", "evidence", "workspace"), "workspace": (), "schedule": (),
     "protocol": ("protocol-noop-macros",),
@@ -41,7 +42,7 @@ PRODUCTION = {
     "tool-port": ("evidence", "provider"),
     "mcp": ("protocol", "state", "tools", "workspace"),
     "connector": ("config", "state", "tools"),
-    "app-server": ("agent", "assistant", "config", "connector", "document-pack", "engine", "engine-local", "evidence", "loop", "mcp", "memory", "protocol", "provider", "research", "records-pack", "research-pack", "schedule", "state", "tools", "verification", "workspace"),
+    "app-server": ("react-runtime", "agent", "assistant", "config", "connector", "document-pack", "engine", "engine-local", "evidence", "loop", "mcp", "memory", "protocol", "provider", "research", "records-pack", "research-pack", "schedule", "state", "tools", "verification", "workspace"),
     "ops": ("config", "connector", "mcp", "memory", "protocol"),
     "eval": ("app-server", "config", "protocol", "provider", "state", "tools"),
     "cli": ("app-server", "config", "connector", "engine-local", "eval", "mcp", "memory", "ops", "protocol", "provider", "state", "tools", "workspace"),
