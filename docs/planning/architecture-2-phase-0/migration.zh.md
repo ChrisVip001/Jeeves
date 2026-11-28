@@ -27,7 +27,7 @@
 | [状态迁移与操作](../../../runtime/crates/jeeves-state/src/db.rs) / [Operations](../../../runtime/crates/jeeves-state/src/operations.rs) / [Verification](../../../runtime/crates/jeeves-state/src/verification.rs) | **保留 SQLite 并改 schema**。将 task/run/checkpoint/receipt 分配到明确定义的事务所有者；用版本化导入映射，不复制未可信状态。 | 事件、水位、证据和收据一致，不能因迁移合成成功。数据库单执行者锁保留。 |
 | [responsibility](../../../runtime/crates/jeeves-app-server/src/responsibility.rs) / [旧 scheduler](../../../runtime/crates/jeeves-app-server/src/scheduler/mod.rs) | **统一。** 触发治理保留，旧 scheduler 与周期 worker 的出站/执行路径退出，已有 digest、collect、records、source 适配器改用 ports。 | 版本、时区、DST、追赶和人工审阅保留；一次 occurrence 一个 Run，重复事件不行动。 |
 | [权限](../../../runtime/crates/jeeves-app-server/src/permissions.rs)、[ToolRegistry](../../../runtime/crates/jeeves-tools/src/lib.rs)、[SMTP](../../../runtime/crates/jeeves-connector/src/email.rs)、[渠道报告](../../../integrations/channels/src/reports.ts) | **保留执行器与 fence / 重建共同效果网关。** 工具适配保留，结算统一到 operation/delivery；渠道不再自行判断终态后发主动交付。 | 收件者、内容与修订强绑定，未知不盲重发；至少一次通知与必须交付的语义区分。 |
-| [研究](../../../runtime/crates/jeeves-app-server/src/research.rs)、[飞行查询](../../../runtime/crates/jeeves-app-server/src/turn/schedule_lookup.rs)、[loop evidence](../../../runtime/crates/jeeves-loop/src/evidence.rs) | **提取能力包和数据适配**。保留回执绑定、冲突、独立核验、问题树和迁移旧研究证据。 | 展示不冒充验证；新周报主题和第二包不改核心控制流。 |
+| [研究](../../../runtime/crates/jeeves-research-pack/src/lib.rs)、[飞行查询](../../../runtime/crates/jeeves-research-pack/src/schedule_lookup.rs)、[loop evidence](../../../runtime/crates/jeeves-evidence/src/evidence.rs) | **提取能力包和数据适配**。保留回执绑定、冲突、独立核验、问题树和迁移旧研究证据。 | 展示不冒充验证；新周报主题和第二包不改核心控制流。 |
 | [上下文](../../../runtime/crates/jeeves-app-server/src/turn/context.rs)、[投影](../../../runtime/crates/jeeves-loop/src/projection.rs)、[记忆](../../../runtime/crates/jeeves-memory/src/store.rs)、[Provider](../../../runtime/crates/jeeves-provider/src/lib.rs) | **复用存储和适配，改所有权**。卷宗保留，压缩可复盘；计量分离 logical/attempt，校准保持在工具/供应商边界。 | scope、忘记抑制、跨格式续接屏障、缺 usage、成本预算和恢复水位均有回归。 |
 | [Go / Runtime discovery](../../../gateway/runtime.go)、[控制面缩容](../../../control-plane/kubernetes.go)、[协议](../../../protocol/src/protocol/v2.rs)、[Web/Tauri](../../../desktop/src-tauri/src/main.rs) | **边界迁移**。生成 DTO、typed status/outbox、IdleSnapshot 和 drain；保留租户鉴权、设备授权与 UI 平台行为。 | Go 不解领域状态；新旧 wire 在同一切换单元升级，过期客户端明确拒绝；本机壳不成为引擎。 |
 
@@ -181,3 +181,7 @@ Phase 0 评审提出先在独立分支替换一个执行入口，覆盖 C01 的�
 原开发库在编号 21 记录了与现行迁移 22 相同的浏览器迁移字节。导入时先比对先前各迁移的校验和及浏览器实际表结构，再在同一事务内移动原迁移记录并执行缺少的研究迁移。其余校验和异常仍会阻止升级。[迁移识别](../../../runtime/crates/jeeves-state/src/db.rs)
 
 从版本 21 只读导出得到 176 个文件。分别向两个空目录离线导入并升到版本 32，均保留了 240 条聊天消息、8 个任务、13 次运行、8 条产物记录、7 条核验记录、303 次工具操作、110 条审批和 295 条历史模型请求。两次都没有补造物理请求。升级前的数据库快照保留了逐行核对过的原记录。加入清单外文件后，导入在发布前停止。源库仍为版本 21。此次演练未打开外部工作树、激活工作器或部署托管服务。[演练脚本](../../../scripts/smoke-storage-cutover.py)
+
+## 17. 研究能力边界
+
+工作台和任务入口都调用研究能力包。长期任务按任务 ID 打开已保存的证据。宿主直接注册能力包，包内仍使用 Runtime 工具注册表。原有研究记录沿用既有格式。[注册入口](../../../runtime/crates/jeeves-app-server/src/turn/execution.rs) · [能力包](../../../runtime/crates/jeeves-research-pack/src/lib.rs) · [证据存储](../../../runtime/crates/jeeves-state/src/research.rs)

@@ -1,7 +1,8 @@
 use super::*;
+use jeeves_evidence::WebReceipt;
 use jeeves_provider::mock::Mock;
 use jeeves_state::TaskStatus;
-use jeeves_tools::web::{WebReceipt, fetch_url, search_web_with_primary};
+use jeeves_tools::web::{fetch_url, search_web_with_primary};
 
 const RESERVOIR: &str = "https://93.184.216.34/fixture/reservoir";
 const TRANSIT: &str = "https://93.184.216.34/fixture/transit";

@@ -133,10 +133,16 @@ async fn deep(server: &Server, date: &str, timeout: Duration) -> (String, usize)
         }
         eprintln!("Deep read {id} did not persist a recognizable page body.");
     }
-    let session = crate::research::Session::open(server, Some(id), "Continue")
-        .await
-        .unwrap()
-        .unwrap();
+    let session = jeeves_research_pack::Session::open(
+        Some(jeeves_state::research::ResearchStore::new(
+            server.pool.clone(),
+            id.to_string(),
+        )),
+        "Continue",
+    )
+    .await
+    .unwrap()
+    .unwrap();
     let (reply, complete) = session.render().await;
     assert!(!complete);
     assert_unresolved(&reply);
@@ -313,10 +319,16 @@ async fn deepseek_merchant_deep_reads_required_sources() {
         Duration::from_secs(90),
     )
     .await;
-    let session = crate::research::Session::open(&server, Some(id), "Continue")
-        .await
-        .unwrap()
-        .unwrap();
+    let session = jeeves_research_pack::Session::open(
+        Some(jeeves_state::research::ResearchStore::new(
+            server.pool.clone(),
+            id.to_string(),
+        )),
+        "Continue",
+    )
+    .await
+    .unwrap()
+    .unwrap();
     let (reply, complete) = session.render().await;
     let accounting = provider.accounting();
     let opened = reads.lock().unwrap().clone();

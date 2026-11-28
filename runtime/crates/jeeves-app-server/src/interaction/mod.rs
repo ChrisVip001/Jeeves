@@ -178,8 +178,8 @@ async fn execute(
     if let Some(reply) = decision::answer(server, p, may_dispatch).await? {
         return receipt::acknowledge(server, p, id, sink, reply, Instant::now()).await;
     }
-    let quick = crate::research::command(&p.message, crate::research::QUICK);
-    let deep = crate::research::command(&p.message, crate::research::DEEP);
+    let quick = jeeves_research_pack::command(&p.message, jeeves_research_pack::QUICK);
+    let deep = jeeves_research_pack::command(&p.message, jeeves_research_pack::DEEP);
     if quick.is_some() || deep.is_some() {
         if p.source.is_some() || p.task_id.is_some() || p.attachments.is_some() {
             return Err(invalid(

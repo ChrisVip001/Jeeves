@@ -707,17 +707,7 @@ pub(super) fn nearby_schedule_query(query: &str, time: &str) -> Result<String> {
     Ok(nearby)
 }
 
-/// Provenance reported by the actual web handler, independently of model-facing text.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum WebReceipt {
-    SearchLeads,
-    Page {
-        requested: String,
-        /// Host extractors currently return only text, without an effective URL.
-        effective: Option<String>,
-        complete: bool,
-    },
-}
+use jeeves_evidence::WebReceipt;
 
 /// An invocation-local capture. Direct reads are chosen by the host, never by tool input.
 #[derive(Default)]

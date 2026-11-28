@@ -1538,7 +1538,7 @@ async fn a_reply_with_text_is_never_nudged() {
 #[tokio::test]
 async fn evidence_gate_uses_model_selected_reads_and_never_streams_the_proposed_reply() {
     use crate::evidence::{self, Claim, Decision, Freshness};
-    use jeeves_tools::web::WebReceipt;
+    use jeeves_evidence::WebReceipt;
 
     let source = "https://registry.example/packages/widget";
     let mut tools = jeeves_tools::ToolRegistry::new();

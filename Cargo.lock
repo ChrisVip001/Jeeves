@@ -1376,7 +1376,6 @@ dependencies = [
  "cap-std",
  "chrono",
  "chrono-tz",
- "deunicode",
  "futures-util",
  "iana-time-zone",
  "jeeves-agent",
@@ -1384,17 +1383,18 @@ dependencies = [
  "jeeves-connector",
  "jeeves-engine",
  "jeeves-engine-local",
+ "jeeves-evidence",
  "jeeves-loop",
  "jeeves-mcp",
  "jeeves-memory",
  "jeeves-protocol",
  "jeeves-provider",
  "jeeves-research",
+ "jeeves-research-pack",
  "jeeves-schedule",
  "jeeves-state",
  "jeeves-tools",
  "jeeves-verification",
- "regex",
  "reqwest",
  "ring",
  "serde",
@@ -1512,10 +1512,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "jeeves-evidence"
+version = "0.18.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "jeeves-loop"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "jeeves-evidence",
  "jeeves-provider",
  "jeeves-state",
  "jeeves-tools",
@@ -1628,6 +1637,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "jeeves-research-pack"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "deunicode",
+ "jeeves-evidence",
+ "jeeves-state",
+ "jeeves-tools",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "jeeves-schedule"
 version = "0.18.0"
 dependencies = [
@@ -1657,6 +1683,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
+ "jeeves-evidence",
  "jeeves-memory",
  "jeeves-protocol",
  "jeeves-provider",

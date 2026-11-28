@@ -12,6 +12,8 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+jeeves-research-pack.workspace = true
+jeeves-evidence.workspace = true
 jeeves-verification.workspace = true
 jeeves-research.workspace = true
 jeeves-schedule.workspace = true
@@ -22,11 +24,9 @@ base64 = "0.22"
 cap-std = "4.0.3"
 cap-fs-ext = "4.0.3"
 reqwest = { workspace = true }
-regex = "=1.13.1"
 anyhow = { workspace = true }
 futures-util = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
-deunicode = "1.6.2"
 chrono-tz = "=0.10.4"
 iana-time-zone = "0.1"
 jeeves-engine = { workspace = true }

@@ -1,7 +1,7 @@
 //! Narrow, public-only lookup for a remembered domestic flight departure.
 
 use chrono::{Days, NaiveDate};
-use jeeves_loop::{WebPreflight, WebTool};
+use jeeves_evidence::{WebPreflight, WebTool};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -73,7 +73,7 @@ impl Lookup {
             ((WebTool::Fetch, json!({"url": url})), None)
         } else if can_search {
             let lookup = self.clone();
-            let refine: jeeves_loop::SearchRefinement = Box::new(move |output| {
+            let refine: jeeves_evidence::SearchRefinement = Box::new(move |output| {
                 lookup
                     .refinement(output)
                     .or_else(|| lookup.departure_board())

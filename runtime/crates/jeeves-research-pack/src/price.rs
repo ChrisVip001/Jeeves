@@ -4,9 +4,9 @@ use std::fmt;
 
 use anyhow::{Context, Result, ensure};
 use chrono::NaiveDate;
-use jeeves_loop::evidence::{Claim, Freshness, Review, adjudicate};
-use reqwest::Url;
+use jeeves_evidence::evidence::{Claim, Freshness, Review, adjudicate};
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use super::{Observation, literal};
 

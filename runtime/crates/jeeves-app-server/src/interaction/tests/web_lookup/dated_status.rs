@@ -45,7 +45,7 @@ async fn go(
             };
             ctx.web_receipt
                 .unwrap()
-                .set(jeeves_tools::web::WebReceipt::Page {
+                .set(jeeves_evidence::WebReceipt::Page {
                     requested: url.into(),
                     effective: Some(url.into()),
                     complete: true,

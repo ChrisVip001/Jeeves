@@ -84,9 +84,14 @@ pub(crate) async fn full_turn(
     let channel_chat = turn_id.starts_with(jeeves_protocol::CHANNEL_TURN_PREFIX);
     let shared = channel_chat || scoped_task;
     let research = if !shared && (run.is_some() || session_id == crate::interaction::MAIN_SESSION) {
-        crate::research::Session::open(server, run.as_ref().map(|r| r.task_id.as_str()), message)
-            .await
-            .map_err(crate::rpc_error::internal)?
+        jeeves_research_pack::Session::open(
+            run.as_ref().map(|r| {
+                jeeves_state::research::ResearchStore::new(server.pool.clone(), r.task_id.clone())
+            }),
+            message,
+        )
+        .await
+        .map_err(crate::rpc_error::internal)?
     } else {
         None
     };
@@ -314,7 +319,7 @@ pub(crate) async fn full_turn(
     } else {
         capability_note(&settings, tools_available)
     };
-    let search_policy = super::search_policy::select(
+    let search_policy = jeeves_research_pack::lookup::select(
         main_chat
             && research.is_none()
             && !shared
@@ -345,7 +350,7 @@ pub(crate) async fn full_turn(
         }
         prompt.tail.push_str(search_policy.prompt);
         if research.is_some() {
-            prompt.tail.push_str(crate::research::NOTE);
+            prompt.tail.push_str(jeeves_research_pack::NOTE);
         }
         prompt.tail.push_str(&chat_operations.prompt);
         prompt.tail.push_str(server.permission_note(session_id));

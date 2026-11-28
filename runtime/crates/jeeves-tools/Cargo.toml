@@ -12,6 +12,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+jeeves-evidence.workspace = true
 jeeves-schedule.workspace = true
 jeeves-workspace.workspace = true
 jeeves-protocol = { workspace = true }

@@ -40,6 +40,7 @@ pub mod operations;
 pub mod plans;
 pub mod queue;
 pub mod receipts;
+pub mod research;
 pub mod responsibilities;
 pub mod responsibility_runs;
 pub mod runs;

@@ -207,7 +207,7 @@ pub(crate) async fn account_round(
                     jeeves_state::ledger::digest_of(result.reply.as_bytes())
                 )
             } else {
-                crate::research::INCOMPLETE.into()
+                jeeves_research_pack::INCOMPLETE.into()
             };
         }
     }

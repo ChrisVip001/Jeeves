@@ -549,7 +549,7 @@ impl ToolRegistry {
         mut ctx: ToolCtx,
         name: &str,
         args: Value,
-    ) -> (ToolOutput, Option<web::WebReceipt>) {
+    ) -> (ToolOutput, Option<jeeves_evidence::WebReceipt>) {
         if !matches!(name, "search_web" | "fetch_url") {
             return (self.execute_result(ctx, name, args).await, None);
         }

@@ -2,13 +2,13 @@
 
 use super::{Lookup, minutes};
 use chrono::NaiveDate;
-use jeeves_loop::{
+use jeeves_evidence::{
     ToolOutcome,
     evidence::{self, Claim, Decision, Freshness, SourceRead},
 };
 use regex::Regex;
-use reqwest::Url;
 use std::sync::LazyLock;
+use url::Url;
 
 const SEAT_GUIDANCE: &str = "要避开机翼，请打开航司值机页的座位图，选机翼前缘之前或后缘之后、且明确有舷窗的座位。未核实匹配的座位图，不能推荐具体排号、座位号或左右侧。";
 
@@ -72,7 +72,7 @@ struct Departure {
 }
 
 impl Lookup {
-    pub(in crate::turn) fn evidence_reply(&self, calls: &[ToolOutcome]) -> String {
+    pub(crate) fn evidence_reply(&self, calls: &[ToolOutcome]) -> String {
         let route = (city_key(&self.origin), city_key(&self.destination));
         let decision = evidence::resolve(
             calls,
@@ -368,7 +368,7 @@ fn airport(line: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jeeves_tools::web::WebReceipt;
+    use jeeves_evidence::WebReceipt;
     use serde_json::json;
 
     fn url(path: &str, day: u8, id: u16) -> String {

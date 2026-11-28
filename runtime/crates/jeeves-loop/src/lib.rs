@@ -29,7 +29,7 @@ use jeeves_tools::{ToolCtx, ToolRegistry};
 use serde_json::Value;
 
 pub mod budget;
-pub mod evidence;
+use jeeves_evidence::{ToolOutcome, WebPreflight, WebTool, evidence};
 pub mod guard;
 mod projection;
 
@@ -214,26 +214,6 @@ pub struct Resume {
     pub usage: Usage,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToolOutcome {
-    /// The id the model minted for this call (matches its `tool_use` block) — what a client
-    /// uses to settle the row it opened on `ToolStart`.
-    pub tool_use_id: String,
-    pub name: String,
-    pub input: serde_json::Value,
-    pub output: String,
-    pub success: bool,
-    pub duration_ms: i64,
-    /// Host-owned provenance for this invocation, not model text or recovered history.
-    pub web_receipt: Option<jeeves_tools::web::WebReceipt>,
-}
-
-impl ToolOutcome {
-    pub fn ok(&self) -> bool {
-        self.success
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct LoopResult {
     pub stop_reason: StopReason,
@@ -403,31 +383,6 @@ fn admitted_exchange(
 
 pub async fn run(turn: Turn<'_>) -> Result<LoopResult> {
     run_with_evidence(turn, None, None).await
-}
-
-pub type SearchRefinement = Box<dyn FnOnce(&str) -> Option<Value> + Send>;
-pub type ReadFollow = Box<dyn Fn(&ToolOutcome) -> Option<Value> + Send>;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum WebTool {
-    Search,
-    Fetch,
-}
-
-impl WebTool {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Search => "search_web",
-            Self::Fetch => "fetch_url",
-        }
-    }
-}
-
-/// A bounded host-selected web lookup, with one optional refinement and one follow-up read.
-pub struct WebPreflight {
-    pub initial: (WebTool, Value),
-    pub refine: Option<SearchRefinement>,
-    pub follow: Option<ReadFollow>,
 }
 
 /// Preflight reads use normal admission, checkpointing and observation. An answer
@@ -993,7 +948,7 @@ async fn run_inner(
 
             type CompletedCall = (
                 jeeves_tools::ToolOutput,
-                Option<jeeves_tools::web::WebReceipt>,
+                Option<jeeves_evidence::WebReceipt>,
                 i64,
             );
             let mut slots: Vec<Option<CompletedCall>> = vec![None; segment.len()];

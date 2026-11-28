@@ -17,6 +17,10 @@ pub(in crate::interaction::tests) struct Bounded {
 }
 
 impl Provider for Bounded {
+    fn continuation_route(&self, model: &str) -> Option<String> {
+        self.inner.continuation_route(model)
+    }
+
     fn create(&self, request: CreateRequest) -> Reply<'_> {
         self.run(request, None)
     }

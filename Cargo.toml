@@ -16,6 +16,8 @@ members = [
     "runtime/crates/jeeves-engine",
     "runtime/crates/jeeves-engine-local",
     "runtime/crates/jeeves-agent",
+    "runtime/crates/jeeves-research-pack",
+    "runtime/crates/jeeves-evidence",
     "runtime/crates/jeeves-verification",
     "runtime/crates/jeeves-research",
     "runtime/crates/jeeves-eval",
@@ -31,6 +33,9 @@ rust-version = "1.100"
 license = "MIT"
 
 [workspace.dependencies]
+deunicode = "1.6.2"
+regex = "=1.13.1"
+url = "2"
 # ---- Runtime dependencies: deliberately tiny ---------------------------------
 anyhow = "1"
 thiserror = "2"
@@ -80,6 +85,8 @@ jeeves-loop = { path = "runtime/crates/jeeves-loop" }
 jeeves-mcp = { path = "runtime/crates/jeeves-mcp" }
 jeeves-memory = { path = "runtime/crates/jeeves-memory" }
 jeeves-agent = { path = "runtime/crates/jeeves-agent" }
+jeeves-research-pack = { path = "runtime/crates/jeeves-research-pack" }
+jeeves-evidence = { path = "runtime/crates/jeeves-evidence" }
 jeeves-verification = { path = "runtime/crates/jeeves-verification" }
 jeeves-research = { path = "runtime/crates/jeeves-research" }
 jeeves-eval = { path = "runtime/crates/jeeves-eval" }

@@ -4,7 +4,7 @@
 
 use std::ops::RangeInclusive;
 
-use jeeves_tools::web::WebReceipt;
+use crate::WebReceipt;
 
 use crate::ToolOutcome;
 

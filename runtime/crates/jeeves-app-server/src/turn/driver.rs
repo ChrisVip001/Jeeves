@@ -303,7 +303,7 @@ pub(crate) async fn drive_task(
 
         if task.is_some() && full.research_complete == Some(false) {
             break (
-                TaskDecision::NeedsAttention(crate::research::INCOMPLETE.into()),
+                TaskDecision::NeedsAttention(jeeves_research_pack::INCOMPLETE.into()),
                 Some("research-evidence-incomplete".into()),
             );
         }

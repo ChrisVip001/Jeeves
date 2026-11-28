@@ -548,13 +548,18 @@ pub(super) async fn continue_task(
         }
         jeeves_state::TaskStatus::NeedsAttention
             if p.source.is_none()
-                && task.last_stop_reason.as_deref() == Some(crate::research::INCOMPLETE) =>
+                && task.last_stop_reason.as_deref() == Some(jeeves_research_pack::INCOMPLETE) =>
         {
             if has_attachments {
                 return Err("Research continuation accepts public-source instructions only".into());
             }
             queue
-                .continue_research(task_id, text, &p.message_id, crate::research::INCOMPLETE)
+                .continue_research(
+                    task_id,
+                    text,
+                    &p.message_id,
+                    jeeves_research_pack::INCOMPLETE,
+                )
                 .await
                 .map_err(|e| e.to_string())?;
             crate::task::dispatch::kick(server.clone(), sink.clone());
