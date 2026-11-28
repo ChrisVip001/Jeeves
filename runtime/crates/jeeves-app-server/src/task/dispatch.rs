@@ -151,9 +151,7 @@ fn spawn_worker(server: Server, sink: EventSink, slot: usize, workers: usize) {
                 },
                 RequestId::String(format!("dispatch:{}", row.task_id)),
                 &sink,
-                Some((&row, &owner)),
-                None,
-                None,
+                crate::turn::Origin::Task(&row, &owner),
             )
             .await;
             let outcome = match &result {

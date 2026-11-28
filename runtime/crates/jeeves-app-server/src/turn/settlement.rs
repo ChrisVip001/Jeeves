@@ -4,6 +4,7 @@ use jeeves_protocol::{ErrorObject, ServerNotification, TurnSuspendedNotification
 use jeeves_state::{RunStatus, TaskRow, TaskStatus};
 
 pub(super) struct Settlement {
+    pub suspended_reason: Option<&'static str>,
     pub carried_task: Option<TaskRow>,
     pub waiting_for_jobs: bool,
     pub input_wait_committed: bool,
@@ -350,9 +351,10 @@ pub(super) async fn settle_task(
             .map_err(internal)?;
     }
 
-    if let Some(reason) = suspended_reason.filter(|_| {
+    let suspended_reason = suspended_reason.filter(|_| {
         !wants_job_wait && !wants_input_wait || waiting_for_jobs || input_wait_committed
-    }) {
+    });
+    if let Some(reason) = suspended_reason {
         sink.notification(ServerNotification::TurnSuspended(
             TurnSuspendedNotification {
                 turn_id: turn_id.clone(),
@@ -362,6 +364,7 @@ pub(super) async fn settle_task(
         ));
     }
     Ok(Settlement {
+        suspended_reason,
         carried_task,
         waiting_for_jobs,
         input_wait_committed,

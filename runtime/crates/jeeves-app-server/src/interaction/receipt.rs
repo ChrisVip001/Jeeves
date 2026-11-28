@@ -127,9 +127,7 @@ async fn recorded(
         params,
         id.clone(),
         &outlet,
-        None,
-        interaction_tool,
-        Some(interaction),
+        crate::turn::Origin::Conversation(interaction, interaction_tool),
     )
     .await?;
     drop(outlet);

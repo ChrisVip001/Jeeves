@@ -169,6 +169,17 @@ impl ScheduleCompletions {
         tx.commit().await?;
         Ok(())
     }
+    /// Legacy clock turns used generated IDs. Only their claimed request can identify them.
+    pub async fn owns_checkpoint(&self, turn: &str, session: &str, request: &str) -> Result<bool> {
+        let Some(name) = session.strip_prefix("schedule:") else {
+            return Ok(false);
+        };
+        Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM wake_inbox w JOIN schedule_state s ON s.name=w.target_task
+            WHERE s.name=? AND w.source_key LIKE 'schedule:%' AND (w.source_key=? OR
+            (w.payload=? AND (w.state='reconcile' OR w.source_key='schedule:' || s.name || ':' || s.claimed_minute))))")
+            .bind(name).bind(turn).bind(request).fetch_one(&self.pool).await?)
+    }
+
     pub async fn reconcile_unfinished_turns(&self) -> Result<u64> {
         Ok(sqlx::query("UPDATE wake_inbox SET state='reconcile',settled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
                 WHERE state='pending' AND source_key LIKE 'schedule:%' AND NOT EXISTS (

@@ -14,13 +14,26 @@ pub(crate) struct ConversationTurn<'a> {
     pub use_inline_task: bool,
 }
 
+pub(crate) enum Origin<'a> {
+    Direct,
+    Conversation(ConversationTurn<'a>, Option<&'a jeeves_tools::Tool>),
+    Task(&'a jeeves_state::dispatch::DispatchRow, &'a str),
+    Clock(&'a str),
+}
+
+pub(crate) struct TurnOutcome {
+    pub turn_id: String,
+    pub reply: String,
+    pub review: Option<String>,
+}
+
 pub async fn run_turn(
     server: &Server,
     params: TurnStartParams,
     id: RequestId,
     sink: &EventSink,
 ) -> Result<(), ErrorObject> {
-    run_turn_inner(server, params, id, sink, None, None, None).await
+    run_turn_inner(server, params, id, sink, Origin::Direct).await
 }
 
 pub(crate) async fn run_turn_inner(
@@ -28,18 +41,37 @@ pub(crate) async fn run_turn_inner(
     params: TurnStartParams,
     id: RequestId,
     sink: &EventSink,
-    dispatch: Option<(&jeeves_state::dispatch::DispatchRow, &str)>,
-    interaction_tool: Option<&jeeves_tools::Tool>,
-    interaction: Option<ConversationTurn<'_>>,
+    origin: Origin<'_>,
 ) -> Result<(), ErrorObject> {
-    let started = std::time::Instant::now();
-    let channel = interaction.as_ref().is_some_and(|turn| turn.channel);
+    let outcome = execute_turn(server, params, sink, origin).await?;
+    sink.response(JsonRpcMessage::Response(JsonRpcResponse {
+        jsonrpc: JSONRPC_VERSION.to_string(),
+        id,
+        result: serde_json::to_value(TurnStartResponse {
+            turn_id: outcome.turn_id,
+        })
+        .expect("serialises"),
+    }));
+    Ok(())
+}
 
+pub(crate) async fn execute_turn(
+    server: &Server,
+    params: TurnStartParams,
+    sink: &EventSink,
+    origin: Origin<'_>,
+) -> Result<TurnOutcome, ErrorObject> {
+    let started = std::time::Instant::now();
+    let dispatch = match &origin {
+        Origin::Task(row, owner) => Some((*row, *owner)),
+        _ => None,
+    };
+    let channel = matches!(&origin, Origin::Conversation(turn, _) if turn.channel);
     let session_id = params
         .session_id
         .clone()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "default".to_string());
+        .unwrap_or_else(|| "default".into());
 
     if let Some(worker) = server.memory_worker.as_ref() {
         let pending = worker.take_pending();
@@ -50,15 +82,11 @@ pub(crate) async fn run_turn_inner(
         }
     }
 
-    let mut task = if let Some((dispatch, _)) = dispatch {
-        server.tasks.get(&dispatch.task_id).await
-    } else if interaction
-        .as_ref()
-        .is_some_and(|turn| !turn.use_inline_task)
-    {
-        Ok(None)
-    } else {
-        server.tasks.active(&session_id).await
+    let mut task = match &origin {
+        Origin::Task(row, _) => server.tasks.get(&row.task_id).await,
+        Origin::Clock(_) => Ok(None),
+        Origin::Conversation(turn, _) if !turn.use_inline_task => Ok(None),
+        _ => server.tasks.active(&session_id).await,
     }
     .map_err(|e| ErrorObject {
         code: codes::INTERNAL_ERROR,
@@ -79,14 +107,14 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
         data: None,
     })?;
 
-    let turn_id = dispatch
-        .as_ref()
-        .map(|(row, _)| row.turn_id.clone())
-        .or_else(|| {
-            interaction
-                .map(|turn| jeeves_protocol::interaction_turn_id(turn.message_id, turn.channel))
-        })
-        .unwrap_or_else(new_turn_id);
+    let turn_id = match &origin {
+        Origin::Task(row, _) => row.turn_id.clone(),
+        Origin::Clock(key) => (*key).to_owned(),
+        Origin::Conversation(turn, _) => {
+            jeeves_protocol::interaction_turn_id(turn.message_id, turn.channel)
+        }
+        Origin::Direct => new_turn_id(),
+    };
     if let Err(why) = server.home_capacity().await {
         eprintln!("(jeeves) turn refused: {why}");
         return Err(ErrorObject {
@@ -238,7 +266,10 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
         1,
     );
     let frame = TurnFrame {
-        interaction_tool,
+        interaction_tool: match origin {
+            Origin::Conversation(_, tool) => tool,
+            _ => None,
+        },
         session_id: &session_id,
         turn_id: &turn_id,
         sink,
@@ -260,12 +291,5 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
         frame,
         started,
     };
-    Box::pin(execution.execute(server, resolved)).await?;
-
-    sink.response(JsonRpcMessage::Response(JsonRpcResponse {
-        jsonrpc: JSONRPC_VERSION.to_string(),
-        id,
-        result: serde_json::to_value(TurnStartResponse { turn_id }).expect("serialises"),
-    }));
-    Ok(())
+    Box::pin(execution.execute(server, resolved)).await
 }

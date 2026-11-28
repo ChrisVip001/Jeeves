@@ -185,3 +185,9 @@ Phase 0 评审提出先在独立分支替换一个执行入口，覆盖 C01 的�
 ## 17. 研究能力边界
 
 工作台和任务入口都调用研究能力包。长期任务按任务 ID 打开已保存的证据。宿主直接注册能力包，包内仍使用 Runtime 工具注册表。原有研究记录沿用既有格式。[注册入口](../../../runtime/crates/jeeves-app-server/src/turn/execution.rs) · [能力包](../../../runtime/crates/jeeves-research-pack/src/lib.rs) · [证据存储](../../../runtime/crates/jeeves-state/src/research.rs)
+
+## 18. 时钟归属与文件交付
+
+通用时钟任务保留自身的会话历史，以触发键作为执行身份。工作台、任务队列与时钟向同一执行入口显式提供来源。同会话里的其他活动任务不会获得该时钟的操作或模型用量。启动时，中断的时钟回合等待核对；已有正文的任务可独立完成交付。[执行入口](../../../runtime/crates/jeeves-app-server/src/turn/entry.rs) · [时钟回归测试](../../../runtime/crates/jeeves-app-server/src/scheduler/tests.rs)
+
+文件接收端按照冻结正文的摘要核对文件，读回一致后 Engine 才结算唤醒记录。一份 240,000 字节的报告在本地回执丢失后恢复成功；若文件已被取走，交付停下等候核对，原文件放回后才完成。恢复期间未重新生成或发布文件。[文件接收与恢复](../../../runtime/crates/jeeves-app-server/src/schedule_output.rs)

@@ -39,10 +39,11 @@ pub(crate) async fn finalize_turn(
     server: &Server,
     sink: &EventSink,
     mut t: FinishedTurn<'_>,
-) -> Result<(), ErrorObject> {
+) -> Result<super::TurnOutcome, ErrorObject> {
     let settings = server.settings();
     t.result.reply = strip_echoed_footer(&t.result.reply).to_string();
     let Settlement {
+        suspended_reason,
         carried_task,
         waiting_for_jobs,
         input_wait_committed,
@@ -314,7 +315,7 @@ pub(crate) async fn finalize_turn(
 
     sink.notification(ServerNotification::TurnCompleted(Box::new(
         TurnCompletedNotification {
-            turn_id,
+            turn_id: turn_id.clone(),
             reply: result.reply.clone(),
             iterations: result.iterations,
             usage: Some(TokenUsage {
@@ -324,5 +325,16 @@ pub(crate) async fn finalize_turn(
             meta,
         },
     )));
-    Ok(())
+    let review = suspended_reason.map(str::to_owned).or_else(|| {
+        if result.stop_reason != jeeves_provider::StopReason::EndTurn {
+            Some(format!("Model stopped with {:?}", result.stop_reason))
+        } else {
+            goal_status.filter(|status| !matches!(status.as_str(), "satisfied" | "verified"))
+        }
+    });
+    Ok(super::TurnOutcome {
+        turn_id,
+        reply: result.reply,
+        review,
+    })
 }

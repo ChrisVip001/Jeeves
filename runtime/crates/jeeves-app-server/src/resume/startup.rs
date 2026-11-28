@@ -19,10 +19,26 @@ pub async fn reconcile(server: &Server, sink: &EventSink) {
     };
     let max_age = server.settings().resume_max_age_minutes;
     let now = chrono::Utc::now().naive_utc();
+    let clocks = jeeves_state::schedule_completions::ScheduleCompletions::new(server.pool.clone());
     for row in rows {
         if let Err(reason) = crate::turn::restore_observation(server, &row).await {
             crate::task::contract::stop_recovery(server, sink, &row, &reason).await;
             continue;
+        }
+        match clocks
+            .owns_checkpoint(&row.turn_id, &row.session_id, &row.user_message)
+            .await
+        {
+            Ok(true) => {
+                crate::task::contract::stop_recovery(server, sink, &row,
+                    "Interrupted clock occurrence. Reconcile the schedule before starting another model turn.").await;
+                continue;
+            }
+            Err(error) => {
+                eprintln!("(jeeves) cannot verify clock checkpoint ownership: {error}");
+                continue;
+            }
+            Ok(false) => {}
         }
         if row.run_id.is_some() && row.round_id.is_some() {
             let charged = match crate::task::contract::checkpoint_usage(&row.usage_json) {

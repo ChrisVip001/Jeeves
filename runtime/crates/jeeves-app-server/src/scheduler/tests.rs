@@ -573,6 +573,44 @@ mod gap_reconcile_tests {
     }
 
     #[tokio::test]
+    async fn a_clock_occurrence_owns_its_turn_even_with_an_active_session_task() {
+        let (_home, server, model) = boot(1).await;
+        server
+            .tasks
+            .create(jeeves_state::NewTask {
+                id: "other-task",
+                session_id: Some("schedule:brief"),
+                title: "unrelated owner",
+                acceptance_json: "[]",
+                goal_condition: None,
+                goal_draft: None,
+                budget_json: "{}",
+                max_rounds: 1,
+                cwd: None,
+                tier: None,
+            })
+            .await
+            .unwrap();
+        let task = job("brief", "0 8 * * *");
+        let due = at(2026, 9, 22, 8, 0);
+        crate::scheduler::fire(&server, &task, due).await.unwrap();
+        crate::scheduler::fire(&server, &task, due).await.unwrap();
+        assert_eq!(model.received.lock().unwrap().len(), 1);
+        let ledger: Vec<(String, Option<String>)> =
+            sqlx::query_as("SELECT turn_id, task_id FROM model_requests WHERE purpose='execution'")
+                .fetch_all(&server.pool)
+                .await
+                .unwrap();
+        assert_eq!(ledger, [("schedule:brief:2026-09-22T08:00".into(), None)]);
+        let runs: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM task_runs WHERE task_id='other-task'")
+                .fetch_one(&server.pool)
+                .await
+                .unwrap();
+        assert_eq!(runs, 0);
+    }
+
+    #[tokio::test]
     async fn a_trigger_missed_in_the_gap_runs_once() {
         let (_home, server, model) = boot(2).await;
         let brief = job("brief", "0 8 * * *");

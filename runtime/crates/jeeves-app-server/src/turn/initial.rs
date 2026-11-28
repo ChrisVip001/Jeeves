@@ -73,7 +73,7 @@ impl InitialExecution<'_> {
         self,
         server: &Server,
         resolved: Resolved,
-    ) -> Result<(), ErrorObject> {
+    ) -> Result<super::TurnOutcome, ErrorObject> {
         let Self {
             assignment,
             input,
@@ -275,9 +275,7 @@ impl InitialExecution<'_> {
                 decision: Some(decision),
             },
         )
-        .await?;
-
-        Ok(())
+        .await
     }
 }
 

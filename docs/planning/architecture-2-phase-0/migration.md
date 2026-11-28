@@ -182,3 +182,9 @@ A read-only export of schema 21 produced a 176-file bundle. Two independent offl
 ## 17. Research capability boundary
 
 The workbench and task entry points both call the research pack. Its optional store opens existing evidence by task ID. The host registers the pack directly and the pack still uses the runtime tool registry. Moving the domain rules did not change existing stored research records. [Registration](../../../runtime/crates/jeeves-app-server/src/turn/execution.rs) · [Pack](../../../runtime/crates/jeeves-research-pack/src/lib.rs) · [Evidence store](../../../runtime/crates/jeeves-state/src/research.rs)
+
+## 18. Clock ownership and file delivery
+
+A generic clock firing preserves its own session history and uses the occurrence key as its execution ID. The workbench, task queue and clock supply explicit origins to the same execution entry. An unrelated active task in that session cannot receive clock operations or model usage. Startup holds an interrupted clock turn for reconciliation. A committed output can finish delivery independently. [Entry](../../../runtime/crates/jeeves-app-server/src/turn/entry.rs) · [Clock regression](../../../runtime/crates/jeeves-app-server/src/scheduler/tests.rs)
+
+The file receiver uses the frozen result's digest and reads back the file before the Engine settles the wake. A 240,000-byte report survived loss of its local receipt. Moving the file before recovery held delivery until the exact file returned. No new generation or file publication occurred. [File receiver and recovery](../../../runtime/crates/jeeves-app-server/src/schedule_output.rs)

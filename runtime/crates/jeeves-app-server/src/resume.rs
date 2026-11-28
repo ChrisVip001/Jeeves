@@ -333,7 +333,7 @@ pub(crate) async fn resume_turn(
             recovered: true,
         };
         return match Box::pin(execution.execute(server, resolved)).await {
-            Ok(()) => true,
+            Ok(_) => true,
             Err(error) => {
                 eprintln!(
                     "(jeeves) recovered task preparation stopped: {}",

@@ -1,9 +1,9 @@
 //! One claimed schedule execution; output delivery never reruns the model turn.
 use super::{Delivery, Job, append_run_log, run_log_line};
-use crate::{EventSink, Frame, Server, run_turn};
+use crate::{EventSink, Server};
 use anyhow::Result;
 use chrono::NaiveDateTime;
-use jeeves_protocol::{RequestId, ServerNotification, TurnStartParams};
+use jeeves_protocol::TurnStartParams;
 use jeeves_state::schedule_completions::{ScheduleCompletion, ScheduleCompletions};
 
 pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Result<()> {
@@ -45,43 +45,31 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
         notify_target: target.as_deref(),
     };
     eprintln!("(jeeves) fired job '{}' ({})", job.name, job.cron);
-    let (sink, mut receiver) = EventSink::channel();
     let host = server.clone();
+    let key = format!("schedule:{}:{minute}", job.name);
     let params = TurnStartParams {
         session_id: Some(format!("schedule:{}", job.name)),
         message: job.prompt.clone(),
-        stream: Some(true),
         ..Default::default()
     };
-    let task =
-        tokio::spawn(async move { run_turn(&host, params, RequestId::Number(0), &sink).await });
-    let mut reply = String::new();
-    let mut review = false;
-    while let Some(frame) = receiver.recv().await {
-        match frame {
-            Frame::Notification(ServerNotification::TurnSuspended(_)) => review = true,
-            Frame::Notification(ServerNotification::TurnCompleted(done)) => {
-                review |= done.meta.interrupted
-                    || done
-                        .meta
-                        .goal_status
-                        .as_deref()
-                        .is_some_and(|status| !matches!(status, "satisfied" | "verified"));
-                reply = done.reply;
-                break;
-            }
-            _ => {}
-        }
-    }
-    let error = match task.await {
-        Ok(Ok(())) => None,
-        Ok(Err(error)) => Some(format!("Turn error: {}", error.message)),
-        Err(error) => Some(format!("Turn task failed: {error}")),
+    let task = tokio::spawn(async move {
+        crate::turn::execute_turn(
+            &host,
+            params,
+            &EventSink::channel().0,
+            crate::turn::Origin::Clock(&key),
+        )
+        .await
+    });
+    let (reply, review) = match task.await {
+        Ok(Ok(outcome)) => (outcome.reply, outcome.review),
+        Ok(Err(error)) => (
+            String::new(),
+            Some(format!("Turn error: {}", error.message)),
+        ),
+        Err(error) => (String::new(), Some(format!("Turn task failed: {error}"))),
     };
-    if error.is_some() || review {
-        let reason = error.unwrap_or_else(|| {
-            "Turn stopped without a confirmed outcome; reconcile external effects".into()
-        });
+    if let Some(reason) = review {
         rows.settle(ScheduleCompletion {
             status: "needs_attention",
             detail: &reason,

@@ -927,3 +927,43 @@ async fn a_failed_recovery_admission_emits_no_started_or_resumed_event() {
     );
     assert!(mock.received.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn claimed_clock_checkpoints_do_not_restart_as_conversation_turns() {
+    let mock = Arc::new(Mock::new(vec![
+        Mock::text("duplicate"),
+        Mock::text("duplicate"),
+    ]));
+    let (server, _) = server_with_path(Some(mock.clone())).await;
+    let rows = jeeves_state::schedule_completions::ScheduleCompletions::new(server.pool.clone());
+    let schedules = jeeves_state::Schedules::new(server.pool.clone());
+    for (name, turn) in [
+        ("legacy", "t-old-clock"),
+        ("current", "schedule:current:minute"),
+    ] {
+        schedules.ensure(name, true, "outbox").await.unwrap();
+        rows.admit(name, "minute", "a report", None).await.unwrap();
+        server
+            .checkpoints
+            .save(
+                turn,
+                &format!("schedule:{name}"),
+                "a report",
+                &crashed_working_memory(),
+                2,
+                r#"{"input_tokens":100,"output_tokens":20}"#,
+                None,
+            )
+            .await
+            .unwrap();
+    }
+    let (sink, _) = EventSink::channel();
+    resume::reconcile(&server, &sink).await;
+    for id in ["t-old-clock", "schedule:current:minute"] {
+        assert_eq!(
+            server.checkpoints.get(id).await.unwrap().unwrap().status,
+            "suspended"
+        );
+    }
+    assert!(mock.received.lock().unwrap().is_empty());
+}
