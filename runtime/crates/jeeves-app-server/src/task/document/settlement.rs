@@ -2,21 +2,15 @@ use super::*;
 use jeeves_engine::workflow::Receipt;
 use jeeves_state::verification::Verifications;
 use jeeves_state::{TaskStatus, Tasks};
-use jeeves_verification::verify::{Acceptance, Verifier};
+use jeeves_verification::verify::Verifier;
 
 pub(super) fn check_proposal(task: &TaskRow, run: &Run) -> Result<()> {
     let op = run.prepared()?;
-    for check in jeeves_verification::verify::parse_checked(&task.acceptance_json)
-        .map_err(anyhow::Error::msg)?
-    {
-        match check {
-            Acceptance::FileExists { path } if path == op.destination => {}
-            Acceptance::FileContains { path, pattern, min }
-                if path == op.destination && op.body.matches(&pattern).count() >= min => {}
-            _ => anyhow::bail!("Document proposal does not satisfy the requested file checks"),
-        }
-    }
-    Ok(())
+    let checks = jeeves_verification::verify::parse_checked(&task.acceptance_json)
+        .map_err(anyhow::Error::msg)?;
+    jeeves_document_pack::Contract::select(&checks)
+        .context("Unsupported document acceptance")?
+        .verify(&op.destination, &op.body)
 }
 
 pub(super) async fn finish(

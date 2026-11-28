@@ -1,0 +1,15 @@
+[package]
+name = "jeeves-document-pack"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Selection and deterministic verification for single-file document assignments"
+
+[dependencies]
+anyhow.workspace = true
+jeeves-verification.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

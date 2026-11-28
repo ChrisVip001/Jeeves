@@ -64,3 +64,26 @@ pub(in crate::task) async fn cancel(
     .await?;
     changed(server, sink, &task.id).await
 }
+
+pub(in crate::task) async fn activate_goal(server: &Server, task: &TaskRow) -> Result<bool> {
+    let mut run = load(&server.pool, &task.id).await?;
+    ensure!(
+        !matches!(
+            run.phase,
+            Phase::Dispatched | Phase::Delivered(_) | Phase::Denied
+        ),
+        "Delivery is already in progress or closed; use a follow-up for a new goal"
+    );
+    let mut tx = server.pool.begin().await?;
+    let changed = jeeves_state::Tasks::answer_goal_on(&mut tx, &task.id, true).await?;
+    if changed && run.phase == Phase::Approved {
+        let previous = run.revision;
+        run.resume_document(false)?;
+        ensure!(sqlx::query("UPDATE workbench_documents SET revision=?, checkpoint=?, grant_policy=NULL, offered_at=unixepoch()
+            WHERE task_id=? AND revision=? AND closed=0")
+            .bind(run.revision).bind(serde_json::to_string(&run)?).bind(&task.id).bind(previous)
+            .execute(&mut *tx).await?.rows_affected()==1, "Stale document grant");
+    }
+    tx.commit().await?;
+    Ok(changed)
+}

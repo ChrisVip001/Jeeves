@@ -2,6 +2,7 @@
 """Main conversation → document Engine → workbench review and download, with real process exits."""
 
 import argparse
+from dataclasses import dataclass
 from contextlib import closing, ExitStack, suppress
 from gateway_fixture import gateway
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,8 +30,28 @@ spec = importlib.util.spec_from_file_location(
 web = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(web)
 SOURCE = "盘点日期 2026-11-25；仓位 松塔；实物 37 件；差异 2 件；下次复核 12 月 3 日。"
-GOAL = "请在工作台新建一个可独立恢复的事项，只使用上传的盘点记录，写一份简短的中文交接摘要到 handover.md。正文保留仓位、实物件数和差异。唯一的验收条件是 handover.md 文件存在。主聊天只负责交办，交付前让我在事项里审阅全文。"
-DEST = "handover.md"
+@dataclass(frozen=True)
+class DocumentCase:
+    name: str
+    goal: str
+    proposal: str
+    checks: list
+
+
+MARKDOWN = DocumentCase(
+    "handover.md",
+    "请在工作台新建一个可独立恢复的事项，只使用上传的盘点记录，写一份简短的中文交接摘要到 handover.md。正文保留仓位、实物件数和差异。唯一的验收条件是 handover.md 文件存在。主聊天只负责交办，交付前让我在事项里审阅全文。",
+    "# 盘点交接\n松塔仓位实物 37 件，差异 2 件。",
+    [{"kind": "fileExists", "path": "handover.md"}],
+)
+INVENTORY = {"warehouse": "松塔", "units": 37, "difference": 2}
+STRUCTURED = DocumentCase(
+    "inventory.json",
+    "请在工作台新建独立事项，仅根据上传的盘点记录生成 inventory.json；只包含 warehouse（仓位名称）、units（实物件数）和 difference（差异件数）三个字段，件数用整数。验收条件是 inventory.json 在 JSON 指针 /difference 的数值等于 2，交付前在事项里让我审阅完整文件。",
+    json.dumps(INVENTORY, ensure_ascii=False),
+    [{"kind": "jsonEquals", "path": "inventory.json", "pointer": "/difference", "expectedJson": "2"}],
+)
+
 
 
 def wait_for(check, timeout=90):
@@ -100,7 +121,7 @@ class Model(BaseHTTPRequestHandler):
             assert messages[-1]["content"] == SOURCE
             name, arguments = (
                 "propose_delivery",
-                {"body": "# 盘点交接\n松塔仓位实物 37 件，差异 2 件。"},
+                {"body": self.server.document.proposal},
             )
         elif purpose == "document":
             name, arguments = "read_source", {}
@@ -112,9 +133,10 @@ class Model(BaseHTTPRequestHandler):
                     "items": [
                         {
                             "title": "库存交接",
-                            "instruction": GOAL,
+                            "instruction": self.server.document.goal,
                             "documentInputs": "uploadOnly",
-                            "acceptance": [{"kind": "fileExists", "path": DEST}],
+                            "acceptance": self.server.document.checks,
+                            **({"goal_draft": "盘点数字和字段须与来源一致"} if self.server.document is STRUCTURED else {}),
                         }
                     ],
                 },
@@ -182,7 +204,8 @@ class Model(BaseHTTPRequestHandler):
 
 
 class Runtime:
-    def __init__(self, home):
+    def __init__(self, home, document):
+        self.document = document
         self.home = home
         self.process = None
         self.owner_group = None
@@ -269,7 +292,7 @@ class Runtime:
         self.message = {
             "sessionId": "jeeves-main",
             "messageId": "inventory-01",
-            "message": f"（附件：{self.home}/{upload}）\n{GOAL}",
+            "message": f"（附件：{self.home}/{upload}）\n{self.document.goal}",
         }
         self.interact()
 
@@ -369,7 +392,8 @@ def exercise(home, model, mode, channel):
     )
     model.calls.clear()
     model.responses.clear()
-    rt = Runtime(home)
+    document = model.document
+    rt = Runtime(home, document)
     with ExitStack() as stack:
         stack.callback(rt.kill)
         rt.start()
@@ -381,20 +405,31 @@ def exercise(home, model, mode, channel):
             def ui(action, **fields):
                 return browser_action(workspace, cookie, channel, action, **fields)
 
-            rt.message = ui("assign", source=SOURCE, goal=GOAL)
+            rt.message = ui("assign", source=SOURCE, goal=document.goal)
         else:
             rt.assign()
         task, approval = rt.review()
         preview = approval["argsPreview"].split("\n\n", 1)[1]
-        assert (
-            "松塔" in preview
-            and re.search(r"37\s*件", preview)
-            and re.search(r"差异[^\n\d]{0,14}2\s*件", preview)
-        ), preview
-        assert not re.search(
-            r"(?:尚未|仍未|未曾|未|待|已)(?:被)?(?:处理|核对|解决|查明|对账)|查明原因|更新记录",
-            preview,
-        ), preview
+        if document is STRUCTURED:
+            assert json.loads(preview) == INVENTORY, preview
+        else:
+            assert (
+                "松塔" in preview
+                and re.search(r"37\s*件", preview)
+                and re.search(r"差异[^\n\d]{0,14}2\s*件", preview)
+            ), preview
+            assert not re.search(
+                r"(?:尚未|仍未|未曾|未|待|已)(?:被)?(?:处理|核对|解决|查明|对账)|查明原因|更新记录",
+                preview,
+            ), preview
+        if document is STRUCTURED:
+            draft = db(home, "state.db", "SELECT goal_draft FROM agent_tasks WHERE id=?", (task,))[0][0]
+            if draft:
+                rt.call("/api/task", {"action":"confirmGoal", "taskId":task, "accept": True})
+                assert not rt.approve(approval)["accepted"]
+                _, revised = rt.review()
+                assert draft in revised["reason"] and revised["argsPreview"] == approval["argsPreview"]
+                approval = revised
         calls = list(model.calls)
         assert "main" in calls and calls.count("document") >= 2
         rt.interact()
@@ -532,9 +567,9 @@ def exercise(home, model, mode, channel):
             home, "engine/inbox.sqlite", "SELECT body,receipt FROM documents"
         )[0]
         if channel:
-            assert ui("read", task=task, filename=DEST, document=preview)
+            assert ui("read", task=task, filename=document.name, document=preview)
         assert (
-            data["filename"] == DEST
+            data["filename"] == document.name
             and base64.b64decode(data["data"]) == preview.encode() == received.encode()
         )
         assert db(
@@ -619,12 +654,14 @@ def main():
         action="append",
     )
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--format", choices=["md", "json"], default="md")
     args = parser.parse_args()
     with (
         tempfile.TemporaryDirectory() as temp,
         ThreadingHTTPServer(("127.0.0.1", 0), Model) as model,
     ):
         root = (args.output or Path(temp)).resolve()
+        model.document = STRUCTURED if args.format == "json" else MARKDOWN
         model.live, model.calls, model.responses = args.live, [], []
         model.key = os.environ.pop("DEEPSEEK_API_KEY") if args.live else None
         threading.Thread(target=model.serve_forever, daemon=True).start()

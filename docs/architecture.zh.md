@@ -97,6 +97,7 @@ provider   → config, protocol
 memory     → provider, state
 agent      → provider
 research   → workspace
+document-pack → verification
 research-pack → evidence, state, tools
 verification → protocol, research, state, workspace
 tools      → evidence, memory, protocol, provider, schedule, state, tool-port, workspace
@@ -104,13 +105,15 @@ loop       → evidence, provider, tool-port, workspace
 tool-port  → evidence, provider
 mcp        → protocol, state, tools, workspace
 connector  → config, state, tools
-app-server → agent, config, connector, engine, engine-local, evidence, loop, mcp, memory, protocol, provider, research, research-pack, schedule, state, tools, verification, workspace
+app-server → agent, config, connector, document-pack, engine, engine-local, evidence, loop, mcp, memory, protocol, provider, research, research-pack, schedule, state, tools, verification, workspace
 ops        → config, connector, mcp, memory, protocol
 eval       → app-server, config, protocol, provider, state, tools
 cli        → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
 
 推理循环通过本回合的操作接口获取工具描述、只读并发规则、进度和结果未知信号。宿主将授权、资源租约和调用身份绑定到具体工具。大输出写入共享工作区的溢出存储。
+
+文档能力包选择单文件验收契约，并在人工审批前校验正文。收件后宿主独立读回工作区文件并执行验收。
 
 研究能力包负责解释商户价格和时刻表问题、收集网页观察并生成结论。宿主为长期任务提供研究存储，快速查询可在内存中完成。工具与执行循环通过独立证据库交换带类型的观察结果。
 

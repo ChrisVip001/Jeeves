@@ -3,7 +3,7 @@ mod approval;
 mod controls;
 mod settlement;
 pub(crate) use approval::{answer, pending};
-pub(super) use controls::{cancel, resume};
+pub(super) use controls::{activate_goal, cancel, resume};
 
 use crate::{EventSink, Server};
 use anyhow::{Context, Result, ensure};
@@ -49,23 +49,15 @@ pub(crate) async fn prepare(
     {
         return Ok(None);
     }
-    let Some(name) = checks.first().and_then(|check| check.path.as_deref()) else {
+    let checks = checks
+        .iter()
+        .map(jeeves_verification::verify::Acceptance::from_view)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(anyhow::Error::msg)?;
+    let Some(contract) = jeeves_document_pack::Contract::select(&checks) else {
         return Ok(None);
     };
-    let dest = Path::new(name);
-    if !matches!(
-        dest.components().collect::<Vec<_>>().as_slice(),
-        [Component::Normal(_)]
-    ) || dest.file_name().and_then(|n| n.to_str()) != Some(name)
-        || name.starts_with('.')
-        || !name.ends_with(".md")
-        || !checks.iter().all(|c| {
-            matches!(c.kind.as_str(), "fileExists" | "fileContains")
-                && c.path.as_deref() == Some(name)
-        })
-    {
-        return Ok(None);
-    }
+    let name = contract.destination;
     let attachments: Vec<_> = request
         .message
         .lines()
@@ -108,7 +100,7 @@ pub(crate) async fn prepare(
     };
     ensure!(
         sources == Some(Sources::UploadOnly),
-        "Specify documentInputs for a Markdown task with an uploaded text source"
+        "Specify documentInputs for a document task with an uploaded text source"
     );
     let source = super::files::read_upload(&home, day, filename)?;
     let permission = server
@@ -354,8 +346,12 @@ async fn drive(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
             )
             .client
         });
-        let driver = Some(Driver::ReAct {
+        let reviewed = approval::ReviewedModel {
             model: &model,
+            condition: task.goal_condition.as_deref(),
+        };
+        let driver = Some(Driver::ReAct {
+            model: &reviewed,
             route: &model.route,
         });
         tokio::select! {

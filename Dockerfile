@@ -17,6 +17,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY runtime/crates/jeeves-agent/Cargo.toml ./runtime/crates/jeeves-agent/
 COPY runtime/crates/jeeves-research-pack/Cargo.toml ./runtime/crates/jeeves-research-pack/
+COPY runtime/crates/jeeves-document-pack/Cargo.toml ./runtime/crates/jeeves-document-pack/
 COPY runtime/crates/jeeves-evidence/Cargo.toml ./runtime/crates/jeeves-evidence/
 COPY runtime/crates/jeeves-tool-port/Cargo.toml ./runtime/crates/jeeves-tool-port/
 COPY runtime/crates/jeeves-verification/Cargo.toml ./runtime/crates/jeeves-verification/

@@ -191,3 +191,7 @@ Phase 0 评审提出先在独立分支替换一个执行入口，覆盖 C01 的�
 通用时钟任务保留自身的会话历史，以触发键作为执行身份。工作台、任务队列与时钟向同一执行入口显式提供来源。同会话里的其他活动任务不会获得该时钟的操作或模型用量。启动时，中断的时钟回合等待核对；已有正文的任务可独立完成交付。[执行入口](../../../runtime/crates/jeeves-app-server/src/turn/entry.rs) · [时钟回归测试](../../../runtime/crates/jeeves-app-server/src/scheduler/tests.rs)
 
 文件接收端按照冻结正文的摘要核对文件，读回一致后 Engine 才结算唤醒记录。一份 240,000 字节的报告在本地回执丢失后恢复成功；若文件已被取走，交付停下等候核对，原文件放回后才完成。恢复期间未重新生成或发布文件。[文件接收与恢复](../../../runtime/crates/jeeves-app-server/src/schedule_output.rs)
+
+## 19. 结构化文档验收
+
+工作台沿用现有交办入口，把单份上传材料和 JSON 指针条件交给文档能力包。Engine 和 ReAct 适配器沿用原实现。脚本分别在收件前后中断，两次都只交付一次；确认草拟的完成条件后，原审批失效。两次真实模型诊断发现，模型同时草拟目标时会转入通用文件写入。修复后，一次新的 DeepSeek 验收发出 7 次成功请求，只交付一次。下载的 JSON 可解析，仓位为松塔，实物 37 件，差异 2 件。[文档契约](../../../runtime/crates/jeeves-document-pack/src/lib.rs) · [复验入口](../../../scripts/smoke-workbench-document.py)

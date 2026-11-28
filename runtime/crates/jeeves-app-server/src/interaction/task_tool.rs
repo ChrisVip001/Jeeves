@@ -125,7 +125,7 @@ pub(super) fn build(server: Server, p: InteractionStartParams, sink: EventSink) 
                         "properties": {
                             "title": {"type": "string", "description": "Short summary of the requested outcome in the human's language"},
                             "instruction": {"type": "string", "description": "Exact contiguous substring of the human's message"},
-                            "documentInputs": {"type":"string","enum":["uploadOnly","additionalContext"],"description":"For a Markdown deliverable based on an uploaded text file, specify uploadOnly when the uploaded text and copied instruction contain everything needed. Use additionalContext if it requires chat history, other sources, or other actions."},
+                            "documentInputs": {"type":"string","enum":["uploadOnly","additionalContext"],"description":"For a Markdown or JSON deliverable based on an uploaded text file, specify uploadOnly when the uploaded text and copied instruction contain everything needed. Use additionalContext if it requires chat history, other sources, or other actions."},
                             "acceptance": acceptance_schema(),
                             "after_task_ids": {"type":"array","maxItems":8,"uniqueItems":true,"items":{"type":"string"},"description":"Existing task IDs whose verified delivery the human explicitly asked to wait for"},
                             "goal_draft": {"type": "string", "description": "One sentence naming what must be true for this to count as done; takes effect only after the person confirms it. Omit when acceptance already measures the outcome."}
@@ -361,7 +361,7 @@ async fn start_one(
         p,
         item.document_inputs,
         &acceptance,
-        item.after_task_ids.is_empty() && item.goal_draft.is_none(),
+        item.after_task_ids.is_empty(),
     )
     .await
     .map_err(|e| e.to_string())?;

@@ -381,6 +381,14 @@ impl Tasks {
     /// the live goal condition; either way the draft is cleared, so a card never asks twice.
     /// Returns false when there was no draft to answer, or the row already has a goal.
     pub async fn confirm_goal_draft(&self, id: &str, accept: bool) -> Result<bool> {
+        Self::answer_goal_on(&mut *self.pool.acquire().await?, id, accept).await
+    }
+
+    pub async fn answer_goal_on(
+        conn: &mut sqlx::SqliteConnection,
+        id: &str,
+        accept: bool,
+    ) -> Result<bool> {
         let sql = if accept {
             "UPDATE agent_tasks SET goal_condition=goal_draft, goal_draft=NULL,
              updated_at=datetime('now') WHERE id=? AND goal_draft IS NOT NULL AND goal_condition IS NULL"
@@ -390,7 +398,7 @@ impl Tasks {
         };
         let changed = sqlx::query(sql)
             .bind(id)
-            .execute(&self.pool)
+            .execute(conn)
             .await?
             .rows_affected();
         Ok(changed == 1)

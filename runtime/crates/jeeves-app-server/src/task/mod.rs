@@ -914,15 +914,23 @@ pub(crate) async fn confirm_goal(
     sink: &EventSink,
     params: jeeves_protocol::TaskGoalConfirmParams,
 ) -> Result<TaskEnvelope, ErrorObject> {
+    let control = server.session_write_lock(&format!("task-control:{}", params.task_id));
+    let _guard = control.lock().await;
     let row = reload(server, &params.task_id).await?;
     if row.goal_draft.is_none() {
         return Err(invalid("this task has no drafted goal to answer"));
     }
-    let answered = server
-        .tasks
-        .confirm_goal_draft(&row.id, params.accept)
-        .await
-        .map_err(|e| invalid(format!("the answer was not recorded: {e}")))?;
+    let answered = if params.accept && document::owns(server, &row.id).await.map_err(internal)? {
+        document::activate_goal(server, &row)
+            .await
+            .map_err(|e| invalid(e.to_string()))?
+    } else {
+        server
+            .tasks
+            .confirm_goal_draft(&row.id, params.accept)
+            .await
+            .map_err(|e| invalid(format!("the answer was not recorded: {e}")))?
+    };
     if !answered {
         return Err(invalid(
             "the drafted goal was already answered; reload the task",

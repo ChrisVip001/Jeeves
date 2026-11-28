@@ -1381,6 +1381,7 @@ dependencies = [
  "jeeves-agent",
  "jeeves-config",
  "jeeves-connector",
+ "jeeves-document-pack",
  "jeeves-engine",
  "jeeves-engine-local",
  "jeeves-evidence",
@@ -1469,6 +1470,15 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "webpki-roots",
+]
+
+[[package]]
+name = "jeeves-document-pack"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "jeeves-verification",
+ "serde_json",
 ]
 
 [[package]]
