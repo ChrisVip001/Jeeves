@@ -49,9 +49,9 @@ pub async fn insert(
     sqlx::query("INSERT INTO browser_sessions(id,task_id,owner_session_id,status,origins_json,url,profile_id,provider) VALUES(lower(hex(randomblob(16))),?,?,'starting',?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET id=lower(hex(randomblob(16))),generation=generation+1,status='starting',origins_json=excluded.origins_json,url=excluded.url,profile_id=excluded.profile_id,provider=excluded.provider,title='',observed_at=NULL,error=NULL,updated_at=datetime('now') WHERE browser_sessions.status IN ('closed','needsAttention','starting')")
         .bind(task).bind(owner).bind(origins_json).bind(url).bind(profile_id).bind(provider)
         .execute(pool).await?;
-    Ok(get(pool, task)
+    get(pool, task)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("Browser session missing"))?)
+        .ok_or_else(|| anyhow::anyhow!("Browser session missing"))
 }
 
 pub async fn update(pool: &SqlitePool, row: &Row, expected: i32) -> Result<bool> {
