@@ -1,5 +1,7 @@
 //! Read-only, bounded delivery snapshots. The browser never reads a live workspace path.
-use crate::{Server, rpc_error::invalid};
+use crate::task_git;
+use crate::task_host::{TaskHost, invalid, narrow};
+use crate::task_worktree;
 use jeeves_protocol::{ErrorObject, TaskReviewCaptureParams, TaskReviewFile, TaskReviewView};
 use jeeves_state::{TaskRow, TaskStatus};
 use std::{
@@ -82,9 +84,7 @@ fn revision(value: &str) -> anyhow::Result<String> {
 
 fn blob(root: &Path, commit: &str, path: &str) -> anyhow::Result<Option<String>> {
     let object = format!("{commit}:{path}");
-    if super::git_checkpoint::git(root, &["cat-file", "-t", &object]).map_err(anyhow::Error::msg)?
-        != "blob"
-    {
+    if task_git::git(root, &["cat-file", "-t", &object]).map_err(anyhow::Error::msg)? != "blob" {
         return Ok(None);
     }
     Ok(read_output(root, &["cat-file", "blob", &object], FILE_LIMIT, false)?.and_then(text))
@@ -208,71 +208,62 @@ fn snapshot(root: &Path, base: String, result: Option<String>) -> anyhow::Result
     Ok(TaskReviewView {
         base_commit: base,
         result_commit: result,
-        omitted_files: crate::narrow((count - files.len()) as i64),
+        omitted_files: narrow((count - files.len()) as i64),
         files,
     })
 }
 
-async fn store(
-    server: &Server,
+async fn store<H: TaskHost>(
+    host: &H,
     task: &str,
     run: &str,
     view: &TaskReviewView,
 ) -> anyhow::Result<()> {
-    jeeves_state::reviews::store(
-        &server.engine.pool,
-        task,
-        run,
-        &serde_json::to_string(view)?,
-    )
-    .await?;
+    jeeves_state::reviews::store(host.pool(), task, run, &serde_json::to_string(view)?).await?;
     Ok(())
 }
 
-pub(super) async fn load(
-    server: &Server,
+pub async fn load<H: TaskHost>(
+    host: &H,
     task: &str,
     run: &str,
 ) -> anyhow::Result<Option<TaskReviewView>> {
-    let json = jeeves_state::reviews::load(&server.engine.pool, task, run).await?;
+    let json = jeeves_state::reviews::load(host.pool(), task, run).await?;
     Ok(json.map(|value| serde_json::from_str(&value)).transpose()?)
 }
 
-pub(super) async fn remember_base(server: &Server, task: &str, root: &Path) -> anyhow::Result<()> {
+pub async fn remember_base<H: TaskHost>(host: &H, task: &str, root: &Path) -> anyhow::Result<()> {
     let root = root.to_owned();
-    let base = tokio::task::spawn_blocking(move || {
-        super::git_checkpoint::git(&root, &["rev-parse", "HEAD"])
-    })
-    .await?
-    .map_err(anyhow::Error::msg)?;
-    jeeves_state::reviews::remember_base(&server.engine.pool, task, &base).await?;
+    let base = tokio::task::spawn_blocking(move || task_git::git(&root, &["rev-parse", "HEAD"]))
+        .await?
+        .map_err(anyhow::Error::msg)?;
+    jeeves_state::reviews::remember_base(host.pool(), task, &base).await?;
     Ok(())
 }
 
-pub(crate) async fn at_delivery(server: &Server, task: &TaskRow, run: &str) -> anyhow::Result<()> {
-    let base = jeeves_state::reviews::base(&server.engine.pool, &task.id).await?;
+pub async fn at_delivery<H: TaskHost>(host: &H, task: &TaskRow, run: &str) -> anyhow::Result<()> {
+    let base = jeeves_state::reviews::base(host.pool(), &task.id).await?;
     let Some(base) = base else { return Ok(()) };
-    let Some(root) = super::worktree::owned(&server.settings().home, Some(task)) else {
+    let Some(root) = task_worktree::owned(&host.home(), Some(task)) else {
         return Ok(());
     };
-    let branch = super::worktree::branch_of(&task.id);
+    let branch = task_worktree::branch_of(&task.id);
     let view = tokio::task::spawn_blocking(move || {
-        super::git_checkpoint::validate_root(&root, &branch).map_err(anyhow::Error::msg)?;
+        task_git::validate_root(&root, &branch).map_err(anyhow::Error::msg)?;
         snapshot(&root, base, None)
     })
     .await??;
-    store(server, &task.id, run, &view).await
+    store(host, &task.id, run, &view).await
 }
 
-pub(crate) async fn capture(
-    server: &Server,
+pub async fn capture<H: TaskHost>(
+    host: &H,
     params: TaskReviewCaptureParams,
 ) -> Result<TaskReviewView, ErrorObject> {
-    let lock = server.session_write_lock(&format!("task-control:{}", params.task_id));
+    let lock = host.session_write_lock(&format!("task-control:{}", params.task_id));
     let _guard = lock.lock().await;
-    let task = server
-        .engine
-        .tasks
+    let task = host
+        .tasks()
         .get(&params.task_id)
         .await
         .map_err(invalid)?
@@ -280,15 +271,14 @@ pub(crate) async fn capture(
     if task.status != TaskStatus::Done || task.current_turn_id.is_some() {
         return Err(invalid("Attach commits to a finished delivery"));
     }
-    let run = server
-        .engine
-        .completions
+    let run = host
+        .completions()
         .latest_delivery(&task.id)
         .await
         .map_err(invalid)?
         .and_then(|row| row.run_id)
         .ok_or_else(|| invalid("task has no recorded delivery run"))?;
-    if let Some(existing) = load(server, &task.id, &run).await.map_err(invalid)? {
+    if let Some(existing) = load(host, &task.id, &run).await.map_err(invalid)? {
         if existing.base_commit == params.base_commit
             && existing.result_commit.as_deref() == Some(&params.result_commit)
         {
@@ -299,8 +289,7 @@ pub(crate) async fn capture(
     let root = task.cwd.ok_or_else(|| invalid("task has no workspace"))?;
     let view = tokio::task::spawn_blocking(move || {
         let root = Path::new(&root).canonicalize()?;
-        let git =
-            |args: &[&str]| super::git_checkpoint::git(&root, args).map_err(anyhow::Error::msg);
+        let git = |args: &[&str]| task_git::git(&root, args).map_err(anyhow::Error::msg);
         anyhow::ensure!(
             git(&["rev-parse", "--show-toplevel"])? == root.to_string_lossy(),
             "task workspace must be the repository root"
@@ -322,9 +311,7 @@ pub(crate) async fn capture(
     .await
     .map_err(invalid)?
     .map_err(invalid)?;
-    store(server, &task.id, &run, &view)
-        .await
-        .map_err(invalid)?;
+    store(host, &task.id, &run, &view).await.map_err(invalid)?;
     Ok(view)
 }
 
@@ -336,7 +323,7 @@ mod tests {
     fn captures_added_modified_and_deleted_files_without_reading_the_new_checkout() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path();
-        let git = |args: &[&str]| super::super::git_checkpoint::git(dir, args).unwrap();
+        let git = |args: &[&str]| super::task_git::git(dir, args).unwrap();
         git(&["init"]);
         std::fs::write(dir.join("menu.txt"), "original\nshared\n").unwrap();
         std::fs::write(dir.join("retired.txt"), "old\n").unwrap();

@@ -15,7 +15,7 @@ use jeeves_protocol::{
 };
 use jeeves_state::TaskRow;
 
-use crate::{Server, rpc_error::internal, rpc_error::invalid};
+use crate::task_host::{TaskHost, internal, invalid};
 
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_FILES: usize = 50;
@@ -116,7 +116,7 @@ fn acceptance_paths(task: &TaskRow) -> impl Iterator<Item = String> {
         .filter_map(|condition| condition.path)
 }
 
-pub(super) async fn list(
+pub async fn list(
     home: PathBuf,
     task: TaskRow,
     mut files: Vec<ArtifactView>,
@@ -162,24 +162,22 @@ pub(super) async fn list(
     .map_err(internal)
 }
 
-pub(crate) async fn read(
-    server: &Server,
+pub async fn read<H: TaskHost>(
+    host: &H,
     p: TaskFileParams,
 ) -> Result<TaskFileResponse, ErrorObject> {
-    let task = server
-        .engine
-        .tasks
+    let task = host
+        .tasks()
         .get(&p.task_id)
         .await
         .map_err(internal)?
         .ok_or_else(|| invalid("Task not found"))?;
-    let entries = server
-        .engine
-        .artifacts
+    let entries = host
+        .artifacts()
         .list(&p.task_id, MAX_FILES as i64)
         .await
         .map_err(internal)?;
-    let home = server.settings().home;
+    let home = host.home();
     tokio::task::spawn_blocking(move || {
         let workspace = Workspace::open(&home, &task)
             .ok_or_else(|| invalid("Task has no managed workspace files"))?;
@@ -210,7 +208,7 @@ pub(crate) async fn read(
     .map_err(internal)?
 }
 
-pub(super) fn read_upload(home: &Path, day: &OsStr, name: &OsStr) -> anyhow::Result<String> {
+pub fn read_upload(home: &Path, day: &OsStr, name: &OsStr) -> anyhow::Result<String> {
     let dir = Dir::open_ambient_dir(home, ambient_authority())?
         .open_dir_nofollow("uploads")?
         .open_dir_nofollow(day)?;
@@ -229,7 +227,7 @@ pub(super) fn read_upload(home: &Path, day: &OsStr, name: &OsStr) -> anyhow::Res
     Ok(body)
 }
 
-pub(super) fn materialize(
+pub fn materialize(
     home: &Path,
     task: &TaskRow,
     name: &str,

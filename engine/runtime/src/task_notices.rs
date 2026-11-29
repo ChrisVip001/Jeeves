@@ -3,7 +3,7 @@ use anyhow::{Result, ensure};
 use jeeves_protocol::{ChannelNotice, ChannelNoticeAck, ChannelNoticeResponse};
 use sqlx::SqlitePool;
 
-pub(crate) async fn claim(pool: &SqlitePool, account: &str) -> Result<ChannelNoticeResponse> {
+pub async fn claim(pool: &SqlitePool, account: &str) -> Result<ChannelNoticeResponse> {
     let notice = jeeves_state::notices::claim(pool, account).await?.map(|n| {
         let label = match n.status.as_str() {
             "done" => "Done",
@@ -28,7 +28,7 @@ pub(crate) async fn claim(pool: &SqlitePool, account: &str) -> Result<ChannelNot
     Ok(ChannelNoticeResponse { notice })
 }
 
-pub(crate) async fn ack(pool: &SqlitePool, p: ChannelNoticeAck) -> Result<bool> {
+pub async fn ack(pool: &SqlitePool, p: ChannelNoticeAck) -> Result<bool> {
     ensure!(
         !p.remote_id.trim().is_empty() && p.remote_id.len() <= 256,
         "Invalid notice message ID"

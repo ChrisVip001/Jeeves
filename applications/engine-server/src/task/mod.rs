@@ -20,12 +20,14 @@
 pub(crate) mod document;
 #[cfg(not(feature = "assistant"))]
 use crate::headless::document;
-pub(crate) mod files;
+pub(crate) use jeeves_runtime::task_files as files;
 pub(crate) mod git_checkpoint;
-pub(crate) mod integration;
-pub(crate) mod notices;
-pub(crate) mod review;
-mod workspace;
+pub(crate) use jeeves_runtime::task_integration as integration;
+pub(crate) use jeeves_runtime::task_notices as notices;
+pub(crate) use jeeves_runtime::task_operations as operations;
+pub(crate) use jeeves_runtime::task_recovery as recovery;
+pub(crate) use jeeves_runtime::task_review as review;
+pub(crate) use jeeves_runtime::task_root as workspace;
 pub(crate) use jeeves_runtime::task_worktree as worktree;
 
 #[cfg(not(feature = "assistant"))]
@@ -764,7 +766,7 @@ pub(crate) async fn resume(
         ) {
             break;
         }
-        let checkpoint = crate::task::recovery::checkpoint(server, &row).await?;
+        let checkpoint = crate::task::recovery::checkpoint(&server.engine.pool, &row).await?;
         let turn_id = checkpoint
             .as_ref()
             .map(|cp| cp.turn_id.as_str())
@@ -840,7 +842,7 @@ async fn resume_ready(
             task: view(server, &row).await?,
         });
     }
-    let mut checkpoint = crate::task::recovery::checkpoint(server, &row).await?;
+    let mut checkpoint = crate::task::recovery::checkpoint(&server.engine.pool, &row).await?;
     if let Some(checkpoint) = &mut checkpoint {
         jeeves_runtime::waits::resume_checkpoint(&server.engine.pool, &row.id, checkpoint)
             .await
@@ -933,8 +935,6 @@ pub(crate) mod dispatch;
 
 pub(crate) mod handoff;
 pub(crate) mod inputs;
-pub(crate) mod operations;
-pub(crate) mod recovery;
 pub(crate) mod waits;
 
 #[cfg(test)]

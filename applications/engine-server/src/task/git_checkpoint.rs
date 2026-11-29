@@ -9,8 +9,6 @@ use jeeves_protocol::{
 use jeeves_runtime::task_git::{commit, validate_paths};
 use std::path::Path;
 
-pub(crate) use jeeves_runtime::task_git::{git, validate_root};
-
 fn rejected(message: impl ToString) -> ErrorObject {
     ErrorObject {
         code: codes::INVALID_PARAMS,

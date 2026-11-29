@@ -171,6 +171,36 @@ pub struct Server {
     pub(crate) host: HostConfig,
 }
 
+impl jeeves_runtime::task_host::TaskHost for Server {
+    fn pool(&self) -> &sqlx::sqlite::SqlitePool {
+        &self.engine.pool
+    }
+
+    fn tasks(&self) -> &jeeves_state::Tasks {
+        &self.engine.tasks
+    }
+
+    fn artifacts(&self) -> &jeeves_state::Artifacts {
+        &self.engine.artifacts
+    }
+
+    fn completions(&self) -> &jeeves_state::completions::Completions {
+        &self.engine.completions
+    }
+
+    fn home(&self) -> std::path::PathBuf {
+        self.settings().home
+    }
+
+    fn session_write_lock(&self, session_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.session_write_lock(session_id)
+    }
+
+    fn has_active_turn(&self, session_id: &str) -> bool {
+        !self.active_turns(Some(session_id)).is_empty()
+    }
+}
+
 impl jeeves_runtime::turn_context::TurnStores for Server {
     fn chat(&self) -> &jeeves_state::Chat {
         &self.engine.chat

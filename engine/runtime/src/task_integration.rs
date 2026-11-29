@@ -1,16 +1,24 @@
 //! A person links durable coding tasks and admits a specific child checkpoint.
 //! Git changes only the pending parent's worktree. The parent still runs its own final checks.
-use super::git_checkpoint::{git, validate_root};
-use super::{invalid, reload, worktree};
-use crate::{Server, rpc_error::internal};
+use crate::task_git::{git, validate_root};
+use crate::task_host::{TaskHost, internal, invalid};
+use crate::task_worktree as worktree;
 use jeeves_protocol::{ErrorObject, TaskGitCheckpointResponse, TaskIntegrateParams};
-use jeeves_state::TaskStatus;
+use jeeves_state::{TaskRow, TaskStatus};
 use jeeves_verification::verify::{Acceptance, parse_checked};
 use std::path::Path;
 
-pub(super) async fn parent_root(server: &Server, id: &str) -> Result<String, ErrorObject> {
-    let task = reload(server, id).await?;
-    let queued = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone())
+async fn reload<H: TaskHost>(host: &H, id: &str) -> Result<TaskRow, ErrorObject> {
+    host.tasks()
+        .get(id)
+        .await
+        .map_err(internal)?
+        .ok_or_else(|| invalid("no such task"))
+}
+
+pub async fn parent_root<H: TaskHost>(host: &H, id: &str) -> Result<String, ErrorObject> {
+    let task = reload(host, id).await?;
+    let queued = jeeves_state::dispatch::TaskDispatch::new(host.pool().clone())
         .get(id)
         .await
         .map_err(internal)?
@@ -27,7 +35,7 @@ pub(super) async fn parent_root(server: &Server, id: &str) -> Result<String, Err
             "declare a final command check before attaching coding children",
         ));
     }
-    let (root, branch) = worktree::of(&server.settings().home, id, task.cwd.as_deref())
+    let (root, branch) = worktree::of(&host.home(), id, task.cwd.as_deref())
         .ok_or_else(|| invalid("a coding parent needs a managed worktree"))?;
     let path = root.clone();
     tokio::task::spawn_blocking(move || validate_root(Path::new(&path), &branch))
@@ -37,8 +45,8 @@ pub(super) async fn parent_root(server: &Server, id: &str) -> Result<String, Err
     Ok(root)
 }
 
-pub(crate) async fn require_integrated(server: &Server, id: &str) -> Result<(), ErrorObject> {
-    let next = jeeves_state::tasks::unintegrated_child(&server.engine.pool, id)
+pub async fn require_integrated<H: TaskHost>(host: &H, id: &str) -> Result<(), ErrorObject> {
+    let next = jeeves_state::tasks::unintegrated_child(host.pool(), id)
         .await
         .map_err(internal)?;
     if let Some(child) = next {
@@ -81,8 +89,8 @@ fn merge(
     git(parent, &["rev-parse", "HEAD"])
 }
 
-pub(crate) async fn integrate(
-    server: &Server,
+pub async fn integrate<H: TaskHost>(
+    host: &H,
     p: TaskIntegrateParams,
 ) -> Result<TaskGitCheckpointResponse, ErrorObject> {
     if !p.confirmed || p.parent_task_id == p.child_task_id {
@@ -90,10 +98,10 @@ pub(crate) async fn integrate(
     }
     let mut ids = [&p.parent_task_id, &p.child_task_id];
     ids.sort();
-    let first = server.session_write_lock(&format!("task-control:{}", ids[0]));
-    let second = server.session_write_lock(&format!("task-control:{}", ids[1]));
+    let first = host.session_write_lock(&format!("task-control:{}", ids[0]));
+    let second = host.session_write_lock(&format!("task-control:{}", ids[1]));
     let (_first, _second) = (first.lock().await, second.lock().await);
-    let child = reload(server, &p.child_task_id).await?;
+    let child = reload(host, &p.child_task_id).await?;
     if child.parent_task_id.as_deref() != Some(&p.parent_task_id)
         || child.status != TaskStatus::Done
     {
@@ -101,10 +109,9 @@ pub(crate) async fn integrate(
             "integration requires a completed child belonging to this parent",
         ));
     }
-    let root = parent_root(server, &p.parent_task_id).await?;
-    let (child_root, branch) =
-        worktree::of(&server.settings().home, &child.id, child.cwd.as_deref())
-            .ok_or_else(|| invalid("child worktree unavailable"))?;
+    let root = parent_root(host, &p.parent_task_id).await?;
+    let (child_root, branch) = worktree::of(&host.home(), &child.id, child.cwd.as_deref())
+        .ok_or_else(|| invalid("child worktree unavailable"))?;
     let expected = p.commit.clone();
     let merged = tokio::task::spawn_blocking(move || {
         merge(Path::new(&root), Path::new(&child_root), &branch, &expected)
@@ -112,7 +119,7 @@ pub(crate) async fn integrate(
     .await
     .map_err(internal)?
     .map_err(invalid)?;
-    let mut tx = server.engine.pool.begin().await.map_err(internal)?;
+    let mut tx = host.pool().begin().await.map_err(internal)?;
     let changed = jeeves_state::tasks::record_integration(&mut tx, &child.id, &p.commit)
         .await
         .map_err(internal)?;

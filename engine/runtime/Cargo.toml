@@ -14,6 +14,8 @@ doctest = false
 [dependencies]
 anyhow.workspace = true
 base64 = "0.22"
+cap-fs-ext = "4.0.3"
+cap-std = "4.0.3"
 chrono.workspace = true
 jeeves-config.workspace = true
 jeeves-engine.workspace = true

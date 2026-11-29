@@ -1,11 +1,13 @@
 //! Human reconciliation records evidence without executing tools or authorizing continuation.
-use crate::{EventSink, Server};
+use crate::events::EventSink;
+use crate::task_host::{TaskHost, notify};
+use crate::task_recovery;
 use jeeves_protocol::{
     ErrorObject, TaskOperationsResponse, TaskReconcileParams, ToolOperationView, codes,
 };
 use jeeves_state::operations::ToolOperations;
 
-pub(crate) fn invalid(error: impl std::fmt::Display) -> ErrorObject {
+pub fn invalid(error: impl std::fmt::Display) -> ErrorObject {
     ErrorObject {
         code: codes::INVALID_PARAMS,
         message: format!("Operation reconciliation rejected: {error}"),
@@ -13,36 +15,32 @@ pub(crate) fn invalid(error: impl std::fmt::Display) -> ErrorObject {
     }
 }
 
-pub(crate) async fn inspect(
-    server: &Server,
+pub async fn inspect<H: TaskHost>(
+    host: &H,
     task_id: &str,
 ) -> Result<TaskOperationsResponse, ErrorObject> {
-    let lock = server.session_write_lock(&format!("task-control:{task_id}"));
+    let lock = host.session_write_lock(&format!("task-control:{task_id}"));
     let _guard = lock.lock().await;
-    inspect_inner(server, task_id).await
+    inspect_inner(host, task_id).await
 }
 
-async fn inspect_inner(
-    server: &Server,
+async fn inspect_inner<H: TaskHost>(
+    host: &H,
     task_id: &str,
 ) -> Result<TaskOperationsResponse, ErrorObject> {
-    let task = server
-        .engine
-        .tasks
+    let task = host
+        .tasks()
         .get(task_id)
         .await
         .map_err(invalid)?
         .ok_or_else(|| invalid("Task is unavailable"))?;
-    let checkpoint = crate::task::recovery::checkpoint(server, &task).await?;
-    jeeves_runtime::lifecycle::restore_intents(
-        &server.engine.pool,
-        &task,
-        checkpoint.as_ref(),
-        |session| !server.active_turns(Some(session)).is_empty(),
-    )
+    let checkpoint = task_recovery::checkpoint(host.pool(), &task).await?;
+    crate::lifecycle::restore_intents(host.pool(), &task, checkpoint.as_ref(), |session| {
+        host.has_active_turn(session)
+    })
     .await
     .map_err(invalid)?;
-    let rows = ToolOperations::new(server.engine.pool.clone())
+    let rows = ToolOperations::new(host.pool().clone())
         .list(task_id)
         .await
         .map_err(invalid)?;
@@ -64,7 +62,7 @@ async fn inspect_inner(
     })
 }
 
-pub(crate) fn operation_view(
+pub fn operation_view(
     row: jeeves_state::operations::OperationRow,
     checkpoint_digest: Option<String>,
 ) -> Result<ToolOperationView, ErrorObject> {
@@ -91,32 +89,32 @@ pub(crate) fn operation_view(
     })
 }
 
-pub(crate) fn reconciled_messages(
+pub fn reconciled_messages(
     cp: &jeeves_state::CheckpointRow,
     operation: &jeeves_state::operations::OperationRow,
     digest: &str,
     resolution: &str,
     evidence: &str,
 ) -> Result<String, ErrorObject> {
-    jeeves_runtime::recovery::reconciled_messages(cp, operation, digest, resolution, evidence)
+    crate::recovery::reconciled_messages(cp, operation, digest, resolution, evidence)
         .map_err(invalid)
 }
 
-pub(crate) async fn reconcile(
-    server: &Server,
+pub async fn reconcile<H: TaskHost>(
+    host: &H,
     sink: &EventSink,
     params: TaskReconcileParams,
 ) -> Result<TaskOperationsResponse, ErrorObject> {
-    let lock = server.session_write_lock(&format!("task-control:{}", params.task_id));
+    let lock = host.session_write_lock(&format!("task-control:{}", params.task_id));
     let _guard = lock.lock().await;
-    jeeves_runtime::lifecycle::reconcile(
-        &server.engine.pool,
+    crate::lifecycle::reconcile(
+        host.pool(),
         &params.task_id,
         &params.operation_id,
         &params.checkpoint_digest,
         params.resolution.as_str(),
         &params.evidence,
-        |session| !server.active_turns(Some(session)).is_empty(),
+        |session| host.has_active_turn(session),
     )
     .await
     .map_err(invalid)?;
@@ -124,18 +122,12 @@ pub(crate) async fn reconcile(
         "(jeeves) operation {} reconciled by the user; task remains stopped",
         params.operation_id
     );
-    if let Some(task) = server
-        .engine
-        .tasks
-        .get(&params.task_id)
-        .await
-        .map_err(invalid)?
-    {
-        crate::task::notify(
+    if let Some(task) = host.tasks().get(&params.task_id).await.map_err(invalid)? {
+        notify(
             sink,
             &task,
             Some("Operation reconciled; execution remains stopped"),
         );
     }
-    inspect_inner(server, &params.task_id).await
+    inspect_inner(host, &params.task_id).await
 }
