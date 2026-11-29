@@ -15,55 +15,60 @@ WORKDIR /src
 # Manifests first, with stub sources: the dependency layer is cached by Docker, so a code
 # change does not rebuild every dependency.
 COPY Cargo.toml Cargo.lock ./
-COPY runtime/crates/jeeves-agent/Cargo.toml ./runtime/crates/jeeves-agent/
-COPY runtime/crates/jeeves-react-runtime/Cargo.toml ./runtime/crates/jeeves-react-runtime/
-COPY runtime/crates/jeeves-research-pack/Cargo.toml ./runtime/crates/jeeves-research-pack/
-COPY runtime/crates/jeeves-document-pack/Cargo.toml ./runtime/crates/jeeves-document-pack/
-COPY runtime/crates/jeeves-records-pack/Cargo.toml ./runtime/crates/jeeves-records-pack/
-COPY runtime/crates/jeeves-assistant/Cargo.toml ./runtime/crates/jeeves-assistant/
-COPY runtime/crates/jeeves-evidence/Cargo.toml ./runtime/crates/jeeves-evidence/
-COPY runtime/crates/jeeves-tool-port/Cargo.toml ./runtime/crates/jeeves-tool-port/
-COPY runtime/crates/jeeves-verification/Cargo.toml ./runtime/crates/jeeves-verification/
-COPY runtime/crates/jeeves-research/Cargo.toml ./runtime/crates/jeeves-research/
-COPY runtime/crates/jeeves-app-server/Cargo.toml ./runtime/crates/jeeves-app-server/
-COPY runtime/crates/jeeves-cli/Cargo.toml ./runtime/crates/jeeves-cli/
-COPY runtime/crates/jeeves-config/Cargo.toml ./runtime/crates/jeeves-config/
-COPY runtime/crates/jeeves-connector/Cargo.toml ./runtime/crates/jeeves-connector/
-COPY runtime/crates/jeeves-engine-local/Cargo.toml ./runtime/crates/jeeves-engine-local/
-COPY runtime/crates/jeeves-engine/Cargo.toml ./runtime/crates/jeeves-engine/
-COPY runtime/crates/jeeves-eval/Cargo.toml ./runtime/crates/jeeves-eval/
-COPY runtime/crates/jeeves-loop/Cargo.toml ./runtime/crates/jeeves-loop/
-COPY runtime/crates/jeeves-mcp/Cargo.toml ./runtime/crates/jeeves-mcp/
-COPY runtime/crates/jeeves-memory/Cargo.toml ./runtime/crates/jeeves-memory/
-COPY runtime/crates/jeeves-ops/Cargo.toml ./runtime/crates/jeeves-ops/
+COPY engine/agent/Cargo.toml ./engine/agent/
+COPY engine/runtime/Cargo.toml ./engine/runtime/
+COPY capabilities/research-pack/Cargo.toml ./capabilities/research-pack/
+COPY capabilities/document-pack/Cargo.toml ./capabilities/document-pack/
+COPY capabilities/records-pack/Cargo.toml ./capabilities/records-pack/
+COPY applications/assistant/Cargo.toml ./applications/assistant/
+COPY engine/evidence/Cargo.toml ./engine/evidence/
+COPY engine/tool-port/Cargo.toml ./engine/tool-port/
+COPY engine/verification/Cargo.toml ./engine/verification/
+COPY capabilities/research/Cargo.toml ./capabilities/research/
+COPY applications/engine-server/Cargo.toml ./applications/engine-server/
+COPY clients/cli/Cargo.toml ./clients/cli/
+COPY infrastructure/config/Cargo.toml ./infrastructure/config/
+COPY infrastructure/connectors/Cargo.toml ./infrastructure/connectors/
+COPY applications/engine-local/Cargo.toml ./applications/engine-local/
+COPY engine/kernel/Cargo.toml ./engine/kernel/
+COPY evaluation/runner/Cargo.toml ./evaluation/runner/
+COPY engine/loop/Cargo.toml ./engine/loop/
+COPY infrastructure/mcp/Cargo.toml ./infrastructure/mcp/
+COPY infrastructure/memory/Cargo.toml ./infrastructure/memory/
+COPY infrastructure/ops/Cargo.toml ./infrastructure/ops/
 COPY protocol/Cargo.toml ./protocol/
 COPY protocol/noop-macros/Cargo.toml ./protocol/noop-macros/
 COPY protocol/settings/Cargo.toml ./protocol/settings/
-COPY runtime/crates/jeeves-provider/Cargo.toml ./runtime/crates/jeeves-provider/
+COPY infrastructure/providers/Cargo.toml ./infrastructure/providers/
 
-COPY runtime/crates/jeeves-schedule/Cargo.toml ./runtime/crates/jeeves-schedule/
-COPY runtime/crates/jeeves-workspace/Cargo.toml ./runtime/crates/jeeves-workspace/
-COPY runtime/crates/jeeves-state/Cargo.toml ./runtime/crates/jeeves-state/
-COPY runtime/crates/jeeves-tools/Cargo.toml ./runtime/crates/jeeves-tools/
+COPY engine/schedule/Cargo.toml ./engine/schedule/
+COPY infrastructure/workspace/Cargo.toml ./infrastructure/workspace/
+COPY infrastructure/storage/Cargo.toml ./infrastructure/storage/
+COPY infrastructure/tools/Cargo.toml ./infrastructure/tools/
 # Every library crate gets an empty lib.rs and the CLI an empty main. Our own stub crates
 # may fail to link against each other; `|| true` is fine because only the dependency
 # artefacts are wanted from this step.
-RUN for crate in runtime/crates/jeeves-*/ protocol/ protocol/noop-macros/ protocol/settings/; do mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
-    && rm runtime/crates/jeeves-cli/src/lib.rs \
-    && echo 'fn main() {}' > runtime/crates/jeeves-cli/src/main.rs \
+RUN for crate in engine/*/ infrastructure/config/ infrastructure/providers/ infrastructure/storage/ infrastructure/memory/ infrastructure/tools/ infrastructure/mcp/ infrastructure/connectors/ infrastructure/workspace/ infrastructure/ops/ capabilities/*/ applications/*/ clients/cli/ evaluation/runner/ protocol/ protocol/noop-macros/ protocol/settings/; do mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
+    && rm clients/cli/src/lib.rs \
+    && echo 'fn main() {}' > clients/cli/src/main.rs \
     && cargo build --release --locked -p jeeves-cli || true
 # Then the real sources on top. Touch them: COPY keeps the context's mtimes, which can be
 # older than the stubs, and cargo would then keep the stub builds.
-COPY runtime ./runtime
+COPY engine ./engine
+COPY infrastructure ./infrastructure
+COPY capabilities ./capabilities
+COPY applications ./applications
+COPY clients ./clients
+COPY evaluation ./evaluation
 COPY protocol ./protocol
-RUN find runtime protocol -path '*/src/*.rs' -exec touch {} + \
+RUN find engine infrastructure capabilities applications clients evaluation protocol -path '*/src/*.rs' -exec touch {} + \
     && cargo build --release --locked -p jeeves-cli
 
 FROM node:22-trixie-slim AS channels
 WORKDIR /src
 COPY package.json package-lock.json ./
-COPY web/package.json ./web/
-COPY executors/browser/package.json ./executors/browser/
+COPY clients/web/package.json ./clients/web/
+COPY infrastructure/executors/browser/package.json ./infrastructure/executors/browser/
 COPY integrations/channels ./integrations/channels
 RUN npm ci --omit=dev --workspace @jeeves/channels
 
@@ -71,9 +76,9 @@ FROM golang:1.26-bookworm AS relay
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY internal/cloudkit ./internal/cloudkit
-COPY gateway ./gateway
-RUN CGO_ENABLED=0 go build -trimpath -o /out/jeeves-desktop-relay ./gateway
+COPY platform/internal/cloudkit ./platform/internal/cloudkit
+COPY platform/gateway ./platform/gateway
+RUN CGO_ENABLED=0 go build -trimpath -o /out/jeeves-desktop-relay ./platform/gateway
 
 # ---- Runtime ---------------------------------------------------------------
 # Node 22 is here for the chat gateway the Runtime hosts (Settings -> Connections).

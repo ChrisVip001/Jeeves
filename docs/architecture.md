@@ -26,7 +26,7 @@ Platform differences live only in the shell/adapter: no `#[cfg(target_os = …)]
 checks or state in the engine, and no shell importing another shell. The only engine
 exceptions are the two OS-capability adapters allowlisted by `check_architecture` (credential
 storage in `jeeves-config` and the OAuth browser in `jeeves-connector`); adding another needs
-a reason in AGENTS.md. All WebView frontends live under `web/` and share the dashboard's
+a reason in AGENTS.md. All WebView frontends live under `clients/web/` and share the dashboard's
 `src/ui` components and generated protocol types. Native mobile shells will reuse the same
 engine and contract through FFI, not the Vue components: adding a platform adds a shell, never
 a second engine.
@@ -34,8 +34,8 @@ a second engine.
 ## Multi-tenancy
 
 A tenant has one workspace with a Rust Runtime started on demand. The ingress forwards client
-traffic to the [Go unified gateway](../gateway/README.md), which owns user
-accounts, sessions and Runtime routing. The private [Go control plane](../control-plane/README.md)
+traffic to the [Go unified gateway](../platform/gateway/README.md), which owns user
+accounts, sessions and Runtime routing. The private [Go control plane](../platform/control-plane/README.md)
 reconciles one Pod and one persistent volume per tenant and meters platform model usage. The
 Runtime retains chat, tasks, checkpoints, memory and outputs in its own `JEEVES_HOME`. A source
 installation runs the same gateway and Runtime on loopback through `just local-up`.
@@ -74,16 +74,16 @@ Cargo, Go and npm use their workspace or module manifests at the repository root
 
 | Source | Responsibility |
 | --- | --- |
-| [gateway/](../gateway/README.md) | Public Go entry for sign-in, account sessions, workspace routing and device pairing. Serves the Web build. |
-| [control-plane/](../control-plane/README.md) | Private Go service for tenant provisioning, resource limits and hosted model metering. |
-| [internal/cloudkit/](../internal/cloudkit) | Shared Go code for HTTP, persistence and Runtime endpoints. |
-| [runtime/crates/](../runtime/crates) | Rust execution engine, persistent state, private HTTP API, CLI and eval runner. |
+| [platform/gateway/](../platform/gateway/README.md) | Public Go entry for sign-in, account sessions, workspace routing and device pairing. Serves the Web build. |
+| [platform/control-plane/](../platform/control-plane/README.md) | Private Go service for tenant provisioning, resource limits and hosted model metering. |
+| [platform/internal/cloudkit/](../platform/internal/cloudkit) | Shared Go code for HTTP, persistence and Runtime endpoints. |
+| [engine/ / infrastructure/](../engine/, infrastructure/, capabilities/, applications/) | Rust execution engine, persistent state, private HTTP API, CLI and eval runner. |
 | [protocol/](../protocol) | Rust wire types, checked-in JSON Schema and TypeScript bindings, plus shared TypeScript event transport helpers. |
-| [web/](../web) · [desktop/](../desktop) | Browser and iOS PWA workbench, plus the Tauri Mac device app and source-development shell. |
+| [clients/web/](../clients/web) · [clients/desktop/](../clients/desktop) | Browser and iOS PWA workbench, plus the Tauri Mac device app and source-development shell. |
 | [integrations/channels/](../integrations/channels) | Feishu and Telegram adapters and their Node Runtime client in `runtime-client/`. |
-| [executors/browser/](../executors/browser) | Task browser worker launched and supervised by the Runtime. |
+| [infrastructure/executors/browser/](../infrastructure/executors/browser) | Task browser worker launched and supervised by the Runtime. |
 
-Inside `runtime/crates/jeeves-app-server`, `server/` holds shared server state (`runtime.rs` boot and recovery,
+Inside `applications/engine-server`, `server/` holds shared server state (`runtime.rs` boot and recovery,
 `tools.rs` tool assembly, `controls.rs` approvals, capacity and active-turn control,
 `settings.rs` configuration access); `dispatch.rs` and `stdio.rs` route JSON-RPC methods;
 `turn/` is one turn (entry, execution, finalization, history, prompt assembly,
@@ -128,7 +128,7 @@ cli        → app-server, config, connector, engine-local, eval, mcp, memory, o
 
 Schema 39 pins a task run to its executor at admission. Both workbench strategies commit the same task, run and start event with their own checkpoint. Startup selects work from one SQLite snapshot. Chat and RPC decisions resolve the executor from the run. The tool gateway for general ReAct work and the reviewed delivery driver both pass through Engine dispatch admission and observation confirmation. General work stores individual tool observations. Reviewed deliveries retain the approved bytes and receiver readback. Both commit task completion, the run event and the owner receipt together before waking dependants.
 
-The standalone Engine and workbench call `jeeves-react-runtime::Round::execute` for general ReAct tasks. Its lifecycle commands admit the task and original checkpoint atomically, check ownership on recovery, and bind human evidence to the stopped operation and checkpoint digest. Its settlement command records the terminal run, task and delivery receipt. The same crate binds model metering, session policy and tool execution. [Lifecycle commands](../runtime/crates/jeeves-react-runtime/src/lifecycle.rs) · [Settlement](../runtime/crates/jeeves-react-runtime/src/settlement.rs) The standalone command supplies the local identity, configured MCP connections and approval input. The workbench supplies its session, approval cards, device integrations and task events. [Standalone general tool tasks](operations.md#standalone-general-tool-tasks)
+The standalone Engine and workbench call `jeeves-react-runtime::Round::execute` for general ReAct tasks. Its lifecycle commands admit the task and original checkpoint atomically, check ownership on recovery, and bind human evidence to the stopped operation and checkpoint digest. Its settlement command records the terminal run, task and delivery receipt. The same crate binds model metering, session policy and tool execution. [Lifecycle commands](../engine/runtime/src/lifecycle.rs) · [Settlement](../engine/runtime/src/settlement.rs) The standalone command supplies the local identity, configured MCP connections and approval input. The workbench supplies its session, approval cards, device integrations and task events. [Standalone general tool tasks](operations.md#standalone-general-tool-tasks)
 
 Tests additionally allow `loop → state, tools` and `eval → memory`. `engine` owns live execution slots, per-session exclusion and the operation, review, reconciliation and settlement rules for standalone document runs. `engine-local` supplies the strategies, SQLite checkpoints and separate receiving inbox. It builds and runs independently. For a workbench single-upload Markdown assignment, app-server binds the conversation handoff and Engine checkpoint in one task transaction. The host supplies the workbench approval and result views. The Engine drives the run using the same receiver as its standalone command. Scheduled private and Feishu text reminders use the same Engine copy strategy and occurrence journal. Feishu research reports use single-attempt generation in the same Engine. The journal commits the verified excerpts and model reservation before the request, then commits the proposal and its report body together. Each receiver supplies its approval policy and evidence of delivery. The Feishu adapter persists the send attempt before POST and reads the remote message by ID. [Standalone document execution](operations.md#standalone-document-execution) [Dependency rules](../scripts/check_architecture.py)
 
@@ -136,9 +136,9 @@ The reasoning loop receives a turn-scoped operation gateway with tool schemas, r
 
 The document pack selects a single-file contract and verifies the proposed bytes before human review. The host independently reads and checks the received workspace file.
 
-The public research pack owns question parsing, observed page bodies, citation validation and report rendering. The shared ReAct adapter opens its registered procedure for both hosts. Quick replies use an in-memory session. Durable reports keep evidence per Run, with an explicit parent link for a requested continuation of incomplete work. The loop exposes observation and output controls to its caller. [Registered procedure](../runtime/crates/jeeves-react-runtime/src/public_research.rs) · [Run evidence schema](../runtime/crates/jeeves-state/migrations/0001_init.sql)
+The public research pack owns question parsing, observed page bodies, citation validation and report rendering. The shared ReAct adapter opens its registered procedure for both hosts. Quick replies use an in-memory session. Durable reports keep evidence per Run, with an explicit parent link for a requested continuation of incomplete work. The loop exposes observation and output controls to its caller. [Registered procedure](../engine/runtime/src/public_research.rs) · [Run evidence schema](../infrastructure/storage/migrations/0001_init.sql)
 
-For registered research procedures, the shared ReAct adapter resolves a versioned declaration, binds its digest at admission, and projects only its owner-authorized source calls. The shared task driver checks mapped evidence against Run operations before final delivery. Topic-specific rules and source mappings live in the installed declaration. [Pack registration](../runtime/crates/jeeves-react-runtime/src/capability_pack.rs) · [Evidence verification](../runtime/crates/jeeves-react-runtime/src/evidence_scope.rs)
+For registered research procedures, the shared ReAct adapter resolves a versioned declaration, binds its digest at admission, and projects only its owner-authorized source calls. The shared task driver checks mapped evidence against Run operations before final delivery. Topic-specific rules and source mappings live in the installed declaration. [Pack registration](../engine/runtime/src/capability_pack.rs) · [Evidence verification](../engine/runtime/src/evidence_scope.rs)
 
 Dependencies point one way and never cycle. `jeeves-eval` drives the core through the same
 public API (`Server`, `run_turn`, `install_provider`) as every client: whatever an eval can
@@ -170,7 +170,7 @@ user message
 
 The full notification set is in [protocol.md](protocol.md#turnstart-notification-sequence).
 
-Both hosts use the [shared round driver](../runtime/crates/jeeves-react-runtime/src/driver.rs) to measure the result, decide on correction or self-check, and judge a human goal condition. A [single transaction](../runtime/crates/jeeves-react-runtime/src/round_ledger.rs) binds the check evidence to the next round, its feedback, the self-check marker and consecutive stalls. A restart resumes from that boundary. The workbench supplies an authorized command runner when applicable.
+Both hosts use the [shared round driver](../engine/runtime/src/driver.rs) to measure the result, decide on correction or self-check, and judge a human goal condition. A [single transaction](../engine/runtime/src/round_ledger.rs) binds the check evidence to the next round, its feedback, the self-check marker and consecutive stalls. A restart resumes from that boundary. The workbench supplies an authorized command runner when applicable.
 
 Consecutive acceptance and goal rounds carry the original human assignment alongside the latest feedback. The checkpoint stores the assignment separately from the current model transcript so recovery can continue the correct round and preserve the user’s request in history.
 
@@ -278,7 +278,7 @@ Protocol details: [protocol.md](protocol.md#main-human-interaction).
 ### Evaluation (jeeves-eval)
 
 Deterministic evals drive the same `run_turn` in-process with a scripted model: offline, 0/1,
-reproducible, scenarios in `evals/deterministic/*.jsonl`. **Every applicable case outside a declared known gap must pass**
+reproducible, scenarios in `evaluation/evals/deterministic/*.jsonl`. **Every applicable case outside a declared known gap must pass**
 (the exit code of `jeeves eval`). A broken case setup fails the gate even when marked as a known gap. Report storage is best effort. The judge has a real model answer and a cheaper model grade
 0-10 against a rubric; scores are reported and never block a release. Reports land in
 `eval_report.json`, history appends to `eval_runs.jsonl`.

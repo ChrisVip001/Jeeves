@@ -19,7 +19,7 @@ spec = importlib.util.spec_from_file_location(
 promotion = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(promotion)
 fixture = promotion.web.fixture
-APP = ROOT / "desktop/src-tauri/target/release/bundle/macos/Jeeves.app"
+APP = ROOT / "clients/desktop/src-tauri/target/release/bundle/macos/Jeeves.app"
 BIN = APP / "Contents/MacOS"
 OUTPUT = (
     ROOT / "target/acceptance/mac-cockpit" / time.strftime("%Y%m%d-%H%M%S")
@@ -441,8 +441,8 @@ def main():
                 [
                     "xcrun",
                     "swiftc",
-                    str(ROOT / "desktop/src-tauri/window/Window.swift"),
-                    str(ROOT / "desktop/tests/CockpitWindow.swift"),
+                    str(ROOT / "clients/desktop/src-tauri/window/Window.swift"),
+                    str(ROOT / "clients/desktop/tests/CockpitWindow.swift"),
                     "-o",
                     str(probe),
                 ],

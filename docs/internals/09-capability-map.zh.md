@@ -20,7 +20,7 @@ Jeeves 坚持本地优先、能力由人类开关、所有外壳共用一个引�
 | 存储 | `state.db` 与检查点 | `agent_tasks`、`task_runs`、操作记录、收据、grants，以及 `checkpoints.rs` 里的可恢复工作 |
 | 循环 | `jeeves-loop` | 中断点、预算与上下文投影 |
 | 调度 | `jeeves-app-server/src/scheduler` | SKILL.md 的 `schedule:` 行或 `schedule_jobs` 表的一行；claim 后未确认就中断的触发留在人工复核 |
-| 界面 | 各外壳 | `web/`（驾驶舱）、`desktop/`（Mac 设备端）、`integrations/channels/`（飞书、Telegram） |
+| 界面 | 各外壳 | `clients/web/`（驾驶舱）、`clients/desktop/`（Mac 设备端）、`integrations/channels/`（飞书、Telegram） |
 
 后台作业是唯一**不跨 Runtime 重启**的面。持久工作走任务／检查点／移交路径，见[状态](02-state.zh.md)与[应用服务端](06-app-server.zh.md)。
 

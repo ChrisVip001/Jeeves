@@ -4,18 +4,18 @@
 
 本层没有产品功能，它决定其他章节里的 fail-open 与「绝不裸跑」规则是否真的成立。各层按成本从低到高排列；确定性 eval 100% 通过是发布闸门。
 
-位置：`runtime/crates/jeeves-eval/`、`evals/`、`scripts/`、`justfile`、`.github/workflows/ci.yml`。
+位置：`evaluation/runner/`、`evaluation/evals/`、`scripts/`、`justfile`、`.github/workflows/ci.yml`。
 
 ## 8.1 分层
 
 | 层 | 位置 | 形态 | 是否拦截 |
 |---|---|---|---|
 | 单元测试 | 各 Rust crate、`npm test` 和 `go test ./...` | 进程内、离线 | 是 |
-| 确定性 eval | `evals/deterministic/*.jsonl` | 脚本化模型驱动真实的 `run_turn` | 是（exit 0 = 可发布） |
-| 回放 eval | `evals/replay/*.jsonl` | 录制对话加期望事件序列，同一个 runner | 是 |
-| 长任务基准 | `evals/long/tasks.jsonl` | 同一套装置，问自主任务能力有没有变好 | 从不 |
-| Judge | `evals/judge/quality.jsonl` | 真实模型作答，裁判模型打 0-10 分 | 从不 |
-| 研究质量 | `evals/research/quality.jsonl` | 真实模型、未见过的材料；引文／审查／综合各自评分 | 从不 |
+| 确定性 eval | `evaluation/evals/deterministic/*.jsonl` | 脚本化模型驱动真实的 `run_turn` | 是（exit 0 = 可发布） |
+| 回放 eval | `evaluation/evals/replay/*.jsonl` | 录制对话加期望事件序列，同一个 runner | 是 |
+| 长任务基准 | `evaluation/evals/long/tasks.jsonl` | 同一套装置，问自主任务能力有没有变好 | 从不 |
+| Judge | `evaluation/evals/judge/quality.jsonl` | 真实模型作答，裁判模型打 0-10 分 | 从不 |
+| 研究质量 | `evaluation/evals/research/quality.jsonl` | 真实模型、未见过的材料；引文／审查／综合各自评分 | 从不 |
 | 冒烟 | `scripts/smoke*` | 真实进程、真实 stdio 与 HTTP | 发布闸门跑其中一部分 |
 | 覆盖率 | CI 中的 `cargo llvm-cov` | 行覆盖率下限 60% | 是 |
 
@@ -23,7 +23,7 @@
 
 ## 8.2 确定性 eval
 
-入口：`jeeves eval [path]`（默认 `evals/deterministic`；`just eval`）。实现：`runtime/crates/jeeves-eval/src/`（`scenario.rs`、`lib.rs`、`jsonl.rs`、`report.rs`）。
+入口：`jeeves eval [path]`（默认 `evaluation/evals/deterministic`；`just eval`）。实现：`evaluation/runner/src/`（`scenario.rs`、`lib.rs`、`jsonl.rs`、`report.rs`）。
 
 ### 用例格式
 
@@ -75,11 +75,11 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 
 ### 写一个用例
 
-一个用例只钉一个行为。按意图选断言：行为用 `reply_*` 和 `tools_used`，接线用 `prompt_contains`，安全边界用 `tool_output_contains`。机器上可能缺的东西加 `prereq`。用 `jeeves eval evals/deterministic/<file>.jsonl` 运行；每个用例必须是单行 JSON。
+一个用例只钉一个行为。按意图选断言：行为用 `reply_*` 和 `tools_used`，接线用 `prompt_contains`，安全边界用 `tool_output_contains`。机器上可能缺的东西加 `prereq`。用 `jeeves eval evaluation/evals/deterministic/<file>.jsonl` 运行；每个用例必须是单行 JSON。
 
 ## 8.3 回放 eval
 
-入口：`jeeves eval --replay [path]`（默认 `evals/replay`；`just eval-replay`）。实现：`runtime/crates/jeeves-eval/src/replay.rs`。
+入口：`jeeves eval --replay [path]`（默认 `evaluation/evals/replay`；`just eval-replay`）。实现：`evaluation/runner/src/replay.rs`。
 
 回放行含 `id`、`schemaVersion`、`recorded.turns[]`（`say`、`replies`、`approval`、`cwd`）与 `expect`，以及可选的 `settings`、`files`、`prereq`、`task`。它被转换成同一个 `Scenario`，因此 runner、断言与报告共用。加载器拒绝缺少 `schemaVersion` 的行，也拒绝 `expect.events` 为空的行。
 
@@ -89,15 +89,15 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 
 ## 8.4 长任务基准
 
-入口：`jeeves bench [path]`（默认 `evals/long`；`just bench`）。用例使用确定性格式。两个数字分开记录：任务成功率（达到用例文件声明结果的用例）与中断恢复率（标记为 `recovery` 的子集）。它只记录、始终 exit 0；除共用文件外，报告还写入 `eval_report_long.json`。
+入口：`jeeves bench [path]`（默认 `evaluation/evals/long`；`just bench`）。用例使用确定性格式。两个数字分开记录：任务成功率（达到用例文件声明结果的用例）与中断恢复率（标记为 `recovery` 的子集）。它只记录、始终 exit 0；除共用文件外，报告还写入 `eval_report_long.json`。
 
 ## 8.5 Judge
 
-入口：`jeeves judge [path]`（默认 `evals/judge`；`just judge`）。用例含 `message` 与 `judge.criteria`。从环境解析出的真实 provider 回答一轮；裁判模型按固定 rubric 打分，返回 JSON `{"score": 0-10, "reason": …}`。裁判不应是被测模型；`JEEVES_JUDGE_MODEL` 可覆盖默认值。超出 0-10 的分数使评判失败，而不是计入平均。没有 API key 时整组跳过并返回 0。
+入口：`jeeves judge [path]`（默认 `evaluation/evals/judge`；`just judge`）。用例含 `message` 与 `judge.criteria`。从环境解析出的真实 provider 回答一轮；裁判模型按固定 rubric 打分，返回 JSON `{"score": 0-10, "reason": …}`。裁判不应是被测模型；`JEEVES_JUDGE_MODEL` 可覆盖默认值。超出 0-10 的分数使评判失败，而不是计入平均。没有 API key 时整组跳过并返回 0。
 
 ## 8.6 Research 质量评测
 
-入口：`jeeves research [path]`（默认 `evals/research`；`just eval-research`）。这一层存在的原因是 `evals/results/long-research-validation-2026-11-14.json` 里记录的 11 月 14 日研究把三种不同失败揉成了一个 `comprehensiveQualityPassed: false`：六条引文只精确命中五条、审查回合响应解码失败、综合检查失败。现在三者各算各的分，且用的是那次研究没用过的材料：
+入口：`jeeves research [path]`（默认 `evaluation/evals/research`；`just eval-research`）。这一层存在的原因是 `evaluation/evals/results/long-research-validation-2026-11-14.json` 里记录的 11 月 14 日研究把三种不同失败揉成了一个 `comprehensiveQualityPassed: false`：六条引文只精确命中五条、审查回合响应解码失败、综合检查失败。现在三者各算各的分，且用的是那次研究没用过的材料：
 
 - **引文**——每个来源至少要出现该来源点名的一句逐字原文；模型引了同一来源的另一句原文也算命中。机器判定，不采信模型自报。
 - **审查**——独立回合必须返回可解析的 JSON verdict；传输或解码失败只扣这一维。
@@ -107,9 +107,9 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 
 ## 8.7 真实可靠性示例
 
-`runtime/crates/jeeves-eval/examples/live_reliability.rs` 是显式调用、带预算的真实 provider 运行。必需参数：`--home`、`--budget-cny`（大于 0、至多 10）与 `--out`；`--suite` 选择 `baseline`、`expanded`、`memory`、`research`、`research-guarded`、`support` 或 `research-long`。保留的输出在 `evals/results/`。`just test-research-publication` 离线验证 research 用例的发布闸门。
+`evaluation/runner/examples/live_reliability.rs` 是显式调用、带预算的真实 provider 运行。必需参数：`--home`、`--budget-cny`（大于 0、至多 10）与 `--out`；`--suite` 选择 `baseline`、`expanded`、`memory`、`research`、`research-guarded`、`support` 或 `research-long`。保留的输出在 `evaluation/evals/results/`。`just test-research-publication` 离线验证 research 用例的发布闸门。
 
-[11 月 14 日归档清单](../../evals/archive/2026-11-14/sources.json)记录了 4 份原件各自对应的验收报告和来源提交。在干净克隆的仓库根目录运行 `(cd evals/archive/2026-11-14 && shasum -a 256 -c SHA256SUMS)` 即可复验 SHA-256。
+[11 月 14 日归档清单](../../evaluation/evals/archive/2026-11-14/sources.json)记录了 4 份原件各自对应的验收报告和来源提交。在干净克隆的仓库根目录运行 `(cd evaluation/evals/archive/2026-11-14 && shasum -a 256 -c SHA256SUMS)` 即可复验 SHA-256。
 
 
 离线研究回放经过主聊天和任务运行时：
@@ -129,7 +129,7 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 三个聊天对照组各最多四次固定样本网页调用、八次模型请求；重启组先用脚本建立检查点，
 再由真实模型决定如何继续。未知 URL 不会被抓取。测试打印读取记录、回复或报告及模型用量供审查。
 运行完成不代表质量合格，真实模型也不代表使用了实时网页。见
-[11 月 26 日受控回放](../../evals/results/deepseek-flash-research-ranking-replay-2026-11-26.json)。
+[11 月 26 日受控回放](../../evaluation/evals/results/deepseek-flash-research-ranking-replay-2026-11-26.json)。
 
 ## 8.8 冒烟脚本
 

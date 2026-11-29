@@ -416,7 +416,7 @@ async def exercise(home, name, key):
 
 
 def check_upgrade():
-    migrations = sorted((ROOT / "runtime/crates/jeeves-state/migrations").glob("*.sql"))
+    migrations = sorted((ROOT / "infrastructure/storage/migrations").glob("*.sql"))
     with closing(sqlite3.connect(":memory:")) as db:
         db.execute("PRAGMA foreign_keys=ON")
         for migration in migrations:

@@ -89,7 +89,7 @@ def code_vars() -> set[str]:
     found: set[str] = set()
 
     # Search source folders directly, outside build trees.
-    crates = [*(ROOT / "runtime/crates").glob("*/src"), ROOT / "protocol/src"]
+    crates = [*(ROOT / "engine").glob("*/src"), *(ROOT / "infrastructure").glob("*/src"), *(ROOT / "capabilities").glob("*/src"), *(ROOT / "applications").glob("*/src"), ROOT / "clients/cli/src", ROOT / "evaluation/runner/src", ROOT / "protocol/src"]
     for path in (p for source in crates for p in source.rglob("*.rs")):
         if path.name.endswith("_tests.rs"):
             continue
@@ -100,7 +100,7 @@ def code_vars() -> set[str]:
                 found |= set(reader.findall(line))
 
     # The Mac shell reads `JEEVES_WEB_GATEWAY_URL` in its own Rust source (outside the crate workspace).
-    for path in (ROOT / "desktop" / "src-tauri" / "src").rglob("*.rs"):
+    for path in (ROOT / "clients/desktop" / "src-tauri" / "src").rglob("*.rs"):
         for line in path.read_text(encoding="utf-8").splitlines():
             if not line.strip().startswith("//"):
                 for reader in READER_RES:

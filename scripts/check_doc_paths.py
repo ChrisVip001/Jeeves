@@ -5,13 +5,13 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PATH_RE = re.compile(r"`((?:runtime|protocol|web|integrations|executors|gateway|control-plane|target|desktop|docs|scripts|evals|deploy)/[A-Za-z0-9_./-]+)`")
+PATH_RE = re.compile(r"`((?:engine|infrastructure|capabilities|applications|platform|clients|evaluation|tests|runtime|protocol|web|integrations|executors|gateway|control-plane|target|desktop|docs|scripts|evals|deploy)/[A-Za-z0-9_./-]+)`")
 SKIP = ("planning", "node_modules")  # planning notes are dated records, not live docs
 GENERATED_BY = {
-    "target/debug/jeeves": "runtime/crates/jeeves-cli/Cargo.toml",
-    "web/dist": "web/package.json",
-    "desktop/src-tauri/browser-runtime": "scripts/prepare-browser-runtime.py",
-    "desktop/src-tauri/target/release/bundle/macos/Jeeves.app": "desktop/src-tauri/tauri.conf.json",
+    "target/debug/jeeves": "clients/cli/Cargo.toml",
+    "clients/web/dist": "clients/web/package.json",
+    "clients/desktop/src-tauri/browser-runtime": "scripts/prepare-browser-runtime.py",
+    "clients/desktop/src-tauri/target/release/bundle/macos/Jeeves.app": "clients/desktop/src-tauri/tauri.conf.json",
 }
 
 

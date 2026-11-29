@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f1f2f0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121615" media="(prefers-color-scheme: dark)" />
+    <title>Jeeves</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link
+      rel="icon"
+      href="./assets/jeeves-icon-CYXtU2rz.svg"
+      type="image/svg+xml"
+    />
+    <script type="module" crossorigin src="./main.js?v=mx1h5qtl"></script>
+    <link rel="stylesheet" crossorigin href="./style.css">
+  </head>
+  <body>
+    <div id="web-controls"></div>
+    <div class="app">
+      <main class="chat">
+        <header class="bar">
+          <div class="chat-heading">
+            <img src="./icon.svg" width="27" height="27" alt="" /><h2 id="session">Jeeves</h2>
+
+          </div>
+          <div id="primary-navigation"></div>
+          <div class="bar-actions">
+            <details class="bar-more" id="bar-more">
+              <summary class="ghost" data-i18n-aria="更多" data-i18n-title="更多"><span class="more-glyph" aria-hidden="true"></span></summary>
+              <div class="bar-more-menu" role="menu">
+                <button class="ghost" id="progress" type="button" role="menuitem" data-i18n="概览">概览</button>
+                <button class="ghost" id="chat-operations" type="button" role="menuitem" data-i18n="核对操作" data-i18n-title="核对这段对话里 Jeeves 做过的外部操作">核对操作</button>
+              </div>
+            </details>
+            <button
+              class="ghost"
+              id="older"
+              type="button"
+              hidden
+              data-i18n="更早的 ↑"
+            >
+              更早的 ↑
+            </button>
+          </div>
+          <div id="executor-entry"></div>
+          <div id="settings-entry"></div>
+        </header>
+        <div id="executor-notice"></div>
+        <div id="cowork-view"></div>
+        <div
+          class="messages"
+          id="messages"
+          aria-live="polite"
+          data-i18n-aria="对话"
+        ></div>
+        <div class="statusline" id="status" hidden aria-live="polite"></div>
+        <div id="chat-decisions"></div>
+        <button
+          class="jump-latest"
+          id="jump-latest"
+          type="button"
+          hidden
+          data-i18n-aria="回到最新"
+          data-i18n-title="回到最新"
+        >
+          <span aria-hidden="true">↓</span>
+        </button>
+        <div class="composer-wrap">
+          <div class="staged" id="staged" hidden></div>
+          <form class="composer" id="composer" autocomplete="off">
+            <div id="composer-target"></div>
+            <input id="file" type="file" multiple hidden />
+            <textarea
+              id="input" disabled
+              rows="2"
+              data-i18n-placeholder="向 Jeeves 说说你的想法…"
+              data-i18n-aria="消息"
+            ></textarea>
+            <div class="composer-toolbar">
+              <div id="composer-attachments"></div>
+              <div id="composer-context"></div>
+              <div class="toolbar-spacer"></div>
+              <button
+                class="ghost queue-toggle"
+                id="queue-toggle"
+                type="button"
+                aria-pressed="false"
+                hidden
+                data-i18n-title="这一轮跑完，再把这句话当成新的一轮发出去"
+              >
+                <span data-i18n="跑完再说">跑完再说</span></button
+              ><button id="send" type="submit" data-i18n="发送">发送</button>
+            </div>
+          </form>
+
+        </div>
+        <div id="bottom-tabs"></div>
+      </main>
+      <aside class="panels" id="drawer" hidden>
+        <div class="drawer-head">
+          <h2 class="drawer-title" data-i18n="概览">概览</h2>
+          <button
+            class="ghost"
+            id="drawer-close"
+            type="button"
+            data-i18n-aria="收起"
+          >
+            ×
+          </button>
+        </div>
+        <section class="panel" id="panel-overview" role="tabpanel">
+          <div class="body" id="overview"></div>
+        </section>
+      </aside>
+      <!-- Settings borrows these panels while one of its tabs shows them, then hands them back. -->
+      <div id="panel-stash" hidden>
+        <section class="panel" id="panel-capabilities" role="tabpanel" hidden>
+          <div class="body" id="capabilities-body"></div>
+        </section>
+        <section class="panel" id="panel-skills" role="tabpanel" hidden>
+          <div class="body" id="skills-body"></div>
+        </section>
+        <section class="panel" id="panel-mcp" role="tabpanel" hidden>
+          <div class="body" id="mcp-body"></div>
+        </section>
+        <!-- 记忆中心：三个只读视图，一次只看一段。账本是事实（一轮一行，点开看结构），
+             记忆库是派生知识（左目录右正文，出处可跳回账本），上下文是代价（一条分层条）。 -->
+        <section class="panel" id="panel-memory" role="tabpanel" hidden>
+          <div class="mem-segs" role="tablist" data-i18n-aria="记忆视图">
+            <button
+              class="mem-seg active"
+              id="mem-seg-ledger"
+              type="button"
+              role="tab"
+              aria-selected="true"
+            >
+              <span data-i18n="账本">账本</span>
+            </button>
+            <button
+              class="mem-seg"
+              id="mem-seg-wiki"
+              type="button"
+              role="tab"
+              aria-selected="false"
+            >
+              <span data-i18n="记忆库">记忆库</span>
+            </button>
+            <button
+              class="mem-seg"
+              id="mem-seg-context"
+              type="button"
+              role="tab"
+              aria-selected="false"
+            >
+              <span data-i18n="上下文">上下文</span>
+            </button>
+          </div>
+          <div class="body" id="mem-ledger"></div>
+          <div class="body" id="mem-wiki" hidden></div>
+          <div class="body" id="mem-context" hidden></div>
+        </section>
+        <!-- 定时任务：声明（文件 + 技能）与运行状态合在一张表里。它是「我让它按点做什么」，
+             和能力中心另外两块同属一个抽屉：都是人能加、能删的东西。 -->
+        <section class="panel" id="panel-schedule" role="tabpanel" hidden>
+          <div class="body" id="schedules-body"></div>
+        </section>
+      </div>
+    </div>
+  </body>
+</html>

@@ -4,32 +4,32 @@ members = [
     "protocol",
     "protocol/noop-macros",
     "protocol/settings",
-    "runtime/crates/jeeves-config",
-    "runtime/crates/jeeves-provider",
-    "runtime/crates/jeeves-tools",
-    "runtime/crates/jeeves-connector",
-    "runtime/crates/jeeves-react-runtime",
-    "runtime/crates/jeeves-loop",
-    "runtime/crates/jeeves-mcp",
-    "runtime/crates/jeeves-memory",
-    "runtime/crates/jeeves-state",
-    "runtime/crates/jeeves-schedule",
-    "runtime/crates/jeeves-workspace",
-    "runtime/crates/jeeves-engine",
-    "runtime/crates/jeeves-engine-local",
-    "runtime/crates/jeeves-agent",
-    "runtime/crates/jeeves-research-pack",
-    "runtime/crates/jeeves-document-pack",
-    "runtime/crates/jeeves-records-pack",
-    "runtime/crates/jeeves-assistant",
-    "runtime/crates/jeeves-evidence",
-    "runtime/crates/jeeves-tool-port",
-    "runtime/crates/jeeves-verification",
-    "runtime/crates/jeeves-research",
-    "runtime/crates/jeeves-eval",
-    "runtime/crates/jeeves-app-server",
-    "runtime/crates/jeeves-ops",
-    "runtime/crates/jeeves-cli",
+    "infrastructure/config",
+    "infrastructure/providers",
+    "infrastructure/tools",
+    "infrastructure/connectors",
+    "engine/runtime",
+    "engine/loop",
+    "infrastructure/mcp",
+    "infrastructure/memory",
+    "infrastructure/storage",
+    "engine/schedule",
+    "infrastructure/workspace",
+    "engine/kernel",
+    "applications/engine-local",
+    "engine/agent",
+    "capabilities/research-pack",
+    "capabilities/document-pack",
+    "capabilities/records-pack",
+    "applications/assistant",
+    "engine/evidence",
+    "engine/tool-port",
+    "engine/verification",
+    "capabilities/research",
+    "evaluation/runner",
+    "applications/engine-server",
+    "infrastructure/ops",
+    "clients/cli",
 ]
 
 [workspace.package]
@@ -79,31 +79,31 @@ tiktoken-rs = { version = "0.12", default-features = false }
 jeeves-protocol-noop-macros = { path = "protocol/noop-macros" }
 jeeves-settings = { path = "protocol/settings" }
 jeeves-protocol = { path = "protocol" }
-jeeves-engine-local = { path = "runtime/crates/jeeves-engine-local" }
-jeeves-schedule = { path = "runtime/crates/jeeves-schedule" }
-jeeves-workspace = { path = "runtime/crates/jeeves-workspace" }
-jeeves-engine = { path = "runtime/crates/jeeves-engine" }
-jeeves-state = { path = "runtime/crates/jeeves-state" }
-jeeves-config = { path = "runtime/crates/jeeves-config" }
-jeeves-provider = { path = "runtime/crates/jeeves-provider" }
-jeeves-tools = { path = "runtime/crates/jeeves-tools" }
-jeeves-connector = { path = "runtime/crates/jeeves-connector" }
-jeeves-loop = { path = "runtime/crates/jeeves-loop" }
-jeeves-mcp = { path = "runtime/crates/jeeves-mcp" }
-jeeves-memory = { path = "runtime/crates/jeeves-memory" }
-jeeves-agent = { path = "runtime/crates/jeeves-agent" }
-jeeves-research-pack = { path = "runtime/crates/jeeves-research-pack" }
-jeeves-document-pack = { path = "runtime/crates/jeeves-document-pack" }
-jeeves-records-pack = { path = "runtime/crates/jeeves-records-pack" }
-jeeves-assistant = { path = "runtime/crates/jeeves-assistant" }
-jeeves-evidence = { path = "runtime/crates/jeeves-evidence" }
-jeeves-tool-port = { path = "runtime/crates/jeeves-tool-port" }
-jeeves-verification = { path = "runtime/crates/jeeves-verification" }
-jeeves-research = { path = "runtime/crates/jeeves-research" }
-jeeves-eval = { path = "runtime/crates/jeeves-eval" }
-jeeves-react-runtime = { path = "runtime/crates/jeeves-react-runtime" }
-jeeves-app-server = { path = "runtime/crates/jeeves-app-server" }
-jeeves-ops = { path = "runtime/crates/jeeves-ops" }
+jeeves-engine-local = { path = "applications/engine-local" }
+jeeves-schedule = { path = "engine/schedule" }
+jeeves-workspace = { path = "infrastructure/workspace" }
+jeeves-engine = { path = "engine/kernel" }
+jeeves-state = { path = "infrastructure/storage" }
+jeeves-config = { path = "infrastructure/config" }
+jeeves-provider = { path = "infrastructure/providers" }
+jeeves-tools = { path = "infrastructure/tools" }
+jeeves-connector = { path = "infrastructure/connectors" }
+jeeves-loop = { path = "engine/loop" }
+jeeves-mcp = { path = "infrastructure/mcp" }
+jeeves-memory = { path = "infrastructure/memory" }
+jeeves-agent = { path = "engine/agent" }
+jeeves-research-pack = { path = "capabilities/research-pack" }
+jeeves-document-pack = { path = "capabilities/document-pack" }
+jeeves-records-pack = { path = "capabilities/records-pack" }
+jeeves-assistant = { path = "applications/assistant" }
+jeeves-evidence = { path = "engine/evidence" }
+jeeves-tool-port = { path = "engine/tool-port" }
+jeeves-verification = { path = "engine/verification" }
+jeeves-research = { path = "capabilities/research" }
+jeeves-eval = { path = "evaluation/runner" }
+jeeves-react-runtime = { path = "engine/runtime" }
+jeeves-app-server = { path = "applications/engine-server" }
+jeeves-ops = { path = "infrastructure/ops" }
 
 # HTTP client: it only ever talks to LLM APIs. rustls rather than native-tls, which drops the
 # system OpenSSL build dependency. Keep bundled and platform trust roots so the runtime can use

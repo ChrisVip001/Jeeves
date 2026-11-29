@@ -68,7 +68,7 @@
 
 ## 网关
 
-账号网关把第一方登录会话绑定到一个 Runtime。账号会话、Runtime Bearer 和设备审批授权各有独立的生命周期。部署、加密密钥与会话撤销见[账号网关手册](control-plane/README.zh.md)。
+账号网关把第一方登录会话绑定到一个 Runtime。账号会话、Runtime Bearer 和设备审批授权各有独立的生命周期。部署、加密密钥与会话撤销见[账号网关手册](platform/control-plane/README.zh.md)。
 
 * 飞书：白名单（`LARK_ALLOW`）不设时任何人可用——
   文档与启动行为都会明确提示这一点。

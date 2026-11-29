@@ -22,7 +22,7 @@ spec.loader.exec_module(upgrade)
 general, contracts = upgrade.general, upgrade.contracts
 REG = (
     Path(__file__).resolve().parents[1]
-    / "runtime/crates/jeeves-research-pack/public-research.json"
+    / "capabilities/research-pack/public-research.json"
 )
 DOMAINS = ("example.org", "example.net")
 

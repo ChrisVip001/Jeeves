@@ -38,8 +38,8 @@ jobs:
           trap 'rm -rf "$stage"' EXIT
           tar -xzf dist/jeeves-v*-x86_64-unknown-linux-gnu.tar.gz -C "$stage"
           export JEEVES_HOME="$stage/state"
-          "$stage/jeeves" eval evals/deterministic
-          "$stage/jeeves" eval --replay evals/replay
+          "$stage/jeeves" eval evaluation/evals/deterministic
+          "$stage/jeeves" eval --replay evaluation/evals/replay
       - uses: actions/upload-artifact@v5
         with:
           name: jeeves-${{ matrix.target }}

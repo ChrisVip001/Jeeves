@@ -25,7 +25,7 @@ from a chat message as arbitrary code.
 | Storage | `state.db` and checkpoints | `agent_tasks`, `task_runs`, operations, receipts, grants and `checkpoints.rs` for resumable work |
 | Loop | `jeeves-loop` | interruption points, budgets and context projection |
 | Scheduling | `jeeves-app-server/src/scheduler` | a `schedule:` line in SKILL.md or a row in `schedule_jobs`; a claim interrupted before confirmation stays for human review |
-| UI | Shells | `web/` (dashboard), `desktop/` (Mac device app), `integrations/channels/` (Feishu, Telegram) |
+| UI | Shells | `clients/web/` (dashboard), `clients/desktop/` (Mac device app), `integrations/channels/` (Feishu, Telegram) |
 
 Background jobs are the one surface that does **not** survive a Runtime restart. Durable work uses
 the task/checkpoint/handoff path instead; see [state](02-state.md) and

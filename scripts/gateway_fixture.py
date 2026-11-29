@@ -37,13 +37,13 @@ def gateway(runtime, home, token=RUNTIME_TOKEN, mail_fixture=None):
             GW_STATE_KEY=secrets.token_hex(32),
             GW_RUNTIME_TOKEN=token,
             GW_DATABASE_URL='sqlite:' + str(Path(home) / f"fixture-accounts-{address.split(':')[1]}.sqlite"),
-            GW_DASHBOARD_DIR=str(ROOT / 'web/dist'),
+            GW_DASHBOARD_DIR=str(ROOT / 'clients/web/dist'),
         )
         if managed:
             control = free_address()
             control_key = secrets.token_hex(32)
             binary = home / 'control-plane'
-            subprocess.run(['go', 'build', '-o', binary, './control-plane'], cwd=ROOT, check=True)
+            subprocess.run(['go', 'build', '-o', binary, './platform/control-plane'], cwd=ROOT, check=True)
             control_env = {k:v for k,v in env.items() if not k.startswith(('CP_', 'GW_'))}
             control_env.update(CP_DEVELOPMENT='1', CP_ADDR=control,
                                CP_DATABASE_URL='sqlite:'+str(home / 'control.sqlite'),

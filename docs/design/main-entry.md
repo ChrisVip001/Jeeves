@@ -159,7 +159,7 @@ the requested outcome. Per-operation admission depends on the user, source, work
 and action. Keep the restriction on mutations while an earlier effect is unresolved. The same Rust
 driver serves conversation work, durable work and recovery. The app-server owns admission and
 scheduling. Shells submit human requests and render committed results.
-[Tool assembly](../../runtime/crates/jeeves-app-server/src/turn/execution.rs) ·
+[Tool assembly](../../applications/engine-server/src/turn/execution.rs) ·
 [Architecture](../architecture.md)
 
 **Moving work into a task.** Bind the originating message, confirmed goal, current amendments,
@@ -168,8 +168,8 @@ transition. Retrying the request must recover the same task even if the process 
 creation and dispatch. Keep prior measurements attached to the version they checked. A revised
 threshold supersedes the old one. Reuse the durable handoff and source ownership checks. An
 assignment retains the original authority boundaries through the transition.
-[Main-chat handoff](../../runtime/crates/jeeves-app-server/src/interaction/task_tool.rs) ·
-[Task handoff](../../runtime/crates/jeeves-app-server/src/task/handoff.rs)
+[Main-chat handoff](../../applications/engine-server/src/interaction/task_tool.rs) ·
+[Task handoff](../../applications/engine-server/src/task/handoff.rs)
 
 **Tool calls and recovery.** Give each proposed invocation a stable identity. Persist dispatch
 intent immediately before handing an effectful call to its executor, then commit its observed
@@ -179,9 +179,9 @@ committed. Independent reads can finish and report separately while their model-
 retain request order. Return typed execution status, readable output and evidence references from
 the tool boundary. Derive task steps, notifications and verification inputs from those records.
 Remove status inference from text prefixes and reconstruction of executed calls from the model
-transcript. [Loop](../../runtime/crates/jeeves-loop/src/lib.rs) ·
-[Operation records](../../runtime/crates/jeeves-state/src/operations.rs) ·
-[Task observations](../../runtime/crates/jeeves-verification/src/observe.rs)
+transcript. [Loop](../../engine/loop/src/lib.rs) ·
+[Operation records](../../infrastructure/storage/src/operations.rs) ·
+[Task observations](../../engine/verification/src/observe.rs)
 
 **Model requests and context.** Record each request's purpose, execution owner, termination and
 provider-reported usage. At the adapter boundary normalize full input, output and cache breakdown.
@@ -191,9 +191,9 @@ distinct. Preserve unknown usage on failed requests. Use current instructions, a
 results, pending decisions and addressable evidence to assemble context for both continuation and
 recovery. Retain file, source and receipt references through compaction. Evaluate the benefit and
 cost of model-generated summaries against this baseline.
-[Provider usage](../../runtime/crates/jeeves-provider/src/lib.rs) ·
-[Budget](../../runtime/crates/jeeves-loop/src/budget.rs) ·
-[Projection](../../runtime/crates/jeeves-loop/src/projection.rs)
+[Provider usage](../../infrastructure/providers/src/lib.rs) ·
+[Budget](../../engine/loop/src/budget.rs) ·
+[Projection](../../engine/loop/src/projection.rs)
 
 **Delivery and verification.** Use the same typed criteria for a main-chat assignment, an explicit
 task and a resumed run. Return a sourced conclusion for research, an openable artifact for
@@ -201,8 +201,8 @@ documents, the tested version and observed checks for code, and a service receip
 send. Record subjective review separately from mechanical checks. An acceptance command runs under
 normal execution policy. Failed criteria drive correction in the same task and remain visible
 alongside the later measurement.
-[Verifier](../../runtime/crates/jeeves-verification/src/verify.rs) ·
-[Delivery regression](../../runtime/crates/jeeves-app-server/src/interaction/tests/deliverables.rs)
+[Verifier](../../engine/verification/src/verify.rs) ·
+[Delivery regression](../../applications/engine-server/src/interaction/tests/deliverables.rs)
 
 ## 5. Acceptance evidence
 
@@ -283,7 +283,7 @@ signed-source event case with zero model requests. `just eval-morning-briefing` 
 `just smoke-price-watch` upgrade a v14 database and inspect paused duties across restarts.
 `just smoke-weekly-report` covers the legacy registration entry point, approval, a loopback Feishu
 receiver and crash reconciliation. The
-[real-model expense-mail acceptance](../../evals/results/recurring-event-live.json) records the
+[real-model expense-mail acceptance](../../evaluation/evals/results/recurring-event-live.json) records the
 natural-language proposal with synthetic mail metadata.
 
 ## 7. Presentation and voice

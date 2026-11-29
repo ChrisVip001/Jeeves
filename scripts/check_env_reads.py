@@ -16,38 +16,38 @@ READ = re.compile(r"env::var(?:_os|s)?\(\s*(\"[A-Z_]+\"|[a-z_.()]+)?")
 
 # file -> what it reads and why that is the host's, not a tenant's.
 HOST = {
-    "runtime/crates/jeeves-app-server/src/server/mcp_live.rs": "MCP hot rebuild: JEEVES_MCP_CONFIG operator-level extra config paths, same as jeeves-mcp",
-    "runtime/crates/jeeves-app-server/src/capability.rs": "capability probes: JEEVES_MCP_CONFIG bundled packs; credentials looked up by name",
-    "runtime/crates/jeeves-app-server/src/route.rs": "JEEVES_MODEL_ROUTE: operator override for unattended runs",
-    "runtime/crates/jeeves-app-server/src/server/search_mcp.rs": "JEEVES_SEARCH_MCP: operator switch",
-    "runtime/crates/jeeves-app-server/src/interaction/tests/research_replay/live.rs": "opt-in test fixture uses a dedicated DeepSeek credential from the test process",
-    "runtime/crates/jeeves-app-server/src/browser/process.rs": "inherits the host environment for the browser child",
-    "runtime/crates/jeeves-mcp/src/lib.rs": "JEEVES_MCP_CONFIG bundled packs; ${VAR} credentials by name",
-    "runtime/crates/jeeves-memory/src/skills.rs": "JEEVES_SKILL_DIRS: bundled skill packs",
-    "runtime/crates/jeeves-ops/src/client.rs": "JEEVES_WRITE / JEEVES_APPROVAL defaults for the dashboard child",
-    "runtime/crates/jeeves-ops/src/lib.rs": "JEEVES_PORT and JEEVES_OPS_TOKEN: the private Runtime listener",
-    "runtime/crates/jeeves-ops/src/gateways.rs": "JEEVES_GATEWAY_BIN: where the host finds the gateway script",
-    "runtime/crates/jeeves-ops/src/capabilities.rs": "JEEVES_MCP_CONFIG bundled packs",
-    "runtime/crates/jeeves-ops/src/webhooks.rs": "hook secrets by name (credential)",
-    "runtime/crates/jeeves-ops/src/api/files.rs": "HOME for the file picker's starting point",
-    "runtime/crates/jeeves-connector/src/config.rs": "connector secrets by name (credential)",
-    "runtime/crates/jeeves-tools/src/exec.rs": "PATH to find the sandbox binary",
-    "runtime/crates/jeeves-tools/src/web.rs": "search keys by name (credential) and operator switches",
-    "runtime/crates/jeeves-tools/src/fs.rs": "HOME for ~ expansion",
+    "applications/engine-server/src/server/mcp_live.rs": "MCP hot rebuild: JEEVES_MCP_CONFIG operator-level extra config paths, same as jeeves-mcp",
+    "applications/engine-server/src/capability.rs": "capability probes: JEEVES_MCP_CONFIG bundled packs; credentials looked up by name",
+    "applications/engine-server/src/route.rs": "JEEVES_MODEL_ROUTE: operator override for unattended runs",
+    "applications/engine-server/src/server/search_mcp.rs": "JEEVES_SEARCH_MCP: operator switch",
+    "applications/engine-server/src/interaction/tests/research_replay/live.rs": "opt-in test fixture uses a dedicated DeepSeek credential from the test process",
+    "applications/engine-server/src/browser/process.rs": "inherits the host environment for the browser child",
+    "infrastructure/mcp/src/lib.rs": "JEEVES_MCP_CONFIG bundled packs; ${VAR} credentials by name",
+    "infrastructure/memory/src/skills.rs": "JEEVES_SKILL_DIRS: bundled skill packs",
+    "infrastructure/ops/src/client.rs": "JEEVES_WRITE / JEEVES_APPROVAL defaults for the dashboard child",
+    "infrastructure/ops/src/lib.rs": "JEEVES_PORT and JEEVES_OPS_TOKEN: the private Runtime listener",
+    "infrastructure/ops/src/gateways.rs": "JEEVES_GATEWAY_BIN: where the host finds the gateway script",
+    "infrastructure/ops/src/capabilities.rs": "JEEVES_MCP_CONFIG bundled packs",
+    "infrastructure/ops/src/webhooks.rs": "hook secrets by name (credential)",
+    "infrastructure/ops/src/api/files.rs": "HOME for the file picker's starting point",
+    "infrastructure/connectors/src/config.rs": "connector secrets by name (credential)",
+    "infrastructure/tools/src/exec.rs": "PATH to find the sandbox binary",
+    "infrastructure/tools/src/web.rs": "search keys by name (credential) and operator switches",
+    "infrastructure/tools/src/fs.rs": "HOME for ~ expansion",
     "protocol/src/export.rs": "schema generator (build tool)",
-    "runtime/crates/jeeves-cli/src/main.rs": "CLI entry point",
-    "runtime/crates/jeeves-cli/src/skill_cmd.rs": "CLI entry point",
-    "runtime/crates/jeeves-cli/src/service_cmd.rs": "JEEVES_PORT for the unit and HOME for where the supervisor looks: the host's, not a tenant's",
-    "runtime/crates/jeeves-eval/src/lib.rs": "eval harness",
+    "clients/cli/src/main.rs": "CLI entry point",
+    "clients/cli/src/skill_cmd.rs": "CLI entry point",
+    "clients/cli/src/service_cmd.rs": "JEEVES_PORT for the unit and HOME for where the supervisor looks: the host's, not a tenant's",
+    "evaluation/runner/src/lib.rs": "eval harness",
 }
 
 
 def main() -> int:
     bad = []
-    sources = [*ROOT.glob("runtime/crates/*/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs")]
+    sources = [*ROOT.glob("engine/*/src/**/*.rs"), *ROOT.glob("infrastructure/*/src/**/*.rs"), *ROOT.glob("capabilities/*/src/**/*.rs"), *ROOT.glob("applications/*/src/**/*.rs"), *ROOT.glob("clients/cli/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs")]
     for path in sorted(sources):
         rel = str(path.relative_to(ROOT))
-        if rel.startswith("runtime/crates/jeeves-config/") or "test" in path.name:
+        if rel.startswith("infrastructure/config/") or "test" in path.name:
             continue
         text = path.read_text(encoding="utf-8")
         text = text.split("#[cfg(test)]", 1)[0]

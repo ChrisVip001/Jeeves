@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # Credential storage and launching the OAuth browser are OS-capability adapters,
 # not agent behaviour or state. Everywhere else the engine stays platform-free.
 CFG_ALLOWLIST = {
-    "runtime/crates/jeeves-config/src/models.rs",
-    "runtime/crates/jeeves-connector/src/feishu_oauth.rs",
+    "infrastructure/config/src/models.rs",
+    "infrastructure/connectors/src/feishu_oauth.rs",
 }
 # Direct internal production edges. An addition is an architectural decision.
 PRODUCTION = {
@@ -63,7 +63,7 @@ def check_crate_edges() -> None:
     )
     packages = json.loads(result.stdout)["packages"]
     members = {p["name"] for p in packages}
-    cache_stage = (ROOT / "Dockerfile").read_text().split("COPY runtime ./runtime")[0]
+    cache_stage = (ROOT / "Dockerfile").read_text().split("COPY engine ./engine")[0]
     copied = set(re.findall(r"^COPY (\S+/Cargo\.toml) ", cache_stage, re.MULTILINE))
     for package in packages:
         manifest = rel(Path(package["manifest_path"]))
@@ -79,6 +79,9 @@ def check_crate_edges() -> None:
             if target not in members:
                 continue
             kind = dep["kind"] or "normal"
+            if kind in ("normal", "dev") and target in ("jeeves-assistant", "jeeves-app-server"):
+                if manifest.startswith(("engine/", "infrastructure/", "capabilities/", "applications/engine-local/")):
+                    errors.append(f"{name} ({manifest}): Engine/Infrastructure/Capability/EngineLocal must never depend on {target}")
             allowed = set(PRODUCTION[crate]) if kind in ("normal", "dev") else set()
             if kind == "dev":
                 allowed.update(TEST_ONLY.get(crate, ()))
@@ -105,14 +108,14 @@ def check_minimal_engine() -> None:
 
 
 def check_round_storage() -> None:
-    runtime = ROOT / "runtime/crates/jeeves-react-runtime/src"
+    runtime = ROOT / "engine/runtime/src"
     for src in [runtime / "driver.rs", *(runtime / "driver").rglob("*.rs")]:
         if re.search(r"\b(?:sqlx|jeeves_state)\s*::", src.read_text()):
             errors.append(f"{rel(src)}: access round storage through RoundLedger")
 
 
 def check_platform_cfg() -> None:
-    sources = [*ROOT.glob("runtime/crates/*/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
+    sources = [*ROOT.glob("engine/*/src/**/*.rs"), *ROOT.glob("infrastructure/*/src/**/*.rs"), *ROOT.glob("capabilities/*/src/**/*.rs"), *ROOT.glob("applications/*/src/**/*.rs"), *ROOT.glob("clients/cli/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
     for src in sorted(sources):
         path = rel(src)
         if path in CFG_ALLOWLIST:
@@ -154,7 +157,7 @@ def check_ts_edges() -> None:
 
 
 def check_desktop_imports() -> None:
-    for src in sorted((ROOT / "desktop").rglob("*.ts")):
+    for src in sorted((ROOT / "clients/desktop").rglob("*.ts")):
         if "node_modules" in src.parts or "dist" in src.parts:
             continue
         for lineno, line in enumerate(src.read_text(encoding="utf-8").splitlines(), 1):

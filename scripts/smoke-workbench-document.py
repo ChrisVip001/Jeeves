@@ -749,7 +749,7 @@ def exercise(home, model, mode, channel):
 
 
 def check_executor_upgrade():
-    migrations = sorted((ROOT / "runtime/crates/jeeves-state/migrations").glob("*.sql"))
+    migrations = sorted((ROOT / "infrastructure/storage/migrations").glob("*.sql"))
     with closing(sqlite3.connect(":memory:")) as disk:
         disk.execute("PRAGMA foreign_keys=ON")
         for migration in migrations:

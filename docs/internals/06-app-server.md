@@ -6,7 +6,7 @@ This crate is the single execution runtime per `state.db`, and it is where every
 
 ## Layout
 
-| Path (`runtime/crates/jeeves-app-server/src/`) | Owns |
+| Path (`applications/engine-server/src/`) | Owns |
 |---|---|
 | `lib.rs`, `server/` | `Server` (shared handles), boot (`runtime.rs`), tool assembly (`tools.rs`), turn table, capacity caps and follow-up queue (`controls.rs`), event sink (`events.rs`) |
 | `stdio.rs`, `dispatch.rs` | transport and the method table |
@@ -17,7 +17,7 @@ This crate is the single execution runtime per `state.db`, and it is where every
 | `ledger_writer.rs`, `memory_worker.rs`, `memory_center.rs` | ledger rows, background memory maintenance, the memory center window |
 | `resume.rs`, `scheduler/`, `lock.rs`, `resources.rs`, `trace.rs`, `agents_md.rs` | crash resume, scheduled jobs, runtime ownership, mutation gate, trace file, project conventions |
 
-The deterministic half lives in `runtime/crates/jeeves-agent/src/`: `verify.rs` (acceptance checks), `observe.rs` (what a round did), `plan.rs`, `paths.rs` (the one containment rule shared by write tools and acceptance), plus the pure cron and schedule helpers. That crate holds no `Server` and calls no JSON-RPC, so fact judgments are testable alone.
+The deterministic half lives in `engine/agent/src/`: `verify.rs` (acceptance checks), `observe.rs` (what a round did), `plan.rs`, `paths.rs` (the one containment rule shared by write tools and acceptance), plus the pure cron and schedule helpers. That crate holds no `Server` and calls no JSON-RPC, so fact judgments are testable alone.
 
 ## Server and boot
 
@@ -50,9 +50,9 @@ Std locks are held only for a read-modify-write and never across an await. The p
 
 ### Task execution admission
 
-An interactive request acquires its session and Runtime capacity together or receives a busy response. Dispatched work and recovery wait for a free slot when the Runtime is at capacity. A dispatched worker must also own the live lease for that turn. One state transaction rechecks the task, session, turn and human pause before recording the running task, notification destination, Run, start input and start event. Routing and planning may call a model only after the contract check and this commit. A late worker cannot renew, flag or acknowledge its successor's claim. [Admission transaction](../../runtime/crates/jeeves-state/src/admission.rs) · [Lease settlement](../../runtime/crates/jeeves-state/src/dispatch.rs)
+An interactive request acquires its session and Runtime capacity together or receives a busy response. Dispatched work and recovery wait for a free slot when the Runtime is at capacity. A dispatched worker must also own the live lease for that turn. One state transaction rechecks the task, session, turn and human pause before recording the running task, notification destination, Run, start input and start event. Routing and planning may call a model only after the contract check and this commit. A late worker cannot renew, flag or acknowledge its successor's claim. [Admission transaction](../../infrastructure/storage/src/admission.rs) · [Lease settlement](../../infrastructure/storage/src/dispatch.rs)
 
-Before the first strategy checkpoint, `start_input_json` identifies the preparation phase. Recovery keeps the Run, reloads session history, retains the assignment, selected tier and working directory, and checks staged attachments against their SHA-256 digests. An unsupported version, changed attachment or existing tool operation requires review. Interrupted preparatory model requests with unknown usage require explicit human resumption. The first strategy checkpoint replaces the preparation marker with working messages and round identity. A refused media input leaves the task open for review. Selecting a compatible model and resuming reuses the same Run. Older checkpoints keep their original working messages. [Preparation recovery](../../runtime/crates/jeeves-app-server/src/turn/initial.rs) · [Strategy checkpoints](../../runtime/crates/jeeves-state/src/checkpoints.rs)
+Before the first strategy checkpoint, `start_input_json` identifies the preparation phase. Recovery keeps the Run, reloads session history, retains the assignment, selected tier and working directory, and checks staged attachments against their SHA-256 digests. An unsupported version, changed attachment or existing tool operation requires review. Interrupted preparatory model requests with unknown usage require explicit human resumption. The first strategy checkpoint replaces the preparation marker with working messages and round identity. A refused media input leaves the task open for review. Selecting a compatible model and resuming reuses the same Run. Older checkpoints keep their original working messages. [Preparation recovery](../../applications/engine-server/src/turn/initial.rs) · [Strategy checkpoints](../../infrastructure/storage/src/checkpoints.rs)
 
 ### Startup reconciliation
 
@@ -70,7 +70,7 @@ Conventions worth knowing before editing: storage `i64` is narrowed to protocol 
 
 ## One turn
 
-`run_turn` ([`turn/entry.rs`](../../runtime/crates/jeeves-app-server/src/turn/entry.rs)) is the order below; each step sits where it does so that a rejected turn leaves nothing behind.
+`run_turn` ([`turn/entry.rs`](../../applications/engine-server/src/turn/entry.rs)) is the order below; each step sits where it does so that a rejected turn leaves nothing behind.
 
 ### Prepare
 
@@ -155,7 +155,7 @@ Calibration: at wrap-up the turn stores the last request's provider-measured inp
 `permissions.rs` holds the human-controlled session policy (`readOnly`, `standard`, `fullAccess`) with a per-session revision, persisted and checked at every tool boundary (`ExecutionPolicy`):
 
 - Read-only refuses everything that is not a proven read; standard asks once per operation (arguments redacted, preview capped at 8 KB); full access still obeys enabled capabilities, roots and sandbox. Delegation is refused unless full access.
-- Raising to full access needs explicit confirmation; writes use an expected revision, so a stale client is rejected. A policy change pauses the owner's browsers, voids the owner's pending approvals, and broadcasts `permissionChanged`; in-flight effects are not rolled back. The dashboard's switch (`web/src/ui/TrustSwitch.vue` on the approval card, `web/src/ui/usePermission.ts`) is the human control for raising a session: it asks for a second confirmation, answers the card first because the mode change voids what is still waiting, then re-reads the revision before writing, so a preset changed in another window loses the race. A card for an outward send never shows it.
+- Raising to full access needs explicit confirmation; writes use an expected revision, so a stale client is rejected. A policy change pauses the owner's browsers, voids the owner's pending approvals, and broadcasts `permissionChanged`; in-flight effects are not rolled back. The dashboard's switch (`clients/web/src/ui/TrustSwitch.vue` on the approval card, `clients/web/src/ui/usePermission.ts`) is the human control for raising a session: it asks for a second confirmation, answers the card first because the mode change voids what is still waiting, then re-reads the revision before writing, so a preset changed in another window loses the race. A card for an outward send never shows it.
 - A task's worker session is bound to its owning conversation: the owner's policy applies, changes are made only through the owner, and the binding is restored at boot.
 - Private main-chat actions follow [tool authorization](04-tools.md#authorization).
 - Unreadable stored policy blocks tool execution instead of defaulting open.
@@ -175,7 +175,7 @@ Calibration: at wrap-up the turn stores the last request's provider-measured inp
 
 `jobs.rs` implements `JobRegistry` for `run_command` with `background=true` and the `job` tool (output, list, kill). It shares the foreground `ExecPolicy`, so background is not a way around approval, sandbox or allowlist. Live output sits in a 64 KiB ring that records how many bytes it dropped; every byte is also appended to `<home>/jobs/<pid>-<id>.log` (1 MiB cap, then a marker). `wait=true` waits at most 20 s and says honestly that the job is still running. Start and finish are rows in `state.db`; at startup a job left running is marked interrupted and never rerun. Jobs are owner-scoped: an unknown id and another owner's id give the same answer. While a job runs it holds the mutation gate.
 
-The workbench polls background jobs and connectors. The [shared wait logic](../../runtime/crates/jeeves-react-runtime/src/waits.rs) decides whether the original Run can continue. A human pause survives restart. Once the host has an execution slot, the Engine claims the wait and commits the resumed checkpoint together. Completion notices are delivered from committed outcome rows and retried by `job_delivery.rs` and `completion_delivery.rs`.
+The workbench polls background jobs and connectors. The [shared wait logic](../../engine/runtime/src/waits.rs) decides whether the original Run can continue. A human pause survives restart. Once the host has an execution slot, the Engine claims the wait and commits the resumed checkpoint together. Completion notices are delivered from committed outcome rows and retried by `job_delivery.rs` and `completion_delivery.rs`.
 
 ## Main conversation and tasks
 

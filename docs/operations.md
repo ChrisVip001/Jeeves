@@ -37,7 +37,7 @@ For a copy-only installation, build the same command with `cargo build --locked 
 
 `status ID` shows the revision, operation, human decisions and model attempts grouped by decision number. Use `deny ID REV DIGEST` to decline or revoke before dispatch. A single-use grant lasts for the configured approval timeout. After a receiving-side interruption, use `drive ID` to reconcile. A matching document settles the run, confirmed absence reopens review, and a conflicting document or a changed receiver identity blocks settlement. Interrupted model requests preserve unknown usage. The operator can authorize another attempt with `retry-model ID REV` and then drive the run.
 
-`engine/runs.sqlite` holds the execution checkpoint. `engine/inbox.sqlite` holds the receiver identity, received bytes and receipts. The local OS account owns both stores. A destination is a label in that inbox. A receipt confirms placement of the approved document at that destination. Human readership and delivery through an external channel require separate evidence.
+`<home>/engine/runs.sqlite` holds the execution checkpoint. `<home>/engine/inbox.sqlite` holds the receiver identity, received bytes and receipts. The local OS account owns both stores. A destination is a label in that inbox. A receipt confirms placement of the approved document at that destination. Human readership and delivery through an external channel require separate evidence.
 
 ## Standalone general tool tasks
 
@@ -53,7 +53,7 @@ To register a research procedure, install a JSON file at `$JEEVES_HOME/capabilit
 
 Select the pack with `capabilityPack` on workbench `task/create` or with `--capability-pack ID` on standalone `general start`. Grant each mapped call through `evidenceReads` or `--evidence-reads`. Extra grants stay outside the pack's tool view. To upgrade, install the new declaration and change `active`, retaining each release still approved for existing assignments. Removing a release withdraws it. Recovery checks the original release digest, rules, mappings and source bindings. Before delivery the Engine verifies that the original release remains registered and each mapped read has a successful result on this Run. A missing read or unverifiable original release leaves the task open for review.
 
-The bundled `public-research` registration accepts public page grants from the owner. To customize it, copy the [shipped registration](../runtime/crates/jeeves-research-pack/public-research.json) to the pack directory. Keep `sources` empty. A release can set `maxQuoteChars` between 4 and 1000 (default 1000). The limit applies to new and restored citations. Durable tasks retain the original questions, grants, tool identities and release digest. Before delivery the adapter rebuilds the report from complete page receipts and checks the quotations against the saved bodies. An older research task without the original grant stays available for inspection and requires a fresh assignment. [Research commands](guide.md#13-public-research)
+The bundled `public-research` registration accepts public page grants from the owner. To customize it, copy the [shipped registration](../capabilities/research-pack/public-research.json) to the pack directory. Keep `sources` empty. A release can set `maxQuoteChars` between 4 and 1000 (default 1000). The limit applies to new and restored citations. Durable tasks retain the original questions, grants, tool identities and release digest. Before delivery the adapter rebuilds the report from complete page receipts and checks the quotations against the saved bodies. An older research task without the original grant stays available for inspection and requires a fresh assignment. [Research commands](guide.md#13-public-research)
 
 ```sh
 jeeves engine general start note-01 PROFILE 'Use the configured delivery tool to send one stock notice to the test inbox'
@@ -114,9 +114,9 @@ Sign in or register at the deployment's HTTPS address. The home page takes an ex
 
 ### Putting it on a server (self-hosting)
 
-Follow the [cloud deployment guide](../control-plane/README.md) to install the Go gateway, Go control plane and Rust Runtime. Publish the gateway alone through HTTPS.
+Follow the [cloud deployment guide](../platform/control-plane/README.md) to install the Go gateway, Go control plane and Rust Runtime. Publish the gateway alone through HTTPS.
 
-For a single computer, run `just local-up` from the checkout. It starts a loopback gateway with its own account database and Runtime directory and opens the owner setup page. Keep the same data directory when restarting and return to the address printed by the command. [Personal deployment settings](../gateway/README.md#personal-deployment)
+For a single computer, run `just local-up` from the checkout. It starts a loopback gateway with its own account database and Runtime directory and opens the owner setup page. Keep the same data directory when restarting and return to the address printed by the command. [Personal deployment settings](../platform/gateway/README.md#personal-deployment)
 
 ## MCP servers
 
@@ -191,7 +191,7 @@ inherits them); `JEEVES_BIN` can point at the binary.
 
 ## Packaging
 
-Build the private Rust Runtime image from the checkout with `docker build -t jeeves .`. Mount tenant state at `/home/jeeves/.jeeves` and keep the health endpoint and authenticated API on the private network. The image includes `bubblewrap`, CA certificates and the optional Feishu channel adapter. Build the gateway and control plane images as described in the [deployment guide](../control-plane/README.md#build-and-install).
+Build the private Rust Runtime image from the checkout with `docker build -t jeeves .`. Mount tenant state at `/home/jeeves/.jeeves` and keep the health endpoint and authenticated API on the private network. The image includes `bubblewrap`, CA certificates and the optional Feishu channel adapter. Build the gateway and control plane images as described in the [deployment guide](../platform/control-plane/README.md#build-and-install).
 
 Ctrl-C and SIGTERM close SSE and let active turns drain for up to 25 seconds. Unfinished work remains recoverable. An engine subprocess crash stops the Runtime. `just smoke-lifecycle` exercises both signals, duplicate data directory rejection and engine crashes.
 
@@ -226,7 +226,7 @@ The following commands apply to the source checkout's Runtime development app.
 
 The Mac development app opens the Go gateway. The default for `just local-up` is `http://127.0.0.1:8743`. Developers can set `JEEVES_WEB_GATEWAY_URL`. `just desktop-build` bundles the Runtime and `just desktop-build-browser` adds the optional task browser.
 
-For everyday use and joint testing, run `just desktop-open` or double-click the checkout’s `desktop/src-tauri/target/release/bundle/macos/Jeeves.app` in Finder. Both open the same application bundle. If it is already running, macOS brings its window forward with the current Runtime, login and conversation. The command builds the bundle if it is missing. Use `just desktop-build` when you need to rebuild it after a code change.
+For everyday use and joint testing, run `just desktop-open` or double-click the checkout’s `clients/desktop/src-tauri/target/release/bundle/macos/Jeeves.app` in Finder. Both open the same application bundle. If it is already running, macOS brings its window forward with the current Runtime, login and conversation. The command builds the bundle if it is missing. Use `just desktop-build` when you need to rebuild it after a code change.
 
 Closing the development app's window hides it. The Runtime keeps running scheduled work, and clicking the Dock icon brings the window back. Press ⌥Space in any app to bring Jeeves forward with the cursor in the message box; press it again to hide Jeeves and return to the previous app. If another app already owns ⌥Space, Jeeves starts without the shortcut. The Dock icon shows how many items wait for your decision, and the browser tab title does the same as `(N) Jeeves`. When that count rises while Jeeves is not the focused window, the app posts a Mac notification in the system language; macOS asks once whether to allow it. Inside the app, ⌘1 opens Chat, ⌘2 opens Work, ⌘L jumps to the message box and ⌘, opens Settings (browsers keep ⌘1, ⌘2 and ⌘L for their own tabs and address bar). Quit with ⌘Q. The app reopens at the last window size and position, saved in `window-frame` under the app's config directory. It is centered instead when that frame no longer fits on a connected display.
 
@@ -414,6 +414,6 @@ SDK hosts can inspect and reconcile through the [operation protocol](protocol.md
 
 ## Running Jeeves for many users
 
-Web and iOS PWA users sign in at the public HTTPS origin. The Mac device app pairs with the same account. Deploy the [Go unified gateway](../gateway/README.md), the private [Go control plane](../control-plane/README.md), and a Rust Runtime image for tenant Pods. Keep the control plane, PostgreSQL and Runtime endpoints private.
+Web and iOS PWA users sign in at the public HTTPS origin. The Mac device app pairs with the same account. Deploy the [Go unified gateway](../platform/gateway/README.md), the private [Go control plane](../platform/control-plane/README.md), and a Rust Runtime image for tenant Pods. Keep the control plane, PostgreSQL and Runtime endpoints private.
 
 For a personal source installation, run `just local-up` and create the owner in the browser on that machine. It runs the gateway and one Runtime on loopback.

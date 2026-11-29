@@ -122,7 +122,7 @@ smoke-runtime-contract: build
 
 smoke-engine-builds:
     cargo test --locked -p jeeves-engine-local --no-default-features
-    {{ python }} {{ justfile_directory() }}/runtime/crates/jeeves-engine-local/tests/process.py --builds
+    {{ python }} {{ justfile_directory() }}/applications/engine-local/tests/process.py --builds
 
 smoke-general-react:
     cargo build --locked -p jeeves-cli -p jeeves-engine-local
@@ -169,8 +169,8 @@ smoke-lifecycle: build gateway-build
 
 # ---- Evals: the diamond before a release --------------------------------------------------
 # Deterministic eval: scripted models + assertions, offline 0/1. **Must pass 100%** —
-# this is the release gate: exit 0 = releasable. Cases live in evals/deterministic/.
-# Cases load from relative `evals/…` paths, so eval/judge run from the repo root.
+# this is the release gate: exit 0 = releasable. Cases live in evaluation/evals/deterministic/.
+# Cases load from relative `evaluation/evals/…` paths, so eval/judge run from the repo root.
 eval: build
     cd {{ justfile_directory() }} && cargo run -q --manifest-path {{ root }}/Cargo.toml --bin jeeves -- eval
 
@@ -181,7 +181,7 @@ eval-replay: build
     cd {{ justfile_directory() }} && cargo run -q --manifest-path {{ root }}/Cargo.toml --bin jeeves -- eval --replay
 
 # Long-task benchmarks: same scripted harness, asks "did autonomous task work get better or
-# worse". **Records, never blocks** — exit 0 even when cases fail. Cases live in evals/long/.
+# worse". **Records, never blocks** — exit 0 even when cases fail. Cases live in evaluation/evals/long/.
 bench: build
     cd {{ justfile_directory() }} && {{ root }}/target/debug/jeeves bench
 
@@ -192,7 +192,7 @@ judge: build
 
 # research-quality: real model researches unseen sources, a separate review round is decoded,
 # and an independent judge scores the brief — each failure mode scored on its own. Needs a key;
-# recorded only, never blocks a release. Cases live in evals/research/.
+# recorded only, never blocks a release. Cases live in evaluation/evals/research/.
 eval-research: build
     cd {{ justfile_directory() }} && cargo run -q --manifest-path {{ root }}/Cargo.toml --bin jeeves -- research
 
@@ -224,7 +224,7 @@ gateway-telegram *args:
 
 # ---- Dashboard -----------------------------------------------------------------
 # Build the Web workbench: Vue typecheck + Vite + static/PWA assets; output lands in
-# web/dist, served by the Go gateway.
+# clients/web/dist, served by the Go gateway.
 # Browsers can't read .ts, so this is the only TS package that needs building.
 dashboard-build: ts-install
     cd {{ root }} && npm run build --workspace @jeeves/dashboard
@@ -235,12 +235,12 @@ smoke-web *args: gateway-build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-web.py {{args}}
 
 go-check:
-    test -z "$(gofmt -l internal/cloudkit control-plane/*.go gateway)"
+    test -z "$(gofmt -l platform/internal/cloudkit platform/control-plane/*.go platform/gateway)"
     go vet ./...
     go test -race ./...
 
 gateway-build: dashboard-build
-    go build -o {{ root }}/target/jeeves-gateway ./gateway
+    go build -o {{ root }}/target/jeeves-gateway ./platform/gateway
 
 local-up: gateway-build
     cd {{ root }} && cargo build --bin jeeves
@@ -276,13 +276,13 @@ desktop-icons:
     set -euo pipefail
     icon_tmp=$(mktemp -d)
     trap 'rm -rf "$icon_tmp"' EXIT
-    cargo tauri icon web/src/ui/assets/jeeves-icon.svg --output "$icon_tmp"
+    cargo tauri icon clients/web/src/ui/assets/jeeves-icon.svg --output "$icon_tmp"
     for asset in "$icon_tmp"/*; do
-        if [[ -f "$asset" ]]; then cp "$asset" desktop/src-tauri/icons/; fi
+        if [[ -f "$asset" ]]; then cp "$asset" clients/desktop/src-tauri/icons/; fi
     done
 
 desktop-check:
-    cd desktop/src-tauri && cargo fmt -- --check && cargo test && cargo clippy --all-targets -- -D warnings
+    cd clients/desktop/src-tauri && cargo fmt -- --check && cargo test && cargo clippy --all-targets -- -D warnings
 
 # Offline provider fixture; no credentials or real user data are used.
 smoke-desktop:
@@ -298,7 +298,7 @@ smoke-mac-cockpit: gateway-build desktop-build
 desktop-open:
     #!/usr/bin/env bash
     set -euo pipefail
-    app="{{justfile_directory()}}/desktop/src-tauri/target/release/bundle/macos/Jeeves.app"
+    app="{{justfile_directory()}}/clients/desktop/src-tauri/target/release/bundle/macos/Jeeves.app"
     if [[ ! -d "$app" ]]; then
         just desktop-build
     fi
@@ -309,7 +309,7 @@ desktop-open:
 desktop-status:
     #!/usr/bin/env bash
     set -euo pipefail
-    bundle="{{justfile_directory()}}/desktop/src-tauri/target/release/bundle/macos/Jeeves.app/Contents/MacOS"
+    bundle="{{justfile_directory()}}/clients/desktop/src-tauri/target/release/bundle/macos/Jeeves.app/Contents/MacOS"
     processes="$(ps -axo pid=,ppid=,comm=)"
     app="$(awk -v binary="$bundle/jeeves-desktop" '
         {
@@ -347,18 +347,18 @@ desktop-status:
 # The development shell opens the Go gateway.
 desktop-dev:
     cd {{ root }} && cargo build --bin jeeves
-    cd desktop/src-tauri && cargo tauri dev
+    cd clients/desktop/src-tauri && cargo tauri dev
 
 # Build the optional single-window adapter without starting AppKit or requesting permissions.
 desktop-window-helper:
     mkdir -p target/debug
-    xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -parse-as-library desktop/src-tauri/window/*.swift -o target/debug/jeeves-window
+    xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -parse-as-library clients/desktop/src-tauri/window/*.swift -o target/debug/jeeves-window
     @echo "{{justfile_directory()}}/target/debug/jeeves-window"
 
 # Open two disposable native windows for operator acceptance on a Mac.
 desktop-window-fixture: desktop-window-helper build gateway-build
     mkdir -p target/debug
-    xcrun swiftc desktop/tests/WindowFixture.swift -o target/debug/JeevesWindowFixture
+    xcrun swiftc clients/desktop/tests/WindowFixture.swift -o target/debug/JeevesWindowFixture
     {{ python }} scripts/manual-window.py
 
 # Opt-in regression with real AppKit windows. Requires Accessibility and Screen Recording.
@@ -367,8 +367,8 @@ smoke-mac-window *args:
     set -euo pipefail
     out="{{justfile_directory()}}/target/native-window-check"
     mkdir -p "$out"
-    xcrun swiftc desktop/tests/WindowFixture.swift -o "$out/JeevesWindowFixture"
-    xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -parse-as-library desktop/src-tauri/window/{Window,CuaDriver}.swift desktop/tests/NativeWindowCheck.swift -o "$out/native-window-check"
+    xcrun swiftc clients/desktop/tests/WindowFixture.swift -o "$out/JeevesWindowFixture"
+    xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -parse-as-library clients/desktop/src-tauri/window/{Window,CuaDriver}.swift clients/desktop/tests/NativeWindowCheck.swift -o "$out/native-window-check"
     "$out/native-window-check" "$out/JeevesWindowFixture" {{args}}
 
 # Bundle the local runtime with the desktop app, for the current Rust host target.
@@ -379,15 +379,15 @@ desktop-build *configs:
     cargo build --release -p jeeves-cli --bin jeeves
     target=$(rustc -vV | sed -n 's/^host: //p')
     test -n "$target"
-    mkdir -p desktop/src-tauri/binaries
-    cp target/release/jeeves "desktop/src-tauri/binaries/jeeves-$target"
+    mkdir -p clients/desktop/src-tauri/binaries
+    cp target/release/jeeves "clients/desktop/src-tauri/binaries/jeeves-$target"
     flags=(--config sidecar.conf.json)
     if [[ "$(uname -s)" == Darwin ]]; then
         just desktop-window-helper
-        cp target/debug/jeeves-window "desktop/src-tauri/binaries/jeeves-window-$target"
+        cp target/debug/jeeves-window "clients/desktop/src-tauri/binaries/jeeves-window-$target"
         flags+=(--config mac-window.conf.json)
     fi
-    cd desktop/src-tauri
+    cd clients/desktop/src-tauri
     cargo tauri build --bundles app "${flags[@]}" "$@"
 
 [macos]
@@ -395,10 +395,10 @@ desktop-device-build origin: desktop-window-helper
     #!/usr/bin/env bash
     set -euo pipefail
     target=$(rustc -vV | sed -n 's/^host: //p')
-    mkdir -p desktop/src-tauri/binaries
-    CGO_ENABLED=0 go build -o "desktop/src-tauri/binaries/jeeves-device-$target" ./gateway
-    cp target/debug/jeeves-window "desktop/src-tauri/binaries/jeeves-window-$target"
-    cd desktop/src-tauri
+    mkdir -p clients/desktop/src-tauri/binaries
+    CGO_ENABLED=0 go build -o "clients/desktop/src-tauri/binaries/jeeves-device-$target" ./platform/gateway
+    cp target/debug/jeeves-window "clients/desktop/src-tauri/binaries/jeeves-window-$target"
+    cd clients/desktop/src-tauri
     JEEVES_PUBLIC_ORIGIN="{{origin}}" cargo tauri build --bundles app --features cloud-device --config cloud-device.conf.json
 
 # End to end: the Feishu connector against a scripted Feishu server, through the shipped binary.
@@ -442,7 +442,7 @@ desktop-build-browser: browser-runtime
 
 smoke-browser:
     cd {{ root }} && cargo build --bin jeeves
-    PLAYWRIGHT_BROWSERS_PATH="{{ justfile_directory() }}/desktop/src-tauri/browser-runtime/browsers" JEEVES_BROWSER_REQUIRED=1 node --test executors/browser/test/*.test.ts
+    PLAYWRIGHT_BROWSERS_PATH="{{ justfile_directory() }}/clients/desktop/src-tauri/browser-runtime/browsers" JEEVES_BROWSER_REQUIRED=1 node --test infrastructure/executors/browser/test/*.test.ts
     {{ python }} {{ justfile_directory() }}/scripts/smoke-browser.py
     {{ python }} {{ justfile_directory() }}/scripts/smoke-remote-browser.py
 

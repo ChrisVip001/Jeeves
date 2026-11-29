@@ -7,8 +7,8 @@ protocol ([01-protocol-and-config](01-protocol-and-config.md)). A shell renders,
 exposes native capabilities; it never re-implements agent behavior
 ([architecture](../architecture.md)).
 
-Directories: `runtime/crates/jeeves-cli/`, `runtime/crates/jeeves-ops/`, `web/`, `gateway/`, `integrations/channels/`, `executors/browser/`,
-`desktop/src-tauri/`, plus `Dockerfile`.
+Directories: `clients/cli/`, `infrastructure/ops/`, `clients/web/`, `platform/gateway/`, `integrations/channels/`, `infrastructure/executors/browser/`,
+`clients/desktop/src-tauri/`, plus `Dockerfile`.
 
 ## 7.1 The `jeeves` binary
 
@@ -131,7 +131,7 @@ SSE parser and task event cursor in `protocol/typescript/`.
 
 ## 7.6 `@jeeves/dashboard`
 
-Vue and Vite build the workbench and account pages into `web/dist/`. The Go gateway serves the workbench under the authenticated workspace path and forwards same-origin API requests to the tenant Runtime. Build the assets with `just dashboard-build`.
+Vue and Vite build the workbench and account pages into `clients/web/dist/`. The Go gateway serves the workbench under the authenticated workspace path and forwards same-origin API requests to the tenant Runtime. Build the assets with `just dashboard-build`.
 
 | Piece | Role |
 |---|---|
@@ -214,7 +214,7 @@ routes are transport only, and `browser/start` is a human-only call.
 - `network.ts` enforces the origin scope through a local proxy; `observe.ts` produces the observation and frames; `document.ts` tracks
   document changes so stale references fail; `session.ts` serializes commands and watches heartbeats.
 - The runtime is opt-in: `JEEVES_BROWSER_RUNTIME` names a directory with `runtime.json` (Node and Playwright versions) and the
-  worker; `JEEVES_BROWSER_HEADLESS` runs without a window. `just browser-runtime` prepares `desktop/src-tauri/browser-runtime/`
+  worker; `JEEVES_BROWSER_HEADLESS` runs without a window. `just browser-runtime` prepares `clients/desktop/src-tauri/browser-runtime/`
   (`scripts/prepare-browser-runtime.py`); `just smoke-browser` exercises the whole flow.
 - The dashboard side is `ui/BrowserPanel.vue` and `useBrowsers.ts`: open from a task card, take over, return, pause, close,
   and [operate the remote browser or accept a task download](../protocol.md#remote-browser-input-and-downloads).
@@ -228,4 +228,4 @@ The Tauri development shell opens the Go gateway and can start the private Runti
 
 ## 7.11 Container image
 
-The root `Dockerfile` builds the private Rust Runtime with optional channel adapters. The Go gateway image contains the browser assets. See the [cloud deployment guide](../../control-plane/README.md).
+The root `Dockerfile` builds the private Rust Runtime with optional channel adapters. The Go gateway image contains the browser assets. See the [cloud deployment guide](../../platform/control-plane/README.md).

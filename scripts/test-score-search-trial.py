@@ -7,7 +7,7 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES = json.loads((ROOT / "evals/search/public-cases.json").read_text(encoding="utf-8"))
+CASES = json.loads((ROOT / "evaluation/evals/search/public-cases.json").read_text(encoding="utf-8"))
 RESPONSES = {
     "pep8-indent": ("每级用 4 个空格", "Use 4 spaces per indentation level"),
     "matthew-warning-clock": ("15:00 UTC", "1500 UTC WED OCT 05 2016"),

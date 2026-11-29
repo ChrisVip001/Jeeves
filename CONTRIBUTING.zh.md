@@ -26,7 +26,7 @@ just check
    check-in，漂移会被 `check-app-server-schema` 在 CI 拦下。
 2. **clippy 零告警**：`-D warnings` 是门禁，不是建议。
 3. **行为改动配测试**：修 bug 在复现它的测试旁写回归；新行为至少一条
-   确定性测试。测试放 crate 内（单元）或 `evals/deterministic/`
+   确定性测试。测试放 crate 内（单元）或 `evaluation/evals/deterministic/`
    （跨模块组装）。
 4. **工具错误是文本不是异常**：`ToolRegistry::execute` 永不 Err。
 5. **失败开放的地方要有测试钉住**：本地记忆检索要覆盖命中、失败和超时。

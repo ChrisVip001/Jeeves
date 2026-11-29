@@ -6,18 +6,18 @@ This layer has no product features. It decides whether the fail-open and never-r
 other chapters are actually true. Layers are ordered cheapest first; deterministic evals passing 100%
 is the release gate.
 
-Locations: `runtime/crates/jeeves-eval/`, `evals/`, `scripts/`, `justfile`, `.github/workflows/ci.yml`.
+Locations: `evaluation/runner/`, `evaluation/evals/`, `scripts/`, `justfile`, `.github/workflows/ci.yml`.
 
 ## 8.1 Layers
 
 | Layer | Location | Shape | Blocks |
 |---|---|---|---|
 | Unit tests | each Rust crate, `npm test` and `go test ./...` | in-process, offline | yes |
-| Deterministic eval | `evals/deterministic/*.jsonl` | a scripted model drives the real `run_turn` | yes (exit 0 = releasable) |
-| Replay eval | `evals/replay/*.jsonl` | recorded dialogue plus an expected event sequence, same runner | yes |
-| Long-task benchmark | `evals/long/tasks.jsonl` | same harness, asks whether autonomous task work got better | never |
-| Judge | `evals/judge/quality.jsonl` | a real model answers, a judge model scores 0-10 | never |
-| Research quality | `evals/research/quality.jsonl` | real model, unseen sources; citation / review / overall scored separately | never |
+| Deterministic eval | `evaluation/evals/deterministic/*.jsonl` | a scripted model drives the real `run_turn` | yes (exit 0 = releasable) |
+| Replay eval | `evaluation/evals/replay/*.jsonl` | recorded dialogue plus an expected event sequence, same runner | yes |
+| Long-task benchmark | `evaluation/evals/long/tasks.jsonl` | same harness, asks whether autonomous task work got better | never |
+| Judge | `evaluation/evals/judge/quality.jsonl` | a real model answers, a judge model scores 0-10 | never |
+| Research quality | `evaluation/evals/research/quality.jsonl` | real model, unseen sources; citation / review / overall scored separately | never |
 | Smoke | `scripts/smoke*` | real processes, real stdio and HTTP | release gate runs a subset |
 | Coverage | `cargo llvm-cov` in CI | line-coverage floor of 60% | yes |
 
@@ -27,8 +27,8 @@ not gates, because a real model's output is unstable.
 
 ## 8.2 Deterministic Eval
 
-Entry: `jeeves eval [path]` (default `evals/deterministic`; `just eval`). Implementation:
-`runtime/crates/jeeves-eval/src/` (`scenario.rs`, `lib.rs`, `jsonl.rs`, `report.rs`).
+Entry: `jeeves eval [path]` (default `evaluation/evals/deterministic`; `just eval`). Implementation:
+`evaluation/runner/src/` (`scenario.rs`, `lib.rs`, `jsonl.rs`, `report.rs`).
 
 ### Scenario format
 
@@ -94,13 +94,13 @@ under the home, and exits with the number of failures. A report write failure on
 
 One case pins one behavior. Choose assertions by intent: behavior with `reply_*` and `tools_used`,
 wiring with `prompt_contains`, safety boundaries with `tool_output_contains`. Add `prereq` for anything
-the machine may lack. Run `jeeves eval evals/deterministic/<file>.jsonl`; the line must be a single line
+the machine may lack. Run `jeeves eval evaluation/evals/deterministic/<file>.jsonl`; the line must be a single line
 of JSON.
 
 ## 8.3 Replay Eval
 
-Entry: `jeeves eval --replay [path]` (default `evals/replay`; `just eval-replay`). Implementation:
-`runtime/crates/jeeves-eval/src/replay.rs`.
+Entry: `jeeves eval --replay [path]` (default `evaluation/evals/replay`; `just eval-replay`). Implementation:
+`evaluation/runner/src/replay.rs`.
 
 A replay line has `id`, `schemaVersion`, `recorded.turns[]` (`say`, `replies`, `approval`, `cwd`) and
 `expect`, plus optional `settings`, `files`, `prereq`, `task`. It is converted into the same
@@ -118,14 +118,14 @@ The five files each pin one boundary: `compaction`, `approval` (silence becomes 
 
 ## 8.4 Long-Task Benchmark
 
-Entry: `jeeves bench [path]` (default `evals/long`; `just bench`). Cases use the deterministic format.
+Entry: `jeeves bench [path]` (default `evaluation/evals/long`; `just bench`). Cases use the deterministic format.
 Two numbers stay separate: task success (cases that reach the outcome their file declares) and
 interrupt recovery (the subset tagged `recovery`). It records and always exits 0; its report lands in
 `eval_report_long.json` besides the shared files.
 
 ## 8.5 Judge
 
-Entry: `jeeves judge [path]` (default `evals/judge`; `just judge`). Cases carry `message` and
+Entry: `jeeves judge [path]` (default `evaluation/evals/judge`; `just judge`). Cases carry `message` and
 `judge.criteria`. A real provider resolved from the environment answers one turn; a grader model
 scores it against a fixed rubric and returns JSON `{"score": 0-10, "reason": …}`. The grader should not
 be the model under test; `JEEVES_JUDGE_MODEL` overrides the default. A score outside 0-10 fails judging
@@ -134,8 +134,8 @@ instead of entering the average. Without an API key the whole group is skipped a
 
 ## 8.6 Research Quality
 
-Entry: `jeeves research [path]` (default `evals/research`; `just eval-research`). This suite exists because
-the November 14 study recorded in `evals/results/long-research-validation-2026-11-14.json` collapsed three distinct failures into one
+Entry: `jeeves research [path]` (default `evaluation/evals/research`; `just eval-research`). This suite exists because
+the November 14 study recorded in `evaluation/evals/results/long-research-validation-2026-11-14.json` collapsed three distinct failures into one
 `comprehensiveQualityPassed: false`: five-of-six exact quotes, a review round that failed response
 decoding, and a failed overall check. Each now scores on its own, on sources the earlier study never used:
 
@@ -153,15 +153,15 @@ honestly; it always exits 0 and never blocks a release.
 
 ## 8.7 Live Reliability Example
 
-`runtime/crates/jeeves-eval/examples/live_reliability.rs` is an explicitly invoked, budgeted run against a real
+`evaluation/runner/examples/live_reliability.rs` is an explicitly invoked, budgeted run against a real
 provider. Required flags: `--home`, `--budget-cny` (above 0, at most 10) and `--out`; `--suite` picks
 `baseline`, `expanded`, `memory`, `research`, `research-guarded`, `support` or `research-long`.
-Retained outputs live in `evals/results/`. `just test-research-publication` exercises the research
+Retained outputs live in `evaluation/evals/results/`. `just test-research-publication` exercises the research
 case's publication gate offline.
 
-The [November 14 archive manifest](../../evals/archive/2026-11-14/sources.json) identifies the
+The [November 14 archive manifest](../../evaluation/evals/archive/2026-11-14/sources.json) identifies the
 validation report and source commit for each of the four originals. To verify their SHA-256 values in a fresh
-clone, run `(cd evals/archive/2026-11-14 && shasum -a 256 -c SHA256SUMS)` from the repository root.
+clone, run `(cd evaluation/evals/archive/2026-11-14 && shasum -a 256 -c SHA256SUMS)` from the repository root.
 
 
 The offline research replay runs through the main chat and the task runtime:
@@ -186,7 +186,7 @@ each; the restart arm uses a scripted initial checkpoint and the real model only
 reopens. Unknown URLs cannot be fetched. The test prints successful reads, reply or
 report, and model usage for review. A completed run is not a passing quality score,
 and model traffic does not make this a live-web test. See the
-[November 26 controlled run](../../evals/results/deepseek-flash-research-ranking-replay-2026-11-26.json).
+[November 26 controlled run](../../evaluation/evals/results/deepseek-flash-research-ranking-replay-2026-11-26.json).
 
 ## 8.8 Smoke Scripts
 

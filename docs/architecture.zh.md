@@ -20,14 +20,14 @@
 平台差异只允许出现在壳与适配层：引擎里不许有 `#[cfg(target_os = …)]`、能力判断或状态，
 壳之间也不许互相 import。引擎里唯一的例外是 `check_architecture` 放行的两个 OS 能力适配
 （`jeeves-config` 的凭证存储与 `jeeves-connector` 的 OAuth 浏览器）；新增例外需在 AGENTS.md 写明理由。
-所有 WebView 前端放在 `web/` 下，共用 dashboard 的 `src/ui` 组件与生成的协议类型。将来的原生
+所有 WebView 前端放在 `clients/web/` 下，共用 dashboard 的 `src/ui` 组件与生成的协议类型。将来的原生
 移动端通过 FFI 复用同一个引擎与契约，而不是 Vue 组件：增加平台只增加壳，不增加引擎。
 
 ## 多租户
 
 每个租户有一个工作区，按需启动 Rust Runtime。云入口将请求交给
-[Go 统一网关](../gateway/README.zh.md)，由网关处理用户账号、会话和 Runtime 路由。
-私网中的 [Go 控制面](../control-plane/README.zh.md)为每个租户协调一个 Pod 和一块持久卷，并计量平台模型用量。
+[Go 统一网关](../platform/gateway/README.zh.md)，由网关处理用户账号、会话和 Runtime 路由。
+私网中的 [Go 控制面](../platform/control-plane/README.zh.md)为每个租户协调一个 Pod 和一块持久卷，并计量平台模型用量。
 聊天、事项、检查点、记忆和交付留在 Runtime 的 `JEEVES_HOME`。源码个人部署可通过 `just local-up`
 在回环地址运行相同的网关和 Runtime。
 
@@ -63,16 +63,16 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 
 | 源码目录 | 职责 |
 | --- | --- |
-| [gateway/](../gateway/README.zh.md) | Go 统一入口，负责登录、账号会话、工作区路由和设备配对，并提供 Web 构建产物。 |
-| [control-plane/](../control-plane/README.zh.md) | 私网 Go 服务，负责租户实例、资源限制和托管模型计量。 |
-| [internal/cloudkit/](../internal/cloudkit) | Go 服务共用的 HTTP、存储和 Runtime 端点代码。 |
-| [runtime/crates/](../runtime/crates) | Rust 执行引擎、持久状态、私网 HTTP API、CLI 和评测运行器。 |
+| [platform/gateway/](../platform/gateway/README.zh.md) | Go 统一入口，负责登录、账号会话、工作区路由和设备配对，并提供 Web 构建产物。 |
+| [platform/control-plane/](../platform/control-plane/README.zh.md) | 私网 Go 服务，负责租户实例、资源限制和托管模型计量。 |
+| [platform/internal/cloudkit/](../platform/internal/cloudkit) | Go 服务共用的 HTTP、存储和 Runtime 端点代码。 |
+| [engine/ / infrastructure/](../engine/, infrastructure/, capabilities/, applications/) | Rust 执行引擎、持久状态、私网 HTTP API、CLI 和评测运行器。 |
 | [protocol/](../protocol) | Rust 协议类型、入库的 JSON Schema 和 TypeScript 绑定，以及共用的 TS 事件传输辅助代码。 |
-| [web/](../web) · [desktop/](../desktop) | 浏览器与 iOS PWA 工作台，以及 Tauri Mac 设备客户端和源码开发外壳。 |
+| [clients/web/](../clients/web) · [clients/desktop/](../clients/desktop) | 浏览器与 iOS PWA 工作台，以及 Tauri Mac 设备客户端和源码开发外壳。 |
 | [integrations/channels/](../integrations/channels) | 飞书、Telegram 适配器及 `runtime-client/` 下的 Node Runtime 客户端。 |
-| [executors/browser/](../executors/browser) | 由 Runtime 启动和管理的任务浏览器执行器。 |
+| [infrastructure/executors/browser/](../infrastructure/executors/browser) | 由 Runtime 启动和管理的任务浏览器执行器。 |
 
-`runtime/crates/jeeves-app-server` 内的 `server/` 放共享服务状态（`runtime.rs` 启动与恢复、`tools.rs` 工具
+`applications/engine-server` 内的 `server/` 放共享服务状态（`runtime.rs` 启动与恢复、`tools.rs` 工具
 装配、`controls.rs` 审批/容量/活动 turn 控制、`settings.rs` 配置读取）；`dispatch.rs` 与
 `stdio.rs` 路由 JSON-RPC 方法；`turn/` 是一个 turn（入口、执行、收尾、历史、提示词
 装配、操作核对）；`task/` 是独立任务 worker；`interaction/` 是主会话入口；`scheduler/` 触发
@@ -116,13 +116,13 @@ cli        → app-server, config, connector, engine-local, eval, mcp, memory, o
 
 文档能力包选择单文件验收契约，并在人工审批前校验正文。收件后宿主独立读回工作区文件并执行验收。
 
-公共研究包负责解析问题、记录网页正文、校验引文并生成报告。工作台与独立程序通过共享 ReAct 适配器打开已注册的流程。快速答复使用内存会话，长期任务按 Run 保存证据，只有明确续办未完成的研究才会关联上一次运行。执行循环向调用方提供观察记录和输出控制。[注册流程](../runtime/crates/jeeves-react-runtime/src/public_research.rs) · [运行证据表结构](../runtime/crates/jeeves-state/migrations/0001_init.sql)
+公共研究包负责解析问题、记录网页正文、校验引文并生成报告。工作台与独立程序通过共享 ReAct 适配器打开已注册的流程。快速答复使用内存会话，长期任务按 Run 保存证据，只有明确续办未完成的研究才会关联上一次运行。执行循环向调用方提供观察记录和输出控制。[注册流程](../engine/runtime/src/public_research.rs) · [运行证据表结构](../infrastructure/storage/migrations/0001_init.sql)
 
-对于注册的研究流程，共享 ReAct 适配器在准入时解析版本声明、绑定摘要，只向模型提供用户授权且由声明映射的调用。共享任务驱动在交付前按原 Run 的操作记录核实映射来源。各主题的规则与来源映射保存在已安装的声明中。[能力包注册](../runtime/crates/jeeves-react-runtime/src/capability_pack.rs) · [来源核验](../runtime/crates/jeeves-react-runtime/src/evidence_scope.rs)
+对于注册的研究流程，共享 ReAct 适配器在准入时解析版本声明、绑定摘要，只向模型提供用户授权且由声明映射的调用。共享任务驱动在交付前按原 Run 的操作记录核实映射来源。各主题的规则与来源映射保存在已安装的声明中。[能力包注册](../engine/runtime/src/capability_pack.rs) · [来源核验](../engine/runtime/src/evidence_scope.rs)
 
 从数据库版本 39 起，任务准入时就固定本次运行的执行策略。工作台的两类策略在同一事务里写入任务、运行、开始事件和各自的检查点。启动恢复从同一份数据库快照选取工作，主聊天和协议审批均按运行记录找到执行方。通用 ReAct 工具调用和审阅后交付都经过 Engine 的派发准入和结果确认。通用工具逐项保存观察结果，审阅交付保留获准的内容和收件方证据。两类任务在同一事务中结算任务、运行事件和所有者回执，提交后再唤醒依赖任务。
 
-独立 Engine 和工作台的通用 ReAct 任务调用 `jeeves-react-runtime::Round::execute`。该库将任务准入和初始检查点放入同一事务，恢复时校验归属，将人工核对证据绑定到已停止的操作及检查点摘要，并在收尾时记录运行、任务与交付回执。模型计量、会话权限和工具执行也由该库绑定。[生命周期命令](../runtime/crates/jeeves-react-runtime/src/lifecycle.rs) · [任务收尾](../runtime/crates/jeeves-react-runtime/src/settlement.rs)独立命令提供本地账号身份、已配置的 MCP 连接和标准输入审批。工作台提供用户会话、审批卡、设备和任务事件。[独立通用工具任务](operations.zh.md#独立通用工具任务)
+独立 Engine 和工作台的通用 ReAct 任务调用 `jeeves-react-runtime::Round::execute`。该库将任务准入和初始检查点放入同一事务，恢复时校验归属，将人工核对证据绑定到已停止的操作及检查点摘要，并在收尾时记录运行、任务与交付回执。模型计量、会话权限和工具执行也由该库绑定。[生命周期命令](../engine/runtime/src/lifecycle.rs) · [任务收尾](../engine/runtime/src/settlement.rs)独立命令提供本地账号身份、已配置的 MCP 连接和标准输入审批。工作台提供用户会话、审批卡、设备和任务事件。[独立通用工具任务](operations.zh.md#独立通用工具任务)
 
 测试额外允许 `loop → state, tools` 和 `eval → memory`。`engine` 持有 Runtime 的执行名额与会话互斥，并驱动独立文档任务的操作、审批、对账和结算。`engine-local` 注入策略、SQLite 检查点和独立收件箱；单独构建它即可运行这一流程。对于工作台交办的单附件 Markdown 事项，app-server 在同一事务中保存聊天交办和 Engine 检查点，并提供审批与结果视图。Engine 驱动运行并复用独立命令的收件端。周期私密提醒和飞书文字提醒使用同一 Engine 复制策略及按时点保存的检查点。飞书研究周报使用同一 Engine 的单次生成策略。请求模型前持久化已核验证据与本次生成记录，返回的提案和报告正文一起提交。各收件端提供审批依据与交付证据。飞书适配器在 POST 前持久化发送记录，按远端消息 ID 读回消息。[独立文档执行](operations.zh.md#独立文档执行) [依赖规则](../scripts/check_architecture.py)
 
@@ -154,7 +154,7 @@ cli        → app-server, config, connector, engine-local, eval, mcp, memory, o
 
 完整通知集见 [protocol.md](protocol.zh.md#turnstart-的通知序列)。
 
-独立程序和工作台都用[同一个轮次驱动器](../runtime/crates/jeeves-react-runtime/src/driver.rs)实测结果、决定补做或自检，并判断用户给定的目标条件。轮次切换在[同一事务](../runtime/crates/jeeves-react-runtime/src/round_ledger.rs)中保存验收证据、下一轮反馈、自检标记和连续停滞次数。重启从这个边界继续。需要命令验收时，工作台提供获准的执行器。
+独立程序和工作台都用[同一个轮次驱动器](../engine/runtime/src/driver.rs)实测结果、决定补做或自检，并判断用户给定的目标条件。轮次切换在[同一事务](../engine/runtime/src/round_ledger.rs)中保存验收证据、下一轮反馈、自检标记和连续停滞次数。重启从这个边界继续。需要命令验收时，工作台提供获准的执行器。
 
 验收补做与目标续跑会把用户原始委托和本轮反馈一起交给模型。检查点分别保存原始委托和当前轮的模型对话，恢复时可以接续对应轮次，历史中保留用户实际交办的内容。
 
@@ -243,7 +243,7 @@ Web、Mac 开发外壳和已连接的聊天渠道使用常驻的 `jeeves-main` �
 ### 评测（jeeves-eval）
 
 确定性评测在进程内用脚本化模型驱动同一个 `run_turn`：离线、0/1、可复现，场景在
-`evals/deterministic/*.jsonl`。**除已声明的已知缺口，所有适用用例都必须通过**（`jeeves eval` 的退出码）。即使用例标记了已知缺口，准备或执行出错仍会导致门禁失败。报告写盘失败会输出提示。judge 让真模型
+`evaluation/evals/deterministic/*.jsonl`。**除已声明的已知缺口，所有适用用例都必须通过**（`jeeves eval` 的退出码）。即使用例标记了已知缺口，准备或执行出错仍会导致门禁失败。报告写盘失败会输出提示。judge 让真模型
 作答、由更便宜的模型按评分细则打 0-10 分；分数只报告，不阻塞发布。报告落在
 `eval_report.json`，历史追加到 `eval_runs.jsonl`。
 

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import sys
 
-CASES = Path(__file__).resolve().parents[1] / "evals/search/public-cases.json"
+CASES = Path(__file__).resolve().parents[1] / "evaluation/evals/search/public-cases.json"
 MAX_LINE = 512 * 1024
 MAX_BYTES = 8 * 1024 * 1024
 MAX_TOKENS = 18_000

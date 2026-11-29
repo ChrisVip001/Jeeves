@@ -9,7 +9,7 @@ import sqlite3
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATIONS = ROOT / 'runtime/crates/jeeves-state/migrations'
+MIGRATIONS = ROOT / 'infrastructure/storage/migrations'
 spec = importlib.util.spec_from_file_location('recovery', ROOT / 'scripts/smoke-recovery.py')
 recovery = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(recovery)
@@ -116,7 +116,7 @@ async def exercise(root, cases):
 
 def latest_migration():
     """The schema version the runtime upgrades to, named by its newest migration file."""
-    folder = ROOT / 'runtime/crates/jeeves-state/migrations'
+    folder = ROOT / 'infrastructure/storage/migrations'
     return max(int(entry.name.split('_', 1)[0]) for entry in folder.glob('[0-9]*_*.sql'))
 
 

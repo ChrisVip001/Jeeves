@@ -6,8 +6,8 @@
 （[01-protocol-and-config](01-protocol-and-config.zh.md)）。外壳只负责渲染、传输和原生能力，
 不重新实现智能体行为（[architecture](../architecture.zh.md)）。
 
-目录：`runtime/crates/jeeves-cli/`、`runtime/crates/jeeves-ops/`、`web/`、`gateway/`、`integrations/channels/`、`executors/browser/`、
-`desktop/src-tauri/`，以及 `Dockerfile`。
+目录：`clients/cli/`、`infrastructure/ops/`、`clients/web/`、`platform/gateway/`、`integrations/channels/`、`infrastructure/executors/browser/`、
+`clients/desktop/src-tauri/`，以及 `Dockerfile`。
 
 ## 7.1 `jeeves` 二进制
 
@@ -119,7 +119,7 @@ SSE 解析器和事项事件游标。
 
 ## 7.6 `@jeeves/dashboard`
 
-Vue 和 Vite 将工作台及账号页面构建到 `web/dist/`。Go 网关在通过鉴权的工作区路径下提供工作台，浏览器使用同源会话 Cookie 调用对应的 Runtime API。运行 `just dashboard-build` 生成资源。
+Vue 和 Vite 将工作台及账号页面构建到 `clients/web/dist/`。Go 网关在通过鉴权的工作区路径下提供工作台，浏览器使用同源会话 Cookie 调用对应的 Runtime API。运行 `just dashboard-build` 生成资源。
 
 | 部分 | 作用 |
 |---|---|
@@ -192,7 +192,7 @@ Vue 和 Vite 将工作台及账号页面构建到 `web/dist/`。Go 网关在通�
 - `network.ts` 通过本地代理强制来源范围；`observe.ts` 生成观察结果和帧；`document.ts` 跟踪文档变化，使过期引用失效；
   `session.ts` 串行化命令并监视心跳。
 - 运行时按需启用：`JEEVES_BROWSER_RUNTIME` 指向含 `runtime.json`（Node 与 Playwright 版本）和 worker 的目录；`JEEVES_BROWSER_HEADLESS`
-  无窗口运行。`just browser-runtime` 准备 `desktop/src-tauri/browser-runtime/`（`scripts/prepare-browser-runtime.py`）；
+  无窗口运行。`just browser-runtime` 准备 `clients/desktop/src-tauri/browser-runtime/`（`scripts/prepare-browser-runtime.py`）；
   `just smoke-browser` 演练完整流程。
 - 仪表盘一侧是 `ui/BrowserPanel.vue` 和 `useBrowsers.ts`：从任务卡片打开、接管、交还、暂停、关闭，也可[远程操作或接受任务下载](../protocol.zh.md#远程浏览器操作与下载)。
 
@@ -204,4 +204,4 @@ Tauri 开发壳打开 Go 网关，并可按工作区配置启停私网 Runtime�
 
 ## 7.11 容器镜像
 
-根目录的 `Dockerfile` 构建私网 Rust Runtime 和可选渠道适配器。Go 网关镜像携带浏览器资源。部署见[云端部署手册](../../control-plane/README.zh.md)。
+根目录的 `Dockerfile` 构建私网 Rust Runtime 和可选渠道适配器。Go 网关镜像携带浏览器资源。部署见[云端部署手册](../../platform/control-plane/README.zh.md)。

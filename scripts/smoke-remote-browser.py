@@ -85,7 +85,7 @@ def run():
     server = ThreadingHTTPServer(('127.0.0.1', 0), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     origin = f'http://127.0.0.1:{server.server_port}'
-    installed = ROOT/'desktop/src-tauri/browser-runtime'
+    installed = ROOT/'clients/desktop/src-tauri/browser-runtime'
     binary = ROOT/'target/debug/jeeves'
     try:
         with tempfile.TemporaryDirectory(prefix='jeeves-remote-browser-') as temp:
@@ -94,7 +94,7 @@ def run():
             for name in ['node','runtime.json','browsers']:
                 (runtime/name).symlink_to(installed/name)
             # Test the checkout’s worker using the already-installed matching Node and Chromium.
-            (runtime/'worker').symlink_to(ROOT/'executors/browser')
+            (runtime/'worker').symlink_to(ROOT/'infrastructure/executors/browser')
             home = Path(temp)/'home'
             rpc = desktop.Rpc(binary,home,{'JEEVES_BROWSER_RUNTIME':str(runtime),'JEEVES_BROWSER_HEADLESS':'1'})
             try:

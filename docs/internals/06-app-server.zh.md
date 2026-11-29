@@ -6,7 +6,7 @@
 
 ## 目录布局
 
-| 路径（`runtime/crates/jeeves-app-server/src/`） | 负责 |
+| 路径（`applications/engine-server/src/`） | 负责 |
 |---|---|
 | `lib.rs`、`server/` | `Server`（共享句柄）、启动（`runtime.rs`）、工具装配（`tools.rs`）、轮表/容量上限/跟进队列（`controls.rs`）、事件出口（`events.rs`） |
 | `stdio.rs`、`dispatch.rs` | 传输与方法表 |
@@ -17,7 +17,7 @@
 | `ledger_writer.rs`、`memory_worker.rs`、`memory_center.rs` | 账本行、后台记忆整理、记忆中心窗口 |
 | `resume.rs`、`scheduler/`、`lock.rs`、`resources.rs`、`trace.rs`、`agents_md.rs` | 崩溃续跑、定时任务、运行时所有权、变更闸门、trace 文件、项目约定 |
 
-确定性的一半在 `runtime/crates/jeeves-agent/src/`：`verify.rs`（验收检查）、`observe.rs`（一轮做了什么）、`plan.rs`、`paths.rs`（写工具与验收共用的唯一包含规则），以及纯函数的 cron / schedule。那个 crate 不持有 `Server`、不碰 JSON-RPC，事实判断可以单独测试。
+确定性的一半在 `engine/agent/src/`：`verify.rs`（验收检查）、`observe.rs`（一轮做了什么）、`plan.rs`、`paths.rs`（写工具与验收共用的唯一包含规则），以及纯函数的 cron / schedule。那个 crate 不持有 `Server`、不碰 JSON-RPC，事实判断可以单独测试。
 
 ## Server 与启动
 
@@ -50,9 +50,9 @@ std 锁只守一次读改写，绝不跨 await。每会话写段锁覆盖历史�
 
 ### 任务执行准入
 
-交互请求立即取得会话和 Runtime 的并发名额，或收到忙碌响应。已派发及需恢复的工作在总名额耗尽时等待。领取派发记录的 worker 还需持有该轮的有效租约。状态库在一次事务中复核任务、会话、轮次和人工暂停，写入运行状态、通知地址、Run、启动输入和启动事件。契约及这次事务完成后才允许调用路由和规划模型。超时 worker 的心跳、报错与确认不能修改后继领取者的记录。[准入事务](../../runtime/crates/jeeves-state/src/admission.rs) · [租约结算](../../runtime/crates/jeeves-state/src/dispatch.rs)
+交互请求立即取得会话和 Runtime 的并发名额，或收到忙碌响应。已派发及需恢复的工作在总名额耗尽时等待。领取派发记录的 worker 还需持有该轮的有效租约。状态库在一次事务中复核任务、会话、轮次和人工暂停，写入运行状态、通知地址、Run、启动输入和启动事件。契约及这次事务完成后才允许调用路由和规划模型。超时 worker 的心跳、报错与确认不能修改后继领取者的记录。[准入事务](../../infrastructure/storage/src/admission.rs) · [租约结算](../../infrastructure/storage/src/dispatch.rs)
 
-在首个策略检查点之前，`start_input_json` 标记准备阶段。恢复使用同一个 Run，重新读取会话历史，保留原指令、选定层级和工作目录，并比对暂存附件的 SHA-256。版本不支持、附件变化或遗留工具操作须复核。启动时发现准备阶段有用量未知的模型请求，会要求用户明确续跑。实际循环检查点提交时，工作对话与轮次取代准备标记。媒体输入不兼容时任务保留待复核，选择支持该媒体的模型后可续跑同一个 Run。旧检查点沿用已有的工作对话。[准备阶段恢复](../../runtime/crates/jeeves-app-server/src/turn/initial.rs) · [策略检查点](../../runtime/crates/jeeves-state/src/checkpoints.rs)
+在首个策略检查点之前，`start_input_json` 标记准备阶段。恢复使用同一个 Run，重新读取会话历史，保留原指令、选定层级和工作目录，并比对暂存附件的 SHA-256。版本不支持、附件变化或遗留工具操作须复核。启动时发现准备阶段有用量未知的模型请求，会要求用户明确续跑。实际循环检查点提交时，工作对话与轮次取代准备标记。媒体输入不兼容时任务保留待复核，选择支持该媒体的模型后可续跑同一个 Run。旧检查点沿用已有的工作对话。[准备阶段恢复](../../applications/engine-server/src/turn/initial.rs) · [策略检查点](../../infrastructure/storage/src/checkpoints.rs)
 
 ### 启动对账
 
@@ -70,7 +70,7 @@ std 锁只守一次读改写，绝不跨 await。每会话写段锁覆盖历史�
 
 ## 一轮
 
-`run_turn`（[`turn/entry.rs`](../../runtime/crates/jeeves-app-server/src/turn/entry.rs)）的顺序如下；每一步放在那个位置，是为了让被拒绝的轮不留下任何东西。
+`run_turn`（[`turn/entry.rs`](../../applications/engine-server/src/turn/entry.rs)）的顺序如下；每一步放在那个位置，是为了让被拒绝的轮不留下任何东西。
 
 ### 准备
 
@@ -155,7 +155,7 @@ tail   = 时钟（按天）· 能力缺口 · 能力使用说明 · todo · 记�
 `permissions.rs` 持有人控的会话策略（`readOnly`、`standard`、`fullAccess`），每会话带版本号，持久化并在每个工具边界检查（`ExecutionPolicy`）：
 
 - 只读拒绝一切未被证明为读的操作；standard 每次操作问一次（参数脱敏，预览上限 8 KB）；完全访问仍受已启用能力、根目录与沙箱约束。委派除完全访问外一律拒绝。
-- 升到完全访问需要明确确认；写入需带期望版本，过期客户端被拒。策略变更会暂停所属者的浏览器、作废所属者的待批请求，并广播 `permissionChanged`；已在途的副作用不回滚。面板上的开关（审批卡里的 `web/src/ui/TrustSwitch.vue`，加 `web/src/ui/usePermission.ts`）是提升会话的人控入口：它要求二次确认，先回答当前这张卡——因为模式变更会作废仍在等待的请求——再重新读取版本号才写入，于是别处改过的预设会输掉这场竞争。发送类的卡片从不显示它。
+- 升到完全访问需要明确确认；写入需带期望版本，过期客户端被拒。策略变更会暂停所属者的浏览器、作废所属者的待批请求，并广播 `permissionChanged`；已在途的副作用不回滚。面板上的开关（审批卡里的 `clients/web/src/ui/TrustSwitch.vue`，加 `clients/web/src/ui/usePermission.ts`）是提升会话的人控入口：它要求二次确认，先回答当前这张卡——因为模式变更会作废仍在等待的请求——再重新读取版本号才写入，于是别处改过的预设会输掉这场竞争。发送类的卡片从不显示它。
 - 任务的 worker 会话绑定到所属对话：适用所属者的策略，只能通过所属者修改，启动时恢复绑定。
 - 私人主对话内的操作适用[工具授权](04-tools.zh.md#授权)。
 - 存储的策略读不出来时阻止工具执行，而不是默认放开。
@@ -175,7 +175,7 @@ tail   = 时钟（按天）· 能力缺口 · 能力使用说明 · todo · 记�
 
 `jobs.rs` 为带 `background=true` 的 `run_command` 与 `job` 工具（output、list、kill）实现 `JobRegistry`。它与前台共用 `ExecPolicy`，所以后台不是绕开批准、沙箱或白名单的后门。实时输出在 64 KiB 环形缓冲里，并记录丢弃了多少字节；每个字节同时追加到 `<home>/jobs/<pid>-<id>.log`（上限 1 MiB，之后留一条标记）。`wait=true` 最多等 20 秒，并如实说作业仍在运行。开始与结束是 `state.db` 里的行；启动时仍在运行的作业被标记为中断，从不重跑。作业按所有者隔离：未知 id 与他人的 id 给出同样的答复。作业运行期间持有变更闸门。
 
-工作台轮询后台作业与连接器，通过[共享等待逻辑](../../runtime/crates/jeeves-react-runtime/src/waits.rs)判断原 Run 是否可以继续。人工暂停跨重启生效。工作台取得执行槽位后，由 Engine 在一个事务中认领等待并提交恢复检查点。完成通知从已提交的结果行投递，失败时由 `job_delivery.rs` 和 `completion_delivery.rs` 重试。
+工作台轮询后台作业与连接器，通过[共享等待逻辑](../../engine/runtime/src/waits.rs)判断原 Run 是否可以继续。人工暂停跨重启生效。工作台取得执行槽位后，由 Engine 在一个事务中认领等待并提交恢复检查点。完成通知从已提交的结果行投递，失败时由 `job_delivery.rs` 和 `completion_delivery.rs` 重试。
 
 ## 主对话与任务
 

@@ -112,7 +112,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: test -z "$(gofmt -l internal/cloudkit control-plane/*.go gateway)"
+      - run: test -z "$(gofmt -l platform/internal/cloudkit platform/control-plane/*.go platform/gateway)"
       - run: go vet ./...
       - run: go test -race ./...
 
@@ -131,7 +131,7 @@ jobs:
         with:
           workspaces: |
             .
-            desktop/src-tauri
+            clients/desktop/src-tauri
       - uses: extractions/setup-just@v3
       - run: just desktop-install
       - run: just desktop-check
@@ -148,14 +148,14 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: go build -o target/jeeves-gateway ./gateway
+      - run: go build -o target/jeeves-gateway ./platform/gateway
       - uses: actions/setup-node@v5
         with:
           node-version: 22
       - run: npm ci && npm run build --workspace @jeeves/dashboard
-      - run: ./target/debug/jeeves eval evals/deterministic
+      - run: ./target/debug/jeeves eval evaluation/evals/deterministic
       # Replay evals pin event order; `just check` already treats them as a gate.
-      - run: ./target/debug/jeeves eval --replay evals/replay
+      - run: ./target/debug/jeeves eval --replay evaluation/evals/replay
       # The smoke test runs the protocol over real processes: the evals use an in-process
       # scripted model, and this is the only leg that goes through a real app-server over real
       # stdio JSON-RPC. It guards the seam between Rust and the front end — that seam has leaked

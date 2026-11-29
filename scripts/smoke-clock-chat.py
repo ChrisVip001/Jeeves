@@ -178,7 +178,7 @@ async def exercise(home, trigger, after, alteration=None):
 
 
 def check_settlement_upgrade():
-    migrations = sorted((ROOT / "runtime/crates/jeeves-state/migrations").glob("*.sql"))
+    migrations = sorted((ROOT / "infrastructure/storage/migrations").glob("*.sql"))
     with closing(sqlite3.connect(":memory:")) as db:
         db.execute("PRAGMA foreign_keys=ON")
         for migration in migrations:
@@ -237,7 +237,7 @@ def check_settlement_upgrade():
 
 
 def check_clock_upgrade():
-    migrations = sorted((ROOT / "runtime/crates/jeeves-state/migrations").glob("*.sql"))
+    migrations = sorted((ROOT / "infrastructure/storage/migrations").glob("*.sql"))
     with closing(sqlite3.connect(":memory:")) as db:
         db.execute("PRAGMA foreign_keys=ON")
         for migration in migrations:
