@@ -5,7 +5,7 @@ pub(crate) mod driver;
 mod entry;
 pub(crate) mod initial;
 pub use entry::run_turn;
-pub(crate) use entry::{ConversationTurn, Origin, TurnOutcome, execute_turn};
+pub use entry::{ConversationTurn, Origin, TurnOutcome, execute_turn};
 mod finalize;
 pub(crate) use finalize::finalize_turn;
 pub(crate) use jeeves_runtime::turn_settlement as settlement;

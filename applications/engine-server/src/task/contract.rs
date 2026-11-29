@@ -1,10 +1,11 @@
 //! Validate durable constraints before any planning, retrieval, or execution model call.
 use crate::{EventSink, Server};
-use jeeves_protocol::{ErrorObject, codes};
+use jeeves_protocol::ErrorObject;
 use jeeves_state::TaskRow;
 use jeeves_verification::verify::Acceptance;
 
-pub(crate) use jeeves_runtime::contract::{checkpoint_usage, validate};
+pub(crate) use jeeves_runtime::contract::checkpoint_usage;
+
 pub(crate) async fn charge_checkpoint(
     server: &Server,
     row: &jeeves_state::CheckpointRow,
@@ -18,21 +19,7 @@ pub(crate) async fn admit(
     sink: &EventSink,
     task: &TaskRow,
 ) -> Result<Vec<Acceptance>, ErrorObject> {
-    let validation = jeeves_runtime::contract::preflight(&server.engine.pool, task).await;
-    match validation {
-        Ok(acceptance) => Ok(acceptance),
-        Err(reason) => {
-            eprintln!("(jeeves) task {} admission stopped: {reason}", task.id);
-            if let Ok(Some(current)) = server.engine.tasks.get(&task.id).await {
-                crate::task::notify(sink, &current, Some(&reason));
-            }
-            Err(ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: format!("Task execution stopped: {reason}"),
-                data: None,
-            })
-        }
-    }
+    jeeves_runtime::contract::admit(server, sink, task).await
 }
 
 pub(crate) async fn stop_recovery(
@@ -41,16 +28,7 @@ pub(crate) async fn stop_recovery(
     row: &jeeves_state::CheckpointRow,
     reason: &str,
 ) {
-    if let Err(error) = jeeves_runtime::contract::hold(&server.engine.pool, row, reason).await {
-        eprintln!("(jeeves) recovery review could not be committed: {error}");
-        return;
-    }
-    if let Some(id) = &row.run_id
-        && let Ok(Some(run)) = server.engine.runs.get(id).await
-        && let Ok(Some(task)) = server.engine.tasks.get(&run.task_id).await
-    {
-        crate::task::notify(sink, &task, task.last_stop_reason.as_deref());
-    }
+    jeeves_runtime::contract::stop_recovery(server, sink, row, reason).await
 }
 
 #[cfg(test)]

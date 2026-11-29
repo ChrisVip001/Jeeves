@@ -24,6 +24,8 @@ pub mod runtime_engine;
 pub mod settlement;
 pub mod task_files;
 pub mod task_git;
+pub mod task_git_checkpoint;
+pub mod task_handoff;
 pub mod task_host;
 pub mod task_inputs;
 pub mod task_integration;

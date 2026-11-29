@@ -1,6 +1,47 @@
 //! Validate acceptance, budget and external waits before admitting or restoring model work.
+use crate::{events::EventSink, task_host::TaskHost};
+use jeeves_protocol::{ErrorObject, codes};
 use jeeves_state::TaskRow;
 use jeeves_verification::verify::Acceptance;
+
+pub async fn admit<H: TaskHost>(
+    host: &H,
+    sink: &EventSink,
+    task: &TaskRow,
+) -> Result<Vec<Acceptance>, ErrorObject> {
+    match preflight(host.pool(), task).await {
+        Ok(acceptance) => Ok(acceptance),
+        Err(reason) => {
+            eprintln!("(jeeves) task {} admission stopped: {reason}", task.id);
+            if let Ok(Some(current)) = host.tasks().get(&task.id).await {
+                crate::task_host::notify(sink, &current, Some(&reason));
+            }
+            Err(ErrorObject {
+                code: codes::INVALID_PARAMS,
+                message: format!("Task execution stopped: {reason}"),
+                data: None,
+            })
+        }
+    }
+}
+
+pub async fn stop_recovery<H: TaskHost>(
+    host: &H,
+    sink: &EventSink,
+    row: &jeeves_state::CheckpointRow,
+    reason: &str,
+) {
+    if let Err(error) = hold(host.pool(), row, reason).await {
+        eprintln!("(jeeves) recovery review could not be committed: {error}");
+        return;
+    }
+    if let Some(id) = &row.run_id
+        && let Ok(Some(run)) = host.runs().get(id).await
+        && let Ok(Some(task)) = host.tasks().get(&run.task_id).await
+    {
+        crate::task_host::notify(sink, &task, task.last_stop_reason.as_deref());
+    }
+}
 /// Validate the public acceptance contract before creating the standalone task.
 pub fn acceptance_json(json: &str) -> Result<String, String> {
     jeeves_verification::verify::parse_checked(json)?;

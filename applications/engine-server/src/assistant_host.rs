@@ -90,6 +90,35 @@ impl AssistantHost for Server {
         self.session_write_lock(key)
     }
 
+    fn active_turn_ids(&self, session_id: &str) -> Vec<String> {
+        self.active_turns(Some(session_id))
+            .into_iter()
+            .map(|row| row.0)
+            .collect()
+    }
+
+    fn create_session<'a>(
+        &'a self,
+        session: &'a str,
+        title: &'a str,
+        cwd: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
+        Box::pin(async move {
+            self.engine
+                .chat
+                .create_session(session, Some(title), cwd)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    fn bind_task(&self, session: &str, owner: &str) -> Result<(), String> {
+        self.host
+            .permissions
+            .bind_task(session, owner)
+            .map_err(|error| error.to_string())
+    }
+
     fn session_cwd<'a>(
         &'a self,
         session: &'a str,
@@ -182,6 +211,32 @@ impl AssistantHost for Server {
             .remove(key)
             .map(|waiting| waiting.into_keys().collect())
             .unwrap_or_default()
+    }
+
+    fn execute_task_turn<'a>(
+        &'a self,
+        params: jeeves_protocol::TurnStartParams,
+        sink: &'a dyn EventOutlet,
+        row: &'a jeeves_state::dispatch::DispatchRow,
+        owner: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<(), ErrorObject>> + Send + 'a>> {
+        let sink = sink
+            .as_any()
+            .downcast_ref::<EventSink>()
+            .expect("task turns require the Runtime event sink");
+        Box::pin(async move {
+            crate::turn::execute_turn(self, params, sink, crate::turn::Origin::Task(row, owner))
+                .await
+                .map(|_| ())
+        })
+    }
+
+    fn schedule_resume(&self, sink: &dyn EventOutlet, row: jeeves_state::CheckpointRow) {
+        let sink = sink
+            .as_any()
+            .downcast_ref::<EventSink>()
+            .expect("task resume requires the Runtime event sink");
+        crate::resume::schedule_resume(self, sink, row);
     }
 
     fn task_view<'a>(

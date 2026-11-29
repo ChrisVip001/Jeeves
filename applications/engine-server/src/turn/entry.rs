@@ -8,19 +8,19 @@ use std::sync::Arc;
 use super::{TurnFrame, TurnGuard, checkpoint_outlet, new_turn_id, resolve_turn_cwd, session_cwd};
 use crate::{EventSink, Server, route};
 
-pub(crate) struct ConversationTurn<'a> {
+pub struct ConversationTurn<'a> {
     pub message_id: &'a str,
     pub channel: bool,
     pub use_inline_task: bool,
 }
 
-pub(crate) enum Origin<'a> {
+pub enum Origin<'a> {
     Direct,
     Conversation(ConversationTurn<'a>, Option<&'a jeeves_tools::Tool>),
     Task(&'a jeeves_state::dispatch::DispatchRow, &'a str),
 }
 
-pub(crate) struct TurnOutcome {
+pub struct TurnOutcome {
     pub turn_id: String,
 }
 
@@ -42,7 +42,7 @@ pub async fn run_turn(
     Ok(())
 }
 
-pub(crate) async fn execute_turn(
+pub async fn execute_turn(
     server: &Server,
     params: TurnStartParams,
     sink: &EventSink,

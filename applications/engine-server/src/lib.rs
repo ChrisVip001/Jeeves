@@ -199,6 +199,24 @@ impl jeeves_runtime::task_host::TaskHost for Server {
         &self.engine.usage
     }
 
+    fn plan_snapshot<'a>(
+        &'a self,
+        task_id: &'a str,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<Option<serde_json::Value>, String>> + Send + 'a,
+        >,
+    > {
+        Box::pin(async move {
+            Ok(
+                jeeves_harness::planning::restore(&self.engine.steps, task_id)
+                    .await
+                    .map_err(|error| error.to_string())?
+                    .map(|plan| serde_json::json!({"version":plan.version,"steps":plan.steps})),
+            )
+        })
+    }
+
     fn home(&self) -> std::path::PathBuf {
         self.settings().home
     }

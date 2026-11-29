@@ -1,6 +1,6 @@
 //! Narrow capabilities the product layer may use from a JSON-RPC host.
 use jeeves_config::Settings;
-use jeeves_protocol::{AgentTaskView, ApprovalRequestedNotification, ErrorObject};
+use jeeves_protocol::{AgentTaskView, ApprovalRequestedNotification, ErrorObject, TurnStartParams};
 use jeeves_provider::{Resolved, catalog::Catalog};
 pub use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::permissions::Policies;
@@ -46,6 +46,14 @@ pub trait AssistantHost: Send + Sync + 'static {
     fn notifier(&self) -> Option<Arc<dyn Notifier>>;
 
     fn session_write_lock(&self, key: &str) -> Arc<AsyncMutex<()>>;
+    fn active_turn_ids(&self, session_id: &str) -> Vec<String>;
+    fn create_session<'a>(
+        &'a self,
+        session: &'a str,
+        title: &'a str,
+        cwd: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>;
+    fn bind_task(&self, session: &str, owner: &str) -> Result<(), String>;
     fn session_cwd<'a>(
         &'a self,
         session: &'a str,
@@ -71,6 +79,14 @@ pub trait AssistantHost: Send + Sync + 'static {
     ) -> Option<Arc<dyn ApprovalBroker>>;
     fn pending_approvals(&self) -> Vec<PendingApprovalSnapshot>;
     fn clear_pending_approval(&self, key: &str) -> Vec<String>;
+    fn execute_task_turn<'a>(
+        &'a self,
+        params: TurnStartParams,
+        sink: &'a dyn EventOutlet,
+        row: &'a jeeves_state::dispatch::DispatchRow,
+        owner: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<(), ErrorObject>> + Send + 'a>>;
+    fn schedule_resume(&self, sink: &dyn EventOutlet, row: jeeves_state::CheckpointRow);
     fn task_view<'a>(
         &'a self,
         task: &'a jeeves_state::TaskRow,

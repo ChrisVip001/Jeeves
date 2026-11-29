@@ -1,11 +1,15 @@
 use jeeves_protocol::{ErrorObject, ServerNotification, TaskUpdatedNotification, codes};
 use jeeves_state::{
-    Artifacts, Checkpoints, Runs, TaskRow, TaskStatus, Tasks, Usage, completions::Completions,
+    Artifacts, Checkpoints, Events, Runs, Steps, TaskRow, TaskStatus, Tasks, Usage,
+    completions::Completions,
 };
 use jeeves_verification::verify::CommandRunner;
+use serde_json::Value;
 use sqlx::sqlite::SqlitePool;
 use std::{
+    future::Future,
     path::{Path, PathBuf},
+    pin::Pin,
     sync::Arc,
 };
 use tokio::sync::Mutex as AsyncMutex;
@@ -20,6 +24,12 @@ pub trait TaskHost {
     fn checkpoints(&self) -> &Checkpoints;
     fn runs(&self) -> &Runs;
     fn usage(&self) -> &Usage;
+    fn steps(&self) -> Steps {
+        Steps::new(self.pool().clone())
+    }
+    fn events(&self) -> Events {
+        Events::new(self.pool().clone())
+    }
     fn home(&self) -> PathBuf;
     fn session_write_lock(&self, session_id: &str) -> Arc<AsyncMutex<()>>;
     fn active_turn_ids(&self, _session_id: &str) -> Vec<String> {
@@ -27,6 +37,13 @@ pub trait TaskHost {
     }
     fn has_active_turn(&self, session_id: &str) -> bool {
         !self.active_turn_ids(session_id).is_empty()
+    }
+
+    fn plan_snapshot<'a>(
+        &'a self,
+        _task_id: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<Value>, String>> + Send + 'a>> {
+        Box::pin(async { Ok(None) })
     }
 
     fn verification_runner(
