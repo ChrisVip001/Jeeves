@@ -107,18 +107,20 @@ fn load_attachments(
                 bytes.len()
             )));
         }
-        let (width, height) = crate::image_meta::size(&bytes).ok_or_else(|| {
+        let (width, height) = jeeves_provider::image_meta::size(&bytes).ok_or_else(|| {
             bad(format!(
 "Attachment {} has no readable dimensions — its header is not a complete png / jpg / gif / webp, so it is probably corrupt, or only had its extension changed.",
                 attachment.path
             ))
         })?;
-        if width > crate::image_meta::MAX_EDGE || height > crate::image_meta::MAX_EDGE {
+        if width > jeeves_provider::image_meta::MAX_EDGE
+            || height > jeeves_provider::image_meta::MAX_EDGE
+        {
             return Err(bad(format!(
                 "Attachment {} is {width}×{height}, one side over the local conservative limit of {}: a remote vision model would refuse it outright (a bare \"unsupported image\"), so it is caught here. Send a long screenshot in pieces — a few images no taller than {} keep the text legible; squeezing it into one only blurs it.",
                 attachment.path,
-                crate::image_meta::MAX_EDGE,
-                crate::image_meta::MAX_EDGE
+                jeeves_provider::image_meta::MAX_EDGE,
+                jeeves_provider::image_meta::MAX_EDGE
             )));
         }
         use base64::Engine as _;

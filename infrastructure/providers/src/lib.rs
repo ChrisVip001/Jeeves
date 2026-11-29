@@ -20,6 +20,7 @@ pub mod capabilities;
 mod continuation;
 pub mod error;
 pub mod fallback;
+pub mod image_meta;
 pub mod mock;
 pub mod openai;
 pub mod responses;
@@ -580,6 +581,10 @@ mod provider_tests;
 #[cfg(test)]
 #[path = "streaming_tests.rs"]
 mod streaming_tests;
+
+#[cfg(test)]
+#[path = "image_meta_tests.rs"]
+mod image_meta_tests;
 
 /// What remains after key / endpoint / model are resolved — app-server runs loop with it.
 ///

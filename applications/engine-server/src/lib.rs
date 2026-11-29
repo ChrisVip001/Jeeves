@@ -28,7 +28,6 @@ mod control_lease;
 mod dispatch;
 mod edit_check_host;
 mod hosts;
-mod image_meta;
 mod interaction;
 pub use interaction::{MAIN_SESSION, main_session, submit_main};
 mod job_delivery;
@@ -89,10 +88,6 @@ mod lock_tests;
 #[cfg(test)]
 #[path = "goal_tests.rs"]
 mod goal_tests;
-
-#[cfg(test)]
-#[path = "image_meta_tests.rs"]
-mod image_meta_tests;
 
 #[cfg(test)]
 #[path = "subagent_tests.rs"]

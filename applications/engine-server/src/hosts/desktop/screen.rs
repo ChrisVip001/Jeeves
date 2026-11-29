@@ -123,7 +123,7 @@ impl Server {
         ensure!(
             bytes.len() <= 800_000
                 && bytes.starts_with(&[0xff, 0xd8])
-                && crate::image_meta::size(&bytes)
+                && jeeves_provider::image_meta::size(&bytes)
                     .is_some_and(|(width, height)| (1..=4096).contains(&width)
                         && (1..=4096).contains(&height)),
             "Invalid window image"
