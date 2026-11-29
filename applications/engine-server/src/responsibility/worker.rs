@@ -103,12 +103,7 @@ pub(crate) async fn process(server: &Server, sink: &EventSink, claim: &Claim) ->
 }
 
 async fn action_run(server: &Server, sink: &EventSink, key: &str) -> Result<()> {
-    let frozen: String = sqlx::query_scalar(
-        "SELECT input FROM trigger_executions WHERE wake_key=? AND kind='action'",
-    )
-    .bind(key)
-    .fetch_one(&server.engine.pool)
-    .await?;
+    let frozen = jeeves_state::scheduler::action_input(&server.engine.pool, key).await?;
     let work: Work = serde_json::from_str(&frozen)?;
     let plan: ResponsibilityPlan = serde_json::from_str(&work.plan_json)?;
     let budget: BudgetView = serde_json::from_str(&work.budget_json)?;
@@ -118,11 +113,7 @@ async fn action_run(server: &Server, sink: &EventSink, key: &str) -> Result<()> 
         })
     };
     triggers::drive(&server.engine.pool, key, async {
-        let start: i64 =
-            sqlx::query_scalar("SELECT started_ms FROM trigger_executions WHERE wake_key=?")
-                .bind(key)
-                .fetch_one(&server.engine.pool)
-                .await?;
+        let start = jeeves_state::scheduler::started_ms(&server.engine.pool, key).await?;
         let remaining = deadline(start)
             .saturating_sub(Utc::now().timestamp_millis())
             .max(0) as u64;
@@ -140,14 +131,9 @@ async fn action_run(server: &Server, sink: &EventSink, key: &str) -> Result<()> 
     let Some(result) = triggers::project_on(&mut tx, key).await? else {
         return Ok(());
     };
-    let start: i64 =
-        sqlx::query_scalar("SELECT started_ms FROM trigger_executions WHERE wake_key=?")
-            .bind(key)
-            .fetch_one(&mut *tx)
-            .await?;
+    let start = jeeves_state::scheduler::started_ms_on(&mut tx, key).await?;
     let end = deadline(start);
-    let authorized:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM responsibility_runs a JOIN wake_inbox w ON w.source_key=a.wake_key JOIN responsibilities r ON r.id=a.responsibility_id WHERE a.wake_key=? AND a.status='preparing' AND w.state='pending' AND r.status='active' AND r.revision=w.responsibility_revision AND ?>unixepoch('subsec')*1000)")
-        .bind(key).bind(end).fetch_one(&mut *tx).await?;
+    let authorized = jeeves_state::scheduler::delivery_authorized(&mut tx, key, end).await?;
     let result = if !authorized && matches!(result, Product::Body { .. }) {
         Product::Blocked(
             "Authorization changed or the occurrence deadline expired before delivery".into(),
@@ -164,13 +150,7 @@ async fn action_run(server: &Server, sink: &EventSink, key: &str) -> Result<()> 
         Product::Review(reason) => store::finish_on(&mut tx, key, "review", &reason, 0).await?,
         Product::Blocked(reason) | Product::Skipped(reason) => {
             let outcome = if skipped { "skipped" } else { "blocked" };
-            sqlx::query(
-                "UPDATE responsibility_runs SET outcome=? WHERE wake_key=? AND status='preparing'",
-            )
-            .bind(outcome)
-            .bind(key)
-            .execute(&mut *tx)
-            .await?;
+            jeeves_state::scheduler::set_outcome(&mut tx, key, outcome).await?;
             store::finish_on(&mut tx, key, "draft", &reason, 0).await?;
         }
     }

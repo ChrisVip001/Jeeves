@@ -305,3 +305,47 @@ pub async fn store_periodic_body(
     .rows_affected()
         == 1)
 }
+
+#[derive(Clone, sqlx::FromRow)]
+pub struct ImportedClock {
+    pub id: String,
+    pub revision: i32,
+    pub plan_json: Option<String>,
+    pub cron: String,
+    pub last_slot: Option<i64>,
+    pub has_digest: bool,
+}
+
+pub async fn imported_clocks(
+    pool: &sqlx::SqlitePool,
+    now_ms: i64,
+) -> sqlx::Result<Vec<ImportedClock>> {
+    sqlx::query_as("SELECT id,revision,plan_json,cron,last_slot,digest_json IS NOT NULL AS has_digest FROM responsibilities
+         WHERE status='active' AND next_due_ms=0 AND expires_ms>? ORDER BY id LIMIT 64")
+        .bind(now_ms).fetch_all(pool).await
+}
+
+pub async fn initialize_clock(
+    pool: &sqlx::SqlitePool,
+    id: &str,
+    revision: i32,
+    due_ms: Option<i64>,
+    plan: Option<&str>,
+    declaration_zone: Option<&str>,
+) -> sqlx::Result<bool> {
+    Ok(sqlx::query("UPDATE responsibilities SET next_due_ms=?,plan_json=?,declaration_zone=? WHERE id=? AND revision=? AND status='active' AND next_due_ms=0")
+        .bind(due_ms).bind(plan).bind(declaration_zone).bind(id).bind(revision)
+        .execute(pool).await?.rows_affected() == 1)
+}
+
+pub async fn due_clocks(
+    pool: &sqlx::SqlitePool,
+    now_ms: i64,
+) -> sqlx::Result<Vec<(String, i32, i64, String, i64)>> {
+    sqlx::query_as("SELECT id, revision, next_due_ms, coalesce(plan_json->'$.trigger',json_object('kind','cron','expression',cron,'timeZone',declaration_zone)),
+         CASE WHEN plan_json IS NULL OR digest_json IS NOT NULL THEN enabled_ms - enabled_ms%60000 ELSE enabled_ms END
+         FROM responsibilities
+         WHERE status='active' AND next_due_ms BETWEEN 1 AND ?1 AND expires_ms>?1 AND enabled_ms<=?1
+         ORDER BY next_due_ms LIMIT 64")
+        .bind(now_ms).fetch_all(pool).await
+}

@@ -76,3 +76,44 @@ pub async fn cron_result(pool: &SqlitePool, key: &str) -> Result<(Option<String>
     Ok(sqlx::query_as("SELECT e.completed_reply,t.last_stop_reason FROM trigger_executions e JOIN agent_tasks t ON t.id=e.wake_key WHERE e.wake_key=?")
         .bind(key).fetch_one(pool).await?)
 }
+
+pub async fn action_input(pool: &SqlitePool, key: &str) -> Result<String> {
+    Ok(sqlx::query_scalar(
+        "SELECT input FROM trigger_executions WHERE wake_key=? AND kind='action'",
+    )
+    .bind(key)
+    .fetch_one(pool)
+    .await?)
+}
+
+pub async fn started_ms(pool: &SqlitePool, key: &str) -> Result<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT started_ms FROM trigger_executions WHERE wake_key=?")
+            .bind(key)
+            .fetch_one(pool)
+            .await?,
+    )
+}
+
+pub async fn started_ms_on(conn: &mut SqliteConnection, key: &str) -> Result<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT started_ms FROM trigger_executions WHERE wake_key=?")
+            .bind(key)
+            .fetch_one(conn)
+            .await?,
+    )
+}
+
+pub async fn delivery_authorized(conn: &mut SqliteConnection, key: &str, end: i64) -> Result<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM responsibility_runs a JOIN wake_inbox w ON w.source_key=a.wake_key JOIN responsibilities r ON r.id=a.responsibility_id WHERE a.wake_key=? AND a.status='preparing' AND w.state='pending' AND r.status='active' AND r.revision=w.responsibility_revision AND ?>unixepoch('subsec')*1000)")
+        .bind(key).bind(end).fetch_one(conn).await?)
+}
+
+pub async fn set_outcome(conn: &mut SqliteConnection, key: &str, outcome: &str) -> Result<()> {
+    sqlx::query("UPDATE responsibility_runs SET outcome=? WHERE wake_key=? AND status='preparing'")
+        .bind(outcome)
+        .bind(key)
+        .execute(conn)
+        .await?;
+    Ok(())
+}

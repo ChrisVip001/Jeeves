@@ -4,6 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, LocalResult, TimeZone, Utc};
 use chrono_tz::Tz;
 use jeeves_protocol::{ResponsibilityPlan, ResponsibilityTrigger as Trigger};
+use jeeves_state::responsibilities::ImportedClock;
 use jeeves_state::responsibility_clock as claim;
 
 const CATCH_UP_MS: i64 = 15 * 60_000;
@@ -233,53 +234,44 @@ pub(super) fn local_zone() -> Result<Tz> {
     })
 }
 
-#[derive(sqlx::FromRow)]
-struct ImportedClock {
-    id: String,
-    revision: i32,
-    plan_json: Option<String>,
-    cron: String,
-    last_slot: Option<i64>,
-    has_digest: bool,
-}
-
-impl ImportedClock {
-    fn initialize(&self, now: DateTime<Utc>) -> Result<(Option<String>, Tz, Option<i64>)> {
-        let mut plan: Option<ResponsibilityPlan> = self
-            .plan_json
-            .as_deref()
-            .map(serde_json::from_str)
-            .transpose()?;
-        let zone = match &plan {
-            Some(ResponsibilityPlan {
-                trigger: Trigger::Cron { time_zone, .. },
-                ..
-            }) if self.has_digest => time_zone.parse()?,
-            Some(ResponsibilityPlan {
-                trigger: Trigger::Cron { .. },
-                ..
-            })
-            | None => local_zone()?,
-            Some(_) => bail!("Imported clock is missing its cron trigger"),
-        };
-        let clock = Trigger::Cron {
-            expression: self.cron.clone(),
-            time_zone: zone.to_string(),
-        };
-        if let Some(plan) = &mut plan {
-            plan.trigger = clock.clone();
-        }
-        let after = self
-            .last_slot
-            .and_then(|slot| slot.checked_mul(60_000))
-            .and_then(DateTime::from_timestamp_millis)
-            .map_or(now, |last| now.max(last));
-        Ok((
-            plan.as_ref().map(serde_json::to_string).transpose()?,
-            zone,
-            first(&clock, after)?,
-        ))
+fn initialize_clock(
+    clock: &ImportedClock,
+    now: DateTime<Utc>,
+) -> Result<(Option<String>, Tz, Option<i64>)> {
+    let mut plan: Option<ResponsibilityPlan> = clock
+        .plan_json
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()?;
+    let zone = match &plan {
+        Some(ResponsibilityPlan {
+            trigger: Trigger::Cron { time_zone, .. },
+            ..
+        }) if clock.has_digest => time_zone.parse()?,
+        Some(ResponsibilityPlan {
+            trigger: Trigger::Cron { .. },
+            ..
+        })
+        | None => local_zone()?,
+        Some(_) => bail!("Imported clock is missing its cron trigger"),
+    };
+    let trigger = Trigger::Cron {
+        expression: clock.cron.clone(),
+        time_zone: zone.to_string(),
+    };
+    if let Some(plan) = &mut plan {
+        plan.trigger = trigger.clone();
     }
+    let after = clock
+        .last_slot
+        .and_then(|slot| slot.checked_mul(60_000))
+        .and_then(DateTime::from_timestamp_millis)
+        .map_or(now, |last| now.max(last));
+    Ok((
+        plan.as_ref().map(serde_json::to_string).transpose()?,
+        zone,
+        first(&trigger, after)?,
+    ))
 }
 
 async fn hold(
@@ -300,17 +292,25 @@ async fn hold(
 }
 
 async fn initialize_imported_clock(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
-    let clocks:Vec<ImportedClock>=sqlx::query_as(
-        "SELECT id,revision,plan_json,cron,last_slot,digest_json IS NOT NULL AS has_digest FROM responsibilities
-         WHERE status='active' AND next_due_ms=0 AND expires_ms>? ORDER BY id LIMIT 64"
-    ).bind(now.timestamp_millis()).fetch_all(&server.engine.pool).await?;
+    let clocks = jeeves_state::responsibilities::imported_clocks(
+        &server.engine.pool,
+        now.timestamp_millis(),
+    )
+    .await?;
     for clock in clocks {
-        match clock.initialize(now) {
+        match initialize_clock(&clock, now) {
             Ok((plan, zone, due)) => {
                 let declaration = plan.is_none().then(|| zone.to_string());
-                let changed=sqlx::query("UPDATE responsibilities SET next_due_ms=?,plan_json=?,declaration_zone=? WHERE id=? AND revision=? AND status='active' AND next_due_ms=0")
-                    .bind(due).bind(plan).bind(declaration).bind(&clock.id).bind(clock.revision).execute(&server.engine.pool).await?;
-                if changed.rows_affected() == 1 {
+                let changed = jeeves_state::responsibilities::initialize_clock(
+                    &server.engine.pool,
+                    &clock.id,
+                    clock.revision,
+                    due,
+                    plan.as_deref(),
+                    declaration.as_deref(),
+                )
+                .await?;
+                if changed {
                     eprintln!(
                         "(jeeves) responsibility {} moved to the shared timer in {zone}",
                         clock.id
@@ -326,16 +326,7 @@ async fn initialize_imported_clock(server: &Server, now: DateTime<Utc>) -> Resul
 pub(super) async fn tick(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
     initialize_imported_clock(server, now).await?;
     let ms = now.timestamp_millis();
-    let rows: Vec<(String, i32, i64, String, i64)> = sqlx::query_as(
-        "SELECT id, revision, next_due_ms, coalesce(plan_json->'$.trigger',json_object('kind','cron','expression',cron,'timeZone',declaration_zone)),
-         CASE WHEN plan_json IS NULL OR digest_json IS NOT NULL THEN enabled_ms - enabled_ms%60000 ELSE enabled_ms END
-         FROM responsibilities
-         WHERE status='active' AND next_due_ms BETWEEN 1 AND ?1 AND expires_ms>?1 AND enabled_ms<=?1
-         ORDER BY next_due_ms LIMIT 64",
-    )
-    .bind(ms)
-    .fetch_all(&server.engine.pool)
-    .await?;
+    let rows = jeeves_state::responsibilities::due_clocks(&server.engine.pool, ms).await?;
     for (id, revision, due, json, enabled) in rows {
         let selected = serde_json::from_str(&json)
             .map_err(anyhow::Error::from)
