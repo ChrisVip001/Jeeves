@@ -266,6 +266,8 @@ pub struct Server {
     /// One-time yeses answered to restored questions: `tool\0args`. The resumed turn's re-ask
     /// consumes one instead of asking again.
     pub(crate) resume_yes: Arc<Mutex<std::collections::HashSet<String>>>,
+    pub(crate) drain_epoch: Arc<std::sync::atomic::AtomicI32>,
+    pub(crate) draining: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[cfg(test)]

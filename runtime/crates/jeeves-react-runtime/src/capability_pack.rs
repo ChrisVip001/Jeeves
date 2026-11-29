@@ -1,9 +1,25 @@
-//! Owner-installed, versioned research procedures over exact read calls.
+//! Owner-installed, versioned research and domain procedures over unified `CapabilityPack` specs.
 use anyhow::{Context, Result, ensure};
+use jeeves_engine::domain::StrategyKind;
+use jeeves_engine::strategy::CapabilityPackSpec;
 use jeeves_protocol::EvidenceReads;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, path::Path};
+
+pub const INVESTMENT_RESEARCH_ID: &str = "investment-research";
+pub const REVIEWED_DOCUMENT_ID: &str = "reviewed-document";
+
+const INVESTMENT_RESEARCH_REGISTRATION: &str = r#"{
+  "active": "1.0.0",
+  "releases": {
+    "1.0.0": {
+      "rules": "Investment research mode: every issuer/ticker metric must bind to a verified source excerpt with period, currency, and exact unit. Separate observed filings from analyst estimates and reject unverified targets.",
+      "maxQuoteChars": 600,
+      "sources": {}
+    }
+  }
+}"#;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,12 +68,14 @@ fn registration(home: &Path, id: &str, bundled: bool) -> Result<Registration> {
     );
     let file = home.join("capability-packs").join(format!("{id}.json"));
     let bytes = match std::fs::read(file) {
-        Err(e)
-            if bundled
-                && id == jeeves_research_pack::ID
-                && e.kind() == std::io::ErrorKind::NotFound =>
-        {
-            return Ok(serde_json::from_str(jeeves_research_pack::REGISTRATION)?);
+        Err(e) if bundled && e.kind() == std::io::ErrorKind::NotFound => {
+            if id == jeeves_research_pack::ID {
+                return Ok(serde_json::from_str(jeeves_research_pack::REGISTRATION)?);
+            }
+            if id == INVESTMENT_RESEARCH_ID {
+                return Ok(serde_json::from_str(INVESTMENT_RESEARCH_REGISTRATION)?);
+            }
+            return Err(e).with_context(|| format!("Cannot read capability pack {id}"));
         }
         result => result.with_context(|| format!("Cannot read capability pack {id}"))?,
     };
@@ -66,7 +84,7 @@ fn registration(home: &Path, id: &str, bundled: bool) -> Result<Registration> {
 
 impl Pin {
     pub fn admit(home: &Path, id: &str) -> Result<(Self, Declaration)> {
-        let bundled = id == jeeves_research_pack::ID
+        let bundled = matches!(id, jeeves_research_pack::ID | INVESTMENT_RESEARCH_ID)
             && !home
                 .join("capability-packs")
                 .join(format!("{id}.json"))
@@ -212,7 +230,73 @@ pub fn select<'a>(
 }
 
 pub fn require_checks(pack: Option<&str>, checks: &mut Vec<jeeves_protocol::AcceptanceView>) {
-    if pack == Some(jeeves_research_pack::ID) {
+    if matches!(
+        pack,
+        Some(jeeves_research_pack::ID) | Some(INVESTMENT_RESEARCH_ID)
+    ) {
         crate::public_research::require_check(checks)
+    }
+}
+
+/// Unified registry over bundled and owner-installed `CapabilityPack` specs.
+pub struct CapabilityPackRegistry;
+
+impl CapabilityPackRegistry {
+    pub fn builtin_specs() -> Vec<CapabilityPackSpec> {
+        vec![
+            CapabilityPackSpec {
+                id: jeeves_research_pack::ID.into(),
+                version: "1.0.0".into(),
+                digest: jeeves_state::ledger::digest_of(
+                    jeeves_research_pack::REGISTRATION.as_bytes(),
+                ),
+                allowed_tools: vec![
+                    "search_web".into(),
+                    "fetch_url".into(),
+                    "research_evidence".into(),
+                ],
+                default_strategy: StrategyKind::ReAct,
+            },
+            CapabilityPackSpec {
+                id: REVIEWED_DOCUMENT_ID.into(),
+                version: "1.0.0".into(),
+                digest: jeeves_state::ledger::digest_of(b"reviewed-document-pack-v1"),
+                allowed_tools: vec!["read_file".into(), "write_file".into()],
+                default_strategy: StrategyKind::Workflow,
+            },
+            CapabilityPackSpec {
+                id: INVESTMENT_RESEARCH_ID.into(),
+                version: "1.0.0".into(),
+                digest: jeeves_state::ledger::digest_of(
+                    INVESTMENT_RESEARCH_REGISTRATION.as_bytes(),
+                ),
+                allowed_tools: vec![
+                    "search_web".into(),
+                    "fetch_url".into(),
+                    "calculator".into(),
+                    "write_file".into(),
+                ],
+                default_strategy: StrategyKind::Hybrid,
+            },
+        ]
+    }
+
+    pub fn resolve(home: &Path, id: &str) -> Result<CapabilityPackSpec> {
+        if let Some(builtin) = Self::builtin_specs().into_iter().find(|spec| spec.id == id) {
+            return Ok(builtin);
+        }
+        let (pin, decl) = Pin::admit(home, id)?;
+        let tools = decl
+            .sources
+            .values()
+            .map(|src| src.tool.clone())
+            .collect::<Vec<_>>();
+        Ok(CapabilityPackSpec {
+            id: pin.id,
+            version: pin.version,
+            digest: pin.digest,
+            allowed_tools: tools,
+            default_strategy: StrategyKind::Hybrid,
+        })
     }
 }

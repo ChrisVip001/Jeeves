@@ -294,6 +294,8 @@ impl Server {
             grants,
             restored_approvals: Arc::new(Mutex::new(restored_approvals)),
             resume_yes: Default::default(),
+            drain_epoch: Arc::new(std::sync::atomic::AtomicI32::new(0)),
+            draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         configure(&mut server);
         server.restore_tasks().await;

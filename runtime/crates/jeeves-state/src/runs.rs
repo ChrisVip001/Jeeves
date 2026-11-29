@@ -81,6 +81,61 @@ impl Runs {
         Ok(())
     }
 
+    /// Open a run bound explicitly to an executor and `StrategyKind`.
+    pub async fn start_with_strategy(
+        &self,
+        id: &str,
+        task_id: &str,
+        session_id: Option<&str>,
+        turn_id: Option<&str>,
+        executor: jeeves_engine::lifecycle::TaskExecutor,
+        strategy: jeeves_engine::domain::StrategyKind,
+    ) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO task_runs (id, task_id, session_id, turn_id, executor, strategy)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO NOTHING",
+        )
+        .bind(id)
+        .bind(task_id)
+        .bind(session_id)
+        .bind(turn_id)
+        .bind(executor.as_str())
+        .bind(strategy.as_str())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Deterministic snapshot of active runs, unsettled operations, and unexpired leases.
+    pub async fn active_snapshot(
+        &self,
+        drain_epoch: i32,
+    ) -> Result<jeeves_engine::strategy::IdleSnapshot> {
+        let active_runs: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM task_runs WHERE status = 'running'")
+                .fetch_one(&self.pool)
+                .await?;
+        let pending_operations: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM tool_operations WHERE status = 'intent'")
+                .fetch_one(&self.pool)
+                .await?;
+        let active_leases: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM task_leases WHERE expires_at > unixepoch()")
+                .fetch_one(&self.pool)
+                .await?;
+        let active_runs = i32::try_from(active_runs).unwrap_or(i32::MAX);
+        let pending_operations = i32::try_from(pending_operations).unwrap_or(i32::MAX);
+        let active_leases = i32::try_from(active_leases).unwrap_or(i32::MAX);
+        Ok(jeeves_engine::strategy::IdleSnapshot {
+            active_runs,
+            pending_operations,
+            active_leases,
+            drain_epoch,
+            idle: active_runs == 0 && pending_operations == 0 && active_leases == 0,
+        })
+    }
+
     /// Restore the same interrupted attempt without erasing its counters.
     /// A terminal attempt cannot be reopened by a stale checkpoint.
     pub async fn reopen(&self, id: &str) -> Result<bool> {

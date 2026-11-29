@@ -164,6 +164,11 @@ async fn dispatch(
                     .map_err(internal)?,
             )
         }
+        methods::ENGINE_IDLE => respond(server.idle_snapshot().await.map_err(internal)?),
+        methods::ENGINE_PREPARE_DRAIN => {
+            let p: jeeves_protocol::PrepareDrainParams = parse(params, method)?;
+            respond(server.prepare_drain(p).await.map_err(internal)?)
+        }
         methods::BROWSER_LIST => {
             let p: jeeves_protocol::BrowserListParams = parse(params, method)?;
             respond(server.browser.list(server, &p.session_id).await?)

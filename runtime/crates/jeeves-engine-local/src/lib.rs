@@ -5,6 +5,8 @@ mod general;
 pub use file_inbox::FileInbox;
 #[cfg(feature = "react")]
 mod react;
+#[cfg(feature = "react")]
+pub mod sdk;
 mod store;
 
 use anyhow::{Context, Result, bail, ensure};

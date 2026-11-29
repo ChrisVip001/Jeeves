@@ -299,6 +299,9 @@ impl Server {
         turn_id: &str,
         session_id: &str,
     ) -> Result<LiveTurn, jeeves_engine::AdmissionError> {
+        if self.draining.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(jeeves_engine::AdmissionError::Draining);
+        }
         let cap = self
             .settings
             .read()
@@ -535,6 +538,39 @@ impl Server {
             }
             None => false,
         }
+    }
+
+    pub async fn idle_snapshot(&self) -> Result<jeeves_protocol::IdleSnapshotView> {
+        let epoch = self.drain_epoch.load(std::sync::atomic::Ordering::Acquire);
+        let db = self.runs.active_snapshot(epoch).await?;
+        let live_turns = self.active_turns(None).len() as i32;
+        let active_runs = db.active_runs.max(live_turns);
+        Ok(jeeves_protocol::IdleSnapshotView {
+            active_runs,
+            pending_operations: db.pending_operations,
+            active_leases: db.active_leases,
+            drain_epoch: db.drain_epoch,
+            idle: active_runs == 0 && db.pending_operations == 0 && db.active_leases == 0,
+        })
+    }
+
+    pub async fn prepare_drain(
+        &self,
+        req: jeeves_protocol::PrepareDrainParams,
+    ) -> Result<jeeves_protocol::DrainReceiptResponse> {
+        use std::sync::atomic::Ordering;
+        let current = self.drain_epoch.load(Ordering::Acquire);
+        let accepted = req.epoch > current;
+        if accepted {
+            self.drain_epoch.store(req.epoch, Ordering::Release);
+            self.draining.store(true, Ordering::Release);
+        }
+        let idle_snapshot = self.idle_snapshot().await?;
+        Ok(jeeves_protocol::DrainReceiptResponse {
+            epoch: self.drain_epoch.load(Ordering::Acquire),
+            accepted,
+            idle_snapshot,
+        })
     }
 }
 

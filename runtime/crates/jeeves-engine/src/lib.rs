@@ -25,6 +25,7 @@ pub enum AdmissionError {
     SessionBusy(String),
     DuplicateTurn(String),
     AtCapacity { running: usize, limit: usize },
+    Draining,
 }
 
 impl std::fmt::Display for AdmissionError {
@@ -37,6 +38,7 @@ impl std::fmt::Display for AdmissionError {
             Self::AtCapacity { running, limit } => {
                 write!(f, "{running} turns are already running (limit {limit})")
             }
+            Self::Draining => write!(f, "Engine is draining; refusing new execution admission"),
         }
     }
 }

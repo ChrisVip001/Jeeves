@@ -147,3 +147,36 @@ async fn a_background_process_keeps_execution_ownership_after_the_client_drops()
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn engine_idle_and_prepare_drain_fence_new_turn_admissions() {
+    let home = tempfile::tempdir().unwrap();
+    let server = crate::open(&settings(home.path())).await.unwrap();
+    let initial = server.idle_snapshot().await.unwrap();
+    assert!(initial.idle);
+    assert_eq!(initial.drain_epoch, 0);
+
+    let drained = server
+        .prepare_drain(jeeves_protocol::PrepareDrainParams {
+            epoch: 2,
+            drain_timeout_secs: 15,
+        })
+        .await
+        .unwrap();
+    assert!(drained.accepted);
+    assert_eq!(drained.epoch, 2);
+
+    let stale = server
+        .prepare_drain(jeeves_protocol::PrepareDrainParams {
+            epoch: 2,
+            drain_timeout_secs: 15,
+        })
+        .await
+        .unwrap();
+    assert!(!stale.accepted);
+
+    assert_eq!(
+        server.begin_turn("turn-after-drain", "chat").err(),
+        Some(jeeves_engine::AdmissionError::Draining)
+    );
+}

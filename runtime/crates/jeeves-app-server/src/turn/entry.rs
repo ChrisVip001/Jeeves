@@ -121,7 +121,8 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
             jeeves_engine::AdmissionError::SessionBusy(_) => {
                 format!("{reason}; wait for it or use turn/steer")
             }
-            jeeves_engine::AdmissionError::DuplicateTurn(_) => reason.to_string(),
+            jeeves_engine::AdmissionError::DuplicateTurn(_)
+            | jeeves_engine::AdmissionError::Draining => reason.to_string(),
         };
         eprintln!("(jeeves) turn refused: {message}");
         ErrorObject {
