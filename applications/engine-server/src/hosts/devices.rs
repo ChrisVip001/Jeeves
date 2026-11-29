@@ -12,9 +12,12 @@ use jeeves_protocol::{
     DeviceListResponse, DevicePairParams, DeviceReportParams, DeviceReportResponse,
     DeviceRevokeParams, ErrorObject, PendingApprovalView, RememberScope,
 };
-use jeeves_state::devices::{self, DeviceGrant};
+use jeeves_state::{
+    approval_push as push,
+    devices::{self, DeviceGrant},
+};
 use ring::signature::{ED25519, UnparsedPublicKey};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::SqlitePool;
 
 fn public_key(id: &str) -> Result<[u8; 32], ErrorObject> {
     let mut key = [0; 32];
@@ -61,7 +64,9 @@ pub(crate) async fn pair(
         .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(internal)?;
-    let previous = old_subscription(&mut tx, &p.device_id).await?;
+    let previous = push::subscription(&mut tx, &p.device_id)
+        .await
+        .map_err(internal)?;
     let row = devices::pair(&mut tx, &p.device_id, p.expected_generation, &caps)
         .await
         .map_err(internal)?
@@ -82,7 +87,9 @@ pub(crate) async fn revoke(
         .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(internal)?;
-    let previous = old_subscription(&mut tx, &p.device_id).await?;
+    let previous = push::subscription(&mut tx, &p.device_id)
+        .await
+        .map_err(internal)?;
     let row = devices::revoke(&mut tx, &p.device_id, p.expected_generation)
         .await
         .map_err(internal)?
@@ -92,13 +99,6 @@ pub(crate) async fn revoke(
         push.forget(&grant, seq);
     }
     view(row)
-}
-
-async fn old_subscription(
-    tx: &mut SqliteConnection,
-    id: &str,
-) -> Result<Option<(String, i32)>, ErrorObject> {
-    sqlx::query_as("SELECT grant_id,push_sequence FROM device_grants WHERE device_id=? AND push_sequence IS NOT NULL").bind(id).fetch_optional(tx).await.map_err(internal)
 }
 
 pub(crate) async fn report(
@@ -166,22 +166,6 @@ fn signed(p: &ApprovalNoticeParams, approved: Option<bool>, proof: &str) -> bool
         .verify(payload.to_string().as_bytes(), &signature)
         .is_ok()
 }
-async fn issued(
-    conn: &mut SqliteConnection,
-    p: &ApprovalNoticeParams,
-) -> Result<bool, ErrorObject> {
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM approval_push_attempts WHERE grant_id=? AND task_id=? AND turn_id=? AND request_id=? AND version=?)")
-      .bind(&p.grant_id).bind(&p.task_id).bind(&p.turn_id).bind(&p.approval_request_id).bind(p.approval_version).fetch_one(conn).await.map_err(internal)
-}
-
-async fn granted(
-    conn: &mut SqliteConnection,
-    p: &ApprovalNoticeParams,
-) -> Result<bool, ErrorObject> {
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM device_grants WHERE device_id=? AND grant_id=? AND generation=? AND revoked=0 AND EXISTS(SELECT 1 FROM json_each(capabilities) WHERE value='approvalReview'))")
-        .bind(&p.device_id).bind(&p.grant_id).bind(p.generation).fetch_one(conn).await.map_err(internal)
-}
-
 pub(crate) async fn notice(
     server: &Server,
     check: ApprovalNoticeCheckParams,
@@ -195,10 +179,23 @@ pub(crate) async fn notice(
         return Ok(unavailable(ApprovalNoticeStatus::Revoked));
     }
     let mut conn = server.pool.acquire().await.map_err(internal)?;
-    if !granted(&mut conn, &p).await? {
+    if !push::review_granted(&mut conn, &p.device_id, &p.grant_id, p.generation)
+        .await
+        .map_err(internal)?
+    {
         return Ok(unavailable(ApprovalNoticeStatus::Revoked));
     }
-    if !issued(&mut conn, &p).await? {
+    if !push::issued(
+        &mut conn,
+        &p.grant_id,
+        &p.task_id,
+        &p.turn_id,
+        &p.approval_request_id,
+        i64::from(p.approval_version),
+    )
+    .await
+    .map_err(internal)?
+    {
         return Ok(unavailable(ApprovalNoticeStatus::Expired));
     }
     drop(conn);
@@ -221,7 +218,10 @@ pub(crate) async fn notice(
     let owner_session_id = server.permissions.owner(&session_id).map_err(internal)?;
     let task = crate::task::view(server, &task).await?;
     let mut conn = server.pool.acquire().await.map_err(internal)?;
-    if !granted(&mut conn, &p).await? {
+    if !push::review_granted(&mut conn, &p.device_id, &p.grant_id, p.generation)
+        .await
+        .map_err(internal)?
+    {
         return Ok(unavailable(ApprovalNoticeStatus::Revoked));
     }
     let Some(request) = server.push.live(&p)? else {
@@ -249,18 +249,24 @@ pub(crate) async fn decision(
         .await
         .map_err(internal)?;
     let n = &p.notice;
-    let matches: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM agent_tasks WHERE id=? AND current_turn_id=?)",
-    )
-    .bind(&n.task_id)
-    .bind(&n.turn_id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(internal)?;
+    let matches = push::on_current_turn(&mut tx, &n.task_id, &n.turn_id)
+        .await
+        .map_err(internal)?;
     let accepted = signed(n, Some(p.approved), &p.signature)
         && matches
-        && issued(&mut tx, n).await?
-        && granted(&mut tx, n).await?
+        && push::issued(
+            &mut tx,
+            &n.grant_id,
+            &n.task_id,
+            &n.turn_id,
+            &n.approval_request_id,
+            i64::from(n.approval_version),
+        )
+        .await
+        .map_err(internal)?
+        && push::review_granted(&mut tx, &n.device_id, &n.grant_id, n.generation)
+            .await
+            .map_err(internal)?
         && server.push.live(n)?.is_some()
         && server.answer_approval_as(
             &n.turn_id,

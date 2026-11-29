@@ -6,6 +6,7 @@ use super::{
 use anyhow::{Context, Result, anyhow};
 use jeeves_protocol::ApprovalNoticeParams;
 use jeeves_state::{
+    approval_push as push,
     devices::{self, DeviceGrant},
     grants::PendingRow,
 };
@@ -101,11 +102,6 @@ impl PushHost {
         headers.insert("authorization", auth_header.parse()?);
         *request.body_mut() = Some(encrypted.into());
         let now = chrono::Utc::now().timestamp();
-        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        sqlx::query("DELETE FROM approval_push_attempts WHERE expires_at<=?")
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
         let Some(ask) = self.live(&locator).map_err(|e| anyhow!(e.message))? else {
             return Ok(());
         };
@@ -115,30 +111,27 @@ impl PushHost {
         request
             .headers_mut()
             .insert("ttl", ((ask.expires_in_ms / 1000) as u32).into());
-        let claim=sqlx::query("INSERT INTO approval_push_attempts(grant_id,task_id,turn_id,request_id,version,expires_at)
-      SELECT grant_id,?,?,?,?,? FROM device_grants WHERE device_id=? AND grant_id=? AND generation=? AND revoked=0 AND push_sequence=?
-      AND EXISTS(SELECT 1 FROM json_each(capabilities) WHERE value='approvalReview') ON CONFLICT DO NOTHING")
-        .bind(task).bind(&row.turn_id).bind(&row.request_id).bind(row.version).bind(row.expires_at)
-        .bind(&device.device_id).bind(&device.grant_id).bind(device.generation).bind(seq).execute(&mut *tx).await?;
-        tx.commit().await?;
-        if claim.rows_affected() == 0 {
+        let attempt = push::Attempt {
+            task,
+            turn: &row.turn_id,
+            request: &row.request_id,
+            version: row.version,
+            expires_at: row.expires_at,
+            device: &device.device_id,
+            grant: &device.grant_id,
+            generation: device.generation,
+            push_sequence: seq,
+        };
+        if !push::claim(&self.pool, &attempt, now).await? {
             return Ok(());
         }
         let status = send(request).await?;
         if matches!(
             status,
             reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::GONE
-        ) {
-            let updated = sqlx::query(
-                "UPDATE device_grants SET push_sequence=NULL WHERE grant_id=? AND push_sequence=?",
-            )
-            .bind(&device.grant_id)
-            .bind(seq)
-            .execute(&self.pool)
-            .await?;
-            if updated.rows_affected() != 0 {
-                self.forget(&device.grant_id, seq);
-            }
+        ) && push::clear_subscription(&self.pool, &device.grant_id, seq).await?
+        {
+            self.forget(&device.grant_id, seq);
         }
         anyhow::ensure!(status.is_success(), "push service returned {status}");
         Ok(())

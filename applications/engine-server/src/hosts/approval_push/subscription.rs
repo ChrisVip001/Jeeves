@@ -6,6 +6,7 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD as B64},
 };
 use jeeves_protocol::*;
+use jeeves_state::approval_push as push;
 use ring::{
     rand::SystemRandom,
     signature::{self, EcdsaKeyPair, KeyPair},
@@ -111,20 +112,23 @@ impl PushHost {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(internal)?;
-        let old:Option<Option<i32>>=sqlx::query_scalar("SELECT push_sequence FROM device_grants WHERE device_id=? AND grant_id=? AND generation=? AND revoked=0 AND last_sequence<? AND EXISTS (SELECT 1 FROM json_each(capabilities) WHERE value='approvalReview')")
-        .bind(&p.device_id).bind(&p.grant_id).bind(p.generation).bind(p.sequence).fetch_optional(&mut *tx).await.map_err(internal)?;
-        let old = old.ok_or_else(denied)?;
+        let old = push::replaceable_subscription(
+            &mut tx,
+            &p.device_id,
+            &p.grant_id,
+            p.generation,
+            p.sequence,
+        )
+        .await
+        .map_err(internal)?
+        .ok_or_else(denied)?;
         let secret = serde_json::to_string(&sub).map_err(internal)?;
         self.secrets
             .lock()
             .map_err(|_| internal("Credential store unavailable"))?
             .put(&self.home, &slot(&p.grant_id, p.sequence), &secret)
             .map_err(|_| internal("Could not save push subscription"))?;
-        sqlx::query("UPDATE device_grants SET last_sequence=?,push_sequence=? WHERE device_id=?")
-            .bind(p.sequence)
-            .bind(p.sequence)
-            .bind(&p.device_id)
-            .execute(&mut *tx)
+        push::record_subscription(&mut tx, &p.device_id, p.sequence)
             .await
             .map_err(internal)?;
         tx.commit().await.map_err(internal)?;

@@ -427,3 +427,13 @@ impl TaskDispatch {
         Ok(missing)
     }
 }
+
+/// Whether an execution session belongs to a dispatched task (`task-work:<id>`).
+pub async fn session_has_dispatch(pool: &SqlitePool, session: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM task_dispatch WHERE session_id=?)",
+    )
+    .bind(session)
+    .fetch_one(pool)
+    .await?)
+}

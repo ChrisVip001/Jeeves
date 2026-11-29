@@ -85,13 +85,9 @@ pub(super) async fn route(
             let limit = p.limit.unwrap_or(DEFAULT_LIMIT);
             let before = p.cursor.as_deref().and_then(|c| c.parse::<i64>().ok());
             let task_session = p.session_id.starts_with("task-work:")
-                && sqlx::query_scalar::<_, bool>(
-                    "SELECT EXISTS(SELECT 1 FROM task_dispatch WHERE session_id=?)",
-                )
-                .bind(&p.session_id)
-                .fetch_one(&server.pool)
-                .await
-                .map_err(internal)?;
+                && jeeves_state::dispatch::session_has_dispatch(&server.pool, &p.session_id)
+                    .await
+                    .map_err(internal)?;
             let _snapshot = if task_session && p.cursor.is_none() {
                 Some(server.session_write_lock(&p.session_id).lock_owned().await)
             } else {
