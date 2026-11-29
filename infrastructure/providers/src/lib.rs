@@ -25,6 +25,7 @@ pub mod mock;
 pub mod openai;
 pub mod responses;
 pub mod retry;
+pub mod routing;
 pub mod sse;
 pub mod tokens;
 

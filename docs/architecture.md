@@ -127,7 +127,7 @@ eval         → app-server, config, protocol, provider, state, tools
 cli          → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
 
-Capability cards and their probes live in `jeeves-mcp`; the workbench passes only a `CapabilityHost` slice, so probes never see the full server or its stores.
+Capability cards and their probes live in `jeeves-mcp`; the workbench passes only a `CapabilityHost` slice, so probes never see the full server or its stores. Model-routing policy lives in `jeeves-provider::routing`; the host supplies a `RoutingHost` slice of settings, profiles, catalog, secrets and route cache.
 
 The assistant product domain lives in `jeeves-assistant`: recurring work, the resident
 scheduler with frozen schedule output, completion delivery, message routing and their

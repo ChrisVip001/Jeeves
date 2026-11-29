@@ -113,7 +113,7 @@ eval         → app-server, config, protocol, provider, state, tools
 cli          → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
 
-能力卡与探测位于 `jeeves-mcp`；工作台只传入 `CapabilityHost` 切片，探测过程看不到完整宿主或其存储句柄。
+能力卡与探测位于 `jeeves-mcp`；工作台只传入 `CapabilityHost` 切片，探测过程看不到完整宿主或其存储句柄。模型路由策略位于 `jeeves-provider::routing`；宿主只传入包含设置、档案、目录、凭据与路由缓存的 `RoutingHost` 切片。
 
 助理产品域位于 `jeeves-assistant`：周期工作、常驻调度及冻结的定时输出、完成回执投递、消息路由及其单测。`jeeves-app-server` 通过 `AssistantExtension` 契约挂载该域，并使用窄化的 `AssistantHost` 与 `EventOutlet` trait 注入；`engine/*` 不需要了解产品层。`assistant` Cargo feature 默认开启；使用 `--no-default-features` 构建时，无头 Session/Turn/Task/Memory JSON-RPC 宿主、`jeeves-engine` 与 `jeeves-engine-local` 均可在不链接产品 crate 的情况下编译，剩余由助理 feature 控制的主聊天、文档与审批路由退化为明确不可用响应。
 
