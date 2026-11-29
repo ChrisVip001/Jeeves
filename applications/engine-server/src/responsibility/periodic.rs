@@ -22,28 +22,18 @@ impl Journal for Checkpoint<'_> {
             Phase::ModelPending | Phase::Approved | Phase::Dispatched
         );
         let mut tx = self.pool.begin().await?;
-        let update = sqlx::query(
-            "UPDATE periodic_runs SET revision=?,checkpoint=? WHERE wake_key=? AND revision=?
-             AND (NOT ? OR EXISTS(SELECT 1 FROM authorized_periodic_runs WHERE wake_key=?))",
+        let update = jeeves_state::scheduler::save_periodic_checkpoint(
+            &mut tx,
+            self.key,
+            run.revision,
+            &serde_json::to_string(run)?,
+            previous,
+            requires_authority,
         )
-        .bind(run.revision)
-        .bind(serde_json::to_string(run)?)
-        .bind(self.key)
-        .bind(previous)
-        .bind(requires_authority)
-        .bind(self.key)
-        .execute(&mut *tx)
         .await?;
-        ensure!(
-            update.rows_affected() == 1,
-            "Periodic work changed, expired or paused"
-        );
+        ensure!(update, "Periodic work changed, expired or paused");
         if run.phase == Phase::AwaitingApproval {
-            sqlx::query("UPDATE responsibility_runs SET body=? WHERE wake_key=?")
-                .bind(&run.prepared()?.body)
-                .bind(self.key)
-                .execute(&mut *tx)
-                .await?;
+            jeeves_state::scheduler::set_run_body(&mut tx, self.key, &run.prepared()?.body).await?;
         }
         tx.commit().await?;
         Ok(())
@@ -51,27 +41,18 @@ impl Journal for Checkpoint<'_> {
 }
 
 pub(super) async fn unfinished(pool: &SqlitePool) -> Result<Option<String>> {
-    Ok(sqlx::query_scalar("SELECT p.wake_key FROM periodic_runs p
-        JOIN responsibility_runs r USING(wake_key) WHERE r.status='preparing' ORDER BY p.rowid LIMIT 1")
-        .fetch_optional(pool).await?)
+    jeeves_state::scheduler::unfinished(pool).await
 }
 
 pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Result<()> {
     let lock = server.session_write_lock(&format!("periodic:{key}"));
     let _owner = lock.lock().await;
-    let pending: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM responsibility_runs WHERE wake_key=? AND status='preparing')",
-    )
-    .bind(key)
-    .fetch_one(&server.engine.pool)
-    .await?;
+    let pending = jeeves_state::scheduler::is_preparing(&server.engine.pool, key).await?;
     if !pending {
         return Ok(());
     }
     let started = std::time::Instant::now();
-    let row: PeriodicRow = sqlx::query_as(
-        "SELECT input,generate_report,revision,checkpoint,deadline_ms,delivery_kind,recipient FROM periodic_runs WHERE wake_key=?",
-    ).bind(key).fetch_one(&server.engine.pool).await?;
+    let row = jeeves_state::scheduler::periodic_row(&server.engine.pool, key).await?;
     let journal = Checkpoint {
         pool: &server.engine.pool,
         key,
@@ -103,14 +84,7 @@ pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Res
     if status == "review"
         && let Some(to) = row.recipient
     {
-        let unknown: Option<(String, i32, bool, Option<String>)> = sqlx::query_as(
-            "SELECT a.responsibility_id,w.responsibility_revision,p.send_started,p.message_id FROM periodic_runs p
-             JOIN responsibility_runs a USING(wake_key) JOIN wake_inbox w ON w.source_key=p.wake_key
-             WHERE p.wake_key=? AND (p.send_started=1 OR json_extract(p.checkpoint,'$.phase')='ModelPending')",
-        )
-        .bind(key)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let unknown = jeeves_state::scheduler::uncertain_delivery(&mut tx, key).await?;
         if let Some((id, revision, sent, message)) = unknown {
             Responsibilities::set_paused_on(
                 &mut tx,
@@ -132,10 +106,7 @@ pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Res
             };
         }
     }
-    sqlx::query("UPDATE responsibility_runs SET body=coalesce(body,?) WHERE wake_key=? AND status='preparing'")
-        .bind((!row.generate_report).then_some(&row.input))
-        .bind(key)
-        .execute(&mut *tx)
+    jeeves_state::scheduler::keep_body(&mut tx, key, (!row.generate_report).then_some(&row.input))
         .await?;
     responsibility_runs::finish_on(
         &mut tx,
@@ -148,17 +119,6 @@ pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Res
     tx.commit().await?;
     eprintln!("(jeeves) periodic work {key}: {status} — {detail}");
     Ok(())
-}
-
-#[derive(sqlx::FromRow)]
-struct PeriodicRow {
-    input: String,
-    generate_report: bool,
-    revision: i64,
-    checkpoint: Option<String>,
-    deadline_ms: i64,
-    delivery_kind: String,
-    recipient: Option<String>,
 }
 
 struct PeriodicJob<'a> {

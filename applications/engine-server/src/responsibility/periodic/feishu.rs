@@ -102,11 +102,8 @@ impl Receiver for FeishuInbox<'_> {
     async fn review(&self, run: &Run, deadline: i64) -> Result<(bool, i64)> {
         let op = run.prepared()?;
         let config = self.writable(op)?;
-        let authorized:bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM authorized_periodic_runs auth
-             JOIN responsibility_runs a USING(wake_key) JOIN responsibilities r ON r.id=a.responsibility_id
-             WHERE auth.wake_key=? AND coalesce(json_extract(r.budget_json,'$.tools'),a.tools_used+1)>a.tools_used)"
-        ).bind(self.key).fetch_one(&self.server.engine.pool).await?;
+        let authorized =
+            jeeves_state::scheduler::feishu_authorized(&self.server.engine.pool, self.key).await?;
         ensure!(
             authorized,
             "Periodic delivery is no longer active or exceeds its tool budget"
@@ -161,49 +158,22 @@ impl Inbox for FeishuInbox<'_> {
             "Feishu approval policy changed"
         );
         let mut tx = self.server.engine.pool.begin().await?;
-        let started = sqlx::query(
-            "UPDATE periodic_runs SET send_started=1 WHERE wake_key=? AND send_started=0
-            AND json_extract(checkpoint,'$.phase')='Dispatched'
-            AND json_extract(checkpoint,'$.reviews[#-1].valid_until')>unixepoch()
-            AND EXISTS(SELECT 1 FROM authorized_periodic_runs WHERE wake_key=?)",
-        )
-        .bind(self.key)
-        .bind(self.key)
-        .execute(&mut *tx)
-        .await?;
-        ensure!(
-            started.rows_affected() == 1,
-            "Dispatch no longer authorized"
-        );
-        sqlx::query("UPDATE responsibility_runs SET tools_used=tools_used+1 WHERE wake_key=?")
-            .bind(self.key)
-            .execute(&mut *tx)
-            .await?;
+        let started = jeeves_state::scheduler::claim_feishu_send(&mut tx, self.key).await?;
+        ensure!(started, "Dispatch no longer authorized");
+        jeeves_state::scheduler::bump_tools(&mut tx, self.key).await?;
         tx.commit().await?;
         let id = feishu::send_message(&config, &token, self.to, &op.body).await?;
         let mut tx = self.server.engine.pool.begin().await?;
-        sqlx::query("UPDATE periodic_runs SET message_id=? WHERE wake_key=?")
-            .bind(&id)
-            .bind(self.key)
-            .execute(&mut *tx)
+        jeeves_state::scheduler::record_feishu_message(&mut tx, self.key, &id).await?;
+        jeeves_state::scheduler::claim_feishu_receipt(&mut tx, self.key, &format!("feishu:{id}"))
             .await?;
-        sqlx::query(
-            "INSERT INTO receipts(task_id,kind,ref,status) VALUES(?,'feishu_message',?,'claimed')",
-        )
-        .bind(self.key)
-        .bind(format!("feishu:{id}"))
-        .execute(&mut *tx)
-        .await?;
         tx.commit().await?;
         Ok(())
     }
 
     async fn receipt(&self, op: &Operation) -> Result<Option<Receipt>> {
-        let (started, id): (bool, Option<String>) =
-            sqlx::query_as("SELECT send_started,message_id FROM periodic_runs WHERE wake_key=?")
-                .bind(self.key)
-                .fetch_one(&self.server.engine.pool)
-                .await?;
+        let (started, id) =
+            jeeves_state::scheduler::feishu_send_state(&self.server.engine.pool, self.key).await?;
         if !started {
             return Ok(None);
         }
@@ -212,8 +182,13 @@ impl Inbox for FeishuInbox<'_> {
         let token = feishu::access_token(&config, &self.home, &self.cache).await?;
         let verified = feishu::verify_text(&config, &token, &id, self.to, &op.body).await?;
         let reference = format!("feishu:{id}");
-        sqlx::query("UPDATE receipts SET status=?,observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE task_id=? AND kind='feishu_message' AND ref=?")
-            .bind(if verified {"confirmed"} else {"failed"}).bind(self.key).bind(&reference).execute(&self.server.engine.pool).await?;
+        jeeves_state::scheduler::set_feishu_receipt(
+            &self.server.engine.pool,
+            self.key,
+            &reference,
+            if verified { "confirmed" } else { "failed" },
+        )
+        .await?;
         ensure!(
             verified,
             "Message read-back differs from the approved delivery"

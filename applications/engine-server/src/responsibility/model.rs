@@ -103,12 +103,7 @@ pub(super) fn pin(
 }
 
 pub(super) async fn quota(server: &Server) -> Result<()> {
-    let requests: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM model_requests WHERE purpose='responsibility'
-         AND created_at >= datetime('now','-24 hours')",
-    )
-    .fetch_one(&server.engine.pool)
-    .await?;
+    let requests = jeeves_state::scheduler::responsibility_requests(&server.engine.pool).await?;
     ensure!(
         requests < 24,
         "This workspace reached its daily recurring model request limit"

@@ -361,17 +361,13 @@ pub(crate) async fn amend(
 async fn stop_notice(server: &Server, id: &str, status: &str) {
     eprintln!("(jeeves) responsibility {id} {status}; future wakes stopped");
     if let Some(notifier) = server.notifier() {
-        match sqlx::query_scalar::<_, bool>(
-            "SELECT digest_json IS NULL AND plan_json IS NULL AND clock_owner='cron' FROM responsibilities WHERE id=?",
-        )
-        .bind(id)
-        .fetch_one(&server.engine.pool)
-        .await
-        {
+        match jeeves_state::scheduler::is_legacy_clock(&server.engine.pool, id).await {
             Ok(true) => {}
             Ok(false) => return,
             Err(error) => {
-                eprintln!("(jeeves) could not check responsibility {id} notification destination: {error}");
+                eprintln!(
+                    "(jeeves) could not check responsibility {id} notification destination: {error}"
+                );
                 return;
             }
         }

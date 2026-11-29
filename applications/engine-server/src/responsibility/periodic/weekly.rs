@@ -12,15 +12,9 @@ const INSTRUCTIONS: &str = "Write a concise weekly research report in the langua
 pub(super) async fn generate(job: &PeriodicJob<'_>, channel: &str, to: &str) -> Result<Run> {
     let pool = job.journal.pool;
     let key = job.journal.key;
-    let (due, budget, goal): (i64, String, String) = sqlx::query_as(
-        "SELECT w.due_ms,r.budget_json,r.purpose FROM authorized_periodic_runs auth
-        JOIN wake_inbox w ON w.source_key=auth.wake_key JOIN responsibility_runs a USING(wake_key)
-        JOIN responsibilities r ON r.id=a.responsibility_id WHERE auth.wake_key=?",
-    )
-    .bind(key)
-    .fetch_optional(pool)
-    .await?
-    .context("Weekly report expired, paused or changed")?;
+    let (due, budget, goal) = jeeves_state::scheduler::weekly_source(pool, key)
+        .await?
+        .context("Weekly report expired, paused or changed")?;
     let budget: BudgetView = serde_json::from_str(&budget)?;
     ensure!(
         budget.tools.is_none_or(|tools| tools >= 1),

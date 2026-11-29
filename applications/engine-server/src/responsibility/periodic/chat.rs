@@ -38,43 +38,18 @@ impl Receiver for ChatInbox<'_> {
 impl Inbox for ChatInbox<'_> {
     async fn publish(&self, op: &Operation) -> Result<()> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let inserted = sqlx::query(
-            "INSERT INTO chat_log(role,content,session_id,source)
-             SELECT 'assistant',?,?,p.wake_key FROM periodic_runs p
-             JOIN authorized_periodic_runs USING(wake_key)
-             WHERE p.wake_key=? AND delivery_kind='chat' AND chat_message_id IS NULL
-             AND json_extract(checkpoint,'$.phase')='Dispatched'
-             AND json_extract(checkpoint,'$.reviews[#-1].valid_until')>unixepoch()",
-        )
-        .bind(&op.body)
-        .bind(MAIN_SESSION)
-        .bind(self.key)
-        .execute(&mut *tx)
-        .await?;
-        ensure!(
-            inserted.rows_affected() == 1,
-            "Main-chat dispatch no longer authorized"
-        );
-        sqlx::query("UPDATE periodic_runs SET chat_message_id=? WHERE wake_key=?")
-            .bind(inserted.last_insert_rowid())
-            .bind(self.key)
-            .execute(&mut *tx)
+        let id = jeeves_state::scheduler::publish_chat(&mut tx, self.key, &op.body, MAIN_SESSION)
             .await?;
+        ensure!(id != 0, "Main-chat dispatch no longer authorized");
+        jeeves_state::scheduler::set_chat_message(&mut tx, self.key, id).await?;
         tx.commit().await?;
         Ok(())
     }
 
     async fn receipt(&self, op: &Operation) -> Result<Option<Receipt>> {
-        let (id, matches): (Option<i64>, bool) = sqlx::query_as(
-            "SELECT p.chat_message_id, EXISTS(SELECT 1 FROM chat_log c WHERE c.id=p.chat_message_id
-             AND c.role='assistant' AND c.session_id=? AND c.source=p.wake_key AND c.content=?)
-             FROM periodic_runs p WHERE p.wake_key=?",
-        )
-        .bind(MAIN_SESSION)
-        .bind(&op.body)
-        .bind(self.key)
-        .fetch_one(self.pool)
-        .await?;
+        let (id, matches) =
+            jeeves_state::scheduler::chat_receipt(self.pool, self.key, MAIN_SESSION, &op.body)
+                .await?;
         let Some(id) = id else { return Ok(None) };
         ensure!(
             matches,
