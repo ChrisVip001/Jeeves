@@ -19,6 +19,8 @@ pub mod restore;
 pub mod revisions;
 pub mod runtime_engine;
 pub mod settlement;
+pub mod task_git;
+pub mod task_worktree;
 pub mod tools;
 pub mod triggers;
 pub mod turn_attachments;

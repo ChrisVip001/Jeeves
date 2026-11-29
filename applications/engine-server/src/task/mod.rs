@@ -26,7 +26,7 @@ pub(crate) mod integration;
 pub(crate) mod notices;
 pub(crate) mod review;
 mod workspace;
-pub(crate) mod worktree;
+pub(crate) use jeeves_runtime::task_worktree as worktree;
 
 #[cfg(not(feature = "assistant"))]
 use crate::headless::handoff as interaction_handoff;

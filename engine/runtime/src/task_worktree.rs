@@ -1,5 +1,5 @@
 //! Coding tasks run in their own git worktree and branch, never in the human's checkout.
-use super::git_checkpoint::git;
+use super::task_git::git;
 use jeeves_protocol::{ErrorObject, codes};
 use std::path::{Path, PathBuf};
 #[cfg(test)]
@@ -13,12 +13,12 @@ fn refuse(message: String) -> ErrorObject {
     }
 }
 
-pub(super) fn branch_of(task_id: &str) -> String {
+pub fn branch_of(task_id: &str) -> String {
     format!("jeeves/{task_id}")
 }
 
 /// Offer an isolated checkout for a clean repository selected by the owner.
-pub(super) async fn clean_repository(root: PathBuf) -> Option<String> {
+pub async fn clean_repository(root: PathBuf) -> Option<String> {
     tokio::task::spawn_blocking(move || {
         if !root.join(".git").exists() {
             return None;
@@ -39,11 +39,7 @@ pub(super) async fn clean_repository(root: PathBuf) -> Option<String> {
 
 /// Create (or reuse) `<home>/worktrees/<task-id>` on branch `jeeves/<task-id>` for `repo`.
 /// The result is the task's only writable root. Never deletes anything.
-pub(super) async fn ensure(
-    home: PathBuf,
-    task_id: String,
-    repo: String,
-) -> Result<PathBuf, ErrorObject> {
+pub async fn ensure(home: PathBuf, task_id: String, repo: String) -> Result<PathBuf, ErrorObject> {
     tokio::task::spawn_blocking(move || {
         let repo = PathBuf::from(&repo);
         if !repo.is_absolute() {
@@ -89,7 +85,7 @@ pub(super) async fn ensure(
 }
 
 /// Recover the original boundary from the persisted task, independent of a turn's requested cwd.
-pub(crate) fn owned(home: &Path, task: Option<&jeeves_state::TaskRow>) -> Option<PathBuf> {
+pub fn owned(home: &Path, task: Option<&jeeves_state::TaskRow>) -> Option<PathBuf> {
     let task = task?;
     managed_path(home, &task.id, task.cwd.as_deref()).map(Path::to_path_buf)
 }
@@ -109,7 +105,7 @@ fn managed_path<'a>(home: &Path, id: &str, cwd: Option<&'a str>) -> Option<&'a P
 }
 
 /// The worktree and branch behind a task's `cwd`, when it is one of ours.
-pub(super) fn of(home: &Path, task_id: &str, cwd: Option<&str>) -> Option<(String, String)> {
+pub fn of(home: &Path, task_id: &str, cwd: Option<&str>) -> Option<(String, String)> {
     let path = managed_path(home, task_id, cwd)?;
     Some((path.display().to_string(), branch_of(task_id)))
 }
