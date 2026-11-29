@@ -13,6 +13,8 @@ doctest = false
 
 [dependencies]
 anyhow.workspace = true
+jeeves-config.workspace = true
+jeeves-connector.workspace = true
 jeeves-protocol.workspace = true
 jeeves-state.workspace = true
 jeeves-tools.workspace = true

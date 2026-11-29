@@ -37,7 +37,7 @@ PRODUCTION = {
     "loop": ("engine", "provider", "workspace"),
     "verification": ("protocol", "state", "workspace"),
     "tools": ("engine", "memory", "protocol", "provider", "state", "workspace"),
-    "mcp": ("protocol", "state", "tools", "workspace"),
+    "mcp": ("config", "connector", "protocol", "state", "tools", "workspace"),
     "connector": ("config", "state", "tools"),
     "capability": ("engine", "tools", "verification", "state"),
     "runtime": ("config", "engine", "loop", "memory", "protocol", "provider", "state", "tools", "verification", "workspace"),

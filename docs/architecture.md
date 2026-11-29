@@ -111,7 +111,7 @@ agent        → provider
 loop         → engine, provider, workspace
 verification → protocol, state, workspace
 tools        → engine, memory, protocol, provider, state, workspace
-mcp          → protocol, state, tools, workspace
+mcp          → config, connector, protocol, state, tools, workspace
 connector    → config, state, tools
 capability   → engine, tools, verification, state
 runtime      → config, engine, loop, memory, protocol, provider, state, tools, verification, workspace
@@ -126,6 +126,8 @@ app-server   → agent, assistant (optional), capability, config, connector, doc
 eval         → app-server, config, protocol, provider, state, tools
 cli          → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
+
+Capability cards and their probes live in `jeeves-mcp`; the workbench passes only a `CapabilityHost` slice, so probes never see the full server or its stores.
 
 The assistant product domain lives in `jeeves-assistant`: recurring work, the resident
 scheduler with frozen schedule output, completion delivery, message routing and their

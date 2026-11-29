@@ -1627,6 +1627,8 @@ name = "jeeves-mcp"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "jeeves-config",
+ "jeeves-connector",
  "jeeves-protocol",
  "jeeves-state",
  "jeeves-tools",

@@ -20,6 +20,7 @@
 //!
 //! Without `mcp.json` MCP is simply not configured: no file read, no process, no network.
 
+pub mod capability;
 pub mod config;
 mod evidence;
 pub mod manifest;
