@@ -59,8 +59,12 @@ impl BrowserHost {
                     eprintln!(
                         "(jeeves) task {task}: the task browser is held until a fresh browser is opened and observed"
                     );
-                    if let Err(error) = sqlx::query("UPDATE browser_sessions SET status='needsAttention',generation=generation+1,error=?,updated_at=datetime('now') WHERE task_id=? AND status NOT IN ('closed','needsAttention')")
-                        .bind(held_message(&pool, &task).await).bind(&task).execute(&pool).await
+                    if let Err(error) = jeeves_state::browser::mark_held(
+                        &pool,
+                        &task,
+                        &held_message(&pool, &task).await,
+                    )
+                    .await
                     {
                         eprintln!("(jeeves) browser hold could not be recorded: {error}");
                     }
@@ -68,7 +72,10 @@ impl BrowserHost {
             }
             Err(error) => eprintln!("(jeeves) browser holds could not be captured: {error}"),
         }
-        if let Err(error)=sqlx::query("UPDATE browser_sessions SET status='needsAttention',generation=generation+1,error='Browser context ended with the Runtime; open a fresh browser and review interrupted work',updated_at=datetime('now') WHERE status NOT IN ('closed','needsAttention')").execute(&pool).await {eprintln!("(jeeves) browser recovery could not be recorded: {error}");}
+        if let Err(error) = jeeves_state::browser::mark_all_ended(
+            &pool,
+            "Browser context ended with the Runtime; open a fresh browser and review interrupted work",
+        ).await { eprintln!("(jeeves) browser recovery could not be recorded: {error}"); }
         Arc::new(Self {
             pool,
             home,
@@ -141,9 +148,9 @@ impl BrowserHost {
         if *pending {
             return;
         }
-        if let Err(error) = sqlx::query("UPDATE browser_sessions SET generation=generation+1,status='needsAttention',error=?,observed_at=NULL,
-            updated_at=datetime('now') WHERE id=? AND status NOT IN ('closed','needsAttention')")
-            .bind(reason).bind(&session.id).execute(&self.pool).await {
+        if let Err(error) =
+            jeeves_state::browser::mark_failed(&self.pool, &session.id, reason).await
+        {
             eprintln!("(jeeves) browser failure state unavailable: {error}");
         }
         eprintln!(

@@ -176,12 +176,13 @@ pub(crate) async fn act_window(
         "Expected plain text only for a text field"
     );
     *state = WindowState::default();
-    sqlx::query("INSERT INTO desktop_receipts(id,task_id,status,action) VALUES(?,?,'unknown',?)")
-        .bind(&p.observation_id)
-        .bind(&p.task_id)
-        .bind(serde_json::to_string(&p.action)?)
-        .execute(pool)
-        .await?;
+    jeeves_state::desktop::receipt_insert(
+        pool,
+        &p.observation_id,
+        &p.task_id,
+        &serde_json::to_string(&p.action)?,
+    )
+    .await?;
     let reply = desktop
         .exchange(
             w,
@@ -206,11 +207,7 @@ pub(crate) async fn act_window(
     if !rejected {
         desktop.check(w)?;
     }
-    sqlx::query("UPDATE desktop_receipts SET status=? WHERE id=?")
-        .bind(status)
-        .bind(&p.observation_id)
-        .execute(pool)
-        .await?;
+    jeeves_state::desktop::receipt_set_status(pool, &p.observation_id, status).await?;
     result
 }
 
@@ -232,9 +229,7 @@ impl Server {
     }
     pub(crate) async fn desktop_status(&self, p: TaskGetParams) -> Result<DesktopStatus> {
         self.desktop_task(&p.task_id).await?;
-        let rows:Vec<(String,String,String)> = sqlx::query_as(
-            "SELECT id,status,action FROM desktop_receipts WHERE task_id=? ORDER BY rowid DESC LIMIT 20"
-        ).bind(&p.task_id).fetch_all(&self.engine.pool).await?;
+        let rows = jeeves_state::desktop::receipts(&self.engine.pool, &p.task_id).await?;
         let lease = self
             .host
             .browser

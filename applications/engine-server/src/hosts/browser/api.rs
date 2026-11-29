@@ -312,11 +312,7 @@ impl BrowserHost {
             );
         }
         if params.action == BrowserControlAction::ForgetProfile {
-            let owner: String =
-                sqlx::query_scalar("SELECT owner_session_id FROM browser_sessions WHERE id=?")
-                    .bind(&row.id)
-                    .fetch_one(&self.pool)
-                    .await?;
+            let owner = jeeves_state::browser::owner_by_id(&self.pool, &row.id).await?;
             let id = row
                 .profile_id
                 .as_deref()
@@ -346,11 +342,15 @@ impl BrowserHost {
             .generation
             .checked_add(1)
             .ok_or_else(|| anyhow!("Browser generation exhausted"))?;
-        let changed=sqlx::query("UPDATE browser_sessions SET generation=?,status='pausing' WHERE task_id=? AND id=? AND generation=?").bind(generation).bind(&row.task_id).bind(&row.id).bind(row.generation).execute(&self.pool).await?.rows_affected();
-        ensure!(
-            changed == 1,
-            "Browser control changed; refresh before acting"
-        );
+        let changed = jeeves_state::browser::begin_pause(
+            &self.pool,
+            &row.task_id,
+            &row.id,
+            row.generation,
+            generation,
+        )
+        .await?;
+        ensure!(changed, "Browser control changed; refresh before acting");
         let reply = self
             .exchange(
                 &session,
@@ -369,11 +369,7 @@ impl BrowserHost {
             let state = reply
                 .profile
                 .ok_or_else(|| anyhow!("The browser did not return a login profile"))?;
-            let owner: String =
-                sqlx::query_scalar("SELECT owner_session_id FROM browser_sessions WHERE id=?")
-                    .bind(&row.id)
-                    .fetch_one(&self.pool)
-                    .await?;
+            let owner = jeeves_state::browser::owner_by_id(&self.pool, &row.id).await?;
             let id = row
                 .profile_id
                 .as_deref()
@@ -385,16 +381,14 @@ impl BrowserHost {
             if !origins.contains(&new_origin) {
                 origins.push(new_origin);
             }
-            let changed = sqlx::query("UPDATE browser_sessions SET origins_json=? WHERE id=? AND generation=? AND status='human'")
-                .bind(serde_json::to_string(&origins)?)
-                .bind(&row.id)
-                .bind(generation)
-                .execute(&self.pool)
-                .await?.rows_affected();
-            ensure!(
-                changed == 1,
-                "Browser control changed before saving the origin"
-            );
+            let changed = jeeves_state::browser::set_origins(
+                &self.pool,
+                &row.id,
+                generation,
+                &serde_json::to_string(&origins)?,
+            )
+            .await?;
+            ensure!(changed, "Browser control changed before saving the origin");
         }
         if params.action == BrowserControlAction::Close {
             self.sessions

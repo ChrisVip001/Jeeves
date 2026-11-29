@@ -3,7 +3,7 @@ use super::{BrowserHost, Session, store};
 use anyhow::{Context, Result, anyhow, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use jeeves_protocol::*;
-use sqlx::{FromRow, SqlitePool};
+use sqlx::SqlitePool;
 use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -11,14 +11,7 @@ use std::{
 };
 
 const MAX_BYTES: usize = 768 * 1024;
-#[derive(FromRow)]
-struct Accepted {
-    session_id: String,
-    download_id: String,
-    task_id: String,
-    name: String,
-    body: Vec<u8>,
-}
+type Accepted = jeeves_state::browser::Download;
 
 fn valid_id(id: &str) -> bool {
     id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
@@ -97,20 +90,12 @@ async fn deliver(pool: &SqlitePool, home: &Path, accepted: Accepted) -> Result<(
     jeeves_state::Artifacts::new(pool.clone())
         .add(&task, None, &path.to_string_lossy(), bytes)
         .await?;
-    sqlx::query("UPDATE browser_downloads SET body=NULL WHERE session_id=? AND download_id=?")
-        .bind(session)
-        .bind(id)
-        .execute(pool)
-        .await?;
+    jeeves_state::browser::clear_download_body(pool, &session, &id).await?;
     Ok(())
 }
 
 pub(crate) async fn recover(pool: &SqlitePool, home: &Path) -> Result<()> {
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT session_id,download_id FROM browser_downloads WHERE body IS NOT NULL",
-    )
-    .fetch_all(pool)
-    .await?;
+    let rows = jeeves_state::browser::pending_downloads(pool).await?;
     for (session, id) in rows {
         if let Some(row) = pending(pool, &session, &id).await?
             && let Err(error) = deliver(pool, home, row).await
@@ -122,13 +107,7 @@ pub(crate) async fn recover(pool: &SqlitePool, home: &Path) -> Result<()> {
 }
 
 async fn pending(pool: &SqlitePool, session: &str, id: &str) -> Result<Option<Accepted>> {
-    Ok(sqlx::query_as(
-        "SELECT * FROM browser_downloads WHERE session_id=? AND download_id=? AND body IS NOT NULL",
-    )
-    .bind(session)
-    .bind(id)
-    .fetch_optional(pool)
-    .await?)
+    jeeves_state::browser::pending_download(pool, session, id).await
 }
 
 impl BrowserHost {
@@ -137,12 +116,7 @@ impl BrowserHost {
         session: &Session,
         mut rows: Vec<BrowserDownloadView>,
     ) -> Result<BrowserDownloadsResponse> {
-        let saved: Vec<(String, bool)> = sqlx::query_as(
-            "SELECT download_id,body IS NULL FROM browser_downloads WHERE session_id=?",
-        )
-        .bind(&session.id)
-        .fetch_all(&self.pool)
-        .await?;
+        let saved = jeeves_state::browser::saved_downloads(&self.pool, &session.id).await?;
         for row in &mut rows {
             if let Some((_, delivered)) = saved.iter().find(|(id, _)| id == &row.id) {
                 if *delivered {
@@ -172,13 +146,8 @@ impl BrowserHost {
         self.human_authority(&session, p.generation).await?;
         ensure!(valid_id(&p.download_id), "Invalid browser download ID");
         let home = self.home.clone();
-        let accepted: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM browser_downloads WHERE session_id=? AND download_id=?)",
-        )
-        .bind(&session.id)
-        .bind(&p.download_id)
-        .fetch_one(&self.pool)
-        .await?;
+        let accepted =
+            jeeves_state::browser::download_exists(&self.pool, &session.id, &p.download_id).await?;
         if accepted {
             ensure!(
                 p.action == BrowserDownloadAction::Save,
@@ -215,12 +184,18 @@ impl BrowserHost {
             filename(&row.id, &row.name)?;
             let admission = self.executor_gate.lock().await;
             self.admitted_generation(*admission).await?;
-            let inserted=sqlx::query("INSERT INTO browser_downloads(session_id,download_id,task_id,name,body)
-                SELECT id,?,task_id,?,? FROM browser_sessions WHERE id=? AND task_id=? AND generation=? AND status='human'")
-                .bind(&row.id).bind(&row.name).bind(&body).bind(&session.id).bind(&session.task).bind(p.generation)
-                .execute(&self.pool).await?.rows_affected();
+            let inserted = jeeves_state::browser::insert_download(
+                &self.pool,
+                &row.id,
+                &row.name,
+                &body,
+                &session.id,
+                &session.task,
+                p.generation,
+            )
+            .await?;
             ensure!(
-                inserted == 1,
+                inserted,
                 "Browser control changed before the download was accepted"
             );
             drop(admission);
