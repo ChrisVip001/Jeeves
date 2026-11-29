@@ -83,7 +83,7 @@ applications/engine-server/src/
 * 让 `applications/engine-local` 与 `applications/engine-server` 共用同一套底层回合/任务引擎；将 `evaluation/runner`（`jeeves-eval`）中纯引擎不变量的评测从 `jeeves-app-server` 解耦。
 * **阶段验收**：`applications/engine-server` 收敛为 ~1,500–2,000 生产行的薄 JSON-RPC 宿主；`check_architecture.py` 强制锁定全仓单向分层边界。
 
-已落地：后台任务注册表、有界环形缓冲、工作树证据采集、完成回执投递及其测试已迁入 `jeeves-runtime`。`applications/engine-server` 现在构造 runtime 的 `Jobs`，并注入类型擦除的 execution-owner 句柄，而不再把自己的 `DaemonLock` 类型借给引擎层。审批桥随后下沉，`ApprovalSink` 与 `ApprovalPush` 只承载它需要的宿主能力。项目指令发现与账本投影连同测试原样迁入。子代理循环迁入 `jeeves-harness`，`SubagentHost` 只提供宿主拥有的工具与提示词装配。
+已落地：后台任务注册表、有界环形缓冲、工作树证据采集、完成回执投递及其测试已迁入 `jeeves-runtime`。`applications/engine-server` 现在构造 runtime 的 `Jobs`，并注入类型擦除的 execution-owner 句柄，而不再把自己的 `DaemonLock` 类型借给引擎层。审批桥随后下沉，`ApprovalSink` 与 `ApprovalPush` 只承载它需要的宿主能力。项目指令发现与账本投影连同测试原样迁入。子代理循环迁入 `jeeves-harness`，`SubagentHost` 只提供宿主拥有的工具与提示词装配。后续切片又把回合能力/附件/标题支持、编码工作树与 Git 检查点机制、会话权限展示与审批代理装配、恢复时长辅助函数迁入 `jeeves-runtime`。
 
 ## 5. 迁移期间的不可变约束
 
