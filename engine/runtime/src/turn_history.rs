@@ -1,4 +1,5 @@
-use crate::Server;
+use crate::context_budget::budget_tokens;
+use crate::turn_context::{PRELOOP_TIMEOUT, TurnStores};
 use jeeves_protocol::{GoalRoundNotification, ServerNotification};
 use jeeves_provider::{ContentBlock, Message, Resolved, Role};
 
@@ -12,25 +13,23 @@ use jeeves_provider::{ContentBlock, Message, Resolved, Role};
 /// leave through it so the engine can attach `node=full_agent`. `None` when there is no graph.
 ///
 /// Turns force-kept on overflow retry: keep the newest two turns verbatim, fold the rest into the summary.
-pub(super) const FORCED_RETRY_TURNS: usize = 2;
+pub const FORCED_RETRY_TURNS: usize = 2;
 
 /// Reserve for the summary section: the summary model's cap (700 tokens) + section header and headroom.
 /// The summary is generated inside load_history; at budget time it does not exist yet, so it must be set aside up front.
-pub(super) const SUMMARY_RESERVE_TOKENS: usize = 800;
-
-pub(super) use jeeves_harness::budget_tokens;
+pub const SUMMARY_RESERVE_TOKENS: usize = 800;
 
 /// Is this error a "context overflow"? The loop wrapped the provider error in anyhow;
 /// drill down one level here to recognize it — overflow is the only error worth "retry once after compaction".
-pub(super) fn is_context_overflow(error: &anyhow::Error) -> bool {
+pub fn is_context_overflow(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<jeeves_provider::ProviderError>()
         .is_some_and(jeeves_provider::ProviderError::is_context_overflow)
 }
 
 /// Emit one goal-loop notification (`GoalRound` is the only answer to "why another round ran").
-pub(super) fn notify_goal(
-    sink: &crate::EventSink,
+pub fn notify_goal(
+    sink: &crate::events::EventSink,
     turn_id: &str,
     round: i32,
     max_rounds: i32,
@@ -56,22 +55,22 @@ pub(super) fn notify_goal(
 /// how many turns survive, and the token estimate that drove that decision is already recorded
 /// on the result (`estimatedInputTokens` / `observedInputTokens`).
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct HistoryStats {
-    pub(crate) turns_total: usize,
-    pub(crate) turns_kept: usize,
-    pub(crate) compacted: bool,
+pub struct HistoryStats {
+    pub turns_total: usize,
+    pub turns_kept: usize,
+    pub compacted: bool,
 }
 
 /// The result of loading history: what goes into the prompt, the summary, and what it cost.
-pub(crate) struct Loaded {
-    pub(crate) messages: Vec<Message>,
-    pub(crate) summary: Option<String>,
-    pub(crate) stats: HistoryStats,
+pub struct Loaded {
+    pub messages: Vec<Message>,
+    pub summary: Option<String>,
+    pub stats: HistoryStats,
 }
 
 impl Loaded {
     /// No history (first turn / resume / compaction failed). Stats are zero, which is honest.
-    pub(super) fn empty() -> Self {
+    pub fn empty() -> Self {
         Self {
             messages: Vec::new(),
             summary: None,
@@ -84,7 +83,7 @@ impl Loaded {
 /// stored with the session, and spliced into the system prompt every turn. Returns `(working memory, summary)`.
 /// `token_budget` is the approximate token count this turn **may spend on history**; `window_override`
 /// is the "force compaction after context overflow" path: it pins how many turns to keep, ignoring the budget.
-pub(super) async fn load_history(
+pub async fn load_history(
     chat: &jeeves_state::Chat,
     resolved: &Resolved,
     session_id: &str,
@@ -157,30 +156,22 @@ pub(super) async fn load_history(
 /// so this one is approximate: 90% of the budget minus the summary reserve. It can
 /// only fold less than the turn would; the turn's own `refresh` covers the rest. Fail-open and
 /// bounded; the monotonic save guard keeps a late run from undoing a newer summary.
-pub(super) async fn precompact(server: &Server, resolved: &Resolved, session_id: &str) {
-    let settings = server.settings();
-    let factor = server
-        .engine
-        .chat
-        .context_factor(session_id)
-        .await
-        .unwrap_or(None);
+pub async fn precompact<H: TurnStores>(host: &H, resolved: &Resolved, session_id: &str) {
+    let settings = host.settings();
+    let factor = host.chat().context_factor(session_id).await.unwrap_or(None);
     let budget = (budget_tokens(resolved, &settings, factor) as f64 * 0.9) as usize;
     let budget = budget.saturating_sub(SUMMARY_RESERVE_TOKENS).max(1024);
-    let lock = server.session_write_lock(session_id);
+    let lock = host.session_write_lock(session_id);
     let _guard = lock.lock().await;
     let work = load_history(
-        &server.engine.chat,
+        host.chat(),
         resolved,
         session_id,
         settings.history_turns,
         budget,
         None,
     );
-    if tokio::time::timeout(super::PRELOOP_TIMEOUT, work)
-        .await
-        .is_err()
-    {
+    if tokio::time::timeout(PRELOOP_TIMEOUT, work).await.is_err() {
         eprintln!("(jeeves) background compaction timed out; the next turn compacts for itself");
     }
 }
@@ -198,7 +189,7 @@ pub(super) async fn precompact(server: &Server, resolved: &Resolved, session_id:
 /// folding only its first line would survive. Any such result longer than
 /// [`FOLD_SPILL_CHARS`] is written out here so its line gains the same "full output at" address.
 /// `None` folds without writing anything (the old behavior).
-pub(crate) fn fold_tool_activity(
+pub fn fold_tool_activity(
     reply: &str,
     calls: &[jeeves_engine::evidence::ToolOutcome],
     spill_dir: Option<&std::path::Path>,
@@ -220,7 +211,7 @@ pub(crate) fn fold_tool_activity(
 /// with a call from a previous turn. A copied footer misleads the user, and once folded the
 /// stored reply carries two, which teaches the next turn the same habit. Only
 /// [`fold_tool_activity`] writes the footer, from the calls that actually ran.
-pub(crate) fn strip_echoed_footer(reply: &str) -> &str {
+pub fn strip_echoed_footer(reply: &str) -> &str {
     let mut kept = reply.trim_end();
     loop {
         let start = kept.rfind('\n').map_or(0, |i| i + 1);
@@ -236,7 +227,7 @@ pub(crate) fn strip_echoed_footer(reply: &str) -> &str {
 ///
 /// The folded line keeps 160 characters of the first line; below ~2k the rest is a few lines
 /// the model can cheaply re-run, and a file per tiny result would only litter `spill/`.
-pub(crate) const FOLD_SPILL_CHARS: usize = 2_000;
+pub const FOLD_SPILL_CHARS: usize = 2_000;
 
 /// One call, one line: `name(1.2k chars, full output at spill/20261112/exec-….txt: first line…)`.
 pub(super) fn fold_one(

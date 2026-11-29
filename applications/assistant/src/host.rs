@@ -1,9 +1,8 @@
 //! Narrow capabilities the product layer may use from a JSON-RPC host.
 use jeeves_config::Settings;
-use jeeves_protocol::{
-    AgentTaskView, ApprovalRequestedNotification, ErrorObject, JsonRpcMessage, ServerNotification,
-};
+use jeeves_protocol::{AgentTaskView, ApprovalRequestedNotification, ErrorObject};
 use jeeves_provider::{Resolved, catalog::Catalog};
+pub use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::permissions::Policies;
 use jeeves_state::{
     Artifacts, Checkpoints, Episodes, Facts, Steps, Tasks, completions::Completions,
@@ -16,20 +15,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex as AsyncMutex;
-
-/// The response and notification outlet, without the transport that carries the frames.
-pub trait EventOutlet: Send + Sync + 'static {
-    fn notification(&self, notification: ServerNotification);
-    fn response(&self, response: JsonRpcMessage);
-    fn as_any(&self) -> &dyn std::any::Any;
-    fn clone_box(&self) -> Box<dyn EventOutlet>;
-}
-
-impl Clone for Box<dyn EventOutlet> {
-    fn clone(&self) -> Self {
-        self.clone_box()
-    }
-}
 
 /// A live approval question the product layer may display or settle.
 #[derive(Clone)]

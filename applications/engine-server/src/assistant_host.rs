@@ -1,36 +1,17 @@
 use crate::{EventSink, Server};
 use jeeves_assistant::host::{AssistantHost, EventOutlet, PendingApprovalSnapshot};
 use jeeves_config::Settings;
-use jeeves_protocol::{AgentTaskView, ErrorObject, JsonRpcMessage, ServerNotification};
+use jeeves_protocol::{AgentTaskView, ErrorObject};
 use jeeves_provider::{Resolved, catalog::Catalog};
 use jeeves_runtime::permissions::Policies;
 use jeeves_state::{Artifacts, Episodes, Facts, Steps, Tasks, completions::Completions};
 use jeeves_tools::{ToolCtx, ToolRegistry, approval::ApprovalBroker, notify::Notifier};
 use sqlx::sqlite::SqlitePool;
-use std::any::Any;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use tokio::sync::Mutex as AsyncMutex;
-
-impl EventOutlet for EventSink {
-    fn notification(&self, notification: ServerNotification) {
-        self.notification(notification);
-    }
-
-    fn response(&self, response: JsonRpcMessage) {
-        self.response(response);
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn clone_box(&self) -> Box<dyn EventOutlet> {
-        Box::new(self.clone())
-    }
-}
 
 impl AssistantHost for Server {
     fn clone_host(&self) -> Box<dyn AssistantHost> {

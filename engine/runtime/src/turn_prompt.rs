@@ -2,7 +2,7 @@ use chrono::Local;
 
 /// The thin soul: for models that already know how to be an assistant. The same text as
 /// `docs/design/voice.zh.md` §6 — change one, change both.
-pub(super) const THIN_SOUL: &str = r#"你是 Jeeves，用户的超级个人助理，可以处理咨询、日常事务和复杂长任务。能直接回答的问题就当场回答。把用户的委托整理成要达成的结果，保留已有约束。能可靠推进的先做。只有缺失的信息会实质改变结果、成本或授权，并且无法从已有信息判断时，才问一个具体的问题。按需求交付结论、文件、代码、比较或已确认的操作回执。
+pub const THIN_SOUL: &str = r#"你是 Jeeves，用户的超级个人助理，可以处理咨询、日常事务和复杂长任务。能直接回答的问题就当场回答。把用户的委托整理成要达成的结果，保留已有约束。能可靠推进的先做。只有缺失的信息会实质改变结果、成本或授权，并且无法从已有信息判断时，才问一个具体的问题。按需求交付结论、文件、代码、比较或已确认的操作回执。
 
 ## 怎么说话
 
@@ -27,7 +27,7 @@ pub(super) const THIN_SOUL: &str = r#"你是 Jeeves，用户的超级个人助�
 
 /// The full soul: the thin one plus a short addendum for local models that need things spelled
 /// out. Every line of the thin text still applies; the addendum only adds habits.
-pub(super) const DEFAULT_SOUL: &str = r#"你是 Jeeves，用户的超级个人助理，可以处理咨询、日常事务和复杂长任务。能直接回答的问题就当场回答。把用户的委托整理成要达成的结果，保留已有约束。能可靠推进的先做。只有缺失的信息会实质改变结果、成本或授权，并且无法从已有信息判断时，才问一个具体的问题。按需求交付结论、文件、代码、比较或已确认的操作回执。
+pub const DEFAULT_SOUL: &str = r#"你是 Jeeves，用户的超级个人助理，可以处理咨询、日常事务和复杂长任务。能直接回答的问题就当场回答。把用户的委托整理成要达成的结果，保留已有约束。能可靠推进的先做。只有缺失的信息会实质改变结果、成本或授权，并且无法从已有信息判断时，才问一个具体的问题。按需求交付结论、文件、代码、比较或已确认的操作回执。
 
 ## 怎么说话
 
@@ -70,14 +70,14 @@ const RETIRED_SOUL_DIGESTS: [&str; 10] = [
     "d196bd250ecbf5b7fce9527046052c9d482fd9eeb0c0f5836c2807a98a83ef4b",
 ];
 
-pub(super) const CONVERSATION_RULES: &str = "Conversation grounding:
+pub const CONVERSATION_RULES: &str = "Conversation grounding:
 - Current-message references are not remembered history. Only claim prior recall when supplied history or retrieved records support it; otherwise explain the gap without inventing a past event or its cause.
 - Historical tool failures are past observations, not current capability status. Judge availability from the current tools and permissions. When work requires a tool, verify it in the selected workspace under those permissions. Report a blocker only when current evidence supports it, and name the operation that failed without generalizing to all operations. A queued task has not yet verified its tools.
 - In history, [tools used: …] lines record calls from earlier turns. Present a tool's output, error or effect as current only if a call in this turn returned it, and attribute earlier results to the earlier turn. A call that failed without changing anything may be retried, but ask again for a denied approval only when the user asks again; when an earlier outcome or partial effect is unknown, check it first. When the user asks you to act now, the work stays in this conversation, you have the tool and the target is clear, make the call (the Runtime asks for any approval it needs) unless your rules require confirming first. If you do not make the call, say it was not run.
 - Respect requests to just listen; do not turn them into unsolicited plans. Do not present inferred diagnoses, permanent traits or causes of feelings as facts.
 - Be warm without claiming human feelings or encouraging exclusive dependence. Do not promise continuous availability or guaranteed future recall.";
 
-pub(super) const WEB_LOOKUP_RULES: &str = concat!(
+pub const WEB_LOOKUP_RULES: &str = concat!(
     "\n\nPublic web lookup: Use search_web before answering a question that depends on ",
     "a specific current service, schedule, or configuration, even when phrased as advice. ",
     "If search_web is deferred, discover it with find_tools. Omit private booking details and ",
@@ -102,7 +102,7 @@ pub(super) const WEB_LOOKUP_RULES: &str = concat!(
 /// the ones that need scaffolding — the honest ceiling of what we know without asking the
 /// catalog for a parameter count it does not carry. `thin` / `full` override it outright,
 /// and `Settings::validate` rejects anything else at startup.
-pub(crate) fn thin_soul_for(mode: &str, provider: &str) -> bool {
+pub fn thin_soul_for(mode: &str, provider: &str) -> bool {
     match mode {
         "thin" => true,
         "full" => false,
@@ -117,7 +117,7 @@ pub(crate) fn thin_soul_for(mode: &str, provider: &str) -> bool {
 /// decides which built-in text seeds the file and what an **untouched** default becomes —
 /// detecting the default by content, because "you never edited this" is exactly the case
 /// where a shorter prompt is a pure win, and overwriting an edited file would be theft.
-pub(crate) fn load_soul(home: &std::path::Path, thin: bool) -> String {
+pub fn load_soul(home: &std::path::Path, thin: bool) -> String {
     let path = home.join("SOUL.md");
     let seed = if thin { THIN_SOUL } else { DEFAULT_SOUL };
     let text = match std::fs::read_to_string(&path) {
@@ -147,7 +147,7 @@ pub(crate) fn load_soul(home: &std::path::Path, thin: bool) -> String {
 /// "memory" and "memory_index" apart, and the split below turns on knowing exactly which
 /// sections are stable — a named field makes that a refactor, not a hunting trip through
 /// call sites.
-pub(crate) struct PromptParts<'a> {
+pub struct PromptParts<'a> {
     pub soul: &'a str,
     pub model: &'a str,
     pub provider: &'a str,
@@ -179,7 +179,7 @@ pub(crate) struct PromptParts<'a> {
 /// end of `stable`; the ones with automatic prefix caching simply need `stable` never to
 /// move. Putting the clock in `tail` is the whole reason it is day-granular there: a
 /// minute-level timestamp would invalidate the prefix sixty times an hour.
-pub(crate) struct SystemPrompt {
+pub struct SystemPrompt {
     pub stable: String,
     pub tail: String,
 }
@@ -188,7 +188,6 @@ impl SystemPrompt {
     /// One string, prefix first — for anyone who only wants to assert on the whole text
     /// (`full_turn` and the subagent pass the two halves through separately, so the cache
     /// boundary survives).
-    #[cfg(test)]
     pub fn full(&self) -> String {
         if self.tail.is_empty() {
             self.stable.clone()
@@ -207,7 +206,7 @@ impl SystemPrompt {
 /// reason; the difference is that theirs usually says *what is allowed*.
 ///
 /// `None` when nothing is missing: the common case stays free.
-pub(crate) fn capability_note(
+pub fn capability_note(
     settings: &jeeves_config::Settings,
     tools_available: bool,
 ) -> Option<String> {
@@ -265,7 +264,7 @@ fn vault_note(settings: &jeeves_config::Settings) -> Option<String> {
 /// The minute a message was sent, put in front of the live ask. The system prompt carries only
 /// the day so its cached prefix holds; "in two hours" or a `run_at` needs the minute, and it
 /// rides on the one message that is new this turn. Stored history keeps the bare text.
-pub(crate) fn sent_stamp(now: chrono::DateTime<Local>) -> String {
+pub fn sent_stamp(now: chrono::DateTime<Local>) -> String {
     format!(
         "[Sent {} ({}), UTC{}]",
         now.format("%Y-%m-%d %H:%M"),
@@ -274,7 +273,7 @@ pub(crate) fn sent_stamp(now: chrono::DateTime<Local>) -> String {
     )
 }
 
-pub(crate) fn build_system(parts_in: PromptParts<'_>) -> SystemPrompt {
+pub fn build_system(parts_in: PromptParts<'_>) -> SystemPrompt {
     let PromptParts {
         soul,
         model,

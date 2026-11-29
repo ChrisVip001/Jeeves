@@ -171,6 +171,28 @@ pub struct Server {
     pub(crate) host: HostConfig,
 }
 
+impl jeeves_runtime::turn_context::TurnStores for Server {
+    fn chat(&self) -> &jeeves_state::Chat {
+        &self.engine.chat
+    }
+
+    fn facts(&self) -> &jeeves_state::Facts {
+        &self.engine.facts
+    }
+
+    fn episodes(&self) -> &jeeves_state::Episodes {
+        &self.engine.episodes
+    }
+
+    fn settings(&self) -> jeeves_config::Settings {
+        self.settings()
+    }
+
+    fn session_write_lock(&self, session_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.session_write_lock(session_id)
+    }
+}
+
 #[cfg(test)]
 mod completion_tests;
 

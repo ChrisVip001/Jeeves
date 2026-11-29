@@ -1,42 +1,47 @@
-use crate::{EventSink, Server};
+use crate::events::EventSink;
+use jeeves_config::Settings;
 use jeeves_loop::Steering;
 use jeeves_protocol::{ErrorObject, codes};
+use jeeves_state::{Chat, Episodes, Facts};
 use std::sync::{Arc, Mutex};
+use tokio::sync::Mutex as AsyncMutex;
+
+pub trait TurnStores {
+    fn chat(&self) -> &Chat;
+    fn facts(&self) -> &Facts;
+    fn episodes(&self) -> &Episodes;
+    fn settings(&self) -> Settings;
+    fn session_write_lock(&self, session_id: &str) -> Arc<AsyncMutex<()>>;
+}
 
 /// Positioning info for one turn: session, turn, event outlet, cancellation token, working directory.
 /// The same reason as Injections for bundling into a struct: they **always change together**,
 /// and clippy stops at the 8th parameter.
 #[derive(Clone)]
-pub(crate) struct TurnFrame<'a> {
-    pub(crate) session_id: &'a str,
-    pub(crate) turn_id: &'a str,
-    pub(crate) sink: &'a EventSink,
-    pub(crate) interaction_tool: Option<&'a jeeves_tools::Tool>,
-    pub(crate) interrupt: Option<Arc<jeeves_loop::Interrupt>>,
-    pub(crate) worktree: Option<std::path::PathBuf>,
-    pub(crate) turn_cwd: Option<std::path::PathBuf>,
-    pub(crate) tool_limits: Arc<jeeves_tools::web::TurnLimits>,
+pub struct TurnFrame<'a> {
+    pub session_id: &'a str,
+    pub turn_id: &'a str,
+    pub sink: &'a EventSink,
+    pub interaction_tool: Option<&'a jeeves_tools::Tool>,
+    pub interrupt: Option<Arc<jeeves_loop::Interrupt>>,
+    pub worktree: Option<std::path::PathBuf>,
+    pub turn_cwd: Option<std::path::PathBuf>,
+    pub tool_limits: Arc<jeeves_tools::web::TurnLimits>,
     /// Resume from a checkpoint instead of assembling history (crash recovery).
-    pub(crate) resume: Option<jeeves_loop::Resume>,
+    pub resume: Option<jeeves_loop::Resume>,
     /// The checkpoint outlet: every tool-results boundary lands here (None = no checkpointing).
-    pub(crate) checkpoint: Option<jeeves_loop::CheckpointSink>,
+    pub checkpoint: Option<jeeves_loop::CheckpointSink>,
     /// Additions accepted while this turn runs (`turn/steer`). Same channel for every round of
     /// the turn, including stop-hook continuations — a message added during round 2 is still
     /// "about this turn".
-    pub(crate) steering: Option<Arc<Mutex<Steering>>>,
+    pub steering: Option<Arc<Mutex<Steering>>>,
 }
 
 /// The working directory the session remembers (migration 0018). `None` = it never chose one, or
 /// it chose one that has since disappeared — a vanished directory must not silently become "the
 /// process cwd": that would turn a missing workspace into writes landing somewhere unexpected.
-pub(crate) async fn session_cwd(server: &Server, session_id: &str) -> Option<std::path::PathBuf> {
-    let row = server
-        .engine
-        .chat
-        .session(session_id)
-        .await
-        .ok()
-        .flatten()?;
+pub async fn session_cwd<H: TurnStores>(host: &H, session_id: &str) -> Option<std::path::PathBuf> {
+    let row = host.chat().session(session_id).await.ok().flatten()?;
     let cwd = row.cwd?;
     let path = std::path::PathBuf::from(&cwd);
     if !path.is_dir() {
@@ -51,9 +56,7 @@ pub(crate) async fn session_cwd(server: &Server, session_id: &str) -> Option<std
 /// Admission check for this turn's working directory (fail-closed): when given, it must be an existing
 /// absolute path — silent fallback turns "I thought I was working in dir A" into the hardest bug to trace.
 /// An empty string counts as not given.
-pub(crate) fn resolve_turn_cwd(
-    cwd: &Option<String>,
-) -> Result<Option<std::path::PathBuf>, ErrorObject> {
+pub fn resolve_turn_cwd(cwd: &Option<String>) -> Result<Option<std::path::PathBuf>, ErrorObject> {
     let Some(text) = cwd.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
@@ -78,14 +81,14 @@ pub(crate) fn resolve_turn_cwd(
 /// The longest a pre-loop step (local retrieval or compaction) may take before Jeeves
 /// proceeds without it. Cancellation is the real protection — this only keeps a hung
 /// provider from holding the turn hostage.
-pub(super) const PRELOOP_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(1);
+pub const PRELOOP_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(1);
 
 /// Race a pre-loop step against the user's stop.
 ///
 /// Local retrieval and history compaction run before the loop's cancellation check. `None` means
 /// the turn was stopped, and the caller proceeds without that step instead of blocking —
 /// the loop sees the same cancellation on its first iteration and answers honestly.
-pub(crate) async fn interruptible<T>(
+pub async fn interruptible<T>(
     interrupt: Option<&Arc<jeeves_loop::Interrupt>>,
     what: &str,
     future: impl std::future::Future<Output = T>,
@@ -113,10 +116,10 @@ const QUERY_CHARS: usize = 300;
 /// per turn to decide whether to search at all; the search itself is a local FTS5 query
 /// (microseconds), so it simply runs every turn and the top hits ride in the prompt tail. When
 /// the model needs more, it asks with the memory tools.
-pub(super) async fn retrieve_memory(
-    server: &Server,
+pub async fn retrieve_memory<H: TurnStores>(
+    host: &H,
     message: &str,
-    settings: &jeeves_config::Settings,
+    settings: &Settings,
     frame: &TurnFrame<'_>,
 ) -> String {
     if frame.resume.is_some() {
@@ -129,8 +132,8 @@ pub(super) async fn retrieve_memory(
         tokio::time::timeout(
             PRELOOP_TIMEOUT,
             jeeves_memory::retrieve_context(
-                &server.engine.facts,
-                &server.engine.episodes,
+                host.facts(),
+                host.episodes(),
                 &query,
                 settings.retrieval_top_k.max(1) as u32,
             ),

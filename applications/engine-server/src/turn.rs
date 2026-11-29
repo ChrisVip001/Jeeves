@@ -22,39 +22,39 @@ use lifecycle::retry_outlet;
 mod accounting;
 pub(crate) use jeeves_runtime::settlement::TaskDecision;
 
-pub(crate) use jeeves_runtime::meter;
-mod context;
 use context::PRELOOP_TIMEOUT;
 pub(crate) use context::TurnFrame;
 pub(crate) use context::interruptible;
 pub(crate) use context::resolve_turn_cwd;
 use context::retrieve_memory;
 pub(crate) use context::session_cwd;
+pub(crate) use jeeves_runtime::meter;
+pub(crate) use jeeves_runtime::turn_context as context;
 mod execution;
 pub(crate) use execution::FullTurn;
 pub(crate) use execution::full_turn;
-mod prompt;
+pub(crate) use jeeves_runtime::turn_prompt as prompt;
 
 pub(crate) use prompt::PromptParts;
 
 use attachments::resolve_attachments;
+use history::FORCED_RETRY_TURNS;
+pub(crate) use history::HistoryStats;
+pub(crate) use history::Loaded;
+use history::SUMMARY_RESERVE_TOKENS;
+pub(crate) use history::fold_tool_activity;
+use history::is_context_overflow;
+use history::load_history;
+pub(crate) use history::strip_echoed_footer;
+use jeeves_runtime::context_budget::budget_tokens;
 pub(crate) use jeeves_runtime::turn_attachments as attachments;
 pub(crate) use jeeves_runtime::turn_capability as capability;
+pub(crate) use jeeves_runtime::turn_history as history;
 pub(crate) use jeeves_runtime::turn_title as title;
 pub(crate) use prompt::build_system;
 pub(crate) use prompt::capability_note;
 pub(crate) use prompt::load_soul;
 pub(crate) use prompt::thin_soul_for;
-mod history;
-use history::FORCED_RETRY_TURNS;
-pub(crate) use history::HistoryStats;
-pub(crate) use history::Loaded;
-use history::SUMMARY_RESERVE_TOKENS;
-use history::budget_tokens;
-pub(crate) use history::fold_tool_activity;
-use history::is_context_overflow;
-use history::load_history;
-pub(crate) use history::strip_echoed_footer;
 
 #[cfg(test)]
 #[path = "turn/plan_tests.rs"]
