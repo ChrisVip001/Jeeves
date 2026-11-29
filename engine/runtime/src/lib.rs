@@ -1,4 +1,5 @@
 //! Deterministic runtime control: lifecycle, checkpoints, recovery, permissions, and metering.
+pub mod approval;
 pub mod checkpoint;
 pub mod command_check;
 pub mod contract;

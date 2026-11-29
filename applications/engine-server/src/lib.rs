@@ -16,7 +16,6 @@
 //! reports PROVIDER_ERROR, telling the caller where to get a key.
 
 mod agents_md;
-mod approval;
 #[cfg(feature = "assistant")]
 mod assistant_host;
 mod capability;
@@ -111,6 +110,7 @@ use jeeves_loop::{Interrupt, Steering};
 use server::{EngineHandles, HostConfig, SessionControls};
 use std::sync::{Arc, Mutex};
 
+pub(crate) use jeeves_runtime::approval;
 pub use rpc::handle;
 #[cfg(feature = "assistant")]
 pub use scheduler::acknowledge as acknowledge_schedule;

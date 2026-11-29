@@ -1,4 +1,4 @@
-//! The server side of the approval question.
+//! The runtime side of the approval question.
 //!
 //! `jeeves-tools` only knows the `ApprovalBroker` trait (the tool layer knows neither protocol nor
 //! Server); this is its implementation: emit one `approvalRequested` notification, register the answer
@@ -18,23 +18,35 @@ use jeeves_tools::approval::{
 };
 use tokio::sync::oneshot;
 
-use crate::{EventSink, narrow};
+/// The client channel used by the approval bridge.
+pub trait ApprovalSink: Send + Sync {
+    fn notification(&self, notification: ServerNotification);
+}
+
+/// The off-screen approval notification path.
+pub trait ApprovalPush: Send + Sync {
+    fn notify(&self, task: &str, row: &jeeves_state::grants::PendingRow);
+}
+
+fn narrow(value: i64) -> i32 {
+    value.clamp(0, i32::MAX as i64) as i32
+}
 
 /// One question currently waiting for a human answer.
-pub(crate) struct Waiting {
+pub struct Waiting {
     /// The answer comes back here.
-    pub(crate) tx: oneshot::Sender<(bool, String)>,
+    pub tx: oneshot::Sender<(bool, String)>,
     /// What "remember this one" would record, as named by the asking tool (the command, or the directory).
     ///
     /// Kept **here**, not inferred from the preview text at answer time: parsing a human-facing
     /// string to decide what gets a standing permission is how the wrong thing gets remembered.
-    pub(crate) remember: Option<RememberTarget>,
-    pub(crate) request: ApprovalRequestedNotification,
+    pub remember: Option<RememberTarget>,
+    pub request: ApprovalRequestedNotification,
     started: Instant,
     timeout: Duration,
 }
 impl Waiting {
-    pub(crate) fn new(
+    pub fn new(
         tx: oneshot::Sender<(bool, String)>,
         remember: Option<RememberTarget>,
         request: ApprovalRequestedNotification,
@@ -48,7 +60,7 @@ impl Waiting {
             timeout,
         }
     }
-    pub(crate) fn snapshot(&self) -> Option<ApprovalRequestedNotification> {
+    pub fn snapshot(&self) -> Option<ApprovalRequestedNotification> {
         let remaining = self.remaining();
         if remaining.is_zero() {
             return None;
@@ -57,7 +69,7 @@ impl Waiting {
         request.expires_in_ms = narrow(remaining.as_millis().min(i64::MAX as u128) as i64);
         Some(request)
     }
-    pub(crate) fn remaining(&self) -> Duration {
+    pub fn remaining(&self) -> Duration {
         if self.tx.is_closed() {
             Duration::ZERO
         } else {
@@ -67,31 +79,31 @@ impl Waiting {
 }
 
 /// turn_id → request_id → the waiting question.
-pub(crate) type Pending = Arc<Mutex<HashMap<String, HashMap<String, Waiting>>>>;
+pub type Pending = Arc<Mutex<HashMap<String, HashMap<String, Waiting>>>>;
 
-pub(crate) struct Bridge {
-    pub(crate) pending: Pending,
-    pub(crate) push: Option<Arc<crate::hosts::approval_push::PushHost>>,
-    pub(crate) sink: EventSink,
-    pub(crate) turn_id: String,
-    pub(crate) timeout_secs: i64,
+pub struct Bridge {
+    pub pending: Pending,
+    pub push: Option<Arc<dyn ApprovalPush>>,
+    pub sink: Arc<dyn ApprovalSink>,
+    pub turn_id: String,
+    pub timeout_secs: i64,
     /// People off-screen should also know "approval is being awaited" — a side path; absent means nothing is sent.
-    pub(crate) notify: Option<Arc<dyn jeeves_tools::notify::Notifier>>,
+    pub notify: Option<Arc<dyn jeeves_tools::notify::Notifier>>,
     /// Audit ledger (M3b): all four outcome states each leave one row.
-    pub(crate) logbook: jeeves_state::Approvals,
+    pub logbook: jeeves_state::Approvals,
     /// Durable copy of the question, so a restart does not lose it.
-    pub(crate) grants: jeeves_state::Grants,
-    pub(crate) runs: jeeves_state::Runs,
-    pub(crate) events: jeeves_state::Events,
-    pub(crate) session_id: String,
+    pub grants: jeeves_state::Grants,
+    pub runs: jeeves_state::Runs,
+    pub events: jeeves_state::Events,
+    pub session_id: String,
     /// See `Server::restored_approvals`: a re-ask of the same question takes the row over.
-    pub(crate) restored: Arc<Mutex<Vec<jeeves_state::grants::PendingRow>>>,
+    pub restored: Arc<Mutex<Vec<jeeves_state::grants::PendingRow>>>,
     /// See `Server::resume_yes`.
-    pub(crate) resume_yes: Arc<Mutex<std::collections::HashSet<String>>>,
+    pub resume_yes: Arc<Mutex<std::collections::HashSet<String>>>,
 }
 
 /// Key of a one-time yes: the same tool asking about the same thing.
-pub(crate) fn yes_key(turn: &str, tool: &str, args_preview: &str) -> String {
+pub fn yes_key(turn: &str, tool: &str, args_preview: &str) -> String {
     format!("{turn}\0{tool}\0{args_preview}")
 }
 
@@ -220,7 +232,7 @@ impl ApprovalBroker for Bridge {
             };
             if let Some(run) = &run {
                 if let Some(push) = push {
-                    crate::hosts::approval_push::notify(push, &run.task_id, &row);
+                    push.notify(&run.task_id, &row);
                 }
                 let detail = format!("{tool} · {request_id}");
                 if let Err(error) = events

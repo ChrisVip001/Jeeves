@@ -36,3 +36,9 @@ impl EventSink {
         let _ = self.tx.send(Frame::Response(response));
     }
 }
+
+impl jeeves_runtime::approval::ApprovalSink for EventSink {
+    fn notification(&self, notification: ServerNotification) {
+        EventSink::notification(self, notification);
+    }
+}

@@ -2,6 +2,7 @@ use crate::{ActiveTurn, EventSink, FollowUp, Server, approval};
 use anyhow::Result;
 use jeeves_loop::{Interrupt, Steering};
 use jeeves_protocol::{RememberScope, SettingsPatch};
+use jeeves_runtime::approval::{ApprovalPush, ApprovalSink};
 use jeeves_tools::approval::RememberTarget;
 use std::sync::{Arc, Mutex};
 use tokio::sync::Mutex as AsyncMutex;
@@ -10,6 +11,14 @@ use tokio::sync::Mutex as AsyncMutex;
 pub(crate) const OWNER: &str = "owner";
 
 type LiveTurn = (Arc<Interrupt>, Arc<Mutex<Steering>>);
+
+struct RuntimeApprovalPush(Arc<crate::hosts::approval_push::PushHost>);
+
+impl ApprovalPush for RuntimeApprovalPush {
+    fn notify(&self, task: &str, row: &jeeves_state::grants::PendingRow) {
+        crate::hosts::approval_push::notify(self.0.clone(), task, row);
+    }
+}
 
 impl Server {
     /// The session's write-section lock — created on first use, held forever.
@@ -58,11 +67,10 @@ impl Server {
         let settings = self.settings();
         Some(Arc::new(approval::Bridge {
             pending: self.sessions.approvals.clone(),
-            push: settings
-                .web_push_contact
-                .as_ref()
-                .map(|_| self.sessions.push.clone()),
-            sink: sink.clone(),
+            push: settings.web_push_contact.as_ref().map(|_| {
+                Arc::new(RuntimeApprovalPush(self.sessions.push.clone())) as Arc<dyn ApprovalPush>
+            }),
+            sink: Arc::new(sink.clone()) as Arc<dyn ApprovalSink>,
             turn_id: turn_id.to_string(),
             timeout_secs: settings.approval_timeout_secs,
             notify: self.host.notifier.clone(),
