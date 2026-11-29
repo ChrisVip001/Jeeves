@@ -408,44 +408,44 @@ fn now_secs() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-impl crate::Server {
-    fn probe_all(&self) -> Vec<CapabilityCard> {
-        let home = self.settings().home;
-        let models = self.host.models.read().expect("models lock").clone();
-        let connected: Vec<String> = self.host.mcp.servers();
-        let missing_scope = self.host.mcp.missing_scope();
-        let extra = std::env::var_os("JEEVES_MCP_CONFIG");
-        let mut vault = jeeves_config::models::SecretStore::auto();
-        let lookup = |name: &str| std::env::var(name).ok();
-        let mut env = ProbeEnv {
-            home: &home,
-            now: now_secs(),
-            env: &lookup,
-            vault: &mut vault,
-            models: &models,
-            connected_mcp: &connected,
-            missing_scope_mcp: &missing_scope,
-            mcp_extra: extra.as_deref(),
-        };
-        self.host.capabilities.refresh(&mut env)
-    }
+pub(crate) fn probe_all(host: &crate::server::HostConfig) -> Vec<CapabilityCard> {
+    let home = host.settings().home;
+    let models = host.models.read().expect("models lock").clone();
+    let connected: Vec<String> = host.mcp.servers();
+    let missing_scope = host.mcp.missing_scope();
+    let extra = std::env::var_os("JEEVES_MCP_CONFIG");
+    let mut vault = jeeves_config::models::SecretStore::auto();
+    let lookup = |name: &str| std::env::var(name).ok();
+    let mut env = ProbeEnv {
+        home: &home,
+        now: now_secs(),
+        env: &lookup,
+        vault: &mut vault,
+        models: &models,
+        connected_mcp: &connected,
+        missing_scope_mcp: &missing_scope,
+        mcp_extra: extra.as_deref(),
+    };
+    host.capabilities.refresh(&mut env)
+}
 
-    pub(crate) fn capability_list(&self) -> jeeves_protocol::CapabilityListResponse {
-        jeeves_protocol::CapabilityListResponse {
-            cards: self.probe_all(),
-        }
+pub(crate) fn capability_list(
+    host: &crate::server::HostConfig,
+) -> jeeves_protocol::CapabilityListResponse {
+    jeeves_protocol::CapabilityListResponse {
+        cards: probe_all(host),
     }
+}
 
-    pub(crate) fn capability_probe(
-        &self,
-        id: &str,
-    ) -> Result<jeeves_protocol::CapabilityProbeResponse, String> {
-        self.probe_all()
-            .into_iter()
-            .find(|c| c.id == id)
-            .map(|card| jeeves_protocol::CapabilityProbeResponse { card })
-            .ok_or_else(|| format!("no capability with id {id:?}"))
-    }
+pub(crate) fn capability_probe(
+    host: &crate::server::HostConfig,
+    id: &str,
+) -> Result<jeeves_protocol::CapabilityProbeResponse, String> {
+    probe_all(host)
+        .into_iter()
+        .find(|c| c.id == id)
+        .map(|card| jeeves_protocol::CapabilityProbeResponse { card })
+        .ok_or_else(|| format!("no capability with id {id:?}"))
 }
 
 #[cfg(test)]

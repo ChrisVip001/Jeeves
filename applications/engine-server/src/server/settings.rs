@@ -60,20 +60,11 @@ impl Server {
     }
 
     pub(crate) fn set_settings(&self, settings: Settings) {
-        *self
-            .host
-            .settings
-            .write()
-            .expect("the settings lock should not be poisoned") = settings;
-        self.sessions.capacity_changed.send_replace(());
+        super::context::set_settings(&self.host, &self.sessions, settings);
     }
 
     pub(crate) fn set_resolved(&self, resolved: Option<Resolved>) {
-        *self
-            .host
-            .resolved
-            .write()
-            .expect("the resolved lock should not be poisoned") = resolved;
+        self.host.set_resolved(resolved);
     }
 
     /// Inject a provider resolution. The injection point for eval and tests: the normal path goes
@@ -146,4 +137,25 @@ impl Server {
 /// only carries runtime parameters and one bounds table is enough.
 pub(crate) fn validate_patch(patch: &SettingsPatch) -> Result<(), String> {
     jeeves_config::validate_patch_values(patch)
+}
+
+impl Server {
+    /// Shell-facing shorthands; the handlers themselves only take the slices they use.
+    pub fn model_profiles(&self) -> jeeves_protocol::ModelProfilesResponse {
+        crate::models::model_profiles(&self.host)
+    }
+
+    pub fn model_save(
+        &self,
+        p: jeeves_protocol::ModelSaveParams,
+    ) -> Result<jeeves_protocol::ModelSaveResponse, String> {
+        crate::models::model_save(&self.sessions, &self.host, p)
+    }
+
+    pub fn model_remove(
+        &self,
+        p: jeeves_protocol::ModelRemoveParams,
+    ) -> Result<jeeves_protocol::ModelRemoveResponse, String> {
+        crate::models::model_remove(&self.sessions, &self.host, p)
+    }
 }

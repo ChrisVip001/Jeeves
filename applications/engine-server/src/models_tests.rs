@@ -4,6 +4,7 @@
 //! plus smoke coverage — this file only pins the three things that do not depend on process state.
 
 use super::*;
+use crate::Server;
 
 fn profile(id: &str, provider: &str, key: Option<&str>) -> cfg::ModelProfile {
     cfg::ModelProfile {
@@ -235,17 +236,23 @@ fn save(id: &str, provider: &str, model: Option<&str>) -> ModelSaveParams {
 async fn saving_switching_and_removing_end_to_end() {
     let (server, dir) = server().await;
 
-    let first = server
-        .model_save(save("ds", "deepseek", Some("deepseek-flash")))
-        .expect("store the first profile");
+    let first = crate::models::model_save(
+        &server.sessions,
+        &server.host,
+        save("ds", "deepseek", Some("deepseek-flash")),
+    )
+    .expect("store the first profile");
     assert!(first.active, "once stored it should be the active one");
     assert_eq!(first.key_stored_in, "env:JEEVES_TEST_KEY");
     assert_eq!(first.current.as_deref(), Some("deepseek / deepseek-flash"));
 
-    server
-        .model_save(save("oa", "openai", Some("gpt-5.2")))
-        .expect("store the second profile");
-    let list = server.model_profiles();
+    crate::models::model_save(
+        &server.sessions,
+        &server.host,
+        save("oa", "openai", Some("gpt-5.2")),
+    )
+    .expect("store the second profile");
+    let list = crate::models::model_profiles(&server.host);
     assert_eq!(
         list.active_id.as_deref(),
         Some("oa"),
@@ -254,20 +261,25 @@ async fn saving_switching_and_removing_end_to_end() {
     assert_eq!(list.profiles.len(), 2);
     assert!(list.profiles.iter().all(|p| p.key_source.is_some()));
 
-    let switched = server
-        .model_save(ModelSaveParams {
+    let switched = crate::models::model_save(
+        &server.sessions,
+        &server.host,
+        ModelSaveParams {
             provider: None,
             model: None,
             ..save("ds", "", None)
-        })
-        .expect("switch");
+        },
+    )
+    .expect("switch");
     assert!(switched.active);
     assert_eq!(
-        server.model_profiles().active_id.as_deref(),
+        crate::models::model_profiles(&server.host)
+            .active_id
+            .as_deref(),
         Some("ds"),
         "switched back"
     );
-    let back = server.model_profiles();
+    let back = crate::models::model_profiles(&server.host);
     let ds = back
         .profiles
         .iter()
@@ -276,11 +288,14 @@ async fn saving_switching_and_removing_end_to_end() {
     assert_eq!(ds.provider, "deepseek");
     assert_eq!(ds.model.as_deref(), Some("deepseek-flash"));
 
-    let removed = server
-        .model_remove(ModelRemoveParams {
+    let removed = crate::models::model_remove(
+        &server.sessions,
+        &server.host,
+        ModelRemoveParams {
             id: "ds".to_string(),
-        })
-        .unwrap();
+        },
+    )
+    .unwrap();
     assert!(removed.removed);
     assert!(removed.active_id.is_none());
 
@@ -295,16 +310,21 @@ async fn saving_switching_and_removing_end_to_end() {
 #[tokio::test]
 async fn an_unknown_provider_is_refused_with_the_list() {
     let (server, _dir) = server().await;
-    let err = server
-        .model_save(save("x", "a vendor that does not exist", None))
-        .unwrap_err();
+    let err = crate::models::model_save(
+        &server.sessions,
+        &server.host,
+        save("x", "a vendor that does not exist", None),
+    )
+    .unwrap_err();
     assert!(err.contains("unknown provider"), "{err}");
     assert!(
         err.contains(jeeves_provider::PROVIDERS[0].id),
         "the error should list what is available: {err}"
     );
     assert!(
-        server.model_profiles().profiles.is_empty(),
+        crate::models::model_profiles(&server.host)
+            .profiles
+            .is_empty(),
         "nothing got stored"
     );
 }
@@ -312,46 +332,55 @@ async fn an_unknown_provider_is_refused_with_the_list() {
 #[tokio::test]
 async fn a_new_profile_needs_a_provider() {
     let (server, _dir) = server().await;
-    let err = server
-        .model_save(ModelSaveParams {
+    let err = crate::models::model_save(
+        &server.sessions,
+        &server.host,
+        ModelSaveParams {
             provider: None,
             ..save("bare", "", None)
-        })
-        .unwrap_err();
+        },
+    )
+    .unwrap_err();
     assert!(err.contains("first configuration"), "{err}");
 }
 
 #[tokio::test]
 async fn a_profile_can_declare_vision_over_the_vendor_default() {
     let (server, _dir) = server().await;
-    server
-        .model_save(ModelSaveParams {
+    crate::models::model_save(
+        &server.sessions,
+        &server.host,
+        ModelSaveParams {
             api_key: Some("sk-vision".to_string()),
             key_env: None,
             vision: Some(true),
             ..save("ds", "deepseek", Some("deepseek-v4.1-flash"))
-        })
-        .expect("store a profile that declares vision");
+        },
+    )
+    .expect("store a profile that declares vision");
 
     assert!(
         server.resolved().expect("it should parse").vision,
         "the parsed result has to carry the declaration, or the door still blocks images"
     );
     assert_eq!(
-        server.model_profiles().profiles[0].vision,
+        crate::models::model_profiles(&server.host).profiles[0].vision,
         Some(true),
         "the list has to show it honestly too"
     );
 
-    server
-        .model_save(ModelSaveParams {
+    crate::models::model_save(
+        &server.sessions,
+        &server.host,
+        ModelSaveParams {
             model: Some("deepseek-v4.1-flash".to_string()),
             key_env: None,
             ..save("ds", "deepseek", None)
-        })
-        .expect("change the model");
+        },
+    )
+    .expect("change the model");
     assert_eq!(
-        server.model_profiles().profiles[0].vision,
+        crate::models::model_profiles(&server.host).profiles[0].vision,
         Some(true),
         "not mentioning vision must not wipe it out"
     );
@@ -366,36 +395,51 @@ async fn capabilities_are_validated_before_credentials_and_survive_profile_patch
         reasoning_effort: Some("none".into()),
         ..Default::default()
     });
-    assert!(server.model_save(bad).is_err());
+    assert!(crate::models::model_save(&server.sessions, &server.host, bad).is_err());
     assert!(!home.path().join("secrets.json").exists());
-    assert!(server.model_profiles().profiles.is_empty());
+    assert!(
+        crate::models::model_profiles(&server.host)
+            .profiles
+            .is_empty()
+    );
     let mut params = save("oa", "openai", Some("gpt-6.1-sol"));
     params.capabilities = Some(jeeves_protocol::ModelCapabilities {
         tools: Some(false),
         context_window: Some(100_000),
         reasoning_effort: Some("high".into()),
     });
-    server.model_save(params).unwrap();
-    let expected = server.model_profiles().profiles[0].capabilities.clone();
-    server
-        .model_save(ModelSaveParams {
+    crate::models::model_save(&server.sessions, &server.host, params).unwrap();
+    let expected = crate::models::model_profiles(&server.host).profiles[0]
+        .capabilities
+        .clone();
+    crate::models::model_save(
+        &server.sessions,
+        &server.host,
+        ModelSaveParams {
             provider: None,
             ..save("oa", "", None)
-        })
-        .unwrap();
-    assert_eq!(server.model_profiles().profiles[0].capabilities, expected);
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        crate::models::model_profiles(&server.host).profiles[0].capabilities,
+        expected
+    );
     assert_eq!(
         jeeves_config::models::load_models(home.path()).profiles[0].capabilities,
         expected
     );
-    server
-        .model_save(ModelSaveParams {
+    crate::models::model_save(
+        &server.sessions,
+        &server.host,
+        ModelSaveParams {
             capabilities: Some(Default::default()),
             ..save("oa", "openai", None)
-        })
-        .unwrap();
+        },
+    )
+    .unwrap();
     assert_eq!(
-        server.model_profiles().profiles[0].capabilities,
+        crate::models::model_profiles(&server.host).profiles[0].capabilities,
         Some(Default::default())
     );
 }
@@ -403,32 +447,47 @@ async fn capabilities_are_validated_before_credentials_and_survive_profile_patch
 #[tokio::test]
 async fn review_unknown_provider_with_endpoint_returns_an_actionable_error() {
     let (server, _dir) = server().await;
-    let err = server
-        .model_save(ModelSaveParams {
+    let err = crate::models::model_save(
+        &server.sessions,
+        &server.host,
+        ModelSaveParams {
             base_url: Some("http://localhost:9000/v1".into()),
             ..save("local", "unlisted", Some("demo"))
-        })
-        .unwrap_err();
+        },
+    )
+    .unwrap_err();
     assert!(err.contains("unlisted") && err.contains("models-catalog.json"));
-    assert!(server.model_profiles().profiles.is_empty());
+    assert!(
+        crate::models::model_profiles(&server.host)
+            .profiles
+            .is_empty()
+    );
 }
 
 #[tokio::test]
 async fn review_persistence_failure_keeps_the_last_saved_profile() {
     let (server, dir) = server().await;
-    server
-        .model_save(save("local", "ollama", Some("first")))
-        .unwrap();
+    crate::models::model_save(
+        &server.sessions,
+        &server.host,
+        save("local", "ollama", Some("first")),
+    )
+    .unwrap();
     let path = cfg::models_path(dir.path());
     std::fs::rename(&path, dir.path().join("original")).unwrap();
     std::fs::create_dir(&path).unwrap();
     assert!(
-        server
-            .model_save(save("local", "ollama", Some("second")))
-            .is_err()
+        crate::models::model_save(
+            &server.sessions,
+            &server.host,
+            save("local", "ollama", Some("second"))
+        )
+        .is_err()
     );
     assert_eq!(
-        server.model_profiles().profiles[0].model.as_deref(),
+        crate::models::model_profiles(&server.host).profiles[0]
+            .model
+            .as_deref(),
         Some("first")
     );
 }
@@ -437,12 +496,18 @@ async fn review_persistence_failure_keeps_the_last_saved_profile() {
 async fn review_removed_active_profile_releases_its_runtime_configuration() {
     let (server, _dir) = server().await;
     let original = server.settings();
-    server
-        .model_save(save("local", "ollama", Some("fixture-only")))
-        .unwrap();
-    server
-        .model_remove(ModelRemoveParams { id: "local".into() })
-        .unwrap();
+    crate::models::model_save(
+        &server.sessions,
+        &server.host,
+        save("local", "ollama", Some("fixture-only")),
+    )
+    .unwrap();
+    crate::models::model_remove(
+        &server.sessions,
+        &server.host,
+        ModelRemoveParams { id: "local".into() },
+    )
+    .unwrap();
     let now = server.settings();
     assert_eq!(
         (now.provider, now.model),
@@ -464,12 +529,15 @@ async fn editing_runtime_settings_keeps_the_custom_catalog_and_preserves_damaged
         },
     )
     .await;
-    server
-        .model_save(ModelSaveParams {
+    crate::models::model_save(
+        &server.sessions,
+        &server.host,
+        ModelSaveParams {
             key_env: None,
             ..save("box", "fixture-box", None)
-        })
-        .unwrap();
+        },
+    )
+    .unwrap();
     let patch = jeeves_protocol::SettingsPatch {
         history_turns: Some(7),
         ..Default::default()
@@ -493,20 +561,31 @@ async fn removing_a_profile_can_be_retried_after_credential_cleanup_fails() {
         .set_backend(cfg::SecretBackend::File);
     let mut profile = save("review-fixture", "openai", None);
     profile.api_key = Some("synthetic-value".into());
-    server.model_save(profile).unwrap();
+    crate::models::model_save(&server.sessions, &server.host, profile).unwrap();
     let path = dir.path().join("secrets.json");
     let original = std::fs::read(&path).unwrap();
     std::fs::write(&path, "{broken").unwrap();
     let remove = || {
-        server.model_remove(ModelRemoveParams {
-            id: "review-fixture".into(),
-        })
+        crate::models::model_remove(
+            &server.sessions,
+            &server.host,
+            ModelRemoveParams {
+                id: "review-fixture".into(),
+            },
+        )
     };
     assert!(remove().is_err());
-    assert_eq!(server.model_profiles().profiles.len(), 1);
+    assert_eq!(
+        crate::models::model_profiles(&server.host).profiles.len(),
+        1
+    );
     std::fs::write(&path, original).unwrap();
     assert!(remove().unwrap().removed);
-    assert!(server.model_profiles().profiles.is_empty());
+    assert!(
+        crate::models::model_profiles(&server.host)
+            .profiles
+            .is_empty()
+    );
     assert!(
         !std::fs::read_to_string(path)
             .unwrap()
@@ -522,16 +601,21 @@ async fn fallback_targets_skip_unknown_ids_and_the_model_in_use() {
         ("same", "qwen3:8b"),
         ("spare", "llama4"),
     ] {
-        server
-            .model_save(save(id, "ollama", Some(model)))
-            .expect("store a keyless profile");
+        crate::models::model_save(
+            &server.sessions,
+            &server.host,
+            save(id, "ollama", Some(model)),
+        )
+        .expect("store a keyless profile");
     }
-    server
-        .model_routes_save(ModelRoutesSaveParams {
+    crate::models::model_routes_save(
+        &server.host,
+        ModelRoutesSaveParams {
             mode: "fixed".to_string(),
             routes: Vec::new(),
-        })
-        .expect("saving the table keeps a missing fallback empty");
+        },
+    )
+    .expect("saving the table keeps a missing fallback empty");
     std::fs::write(
         dir.path().join("model-routes.json"),
         r#"{"mode":"fixed","fallback":["gone","same","spare"]}"#,
@@ -552,12 +636,14 @@ async fn fallback_targets_skip_unknown_ids_and_the_model_in_use() {
     assert_eq!(targets[0].1.model, "llama4");
     assert!(!targets[0].2, "an explicit fallback is not a rescue target");
 
-    server
-        .model_routes_save(ModelRoutesSaveParams {
+    crate::models::model_routes_save(
+        &server.host,
+        ModelRoutesSaveParams {
             mode: "auto".to_string(),
             routes: Vec::new(),
-        })
-        .expect("save the table");
+        },
+    )
+    .expect("save the table");
     let kept = jeeves_config::routes::load_routes(dir.path());
     assert_eq!(
         kept.fallback,

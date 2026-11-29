@@ -38,7 +38,7 @@ pub(super) async fn route(
                 });
             }
             let _: ApprovalLogParams = ApprovalLogParams;
-            respond(server.approval_log().await)
+            respond(crate::models::approval_log(&server.engine).await)
         }
 
         methods::APPROVAL_RESPOND => {

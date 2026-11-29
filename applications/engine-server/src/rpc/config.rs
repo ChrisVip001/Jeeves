@@ -39,12 +39,12 @@ pub(super) async fn route(
                 });
             }
             let _: ModelProfilesParams = ModelProfilesParams;
-            respond(server.model_profiles())
+            respond(crate::models::model_profiles(&server.host))
         }
 
         methods::MODEL_SAVE => {
             let p: ModelSaveParams = parse(params, method)?;
-            match server.model_save(p) {
+            match crate::models::model_save(&server.sessions, &server.host, p) {
                 Ok(response) => {
                     crate::task::dispatch::kick(server.clone(), sink.clone());
                     respond(response)
@@ -59,7 +59,9 @@ pub(super) async fn route(
 
         methods::MODEL_REMOVE => {
             let p: ModelRemoveParams = parse(params, method)?;
-            respond(server.model_remove(p).map_err(internal)?)
+            respond(
+                crate::models::model_remove(&server.sessions, &server.host, p).map_err(internal)?,
+            )
         }
 
         methods::MODEL_ROUTES => {
@@ -72,12 +74,12 @@ pub(super) async fn route(
                     data: None,
                 });
             }
-            respond(server.model_routes())
+            respond(crate::models::model_routes(&server.host))
         }
 
         methods::MODEL_ROUTES_SAVE => {
             let p: ModelRoutesSaveParams = parse(params, method)?;
-            match server.model_routes_save(p) {
+            match crate::models::model_routes_save(&server.host, p) {
                 Ok(response) => respond(response),
                 Err(message) => Err(ErrorObject {
                     code: codes::INVALID_PARAMS,
@@ -89,7 +91,7 @@ pub(super) async fn route(
 
         methods::USAGE_SUMMARY => {
             let p: UsageSummaryParams = parse(params, method)?;
-            respond(server.usage_summary(p).await)
+            respond(crate::models::usage_summary(&server.engine, p).await)
         }
 
         methods::MODEL_LIST => {

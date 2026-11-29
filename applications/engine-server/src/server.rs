@@ -3,7 +3,7 @@
 //! They live in a directory because they are one type's implementation, not five modules:
 //! reading `lib.rs` should show a server, not a list of its parts.
 
-mod context;
+pub(crate) mod context;
 pub(crate) use context::{EngineHandles, HostConfig, SessionControls};
 
 pub(crate) mod controls;

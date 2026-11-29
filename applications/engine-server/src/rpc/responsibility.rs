@@ -74,12 +74,12 @@ pub(super) async fn route(
                 });
             }
             let _: ScheduleListParams = ScheduleListParams;
-            respond(server.schedule_list().await)
+            respond(crate::models::schedule_list(&server.engine, &server.host).await)
         }
 
         methods::SCHEDULE_SAVE => {
             let p: ScheduleSaveParams = parse(params, method)?;
-            match server.schedule_save(p).await {
+            match crate::models::schedule_save(&server.engine, &server.host, p).await {
                 Ok(response) => respond(response),
                 Err(message) => Err(ErrorObject {
                     code: codes::INVALID_PARAMS,
@@ -91,7 +91,7 @@ pub(super) async fn route(
 
         methods::SCHEDULE_REMOVE => {
             let p: ScheduleRemoveParams = parse(params, method)?;
-            match server.schedule_remove(p).await {
+            match crate::models::schedule_remove(&server.engine, &server.host, p).await {
                 Ok(response) => respond(response),
                 Err(message) => Err(ErrorObject {
                     code: codes::INVALID_PARAMS,

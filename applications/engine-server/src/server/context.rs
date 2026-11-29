@@ -169,3 +169,21 @@ impl SessionControls {
             .clone()
     }
 }
+
+impl HostConfig {
+    pub(crate) fn set_resolved(&self, resolved: Option<Resolved>) {
+        *self
+            .resolved
+            .write()
+            .expect("the resolved lock should not be poisoned") = resolved;
+    }
+}
+
+/// A settings write is a host state change plus a capacity signal to the live sessions.
+pub(crate) fn set_settings(host: &HostConfig, sessions: &SessionControls, settings: Settings) {
+    *host
+        .settings
+        .write()
+        .expect("the settings lock should not be poisoned") = settings;
+    sessions.capacity_changed.send_replace(());
+}

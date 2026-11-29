@@ -211,23 +211,24 @@ fn save(
     Ok(view(config))
 }
 
-impl crate::Server {
-    pub(crate) fn connector_settings(&self) -> Result<ConnectorSettingsResponse, String> {
-        config::load(&self.settings().home)
-            .map(view)
-            .map_err(|_| "connectors.json is invalid or unreadable".into())
-    }
-    pub(crate) async fn save_connector_settings(
-        &self,
-        params: ConnectorSettingsSaveParams,
-    ) -> Result<ConnectorSettingsResponse, String> {
-        let lock = self.session_write_lock("connector-settings");
-        let _guard = lock.lock().await;
-        let result = save(&self.settings().home, params)?;
-        self.host.capabilities.invalidate();
-        eprintln!("(jeeves) connector settings saved; effective in the next turn");
-        Ok(result)
-    }
+pub(crate) fn connector_settings(
+    host: &crate::server::HostConfig,
+) -> Result<ConnectorSettingsResponse, String> {
+    config::load(&host.settings().home)
+        .map(view)
+        .map_err(|_| "connectors.json is invalid or unreadable".into())
+}
+pub(crate) async fn save_connector_settings(
+    sessions: &crate::server::SessionControls,
+    host: &crate::server::HostConfig,
+    params: ConnectorSettingsSaveParams,
+) -> Result<ConnectorSettingsResponse, String> {
+    let lock = sessions.session_write_lock("connector-settings");
+    let _guard = lock.lock().await;
+    let result = save(&host.settings().home, params)?;
+    host.capabilities.invalidate();
+    eprintln!("(jeeves) connector settings saved; effective in the next turn");
+    Ok(result)
 }
 
 #[cfg(test)]
