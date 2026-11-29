@@ -92,3 +92,100 @@ pub async fn fail(pool: &SqlitePool, session: &str, message: &str, error: &str) 
     tx.commit().await?;
     Ok(())
 }
+
+/// The tool intent a committed handoff answers, when one was invoked.
+pub async fn operation_id(
+    conn: &mut sqlx::SqliteConnection,
+    session: &str,
+    turn: &str,
+    invocation: Option<&str>,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT o.id FROM tool_operations o JOIN turn_checkpoints c ON c.turn_id=o.turn_id AND c.round_id=o.round_id WHERE o.session_id=? AND o.turn_id=? AND o.status='intent' AND o.task_id IS NULL AND ?=o.round_id||':'||o.execution_key")
+        .bind(session).bind(turn).bind(invocation).fetch_optional(conn).await
+}
+
+/// The most recent human-readable operation evidence for a channel message.
+pub async fn recent_evidence(
+    conn: &mut sqlx::SqliteConnection,
+    session: &str,
+    turn_prefix: &str,
+) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT o.id FROM tool_operations o JOIN (SELECT turn_id FROM ledger_turns WHERE session_id=? AND turn_id NOT LIKE ? ORDER BY rowid DESC LIMIT 2) l ON l.turn_id=o.turn_id WHERE o.session_id=? AND o.task_id IS NULL AND ((o.output_preview IS NOT NULL AND o.status IN ('succeeded','failed')) OR o.status IN ('reconciled_success','reconciled_failure')) ORDER BY o.rowid DESC LIMIT 32")
+        .bind(session).bind(format!("{turn_prefix}%")).bind(session).fetch_all(conn).await
+}
+
+/// The durable part of one human-message handoff: which message it answers, what the worker was
+/// told, and the evidence that made the operation admissible.
+pub struct Handoff<'a> {
+    pub message: &'a str,
+    pub instruction: &'a str,
+    pub context: &'a str,
+    pub evidence_json: &'a str,
+    pub operation: Option<&'a str>,
+}
+
+pub async fn insert_handoff(
+    conn: &mut sqlx::SqliteConnection,
+    task: &str,
+    session: &str,
+    handoff: &Handoff<'_>,
+) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO conversation_handoffs(task_id,session_id,message_id,instruction,context,evidence_json,operation_id) VALUES(?,?,?,?,?,?,?)")
+        .bind(task).bind(session).bind(handoff.message).bind(handoff.instruction)
+        .bind(handoff.context).bind(handoff.evidence_json).bind(handoff.operation)
+        .execute(conn).await?;
+    Ok(())
+}
+
+pub async fn intent_operation(
+    pool: &SqlitePool,
+    turn: &str,
+    round: Option<&str>,
+    call: &str,
+    session: &str,
+    input_json: &str,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT id FROM tool_operations WHERE turn_id=? AND round_id=? AND tool_use_id=? AND session_id=?
+         AND task_id IS NULL AND status='intent' AND input_json=?")
+        .bind(turn).bind(round).bind(call).bind(session).bind(input_json)
+        .fetch_optional(pool).await
+}
+
+pub async fn handoffs_for_operation(
+    pool: &SqlitePool,
+    operation: &str,
+) -> sqlx::Result<Vec<(String, String)>> {
+    sqlx::query_as(
+        "SELECT task_id,instruction FROM conversation_handoffs WHERE operation_id=? ORDER BY rowid",
+    )
+    .bind(operation)
+    .fetch_all(pool)
+    .await
+}
+
+pub async fn amendment_for_operation(
+    pool: &SqlitePool,
+    operation: &str,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT 'Committed amendment: '||task_id||' v'||revision FROM task_amendments WHERE operation_id=?")
+        .bind(operation).fetch_optional(pool).await
+}
+
+/// The tasks a claimed message committed, across handoffs and amendments.
+pub async fn claimed_tasks(
+    pool: &SqlitePool,
+    session: &str,
+    message: &str,
+) -> sqlx::Result<Vec<(String, String)>> {
+    sqlx::query_as("SELECT t.id,t.title FROM conversation_handoffs h JOIN agent_tasks t ON t.id=h.task_id WHERE h.session_id=? AND h.message_id=? UNION ALL SELECT t.id,t.title FROM task_amendments a JOIN agent_tasks t ON t.id=a.task_id WHERE t.session_id=? AND a.message_id=?")
+        .bind(session).bind(message).bind(session).bind(message).fetch_all(pool).await
+}
+
+pub async fn started_tasks(
+    pool: &SqlitePool,
+    session: &str,
+    turn: &str,
+) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT h.task_id FROM conversation_handoffs h JOIN interaction_receipts i ON i.session_id=h.session_id AND i.message_id=h.message_id WHERE i.session_id=? AND i.turn_id=? ORDER BY h.rowid")
+        .bind(session).bind(turn).fetch_all(pool).await
+}

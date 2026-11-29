@@ -15,8 +15,9 @@ pub(crate) async fn replay(
         return Err(invalid("Message identity was reused with different input"));
     }
     if receipt.state == "claimed" {
-        let rows: Vec<(String,String)> = sqlx::query_as("SELECT t.id,t.title FROM conversation_handoffs h JOIN agent_tasks t ON t.id=h.task_id WHERE h.session_id=? AND h.message_id=? UNION ALL SELECT t.id,t.title FROM task_amendments a JOIN agent_tasks t ON t.id=a.task_id WHERE t.session_id=? AND a.message_id=?")
-            .bind(session).bind(key).bind(session).bind(key).fetch_all(&server.engine.pool).await.map_err(internal)?;
+        let rows = jeeves_state::interactions::claimed_tasks(&server.engine.pool, session, key)
+            .await
+            .map_err(internal)?;
         if !rows.is_empty() {
             let p: InteractionStartParams = serde_json::from_str(input).map_err(internal)?;
             let tasks = rows
@@ -109,8 +110,9 @@ pub(crate) async fn started_tasks(
     session: &str,
     turn: &str,
 ) -> Result<Vec<String>, ErrorObject> {
-    sqlx::query_scalar("SELECT h.task_id FROM conversation_handoffs h JOIN interaction_receipts i ON i.session_id=h.session_id AND i.message_id=h.message_id WHERE i.session_id=? AND i.turn_id=? ORDER BY h.rowid")
-        .bind(session).bind(turn).fetch_all(&server.engine.pool).await.map_err(internal)
+    jeeves_state::interactions::started_tasks(&server.engine.pool, session, turn)
+        .await
+        .map_err(internal)
 }
 
 pub(super) async fn acknowledge(
