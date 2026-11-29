@@ -209,10 +209,9 @@ pub(crate) async fn active_inputs(
     server: &crate::Server,
     session: &str,
 ) -> Result<Option<Vec<String>>, jeeves_protocol::ErrorObject> {
-    let row = sqlx::query_as::<_, (String,String)>(
-        "SELECT d.turn_id,d.message FROM task_dispatch d WHERE d.session_id=? AND d.state IN ('pending','claimed')
-         AND NOT EXISTS(SELECT 1 FROM ledger_turns l WHERE l.session_id=d.session_id AND l.turn_id=d.turn_id)"
-    ).bind(session).fetch_optional(&server.engine.pool).await.map_err(crate::rpc_error::internal)?;
+    let row = jeeves_state::dispatch::active_input(&server.engine.pool, session)
+        .await
+        .map_err(crate::rpc_error::internal)?;
     let Some((turn, message)) = row else {
         return Ok(None);
     };

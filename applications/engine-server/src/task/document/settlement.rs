@@ -108,27 +108,12 @@ pub(super) async fn close(
 ) -> Result<()> {
     let mut tx = server.engine.pool.begin().await?;
     ensure!(
-        sqlx::query(
-            "UPDATE workbench_documents SET closed=1 WHERE task_id=? AND revision=? AND closed=0"
-        )
-        .bind(&task.id)
-        .bind(run.revision)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected()
-            == 1,
+        jeeves_state::workbench::close_document(&mut tx, &task.id, run.revision).await?,
         "Document already closed"
     );
-    sqlx::query("UPDATE task_runs SET rounds=? WHERE id=?")
-        .bind(run.attempts.len() as i64)
-        .bind(&run.execution_id)
-        .execute(&mut *tx)
+    jeeves_state::workbench::set_rounds(&mut tx, &run.execution_id, run.attempts.len() as i64)
         .await?;
-    sqlx::query("UPDATE agent_tasks SET rounds_used=? WHERE id=?")
-        .bind(run.attempts.len() as i64)
-        .bind(&task.id)
-        .execute(&mut *tx)
-        .await?;
+    jeeves_state::workbench::set_rounds_used(&mut tx, &task.id, run.attempts.len() as i64).await?;
     Tasks::finish_run_on(
         &mut tx,
         &task.id,
@@ -138,10 +123,7 @@ pub(super) async fn close(
         Some(summary),
     )
     .await?;
-    sqlx::query("DELETE FROM task_pause_fences WHERE task_id=?")
-        .bind(&task.id)
-        .execute(&mut *tx)
-        .await?;
+    jeeves_state::workbench::clear_pause_fences(&mut tx, &task.id).await?;
     tx.commit().await?;
     Ok(())
 }

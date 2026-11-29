@@ -608,3 +608,29 @@ impl Tasks {
         Ok(rows)
     }
 }
+
+pub async fn unintegrated_child(pool: &SqlitePool, parent: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar(
+        "SELECT id FROM agent_tasks WHERE parent_task_id=? AND integrated_commit IS NULL LIMIT 1",
+    )
+    .bind(parent)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn record_integration(
+    conn: &mut sqlx::SqliteConnection,
+    child: &str,
+    commit: &str,
+) -> sqlx::Result<bool> {
+    Ok(sqlx::query(
+        "UPDATE agent_tasks SET integrated_commit=? WHERE id=? AND integrated_commit IS NOT ?",
+    )
+    .bind(commit)
+    .bind(child)
+    .bind(commit)
+    .execute(conn)
+    .await?
+    .rows_affected()
+        != 0)
+}

@@ -128,3 +128,13 @@ pub async fn last_edit_check(pool: &SqlitePool, task: &str) -> sqlx::Result<Opti
     Ok(sqlx::query_scalar::<_, Option<String>>("SELECT detail FROM task_events WHERE task_id = ? AND kind = 'edit_check' ORDER BY seq DESC LIMIT 1")
         .bind(task).fetch_optional(pool).await?.flatten())
 }
+
+pub async fn append_child_integrated(
+    conn: &mut sqlx::SqliteConnection,
+    task: &str,
+    detail: &str,
+) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO task_events(task_id,seq,kind,detail) SELECT ?,COALESCE(MAX(seq),0)+1,'child_integrated',? FROM task_events WHERE task_id=?")
+        .bind(task).bind(detail).bind(task).execute(conn).await?;
+    Ok(())
+}

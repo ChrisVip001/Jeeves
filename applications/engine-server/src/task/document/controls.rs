@@ -27,18 +27,23 @@ pub(in crate::task) async fn resume(
         run.phase == Phase::AwaitingApproval && settlement::check_proposal(task, &run).is_err();
     run.resume_document(invalid)?;
     let mut tx = server.engine.pool.begin().await?;
-    ensure!(sqlx::query("UPDATE workbench_documents SET checkpoint=?,revision=?,grant_policy=NULL,offered_at=unixepoch()
-                    WHERE task_id=? AND revision=? AND closed=0")
-        .bind(serde_json::to_string(&run)?).bind(run.revision).bind(&task.id).bind(revision)
-        .execute(&mut *tx).await?.rows_affected()==1,"Document changed before resume");
-    sqlx::query("UPDATE agent_tasks SET status='running',current_turn_id=?,last_stop_reason=NULL,suspend_reason=NULL,updated_at=datetime('now') WHERE id=?")
-        .bind(&run.execution_id).bind(&task.id).execute(&mut *tx).await?;
-    ensure!(sqlx::query("UPDATE task_runs SET status='running',stop_reason=NULL WHERE id=(SELECT id FROM active_document_runs WHERE task_id=?) AND id=?")
-        .bind(&task.id).bind(&run.execution_id).execute(&mut *tx).await?.rows_affected()==1, "Document run no longer owns this task");
-    sqlx::query("DELETE FROM task_pause_fences WHERE task_id=?")
-        .bind(&task.id)
-        .execute(&mut *tx)
-        .await?;
+    ensure!(
+        jeeves_state::workbench::resume_checkpoint(
+            &mut tx,
+            &task.id,
+            &serde_json::to_string(&run)?,
+            run.revision,
+            revision,
+        )
+        .await?,
+        "Document changed before resume"
+    );
+    jeeves_state::workbench::resume_task(&mut tx, &task.id, &run.execution_id).await?;
+    ensure!(
+        jeeves_state::workbench::resume_run(&mut tx, &task.id, &run.execution_id).await?,
+        "Document run no longer owns this task"
+    );
+    jeeves_state::workbench::clear_pause_fences(&mut tx, &task.id).await?;
     tx.commit().await?;
     changed(server, sink, &task.id).await?;
     kick(server, sink, &task.id);
@@ -81,10 +86,17 @@ pub(in crate::task) async fn activate_goal(server: &Server, task: &TaskRow) -> R
     if changed && run.phase == Phase::Approved {
         let previous = run.revision;
         run.resume_document(false)?;
-        ensure!(sqlx::query("UPDATE workbench_documents SET revision=?, checkpoint=?, grant_policy=NULL, offered_at=unixepoch()
-            WHERE task_id=? AND revision=? AND closed=0")
-            .bind(run.revision).bind(serde_json::to_string(&run)?).bind(&task.id).bind(previous)
-            .execute(&mut *tx).await?.rows_affected()==1, "Stale document grant");
+        ensure!(
+            jeeves_state::workbench::stale_grant(
+                &mut tx,
+                &task.id,
+                &serde_json::to_string(&run)?,
+                run.revision,
+                previous,
+            )
+            .await?,
+            "Stale document grant"
+        );
     }
     tx.commit().await?;
     Ok(changed)

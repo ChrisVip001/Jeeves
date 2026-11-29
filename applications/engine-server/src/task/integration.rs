@@ -38,13 +38,9 @@ pub(super) async fn parent_root(server: &Server, id: &str) -> Result<String, Err
 }
 
 pub(crate) async fn require_integrated(server: &Server, id: &str) -> Result<(), ErrorObject> {
-    let next: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM agent_tasks WHERE parent_task_id=? AND integrated_commit IS NULL LIMIT 1",
-    )
-    .bind(id)
-    .fetch_optional(&server.engine.pool)
-    .await
-    .map_err(internal)?;
+    let next = jeeves_state::tasks::unintegrated_child(&server.engine.pool, id)
+        .await
+        .map_err(internal)?;
     if let Some(child) = next {
         return Err(invalid(format!(
             "child {child} still needs integration before parent verification"
@@ -117,22 +113,16 @@ pub(crate) async fn integrate(
     .map_err(internal)?
     .map_err(invalid)?;
     let mut tx = server.engine.pool.begin().await.map_err(internal)?;
-    let changed = sqlx::query(
-        "UPDATE agent_tasks SET integrated_commit=? WHERE id=? AND integrated_commit IS NOT ?",
-    )
-    .bind(&p.commit)
-    .bind(&child.id)
-    .bind(&p.commit)
-    .execute(&mut *tx)
-    .await
-    .map_err(internal)?
-    .rows_affected();
-    if changed != 0 {
+    let changed = jeeves_state::tasks::record_integration(&mut tx, &child.id, &p.commit)
+        .await
+        .map_err(internal)?;
+    if changed {
         let detail =
             serde_json::json!({"childId":child.id,"childCommit":p.commit,"parentCommit":merged})
                 .to_string();
-        sqlx::query("INSERT INTO task_events(task_id,seq,kind,detail) SELECT ?,COALESCE(MAX(seq),0)+1,'child_integrated',? FROM task_events WHERE task_id=?")
-            .bind(&p.parent_task_id).bind(detail).bind(&p.parent_task_id).execute(&mut *tx).await.map_err(internal)?;
+        jeeves_state::events::append_child_integrated(&mut tx, &p.parent_task_id, &detail)
+            .await
+            .map_err(internal)?;
     }
     tx.commit().await.map_err(internal)?;
     Ok(TaskGitCheckpointResponse {

@@ -437,3 +437,13 @@ pub async fn session_has_dispatch(pool: &SqlitePool, session: &str) -> Result<bo
     .fetch_one(pool)
     .await?)
 }
+
+/// A queued input that has no committed turn yet, so a resumed Runtime can still pick it up.
+pub async fn active_input(
+    pool: &SqlitePool,
+    session: &str,
+) -> sqlx::Result<Option<(String, String)>> {
+    sqlx::query_as("SELECT d.turn_id,d.message FROM task_dispatch d WHERE d.session_id=? AND d.state IN ('pending','claimed')
+         AND NOT EXISTS(SELECT 1 FROM ledger_turns l WHERE l.session_id=d.session_id AND l.turn_id=d.turn_id)")
+        .bind(session).fetch_optional(pool).await
+}

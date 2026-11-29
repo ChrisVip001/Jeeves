@@ -152,13 +152,7 @@ impl Input {
                 destination: self.destination.clone(),
             },
         )?;
-        sqlx::query(
-            "INSERT INTO workbench_documents(task_id,version,revision,checkpoint) VALUES(?,1,0,?)",
-        )
-        .bind(id)
-        .bind(serde_json::to_string(&run)?)
-        .execute(&mut *conn)
-        .await?;
+        jeeves_state::workbench::insert_document(conn, id, &serde_json::to_string(&run)?).await?;
         jeeves_state::admission::TaskRunAdmission {
             task_id: id,
             session_id: session,
@@ -188,31 +182,39 @@ impl Journal for Checkpoints<'_> {
         let mut tx = self.pool.begin().await?;
         let approving = run.phase == Phase::Approved;
         let policy = self.decision.map(|(revision, _)| revision);
-        let result = sqlx::query(
-            "UPDATE workbench_documents SET revision=?, checkpoint=?,
-                offered_at=CASE WHEN ? THEN unixepoch() ELSE offered_at END,
-                grant_policy=CASE WHEN ? THEN ? ELSE grant_policy END
-             WHERE task_id=? AND revision=? AND closed=0 AND version=1
-             AND EXISTS(SELECT 1 FROM agent_tasks t WHERE t.id=workbench_documents.task_id
-                        AND t.status='running' AND t.current_turn_id=?)
-             AND (NOT ? OR EXISTS(SELECT 1 FROM session_permissions p JOIN agent_tasks t ON t.session_id=p.session_id
-                        WHERE t.id=workbench_documents.task_id AND p.mode IN ('standard','fullAccess')
-                        AND p.revision=CASE WHEN ? THEN ? ELSE grant_policy END))")
-            .bind(run.revision).bind(serde_json::to_string(run)?)
-            .bind(run.phase == Phase::AwaitingApproval).bind(approving).bind(policy)
-            .bind(&run.assignment.id).bind(previous).bind(&run.execution_id)
-            .bind(approving || run.phase == Phase::Dispatched).bind(approving).bind(policy)
-            .execute(&mut *tx).await?;
+        let result = jeeves_state::workbench::save_revision(
+            &mut tx,
+            &jeeves_state::workbench::Revision {
+                run: &serde_json::to_string(run)?,
+                revision: run.revision,
+                awaiting: run.phase == Phase::AwaitingApproval,
+                approving,
+                policy,
+                task: &run.assignment.id,
+                previous,
+                turn: &run.execution_id,
+                needs_permission: approving || run.phase == Phase::Dispatched,
+            },
+        )
+        .await?;
         ensure!(
-            result.rows_affected() == 1,
+            result,
             "Document revision, task ownership or permission changed"
         );
         if let Some((_, request)) = self.decision {
             let decision = run.reviews.last().context("missing document review")?;
-            sqlx::query("INSERT INTO approval_log(turn_id,request_id,tool,args_preview,reason,outcome,actor)
-                         VALUES(?,?,'deliver_document',?,'Workbench document review',?,'owner')")
-                .bind(&run.execution_id).bind(request).bind(&run.assignment.destination)
-                .bind(if decision.allowed {"approved"} else {"denied"}).execute(&mut *tx).await?;
+            jeeves_state::workbench::log_approval(
+                &mut tx,
+                &run.execution_id,
+                request,
+                &run.assignment.destination,
+                if decision.allowed {
+                    "approved"
+                } else {
+                    "denied"
+                },
+            )
+            .await?;
         }
         tx.commit().await?;
         Ok(())
@@ -220,9 +222,9 @@ impl Journal for Checkpoints<'_> {
 }
 
 async fn load(pool: &SqlitePool, id: &str) -> Result<Run> {
-    let (revision, json): (i64, String) = sqlx::query_as(
-        "SELECT revision,checkpoint FROM workbench_documents WHERE task_id=? AND version=1 AND closed=0",
-    ).bind(id).fetch_one(pool).await.context("Reviewed document checkpoint unavailable; reconcile before continuing")?;
+    let (revision, json) = jeeves_state::workbench::load(pool, id)
+        .await?
+        .context("Reviewed document checkpoint unavailable; reconcile before continuing")?;
     let run: Run = serde_json::from_str(&json)?;
     ensure!(
         run.revision == revision
@@ -234,12 +236,7 @@ async fn load(pool: &SqlitePool, id: &str) -> Result<Run> {
 }
 
 pub(crate) async fn owns(server: &Server, id: &str) -> Result<bool> {
-    Ok(
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM active_document_runs WHERE task_id=?)")
-            .bind(id)
-            .fetch_one(&server.engine.pool)
-            .await?,
-    )
+    Ok(jeeves_state::workbench::is_active(&server.engine.pool, id).await?)
 }
 
 pub(crate) fn kick(server: &Server, sink: &EventSink, id: &str) {
@@ -258,12 +255,9 @@ pub(crate) fn kick(server: &Server, sink: &EventSink, id: &str) {
 
 async fn attention(server: &Server, sink: &EventSink, id: &str, reason: &str) -> Result<()> {
     let mut tx = server.engine.pool.begin().await?;
-    let held = sqlx::query("UPDATE agent_tasks SET status='needs_attention',last_stop_reason=?,suspend_reason=?,updated_at=datetime('now')
-        WHERE id=? AND status='running' AND EXISTS(SELECT 1 FROM active_document_runs d WHERE d.task_id=agent_tasks.id AND d.turn_id=agent_tasks.current_turn_id)")
-        .bind(reason).bind(reason).bind(id).execute(&mut *tx).await?;
-    if held.rows_affected() == 1 {
-        sqlx::query("UPDATE task_runs SET status='waiting',stop_reason=? WHERE id=(SELECT id FROM active_document_runs WHERE task_id=?)")
-            .bind(reason).bind(id).execute(&mut *tx).await?;
+    let held = jeeves_state::workbench::hold_attention(&mut tx, id, reason).await?;
+    if held {
+        jeeves_state::workbench::hold_run(&mut tx, id, reason).await?;
     }
     tx.commit().await?;
     changed(server, sink, id).await

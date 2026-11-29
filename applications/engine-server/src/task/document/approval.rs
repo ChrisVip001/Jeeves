@@ -10,11 +10,13 @@ pub(super) async fn request(
     if run.phase != Phase::AwaitingApproval || !server.settings().write_enabled {
         return Ok(None);
     }
-    let row: Option<(i32,i64,Option<String>)> = sqlx::query_as(
-        "SELECT p.revision,d.offered_at,t.goal_condition FROM workbench_documents d JOIN agent_tasks t ON t.id=d.task_id
-         JOIN session_permissions p ON p.session_id=t.session_id WHERE t.id=? AND t.status='running'
-         AND t.current_turn_id=? AND d.revision=? AND d.closed=0 AND p.mode IN ('standard','fullAccess')",
-    ).bind(&run.assignment.id).bind(&run.execution_id).bind(run.revision).fetch_optional(&server.engine.pool).await?;
+    let row = jeeves_state::workbench::approval_row(
+        &server.engine.pool,
+        &run.assignment.id,
+        &run.execution_id,
+        run.revision,
+    )
+    .await?;
     let Some((policy, offered, goal)) = row else {
         return Ok(None);
     };
@@ -48,14 +50,7 @@ pub(super) async fn request(
 }
 
 pub(crate) async fn pending(server: &Server, owner: &str) -> Result<Vec<PendingApprovalView>> {
-    let snapshots: Vec<String> = sqlx::query_scalar(
-        "SELECT d.checkpoint FROM workbench_documents d JOIN agent_tasks t ON t.id=d.task_id
-         WHERE t.session_id=? AND t.status='running' AND d.closed=0
-         AND json_extract(d.checkpoint,'$.phase')='AwaitingApproval'",
-    )
-    .bind(owner)
-    .fetch_all(&server.engine.pool)
-    .await?;
+    let snapshots = jeeves_state::workbench::awaiting_snapshots(&server.engine.pool, owner).await?;
     let mut views = Vec::new();
     for json in snapshots {
         let run: Run = serde_json::from_str(&json)?;
