@@ -15,10 +15,7 @@ impl BrowserHost {
     }
 
     async fn read_control(&self) -> Result<ExecutorControlView> {
-        let (stopped, generation) =
-            sqlx::query_as("SELECT stopped,generation FROM executor_control WHERE id=1")
-                .fetch_one(&self.pool)
-                .await?;
+        let (stopped, generation) = jeeves_state::executor::control(&self.pool).await?;
         Ok(ExecutorControlView {
             stopped,
             generation,
@@ -62,24 +59,8 @@ impl BrowserHost {
         }
         let desktop_tasks = self.desktop.held_tasks();
         let desktop = self.desktop.stop_matching(|_| true);
-        let mut tx = self.pool.begin().await?;
-        let changed = sqlx::query("UPDATE executor_control SET stopped=1,generation=generation+1 WHERE id=1 AND stopped=0")
-            .execute(&mut *tx).await?.rows_affected();
-        if changed == 1 {
-            sqlx::query("INSERT OR IGNORE INTO browser_holds(task_id,url,title,origins_json)
-                         SELECT task_id,url,title,origins_json FROM browser_sessions WHERE status NOT IN ('closed','needsAttention')")
-                .execute(&mut *tx).await?;
-            sqlx::query("UPDATE browser_sessions SET status='needsAttention', generation=generation+1, observed_at=NULL,
-                          error='Emergency stop; release it and open a fresh browser before continuing', updated_at=datetime('now')
-                         WHERE status NOT IN ('closed','needsAttention')")
-                .execute(&mut *tx).await?;
-        }
-        tx.commit().await?;
-        let held: Vec<String> = sqlx::query_scalar(
-            "SELECT task_id FROM browser_sessions WHERE status='needsAttention'",
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        jeeves_state::executor::stop_all(&self.pool).await?;
+        let held = jeeves_state::executor::held_tasks(&self.pool).await?;
         for task in held.into_iter().chain(desktop_tasks) {
             crate::control_lease::revoke_task(&self.pool, &task, "emergency stop").await?;
         }
@@ -101,10 +82,9 @@ impl BrowserHost {
             !*pending,
             "Emergency stop did not complete; retry stop before releasing"
         );
-        let changed = sqlx::query("UPDATE executor_control SET stopped=0,generation=generation+1 WHERE id=1 AND stopped=1 AND generation=?")
-            .bind(expected).execute(&self.pool).await?.rows_affected();
+        let changed = jeeves_state::executor::release(&self.pool, expected).await?;
         ensure!(
-            changed == 1,
+            changed,
             "Stop generation changed; inspect the current state before releasing"
         );
         self.read_control().await

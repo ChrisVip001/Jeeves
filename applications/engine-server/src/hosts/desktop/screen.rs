@@ -12,11 +12,7 @@ pub(super) struct Preview {
 }
 impl Server {
     pub(super) async fn screen_profile(&self) -> Result<Option<String>> {
-        Ok(
-            sqlx::query_scalar("SELECT profile_id FROM desktop_model WHERE id=1")
-                .fetch_one(&self.engine.pool)
-                .await?,
-        )
+        Ok(jeeves_state::desktop::model_profile(&self.engine.pool).await?)
     }
     fn screen_settings(&self, id: &str) -> Result<ModelProfile> {
         models::find(&self.host.models.read().expect("models lock"), id)
@@ -68,9 +64,7 @@ impl Server {
             Some(w) => Some(w.state.lock().await),
             None => None,
         };
-        sqlx::query("UPDATE desktop_model SET profile_id=? WHERE id=1")
-            .bind(p.profile_id)
-            .execute(&self.engine.pool)
+        jeeves_state::desktop::set_model_profile(&self.engine.pool, p.profile_id.as_deref())
             .await?;
         if let Some(s) = state.as_mut() {
             s.frame = None;
@@ -102,9 +96,7 @@ impl Server {
             let (resolved, destination) = self.screen_destination(&profile)?;
             Some((serde_json::to_string(&profile)?, resolved, destination))
         };
-        let frame_id: String = sqlx::query_scalar("SELECT lower(hex(randomblob(16)))")
-            .fetch_one(&self.engine.pool)
-            .await?;
+        let frame_id = jeeves_state::desktop::new_frame_id(&self.engine.pool).await?;
         let jpeg = match self
             .host
             .browser
