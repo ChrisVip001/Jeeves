@@ -109,9 +109,18 @@ pub(crate) async fn take(pool: &SqlitePool, now: i64) -> Result<Option<Claim>> {
     let route = match plan {
         Ok(plan) => match freeze(&work, &plan, now) {
             Ok(Some(frozen)) => {
-                sqlx::query("INSERT INTO periodic_runs(wake_key,input,generate_report,deadline_ms,delivery_kind,recipient) VALUES(?,?,?,?,?,?)")
-                .bind(&work.wake_key).bind(frozen.input).bind(frozen.generate).bind(frozen.deadline).bind(frozen.delivery_kind).bind(frozen.recipient)
-                .execute(&mut *tx).await?;
+                jeeves_state::responsibilities::insert_periodic_run(
+                    &mut tx,
+                    &jeeves_state::responsibilities::PeriodicRun {
+                        wake: &work.wake_key,
+                        input: &frozen.input,
+                        generate: frozen.generate,
+                        deadline: frozen.deadline,
+                        delivery_kind: &frozen.delivery_kind,
+                        recipient: frozen.recipient,
+                    },
+                )
+                .await?;
                 Route::Engine
             }
             Ok(None) => {
@@ -146,22 +155,11 @@ pub(super) async fn stage_output(
 ) -> Result<()> {
     let (kind, recipient) =
         destination(delivery).ok_or_else(|| anyhow::anyhow!("Unsupported recurring delivery"))?;
-    sqlx::query("INSERT INTO periodic_runs(wake_key,input,deadline_ms,delivery_kind,recipient) VALUES(?,?,?,?,?)")
-        .bind(key).bind(body).bind(deadline).bind(kind).bind(recipient).execute(&mut *conn).await?;
-    let stored = sqlx::query(
-        "UPDATE responsibility_runs SET body=?,tools_used=? WHERE wake_key=?
-        AND EXISTS(SELECT 1 FROM authorized_periodic_runs WHERE wake_key=?)",
-    )
-    .bind(body)
-    .bind(tools_used)
-    .bind(key)
-    .bind(key)
-    .execute(&mut *conn)
-    .await?;
-    anyhow::ensure!(
-        stored.rows_affected() == 1,
-        "Responsibility changed or expired before delivery"
-    );
+    jeeves_state::responsibilities::stage_periodic_run(conn, key, body, deadline, kind, recipient)
+        .await?;
+    let stored =
+        jeeves_state::responsibilities::store_periodic_body(conn, key, body, tools_used).await?;
+    anyhow::ensure!(stored, "Responsibility changed or expired before delivery");
     Ok(())
 }
 

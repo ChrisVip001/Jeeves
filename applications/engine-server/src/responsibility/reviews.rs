@@ -150,18 +150,34 @@ async fn propose(
         .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(internal)?;
-    let saved=sqlx::query("INSERT INTO responsibility_reviews(id,duty_id,expected_revision,action,request,contract_json,created_ms,state) VALUES(?,?,?,?,?,?,?,'pending') ON CONFLICT(id) DO NOTHING")
-        .bind(turn).bind(id).bind(revision).bind(&review.action).bind(message).bind(serde_json::to_string(&review.contract).map_err(internal)?).bind(now.timestamp_millis()).execute(&mut *tx).await.map_err(internal)?;
-    if saved.rows_affected() != 1 {
+    let saved = jeeves_state::responsibilities::insert_review(
+        &mut tx,
+        &jeeves_state::responsibilities::NewReview {
+            id: turn,
+            duty: id,
+            revision,
+            action: &review.action,
+            request: message,
+            contract: &serde_json::to_string(&review.contract).map_err(internal)?,
+            created_ms: now.timestamp_millis(),
+        },
+    )
+    .await
+    .map_err(internal)?;
+    if !saved {
         return Err(invalid("This message already has a review card"));
     }
-    sqlx::query("UPDATE responsibility_reviews SET state='superseded' WHERE duty_id=? AND state='pending' AND id<>?").bind(id).bind(turn).execute(&mut *tx).await.map_err(internal)?;
+    jeeves_state::responsibilities::supersede_reviews(&mut tx, id, turn)
+        .await
+        .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
     serde_json::to_value(review).map_err(internal)
 }
 
 pub(crate) async fn list(server: &Server) -> Result<Vec<ResponsibilityReview>, ErrorObject> {
-    let rows:Vec<(String,String,String,i32,String)>=sqlx::query_as("SELECT id,action,request,expected_revision,contract_json FROM responsibility_reviews WHERE state='pending' ORDER BY rowid DESC").fetch_all(&server.engine.pool).await.map_err(internal)?;
+    let rows = jeeves_state::responsibilities::pending_reviews(&server.engine.pool)
+        .await
+        .map_err(internal)?;
     rows.into_iter()
         .map(|(id, action, request, expected_revision, json)| {
             let contract: ResponsibilityContract = serde_json::from_str(&json).map_err(internal)?;
@@ -193,8 +209,9 @@ pub(crate) async fn decide(
     } else {
         "dismissed"
     };
-    let record:Option<(String,String,i32,String)>=sqlx::query_as("UPDATE responsibility_reviews SET state=? WHERE id=? AND state='pending' RETURNING duty_id,action,expected_revision,contract_json")
-        .bind(state).bind(decision.id).fetch_optional(&mut *tx).await.map_err(internal)?;
+    let record = jeeves_state::responsibilities::decide_review(&mut tx, state, &decision.id)
+        .await
+        .map_err(internal)?;
     let Some((id, action, revision, json)) = record else {
         return Err(invalid("Review already closed or superseded"));
     };

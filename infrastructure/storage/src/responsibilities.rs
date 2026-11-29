@@ -207,3 +207,101 @@ pub async fn predecessor_of(pool: &SqlitePool, task: &str) -> sqlx::Result<Optio
         .fetch_optional(pool)
         .await
 }
+
+pub struct NewReview<'a> {
+    pub id: &'a str,
+    pub duty: &'a str,
+    pub revision: i32,
+    pub action: &'a str,
+    pub request: &'a str,
+    pub contract: &'a str,
+    pub created_ms: i64,
+}
+
+pub async fn insert_review(
+    conn: &mut sqlx::SqliteConnection,
+    review: &NewReview<'_>,
+) -> sqlx::Result<bool> {
+    Ok(sqlx::query("INSERT INTO responsibility_reviews(id,duty_id,expected_revision,action,request,contract_json,created_ms,state) VALUES(?,?,?,?,?,?,?,'pending') ON CONFLICT(id) DO NOTHING")
+        .bind(review.id).bind(review.duty).bind(review.revision).bind(review.action)
+        .bind(review.request).bind(review.contract).bind(review.created_ms)
+        .execute(conn).await?.rows_affected() == 1)
+}
+
+pub async fn supersede_reviews(
+    conn: &mut sqlx::SqliteConnection,
+    duty: &str,
+    id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE responsibility_reviews SET state='superseded' WHERE duty_id=? AND state='pending' AND id<>?")
+        .bind(duty).bind(id).execute(conn).await?;
+    Ok(())
+}
+
+pub async fn pending_reviews(
+    pool: &sqlx::SqlitePool,
+) -> sqlx::Result<Vec<(String, String, String, i32, String)>> {
+    sqlx::query_as("SELECT id,action,request,expected_revision,contract_json FROM responsibility_reviews WHERE state='pending' ORDER BY rowid DESC")
+        .fetch_all(pool).await
+}
+
+pub async fn decide_review(
+    conn: &mut sqlx::SqliteConnection,
+    state: &str,
+    id: &str,
+) -> sqlx::Result<Option<(String, String, i32, String)>> {
+    sqlx::query_as("UPDATE responsibility_reviews SET state=? WHERE id=? AND state='pending' RETURNING duty_id,action,expected_revision,contract_json")
+        .bind(state).bind(id).fetch_optional(conn).await
+}
+
+pub struct PeriodicRun<'a> {
+    pub wake: &'a str,
+    pub input: &'a str,
+    pub generate: bool,
+    pub deadline: i64,
+    pub delivery_kind: &'a str,
+    pub recipient: Option<&'a str>,
+}
+
+pub async fn insert_periodic_run(
+    conn: &mut sqlx::SqliteConnection,
+    run: &PeriodicRun<'_>,
+) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO periodic_runs(wake_key,input,generate_report,deadline_ms,delivery_kind,recipient) VALUES(?,?,?,?,?,?)")
+        .bind(run.wake).bind(run.input).bind(run.generate).bind(run.deadline)
+        .bind(run.delivery_kind).bind(run.recipient).execute(conn).await?;
+    Ok(())
+}
+
+pub async fn stage_periodic_run(
+    conn: &mut sqlx::SqliteConnection,
+    wake: &str,
+    body: &str,
+    deadline: i64,
+    kind: &str,
+    recipient: Option<&str>,
+) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO periodic_runs(wake_key,input,deadline_ms,delivery_kind,recipient) VALUES(?,?,?,?,?)")
+        .bind(wake).bind(body).bind(deadline).bind(kind).bind(recipient).execute(conn).await?;
+    Ok(())
+}
+
+pub async fn store_periodic_body(
+    conn: &mut sqlx::SqliteConnection,
+    wake: &str,
+    body: &str,
+    tools_used: i32,
+) -> sqlx::Result<bool> {
+    Ok(sqlx::query(
+        "UPDATE responsibility_runs SET body=?,tools_used=? WHERE wake_key=?
+        AND EXISTS(SELECT 1 FROM authorized_periodic_runs WHERE wake_key=?)",
+    )
+    .bind(body)
+    .bind(tools_used)
+    .bind(wake)
+    .bind(wake)
+    .execute(conn)
+    .await?
+    .rows_affected()
+        == 1)
+}
