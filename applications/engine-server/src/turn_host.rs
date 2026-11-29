@@ -6,7 +6,10 @@ use jeeves_protocol::{
     ContextUsage, ErrorObject, RequestId, TurnStartParams, TurnStartedNotification,
 };
 use jeeves_provider::{Resolved, catalog::Catalog};
-use jeeves_runtime::turn_host::{BoxFuture, LiveTurn, ResumeHost, TurnHost};
+use jeeves_runtime::{
+    task_host::TaskServiceHost,
+    turn_host::{BoxFuture, LiveTurn, ResumeHost, TurnHost},
+};
 use jeeves_state::CheckpointRow;
 use jeeves_tools::{
     ActivationSet, Tool, ToolCtx, ToolRegistry, approval::ApprovalBroker, notify::Notifier,
@@ -486,5 +489,72 @@ impl ResumeHost for Server {
 
     fn schedule_resume(&self, sink: &EventSink, row: CheckpointRow) {
         crate::resume::schedule_resume(self, sink, row);
+    }
+}
+
+impl TaskServiceHost for Server {
+    fn task_source<'a>(
+        &'a self,
+        task_id: &'a str,
+    ) -> BoxFuture<'a, Option<jeeves_protocol::InteractionSource>> {
+        Box::pin(async move {
+            jeeves_state::task_sources::get(&self.engine.pool, task_id)
+                .await
+                .ok()
+                .flatten()
+                .map(|source| jeeves_protocol::InteractionSource {
+                    channel: source.channel,
+                    account_id: source.account_id,
+                    chat_id: source.chat_id,
+                    message_id: source.message_id,
+                    sender_id: source.sender_id,
+                })
+        })
+    }
+
+    fn task_dispatch<'a>(
+        &'a self,
+        task_id: &'a str,
+    ) -> BoxFuture<'a, Option<jeeves_state::dispatch::DispatchRow>> {
+        Box::pin(async move {
+            jeeves_state::dispatch::TaskDispatch::new(self.engine.pool.clone())
+                .get(task_id)
+                .await
+                .ok()
+                .flatten()
+        })
+    }
+
+    fn task_external_wait_view<'a>(
+        &'a self,
+        task_id: &'a str,
+    ) -> BoxFuture<'a, Option<jeeves_protocol::TaskInputView>> {
+        Box::pin(async move {
+            jeeves_state::external_waits::ExternalWaits::new(self.engine.pool.clone())
+                .get(task_id)
+                .await
+                .ok()
+                .flatten()
+                .map(jeeves_runtime::task_inputs::view)
+        })
+    }
+
+    fn task_unresolved_dependencies<'a>(
+        &'a self,
+        task_id: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<String>, String>> {
+        Box::pin(async move {
+            jeeves_state::dispatch::TaskDispatch::new(self.engine.pool.clone())
+                .unresolved_dependencies(task_id)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    fn completion_approval_decisions(
+        &self,
+        rows: Option<Vec<jeeves_state::completions::ReceiptApproval>>,
+    ) -> Option<Vec<jeeves_protocol::ReceiptApproval>> {
+        crate::completion_delivery::approval_decisions(rows)
     }
 }

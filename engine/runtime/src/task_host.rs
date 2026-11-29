@@ -15,6 +15,9 @@ use std::{
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::events::EventSink;
+use crate::turn_host::{BoxFuture, TurnHost};
+use jeeves_protocol::{InteractionSource, TaskInputView};
+use jeeves_state::dispatch::DispatchRow;
 
 pub trait TaskHost {
     fn pool(&self) -> &SqlitePool;
@@ -90,4 +93,23 @@ pub fn notify(sink: &EventSink, row: &TaskRow, reason: Option<&str>) {
 
 pub fn is_stopped(row: &TaskRow) -> bool {
     row.status != TaskStatus::Done && row.current_turn_id.is_none()
+}
+
+/// Host capabilities needed by the generic task service facade.
+pub trait TaskServiceHost: TurnHost + Clone {
+    fn task_source<'a>(&'a self, task_id: &'a str) -> BoxFuture<'a, Option<InteractionSource>>;
+    fn task_dispatch<'a>(&'a self, task_id: &'a str) -> BoxFuture<'a, Option<DispatchRow>>;
+    fn task_external_wait_view<'a>(
+        &'a self,
+        task_id: &'a str,
+    ) -> BoxFuture<'a, Option<TaskInputView>>;
+    fn task_unresolved_dependencies<'a>(
+        &'a self,
+        task_id: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<String>, String>>;
+
+    fn completion_approval_decisions(
+        &self,
+        rows: Option<Vec<jeeves_state::completions::ReceiptApproval>>,
+    ) -> Option<Vec<jeeves_protocol::ReceiptApproval>>;
 }

@@ -35,6 +35,7 @@ pub mod task_operations;
 pub mod task_recovery;
 pub mod task_review;
 pub mod task_root;
+pub mod task_service;
 pub mod task_worktree;
 pub mod tools;
 pub mod triggers;
