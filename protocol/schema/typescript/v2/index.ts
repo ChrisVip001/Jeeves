@@ -285,6 +285,7 @@ export type * from "./TaskGetParams";
 export type * from "./RunStatus";
 export type * from "./RunView";
 export type * from "./TaskRunsResponse";
+export type * from "./TaskArtifactsParams";
 export type * from "./ArtifactView";
 export type * from "./TaskArtifactsResponse";
 export type * from "./TaskFileParams";

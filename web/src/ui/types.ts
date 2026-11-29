@@ -43,6 +43,8 @@ export interface SettingsActions {
 
 export type {
   AgentTaskView,
+  RunView,
+  TaskRunsResponse,
   TaskListResponse,
   SessionMessagesResponse,
   TaskArtifactsResponse,

@@ -11,6 +11,8 @@ import type { TaskCenter } from "./ui/useTasks";
 
 const props = defineProps<{ task: AgentTaskView; center: TaskCenter; selected?: string }>();
 const emit = defineEmits<{open: [WorkFile, HTMLElement]}>();
+const runs = computed(() => props.center.state.runs[props.task.id] ?? []);
+const selectedRunId = computed(() => props.center.state.selectedRuns[props.task.id] || runs.value[0]?.id || "");
 const delivery = computed(() => props.center.state.deliveries[props.task.id]);
 const review = computed(() => props.center.state.reviews[props.task.id]);
 const files = computed<WorkFile[]>(() => {
@@ -63,6 +65,11 @@ const vMarkdown = {
 <template>
   <article class="delivery">
     <p v-if="status" class="live-status" role="status">{{ status }}</p>
+    <nav v-if="runs.length > 1" class="run-history" :aria-label="t('执行轮次')">
+      <button v-for="(run, index) in runs" :key="run.id" type="button" class="run-pill"
+        :data-run-id="run.id" :aria-pressed="selectedRunId === run.id"
+        @click="center.selectRun(task, run.id)">{{ t("第 {n} 次执行", { n: runs.length - index }) }}</button>
+    </nav>
     <div v-if="delivery || reply" class="delivery-answer">
       <h3>{{ delivery ? live ? t("上次执行结果") : t("本次交付") : t("最近的回复") }}</h3>
       <p v-if="delivery" class="delivery-verdict">{{ receiptStatus(delivery.status) }}</p>

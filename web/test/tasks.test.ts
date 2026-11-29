@@ -328,3 +328,67 @@ test("a drafted completion standard only becomes the goal when the person confir
   assert.equal(center.state.tasks[0]?.goalCondition, "The brief covers every source");
   assert.equal(center.state.tasks[0]?.goalDraft, undefined, "the card never asks twice");
 });
+
+test("selecting a historical run loads that run's recorded artifacts and receipt", async () => {
+  const task = {
+    id: "multi",
+    sessionId: "main",
+    executionSessionId: "worker",
+    status: "done",
+    runCount: 2,
+  } as unknown as AgentTaskView;
+  const center = useTasks({
+    list: async () => ({ tasks: [task] }),
+    pending: async () => ({ approvals: [] }),
+    messages: async () => ({ data: [], nextCursor: null }),
+    runs: async () => ({
+      runs: [
+        {
+          id: "run-2",
+          status: "completed",
+          rounds: 1,
+          tokensIn: 10,
+          tokensOut: 5,
+          toolsOk: 1,
+          toolsFailed: 0,
+          startedAt: "2026-11-29T01:00:00Z",
+          delivery: { status: "done", summary: "Run 2 receipt", runId: "run-2", at: "2026-11-29T01:01:00Z" },
+        },
+        {
+          id: "run-1",
+          status: "completed",
+          rounds: 1,
+          tokensIn: 8,
+          tokensOut: 4,
+          toolsOk: 1,
+          toolsFailed: 0,
+          startedAt: "2026-11-29T00:00:00Z",
+          delivery: { status: "done", summary: "Run 1 receipt", runId: "run-1", at: "2026-11-29T00:01:00Z" },
+        },
+      ],
+    }),
+    artifacts: async (_taskId, runId) =>
+      runId === "run-1"
+        ? {
+            artifacts: [{ runId: "run-1", path: "report.md", bytes: 8, at: "2026-11-29T00:01:00Z", writtenText: "# V1" }],
+            latestDelivery: { status: "done", summary: "Run 1 receipt", runId: "run-1", at: "2026-11-29T00:01:00Z" },
+          }
+        : {
+            artifacts: [{ runId: "run-2", path: "report.md", bytes: 12, at: "2026-11-29T01:01:00Z", writtenText: "# V2" }],
+            latestDelivery: { status: "done", summary: "Run 2 receipt", runId: "run-2", at: "2026-11-29T01:01:00Z" },
+          },
+    action: async () => ({ task }),
+    approve: async () => ({ accepted: true }),
+  });
+  center.state.owner = "main";
+  await center.refresh();
+  await center.inspect(task);
+  assert.equal(center.state.selectedRuns.multi, "run-2");
+  assert.equal(center.state.deliveries.multi?.summary, "Run 2 receipt");
+  assert.equal(center.state.artifacts.multi?.[0]?.writtenText, "# V2");
+
+  await center.selectRun(task, "run-1");
+  assert.equal(center.state.selectedRuns.multi, "run-1");
+  assert.equal(center.state.deliveries.multi?.summary, "Run 1 receipt");
+  assert.equal(center.state.artifacts.multi?.[0]?.writtenText, "# V1");
+});

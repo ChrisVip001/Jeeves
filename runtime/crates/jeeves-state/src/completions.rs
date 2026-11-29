@@ -57,6 +57,24 @@ impl Completions {
                            ORDER BY id DESC LIMIT 1"))
             .bind(task_id).fetch_optional(&self.pool).await?)
     }
+    pub async fn delivery_for_run(
+        &self,
+        task_id: &str,
+        run_id: &str,
+    ) -> Result<Option<DeliveryRow>> {
+        Ok(sqlx::query_as(&format!("SELECT {RECEIPT_APPROVALS} AS approval_decisions, {RECEIPT_STATUS} AS status,
+                           summary, run_id, created_at AS at FROM task_completions c
+                           WHERE task_id=? AND run_id=? AND status IN ('done','produced_unverified','failed','cancelled')
+                           ORDER BY id DESC LIMIT 1"))
+            .bind(task_id).bind(run_id).fetch_optional(&self.pool).await?)
+    }
+    pub async fn deliveries(&self, task_id: &str, limit: i64) -> Result<Vec<DeliveryRow>> {
+        Ok(sqlx::query_as(&format!("SELECT {RECEIPT_APPROVALS} AS approval_decisions, {RECEIPT_STATUS} AS status,
+                           summary, run_id, created_at AS at FROM task_completions c
+                           WHERE task_id=? AND run_id IS NOT NULL AND status IN ('done','produced_unverified','failed','cancelled')
+                           ORDER BY id DESC LIMIT ?"))
+            .bind(task_id).bind(limit).fetch_all(&self.pool).await?)
+    }
     pub async fn pending(&self) -> Result<Vec<CompletionRow>> {
         Ok(sqlx::query_as("SELECT id,task_id,session_id,title,is_goal,status,reason,notify_target FROM task_completions WHERE notify_requested=1 AND enqueued_at IS NULL ORDER BY id LIMIT 100")
             .fetch_all(&self.pool).await?)

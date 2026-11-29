@@ -210,6 +210,21 @@ def run(browser_channel=None):
             own_receipts = [m for m in history if m.get('source') == 'task_completion' and m['taskId'] == alpha['id']]
             assert delivery['approvalDecisions'] == own_receipts[0]['approvalDecisions'] == decisions
             assert all(m['approvalDecisions'] == [] for m in own_receipts[1:])
+            runs = web.request(base, '/api/task', {'action': 'runs', 'taskId': alpha['id']})['runs']
+            assert len(runs) == 3, runs
+            expected_runs = [
+                ('task-follow-fixture approved', decisions),
+                ('task-follow-fixture', []),
+                ('task-alpha-fixture', []),
+            ]
+            for run, (expected_text, expected_decisions) in zip(runs, expected_runs):
+                assert run['delivery']['runId'] == run['id'], run
+                assert run['delivery']['approvalDecisions'] == expected_decisions, run
+                per_run = web.request(base, '/api/task', {'action': 'artifacts', 'taskId': alpha['id'], 'runId': run['id']})
+                assert per_run['latestDelivery']['runId'] == run['id'], per_run
+                assert per_run['latestDelivery']['approvalDecisions'] == expected_decisions, per_run
+                assert per_run['artifacts'][0]['runId'] == run['id'], per_run
+                assert per_run['artifacts'][0]['writtenText'] == expected_text, per_run
             # Ordinary turns and goal verification both produce durable task timeline events.
             verified_ids = []
             for index in range(3):

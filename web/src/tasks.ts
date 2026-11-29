@@ -14,6 +14,7 @@ import type {
   TaskListResponse,
   ApprovalPendingResponse,
   TaskArtifactsResponse,
+  TaskRunsResponse,
   TaskEnvelope,
   TaskEventView,
   TaskEventsResponse,
@@ -54,11 +55,15 @@ export const webTasks = useTasks({
       `/api/approval/pending?sessionId=${encodeURIComponent(sessionId)}`,
     ),
   messages: fetchMessages,
-  artifacts: (taskId) =>
-    preferenceRequest<TaskArtifactsResponse>("/api/task", {
-      action: "artifacts",
+  runs: (taskId) =>
+    preferenceRequest<TaskRunsResponse>("/api/task", {
+      action: "runs",
       taskId,
     }),
+  artifacts: (taskId, runId) =>
+    preferenceRequest<TaskArtifactsResponse>("/api/task", runId
+      ? { action: "artifacts", taskId, runId }
+      : { action: "artifacts", taskId }),
   action: (action, taskId) =>
     preferenceRequest<TaskEnvelope>("/api/task", { action, taskId }),
   confirmGoal: (taskId, accept) =>

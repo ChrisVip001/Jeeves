@@ -386,3 +386,15 @@ Assistant 判断一条消息应答复审批、保存私密草稿、续办原事�
 | 撤回旧版 | 1 | 2 |
 
 `just smoke-public-research` 在每个宿主通过 11 种受控进程故障场景，覆盖保留、撤回和篡改版本，绑定缺失、授权被改或丢失，网页快照损坏，伪造或过长引文，禁止重定向，以及读齐两页后在交付前撤回版本。受控网页服务统计实际 GET，并检查越权尝试未触达目标。真实模型版本直接读取公共解析服务。本轮验收范围为单机工作台协议和独立进程。[可复跑的故障与真实模型测试](../../../scripts/smoke-public-research.py)
+
+## 41. 双宿主接入授权命令验收端口
+
+此前 `ExecRunner` 与 `exec_policy` 仅存在于工作台宿主，独立 Engine 遇 `Acceptance::CommandSucceeds` 会直接跳过。现在两端共用 `jeeves-react-runtime` 中的命令验收执行器与策略构造器；`jeeves-engine-local` 规范化任务工作目录路径，并通过同一套 `ToolRegistry::admit_call` 授权门与沙箱 `execute_process` 装配 `run_command` 和 `CommandRunner`。[共享命令验收器](../../../runtime/crates/jeeves-react-runtime/src/command_check.rs) · [独立宿主装配](../../../runtime/crates/jeeves-engine-local/src/general/execution.rs) · [工作台封装](../../../runtime/crates/jeeves-app-server/src/command_check.rs)
+
+`just smoke-command-checks` 在 `standalone` 和 `workbench` 两个宿主各验证四种受控场景：`exec_off`（关闭执行时返回 `Skipped("exec off")`，命令零执行）、`denied`（主人拒绝 `run_command` 授权，命令零执行）、`revoked`（工作台审批等待期间或独立宿主重启前将会话切为 `readOnly`，命令零执行），以及 `recover_and_pass`（第 1 轮退出码为 1，第 2 轮前强杀进程并在原 `Run` 恢复后退出码 0，写入 `checks/check-*.log` 并生成唯一 `done` 回执）。[命令验收故障测试](../../../scripts/smoke-command-checks.py)
+
+## 42. 按 Run 保留产物、回执与跨布局续办读回
+
+此前 `task_artifacts` 仅按 `(task_id, path)` 去重且 `task/artifacts` 只返回最新一次交付回执，同一任务续办后会覆盖旧 Run 的输出。迁移 `0046` 新增按 `(run_id, path)` 索引的 `task_run_artifacts` 表，`task/runs` 在 `RunView` 上附带对应 `delivery` 回执，`task/artifacts` 支持可选 `runId`（`TaskArtifactsParams`）按单次 Run 读回其产物快照与回执，避免与后续 Run 的工作区状态混淆；共享任务中心和 `TaskDelivery.vue` 在多 Run 时提供轮次切换按钮。[数据库迁移](../../../runtime/crates/jeeves-state/migrations/0046_run_artifacts.sql) · [任务 RPC](../../../runtime/crates/jeeves-app-server/src/task/mod.rs) · [任务交付视图](../../../web/src/TaskDelivery.vue)
+
+Rust 单元测试 `task_runs_and_artifacts_preserve_per_run_deliveries_and_files` 与 TS `useTasks` 测试均已验证按 Run 读写回执与产物。`smoke-interaction.py --browser chrome` 通过真实 Go 网关在桌面（1280px）和手机（390px）布局下完成同一任务的 3 次 Run（含手机端转主聊天续办、手机端审批），并在 `TaskDelivery.vue` 中逐次切换 `第 1 次执行`、`第 2 次执行`、`第 3 次执行`，核对各自回执与 `report.txt` 快照。配对 Mac 实机的 `L8` 跨设备验收、真实 K8s `IdleSnapshot`/`PrepareDrain` 缩容到零、F01–F08 三次重复细账、双真实模型 L1–L8 对照及 Phase 4 生产数据切换仍待各自环境放行。[跨布局浏览器验收](../../../scripts/smoke-task-receipt.mjs) · [主交互冒烟测试](../../../scripts/smoke-interaction.py)

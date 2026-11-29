@@ -136,7 +136,7 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
         pool,
         run,
         home,
-        &tool_registry(&client, &model.local.settings, public),
+        &tool_registry(&client, &model.local.settings, public, None),
     )
     .await
     {
@@ -198,10 +198,27 @@ async fn execute(
         "Configured MCP tool unavailable: {}",
         client.warnings().join(", ")
     );
+    let workspace = home
+        .join("engine/general/workspaces")
+        .join(jeeves_engine::workflow::digest(&["task", id]));
+    crate::prepare_directory(&workspace)?;
+    let workspace = workspace.canonicalize().unwrap_or(workspace);
+    let exec_allow = Arc::new(Mutex::new(model.settings.exec_allow.clone()));
+    let exec_session_allow = Arc::new(Mutex::new(Vec::new()));
+    let exec_policy = model.settings.exec_enabled.then(|| {
+        let mut policy = jeeves_react_runtime::tools::exec_policy(
+            &model.settings,
+            exec_allow,
+            exec_session_allow,
+        );
+        policy.worktree = Some(workspace.clone());
+        policy
+    });
     let mut registry = tool_registry(
         client,
         &model.settings,
         jeeves_react_runtime::evidence_scope::uses_public(pool, id).await?,
+        exec_policy.as_ref(),
     );
     registry.set_execution_policy(policies.clone());
     let owner = Arc::new(Console::new(turn, pool));
@@ -211,10 +228,6 @@ async fn execute(
         interactive: Some(owner),
         legacy: None,
     });
-    let workspace = home
-        .join("engine/general/workspaces")
-        .join(jeeves_engine::workflow::digest(&["task", id]));
-    crate::prepare_directory(&workspace)?;
     let mut ctx = tool_ctx(
         &Facts::new(pool.clone()),
         &Episodes::new(pool.clone()),
@@ -253,6 +266,14 @@ async fn execute(
         .get(id)
         .await?
         .context("Task disappeared before execution")?;
+    let commands = (task.acceptance_json != "[]").then(|| {
+        Arc::new(jeeves_react_runtime::command_check::ExecRunner {
+            registry: Arc::new(registry.clone()),
+            ctx: ctx.clone(),
+            policy: exec_policy,
+            log_dir: Some(workspace.join("checks")),
+        }) as Arc<dyn jeeves_react_runtime::CommandRunner>
+    });
     let mut host = LocalRounds {
         pool,
         id,
@@ -263,6 +284,7 @@ async fn execute(
         client: &model_client,
         registry: &registry,
         ctx,
+        commands,
     };
     let round_no = cp.round_no.unwrap_or(1);
     let started = std::time::Instant::now();
@@ -358,6 +380,7 @@ struct LocalRounds<'a> {
     client: &'a Resolved,
     registry: &'a ToolRegistry,
     ctx: jeeves_tools::ToolCtx,
+    commands: Option<Arc<dyn jeeves_react_runtime::CommandRunner>>,
 }
 
 impl LocalRounds<'_> {
@@ -434,6 +457,9 @@ impl RoundHost for LocalRounds<'_> {
     async fn next(&mut self, number: i32, message: &str) -> Result<Self::Output> {
         self.execute(number, message, None).await
     }
+    fn commands(&self) -> Option<Arc<dyn jeeves_react_runtime::CommandRunner>> {
+        self.commands.clone()
+    }
     fn goal(&self, round: i32, status: &str, reason: &str) {
         eprintln!("(jeeves) goal round {round}: {status}: {reason}");
     }
@@ -443,6 +469,7 @@ pub(super) fn tool_registry(
     client: &jeeves_mcp::McpClient,
     settings: &jeeves_config::Settings,
     public: bool,
+    exec: Option<&jeeves_tools::exec::ExecPolicy>,
 ) -> ToolRegistry {
     let mut registry = ToolRegistry::new();
     if public {
@@ -454,6 +481,9 @@ pub(super) fn tool_registry(
     registry.register(jeeves_tools::fs::read_file());
     registry.register(jeeves_tools::search::glob_tool());
     registry.register(jeeves_tools::search::grep_tool());
+    if let Some(policy) = exec {
+        registry.register_exclusive(jeeves_tools::exec::run_command(policy.clone()));
+    }
     if settings.write_enabled {
         jeeves_react_runtime::tools::register_file_writes(
             &mut registry,

@@ -131,7 +131,7 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
             let registry = if evidence_reads.is_some() || pack == public {
                 let client = jeeves_mcp::McpClient::connect_config(home, &model.config).await;
                 let registry =
-                    execution::tool_registry(&client, &model.local.settings, pack == public);
+                    execution::tool_registry(&client, &model.local.settings, pack == public, None);
                 client.close().await;
                 Some(registry)
             } else {

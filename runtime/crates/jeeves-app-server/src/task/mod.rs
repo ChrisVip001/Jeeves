@@ -557,6 +557,16 @@ pub(crate) async fn events(
     })
 }
 
+fn delivery_view(row: jeeves_state::completions::DeliveryRow) -> jeeves_protocol::TaskDeliveryView {
+    jeeves_protocol::TaskDeliveryView {
+        status: row.status,
+        summary: row.summary,
+        approval_decisions: crate::completion_delivery::approval_decisions(row.approval_decisions),
+        run_id: row.run_id,
+        at: row.at,
+    }
+}
+
 /// `task/runs`: every attempt of one task, newest first.
 pub(crate) async fn runs(server: &Server, task_id: &str) -> Result<TaskRunsResponse, ErrorObject> {
     let rows = server
@@ -564,10 +574,22 @@ pub(crate) async fn runs(server: &Server, task_id: &str) -> Result<TaskRunsRespo
         .list_by_task(task_id, 50)
         .await
         .map_err(internal)?;
+    let deliveries = jeeves_state::completions::Completions::new(server.pool.clone())
+        .deliveries(task_id, 50)
+        .await
+        .map_err(internal)?;
+    let mut by_run: std::collections::HashMap<String, jeeves_protocol::TaskDeliveryView> =
+        std::collections::HashMap::new();
+    for row in deliveries {
+        if let Some(run_id) = row.run_id.clone() {
+            by_run.entry(run_id).or_insert_with(|| delivery_view(row));
+        }
+    }
     Ok(TaskRunsResponse {
         runs: rows
             .into_iter()
             .map(|row| {
+                let delivery = by_run.remove(&row.id);
                 Ok(RunView {
                     id: row.id,
                     status: serde_json::from_value(row.status.into()).map_err(|error| {
@@ -581,29 +603,58 @@ pub(crate) async fn runs(server: &Server, task_id: &str) -> Result<TaskRunsRespo
                     stop_reason: row.stop_reason,
                     started_at: row.started_at,
                     ended_at: row.ended_at,
+                    delivery,
                 })
             })
             .collect::<Result<_, ErrorObject>>()?,
     })
 }
 
-/// `task/artifacts`: the files this task produced.
+/// `task/artifacts`: the files this task (or one specific run) produced.
 pub(crate) async fn artifacts(
     server: &Server,
     task_id: &str,
+    run_id: Option<&str>,
 ) -> Result<TaskArtifactsResponse, ErrorObject> {
-    let rows = server.artifacts.list(task_id, 50).await.map_err(internal)?;
-    let delivery = jeeves_state::completions::Completions::new(server.pool.clone())
-        .latest_delivery(task_id)
-        .await
-        .map_err(internal)?;
-    let review = match delivery.as_ref().and_then(|row| row.run_id.as_deref()) {
+    let completions = jeeves_state::completions::Completions::new(server.pool.clone());
+    let (rows, delivery, include_workspace) = match run_id {
+        Some(run) => {
+            let rows = server
+                .artifacts
+                .list_for_run(task_id, run, 50)
+                .await
+                .map_err(internal)?;
+            let delivery = completions
+                .delivery_for_run(task_id, run)
+                .await
+                .map_err(internal)?;
+            let is_latest = server
+                .runs
+                .list_by_task(task_id, 1)
+                .await
+                .map_err(internal)?
+                .first()
+                .is_some_and(|latest| latest.id == run);
+            (rows, delivery, is_latest)
+        }
+        None => {
+            let rows = server.artifacts.list(task_id, 50).await.map_err(internal)?;
+            let delivery = completions
+                .latest_delivery(task_id)
+                .await
+                .map_err(internal)?;
+            (rows, delivery, true)
+        }
+    };
+    let review_run = run_id.or_else(|| delivery.as_ref().and_then(|row| row.run_id.as_deref()));
+    let review = match review_run {
         Some(run) => review::load(server, task_id, run).await.map_err(internal)?,
         None => None,
     };
     let artifacts = rows
         .into_iter()
         .map(|row| ArtifactView {
+            run_id: row.run_id,
             written_text: row.written_text,
             workspace_file: None,
             path: row.path,
@@ -611,22 +662,16 @@ pub(crate) async fn artifacts(
             at: row.at,
         })
         .collect();
-    let artifacts = if let Some(task) = server.tasks.get(task_id).await.map_err(internal)? {
+    let artifacts = if include_workspace
+        && let Some(task) = server.tasks.get(task_id).await.map_err(internal)?
+    {
         files::list(server.settings().home, task, artifacts).await?
     } else {
         artifacts
     };
     Ok(TaskArtifactsResponse {
         review,
-        latest_delivery: delivery.map(|row| jeeves_protocol::TaskDeliveryView {
-            status: row.status,
-            summary: row.summary,
-            approval_decisions: crate::completion_delivery::approval_decisions(
-                row.approval_decisions,
-            ),
-            run_id: row.run_id,
-            at: row.at,
-        }),
+        latest_delivery: delivery.map(delivery_view),
         artifacts,
     })
 }

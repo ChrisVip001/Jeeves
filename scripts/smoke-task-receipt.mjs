@@ -32,10 +32,17 @@ try {
       await work.getByRole("heading", {name:"task-alpha-fixture", level:2}).waitFor();
       await work.locator(".cowork-detail").getByText("已生成，待验收", {exact:true}).waitFor();
       const taskComposer = work.locator("#cowork-input");
-      await taskComposer.fill("unsent task draft");
-      await page.reload();
-      await taskComposer.waitFor();
-      assert.equal(await taskComposer.inputValue(), "unsent task draft");
+      const phoneFollow = work.getByRole("button", { name: "在主聊天跟进" });
+      if (width === 1280) {
+        await taskComposer.fill("unsent task draft");
+        await page.reload();
+        await taskComposer.waitFor();
+        assert.equal(await taskComposer.inputValue(), "unsent task draft");
+      } else {
+        await phoneFollow.waitFor();
+        await page.reload();
+        await phoneFollow.waitFor();
+      }
       if (!decisionId) {
         const file = work.locator(".work-file").filter({hasText:"report.txt"});
         await file.click();
@@ -47,7 +54,7 @@ try {
           await page.screenshot({path:join(dir, width === 390 ? "phone.png" : "desktop.png")});
         }
         const downloading = page.waitForEvent("download");
-        await review.getByRole("button", {name:"保存文本副本"}).click();
+        await review.getByRole("button", {name: /下载原文件|保存文本副本/}).click();
         const download = await downloading;
         assert.equal(download.suggestedFilename(), "report.txt");
         assert.equal(await readFile(await download.path(), "utf8"), "task-alpha-fixture");
@@ -61,7 +68,8 @@ try {
       await row.waitFor();
       assert.equal(await page.locator(".activity-task").count(), 1);
       await page.goBack();
-      await taskComposer.waitFor();
+      if (width === 1280) await taskComposer.waitFor();
+      else await phoneFollow.waitFor();
       await nav.getByRole("button", { name: "对话", exact: true }).click();
       assert.equal(await composer.inputValue(), "unsent fixture draft");
       await composer.fill("");
@@ -105,6 +113,31 @@ try {
           await receiptCard.getByRole("button", {name:"继续这件事"}).click();
           await work.locator(".receipt-decisions").getByText(decisionId, {exact:true}).waitFor();
           assert.deepEqual(await work.locator(".receipt-decisions li").allTextContents(), actual);
+          const runNav = work.getByRole("navigation", { name: "执行轮次" });
+          await runNav.waitFor();
+          await Promise.all([
+            page.waitForResponse(r => r.url().endsWith("api/task") && r.request().postDataJSON()?.action === "artifacts" && !!r.request().postDataJSON()?.runId),
+            runNav.getByRole("button", { name: "第 1 次执行" }).click(),
+          ]);
+          await work.getByText("本次执行没有已记录的审批决定。").waitFor();
+          await work.locator(".work-file").filter({ hasText: "report.txt" }).click();
+          const firstReview = work.getByRole("complementary", { name: /report.txt/ });
+          assert.equal(await firstReview.locator("pre").textContent(), "task-alpha-fixture");
+          await firstReview.getByRole("button", { name: "关闭文件审阅" }).click();
+          await Promise.all([
+            page.waitForResponse(r => r.url().endsWith("api/task") && r.request().postDataJSON()?.action === "artifacts" && !!r.request().postDataJSON()?.runId),
+            runNav.getByRole("button", { name: "第 2 次执行" }).click(),
+          ]);
+          await work.locator(".work-file").filter({ hasText: "report.txt" }).click();
+          const secondReview = work.getByRole("complementary", { name: /report.txt/ });
+          assert.equal(await secondReview.locator("pre").textContent(), "task-follow-fixture");
+          await secondReview.getByRole("button", { name: "关闭文件审阅" }).click();
+          await Promise.all([
+            page.waitForResponse(r => r.url().endsWith("api/task") && r.request().postDataJSON()?.action === "artifacts" && !!r.request().postDataJSON()?.runId),
+            runNav.getByRole("button", { name: "第 3 次执行" }).click(),
+          ]);
+          await work.locator(".receipt-decisions").getByText(decisionId, { exact: true }).waitFor();
+          assert.deepEqual(await work.locator(".receipt-decisions li").allTextContents(), actual);
         }
         continue;
       }
@@ -112,7 +145,7 @@ try {
       await card.locator("strong").filter({hasText:"task-alpha-fixture · 已生成，待验收"}).waitFor();
       await card.getByRole("button", { name: "继续这件事" }).click();
       await work.getByRole("heading",{name:"task-alpha-fixture", level:2}).waitFor();
-      assert.equal(await taskComposer.inputValue(), "unsent task draft");
+      if (width === 1280) assert.equal(await taskComposer.inputValue(), "unsent task draft");
       assert.equal(await page.getByRole("dialog").count(), 0);
       if (width === 1280) {
         await page.route("**/api/tasks", async route => {
@@ -130,9 +163,10 @@ try {
         await work.getByRole("button", {name:"继续任务"}).waitFor();
       }
       if (width === 390) {
-        await taskComposer.fill("task-follow-fixture");
+        await phoneFollow.click();
+        await composer.fill("task-follow-fixture");
         const sent = page.waitForResponse(r => r.url() === workspace + "api/interaction" && r.request().method() === "POST");
-        await work.locator("#cowork-send").click();
+        await page.locator("#send").click();
         const response = await sent;
         assert.equal(response.request().postDataJSON().taskId, taskId);
         assert.ok(response.ok());

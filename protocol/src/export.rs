@@ -320,6 +320,7 @@ macro_rules! protocol_types {
             RunStatus,
             RunView,
             TaskRunsResponse,
+            TaskArtifactsParams,
             ArtifactView,
             TaskArtifactsResponse,
             TaskFileParams,

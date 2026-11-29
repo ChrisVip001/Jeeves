@@ -4,6 +4,7 @@
  * One delivered file.
  */
 export type ArtifactView = {
+  runId?: string;
   /**
    * Complete text of an observed successful whole-file write up to 64 KiB.
    */

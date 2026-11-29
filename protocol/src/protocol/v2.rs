@@ -1294,6 +1294,9 @@ pub struct RunView {
     pub started_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub delivery: Option<TaskDeliveryView>,
 }
 
 /// `task/runs`: every attempt of one task, newest first.
@@ -1304,11 +1307,25 @@ pub struct TaskRunsResponse {
     pub runs: Vec<RunView>,
 }
 
+/// `task/artifacts`: list deliverables and receipt for a task, or for one specific run.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct TaskArtifactsParams {
+    pub task_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub run_id: Option<String>,
+}
+
 /// One delivered file.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase", export_to = "v2/")]
 pub struct ArtifactView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub run_id: Option<String>,
     /// Complete text of an observed successful whole-file write up to 64 KiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

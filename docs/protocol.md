@@ -48,8 +48,8 @@ before the response). Every type is defined in
 | `task/gitCheckpointPolicy` | `TaskGetParams` → `TaskGitCheckpointPolicyResponse` | inspect the task's automatic checkpoint opt-in |
 | `task/gitCheckpointPolicy/set` | `TaskGitCheckpointPolicyParams` → `TaskGitCheckpointPolicyResponse` | human confirms exact file paths for automatic checkpoints, or disables the policy |
 | `task/get` | `TaskGetParams` → `TaskEnvelope` | one task: acceptance, budget, spend, run count |
-| `task/runs` | `TaskGetParams` → `TaskRunsResponse` | execution records: when each run started, ended, and why it stopped |
-| `task/artifacts` | `TaskGetParams` → `TaskArtifactsResponse` | the deliverables (files that really exist) |
+| `task/runs` | `TaskGetParams` → `TaskRunsResponse` | execution records: when each run started, ended, why it stopped, and its delivery receipt |
+| `task/artifacts` | `TaskArtifactsParams` → `TaskArtifactsResponse` | the deliverables (files that really exist) for a task or a specific `runId` |
 | `task/reviewCapture` | `TaskReviewCaptureParams` → `TaskReviewView` | attach two explicit Git commits to a completed older delivery |
 | `task/suspend` | `TaskActionParams` → `TaskEnvelope` | pause: keep the checkpoint, lose no finished tool |
 | `task/resume` | `TaskActionParams` → `TaskEnvelope` | continue from the checkpoint |

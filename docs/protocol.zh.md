@@ -46,8 +46,8 @@
 | `task/gitCheckpointPolicy` | `TaskGetParams` → `TaskGitCheckpointPolicyResponse` | 查看任务自动检查点授权状态 |
 | `task/gitCheckpointPolicy/set` | `TaskGitCheckpointPolicyParams` → `TaskGitCheckpointPolicyResponse` | 人工确认自动检查点的具体文件或关闭策略 |
 | `task/get` | `TaskGetParams` → `TaskEnvelope` | 单个任务：验收、预算、花费、执行次数 |
-| `task/runs` | `TaskGetParams` → `TaskRunsResponse` | 执行记录：每次的开始、结束与停下的原因 |
-| `task/artifacts` | `TaskGetParams` → `TaskArtifactsResponse` | 交付物清单（真实写出来的文件） |
+| `task/runs` | `TaskGetParams` → `TaskRunsResponse` | 执行记录：每次的开始、结束、停下的原因及对应交付回执 |
+| `task/artifacts` | `TaskArtifactsParams` → `TaskArtifactsResponse` | 交付物清单（真实写出来的文件，可按可选 `runId` 过滤单次执行） |
 | `task/reviewCapture` | `TaskReviewCaptureParams` → `TaskReviewView` | 为已完成的旧交付绑定两个明确的 Git 提交 |
 | `task/suspend` | `TaskActionParams` → `TaskEnvelope` | 暂停：保留断点，不丢已完成的工具 |
 | `task/resume` | `TaskActionParams` → `TaskEnvelope` | 继续：从断点接着跑 |

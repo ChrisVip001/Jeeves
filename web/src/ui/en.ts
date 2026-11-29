@@ -64,6 +64,8 @@ export const UI_EN: Record<string, string> = {
   "等待这些事项验收通过：{tasks}": "Waiting for verification of {tasks}",
   "正在处理这件事。": "Work is underway.",
   "执行记录": "Execution details",
+  "执行轮次": "Execution runs",
+  "第 {n} 次执行": "Run #{n}",
   "正在读取任务…": "Loading tasks…",
   "已结束": "Finished",
   "交办的事，结果会出现在这里。": "The results of what you hand over will appear here.",

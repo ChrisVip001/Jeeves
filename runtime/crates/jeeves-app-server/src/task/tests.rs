@@ -1847,3 +1847,124 @@ async fn a_goal_confirmed_while_the_task_runs_judges_that_delivery() {
         "the round loop must re-read the goal the person confirmed mid-run"
     );
 }
+
+#[tokio::test]
+async fn task_runs_and_artifacts_preserve_per_run_deliveries_and_files() {
+    use jeeves_protocol::methods::{TASK_ARTIFACTS, TASK_CREATE, TASK_RUNS};
+
+    let (server, _home) = boot(None).await;
+    let created = call(
+        &server,
+        TASK_CREATE,
+        json!({
+            "sessionId": "owner",
+            "title": "Quarterly report",
+            "acceptance": [{"kind": "fileExists", "path": "report.md"}],
+        }),
+    )
+    .await
+    .unwrap();
+    let id = created["task"]["id"].as_str().unwrap().to_string();
+    let task = server.tasks.get(&id).await.unwrap().unwrap();
+    let root = PathBuf::from(task.cwd.unwrap());
+    let report = root.join("report.md");
+
+    server
+        .runs
+        .start("run-1", &id, Some("owner"), Some("turn-1"))
+        .await
+        .unwrap();
+    std::fs::write(&report, "# First\n").unwrap();
+    server
+        .artifacts
+        .add_with_text(
+            &id,
+            Some("run-1"),
+            report.to_str().unwrap(),
+            8,
+            Some("# First\n"),
+        )
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO task_completions(task_id, run_id, session_id, title, is_goal, status, reason, notify_requested, summary)
+         VALUES(?, 'run-1', 'owner', 'Quarterly report', 1, 'done', 'verified', 0, 'First delivery')",
+    )
+    .bind(&id)
+    .execute(&server.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE task_runs SET status='completed', ended_at=datetime('now') WHERE id='run-1'",
+    )
+    .execute(&server.pool)
+    .await
+    .unwrap();
+
+    server
+        .runs
+        .start("run-2", &id, Some("owner"), Some("turn-2"))
+        .await
+        .unwrap();
+    std::fs::write(&report, "# Second edition\n").unwrap();
+    server
+        .artifacts
+        .add_with_text(
+            &id,
+            Some("run-2"),
+            report.to_str().unwrap(),
+            17,
+            Some("# Second edition\n"),
+        )
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO task_completions(task_id, run_id, session_id, title, is_goal, status, reason, notify_requested, summary)
+         VALUES(?, 'run-2', 'owner', 'Quarterly report', 1, 'done', 'verified', 0, 'Second delivery')",
+    )
+    .bind(&id)
+    .execute(&server.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE task_runs SET status='completed', ended_at=datetime('now') WHERE id='run-2'",
+    )
+    .execute(&server.pool)
+    .await
+    .unwrap();
+
+    let runs = call(&server, TASK_RUNS, json!({ "taskId": id }))
+        .await
+        .unwrap();
+    let list = runs["runs"].as_array().unwrap();
+    assert_eq!(list.len(), 2);
+    let r1 = list.iter().find(|r| r["id"] == "run-1").unwrap();
+    let r2 = list.iter().find(|r| r["id"] == "run-2").unwrap();
+    assert_eq!(r1["delivery"]["summary"], "First delivery");
+    assert_eq!(r2["delivery"]["summary"], "Second delivery");
+
+    let first = call(
+        &server,
+        TASK_ARTIFACTS,
+        json!({ "taskId": id, "runId": "run-1" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(first["latestDelivery"]["runId"], "run-1");
+    assert_eq!(first["latestDelivery"]["summary"], "First delivery");
+    assert_eq!(first["artifacts"][0]["runId"], "run-1");
+    assert_eq!(first["artifacts"][0]["writtenText"], "# First\n");
+    assert_eq!(first["artifacts"][0]["bytes"], 8);
+
+    let second = call(
+        &server,
+        TASK_ARTIFACTS,
+        json!({ "taskId": id, "runId": "run-2" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(second["latestDelivery"]["runId"], "run-2");
+    assert_eq!(second["latestDelivery"]["summary"], "Second delivery");
+    assert_eq!(second["artifacts"][0]["runId"], "run-2");
+    assert_eq!(second["artifacts"][0]["writtenText"], "# Second edition\n");
+}

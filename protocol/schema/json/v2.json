@@ -719,6 +719,12 @@
         "path": {
           "type": "string"
         },
+        "runId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "workspaceFile": {
           "description": "The current file can be read in this task's managed workspace.",
           "type": [
@@ -5783,6 +5789,16 @@
     "RunView": {
       "description": "One execution of a task. A task may run several times; each attempt is its own account.",
       "properties": {
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskDeliveryView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "endedAt": {
           "type": [
             "string",
@@ -7220,6 +7236,25 @@
         "taskId"
       ],
       "title": "TaskActionParams",
+      "type": "object"
+    },
+    "TaskArtifactsParams": {
+      "description": "`task/artifacts`: list deliverables and receipt for a task, or for one specific run.",
+      "properties": {
+        "runId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "taskId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "taskId"
+      ],
+      "title": "TaskArtifactsParams",
       "type": "object"
     },
     "TaskArtifactsResponse": {

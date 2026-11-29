@@ -1,6 +1,6 @@
 use jeeves_config::Settings;
 pub(crate) use jeeves_react_runtime::tools::{
-    Injections, enabled_tools, tool_ctx, tool_result_budget,
+    Injections, enabled_tools, exec_policy, tool_ctx, tool_result_budget,
 };
 use jeeves_tools::ToolCtx;
 use jeeves_tools::ToolRegistry;
@@ -80,49 +80,6 @@ pub(crate) struct BuiltinTools {
 /// "a tool execution failure must not crash a turn"). Managed search connects lazily on a web
 /// call, independently of mcp.json. Built-in tool table + background job
 /// table (the job table is built alongside `run_command`; both share one exec policy, same return place).
-/// The execution policy, built in one place.
-///
-/// The `session_allow` cell is shared, so an "always allow in this session" answered for
-/// `run_command` is visible to the very next call.
-/// The vault's `(NAME, value)` pairs, read at the moment a command starts or its output is scrubbed,
-/// so a secret added in Settings works on the very next command.
-fn vault_values(home: PathBuf) -> jeeves_tools::exec::SecretsFn {
-    jeeves_tools::exec::SecretsFn(Arc::new(move || {
-        let names = jeeves_config::vault::names(&home);
-        if names.is_empty() {
-            return Vec::new();
-        }
-        let mut store = jeeves_config::models::SecretStore::auto();
-        names
-            .into_iter()
-            .filter_map(|name| {
-                let value = jeeves_config::vault::get(&mut store, &home, &name)?;
-                Some((name, value))
-            })
-            .collect()
-    }))
-}
-
-pub(crate) fn exec_policy(
-    settings: &Settings,
-    allow: Arc<Mutex<Vec<String>>>,
-    session_allow: Arc<Mutex<Vec<String>>>,
-) -> jeeves_tools::exec::ExecPolicy {
-    jeeves_tools::exec::ExecPolicy {
-        allow,
-        timeout_secs: settings.exec_timeout_secs,
-        network: settings.exec_network,
-        approval: settings.approval == "on-request",
-        approval_timeout_secs: settings.approval_timeout_secs,
-        worktree: None,
-        spill_dir: Some(settings.home.join("spill")),
-        extra_roots: settings.exec_writable_roots.clone(),
-        home: settings.home.clone(),
-        session_allow,
-        secrets: Some(vault_values(settings.home.clone())),
-    }
-}
-
 pub(crate) async fn builtin_tools(
     settings: &Settings,
     pool: sqlx::SqlitePool,

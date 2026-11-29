@@ -797,6 +797,9 @@ body.view-today .bar:has(.executor-stop) { padding: 8px clamp(16px, 3vw, 38px) 0
 .delivery h3 { margin:0 0 10px; }
 .delivery .bubble { font-size:16px; line-height:1.75; }
 .delivery-verdict,.live-status { color:var(--accent); font-size:14px; }
+.run-history { display:flex; flex-wrap:wrap; gap:8px; }
+.run-pill { padding:4px 10px; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--text-2); font-size:13px; cursor:pointer; }
+.run-pill[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); background:var(--surface-hover); }
 .work-checks,.work-history { border-block-start:1px solid var(--line); }
 .work-file { display:flex; align-items:center; width:100%; gap:10px; padding:11px 8px; min-height:44px; text-align:start; border-block-start:1px solid var(--line); color:var(--text); }
 .work-file:hover,.work-file[aria-expanded="true"] { background:var(--surface-hover); }

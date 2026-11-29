@@ -148,6 +148,10 @@ smoke-general-rounds *args:
     cargo build --locked -p jeeves-cli -p jeeves-engine-local
     {{ python }} {{ justfile_directory() }}/scripts/smoke-general-rounds.py {{args}}
 
+smoke-command-checks:
+    cargo build --locked -p jeeves-cli -p jeeves-engine-local
+    {{ python }} {{ justfile_directory() }}/scripts/smoke-command-checks.py
+
 smoke-general-waits *args:
     cargo build --locked -p jeeves-cli -p jeeves-engine-local
     {{ python }} {{ justfile_directory() }}/scripts/smoke-general-waits.py {{args}}

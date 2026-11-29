@@ -65,6 +65,22 @@ impl Artifacts {
         .bind(text)
         .execute(&self.pool)
         .await?;
+        if let Some(run_id) = run_id {
+            sqlx::query(
+                "INSERT INTO task_run_artifacts (task_id, run_id, path, bytes, written_text) VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT(run_id, path) DO UPDATE SET
+                     bytes = excluded.bytes,
+                     written_text = excluded.written_text,
+                     at = datetime('now')",
+            )
+            .bind(task_id)
+            .bind(run_id)
+            .bind(path)
+            .bind(bytes.max(0))
+            .bind(text)
+            .execute(&self.pool)
+            .await?;
+        }
         Ok(())
     }
 
@@ -75,6 +91,36 @@ impl Artifacts {
              WHERE task_id = ? ORDER BY id DESC LIMIT ?",
         )
         .bind(task_id)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Artifacts recorded specifically for one execution run of a task, newest first.
+    pub async fn list_for_run(
+        &self,
+        task_id: &str,
+        run_id: &str,
+        limit: i64,
+    ) -> Result<Vec<ArtifactRow>> {
+        let rows = sqlx::query_as::<_, ArtifactRow>(
+            "SELECT id, task_id, run_id, path, bytes, written_text, at FROM task_run_artifacts
+             WHERE task_id = ? AND run_id = ? ORDER BY id DESC LIMIT ?",
+        )
+        .bind(task_id)
+        .bind(run_id)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        if !rows.is_empty() {
+            return Ok(rows);
+        }
+        Ok(sqlx::query_as::<_, ArtifactRow>(
+            "SELECT id, task_id, run_id, path, bytes, written_text, at FROM task_artifacts
+             WHERE task_id = ? AND run_id = ? ORDER BY id DESC LIMIT ?",
+        )
+        .bind(task_id)
+        .bind(run_id)
         .bind(limit)
         .fetch_all(&self.pool)
         .await?)

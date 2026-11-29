@@ -96,3 +96,42 @@ pub fn register_file_writes(
     tools.register_exclusive(jeeves_tools::fs_write::edit(policy.clone()));
     tools.register_exclusive(jeeves_tools::patch::apply_patch(policy));
 }
+
+/// Vault `(NAME, value)` pairs read when a command starts or its output is scrubbed.
+pub fn vault_values(home: std::path::PathBuf) -> jeeves_tools::exec::SecretsFn {
+    jeeves_tools::exec::SecretsFn(Arc::new(move || {
+        let names = jeeves_config::vault::names(&home);
+        if names.is_empty() {
+            return Vec::new();
+        }
+        let mut store = jeeves_config::models::SecretStore::auto();
+        names
+            .into_iter()
+            .filter_map(|name| {
+                let value = jeeves_config::vault::get(&mut store, &home, &name)?;
+                Some((name, value))
+            })
+            .collect()
+    }))
+}
+
+/// Build the command execution policy from runtime settings and shared allow cells.
+pub fn exec_policy(
+    settings: &Settings,
+    allow: Arc<std::sync::Mutex<Vec<String>>>,
+    session_allow: Arc<std::sync::Mutex<Vec<String>>>,
+) -> jeeves_tools::exec::ExecPolicy {
+    jeeves_tools::exec::ExecPolicy {
+        allow,
+        timeout_secs: settings.exec_timeout_secs,
+        network: settings.exec_network,
+        approval: settings.approval == "on-request",
+        approval_timeout_secs: settings.approval_timeout_secs,
+        worktree: None,
+        spill_dir: Some(settings.home.join("spill")),
+        extra_roots: settings.exec_writable_roots.clone(),
+        home: settings.home.clone(),
+        session_allow,
+        secrets: Some(vault_values(settings.home.clone())),
+    }
+}

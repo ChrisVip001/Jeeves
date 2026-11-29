@@ -147,6 +147,7 @@ pub(super) async fn list(
             }
             if let Some(bytes) = workspace.size(relative) {
                 files.push(ArtifactView {
+                    run_id: None,
                     path,
                     bytes,
                     at: task.updated_at.clone(),

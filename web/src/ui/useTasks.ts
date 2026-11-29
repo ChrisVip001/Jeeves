@@ -2,6 +2,8 @@ import { useBrowsers, type BrowserActions } from "./useBrowsers.ts";
 import { reactive } from "vue";
 import type {
   AgentTaskView,
+  RunView,
+  TaskRunsResponse,
   TaskListResponse,
   SessionMessagesResponse,
   TaskArtifactsResponse,
@@ -24,7 +26,8 @@ export interface TaskActions {
   list(): Promise<TaskListResponse>;
   pending(sessionId: string): Promise<ApprovalPendingResponse>;
   messages(sessionId: string, cursor?: string | null): Promise<SessionMessagesResponse>;
-  artifacts(taskId: string): Promise<TaskArtifactsResponse>;
+  runs?(taskId: string): Promise<TaskRunsResponse>;
+  artifacts(taskId: string, runId?: string): Promise<TaskArtifactsResponse>;
   confirmGoal?(taskId: string, accept: boolean): Promise<TaskEnvelope>;
   action(
     action: "suspend" | "resume" | "cancel",
@@ -45,6 +48,8 @@ export function useTasks(actions: TaskActions) {
     busy: "",
     error: "",
     results: {} as Record<string, string>,
+    runs: {} as Record<string, RunView[]>,
+    selectedRuns: {} as Record<string, string>,
     deliveries: {} as Record<string, TaskArtifactsResponse["latestDelivery"]>,
     artifacts: {} as Record<string, TaskArtifactsResponse["artifacts"]>,
     reviews: {} as Record<string, TaskArtifactsResponse["review"]>,
@@ -150,11 +155,12 @@ export function useTasks(actions: TaskActions) {
     inspections.set(task.id, version);
     const owner = state.owner;
     try {
-      const [messages, artifacts] = await Promise.all([
+      const [messages, artifacts, runList] = await Promise.all([
         task.executionSessionId
           ? actions.messages(task.executionSessionId)
           : Promise.resolve(null),
         actions.artifacts(task.id),
+        actions.runs ? actions.runs(task.id) : Promise.resolve(null),
       ]);
       if (owner !== state.owner || inspections.get(task.id) !== version) return;
       const reply =
@@ -164,9 +170,32 @@ export function useTasks(actions: TaskActions) {
         /\n\[tools used:[\s\S]*\]\s*$/,
         "",
       );
+      if (runList) {
+        state.runs[task.id] = runList.runs;
+        state.selectedRuns[task.id] =
+          artifacts.latestDelivery?.runId ?? runList.runs[0]?.id ?? "";
+      }
       state.artifacts[task.id] = artifacts.artifacts;
       state.reviews[task.id] = artifacts.review;
       state.deliveries[task.id] = artifacts.latestDelivery;
+    } catch (error) {
+      if (owner === state.owner && inspections.get(task.id) === version) state.error = String(error);
+    } finally {
+      if (inspections.get(task.id) === version) inspections.delete(task.id);
+    }
+  }
+  async function selectRun(task: AgentTaskView, runId: string) {
+    const version = Symbol();
+    inspections.set(task.id, version);
+    const owner = state.owner;
+    state.selectedRuns[task.id] = runId;
+    try {
+      const artifacts = await actions.artifacts(task.id, runId);
+      if (owner !== state.owner || inspections.get(task.id) !== version) return;
+      const fallback = state.runs[task.id]?.find((run) => run.id === runId)?.delivery;
+      state.artifacts[task.id] = artifacts.artifacts;
+      state.reviews[task.id] = artifacts.review;
+      state.deliveries[task.id] = artifacts.latestDelivery ?? fallback;
     } catch (error) {
       if (owner === state.owner && inspections.get(task.id) === version) state.error = String(error);
     } finally {
@@ -310,6 +339,7 @@ export function useTasks(actions: TaskActions) {
     retry,
     openReceipt,
     inspect,
+    selectRun,
     action,
     confirmGoal,
     gitCheckpoint,

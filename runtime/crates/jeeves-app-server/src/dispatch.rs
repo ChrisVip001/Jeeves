@@ -949,8 +949,8 @@ async fn dispatch(
         }
 
         methods::TASK_ARTIFACTS => {
-            let p: TaskGetParams = parse(params, method)?;
-            respond(crate::task::artifacts(server, &p.task_id).await?)
+            let p: jeeves_protocol::TaskArtifactsParams = parse(params, method)?;
+            respond(crate::task::artifacts(server, &p.task_id, p.run_id.as_deref()).await?)
         }
 
         methods::TASK_FILE => {
