@@ -71,7 +71,7 @@ pub(crate) type Pending = Arc<Mutex<HashMap<String, HashMap<String, Waiting>>>>;
 
 pub(crate) struct Bridge {
     pub(crate) pending: Pending,
-    pub(crate) push: Option<crate::Server>,
+    pub(crate) push: Option<Arc<crate::hosts::approval_push::PushHost>>,
     pub(crate) sink: EventSink,
     pub(crate) turn_id: String,
     pub(crate) timeout_secs: i64,
@@ -219,8 +219,8 @@ impl ApprovalBroker for Bridge {
                 }
             };
             if let Some(run) = &run {
-                if let Some(server) = push {
-                    crate::approval_push::notify(server, &run.task_id, &row);
+                if let Some(push) = push {
+                    crate::hosts::approval_push::notify(push, &run.task_id, &row);
                 }
                 let detail = format!("{tool} · {request_id}");
                 if let Err(error) = events

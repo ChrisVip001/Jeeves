@@ -93,14 +93,14 @@ async fn dispatch(
             })
         }
         methods::DEVICE_PAIR => {
-            respond(crate::devices::pair(server, parse(params, method)?).await?)
+            respond(crate::hosts::devices::pair(&server.push, parse(params, method)?).await?)
         }
         methods::DEVICE_REVOKE => {
-            respond(crate::devices::revoke(server, parse(params, method)?).await?)
+            respond(crate::hosts::devices::revoke(&server.push, parse(params, method)?).await?)
         }
-        methods::DEVICE_LIST => respond(crate::devices::list(&server.pool).await?),
+        methods::DEVICE_LIST => respond(crate::hosts::devices::list(&server.pool).await?),
         methods::DEVICE_REPORT => {
-            respond(crate::devices::report(&server.pool, parse(params, method)?).await?)
+            respond(crate::hosts::devices::report(&server.pool, parse(params, method)?).await?)
         }
         methods::DESKTOP_STATUS => respond(
             server
@@ -171,11 +171,11 @@ async fn dispatch(
         }
         methods::BROWSER_LIST => {
             let p: jeeves_protocol::BrowserListParams = parse(params, method)?;
-            respond(server.browser.list(server, &p.session_id).await?)
+            respond(server.browser.list(&server.chat, &p.session_id).await?)
         }
         methods::BROWSER_START => {
             let p: jeeves_protocol::BrowserStartParams = parse(params, method)?;
-            respond(server.browser.start(server, p).await?)
+            respond(server.browser.start(&server.tasks, p).await?)
         }
         methods::BROWSER_INPUT => respond(
             server
@@ -197,7 +197,7 @@ async fn dispatch(
         methods::BROWSER_DOWNLOAD => respond(
             server
                 .browser
-                .decide_download(server, parse(params, method)?)
+                .decide_download(parse(params, method)?)
                 .await
                 .map_err(internal)?,
         ),
@@ -210,14 +210,14 @@ async fn dispatch(
             respond(server.browser.frame(&p.task_id).await?)
         }
         methods::APPROVAL_NOTICE => {
-            respond(crate::approval_push::notice(server, parse(params, method)?).await?)
+            respond(crate::hosts::devices::notice(server, parse(params, method)?).await?)
         }
         methods::APPROVAL_NOTICE_DECISION => {
-            respond(crate::approval_push::decision(server, parse(params, method)?).await?)
+            respond(crate::hosts::devices::decision(server, parse(params, method)?).await?)
         }
-        methods::APPROVAL_PUSH_KEY => respond(crate::approval_push::public_key(server)?),
+        methods::APPROVAL_PUSH_KEY => respond(server.push.public_key()?),
         methods::APPROVAL_PUSH_SUBSCRIBE => {
-            respond(crate::approval_push::subscribe(server, parse(params, method)?).await?)
+            respond(server.push.subscribe(parse(params, method)?).await?)
         }
         methods::APPROVAL_PENDING => {
             let p: jeeves_protocol::ApprovalPendingParams = parse(params, method)?;

@@ -30,7 +30,7 @@ pub(crate) struct BrowserHost {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     start_gate: tokio::sync::Mutex<()>,
     pub(crate) executor_gate: tokio::sync::Mutex<bool>,
-    pub(crate) desktop: crate::desktop::DesktopHost,
+    pub(crate) desktop: crate::hosts::desktop::DesktopHost,
 }
 pub(crate) use store::is_held;
 async fn held_message(pool: &SqlitePool, task: &str) -> String {

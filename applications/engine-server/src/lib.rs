@@ -17,8 +17,6 @@
 
 mod agents_md;
 mod approval;
-mod approval_push;
-mod browser;
 mod capability;
 mod command_check;
 mod completion_delivery;
@@ -27,10 +25,9 @@ mod connector_settings;
 mod connector_tools;
 mod connector_wait;
 mod control_lease;
-mod desktop;
-mod devices;
 mod dispatch;
 mod edit_check_host;
+mod hosts;
 mod image_meta;
 mod interaction;
 pub use interaction::{MAIN_SESSION, main_session, submit_main};
@@ -159,7 +156,9 @@ pub(crate) struct ActiveTurn {
 /// what it holds is exactly this clone.
 #[derive(Clone)]
 pub struct Server {
-    pub(crate) browser: Arc<browser::BrowserHost>,
+    /// Edge hosts (`hosts/`) supervise their own processes and hold their own state; the server
+    /// keeps only these handles and never lends itself to them.
+    pub(crate) browser: Arc<hosts::browser::BrowserHost>,
     pub(crate) permissions: Arc<permissions::Policies>,
     pub(crate) facts: Facts,
     pub(crate) episodes: Episodes,
@@ -189,6 +188,9 @@ pub struct Server {
     /// Approval requests waiting for a human: `approval/respond` finds one by turn_id + request_id
     /// and delivers the answer back. Same lifecycle discipline as `turns` (the whole bucket is dropped when a turn ends).
     pub(crate) approvals: approval::Pending,
+    /// Approval push transport (`hosts::approval_push`): the approval bridge and the device RPCs
+    /// share this handle instead of a clone of the whole server.
+    pub(crate) push: Arc<hosts::approval_push::PushHost>,
     /// The live allow table (`execAllow`): the cell the exec policy reads, replaced whole by
     /// `config/write`, so a revoked rule stops matching on the next call.
     pub(crate) exec_allow: Arc<Mutex<Vec<String>>>,

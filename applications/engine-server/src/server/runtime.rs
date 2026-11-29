@@ -71,7 +71,7 @@ impl Server {
             eprintln!("(jeeves) interrupted model requests could not be closed: {error}");
         }
         let secrets = models::new_secrets();
-        if let Err(error) = crate::browser::downloads::recover(&pool, &settings.home).await {
+        if let Err(error) = crate::hosts::browser::downloads::recover(&pool, &settings.home).await {
             eprintln!("(jeeves) browser artifact recovery failed: {error}");
         }
         let boot_settings = Arc::new(settings.clone());
@@ -247,6 +247,14 @@ impl Server {
             )));
         }
 
+        let approvals = Arc::new(Mutex::new(HashMap::new()));
+        let push = Arc::new(crate::hosts::approval_push::PushHost::new(
+            pool.clone(),
+            boot_settings.home.clone(),
+            boot_settings.web_push_contact.clone(),
+            secrets.clone(),
+            approvals.clone(),
+        ));
         let mut server = Self {
             boot_settings,
             browser,
@@ -265,7 +273,8 @@ impl Server {
             tools: Arc::new(tools),
             turns: Default::default(),
             capacity_changed: tokio::sync::watch::channel(()).0,
-            approvals: Arc::new(Mutex::new(HashMap::new())),
+            approvals,
+            push,
             exec_allow,
             exec_session_allow,
             write_approved_dirs,

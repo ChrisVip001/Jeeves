@@ -64,7 +64,10 @@ impl Server {
         let settings = self.settings();
         Some(Arc::new(approval::Bridge {
             pending: self.approvals.clone(),
-            push: settings.web_push_contact.as_ref().map(|_| self.clone()),
+            push: settings
+                .web_push_contact
+                .as_ref()
+                .map(|_| self.push.clone()),
             sink: sink.clone(),
             turn_id: turn_id.to_string(),
             timeout_secs: settings.approval_timeout_secs,

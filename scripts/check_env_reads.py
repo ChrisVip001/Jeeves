@@ -21,7 +21,7 @@ HOST = {
     "applications/engine-server/src/route.rs": "JEEVES_MODEL_ROUTE: operator override for unattended runs",
     "applications/engine-server/src/server/search_mcp.rs": "JEEVES_SEARCH_MCP: operator switch",
     "applications/engine-server/src/interaction/tests/research_replay/live.rs": "opt-in test fixture uses a dedicated DeepSeek credential from the test process",
-    "applications/engine-server/src/browser/process.rs": "inherits the host environment for the browser child",
+    "applications/engine-server/src/hosts/browser/process.rs": "inherits the host environment for the browser child",
     "infrastructure/mcp/src/lib.rs": "JEEVES_MCP_CONFIG bundled packs; ${VAR} credentials by name",
     "infrastructure/memory/src/skills.rs": "JEEVES_SKILL_DIRS: bundled skill packs",
     "applications/ops/src/client.rs": "JEEVES_WRITE / JEEVES_APPROVAL defaults for the dashboard child",

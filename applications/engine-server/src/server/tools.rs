@@ -47,7 +47,7 @@ impl Server {
         let mut ctx = self.tool_ctx(session_id, cwd, approval);
         if self.settings().desktop_helper.is_some() {
             let host: Arc<dyn jeeves_tools::computer_use::ComputerUseHost> = Arc::new(
-                crate::desktop::DesktopTools::new(self.pool.clone(), self.browser.clone()),
+                crate::hosts::desktop::DesktopTools::new(self.pool.clone(), self.browser.clone()),
             );
             ctx.computer_use = Some(host);
         }
@@ -60,7 +60,7 @@ impl Server {
 /// Bundled instead of growing the return tuple: every new shared cell would otherwise add a
 /// positional element at every call site, and a swapped pair of `Arc`s compiles happily.
 pub(crate) struct BuiltinTools {
-    pub(crate) browser: Arc<crate::browser::BrowserHost>,
+    pub(crate) browser: Arc<crate::hosts::browser::BrowserHost>,
     pub(crate) tools: ToolRegistry,
     pub(crate) jobs: Option<Arc<dyn jeeves_tools::jobs::JobRegistry>>,
     /// See `Server::exec_allow` — same `Arc` the exec policy holds.
@@ -86,7 +86,7 @@ pub(crate) async fn builtin_tools(
     notifier: Option<Arc<dyn jeeves_tools::notify::Notifier>>,
     execution_owner: Option<Arc<lock::DaemonLock>>,
 ) -> BuiltinTools {
-    let browser = crate::browser::BrowserHost::new(
+    let browser = crate::hosts::browser::BrowserHost::new(
         pool.clone(),
         settings.home.clone(),
         settings.browser.clone(),

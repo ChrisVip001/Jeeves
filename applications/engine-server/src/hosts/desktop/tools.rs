@@ -1,5 +1,5 @@
 //! Model-facing computer use, backed by the same window the person selected.
-use crate::desktop::{act_window, observe_window};
+use crate::hosts::desktop::{act_window, observe_window};
 use anyhow::{Result, anyhow};
 use jeeves_tools::{BoxFut, ToolCtx};
 use serde_json::Value;
@@ -8,11 +8,11 @@ use std::sync::Arc;
 
 pub(crate) struct DesktopTools {
     pool: SqlitePool,
-    browser: Arc<crate::browser::BrowserHost>,
+    browser: Arc<crate::hosts::browser::BrowserHost>,
 }
 
 impl DesktopTools {
-    pub(crate) fn new(pool: SqlitePool, browser: Arc<crate::browser::BrowserHost>) -> Self {
+    pub(crate) fn new(pool: SqlitePool, browser: Arc<crate::hosts::browser::BrowserHost>) -> Self {
         Self { pool, browser }
     }
     async fn active_task(&self, ctx: &ToolCtx) -> Result<String> {

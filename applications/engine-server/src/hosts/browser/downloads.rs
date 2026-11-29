@@ -165,14 +165,13 @@ impl BrowserHost {
     }
     pub(crate) async fn decide_download(
         &self,
-        server: &crate::Server,
         p: BrowserDownloadParams,
     ) -> Result<BrowserDownloadsResponse> {
         let session = self.session(&p.task_id)?;
         let _control = session.control.lock().await;
         self.human_authority(&session, p.generation).await?;
         ensure!(valid_id(&p.download_id), "Invalid browser download ID");
-        let home = server.settings().home;
+        let home = self.home.clone();
         let accepted: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM browser_downloads WHERE session_id=? AND download_id=?)",
         )

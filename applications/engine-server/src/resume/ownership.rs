@@ -9,7 +9,7 @@ pub(super) async fn can_resume(
     task: &TaskRow,
     expected: &str,
 ) -> bool {
-    let held = match crate::browser::is_held(&server.pool, &task.id).await {
+    let held = match crate::hosts::browser::is_held(&server.pool, &task.id).await {
         Ok(held) => held,
         Err(error) => {
             eprintln!("(jeeves) browser hold could not be verified: {error}");

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Server, rpc_error::invalid};
+use crate::rpc_error::invalid;
 use jeeves_protocol::*;
 fn origin(value: &str) -> Result<String> {
     let url = reqwest::Url::parse(value)?;
@@ -70,10 +70,10 @@ fn scope_origin(value: &str) -> Result<String> {
 impl BrowserHost {
     pub(crate) async fn list(
         &self,
-        server: &Server,
+        chat: &jeeves_state::Chat,
         owner: &str,
     ) -> Result<BrowserListResponse, ErrorObject> {
-        if server.chat.session(owner).await.map_err(invalid)?.is_none() {
+        if chat.session(owner).await.map_err(invalid)?.is_none() {
             return Err(invalid("Conversation missing"));
         }
         Ok(BrowserListResponse {
@@ -94,14 +94,14 @@ impl BrowserHost {
     }
     pub(crate) async fn start(
         self: &Arc<Self>,
-        server: &Server,
+        tasks: &jeeves_state::Tasks,
         params: BrowserStartParams,
     ) -> Result<BrowserSessionView, ErrorObject> {
-        self.start_inner(server, params).await.map_err(invalid)
+        self.start_inner(tasks, params).await.map_err(invalid)
     }
     async fn start_inner(
         self: &Arc<Self>,
-        server: &Server,
+        tasks: &jeeves_state::Tasks,
         params: BrowserStartParams,
     ) -> Result<BrowserSessionView> {
         let _gate = self.start_gate.lock().await;
@@ -123,8 +123,7 @@ impl BrowserHost {
             kind == BrowserProviderKind::CdpAttach || endpoint.is_none(),
             "Only a CDP attach provider accepts an endpoint"
         );
-        let task = server
-            .tasks
+        let task = tasks
             .get(&params.task_id)
             .await?
             .ok_or_else(|| anyhow!("Task no longer exists"))?;

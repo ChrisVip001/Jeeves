@@ -7,6 +7,7 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD as B64},
 };
+use jeeves_protocol::{RememberScope, ServerNotification};
 use jeeves_state::grants::PendingRow;
 use jeeves_tools::approval::{ApprovalOutcome, ApprovalRequest};
 use ring::{
@@ -26,8 +27,7 @@ async fn paired_phone_receives_an_encrypted_task_notice_and_reviews_once() {
         .unwrap()
         .set_backend(jeeves_config::models::SecretBackend::Memory);
     assert!(rpc(&server, "approval/pushKey", json!({})).await.unwrap()["publicKey"].is_null());
-    Arc::make_mut(&mut server.boot_settings).web_push_contact =
-        Some("mailto:fixture@example.invalid".into());
+    Arc::make_mut(&mut server.push).contact = Some("mailto:fixture@example.invalid".into());
     let vapid = rpc(&server, "approval/pushKey", json!({})).await.unwrap()["publicKey"]
         .as_str()
         .unwrap()
@@ -122,12 +122,14 @@ async fn paired_phone_receives_an_encrypted_task_notice_and_reviews_once() {
     };
     let sent = Mutex::new(Vec::new());
     for _ in 0..2 {
-        delivery::deliver(&server, "input-task", &row, |request| {
-            sent.lock().unwrap().push(request);
-            std::future::ready(Err(anyhow::anyhow!("offline test transport")))
-        })
-        .await
-        .unwrap();
+        server
+            .push
+            .deliver("input-task", &row, |request| {
+                sent.lock().unwrap().push(request);
+                std::future::ready(Err(anyhow::anyhow!("offline test transport")))
+            })
+            .await
+            .unwrap();
     }
     let mut sent = sent.into_inner().unwrap();
     assert_eq!(
@@ -269,11 +271,13 @@ async fn paired_phone_receives_an_encrypted_task_notice_and_reviews_once() {
         request_id: second.request_id.clone(),
         ..row
     };
-    delivery::deliver(&server, "input-task", &row, |_| {
-        std::future::ready(Ok(reqwest::StatusCode::CREATED))
-    })
-    .await
-    .unwrap();
+    server
+        .push
+        .deliver("input-task", &row, |_| {
+            std::future::ready(Ok(reqwest::StatusCode::CREATED))
+        })
+        .await
+        .unwrap();
     let mut second_locator = locator.clone();
     second_locator["approvalRequestId"] = json!(second.request_id);
     assert_eq!(
