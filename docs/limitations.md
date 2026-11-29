@@ -423,7 +423,7 @@ straight from the file header.
   → `evaluation/runner/src/`, `evaluation/evals/`
 * **Deliberate** — Scenarios that need something the machine may lack (python3, a shell, a
   working sandbox) declare `prereq` and are counted as skipped, never as passed.
-  → `evaluation/evals/deterministic/exec.jsonl`
+  → `evaluation/evals/deterministic/code-edit-checks.jsonl`
 
 ## Crash recovery and accounting
 

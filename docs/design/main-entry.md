@@ -278,13 +278,8 @@ briefing is paused as a proposed private digest until the owner confirms sources
 destination. A price watch is paused; observations, history, threshold revisions and receipts
 remain, and resuming requires a newly confirmed structured rule.
 
-**Acceptance.** `just smoke-recurring-work` creates, previews, amends and pauses a digest and runs a
-signed-source event case with zero model requests. `just eval-morning-briefing` and
-`just smoke-price-watch` upgrade a v14 database and inspect paused duties across restarts.
-`just smoke-weekly-report` covers the legacy registration entry point, approval, a loopback Feishu
-receiver and crash reconciliation. The
-[real-model expense-mail acceptance](../../evaluation/evals/results/recurring-event-live.json) records the
-natural-language proposal with synthetic mail metadata.
+**Acceptance.** `just eval-responsibility` advances a controlled clock over persisted responsibility
+contracts and reopens the same database across restarts.
 
 ## 7. Presentation and voice
 

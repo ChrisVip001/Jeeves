@@ -123,7 +123,7 @@ v24 存储迁移到 schema 4 后重新打开，网关账号、任务、产物、
 
 **升级后的委托。** 每周研究报告保留已验证证据动作、七日窗口和授权 URL，保存的收件人变为连接器目的地。配置的晨报暂停为待确认的私密摘要，直到所有者确认来源、时间和接收位置。比价监控暂停，观测、历史、阈值修订和回执保留；恢复需要重新确认结构化规则。
 
-**验收。** `just smoke-recurring-work` 创建、预览、修改并暂停摘要，并跑一条零模型请求的签名来源事件用例。`just eval-morning-briefing` 与 `just smoke-price-watch` 升级 v14 数据库并检查重启后的暂停委托。`just smoke-weekly-report` 覆盖旧登记入口、审批、回环飞书接收器和崩溃核对。[真实模型费用邮件验收](../../evaluation/evals/results/recurring-event-live.json)记录了自然语言提议与合成邮件元数据。
+**验收。** `just eval-responsibility` 在受控时钟与重启边界下验证持久化职责契约的认领、暂停与恢复语义。
 
 ## 7. 呈现与语气
 

@@ -108,10 +108,6 @@ test-protocol *args:
 smoke: build dashboard-build
     {{ justfile_directory() }}/scripts/smoke.sh
 
-# The live-reliability research case's publication gate, offline (no network, no model).
-test-research-publication:
-    {{ python }} {{ justfile_directory() }}/scripts/test-research-publication.py
-
 # Shared Engine contract tests (kernel + runtime + recovery).
 smoke-runtime-contract: build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-runtime-contract.py

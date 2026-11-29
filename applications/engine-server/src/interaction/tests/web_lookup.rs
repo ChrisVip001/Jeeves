@@ -23,10 +23,7 @@ struct Case {
 }
 
 fn cases() -> Vec<Case> {
-    serde_json::from_str(include_str!(
-        "../../../../../evaluation/evals/search/first-answer.json"
-    ))
-    .unwrap()
+    serde_json::from_str(include_str!("../../../tests/fixtures/first-answer.json")).unwrap()
 }
 
 impl Case {

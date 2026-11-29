@@ -134,10 +134,7 @@ instead of entering the average. Without an API key the whole group is skipped a
 
 ## 8.6 Research Quality
 
-Entry: `jeeves research [path]` (default `evaluation/evals/research`; `just eval-research`). This suite exists because
-the November 14 study recorded in `evaluation/evals/results/long-research-validation-2026-11-14.json` collapsed three distinct failures into one
-`comprehensiveQualityPassed: false`: five-of-six exact quotes, a review round that failed response
-decoding, and a failed overall check. Each now scores on its own, on sources the earlier study never used:
+Entry: `jeeves research [path]` (default `evaluation/evals/research`; `just eval-research`). Each dimension now scores on its own, on unseen sources:
 
 - **citation** — for each source, at least one of its named verbatim snippets must appear in the
   brief; a source the model quoted from a different sentence still counts. Machine-checked, never
@@ -151,18 +148,7 @@ model (when player and small model are the same profile, the report shows one mo
 case records its draft and review reply in `eval_report_research.json`. Without a key the group skips
 honestly; it always exits 0 and never blocks a release.
 
-## 8.7 Live Reliability Example
-
-`evaluation/runner/examples/live_reliability.rs` is an explicitly invoked, budgeted run against a real
-provider. Required flags: `--home`, `--budget-cny` (above 0, at most 10) and `--out`; `--suite` picks
-`baseline`, `expanded`, `memory`, `research`, `research-guarded`, `support` or `research-long`.
-Retained outputs live in `evaluation/evals/results/`. `just test-research-publication` exercises the research
-case's publication gate offline.
-
-The [November 14 archive manifest](../../evaluation/evals/archive/2026-11-14/sources.json) identifies the
-validation report and source commit for each of the four originals. To verify their SHA-256 values in a fresh
-clone, run `(cd evaluation/evals/archive/2026-11-14 && shasum -a 256 -c SHA256SUMS)` from the repository root.
-
+## 8.7 Offline Research Replay
 
 The offline research replay runs through the main chat and the task runtime:
 `cargo test --locked -p jeeves-app-server --lib interaction::tests::research_replay`.
@@ -185,8 +171,7 @@ The three chat arms cap fixture web calls at four and allow up to eight model re
 each; the restart arm uses a scripted initial checkpoint and the real model only after it
 reopens. Unknown URLs cannot be fetched. The test prints successful reads, reply or
 report, and model usage for review. A completed run is not a passing quality score,
-and model traffic does not make this a live-web test. See the
-[November 26 controlled run](../../evaluation/evals/results/deepseek-flash-research-ranking-replay-2026-11-26.json).
+and model traffic does not make this a live-web test.
 
 ## 8.8 Smoke Scripts
 

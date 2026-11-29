@@ -292,7 +292,7 @@
   分开计分。两者都需要密钥，无密钥时诚实跳过。
   → `evaluation/runner/src/`、`evaluation/evals/`
 * **刻意** — 需要机器上可能没有的东西（python3、shell、可用沙箱）的场景声明 `prereq`，被计为跳过，绝不计为通过。
-  → `evaluation/evals/deterministic/exec.jsonl`
+  → `evaluation/evals/deterministic/code-edit-checks.jsonl`
 
 ## 崩溃恢复与记账
 

@@ -97,7 +97,7 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 
 ## 8.6 Research 质量评测
 
-入口：`jeeves research [path]`（默认 `evaluation/evals/research`；`just eval-research`）。这一层存在的原因是 `evaluation/evals/results/long-research-validation-2026-11-14.json` 里记录的 11 月 14 日研究把三种不同失败揉成了一个 `comprehensiveQualityPassed: false`：六条引文只精确命中五条、审查回合响应解码失败、综合检查失败。现在三者各算各的分，且用的是那次研究没用过的材料：
+入口：`jeeves research [path]`（默认 `evaluation/evals/research`；`just eval-research`）。引文、审查与综合各自独立评分，使用的是未见过的新来源：
 
 - **引文**——每个来源至少要出现该来源点名的一句逐字原文；模型引了同一来源的另一句原文也算命中。机器判定，不采信模型自报。
 - **审查**——独立回合必须返回可解析的 JSON verdict；传输或解码失败只扣这一维。
@@ -105,12 +105,7 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 
 裁判不应是被测模型；`JEEVES_JUDGE_MODEL` 可覆盖默认小模型（若选手与小模型是同一个 profile，报告里会如实显示两者同名）。每例的草稿与审查回复都记进 `eval_report_research.json`。无 key 时整组诚实跳过；命令始终 exit 0，不拦发版。
 
-## 8.7 真实可靠性示例
-
-`evaluation/runner/examples/live_reliability.rs` 是显式调用、带预算的真实 provider 运行。必需参数：`--home`、`--budget-cny`（大于 0、至多 10）与 `--out`；`--suite` 选择 `baseline`、`expanded`、`memory`、`research`、`research-guarded`、`support` 或 `research-long`。保留的输出在 `evaluation/evals/results/`。`just test-research-publication` 离线验证 research 用例的发布闸门。
-
-[11 月 14 日归档清单](../../evaluation/evals/archive/2026-11-14/sources.json)记录了 4 份原件各自对应的验收报告和来源提交。在干净克隆的仓库根目录运行 `(cd evaluation/evals/archive/2026-11-14 && shasum -a 256 -c SHA256SUMS)` 即可复验 SHA-256。
-
+## 8.7 离线研究回放
 
 离线研究回放经过主聊天和任务运行时：
 `cargo test --locked -p jeeves-app-server --lib interaction::tests::research_replay`。
@@ -118,7 +113,7 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 另测读取首个来源后重开任务。检查结论与引用是否同句、缺证据是否明确说尚未核实、
 有没有提前产出终稿，以及恢复后是否重复抓取已成功读取的来源。转载摘要不能代替缺失的指标。
 案例取材于[马里兰州港口委员会 2024 年 10 月会议纪要](https://mpa.maryland.gov/Documents/port-commission/MPCMeetingMinutes10012024FINALApproved.pdf#page=4)
-和[美国陆军工程兵团航道恢复公告](https://www.nab.usace.army.mil/Media/News-Releases/Article/3802402/us-army-corps-of-engineers-announces-full-restoration-of-baltimores-fort-mchenr/)。
+and [美国陆军工程兵团航道恢复公告](https://www.nab.usace.army.mil/Media/News-Releases/Article/3802402/us-army-corps-of-engineers-announces-full-restoration-of-baltimores-fort-mchenr/)。
 来源为改写后的固定样本，模型行为由脚本指定。它验证运行链路和验收规则，不代表模型会自主选证，
 也不验证语义审查或实时网页准确率。
 
@@ -128,8 +123,7 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 通过环境变量提供获准使用的 `DEEPSEEK_API_KEY`，不把密钥写入命令行。
 三个聊天对照组各最多四次固定样本网页调用、八次模型请求；重启组先用脚本建立检查点，
 再由真实模型决定如何继续。未知 URL 不会被抓取。测试打印读取记录、回复或报告及模型用量供审查。
-运行完成不代表质量合格，真实模型也不代表使用了实时网页。见
-[11 月 26 日受控回放](../../evaluation/evals/results/deepseek-flash-research-ranking-replay-2026-11-26.json)。
+运行完成不代表质量合格，真实模型也不代表使用了实时网页。
 
 ## 8.8 冒烟脚本
 
