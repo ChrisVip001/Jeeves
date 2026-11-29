@@ -247,7 +247,7 @@ straight from the file header.
   → `applications/engine-server/src/turn/attachments.rs`, `history.rs`
 * **Deliberate** — Images over 4096 px on a side are refused rather than downscaled; sending
   them in pieces is the right move, and auto-slicing would need an image crate.
-  → `applications/engine-server/src/image_meta.rs` (`MAX_EDGE`)
+  → `infrastructure/providers/src/image_meta.rs` (`MAX_EDGE`)
 * **Deliberate** — `vision` follows the vendor's catalog row by default and errs toward
   `false`. A declaration on the profile (`--vision` on `/model add`, or `"vision": true` in
   `models.json`) wins.
