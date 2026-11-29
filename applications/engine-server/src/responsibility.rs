@@ -334,7 +334,7 @@ pub(crate) async fn register(
     now: DateTime<Utc>,
 ) -> Result<ResponsibilityView, ErrorObject> {
     let row = activate(p, now)?;
-    if !Responsibilities(&server.pool)
+    if !Responsibilities(&server.engine.pool)
         .register(&row, now.timestamp_millis())
         .await
         .map_err(internal)?
@@ -350,7 +350,7 @@ pub(crate) async fn amend(
     now: DateTime<Utc>,
 ) -> Result<ResponsibilityView, ErrorObject> {
     let row = activate(p.contract, now)?;
-    let changed = Responsibilities(&server.pool)
+    let changed = Responsibilities(&server.engine.pool)
         .amend(&row, p.expected_revision, now.timestamp_millis())
         .await
         .map_err(internal)?
@@ -365,7 +365,7 @@ async fn stop_notice(server: &Server, id: &str, status: &str) {
             "SELECT digest_json IS NULL AND plan_json IS NULL AND clock_owner='cron' FROM responsibilities WHERE id=?",
         )
         .bind(id)
-        .fetch_one(&server.pool)
+        .fetch_one(&server.engine.pool)
         .await
         {
             Ok(true) => {}
@@ -384,7 +384,7 @@ async fn stop_notice(server: &Server, id: &str, status: &str) {
 }
 
 async fn expire(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
-    for id in Responsibilities(&server.pool)
+    for id in Responsibilities(&server.engine.pool)
         .expire(now.timestamp_millis())
         .await?
     {
@@ -399,7 +399,7 @@ pub(crate) async fn list(
 ) -> Result<ResponsibilityListResponse, ErrorObject> {
     expire(server, now).await.map_err(internal)?;
     Ok(ResponsibilityListResponse {
-        responsibilities: Responsibilities(&server.pool)
+        responsibilities: Responsibilities(&server.engine.pool)
             .list()
             .await
             .map_err(internal)?
@@ -415,7 +415,7 @@ pub(crate) async fn set_paused(
     now: DateTime<Utc>,
 ) -> Result<ResponsibilityView, ErrorObject> {
     expire(server, now).await.map_err(internal)?;
-    let (row, changed) = Responsibilities(&server.pool)
+    let (row, changed) = Responsibilities(&server.engine.pool)
         .set_paused(&p.id, p.paused, now.timestamp_millis())
         .await
         .map_err(internal)?

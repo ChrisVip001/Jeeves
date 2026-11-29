@@ -209,6 +209,7 @@ fn ask(
 ) -> oneshot::Receiver<(bool, String)> {
     let (tx, rx) = oneshot::channel();
     server
+        .sessions
         .approvals
         .lock()
         .expect("the approvals lock should not be poisoned")
@@ -258,6 +259,7 @@ async fn remembering_a_command_persists_and_takes_effect_at_once() {
 
     assert!(
         server
+            .host
             .exec_session_allow
             .lock()
             .expect("lock")
@@ -298,6 +300,7 @@ async fn once_and_session_leave_different_traces() {
     assert!(rx.await.expect("delivered").0);
     assert!(
         !server
+            .host
             .exec_session_allow
             .lock()
             .expect("lock")
@@ -320,6 +323,7 @@ async fn once_and_session_leave_different_traces() {
     assert!(rx.await.expect("delivered").0);
     assert!(
         server
+            .host
             .exec_session_allow
             .lock()
             .expect("lock")
@@ -342,7 +346,7 @@ async fn replacing_the_allow_table_revokes_rules_immediately() {
         ..Default::default()
     };
     let server = crate::open(&settings).await.expect("assemble");
-    assert_eq!(server.exec_allow.lock().expect("lock").len(), 2);
+    assert_eq!(server.host.exec_allow.lock().expect("lock").len(), 2);
     server
         .apply_config_patch(&jeeves_protocol::SettingsPatch {
             exec_allow: Some(vec!["pwd".to_string()]),
@@ -350,7 +354,7 @@ async fn replacing_the_allow_table_revokes_rules_immediately() {
         })
         .expect("a valid patch");
     assert_eq!(
-        *server.exec_allow.lock().expect("lock"),
+        *server.host.exec_allow.lock().expect("lock"),
         vec!["pwd".to_string()]
     );
 }
@@ -400,7 +404,14 @@ async fn a_denial_is_never_remembered() {
     );
     assert!(server.answer_approval("t1", "ap-1", false, RememberScope::Always));
     assert!(!rx.await.expect("delivered").0, "a refusal is a refusal");
-    assert!(server.exec_session_allow.lock().expect("lock").is_empty());
+    assert!(
+        server
+            .host
+            .exec_session_allow
+            .lock()
+            .expect("lock")
+            .is_empty()
+    );
     assert_eq!(settings_json(dir.path()), "");
 }
 
@@ -429,6 +440,7 @@ async fn a_remembered_write_directory_needs_no_answer() {
     let ctx = server.tool_ctx("s1", Some(workspace.clone()), None);
     let path = workspace.join("note.md");
     let out = server
+        .host
         .tools
         .execute(
             ctx,
@@ -451,6 +463,7 @@ async fn a_late_answer_is_told_who_answered_first() {
     use crate::input_wake_tests::{fixture, rpc};
     let (_home, server, _model) = fixture().await;
     server
+        .engine
         .approval_log
         .log(&jeeves_state::approvals::Decision {
             turn_id: "t1",

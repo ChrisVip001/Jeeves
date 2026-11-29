@@ -208,6 +208,7 @@ async fn server() -> (Server, tempfile::TempDir) {
     )
     .await;
     server
+        .host
         .secrets
         .lock()
         .expect("the secrets lock should not be poisoned")
@@ -485,6 +486,7 @@ async fn editing_runtime_settings_keeps_the_custom_catalog_and_preserves_damaged
 async fn removing_a_profile_can_be_retried_after_credential_cleanup_fails() {
     let (server, dir) = server().await;
     server
+        .host
         .secrets
         .lock()
         .unwrap()

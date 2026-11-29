@@ -167,12 +167,14 @@ pub(crate) async fn read(
     p: TaskFileParams,
 ) -> Result<TaskFileResponse, ErrorObject> {
     let task = server
+        .engine
         .tasks
         .get(&p.task_id)
         .await
         .map_err(internal)?
         .ok_or_else(|| invalid("Task not found"))?;
     let entries = server
+        .engine
         .artifacts
         .list(&p.task_id, MAX_FILES as i64)
         .await

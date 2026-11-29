@@ -34,6 +34,7 @@ async fn fixture() -> (tempfile::TempDir, tempfile::TempDir, Server) {
         },
     ];
     server
+        .engine
         .checkpoints
         .save_with_operations(
             jeeves_state::checkpoints::CheckpointWrite {
@@ -59,6 +60,7 @@ async fn fixture() -> (tempfile::TempDir, tempfile::TempDir, Server) {
         .await
         .unwrap();
     server
+        .engine
         .checkpoints
         .finish("unknown-old", "suspended")
         .await
@@ -129,6 +131,7 @@ async fn chat_reconciliation_is_scoped_atomic_idempotent_and_never_restarts() {
     .await
     .unwrap();
     let original = server
+        .engine
         .checkpoints
         .get("unknown-old")
         .await
@@ -141,10 +144,11 @@ async fn chat_reconciliation_is_scoped_atomic_idempotent_and_never_restarts() {
     let mut stale = params.clone();
     stale["checkpointDigest"] = json!("stale");
     assert!(call("turn/reconcile", stale).await.is_err());
-    sqlx::query("CREATE TRIGGER fail_chat_receipt BEFORE UPDATE OF messages_json ON turn_checkpoints BEGIN SELECT RAISE(FAIL,'injected chat receipt failure'); END").execute(&server.pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER fail_chat_receipt BEFORE UPDATE OF messages_json ON turn_checkpoints BEGIN SELECT RAISE(FAIL,'injected chat receipt failure'); END").execute(&server.engine.pool).await.unwrap();
     assert!(call("turn/reconcile", params.clone()).await.is_err());
     assert_eq!(
         server
+            .engine
             .checkpoints
             .get("unknown-old")
             .await
@@ -154,10 +158,10 @@ async fn chat_reconciliation_is_scoped_atomic_idempotent_and_never_restarts() {
         original.messages_json
     );
     let id = inspected["operations"][0]["id"].as_str().unwrap();
-    let operations = jeeves_state::operations::ToolOperations::new(server.pool.clone());
+    let operations = jeeves_state::operations::ToolOperations::new(server.engine.pool.clone());
     assert_eq!(operations.get(id).await.unwrap().unwrap().status, "intent");
     sqlx::query("DROP TRIGGER fail_chat_receipt")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     let settled = call("turn/reconcile", params.clone()).await.unwrap();
@@ -167,6 +171,7 @@ async fn chat_reconciliation_is_scoped_atomic_idempotent_and_never_restarts() {
     conflict["evidence"] = json!("A conflicting claim");
     assert!(call("turn/reconcile", conflict).await.is_err());
     let cp = server
+        .engine
         .checkpoints
         .get("unknown-old")
         .await
@@ -220,7 +225,7 @@ async fn chat_reconciliation_is_scoped_atomic_idempotent_and_never_restarts() {
 async fn legacy_chat_intents_are_recovered_without_restarting_or_broadening_scope() {
     let (_home, _workspace, server) = fixture().await;
     sqlx::query("DELETE FROM tool_operations WHERE turn_id='unknown-old'")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     assert!(
@@ -237,6 +242,7 @@ async fn legacy_chat_intents_are_recovered_without_restarting_or_broadening_scop
     assert!(inspected["operations"][0]["checkpointDigest"].is_string());
     assert_eq!(
         server
+            .engine
             .checkpoints
             .get("unknown-old")
             .await
@@ -251,6 +257,7 @@ async fn legacy_chat_intents_are_recovered_without_restarting_or_broadening_scop
 async fn unclaimed_open_chat_uncertainty_is_not_a_startup_bypass() {
     let (_home, _workspace, server) = fixture().await;
     server
+        .engine
         .checkpoints
         .finish("unknown-old", "open")
         .await
@@ -268,6 +275,7 @@ async fn unclaimed_open_chat_uncertainty_is_not_a_startup_bypass() {
     assert_eq!(inspected["operations"][0]["status"], "intent");
     assert_eq!(
         server
+            .engine
             .checkpoints
             .get("unknown-old")
             .await
@@ -287,7 +295,7 @@ async fn historical_labels_without_executor_evidence_stay_unverified() {
         ("not_executed", "not_executed"),
     ] {
         sqlx::query("UPDATE tool_operations SET status=?,output_digest='old-digest',output_preview=NULL WHERE turn_id='unknown-old'")
-            .bind(label).execute(&server.pool).await.unwrap();
+            .bind(label).execute(&server.engine.pool).await.unwrap();
         let view = crate::input_wake_tests::rpc(
             &server,
             "turn/operations",

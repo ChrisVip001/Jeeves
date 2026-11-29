@@ -27,7 +27,7 @@ pub(super) async fn recover_messages(
                 }
             }
         }
-        jeeves_runtime::restore::messages(&server.pool, row, &receipts).await
+        jeeves_runtime::restore::messages(&server.engine.pool, row, &receipts).await
     }
     .await;
     match result {

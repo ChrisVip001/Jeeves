@@ -46,14 +46,14 @@ impl EditChecks for HostEditChecks {
         let mut ctx = self.1.clone();
         ctx.resource_lease = lease;
         Box::pin(async move {
-            let run = server.runs.get(&run_id?).await.ok()??;
-            let json = jeeves_state::EditChecks::new(server.pool.clone())
+            let run = server.engine.runs.get(&run_id?).await.ok()??;
+            let json = jeeves_state::EditChecks::new(server.engine.pool.clone())
                 .get(&run.task_id)
                 .await
                 .ok()??;
             let checks: Vec<jeeves_protocol::CodeCheckSpec> = serde_json::from_str(&json).ok()?;
             let cwd = cwd?;
-            let task = match server.tasks.get(&run.task_id).await {
+            let task = match server.engine.tasks.get(&run.task_id).await {
                 Ok(Some(task)) => task,
                 _ => return Some("[check] not run: task workspace unavailable".into()),
             };
@@ -73,6 +73,7 @@ impl EditChecks for HostEditChecks {
                 let result = render(&check.name, outcome);
                 let summary = result.lines().next().unwrap_or("check result unavailable");
                 if let Err(error) = server
+                    .engine
                     .events
                     .append(&run.task_id, Some(&run.id), "edit_check", Some(summary))
                     .await
@@ -147,6 +148,7 @@ mod tests {
         );
         assert_eq!(acceptance[0]["kind"], "commandSucceeds");
         server
+            .engine
             .runs
             .start("turn#1", &id, None, Some("turn"))
             .await
@@ -160,7 +162,7 @@ mod tests {
             out, "[check build] not run: exec off",
             "exec is off in the fixture"
         );
-        let events = server.events.list(&id, 20).await.unwrap();
+        let events = server.engine.events.list(&id, 20).await.unwrap();
         assert!(events.iter().any(|event| event.kind == "edit_check"
             && event.detail.as_deref() == Some("[check build] not run: exec off")));
         assert!(

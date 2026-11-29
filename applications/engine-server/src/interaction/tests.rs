@@ -196,8 +196,8 @@ async fn send(
 async fn wait(server: &Server, id: &str) {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let row = server.tasks.get(id).await.unwrap().unwrap();
-            let dispatch = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone())
+            let row = server.engine.tasks.get(id).await.unwrap().unwrap();
+            let dispatch = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone())
                 .get(id)
                 .await
                 .unwrap()
@@ -215,7 +215,7 @@ async fn wait(server: &Server, id: &str) {
 async fn main_chat_follow_up_runs_in_the_original_task_only() {
     let (_home, server, _) = setup().await;
     send(&server, "聊聊会议安排", "chat", None).await.unwrap();
-    assert!(server.tasks.list(10).await.unwrap().is_empty());
+    assert!(server.engine.tasks.list(10).await.unwrap().is_empty());
 
     send(&server, "归纳会议议题", "delegate", None)
         .await
@@ -223,17 +223,17 @@ async fn main_chat_follow_up_runs_in_the_original_task_only() {
     send(&server, "归纳会议议题", "delegate", None)
         .await
         .unwrap();
-    let tasks = server.tasks.list(10).await.unwrap();
+    let tasks = server.engine.tasks.list(10).await.unwrap();
     assert_eq!(tasks.len(), 1);
     let task = &tasks[0];
     wait(&server, &task.id).await;
-    let dispatch = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone());
+    let dispatch = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone());
     let session = dispatch.get(&task.id).await.unwrap().unwrap().session_id;
 
     let message = format!("补上来源 #{}", task.id);
     let events = send(&server, &message, "amend", None).await.unwrap();
     assert_eq!(
-        server.tasks.list(10).await.unwrap().len(),
+        server.engine.tasks.list(10).await.unwrap().len(),
         1,
         "follow-up also created a task"
     );
@@ -243,9 +243,10 @@ async fn main_chat_follow_up_runs_in_the_original_task_only() {
         ServerNotification::ToolCompleted(call) if call.tool_use_id == "follow" && call.output.contains("Passed the follow-up"))));
     send(&server, &message, "amend", None).await.unwrap();
     wait(&server, &task.id).await;
-    assert_eq!(server.runs.count_by_task(&task.id).await.unwrap(), 2);
+    assert_eq!(server.engine.runs.count_by_task(&task.id).await.unwrap(), 2);
     assert!(
         server
+            .engine
             .chat
             .session_history(&session)
             .await
@@ -301,7 +302,7 @@ async fn one_main_conversation_routes_independent_workspaces_and_deduplicates_re
     send(&server, "生成alpha；生成beta", "message-one", None)
         .await
         .unwrap();
-    let tasks = server.tasks.list(10).await.unwrap();
+    let tasks = server.engine.tasks.list(10).await.unwrap();
     assert_eq!(tasks.len(), 2);
     assert_ne!(tasks[0].cwd, tasks[1].cwd);
     for task in &tasks {
@@ -311,7 +312,7 @@ async fn one_main_conversation_routes_independent_workspaces_and_deduplicates_re
                 .join("report.txt")
                 .is_file()
         );
-        let events = server.events.list(&task.id, 20).await.unwrap();
+        let events = server.engine.events.list(&task.id, 20).await.unwrap();
         assert!(events.iter().any(|e| e.kind == "run_started"));
         assert!(events.iter().any(|e| e.kind == "run_finished"));
     }
@@ -320,22 +321,27 @@ async fn one_main_conversation_routes_independent_workspaces_and_deduplicates_re
         .await
         .unwrap();
     assert_eq!(model.calls.lock().unwrap().len(), before);
-    assert_eq!(server.tasks.list(10).await.unwrap().len(), 2);
+    assert_eq!(server.engine.tasks.list(10).await.unwrap().len(), 2);
     assert!(
         send(&server, "changed message", "message-one", None)
             .await
             .is_err()
     );
     send(&server, "你好", "greeting", None).await.unwrap();
-    assert_eq!(server.tasks.list(10).await.unwrap().len(), 2);
+    assert_eq!(server.engine.tasks.list(10).await.unwrap().len(), 2);
     assert!(!home.path().join("report.txt").exists());
     let alpha = tasks.iter().find(|t| t.title == "alpha").unwrap();
     let beta = tasks.iter().find(|t| t.title == "beta").unwrap();
-    let d = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone());
+    let d = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone());
     let alpha_context = d.get(&alpha.id).await.unwrap().unwrap().session_id;
     let beta_context = d.get(&beta.id).await.unwrap().unwrap().session_id;
     assert_ne!(alpha_context, beta_context);
-    let ah = server.chat.session_history(&alpha_context).await.unwrap();
+    let ah = server
+        .engine
+        .chat
+        .session_history(&alpha_context)
+        .await
+        .unwrap();
     assert!(
         ah.iter()
             .any(|(a, b)| a.contains("生成alpha") || b.contains("生成alpha"))
@@ -349,10 +355,20 @@ async fn one_main_conversation_routes_independent_workspaces_and_deduplicates_re
         .unwrap();
     wait(&server, &alpha.id).await;
     assert_eq!(
-        server.tasks.get(&alpha.id).await.unwrap().unwrap().cwd,
+        server
+            .engine
+            .tasks
+            .get(&alpha.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .cwd,
         alpha.cwd
     );
-    assert_eq!(server.runs.count_by_task(&alpha.id).await.unwrap(), 2);
+    assert_eq!(
+        server.engine.runs.count_by_task(&alpha.id).await.unwrap(),
+        2
+    );
     assert_eq!(
         d.get(&alpha.id).await.unwrap().unwrap().session_id,
         alpha_context
@@ -375,16 +391,16 @@ async fn read_only_main_policy_follows_task_execution_and_revocation() {
         .await
         .unwrap();
     send(&server, "生成alpha", "read-only", None).await.unwrap();
-    let task = server.tasks.list(1).await.unwrap().pop().unwrap();
+    let task = server.engine.tasks.list(1).await.unwrap().pop().unwrap();
     wait(&server, &task.id).await;
-    let events = server.events.list(&task.id, 20).await.unwrap();
+    let events = server.engine.events.list(&task.id, 20).await.unwrap();
     assert!(!events.iter().any(|e| e.kind == "approval_requested"));
     assert!(
         !std::path::Path::new(task.cwd.as_ref().unwrap())
             .join("report.txt")
             .exists()
     );
-    let child = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone())
+    let child = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone())
         .get(&task.id)
         .await
         .unwrap()
@@ -415,7 +431,7 @@ async fn read_only_main_policy_follows_task_execution_and_revocation() {
 async fn invented_instructions_never_start_work_and_foreign_task_is_refused() {
     let (_home, server, _) = setup().await;
     assert!(send(&server, "invent", "bad-routing", None).await.is_ok());
-    assert!(server.tasks.list(10).await.unwrap().is_empty());
+    assert!(server.engine.tasks.list(10).await.unwrap().is_empty());
     assert!(
         send(&server, "continue", "foreign", Some("not-owned".into()))
             .await
@@ -475,9 +491,9 @@ async fn a_main_policy_change_revokes_a_worker_approval_without_waiting_for_time
         true,
         RememberScope::Once
     ));
-    let task = server.tasks.list(1).await.unwrap().pop().unwrap();
+    let task = server.engine.tasks.list(1).await.unwrap().pop().unwrap();
     wait(&server, &task.id).await;
-    let events = server.events.list(&task.id, 20).await.unwrap();
+    let events = server.engine.events.list(&task.id, 20).await.unwrap();
     assert!(events.iter().any(|e| e.kind == "approval_requested"));
     assert!(events.iter().any(|e| e.kind == "approval_decided"));
     assert!(
@@ -485,7 +501,7 @@ async fn a_main_policy_change_revokes_a_worker_approval_without_waiting_for_time
             .join("report.txt")
             .exists()
     );
-    let child = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone())
+    let child = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone())
         .get(&task.id)
         .await
         .unwrap()
@@ -567,6 +583,7 @@ async fn main_chat_resolves_an_email_before_dispatch_and_replays_the_answer() {
     let mut actions = Vec::new();
     for id in ["alpha", "beta"] {
         server
+            .engine
             .tasks
             .create(NewTask {
                 id,
@@ -582,12 +599,12 @@ async fn main_chat_resolves_an_email_before_dispatch_and_replays_the_answer() {
             })
             .await
             .unwrap();
-        Runs::new(server.pool.clone())
+        Runs::new(server.engine.pool.clone())
             .start(id, id, None, None)
             .await
             .unwrap();
         actions.push(
-            MailAction::queue(server.pool.clone(), id, "local", "fixture body")
+            MailAction::queue(server.engine.pool.clone(), id, "local", "fixture body")
                 .await
                 .unwrap()
                 .0,
@@ -616,7 +633,7 @@ async fn main_chat_resolves_an_email_before_dispatch_and_replays_the_answer() {
     );
     assert!(!actions[1].claim().await.unwrap());
     assert!(actions[0].claim().await.unwrap());
-    assert_eq!(server.tasks.list(10).await.unwrap().len(), 2);
+    assert_eq!(server.engine.tasks.list(10).await.unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -625,6 +642,7 @@ async fn completed_tasks_older_than_the_first_page_remain_visible() {
     for index in 0..102 {
         let id = format!("archived-{index}");
         server
+            .engine
             .tasks
             .create(jeeves_state::NewTask {
                 id: &id,

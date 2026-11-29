@@ -65,6 +65,7 @@ pub(super) async fn evidence(
         lookback_days,
     } = serde_json::from_value(value.clone())?;
     let root = server
+        .engine
         .tasks
         .get(&task_id)
         .await?

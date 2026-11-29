@@ -13,11 +13,13 @@ pub(super) async fn route(
             let p: MemorySearchParams = parse(params, method)?;
             let top_k = p.top_k.unwrap_or(DEFAULT_TOP_K);
             let facts = server
+                .engine
                 .facts
                 .search(&p.query, top_k)
                 .await
                 .map_err(internal)?;
             let episodes = server
+                .engine
                 .episodes
                 .search(&p.query, EPISODE_HITS)
                 .await
@@ -36,7 +38,12 @@ pub(super) async fn route(
                 .as_deref()
                 .and_then(|c| c.parse::<u32>().ok())
                 .unwrap_or(0);
-            let rows = server.facts.recent(limit, offset).await.map_err(internal)?;
+            let rows = server
+                .engine
+                .facts
+                .recent(limit, offset)
+                .await
+                .map_err(internal)?;
             let next = (rows.len() as u32 == limit).then(|| (offset + limit).to_string());
             respond(MemoryListResponse {
                 data: rows.into_iter().map(to_fact).collect(),
@@ -47,7 +54,12 @@ pub(super) async fn route(
         methods::MEMORY_LIST_EPISODES => {
             let p: MemoryListEpisodesParams = parse(params, method)?;
             let limit = p.limit.unwrap_or(EPISODE_LIMIT);
-            let rows = server.episodes.recent(limit).await.map_err(internal)?;
+            let rows = server
+                .engine
+                .episodes
+                .recent(limit)
+                .await
+                .map_err(internal)?;
             respond(MemoryListEpisodesResponse {
                 data: rows.into_iter().map(to_episode).collect(),
                 next_cursor: None,
@@ -57,6 +69,7 @@ pub(super) async fn route(
         methods::MEMORY_VALIDITY => {
             let p: jeeves_protocol::MemoryValidityParams = parse(params, method)?;
             let changed = server
+                .engine
                 .facts
                 .set_validity(
                     i64::from(p.fact_id),
@@ -70,11 +83,13 @@ pub(super) async fn route(
         methods::MEMORY_PROVENANCE => {
             let p: jeeves_protocol::MemoryProvenanceParams = parse(params, method)?;
             let (valid_from, valid_until) = server
+                .engine
                 .facts
                 .validity(i64::from(p.fact_id))
                 .await
                 .map_err(internal)?;
             let observations = server
+                .engine
                 .facts
                 .observations_detailed(i64::from(p.fact_id))
                 .await
@@ -96,6 +111,7 @@ pub(super) async fn route(
                 valid_from,
                 valid_until,
                 validity_origin: server
+                    .engine
                     .facts
                     .validity_origin(i64::from(p.fact_id))
                     .await
@@ -116,7 +132,7 @@ pub(super) async fn route(
                 source: &source,
                 kind: "fact",
             };
-            let row = match jeeves_memory::store::apply(&server.facts, &bundle, change)
+            let row = match jeeves_memory::store::apply(&server.engine.facts, &bundle, change)
                 .await
                 .map_err(internal)?
             {
@@ -132,7 +148,7 @@ pub(super) async fn route(
             let change = jeeves_memory::store::Change::ForgetSubject {
                 subject: &p.subject,
             };
-            let removed = match jeeves_memory::store::apply(&server.facts, &bundle, change)
+            let removed = match jeeves_memory::store::apply(&server.engine.facts, &bundle, change)
                 .await
                 .map_err(internal)?
             {

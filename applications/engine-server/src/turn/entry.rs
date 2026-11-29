@@ -60,7 +60,7 @@ pub(crate) async fn execute_turn(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "default".into());
 
-    if let Some(worker) = server.memory_worker.as_ref() {
+    if let Some(worker) = server.host.memory_worker.as_ref() {
         let pending = worker.take_pending();
         if pending > 0 {
             sink.notification(ServerNotification::ConsolidationCompleted(
@@ -70,9 +70,9 @@ pub(crate) async fn execute_turn(
     }
 
     let mut task = match &origin {
-        Origin::Task(row, _) => server.tasks.get(&row.task_id).await,
+        Origin::Task(row, _) => server.engine.tasks.get(&row.task_id).await,
         Origin::Conversation(turn, _) if !turn.use_inline_task => Ok(None),
-        _ => server.tasks.active(&session_id).await,
+        _ => server.engine.tasks.active(&session_id).await,
     }
     .map_err(|e| ErrorObject {
         code: codes::INTERNAL_ERROR,
@@ -148,7 +148,7 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
         crate::task::integration::require_integrated(server, &selected.id).await?;
         task = Some(
             jeeves_runtime::lifecycle::admission_candidate(
-                &server.pool,
+                &server.engine.pool,
                 &selected.id,
                 dispatch.is_some(),
             )
@@ -190,11 +190,12 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
     let run_id = if let Some(task) = &task {
         input.pin_attachments(server).await?;
         let target = server
+            .host
             .notifier
             .as_ref()
             .and_then(|notifier| notifier.delivery_target());
         jeeves_runtime::lifecycle::admit(
-            &server.pool,
+            &server.engine.pool,
             jeeves_state::admission::TaskRunAdmission {
                 task_id: &task.id,
                 session_id: &session_id,
@@ -203,7 +204,7 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
 
                 expected_status: task.status,
                 lease_owner: dispatch.as_ref().map(|(_, owner)| *owner),
-                notify_requested: server.notifier.is_some(),
+                notify_requested: server.host.notifier.is_some(),
                 notify_target: target.as_deref(),
             },
             &params.message,
@@ -211,7 +212,7 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
         )
         .await
         .map_err(crate::rpc_error::internal)?;
-        if let Ok(Some(row)) = server.tasks.get(&task.id).await {
+        if let Ok(Some(row)) = server.engine.tasks.get(&task.id).await {
             crate::task::notify(sink, &row, None);
         }
         Some(turn_id.clone())

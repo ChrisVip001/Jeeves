@@ -216,7 +216,8 @@ pub(crate) async fn act_window(
 
 impl Server {
     async fn desktop_task(&self, task: &str) -> Result<jeeves_state::TaskRow> {
-        self.tasks
+        self.engine
+            .tasks
             .get(task)
             .await?
             .ok_or_else(|| anyhow!("Unknown task"))
@@ -233,8 +234,9 @@ impl Server {
         self.desktop_task(&p.task_id).await?;
         let rows:Vec<(String,String,String)> = sqlx::query_as(
             "SELECT id,status,action FROM desktop_receipts WHERE task_id=? ORDER BY rowid DESC LIMIT 20"
-        ).bind(&p.task_id).fetch_all(&self.pool).await?;
+        ).bind(&p.task_id).fetch_all(&self.engine.pool).await?;
         let lease = self
+            .host
             .browser
             .desktop
             .window(&p.task_id)
@@ -266,20 +268,20 @@ impl Server {
         let window = {
             let control = self.session_write_lock(&format!("task-control:{}", p.task_id));
             let _control = control.lock().await;
-            let pending = self.browser.executor_gate.lock().await;
-            self.browser.admitted_generation(*pending).await?;
+            let pending = self.host.browser.executor_gate.lock().await;
+            self.host.browser.admitted_generation(*pending).await?;
             let task = self.active_desktop_task(&p.task_id).await?;
             let owner = task
                 .session_id
                 .as_deref()
-                .map(|s| self.permissions.owner(s))
+                .map(|s| self.host.permissions.owner(s))
                 .transpose()
                 .map_err(anyhow::Error::msg)?;
             let helper = self
                 .settings()
                 .desktop_helper
                 .ok_or_else(|| anyhow!("Desktop helper is not installed"))?;
-            let mut live = self.browser.desktop.0.lock().expect("window lock");
+            let mut live = self.host.browser.desktop.0.lock().expect("window lock");
             ensure!(
                 live.is_none(),
                 "Take over the selected window before selecting another"
@@ -301,6 +303,7 @@ impl Server {
         };
         let mut state = window.state.lock().await;
         let result = self
+            .host
             .browser
             .desktop
             .exchange(&window, Cmd::Select)
@@ -310,7 +313,7 @@ impl Server {
             Ok(mut observation) => {
                 window.selected.get_or_init(|| ());
                 crate::control_lease::upsert(
-                    &self.pool,
+                    &self.engine.pool,
                     &window.lease.lease_id,
                     &window.task,
                     window.owner.as_deref(),
@@ -324,34 +327,42 @@ impl Server {
                 Ok(observation)
             }
             Err(error) => {
-                crate::control_lease::revoke_task(&self.pool, &window.task, "selection failed")
-                    .await?;
-                self.browser.desktop.retire(&window).await?;
+                crate::control_lease::revoke_task(
+                    &self.engine.pool,
+                    &window.task,
+                    "selection failed",
+                )
+                .await?;
+                self.host.browser.desktop.retire(&window).await?;
                 Err(error)
             }
         }
     }
     pub(crate) async fn desktop_observe(&self, p: TaskGetParams) -> Result<DesktopObservation> {
         self.active_desktop_task(&p.task_id).await?;
-        let w = self.browser.desktop.window(&p.task_id)?;
-        observe_window(&self.browser.desktop, &w).await
+        let w = self.host.browser.desktop.window(&p.task_id)?;
+        observe_window(&self.host.browser.desktop, &w).await
     }
     pub(crate) async fn desktop_act(&self, p: DesktopActParams) -> Result<DesktopObservation> {
-        let w = self.browser.desktop.window(&p.task_id)?;
+        let w = self.host.browser.desktop.window(&p.task_id)?;
         self.active_desktop_task(&p.task_id).await?;
         act_window(
-            &self.pool,
-            &self.browser.desktop,
-            &self.browser.executor_gate,
+            &self.engine.pool,
+            &self.host.browser.desktop,
+            &self.host.browser.executor_gate,
             &w,
             p,
         )
         .await
     }
     pub(crate) async fn desktop_takeover(&self, p: TaskGetParams) -> Result<DesktopStatus> {
-        let _gate = self.browser.executor_gate.lock().await;
-        crate::control_lease::revoke_task(&self.pool, &p.task_id, "human takeover").await?;
-        self.browser.desktop.revoke(Some(&p.task_id), None).await?;
+        let _gate = self.host.browser.executor_gate.lock().await;
+        crate::control_lease::revoke_task(&self.engine.pool, &p.task_id, "human takeover").await?;
+        self.host
+            .browser
+            .desktop
+            .revoke(Some(&p.task_id), None)
+            .await?;
         self.desktop_status(p).await
     }
 }

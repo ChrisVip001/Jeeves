@@ -107,7 +107,7 @@ pub(super) async fn quota(server: &Server) -> Result<()> {
         "SELECT count(*) FROM model_requests WHERE purpose='responsibility'
          AND created_at >= datetime('now','-24 hours')",
     )
-    .fetch_one(&server.pool)
+    .fetch_one(&server.engine.pool)
     .await?;
     ensure!(
         requests < 24,
@@ -166,7 +166,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
             );
             let resolved = input.server.resolved().context("Model is unavailable")?;
             let metered = crate::turn::meter::metered(
-                &input.server.pool,
+                &input.server.engine.pool,
                 &resolved,
                 crate::MAIN_SESSION,
                 input.wake_key,

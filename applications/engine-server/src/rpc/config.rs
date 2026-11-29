@@ -95,6 +95,7 @@ pub(super) async fn route(
         methods::MODEL_LIST => {
             let p: ModelListParams = parse(params, method)?;
             let data = server
+                .host
                 .catalog
                 .entries()
                 .iter()

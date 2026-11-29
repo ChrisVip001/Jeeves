@@ -30,7 +30,13 @@ pub(crate) struct TurnFrame<'a> {
 /// it chose one that has since disappeared — a vanished directory must not silently become "the
 /// process cwd": that would turn a missing workspace into writes landing somewhere unexpected.
 pub(crate) async fn session_cwd(server: &Server, session_id: &str) -> Option<std::path::PathBuf> {
-    let row = server.chat.session(session_id).await.ok().flatten()?;
+    let row = server
+        .engine
+        .chat
+        .session(session_id)
+        .await
+        .ok()
+        .flatten()?;
     let cwd = row.cwd?;
     let path = std::path::PathBuf::from(&cwd);
     if !path.is_dir() {
@@ -123,8 +129,8 @@ pub(super) async fn retrieve_memory(
         tokio::time::timeout(
             PRELOOP_TIMEOUT,
             jeeves_memory::retrieve_context(
-                &server.facts,
-                &server.episodes,
+                &server.engine.facts,
+                &server.engine.episodes,
                 &query,
                 settings.retrieval_top_k.max(1) as u32,
             ),

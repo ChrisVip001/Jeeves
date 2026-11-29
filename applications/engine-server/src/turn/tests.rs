@@ -103,7 +103,7 @@ async fn delegated_model_requests_use_the_same_output_policy() {
     ]));
     let server = server(mock.clone()).await;
     {
-        let mut settings = server.settings.write().unwrap();
+        let mut settings = server.host.settings.write().unwrap();
         settings.delegate_enabled = true;
         settings.context_window = Some(8192);
     }
@@ -201,28 +201,29 @@ async fn memory_index_failure_does_not_block_the_turn() {
     let server = server(mock.clone()).await;
     let message = "fixture memory lookup";
     server
+        .engine
         .episodes
         .add("2026-11-19", "fixture memory lookup episode")
         .await
         .unwrap();
     sqlx::query("DROP TABLE facts_fts")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
-    assert!(server.facts.search(message, 4).await.is_err());
+    assert!(server.engine.facts.search(message, 4).await.is_err());
     assert!(
-        jeeves_memory::retrieve_context(&server.facts, &server.episodes, message, 4)
+        jeeves_memory::retrieve_context(&server.engine.facts, &server.engine.episodes, message, 4)
             .await
             .unwrap()
             .contains("fixture memory lookup episode"),
         "fact lookup failure must not discard available episodes"
     );
     sqlx::query("DROP TABLE episodes_fts")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     assert!(
-        jeeves_memory::retrieve_context(&server.facts, &server.episodes, message, 4)
+        jeeves_memory::retrieve_context(&server.engine.facts, &server.engine.episodes, message, 4)
             .await
             .is_err()
     );
@@ -258,17 +259,23 @@ async fn memory_index_failure_does_not_block_the_turn() {
 async fn a_failed_episode_lookup_keeps_available_facts() {
     let server = server(Arc::new(Mock::new(vec![]))).await;
     server
+        .engine
         .facts
         .add("fixture", "fixture recall", "user", "user")
         .await
         .unwrap();
     sqlx::query("DROP TABLE episodes_fts")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
-    let text = jeeves_memory::retrieve_context(&server.facts, &server.episodes, "fixture", 4)
-        .await
-        .unwrap();
+    let text = jeeves_memory::retrieve_context(
+        &server.engine.facts,
+        &server.engine.episodes,
+        "fixture",
+        4,
+    )
+    .await
+    .unwrap();
     assert!(text.contains("fixture recall"));
 }
 
@@ -290,7 +297,7 @@ async fn a_broken_mcp_server_still_leaves_the_builtin_tools() {
     };
     let server = Server::boot(pool, settings).await;
 
-    let names = server.tools.names();
+    let names = server.host.tools.names();
     assert!(names.contains(&"memory"), "{names:?}");
     assert!(
         !names.iter().any(|name| name.starts_with("ghost")),
@@ -322,7 +329,7 @@ async fn an_mcp_server_next_to_home_lands_in_the_tool_table() {
     };
     let server = Server::boot(pool, settings).await;
 
-    let names = server.tools.names();
+    let names = server.host.tools.names();
     assert!(
         names.contains(&"demo_echo"),
         "MCP tools enter the table with their server name as prefix: {names:?}"
@@ -681,6 +688,7 @@ async fn a_context_overflow_is_compacted_and_retried_exactly_once() {
     let server = server(mock.clone()).await;
     for i in 0..4 {
         server
+            .engine
             .chat
             .append_exchange(
                 &format!("question {i}"),
@@ -725,6 +733,7 @@ async fn a_context_overflow_is_compacted_and_retried_exactly_once() {
     );
     assert!(
         server
+            .engine
             .chat
             .load_rollup("test")
             .await
@@ -740,10 +749,11 @@ async fn precompaction_prepares_the_summary_once() {
         "a summary of the earlier conversation.",
     ))]));
     let server = server(mock.clone()).await;
-    server.settings.write().unwrap().compact_threshold = 0.4;
+    server.host.settings.write().unwrap().compact_threshold = 0.4;
     let long = "word ".repeat(600);
     for i in 0..12 {
         server
+            .engine
             .chat
             .append_exchange(
                 &format!("q{i} {long}"),
@@ -759,6 +769,7 @@ async fn precompaction_prepares_the_summary_once() {
     crate::turn::history::precompact(&server, &resolved, "test").await;
     assert!(
         server
+            .engine
             .chat
             .load_rollup("test")
             .await
@@ -950,7 +961,7 @@ async fn a_rate_limited_call_is_retried_and_reported_in_the_meta() {
          FROM model_attempts a JOIN model_requests r ON r.id=a.request_id
          WHERE r.purpose='execution' ORDER BY a.id",
     )
-    .fetch_all(&server.pool)
+    .fetch_all(&server.engine.pool)
     .await
     .unwrap();
     assert_eq!(attempts.len(), 2);
@@ -1233,6 +1244,7 @@ async fn the_session_working_directory_is_used_when_the_turn_names_none() {
     let cwd = std::env::temp_dir();
     let cwd_text = cwd.to_string_lossy().into_owned();
     server
+        .engine
         .chat
         .create_session("s1", None, Some(cwd_text.as_str()))
         .await
@@ -1261,6 +1273,7 @@ async fn a_vanished_session_directory_is_not_silently_replaced() {
     let work = tempfile::tempdir().expect("temporary directory");
     let path = work.path().to_string_lossy().to_string();
     server
+        .engine
         .chat
         .create_session("s1", None, Some(&path))
         .await
@@ -1387,7 +1400,7 @@ async fn follow_up_needs_a_turn_in_flight_and_counts_the_line() {
         server.follow_up("test", "the third thing").await,
         crate::FollowUp::Queued(2)
     ));
-    assert_eq!(server.queue.count("test").await.expect("count"), 2);
+    assert_eq!(server.engine.queue.count("test").await.expect("count"), 2);
     assert!(
         matches!(
             server.follow_up("other", "unrelated").await,
@@ -1417,6 +1430,7 @@ async fn a_queued_message_becomes_its_own_turn_when_the_session_frees_up() {
     let mut rows = Vec::new();
     for _ in 0..200 {
         rows = server
+            .engine
             .chat
             .messages("test", None, 50)
             .await
@@ -1440,7 +1454,7 @@ async fn a_queued_message_becomes_its_own_turn_when_the_session_frees_up() {
         "first in, first out"
     );
     assert_eq!(
-        server.queue.count("test").await.expect("count"),
+        server.engine.queue.count("test").await.expect("count"),
         0,
         "everything has run"
     );
@@ -1479,6 +1493,7 @@ async fn a_finished_turn_lands_in_the_ledger() {
     while rx.try_recv().is_ok() {}
 
     let turns = server
+        .engine
         .ledger
         .turns("test", 10)
         .await
@@ -1494,6 +1509,7 @@ async fn a_finished_turn_lands_in_the_ledger() {
     );
 
     let entries = server
+        .engine
         .ledger
         .entries("test", &turns[0].turn_id)
         .await
@@ -1508,6 +1524,7 @@ async fn a_finished_turn_lands_in_the_ledger() {
     );
     assert!(
         server
+            .engine
             .ledger
             .verify("test", &turns[0].turn_id)
             .await
@@ -1944,21 +1961,23 @@ async fn interrupted_queue_claim_is_visible_and_is_not_replayed() {
     let mock = Mock::new(Vec::new());
     let server = server(Arc::new(mock)).await;
     server
+        .engine
         .queue
         .push("test", "uncertain instruction")
         .await
         .unwrap();
-    let claim = server.queue.pop("test").await.unwrap().unwrap();
+    let claim = server.engine.queue.pop("test").await.unwrap().unwrap();
     server.restore_tasks().await;
-    let rows = server.chat.messages("test", None, 50).await.unwrap();
+    let rows = server.engine.chat.messages("test", None, 50).await.unwrap();
     assert!(rows.iter().any(|row| row.content == claim.message));
     assert!(
         rows.iter()
             .any(|row| row.content.contains("outcome is unknown"))
     );
-    assert!(server.queue.pop("test").await.unwrap().is_none());
+    assert!(server.engine.queue.pop("test").await.unwrap().is_none());
     assert!(
         server
+            .engine
             .queue
             .reconcile_interrupted()
             .await
@@ -2042,6 +2061,7 @@ async fn an_unnamed_session_is_titled_once_after_its_first_exchange() {
     ))]));
     let server = server(mock.clone()).await;
     server
+        .engine
         .chat
         .append_exchange(
             "my postgres pool keeps running out, log below ...",
@@ -2054,7 +2074,7 @@ async fn an_unnamed_session_is_titled_once_after_its_first_exchange() {
         .expect("write the session");
     let resolved = server.resolved().expect("a model is configured");
     crate::turn::title::name_session(&server, &resolved, "test").await;
-    let row = server.chat.session("test").await.unwrap().unwrap();
+    let row = server.engine.chat.session("test").await.unwrap().unwrap();
     assert_eq!(row.title, "Postgres pool exhaustion");
     let request = mock.received.lock().unwrap()[0].clone();
     assert_eq!(request.model, "test-small", "titles use the small model");
@@ -2169,7 +2189,7 @@ async fn repeated_wire_ids_in_later_model_steps_keep_distinct_operations() {
     .unwrap();
     let rows: Vec<(String, String, String)> =
         sqlx::query_as("SELECT id,tool_use_id,status FROM tool_operations ORDER BY rowid")
-            .fetch_all(&server.pool)
+            .fetch_all(&server.engine.pool)
             .await
             .unwrap();
     assert_eq!(rows.len(), 2);

@@ -97,6 +97,7 @@ async fn human_memory_validity_and_provenance_round_trip() {
     )
     .await;
     let (row, _) = server
+        .engine
         .facts
         .add_consolidated_from("alex", "likes tea", "user", &["chat:1@digest".into()])
         .await
@@ -119,7 +120,15 @@ async fn human_memory_validity_and_provenance_round_trip() {
         panic!("Expected response");
     };
     assert_eq!(value["changed"], true);
-    assert!(server.facts.search("tea", 10).await.unwrap().is_empty());
+    assert!(
+        server
+            .engine
+            .facts
+            .search("tea", 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     let params = serde_json::json!({"factId":row.id});
     let result = super::dispatch(
         &server,
@@ -137,6 +146,7 @@ async fn human_memory_validity_and_provenance_round_trip() {
     assert_eq!(value["validUntil"], "2000-01-01T00:00:00+00:00");
     assert_eq!(value["validityOrigin"], "human");
     server
+        .engine
         .chat
         .append_exchange("I feel tired today.", "I hear you.", "chat", "test", None)
         .await
@@ -153,6 +163,7 @@ async fn human_memory_validity_and_provenance_round_trip() {
         ttl_hours: 3,
     };
     let (temporary, _) = server
+        .engine
         .facts
         .add_transient_from(
             "user",

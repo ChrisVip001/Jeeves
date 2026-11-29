@@ -47,10 +47,14 @@ pub(crate) fn start(
 }
 
 pub(crate) async fn flush(server: &Server) {
-    let _guard = server.completion_lock.lock().await;
-    crate::schedule_output::deliver(&server.completions.schedules(), &server.settings().home).await;
-    if let Some(notifier) = &server.notifier {
-        deliver(&server.completions, notifier.as_ref()).await;
+    let _guard = server.engine.completion_lock.lock().await;
+    crate::schedule_output::deliver(
+        &server.engine.completions.schedules(),
+        &server.settings().home,
+    )
+    .await;
+    if let Some(notifier) = &server.host.notifier {
+        deliver(&server.engine.completions, notifier.as_ref()).await;
     }
 }
 

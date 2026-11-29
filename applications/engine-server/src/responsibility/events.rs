@@ -92,7 +92,7 @@ pub(super) async fn latest(
 ) -> anyhow::Result<Option<(String, Option<String>)>> {
     Ok(sqlx::query_as("SELECT fields,event_id FROM responsibility_event_samples WHERE source=? AND event_type=? AND sampled_ms>?")
         .bind(source).bind(event_type).bind(Utc::now().timestamp_millis()-i64::from(max_age_seconds)*1000)
-        .fetch_optional(&server.pool).await?)
+        .fetch_optional(&server.engine.pool).await?)
 }
 
 fn field_matches(field: Field, v: &serde_json::Value) -> bool {
@@ -148,6 +148,7 @@ pub(crate) async fn admit(
     }
     let fingerprint = super::sha256_hex(&format!("{occurred}:{body}"));
     let mut tx = server
+        .engine
         .pool
         .begin_with("BEGIN IMMEDIATE")
         .await

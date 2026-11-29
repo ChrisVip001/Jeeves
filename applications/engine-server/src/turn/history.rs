@@ -159,13 +159,18 @@ pub(super) async fn load_history(
 /// bounded; the monotonic save guard keeps a late run from undoing a newer summary.
 pub(super) async fn precompact(server: &Server, resolved: &Resolved, session_id: &str) {
     let settings = server.settings();
-    let factor = server.chat.context_factor(session_id).await.unwrap_or(None);
+    let factor = server
+        .engine
+        .chat
+        .context_factor(session_id)
+        .await
+        .unwrap_or(None);
     let budget = (budget_tokens(resolved, &settings, factor) as f64 * 0.9) as usize;
     let budget = budget.saturating_sub(SUMMARY_RESERVE_TOKENS).max(1024);
     let lock = server.session_write_lock(session_id);
     let _guard = lock.lock().await;
     let work = load_history(
-        &server.chat,
+        &server.engine.chat,
         resolved,
         session_id,
         settings.history_turns,

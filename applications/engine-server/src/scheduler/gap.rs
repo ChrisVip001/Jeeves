@@ -65,7 +65,7 @@ pub(super) async fn record_skips(
         .bind(&job.name)
         .bind(reason)
         .bind(serde_json::to_string(&minutes)?)
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await?;
     }
     Ok(())

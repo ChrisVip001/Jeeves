@@ -3,13 +3,13 @@ use crate::{EventSink, Server};
 use jeeves_state::{RunStatus, TaskStatus};
 
 async fn checkpoint(server: &Server, turn_id: &str, status: &str) {
-    if let Err(error) = server.checkpoints.finish(turn_id, status).await {
+    if let Err(error) = server.engine.checkpoints.finish(turn_id, status).await {
         eprintln!("(jeeves) failed turn checkpoint could not be closed: {error}");
     }
 }
 async fn close_run(server: &Server, id: Option<&str>, status: RunStatus, reason: &str) {
     if let Some(id) = id
-        && let Err(error) = server.runs.close(id, status, Some(reason)).await
+        && let Err(error) = server.engine.runs.close(id, status, Some(reason)).await
     {
         eprintln!("(jeeves) failed run could not be closed: {error}");
     }
@@ -30,7 +30,7 @@ pub(crate) async fn finish(
     };
     let control = server.session_write_lock(&format!("task-control:{task_id}"));
     let _control = control.lock().await;
-    let task = match server.tasks.get(task_id).await {
+    let task = match server.engine.tasks.get(task_id).await {
         Ok(Some(task)) => task,
         outcome => {
             eprintln!(
@@ -54,12 +54,14 @@ pub(crate) async fn finish(
     let charged = async {
         if let Some(run) = run_id {
             server
+                .engine
                 .usage
                 .charge_pending(None, Some(run))
                 .await
                 .map_err(|e| e.to_string())?;
         }
         if let Some(row) = server
+            .engine
             .checkpoints
             .get(turn_id)
             .await
@@ -76,6 +78,7 @@ pub(crate) async fn finish(
     .await;
     let charged = match charged {
         Ok(()) => server
+            .engine
             .usage
             .check_task_budget_evidence(task_id)
             .await
@@ -117,7 +120,12 @@ pub(crate) async fn finish(
         return;
     }
     if accounting_failed {
-        if let Err(error) = server.checkpoints.review(turn_id, run_id, message).await {
+        if let Err(error) = server
+            .engine
+            .checkpoints
+            .review(turn_id, run_id, message)
+            .await
+        {
             eprintln!("(jeeves) failed accounting review could not be committed: {error}");
         }
     } else {
@@ -125,7 +133,7 @@ pub(crate) async fn finish(
             checkpoint(server, turn_id, "abandoned").await;
         }
         if let Err(error) = jeeves_runtime::settlement::finish_receipt(
-            &server.pool,
+            &server.engine.pool,
             task_id,
             TaskStatus::Failed,
             Some(message),
@@ -138,7 +146,7 @@ pub(crate) async fn finish(
             eprintln!("(jeeves) turn failure could not be committed: {error}");
         }
     }
-    if let Ok(Some(task)) = server.tasks.get(task_id).await {
+    if let Ok(Some(task)) = server.engine.tasks.get(task_id).await {
         crate::task::notify(sink, &task, Some(message));
     }
 }

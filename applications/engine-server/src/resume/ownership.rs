@@ -9,14 +9,15 @@ pub(super) async fn can_resume(
     task: &TaskRow,
     expected: &str,
 ) -> bool {
-    let held = match crate::hosts::browser::is_held(&server.pool, &task.id).await {
+    let held = match crate::hosts::browser::is_held(&server.engine.pool, &task.id).await {
         Ok(held) => held,
         Err(error) => {
             eprintln!("(jeeves) browser hold could not be verified: {error}");
             return false;
         }
     };
-    match jeeves_runtime::lifecycle::check_owner(&server.pool, row, &task.id, expected, held).await
+    match jeeves_runtime::lifecycle::check_owner(&server.engine.pool, row, &task.id, expected, held)
+        .await
     {
         Ok(()) => true,
         Err(error) => {

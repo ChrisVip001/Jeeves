@@ -94,7 +94,7 @@ pub(super) fn validate_generic(sources: &[Source], options: &ResponsibilityDiges
 pub(super) fn preflight(server: &Server, sources: &[String]) -> Result<()> {
     let settings = server.settings();
     let tools = crate::enabled_tools(
-        &crate::connector_settings::apply(&settings.home, &server.tools),
+        &crate::connector_settings::apply(&settings.home, &server.host.tools),
         &settings,
     );
     for source in sources {
@@ -125,7 +125,7 @@ async fn read<T: serde::de::DeserializeOwned>(
 ) -> Result<T> {
     let settings = server.settings();
     let tools = crate::enabled_tools(
-        &crate::connector_settings::apply(&settings.home, &server.tools),
+        &crate::connector_settings::apply(&settings.home, &server.host.tools),
         &settings,
     );
     ensure!(
@@ -176,7 +176,7 @@ pub(crate) async fn render(
                 (format!("日历 / Calendar · {start} – {end} ({zone})"), items)
             }
             "openTasks" => {
-                let rows = server.tasks.list_active().await?;
+                let rows = server.engine.tasks.list_active().await?;
                 let mut items = rows
                     .iter()
                     .take(20)

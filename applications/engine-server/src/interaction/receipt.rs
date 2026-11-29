@@ -8,7 +8,7 @@ pub(crate) async fn replay(
     id: RequestId,
     sink: &EventSink,
 ) -> Result<(), ErrorObject> {
-    let receipt = jeeves_state::interactions::get(&server.pool, session, key)
+    let receipt = jeeves_state::interactions::get(&server.engine.pool, session, key)
         .await
         .map_err(internal)?;
     if receipt.input_json != input {
@@ -16,7 +16,7 @@ pub(crate) async fn replay(
     }
     if receipt.state == "claimed" {
         let rows: Vec<(String,String)> = sqlx::query_as("SELECT t.id,t.title FROM conversation_handoffs h JOIN agent_tasks t ON t.id=h.task_id WHERE h.session_id=? AND h.message_id=? UNION ALL SELECT t.id,t.title FROM task_amendments a JOIN agent_tasks t ON t.id=a.task_id WHERE t.session_id=? AND a.message_id=?")
-            .bind(session).bind(key).bind(session).bind(key).fetch_all(&server.pool).await.map_err(internal)?;
+            .bind(session).bind(key).bind(session).bind(key).fetch_all(&server.engine.pool).await.map_err(internal)?;
         if !rows.is_empty() {
             let p: InteractionStartParams = serde_json::from_str(input).map_err(internal)?;
             let tasks = rows
@@ -93,7 +93,7 @@ pub(crate) async fn started(
 ) -> Result<(), ErrorObject> {
     let event = ServerNotification::TurnStarted(started.clone());
     jeeves_state::interactions::record_start(
-        &server.pool,
+        &server.engine.pool,
         &started.session_id,
         &started.turn_id,
         &serde_json::to_string(&event).map_err(internal)?,
@@ -110,7 +110,7 @@ pub(crate) async fn started_tasks(
     turn: &str,
 ) -> Result<Vec<String>, ErrorObject> {
     sqlx::query_scalar("SELECT h.task_id FROM conversation_handoffs h JOIN interaction_receipts i ON i.session_id=h.session_id AND i.message_id=h.message_id WHERE i.session_id=? AND i.turn_id=? ORDER BY h.rowid")
-        .bind(session).bind(turn).fetch_all(&server.pool).await.map_err(internal)
+        .bind(session).bind(turn).fetch_all(&server.engine.pool).await.map_err(internal)
 }
 
 pub(super) async fn acknowledge(
@@ -156,7 +156,7 @@ pub(super) async fn acknowledge(
     ];
     let result = json!({"turnId":turn_id});
     jeeves_state::interactions::record_exchange(
-        &server.pool,
+        &server.engine.pool,
         jeeves_state::chat::Exchange {
             user: &p.message,
             steers: &[],
@@ -192,6 +192,7 @@ pub(super) async fn acknowledge(
         &reply,
     );
     if let Err(error) = server
+        .engine
         .ledger
         .append(&p.session_id, &turn_id, &entries, &p.message)
         .await

@@ -177,8 +177,8 @@ pub(in crate::interaction::tests) fn live_provider() -> (Resolved, Arc<Bounded>)
 type Trace = Arc<Mutex<Vec<Value>>>;
 
 fn tools(server: &mut Server, pool: &[Record], deep: bool) -> Trace {
-    let mut registry = (*server.tools).clone();
-    for name in server.tools.names() {
+    let mut registry = (*server.host.tools).clone();
+    for name in server.host.tools.names() {
         if !matches!(name, "search_web" | "fetch_url") && !(deep && name == "write_file") {
             registry = registry.without(name);
         }
@@ -287,7 +287,7 @@ fn tools(server: &mut Server, pool: &[Record], deep: bool) -> Trace {
         registry = registry.without("write_file");
         registry.register_exclusive(writer);
     }
-    server.tools = Arc::new(registry);
+    server.host.tools = Arc::new(registry);
     trace
 }
 
@@ -347,7 +347,7 @@ async fn deepseek_research_replay() {
     )
     .await;
     assert!(!workspace.join("report.md").exists());
-    let cp = server.checkpoints.get(&turn).await.unwrap().unwrap();
+    let cp = server.engine.checkpoints.get(&turn).await.unwrap().unwrap();
     assert!(cp.messages_json.contains(TRAFFIC));
     rpc(&server, "task/signal", json!({
         "conditionId":format!("{TASK}:input"),"source":"replay-fixture","eventKey":"continue","eventId":"one",
@@ -355,7 +355,7 @@ async fn deepseek_research_replay() {
     })).await.unwrap();
     let row = tokio::time::timeout(Duration::from_secs(140), async {
         loop {
-            let row = server.tasks.get(TASK).await.unwrap().unwrap();
+            let row = server.engine.tasks.get(TASK).await.unwrap().unwrap();
             if row.status.is_terminal() {
                 break row;
             }

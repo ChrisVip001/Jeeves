@@ -7,6 +7,7 @@ pub(crate) async fn list(
     session: &str,
 ) -> Result<ApprovalPendingResponse, ErrorObject> {
     if server
+        .engine
         .chat
         .session(session)
         .await
@@ -15,16 +16,17 @@ pub(crate) async fn list(
     {
         return Err(invalid("Conversation no longer exists"));
     }
-    let owner = server.permissions.owner(session).map_err(invalid)?;
+    let owner = server.host.permissions.owner(session).map_err(invalid)?;
     let mut owned = Vec::new();
     for (turn, execution, _) in server.active_turns(None) {
-        if server.permissions.owner(&execution).map_err(invalid)? == owner {
+        if server.host.permissions.owner(&execution).map_err(invalid)? == owner {
             owned.push((turn, execution));
         }
     }
     let mut requests = Vec::new();
     {
         let pending = server
+            .sessions
             .approvals
             .lock()
             .map_err(|_| invalid("Pending approvals unavailable"))?;
@@ -41,6 +43,7 @@ pub(crate) async fn list(
     let mut approvals = Vec::new();
     for (execution, request) in requests {
         let task = match server
+            .engine
             .tasks
             .by_turn(&request.turn_id)
             .await
@@ -67,6 +70,7 @@ pub(crate) async fn list(
         });
     }
     let leftovers: Vec<_> = server
+        .sessions
         .restored_approvals
         .lock()
         .map_err(|_| invalid("Pending approvals unavailable"))?
@@ -74,7 +78,12 @@ pub(crate) async fn list(
     let now = chrono::Utc::now().timestamp();
     for row in leftovers {
         if row.expires_at <= now
-            || server.permissions.owner(&row.session_id).map_err(invalid)? != owner
+            || server
+                .host
+                .permissions
+                .owner(&row.session_id)
+                .map_err(invalid)?
+                != owner
         {
             continue;
         }
@@ -121,6 +130,7 @@ pub(crate) async fn answer(
         .filter(|v| !v.is_empty())
         .unwrap_or(crate::server::controls::OWNER);
     let run = server
+        .engine
         .runs
         .for_turn(&p.turn_id)
         .await
@@ -148,6 +158,7 @@ pub(crate) async fn answer(
         None
     } else {
         server
+            .engine
             .approval_log
             .decided(&p.turn_id, &p.request_id)
             .await

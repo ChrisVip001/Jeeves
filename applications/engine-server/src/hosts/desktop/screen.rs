@@ -14,12 +14,12 @@ impl Server {
     pub(super) async fn screen_profile(&self) -> Result<Option<String>> {
         Ok(
             sqlx::query_scalar("SELECT profile_id FROM desktop_model WHERE id=1")
-                .fetch_one(&self.pool)
+                .fetch_one(&self.engine.pool)
                 .await?,
         )
     }
     fn screen_settings(&self, id: &str) -> Result<ModelProfile> {
-        models::find(&self.models.read().expect("models lock"), id)
+        models::find(&self.host.models.read().expect("models lock"), id)
             .cloned()
             .ok_or_else(|| anyhow!("Screen profile no longer exists"))
     }
@@ -29,13 +29,14 @@ impl Server {
         models::apply_profile(
             profile,
             &home,
-            &mut *self.secrets.lock().expect("secrets lock"),
+            &mut *self.host.secrets.lock().expect("secrets lock"),
             &mut settings,
         );
-        let resolved = jeeves_provider::resolve_screen(&settings, &self.catalog)
+        let resolved = jeeves_provider::resolve_screen(&settings, &self.host.catalog)
             .map_err(anyhow::Error::msg)?;
         ensure!(resolved.vision, "Select a vision-capable screen profile");
         let info = self
+            .host
             .catalog
             .lookup(&resolved.provider_id)
             .ok_or_else(|| anyhow!("Unknown screen provider"))?;
@@ -62,14 +63,14 @@ impl Server {
         if let Some(id) = &p.profile_id {
             self.screen_destination(&self.screen_settings(id)?)?;
         }
-        let w = self.browser.desktop.current();
+        let w = self.host.browser.desktop.current();
         let mut state = match w.as_ref() {
             Some(w) => Some(w.state.lock().await),
             None => None,
         };
         sqlx::query("UPDATE desktop_model SET profile_id=? WHERE id=1")
             .bind(p.profile_id)
-            .execute(&self.pool)
+            .execute(&self.engine.pool)
             .await?;
         if let Some(s) = state.as_mut() {
             s.frame = None;
@@ -79,7 +80,7 @@ impl Server {
     }
     pub(crate) async fn desktop_frame(&self, p: DesktopFrameParams) -> Result<DesktopFrame> {
         self.active_desktop_task(&p.task_id).await?;
-        let w = self.browser.desktop.window(&p.task_id)?;
+        let w = self.host.browser.desktop.window(&p.task_id)?;
         check_lease(&w, p.lease.as_ref())?;
         let mut state = w.state.lock().await;
         state.frame = None;
@@ -102,9 +103,10 @@ impl Server {
             Some((serde_json::to_string(&profile)?, resolved, destination))
         };
         let frame_id: String = sqlx::query_scalar("SELECT lower(hex(randomblob(16)))")
-            .fetch_one(&self.pool)
+            .fetch_one(&self.engine.pool)
             .await?;
         let jpeg = match self
+            .host
             .browser
             .desktop
             .exchange(
@@ -150,7 +152,7 @@ impl Server {
             "Confirm sharing the preview with its displayed destination"
         );
         let task = self.active_desktop_task(&p.task_id).await?;
-        let w = self.browser.desktop.window(&p.task_id)?;
+        let w = self.host.browser.desktop.window(&p.task_id)?;
         check_lease(&w, p.lease.as_ref())?;
         let mut state = w.state.lock().await;
         ensure!(
@@ -166,12 +168,12 @@ impl Server {
             serde_json::to_string(&self.screen_settings(&id)?)? == frame.profile,
             "Screen destination changed; preview again"
         );
-        let reply = self.browser.desktop.exchange(&w, Cmd::Observe).await?;
+        let reply = self.host.browser.desktop.exchange(&w, Cmd::Observe).await?;
         observed(reply, &mut state)?;
         let observation = state.observation.clone();
         drop(state);
         let mut stopped = w.worker.cancellation();
-        self.browser.desktop.check(&w)?;
+        self.host.browser.desktop.check(&w)?;
         let prompt = Message {
             role: Role::User,
             content: vec![
@@ -185,11 +187,11 @@ impl Server {
             ],
         };
         let run = match &task.current_turn_id {
-            Some(turn) => self.runs.for_turn(turn).await?,
+            Some(turn) => self.engine.runs.for_turn(turn).await?,
             None => None,
         };
         let model = crate::turn::meter::for_owner(
-            &self.pool,
+            &self.engine.pool,
             &frame.resolved,
             task.session_id.as_deref().unwrap_or(&task.id),
             &frame.id,

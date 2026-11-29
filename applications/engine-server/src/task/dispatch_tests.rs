@@ -70,6 +70,7 @@ async fn wait_finished(server: &Server, id: &str) {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if server
+                .engine
                 .tasks
                 .get(id)
                 .await
@@ -144,7 +145,7 @@ async fn a_task_delivers_past_chat_step_limits_without_a_follow_up() {
     .unwrap();
     let task = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let task = server.tasks.get(id).await.unwrap().unwrap();
+            let task = server.engine.tasks.get(id).await.unwrap().unwrap();
             if !matches!(task.status, TaskStatus::Pending | TaskStatus::Running) {
                 break task;
             }
@@ -154,7 +155,7 @@ async fn a_task_delivers_past_chat_step_limits_without_a_follow_up() {
     .await
     .unwrap();
     assert_eq!(task.status, TaskStatus::Done, "{:?}", task.suspend_reason);
-    assert_eq!(server.runs.count_by_task(id).await.unwrap(), 1);
+    assert_eq!(server.engine.runs.count_by_task(id).await.unwrap(), 1);
     assert_eq!(
         task.rounds_used, 2,
         "the work round plus one self-check round before delivery"
@@ -250,7 +251,7 @@ async fn queued_task_and_conversation_run_independently() {
     .unwrap()
     .unwrap();
     assert_eq!(
-        server.tasks.get(id).await.unwrap().unwrap().status,
+        server.engine.tasks.get(id).await.unwrap().unwrap().status,
         jeeves_state::TaskStatus::Running
     );
     let mut reply = None;
@@ -288,7 +289,10 @@ async fn queued_task_and_conversation_run_independently() {
     );
     model.release.notify_one();
     wait_finished(&server, id).await;
-    assert_eq!(server.runs.list_by_task(id, 10).await.unwrap().len(), 1);
+    assert_eq!(
+        server.engine.runs.list_by_task(id, 10).await.unwrap().len(),
+        1
+    );
     let requests = model.requests.lock().unwrap();
     assert!(requests[0].contains("Durable task handoff"));
     assert!(requests[0].contains("contract-proof.txt"));
@@ -349,6 +353,7 @@ async fn recovery_waits_for_a_live_channel_and_never_resubmits_claimed_work() {
     });
     assert_eq!(
         server
+            .engine
             .tasks
             .get("pending-task")
             .await
@@ -373,6 +378,7 @@ async fn recovery_waits_for_a_live_channel_and_never_resubmits_claimed_work() {
     );
     assert_eq!(
         server
+            .engine
             .tasks
             .get("unknown-task")
             .await
@@ -383,6 +389,7 @@ async fn recovery_waits_for_a_live_channel_and_never_resubmits_claimed_work() {
     );
     assert_eq!(
         server
+            .engine
             .runs
             .list_by_task("unknown-task", 10)
             .await
@@ -445,7 +452,10 @@ async fn a_queued_pause_survives_until_explicit_resume() {
     assert_eq!(resumed["task"]["status"], "pending");
     drop(guard);
     wait_finished(&server, id).await;
-    assert_eq!(server.runs.list_by_task(id, 10).await.unwrap().len(), 1);
+    assert_eq!(
+        server.engine.runs.list_by_task(id, 10).await.unwrap().len(),
+        1
+    );
 }
 
 #[tokio::test]
@@ -518,6 +528,7 @@ async fn human_control_wins_while_recovery_waits_for_the_worker() {
         let lock = server.session_write_lock("background-task-worker");
         let guard = lock.lock().await;
         server
+            .engine
             .tasks
             .create(jeeves_state::NewTask {
                 id: "recover",
@@ -547,6 +558,7 @@ async fn human_control_wins_while_recovery_waits_for_the_worker() {
                 .unwrap()
         );
         server
+            .engine
             .runs
             .start(
                 &row.turn_id,
@@ -557,11 +569,13 @@ async fn human_control_wins_while_recovery_waits_for_the_worker() {
             .await
             .unwrap();
         server
+            .engine
             .tasks
             .set_running("recover", &row.turn_id)
             .await
             .unwrap();
         server
+            .engine
             .checkpoints
             .save_round(
                 &row.turn_id,
@@ -576,7 +590,13 @@ async fn human_control_wins_while_recovery_waits_for_the_worker() {
             .await
             .unwrap();
         let (sink, mut receiver) = EventSink::channel();
-        let checkpoint = server.checkpoints.get(&row.turn_id).await.unwrap().unwrap();
+        let checkpoint = server
+            .engine
+            .checkpoints
+            .get(&row.turn_id)
+            .await
+            .unwrap()
+            .unwrap();
         let owners = Arc::strong_count(&lock);
         let mut recovery = Box::pin(crate::resume::resume_turn(&server, &sink, checkpoint, None));
         tokio::select! {
@@ -604,7 +624,7 @@ async fn human_control_wins_while_recovery_waits_for_the_worker() {
             ));
         }
         assert!(mock.received.lock().unwrap().is_empty());
-        let task = server.tasks.get("recover").await.unwrap().unwrap();
+        let task = server.engine.tasks.get("recover").await.unwrap().unwrap();
         assert_eq!(
             task.status,
             if action == "task/cancel" {
@@ -663,7 +683,16 @@ async fn a_second_worker_runs_a_task_while_the_first_slot_is_busy() {
         .await
         .unwrap();
     wait_finished(&server, &id).await;
-    assert_eq!(server.runs.list_by_task(&id, 10).await.unwrap().len(), 1);
+    assert_eq!(
+        server
+            .engine
+            .runs
+            .list_by_task(&id, 10)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[tokio::test]
@@ -685,6 +714,7 @@ async fn one_worker_leaves_the_second_task_waiting() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(
         !server
+            .engine
             .tasks
             .get(&id)
             .await
@@ -701,6 +731,7 @@ async fn one_worker_leaves_the_second_task_waiting() {
 async fn an_expired_lease_without_a_checkpoint_goes_to_review_once() {
     let (_home, server) = boot_with_workers(2, 0).await;
     server
+        .engine
         .tasks
         .create(jeeves_state::NewTask {
             id: "stuck",
@@ -716,7 +747,7 @@ async fn an_expired_lease_without_a_checkpoint_goes_to_review_once() {
         })
         .await
         .unwrap();
-    let queue = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone());
+    let queue = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone());
     queue.enqueue("stuck", "work").await.unwrap();
     queue
         .claim_leased("worker-9:1", -1, 2)
@@ -726,9 +757,10 @@ async fn an_expired_lease_without_a_checkpoint_goes_to_review_once() {
     let (sink, _events) = EventSink::channel();
     super::dispatch::sweep(&server, &sink).await;
     super::dispatch::sweep(&server, &sink).await;
-    let task = server.tasks.get("stuck").await.unwrap().unwrap();
+    let task = server.engine.tasks.get("stuck").await.unwrap().unwrap();
     assert_eq!(task.status, jeeves_state::TaskStatus::NeedsAttention);
     let expiries = server
+        .engine
         .events
         .list("stuck", 50)
         .await
@@ -743,6 +775,7 @@ async fn an_expired_lease_without_a_checkpoint_goes_to_review_once() {
 async fn a_held_task_is_not_resumed_by_crash_recovery() {
     let (_home, server) = boot_with_workers(1, 0).await;
     server
+        .engine
         .tasks
         .create(jeeves_state::NewTask {
             id: "held",
@@ -758,7 +791,7 @@ async fn a_held_task_is_not_resumed_by_crash_recovery() {
         })
         .await
         .unwrap();
-    let queue = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone());
+    let queue = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone());
     let row = queue.enqueue("held", "work").await.unwrap();
     queue.claim_leased("worker", 60, 1).await.unwrap();
     assert!(
@@ -772,6 +805,7 @@ async fn a_held_task_is_not_resumed_by_crash_recovery() {
             .unwrap()
     );
     server
+        .engine
         .runs
         .start(
             &row.turn_id,
@@ -782,11 +816,13 @@ async fn a_held_task_is_not_resumed_by_crash_recovery() {
         .await
         .unwrap();
     server
+        .engine
         .tasks
         .set_running("held", &row.turn_id)
         .await
         .unwrap();
     server
+        .engine
         .checkpoints
         .save_round(
             &row.turn_id,
@@ -801,7 +837,7 @@ async fn a_held_task_is_not_resumed_by_crash_recovery() {
         .await
         .unwrap();
     sqlx::query("INSERT INTO browser_holds(task_id,url) VALUES('held','https://example.com')")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     let (sink, _events) = EventSink::channel();
@@ -809,6 +845,7 @@ async fn a_held_task_is_not_resumed_by_crash_recovery() {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let status = server
+                .engine
                 .checkpoints
                 .get(&row.turn_id)
                 .await

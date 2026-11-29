@@ -61,7 +61,7 @@ async fn a_completion_notice_observes_the_committed_task_outcome() {
         task_id: task.id,
         statuses: Mutex::new(vec![]),
     });
-    server.notifier = Some(observer.clone());
+    server.host.notifier = Some(observer.clone());
     let (sink, _receiver) = EventSink::channel();
     crate::run_turn(
         &server,
@@ -118,7 +118,7 @@ async fn failed_completion_commit_cannot_return_a_successful_turn() {
         task_id: task.id.clone(),
         statuses: Mutex::new(vec![]),
     });
-    server.notifier = Some(observer.clone());
+    server.host.notifier = Some(observer.clone());
     sqlx::query("CREATE TRIGGER fail_done BEFORE INSERT ON task_completions WHEN NEW.status='done' BEGIN SELECT RAISE(FAIL,'injected completion failure'); END").execute(&pool).await.unwrap();
     let (sink, _receiver) = EventSink::channel();
     let error = crate::run_turn(
@@ -135,11 +135,18 @@ async fn failed_completion_commit_cannot_return_a_successful_turn() {
     .unwrap_err();
     assert!(error.message.contains("completion is not confirmed"));
     assert_eq!(
-        server.tasks.get(&task.id).await.unwrap().unwrap().status,
+        server
+            .engine
+            .tasks
+            .get(&task.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         jeeves_state::TaskStatus::NeedsAttention
     );
     assert!(observer.statuses.lock().unwrap().is_empty());
-    let notices = server.completions.pending().await.unwrap();
+    let notices = server.engine.completions.pending().await.unwrap();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].status, "needs_attention");
 }

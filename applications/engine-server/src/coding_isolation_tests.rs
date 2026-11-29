@@ -43,13 +43,16 @@ async fn ordinary_sessions_keep_shared_writes_but_coding_commands_and_checks_sta
     let ordinary = server.tool_ctx("ordinary", Some(root.to_owned()), None);
     let args = json!({"path":shared_file,"content":"ordinary"});
     let result = server
+        .host
         .tools
         .execute(ordinary.clone(), "write_file", args)
         .await;
     assert!(shared_file.is_file(), "{result}");
     let mut ctx = server.tool_ctx("coding", Some(root.to_owned()), None);
-    ctx.worktree =
-        crate::task::worktree::owned(home.path(), server.tasks.get(id).await.unwrap().as_ref());
+    ctx.worktree = crate::task::worktree::owned(
+        home.path(),
+        server.engine.tasks.get(id).await.unwrap().as_ref(),
+    );
     for (name, args) in [
         ("write_file", json!({"path":shared_file,"content":"coding"})),
         (
@@ -61,7 +64,7 @@ async fn ordinary_sessions_keep_shared_writes_but_coding_commands_and_checks_sta
             json!({"patch":format!("*** Begin Patch\n*** Add File: {}\n+coding\n*** End Patch",shared_file.display())}),
         ),
     ] {
-        let result = server.tools.execute(ctx.clone(), name, args).await;
+        let result = server.host.tools.execute(ctx.clone(), name, args).await;
         assert!(result.starts_with("Error:"), "{name}: {result}");
     }
     if !jeeves_tools::exec::sandbox_available() {
@@ -69,6 +72,7 @@ async fn ordinary_sessions_keep_shared_writes_but_coding_commands_and_checks_sta
     }
     let job_cmd = format!("printf coding > '{}'", shared_file.display());
     let result = server
+        .host
         .tools
         .execute(ctx.clone(), "run_command", json!({"command":job_cmd}))
         .await;
@@ -79,12 +83,14 @@ async fn ordinary_sessions_keep_shared_writes_but_coding_commands_and_checks_sta
     );
     assert_eq!(std::fs::read_to_string(&shared_file).unwrap(), "ordinary");
     server
+        .engine
         .runs
         .start("fixture-run", id, Some("coding"), None)
         .await
         .unwrap();
     ctx.task_run_id = Some("fixture-run".into());
     let result = server
+        .host
         .tools
         .execute(
             ctx.clone(),
@@ -93,11 +99,12 @@ async fn ordinary_sessions_keep_shared_writes_but_coding_commands_and_checks_sta
         )
         .await;
     assert!(result.starts_with("Running in the background:"), "{result}");
-    let jobs = server.jobs.as_ref().unwrap();
+    let jobs = server.host.jobs.as_ref().unwrap();
     let job = jobs.list("coding").pop().unwrap();
     let failed = jobs.output("coding", &job.id, 0, true).await.unwrap();
     assert_ne!(failed.exit_code, Some(0));
     let repeat = server
+        .host
         .tools
         .execute(
             ctx.clone(),
@@ -110,6 +117,7 @@ async fn ordinary_sessions_keep_shared_writes_but_coding_commands_and_checks_sta
 
     assert_eq!(std::fs::read_to_string(&shared_file).unwrap(), "ordinary");
     let result = server
+        .host
         .tools
         .execute(
             ctx,
@@ -129,7 +137,7 @@ async fn ordinary_sessions_keep_shared_writes_but_coding_commands_and_checks_sta
         std::fs::read_to_string(root.join("result.txt")).unwrap(),
         "fixture"
     );
-    let artifacts = server.artifacts.list(id, 10).await.unwrap();
+    let artifacts = server.engine.artifacts.list(id, 10).await.unwrap();
     assert!(artifacts.iter().any(|a| {
         a.path.ends_with(".diff")
             && std::fs::read_to_string(&a.path)
@@ -164,7 +172,7 @@ async fn child(server: &Server, parent: &Value, file: &str, body: &str) -> (Valu
     .unwrap();
     sqlx::query("UPDATE agent_tasks SET status='done' WHERE id=?")
         .bind(child["id"].as_str().unwrap())
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     (child["id"].clone(), checkpoint["commit"].clone())
@@ -191,6 +199,7 @@ async fn parent_integrates_disjoint_checkpoints_and_leaves_conflicting_ones_for_
     assert_eq!(std::fs::read_to_string(root.join("left")).unwrap(), "one");
     assert_eq!(std::fs::read_to_string(root.join("right")).unwrap(), "two");
     let events = server
+        .engine
         .events
         .list(parent.as_str().unwrap(), 20)
         .await

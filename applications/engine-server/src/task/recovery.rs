@@ -17,7 +17,7 @@ pub(crate) async fn checkpoint(
     server: &Server,
     task: &TaskRow,
 ) -> Result<Option<CheckpointRow>, ErrorObject> {
-    jeeves_runtime::lifecycle::checkpoint(&server.pool, task)
+    jeeves_runtime::lifecycle::checkpoint(&server.engine.pool, task)
         .await
         .map_err(blocked)
 }

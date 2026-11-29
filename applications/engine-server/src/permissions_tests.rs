@@ -18,10 +18,15 @@ async fn fixture() -> (tempfile::TempDir, Server, Arc<AtomicUsize>) {
         ..Default::default()
     };
     let mut server = Server::boot(pool, settings).await;
-    server.chat.create_session("s", None, None).await.unwrap();
+    server
+        .engine
+        .chat
+        .create_session("s", None, None)
+        .await
+        .unwrap();
     let called = Arc::new(AtomicUsize::new(0));
     let observed = called.clone();
-    Arc::make_mut(&mut server.tools).register(jeeves_tools::Tool {
+    Arc::make_mut(&mut server.host.tools).register(jeeves_tools::Tool {
         name: "fixture_mutation".into(),
         description: "Unknown effect".into(),
         input_schema: json!({"type":"object"}),
@@ -60,11 +65,13 @@ async fn readonly_is_enforced_at_registry_even_for_unclassified_tools() {
         .unwrap();
     let ctx = server.tool_ctx("s", None, None);
     let output = server
+        .host
         .tools
         .execute(ctx.clone(), "fixture_mutation", json!({}))
         .await;
     assert!(output.starts_with("Error: Read-only"), "{output}");
     let output = server
+        .host
         .tools
         .execute(
             ctx.clone(),
@@ -75,6 +82,7 @@ async fn readonly_is_enforced_at_registry_even_for_unclassified_tools() {
     assert!(output.starts_with("Error: Read-only"), "{output}");
     assert!(
         !server
+            .host
             .tools
             .execute(ctx, "memory", json!({"action": "list"}))
             .await
@@ -96,19 +104,20 @@ async fn full_access_requires_confirmation_and_survives_restart_without_enabling
         .unwrap();
     assert_eq!(view.revision, 1);
     assert!(!view.exec_enabled && !view.write_enabled);
-    let visible = crate::enabled_tools(&server.tools, &server.settings());
+    let visible = crate::enabled_tools(&server.host.tools, &server.settings());
     assert!(visible.get("run_command").is_none());
     assert!(visible.get("write_file").is_none());
     let ctx = server.tool_ctx("s", None, None);
     assert_eq!(
         server
+            .host
             .tools
             .execute(ctx, "fixture_mutation", json!({}))
             .await,
         "changed"
     );
     assert_eq!(called.load(Ordering::SeqCst), 1);
-    let restored = super::permissions::load(server.pool.clone()).await;
+    let restored = super::permissions::load(server.engine.pool.clone()).await;
     assert!(
         jeeves_tools::permissions::ExecutionPolicy::validate(restored.as_ref(), "s", 1).is_ok()
     );
@@ -131,7 +140,7 @@ async fn approval_cannot_execute_after_policy_changes_and_cannot_be_reused() {
         .unwrap();
     let (sink, mut rx) = EventSink::channel();
     let ctx = server.tool_ctx("s", None, server.session_approval("s", "t", &sink));
-    let tools = server.tools.clone();
+    let tools = server.host.tools.clone();
     let action =
         tokio::spawn(async move { tools.execute(ctx, "fixture_mutation", json!({})).await });
     let ask = loop {
@@ -165,7 +174,7 @@ async fn standard_approval_runs_once_and_revoked_full_broker_cannot_autoapprove(
         .await
         .unwrap();
     let ctx = server.tool_ctx("s", None, broker);
-    let tools = server.tools.clone();
+    let tools = server.host.tools.clone();
     let action =
         tokio::spawn(async move { tools.execute(ctx, "fixture_mutation", json!({})).await });
     let ask = loop {
@@ -210,13 +219,13 @@ async fn revocation_while_waiting_for_resources_prevents_handler() {
         .unwrap();
     let entered = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
-    let tools = Arc::make_mut(&mut server.tools);
+    let tools = Arc::make_mut(&mut server.host.tools);
     tools.set_resources(Arc::new(Barrier {
         entered: entered.clone(),
         release: release.clone(),
     }));
     let ctx = server.tool_ctx("s", None, None);
-    let tools = server.tools.clone();
+    let tools = server.host.tools.clone();
     let action =
         tokio::spawn(async move { tools.execute(ctx, "fixture_mutation", json!({})).await });
     tokio::time::timeout(std::time::Duration::from_secs(5), entered.notified())
@@ -237,7 +246,7 @@ async fn capability_switches_are_read_per_turn() {
     settings.exec_enabled = false;
     settings.write_enabled = false;
     settings.delegate_enabled = false;
-    let off = crate::enabled_tools(&server.tools, &settings);
+    let off = crate::enabled_tools(&server.host.tools, &settings);
     for name in [
         "run_command",
         "job",
@@ -251,7 +260,7 @@ async fn capability_switches_are_read_per_turn() {
     settings.exec_enabled = true;
     settings.write_enabled = true;
     settings.delegate_enabled = true;
-    let on = crate::enabled_tools(&server.tools, &settings);
+    let on = crate::enabled_tools(&server.host.tools, &settings);
     for name in [
         "run_command",
         "write_file",

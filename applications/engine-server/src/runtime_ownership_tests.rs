@@ -13,6 +13,7 @@ async fn another_open_runtime_cannot_reconcile_a_live_owners_state() {
     let configuration = settings(home.path());
     let first = crate::open(&configuration).await.unwrap();
     first
+        .engine
         .tasks
         .create(NewTask {
             id: "task",
@@ -29,12 +30,19 @@ async fn another_open_runtime_cannot_reconcile_a_live_owners_state() {
         .await
         .unwrap();
     first
+        .engine
         .runs
         .start("run", "task", Some("work"), Some("turn"))
         .await
         .unwrap();
-    first.tasks.set_running("task", "turn").await.unwrap();
     first
+        .engine
+        .tasks
+        .set_running("task", "turn")
+        .await
+        .unwrap();
+    first
+        .engine
         .checkpoints
         .save_round(
             "turn",
@@ -51,15 +59,29 @@ async fn another_open_runtime_cannot_reconcile_a_live_owners_state() {
     let _actor = first.begin_turn("turn", "work").unwrap();
     assert!(crate::open(&configuration).await.is_err());
     assert_eq!(
-        first.tasks.get("task").await.unwrap().unwrap().status,
+        first
+            .engine
+            .tasks
+            .get("task")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         TaskStatus::Running
     );
     assert_eq!(
-        first.runs.get("run").await.unwrap().unwrap().status,
+        first.engine.runs.get("run").await.unwrap().unwrap().status,
         "running"
     );
     assert_eq!(
-        first.checkpoints.get("turn").await.unwrap().unwrap().status,
+        first
+            .engine
+            .checkpoints
+            .get("turn")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         "open"
     );
     first.finish_turn("turn");
@@ -107,8 +129,8 @@ async fn a_background_process_keeps_execution_ownership_after_the_client_drops()
     configuration.exec_enabled = true;
     configuration.exec_allow = vec!["sleep*".into()];
     let server = crate::open(&configuration).await.unwrap();
-    let pool = server.pool.clone();
-    let jobs = server.jobs.as_ref().unwrap().clone();
+    let pool = server.engine.pool.clone();
+    let jobs = server.host.jobs.as_ref().unwrap().clone();
     let job = jobs
         .spawn(
             "owner",

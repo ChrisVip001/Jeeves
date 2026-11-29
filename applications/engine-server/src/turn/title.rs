@@ -30,7 +30,7 @@ pub(super) fn wants_title(session_id: &str) -> bool {
 
 /// One attempt; the outcome is a stderr line either way.
 pub(super) async fn name_session(server: &Server, resolved: &Resolved, session_id: &str) {
-    let opening = match server.chat.untitled_opening(session_id).await {
+    let opening = match server.engine.chat.untitled_opening(session_id).await {
         Ok(Some(opening)) => opening,
         Ok(None) => return,
         Err(error) => {
@@ -47,7 +47,12 @@ pub(super) async fn name_session(server: &Server, resolved: &Resolved, session_i
             return;
         }
     };
-    match server.chat.set_generated_title(session_id, &title).await {
+    match server
+        .engine
+        .chat
+        .set_generated_title(session_id, &title)
+        .await
+    {
         Ok(true) => eprintln!("(jeeves) session {session_id} titled \"{title}\""),
         Ok(false) => {}
         Err(error) => eprintln!("(jeeves) session title for {session_id} not stored: {error}"),

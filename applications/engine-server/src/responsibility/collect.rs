@@ -29,7 +29,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
             );
             if !input.wake_key.is_empty() {
                 jeeves_state::responsibility_runs::record_tools(
-                    &input.server.pool,
+                    &input.server.engine.pool,
                     input.wake_key,
                     tools_used,
                 )

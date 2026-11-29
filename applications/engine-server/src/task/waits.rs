@@ -8,7 +8,7 @@ pub(crate) fn arm(server: Server, sink: EventSink, wait: Wake) {
         let mut next_poll = tokio::time::Instant::now();
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            let task = match server.tasks.get(wait.task_id()).await {
+            let task = match server.engine.tasks.get(wait.task_id()).await {
                 Ok(Some(task)) => task,
                 Ok(None) => return,
                 Err(error) => {
@@ -17,10 +17,10 @@ pub(crate) fn arm(server: Server, sink: EventSink, wait: Wake) {
                 }
             };
             let coding = super::worktree::owned(&server.settings().home, Some(&task)).is_some();
-            match wait.poll(&server.pool, coding).await {
+            match wait.poll(&server.engine.pool, coding).await {
                 Ok(Poll::Inactive) => return,
                 Ok(Poll::Reviewed(reason)) => {
-                    if let Ok(Some(current)) = server.tasks.get(wait.task_id()).await {
+                    if let Ok(Some(current)) = server.engine.tasks.get(wait.task_id()).await {
                         super::notify(&sink, &current, Some(&reason));
                     }
                     return;
@@ -37,7 +37,7 @@ pub(crate) fn arm(server: Server, sink: EventSink, wait: Wake) {
                     if let Some(kind) = crate::connector_wait::kind(&input.source, &input.event_key)
                     {
                         next_poll = tokio::time::Instant::now() + std::time::Duration::from_mins(1);
-                        let rows = ExternalWaits::new(server.pool.clone());
+                        let rows = ExternalWaits::new(server.engine.pool.clone());
                         if crate::connector_wait::poll(&server, &rows, &input, kind)
                             .await
                             .is_err()

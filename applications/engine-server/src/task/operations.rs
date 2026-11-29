@@ -27,6 +27,7 @@ async fn inspect_inner(
     task_id: &str,
 ) -> Result<TaskOperationsResponse, ErrorObject> {
     let task = server
+        .engine
         .tasks
         .get(task_id)
         .await
@@ -34,14 +35,14 @@ async fn inspect_inner(
         .ok_or_else(|| invalid("Task is unavailable"))?;
     let checkpoint = crate::task::recovery::checkpoint(server, &task).await?;
     jeeves_runtime::lifecycle::restore_intents(
-        &server.pool,
+        &server.engine.pool,
         &task,
         checkpoint.as_ref(),
         |session| !server.active_turns(Some(session)).is_empty(),
     )
     .await
     .map_err(invalid)?;
-    let rows = ToolOperations::new(server.pool.clone())
+    let rows = ToolOperations::new(server.engine.pool.clone())
         .list(task_id)
         .await
         .map_err(invalid)?;
@@ -109,7 +110,7 @@ pub(crate) async fn reconcile(
     let lock = server.session_write_lock(&format!("task-control:{}", params.task_id));
     let _guard = lock.lock().await;
     jeeves_runtime::lifecycle::reconcile(
-        &server.pool,
+        &server.engine.pool,
         &params.task_id,
         &params.operation_id,
         &params.checkpoint_digest,
@@ -123,7 +124,13 @@ pub(crate) async fn reconcile(
         "(jeeves) operation {} reconciled by the user; task remains stopped",
         params.operation_id
     );
-    if let Some(task) = server.tasks.get(&params.task_id).await.map_err(invalid)? {
+    if let Some(task) = server
+        .engine
+        .tasks
+        .get(&params.task_id)
+        .await
+        .map_err(invalid)?
+    {
         crate::task::notify(
             sink,
             &task,

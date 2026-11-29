@@ -31,7 +31,7 @@ async fn startup_recovers_a_memory_claim_interrupted_before_completion() {
     )
     .await;
     assert_eq!(
-        server.chat.unconsolidated().await.unwrap().len(),
+        server.engine.chat.unconsolidated().await.unwrap().len(),
         2,
         "An interrupted memory claim must be available after restart"
     );
@@ -47,7 +47,7 @@ async fn a_live_memory_worker_retains_database_execution_ownership() {
     };
     let mut server = crate::open(&settings).await.unwrap();
     server.attach_memory_worker();
-    let worker = server.memory_worker.as_ref().unwrap().clone();
+    let worker = server.host.memory_worker.as_ref().unwrap().clone();
     drop(server);
     assert!(
         crate::open(&settings).await.is_err(),
@@ -121,12 +121,13 @@ async fn stopping_a_stalled_memory_worker_cancels_and_joins_its_model_future() {
         }),
     });
     server
+        .engine
         .chat
         .append_exchange("My name is Lin.", "Hello, Lin.", "chat", "test", None)
         .await
         .unwrap();
     server.attach_memory_worker();
-    server.memory_worker.as_ref().unwrap().wake();
+    server.host.memory_worker.as_ref().unwrap().wake();
     tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
         .await
         .unwrap();
@@ -157,12 +158,21 @@ async fn recovery_failure_retains_memory_claims_until_a_later_successful_start()
     let server = crate::Server::boot(pool.clone(), settings.clone()).await;
     let retained: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM chat_log WHERE consolidated=1 AND consolidation_claimed_at IS NOT NULL").fetch_one(&pool).await.unwrap();
     assert_eq!(retained, 2);
-    assert_eq!(server.chat.session_history("chat").await.unwrap().len(), 1);
+    assert_eq!(
+        server
+            .engine
+            .chat
+            .session_history("chat")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     drop(server);
     sqlx::query("DROP TRIGGER fail_memory_restore")
         .execute(&pool)
         .await
         .unwrap();
     let server = crate::Server::boot(pool, settings).await;
-    assert_eq!(server.chat.unconsolidated().await.unwrap().len(), 2);
+    assert_eq!(server.engine.chat.unconsolidated().await.unwrap().len(), 2);
 }

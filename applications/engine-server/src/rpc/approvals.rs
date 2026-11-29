@@ -15,10 +15,14 @@ pub(super) async fn route(
         methods::APPROVAL_NOTICE_DECISION => {
             respond(crate::hosts::devices::decision(server, parse(params, method)?).await?)
         }
-        methods::APPROVAL_PUSH_KEY => respond(server.push.public_key()?),
-        methods::APPROVAL_PUSH_SUBSCRIBE => {
-            respond(server.push.subscribe(parse(params, method)?).await?)
-        }
+        methods::APPROVAL_PUSH_KEY => respond(server.sessions.push.public_key()?),
+        methods::APPROVAL_PUSH_SUBSCRIBE => respond(
+            server
+                .sessions
+                .push
+                .subscribe(parse(params, method)?)
+                .await?,
+        ),
         methods::APPROVAL_PENDING => {
             let p: jeeves_protocol::ApprovalPendingParams = parse(params, method)?;
             respond(crate::pending_approvals::list(server, &p.session_id).await?)

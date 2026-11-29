@@ -48,7 +48,7 @@ impl Drop for Heartbeat {
 /// Take away every lease that stopped being renewed. A task with a checkpoint resumes once; one
 /// without needs a human. Never silent: each is a stderr line and a task event.
 pub(crate) async fn sweep(server: &Server, sink: &EventSink) {
-    let queue = TaskDispatch::new(server.pool.clone());
+    let queue = TaskDispatch::new(server.engine.pool.clone());
     let expired = match queue.expire_stale().await {
         Ok(rows) => rows,
         Err(error) => {
@@ -62,10 +62,11 @@ pub(crate) async fn sweep(server: &Server, sink: &EventSink) {
             lease.task_id, lease.owner
         );
         let _ = server
+            .engine
             .events
             .append(&lease.task_id, None, "lease_expired", Some(&lease.owner))
             .await;
-        match server.checkpoints.get(&lease.turn_id).await {
+        match server.engine.checkpoints.get(&lease.turn_id).await {
             Ok(Some(row)) if row.status == "open" => {
                 crate::resume::schedule_resume(server, sink, row)
             }
@@ -89,7 +90,7 @@ fn spawn_worker(server: Server, sink: EventSink, slot: usize, workers: usize) {
     tokio::spawn(async move {
         let lock = server.session_write_lock(&slot_lock_name(slot));
         let _worker = lock.lock().await;
-        let queue = TaskDispatch::new(server.pool.clone());
+        let queue = TaskDispatch::new(server.engine.pool.clone());
         loop {
             if server.resolved().is_none() {
                 return;
@@ -115,8 +116,9 @@ fn spawn_worker(server: Server, sink: EventSink, slot: usize, workers: usize) {
                 "(jeeves) starting queued task {} in {}",
                 row.task_id, row.session_id
             );
-            if let Ok(Some(task)) = server.tasks.get(&row.task_id).await
+            if let Ok(Some(task)) = server.engine.tasks.get(&row.task_id).await
                 && let Err(error) = server
+                    .engine
                     .chat
                     .create_session(
                         &row.session_id,
@@ -127,9 +129,9 @@ fn spawn_worker(server: Server, sink: EventSink, slot: usize, workers: usize) {
             {
                 eprintln!("(jeeves) task execution context could not be named: {error}");
             }
-            if let Ok(Some(task)) = server.tasks.get(&row.task_id).await
+            if let Ok(Some(task)) = server.engine.tasks.get(&row.task_id).await
                 && let Some(owner) = task.session_id.as_deref()
-                && let Err(error) = server.permissions.bind_task(&row.session_id, owner)
+                && let Err(error) = server.host.permissions.bind_task(&row.session_id, owner)
             {
                 eprintln!("(jeeves) task policy binding failed; worker stopped: {error}");
                 return;
@@ -186,7 +188,7 @@ fn spawn_worker(server: Server, sink: EventSink, slot: usize, workers: usize) {
 
 /// Progress is measured context, never authorization or an instruction to change a task.
 pub(crate) async fn projection(server: &Server, session_id: &str) -> String {
-    match TaskDispatch::new(server.pool.clone())
+    match TaskDispatch::new(server.engine.pool.clone())
         .progress(session_id)
         .await
     {
@@ -210,7 +212,7 @@ pub(crate) async fn active_inputs(
     let row = sqlx::query_as::<_, (String,String)>(
         "SELECT d.turn_id,d.message FROM task_dispatch d WHERE d.session_id=? AND d.state IN ('pending','claimed')
          AND NOT EXISTS(SELECT 1 FROM ledger_turns l WHERE l.session_id=d.session_id AND l.turn_id=d.turn_id)"
-    ).bind(session).fetch_optional(&server.pool).await.map_err(crate::rpc_error::internal)?;
+    ).bind(session).fetch_optional(&server.engine.pool).await.map_err(crate::rpc_error::internal)?;
     let Some((turn, message)) = row else {
         return Ok(None);
     };
@@ -219,13 +221,14 @@ pub(crate) async fn active_inputs(
         inputs.extend(steering.lock().expect("steering lock").all());
     }
     if let Some(run) = server
+        .engine
         .runs
         .for_turn(&turn)
         .await
         .map_err(crate::rpc_error::internal)?
     {
         inputs.extend(
-            jeeves_runtime::revisions::list(&server.pool, &run.id)
+            jeeves_runtime::revisions::list(&server.engine.pool, &run.id)
                 .await
                 .map_err(crate::rpc_error::internal)?,
         );

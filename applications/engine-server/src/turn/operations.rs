@@ -23,6 +23,7 @@ async fn inspect_inner(
 ) -> Result<TaskOperationsResponse, ErrorObject> {
     if let Some(turn) = &params.turn_id {
         let cp = server
+            .engine
             .checkpoints
             .get(turn)
             .await
@@ -36,11 +37,12 @@ async fn inspect_inner(
         }
     }
     let rows = server
+        .engine
         .checkpoints
         .chat_boundaries(&params.session_id)
         .await
         .map_err(invalid)?;
-    let operations = ToolOperations::new(server.pool.clone());
+    let operations = ToolOperations::new(server.engine.pool.clone());
     let mut digests = std::collections::HashMap::new();
     for mut cp in rows
         .into_iter()
@@ -55,6 +57,7 @@ async fn inspect_inner(
                     continue;
                 }
                 if !server
+                    .engine
                     .checkpoints
                     .stop_chat_review(&cp)
                     .await
@@ -127,7 +130,7 @@ pub(crate) async fn reconcile(
             "Wait for the current chat turn to finish before reconciling",
         ));
     }
-    let operations = ToolOperations::new(server.pool.clone());
+    let operations = ToolOperations::new(server.engine.pool.clone());
     let operation = operations
         .get(&params.operation_id)
         .await
@@ -140,6 +143,7 @@ pub(crate) async fn reconcile(
         })
         .ok_or_else(|| invalid("Operation does not belong to this ordinary-chat turn"))?;
     let cp = server
+        .engine
         .checkpoints
         .get(&params.turn_id)
         .await
@@ -187,6 +191,7 @@ pub(crate) struct ChatContext {
 /// Read-only assembly includes legacy checkpoints, so a new turn cannot bypass missing journal metadata.
 pub(crate) async fn context(server: &Server, session: &str) -> Result<ChatContext, ErrorObject> {
     let checkpoints = server
+        .engine
         .checkpoints
         .chat_boundaries(session)
         .await
@@ -218,7 +223,7 @@ pub(crate) async fn context(server: &Server, session: &str) -> Result<ChatContex
             }
         }
     }
-    let rows = ToolOperations::new(server.pool.clone())
+    let rows = ToolOperations::new(server.engine.pool.clone())
         .for_chat(session, None)
         .await
         .map_err(invalid)?;

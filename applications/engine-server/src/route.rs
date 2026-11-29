@@ -177,6 +177,7 @@ impl Server {
         }
         let chosen = {
             let file = self
+                .host
                 .models
                 .read()
                 .expect("the models lock should not be poisoned");
@@ -207,6 +208,7 @@ impl Server {
         let routes = load_routes(&self.settings().home);
         let active_id = {
             let file = self
+                .host
                 .models
                 .read()
                 .expect("the models lock should not be poisoned");
@@ -311,6 +313,7 @@ impl Server {
         }
         let candidates: Vec<String> = {
             let file = self
+                .host
                 .models
                 .read()
                 .expect("the models lock should not be poisoned");
@@ -340,6 +343,7 @@ impl Server {
     /// holds the connection pool; rebuilding it every turn is wasteful; when a profile is edited/deleted the whole table is invalidated (see `reapply`).
     pub(crate) fn resolved_profile(&self, profile_id: &str) -> Result<Resolved, String> {
         if let Some(hit) = self
+            .host
             .route_cache
             .lock()
             .expect("the route-cache lock should not be poisoned")
@@ -348,6 +352,7 @@ impl Server {
             return Ok(hit.clone());
         }
         let file = self
+            .host
             .models
             .read()
             .expect("the models lock should not be poisoned")
@@ -361,14 +366,16 @@ impl Server {
         let home = settings.home.clone();
         {
             let mut store = self
+                .host
                 .secrets
                 .lock()
                 .expect("the secrets lock should not be poisoned");
             jeeves_config::models::apply_profile(&profile, &home, &mut *store, &mut settings);
         }
-        let resolved = jeeves_provider::resolve_with(&settings, &self.catalog)
+        let resolved = jeeves_provider::resolve_with(&settings, &self.host.catalog)
             .map_err(|why| format!("'{profile_id}' could not be resolved: {why}"))?;
-        self.route_cache
+        self.host
+            .route_cache
             .lock()
             .expect("the route-cache lock should not be poisoned")
             .insert(profile_id.to_string(), resolved.clone());

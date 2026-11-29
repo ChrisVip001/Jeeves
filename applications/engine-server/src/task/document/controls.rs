@@ -21,12 +21,12 @@ pub(in crate::task) async fn resume(
     let _idle = worker
         .try_lock()
         .context("Previous document execution is still stopping; resume after it stops")?;
-    let mut run = load(&server.pool, &task.id).await?;
+    let mut run = load(&server.engine.pool, &task.id).await?;
     let revision = run.revision;
     let invalid =
         run.phase == Phase::AwaitingApproval && settlement::check_proposal(task, &run).is_err();
     run.resume_document(invalid)?;
-    let mut tx = server.pool.begin().await?;
+    let mut tx = server.engine.pool.begin().await?;
     ensure!(sqlx::query("UPDATE workbench_documents SET checkpoint=?,revision=?,grant_policy=NULL,offered_at=unixepoch()
                     WHERE task_id=? AND revision=? AND closed=0")
         .bind(serde_json::to_string(&run)?).bind(run.revision).bind(&task.id).bind(revision)
@@ -50,7 +50,7 @@ pub(in crate::task) async fn cancel(
     sink: &EventSink,
     task: &TaskRow,
 ) -> Result<()> {
-    let run = load(&server.pool, &task.id).await?;
+    let run = load(&server.engine.pool, &task.id).await?;
     ensure!(
         !matches!(run.phase, Phase::Dispatched | Phase::Delivered(_)),
         "Receipt reconciliation is pending; resume to settle the delivery"
@@ -68,7 +68,7 @@ pub(in crate::task) async fn cancel(
 }
 
 pub(in crate::task) async fn activate_goal(server: &Server, task: &TaskRow) -> Result<bool> {
-    let mut run = load(&server.pool, &task.id).await?;
+    let mut run = load(&server.engine.pool, &task.id).await?;
     ensure!(
         !matches!(
             run.phase,
@@ -76,7 +76,7 @@ pub(in crate::task) async fn activate_goal(server: &Server, task: &TaskRow) -> R
         ),
         "Delivery is already in progress or closed; use a follow-up for a new goal"
     );
-    let mut tx = server.pool.begin().await?;
+    let mut tx = server.engine.pool.begin().await?;
     let changed = jeeves_state::Tasks::answer_goal_on(&mut tx, &task.id, true).await?;
     if changed && run.phase == Phase::Approved {
         let previous = run.revision;

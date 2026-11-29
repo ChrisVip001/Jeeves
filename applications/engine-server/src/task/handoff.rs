@@ -16,8 +16,9 @@ pub(crate) async fn load(
     turn_id: &str,
     session_id: &str,
 ) -> Result<String, ErrorObject> {
-    let Some(run) = server.runs.for_turn(turn_id).await.map_err(failed)? else {
+    let Some(run) = server.engine.runs.for_turn(turn_id).await.map_err(failed)? else {
         if server
+            .engine
             .checkpoints
             .get(turn_id)
             .await
@@ -36,6 +37,7 @@ pub(crate) async fn load(
         return Err(failed("execution session does not match the run"));
     }
     let task = server
+        .engine
         .tasks
         .get(&run.task_id)
         .await
@@ -45,19 +47,29 @@ pub(crate) async fn load(
     let acceptance: Value = serde_json::from_str(&task.acceptance_json).map_err(failed)?;
     let budget: Value = serde_json::from_str(&task.budget_json).map_err(failed)?;
     let previous_checks: Value = serde_json::from_str(&task.checks_json).map_err(failed)?;
-    let plan = jeeves_harness::planning::restore(&server.steps, &task.id)
+    let plan = jeeves_harness::planning::restore(&server.engine.steps, &task.id)
         .await
         .map_err(failed)?
         .map(|plan| json!({"version":plan.version,"steps":plan.steps}));
-    let steps = server.steps.list_by_run(&run.id).await.map_err(failed)?;
+    let steps = server
+        .engine
+        .steps
+        .list_by_run(&run.id)
+        .await
+        .map_err(failed)?;
     let recent_steps:Vec<Value>=steps.into_iter().rev().take(16).map(|step|json!({
         "sequence":step.seq,"tool":step.tool,"status":step.status,"operationKey":step.idempotency_key
     })).collect();
-    let artifacts = server.artifacts.list(&task.id, 16).await.map_err(failed)?;
+    let artifacts = server
+        .engine
+        .artifacts
+        .list(&task.id, 16)
+        .await
+        .map_err(failed)?;
     let artifacts:Vec<Value>=artifacts.into_iter().map(|artifact|json!({
         "path":artifact.path,"recordedBytes":artifact.bytes,"recordedAt":artifact.at,"runId":artifact.run_id
     })).collect();
-    let operations = jeeves_state::operations::ToolOperations::new(server.pool.clone())
+    let operations = jeeves_state::operations::ToolOperations::new(server.engine.pool.clone())
         .list(&task.id)
         .await
         .map_err(failed)?;
@@ -129,7 +141,7 @@ pub(crate) async fn load(
             "argumentsPreview":operation.input_json.chars().take(2048).collect::<String>(),
             "humanEvidencePreview":operation.evidence.map(|text|text.chars().take(512).collect::<String>())
         })).collect();
-    let verification = jeeves_state::verification::Verifications::new(server.pool.clone())
+    let verification = jeeves_state::verification::Verifications::new(server.engine.pool.clone())
         .latest(&task.id)
         .await
         .map_err(failed)?;
@@ -138,12 +150,17 @@ pub(crate) async fn load(
         Ok(json!({"receiptId":receipt.id,"runId":receipt.run_id,"roundId":receipt.round_id,
             "measuredAt":receipt.measured_at,"previousReceiptId":receipt.previous_id,"files":files}))
     }).transpose()?;
-    let input = jeeves_runtime::input::prompt(&server.pool, &task.id, &run.id)
+    let input = jeeves_runtime::input::prompt(&server.engine.pool, &task.id, &run.id)
         .await
         .map_err(failed)?;
-    let events = server.events.list(&task.id, 64).await.map_err(failed)?;
+    let events = server
+        .engine
+        .events
+        .list(&task.id, 64)
+        .await
+        .map_err(failed)?;
     let latest_edit_check: Option<String> = sqlx::query_scalar("SELECT detail FROM task_events WHERE task_id = ? AND kind = 'edit_check' ORDER BY seq DESC LIMIT 1")
-        .bind(&task.id).fetch_optional(&server.pool).await.map_err(failed)?.flatten();
+        .bind(&task.id).fetch_optional(&server.engine.pool).await.map_err(failed)?.flatten();
     let recent_events: Vec<Value> = events
         .into_iter()
         .take(16)
@@ -157,7 +174,7 @@ pub(crate) async fn load(
         "SELECT message_id,instruction,context,evidence_json FROM conversation_handoffs WHERE task_id=?",
     )
     .bind(&task.id)
-    .fetch_optional(&server.pool)
+    .fetch_optional(&server.engine.pool)
     .await
     .map_err(failed)?;
     let assignment = assignment.map(|(message,instruction,context,evidence)| -> Result<Value,ErrorObject> {
@@ -165,7 +182,7 @@ pub(crate) async fn load(
         Ok(json!({"messageId":message,"instruction":instruction,"quotedContext":context,"settledOperationRefs":operations}))
     }).transpose()?;
     let amendments:Vec<(String,String)> = sqlx::query_as("SELECT message_id,instruction FROM task_amendments WHERE task_id=? AND run_id IS NULL ORDER BY rowid DESC LIMIT 16")
-        .bind(&task.id).fetch_all(&server.pool).await.map_err(failed)?;
+        .bind(&task.id).fetch_all(&server.engine.pool).await.map_err(failed)?;
     let handoff = json!({
         "originalAssignment": assignment,
         "humanAmendmentsNewestFirst":amendments.into_iter().map(|(message,instruction)|json!({"messageId":message,"instruction":instruction})).collect::<Vec<_>>(),
@@ -219,6 +236,7 @@ mod tests {
         )
         .await;
         server
+            .engine
             .tasks
             .create(jeeves_state::NewTask {
                 id: "task",
@@ -235,6 +253,7 @@ mod tests {
             .await
             .unwrap();
         server
+            .engine
             .runs
             .start("run", "task", Some("work"), Some("execution"))
             .await
@@ -249,6 +268,7 @@ mod tests {
         let before = load(&server, "execution", "work").await.unwrap();
         assert!(before.contains("Durable task handoff"));
         server
+            .engine
             .events
             .append(
                 "task",
@@ -274,6 +294,7 @@ mod tests {
         assert!(restored.contains("src/lib.rs"));
         assert!(restored.contains("finish tests"));
         server
+            .engine
             .runs
             .start("ambiguous", "task", Some("work"), Some("execution"))
             .await

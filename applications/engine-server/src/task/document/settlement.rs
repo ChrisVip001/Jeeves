@@ -33,8 +33,8 @@ pub(super) async fn finish(
         run_id: run.execution_id.clone(),
         task_id: task.id.clone(),
         root: task.cwd.as_ref().map(Into::into),
-        steps: server.steps.clone(),
-        receipts: jeeves_state::Receipts::new(server.pool.clone()),
+        steps: server.engine.steps.clone(),
+        receipts: jeeves_state::Receipts::new(server.engine.pool.clone()),
         commands: None,
         source_check: Some(jeeves_research::check),
     };
@@ -57,7 +57,7 @@ pub(super) async fn finish(
                 .all(|f| f.sha256 == jeeves_state::ledger::digest_of(body.as_bytes())),
         "Workspace changed during verification"
     );
-    Verifications::new(server.pool.clone())
+    Verifications::new(server.engine.pool.clone())
         .record(
             &task.id,
             &run.execution_id,
@@ -68,6 +68,7 @@ pub(super) async fn finish(
         )
         .await?;
     server
+        .engine
         .artifacts
         .add_with_text(
             &task.id,
@@ -105,7 +106,7 @@ pub(super) async fn close(
     status: TaskStatus,
     summary: &str,
 ) -> Result<()> {
-    let mut tx = server.pool.begin().await?;
+    let mut tx = server.engine.pool.begin().await?;
     ensure!(
         sqlx::query(
             "UPDATE workbench_documents SET closed=1 WHERE task_id=? AND revision=? AND closed=0"

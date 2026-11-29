@@ -83,7 +83,7 @@ async fn manual_memory_reads_distinguish_absence_from_failed_storage() {
     std::fs::create_dir(home.path().join("skill-hits.jsonl")).unwrap();
     assert!(rpc(methods::SKILL_STATS).await.unwrap().is_err());
     sqlx::query("ALTER TABLE context_rollups RENAME TO fixture_unavailable")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     assert!(

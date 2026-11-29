@@ -80,7 +80,7 @@ pub(crate) async fn committed_result(
     .bind(call)
     .bind(&row.session_id)
     .bind(input.to_string())
-    .fetch_optional(&server.pool)
+    .fetch_optional(&server.engine.pool)
     .await?;
     let Some(op) = op else { return Ok(None) };
     match input["action"].as_str() {
@@ -90,7 +90,7 @@ pub(crate) async fn committed_result(
                 "SELECT task_id,instruction FROM conversation_handoffs WHERE operation_id=? ORDER BY rowid",
             )
             .bind(op)
-            .fetch_all(&server.pool)
+            .fetch_all(&server.engine.pool)
             .await?;
             let complete = !rows.is_empty() && items.len() == rows.len()
                 && items.iter().zip(&rows).all(|(item, (_, instruction))| {
@@ -106,7 +106,7 @@ pub(crate) async fn committed_result(
             "SELECT 'Committed amendment: '||task_id||' v'||revision FROM task_amendments WHERE operation_id=?",
         )
         .bind(op)
-        .fetch_optional(&server.pool)
+        .fetch_optional(&server.engine.pool)
         .await?),
         _ => Ok(None),
     }

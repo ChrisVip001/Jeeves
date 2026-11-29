@@ -95,6 +95,7 @@ pub(super) async fn fixture() -> (tempfile::TempDir, Server, Arc<InputModel>) {
         context_window: 100_000,
     });
     server
+        .engine
         .tasks
         .create(jeeves_state::NewTask {
             id: "input-task",
@@ -117,6 +118,7 @@ pub(super) async fn wait_status(server: &Server, status: jeeves_state::TaskStatu
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
             if server
+                .engine
                 .tasks
                 .get("input-task")
                 .await
@@ -148,9 +150,10 @@ async fn external_wait_keeps_the_draft_allows_chat_and_consumes_one_event() {
     .await
     .unwrap();
     wait_status(&server, jeeves_state::TaskStatus::Suspended).await;
-    let waits = jeeves_state::external_waits::ExternalWaits::new(server.pool.clone());
+    let waits = jeeves_state::external_waits::ExternalWaits::new(server.engine.pool.clone());
     let wait = waits.waiting("input-task").await.unwrap().unwrap();
     let cp = server
+        .engine
         .checkpoints
         .get(&wait.turn_id)
         .await
@@ -174,6 +177,7 @@ async fn external_wait_keeps_the_draft_allows_chat_and_consumes_one_event() {
     .unwrap();
     assert_eq!(model.requests.lock().unwrap().len(), 2);
     let before = server
+        .engine
         .tasks
         .get("input-task")
         .await
@@ -189,12 +193,33 @@ async fn external_wait_keeps_the_draft_allows_chat_and_consumes_one_event() {
         true
     );
     wait_status(&server, jeeves_state::TaskStatus::Done).await;
-    let task = server.tasks.get("input-task").await.unwrap().unwrap();
+    let task = server
+        .engine
+        .tasks
+        .get("input-task")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(task.rounds_used, 1);
     assert!(task.spent_tokens > before);
-    assert_eq!(server.runs.count_by_task("input-task").await.unwrap(), 1);
     assert_eq!(
-        server.runs.get(&wait.run_id).await.unwrap().unwrap().status,
+        server
+            .engine
+            .runs
+            .count_by_task("input-task")
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        server
+            .engine
+            .runs
+            .get(&wait.run_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         "completed"
     );
     let requests = model.requests.lock().unwrap();
@@ -243,6 +268,7 @@ async fn input_received_during_human_pause_waits_for_explicit_resume() {
     assert_eq!(model.requests.lock().unwrap().len(), 1);
     assert_eq!(
         server
+            .engine
             .tasks
             .get("input-task")
             .await
@@ -270,8 +296,9 @@ async fn input_received_during_human_pause_waits_for_explicit_resume() {
 async fn a_received_input_survives_restart_and_resumes_the_original_draft() {
     use jeeves_state::external_waits::{ExternalWaits, InputWait, WaitSnapshot};
     let (home, old_server, _old_model) = fixture().await;
-    let pool = old_server.pool.clone();
+    let pool = old_server.engine.pool.clone();
     old_server
+        .engine
         .runs
         .start(
             "restart-run",
@@ -282,6 +309,7 @@ async fn a_received_input_survives_restart_and_resumes_the_original_draft() {
         .await
         .unwrap();
     old_server
+        .engine
         .tasks
         .set_running("input-task", "restart-turn")
         .await
@@ -298,6 +326,7 @@ async fn a_received_input_survives_restart_and_resumes_the_original_draft() {
     .unwrap();
     let usage = r#"{"input_tokens":10,"output_tokens":5}"#;
     old_server
+        .engine
         .checkpoints
         .save_numbered_round(jeeves_state::checkpoints::CheckpointWrite {
             turn_id: "restart-turn",
@@ -313,6 +342,7 @@ async fn a_received_input_survives_restart_and_resumes_the_original_draft() {
         .await
         .unwrap();
     old_server
+        .engine
         .runs
         .account_round(
             "restart-run",
@@ -374,9 +404,18 @@ async fn a_received_input_survives_restart_and_resumes_the_original_draft() {
         context_window: 100_000,
     });
     wait_status(&server, jeeves_state::TaskStatus::Done).await;
-    assert_eq!(server.runs.count_by_task("input-task").await.unwrap(), 1);
     assert_eq!(
         server
+            .engine
+            .runs
+            .count_by_task("input-task")
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        server
+            .engine
             .runs
             .get("restart-run")
             .await
@@ -387,6 +426,7 @@ async fn a_received_input_survives_restart_and_resumes_the_original_draft() {
     );
     assert_eq!(
         server
+            .engine
             .tasks
             .get("input-task")
             .await
@@ -424,7 +464,7 @@ async fn received_input_produces_a_verified_file_in_the_original_workspace() {
     sqlx::query("UPDATE agent_tasks SET cwd=?,acceptance_json=? WHERE id='input-task'")
         .bind(home.path().display().to_string())
         .bind(acceptance.to_string())
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     rpc(
@@ -442,10 +482,24 @@ async fn received_input_produces_a_verified_file_in_the_original_workspace() {
         std::fs::read_to_string(home.path().join("meeting.md")).unwrap(),
         "Approved meeting figures: 42"
     );
-    let task = server.tasks.get("input-task").await.unwrap().unwrap();
+    let task = server
+        .engine
+        .tasks
+        .get("input-task")
+        .await
+        .unwrap()
+        .unwrap();
     let checks: Vec<Value> = serde_json::from_str(&task.checks_json).unwrap();
     assert_eq!(checks.len(), 2);
     assert!(checks.iter().all(|check| check["passed"] == true));
     assert_eq!(task.rounds_used, 1);
-    assert_eq!(server.runs.count_by_task("input-task").await.unwrap(), 1);
+    assert_eq!(
+        server
+            .engine
+            .runs
+            .count_by_task("input-task")
+            .await
+            .unwrap(),
+        1
+    );
 }

@@ -173,6 +173,7 @@ pub(crate) async fn create(
     let lock = server.session_write_lock(&format!("task-control:{}", p.task_id));
     let _guard = lock.lock().await;
     let task = server
+        .engine
         .tasks
         .get(&p.task_id)
         .await
@@ -193,7 +194,7 @@ pub(crate) async fn create(
     .await
     .map_err(rejected)?
     .map_err(rejected)?;
-    server.events.append(&task.id,None,"git_checkpoint",Some(&hash)).await.map_err(|_|rejected(format!("commit {hash} exists but its task event could not be recorded; inspect the worktree")))?;
+    server.engine.events.append(&task.id,None,"git_checkpoint",Some(&hash)).await.map_err(|_|rejected(format!("commit {hash} exists but its task event could not be recorded; inspect the worktree")))?;
     eprintln!("(jeeves) task {}: local Git checkpoint {hash}", task.id);
     Ok(TaskGitCheckpointResponse {
         task_id: task.id,
@@ -206,7 +207,7 @@ pub(crate) async fn policy(
     server: &Server,
     task_id: &str,
 ) -> Result<TaskGitCheckpointPolicyResponse, ErrorObject> {
-    let paths = jeeves_state::git_checkpoints::policy(&server.pool, task_id)
+    let paths = jeeves_state::git_checkpoints::policy(&server.engine.pool, task_id)
         .await
         .map_err(rejected)?;
     Ok(TaskGitCheckpointPolicyResponse {
@@ -226,6 +227,7 @@ pub(crate) async fn set_policy(
     let lock = server.session_write_lock(&format!("task-control:{}", p.task_id));
     let _guard = lock.lock().await;
     let task = server
+        .engine
         .tasks
         .get(&p.task_id)
         .await
@@ -253,7 +255,7 @@ pub(crate) async fn set_policy(
         .map_err(rejected)?;
     }
     jeeves_state::git_checkpoints::set_policy(
-        &server.pool,
+        &server.engine.pool,
         &task.id,
         p.enabled.then_some(p.paths.as_slice()),
     )
@@ -279,10 +281,16 @@ pub(crate) async fn record_boundary(
     run_id: &str,
     digest: &str,
 ) -> Result<(), String> {
-    let Some(run) = server.runs.get(run_id).await.map_err(|e| e.to_string())? else {
+    let Some(run) = server
+        .engine
+        .runs
+        .get(run_id)
+        .await
+        .map_err(|e| e.to_string())?
+    else {
         return Err("task execution missing at checkpoint".into());
     };
-    if jeeves_state::git_checkpoints::policy(&server.pool, &run.task_id)
+    if jeeves_state::git_checkpoints::policy(&server.engine.pool, &run.task_id)
         .await
         .map_err(|e| e.to_string())?
         .is_none()
@@ -291,13 +299,14 @@ pub(crate) async fn record_boundary(
     }
     let lock = server.session_write_lock(&format!("task-control:{}", run.task_id));
     let _guard = lock.lock().await;
-    let Some(paths) = jeeves_state::git_checkpoints::policy(&server.pool, &run.task_id)
+    let Some(paths) = jeeves_state::git_checkpoints::policy(&server.engine.pool, &run.task_id)
         .await
         .map_err(|e| e.to_string())?
     else {
         return Ok(());
     };
     let task = server
+        .engine
         .tasks
         .get(&run.task_id)
         .await
@@ -308,7 +317,7 @@ pub(crate) async fn record_boundary(
     {
         return Ok(());
     }
-    if jeeves_state::git_checkpoints::boundary(&server.pool, &task.id, turn_id, digest)
+    if jeeves_state::git_checkpoints::boundary(&server.engine.pool, &task.id, turn_id, digest)
         .await
         .map_err(|e| e.to_string())?
         .is_some()
@@ -321,11 +330,12 @@ pub(crate) async fn record_boundary(
     let sha = tokio::task::spawn_blocking(move || commit(Path::new(&root), &branch, &paths, true))
         .await
         .map_err(|e| e.to_string())??;
-    if jeeves_state::git_checkpoints::record(&server.pool, &task.id, turn_id, digest, &sha)
+    if jeeves_state::git_checkpoints::record(&server.engine.pool, &task.id, turn_id, digest, &sha)
         .await
         .map_err(|e| e.to_string())?
     {
         server
+            .engine
             .events
             .append(&task.id, Some(run_id), "git_checkpoint", Some(&sha))
             .await

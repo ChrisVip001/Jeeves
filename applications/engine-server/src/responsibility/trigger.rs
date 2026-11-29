@@ -290,7 +290,7 @@ async fn hold(
     error: anyhow::Error,
 ) -> sqlx::Result<()> {
     let reason = format!("Review the stored schedule before resuming: {error}");
-    if jeeves_state::responsibilities::Responsibilities(&server.pool)
+    if jeeves_state::responsibilities::Responsibilities(&server.engine.pool)
         .hold_clock(id, revision, due, &reason)
         .await?
     {
@@ -303,13 +303,13 @@ async fn initialize_imported_clock(server: &Server, now: DateTime<Utc>) -> Resul
     let clocks:Vec<ImportedClock>=sqlx::query_as(
         "SELECT id,revision,plan_json,cron,last_slot,digest_json IS NOT NULL AS has_digest FROM responsibilities
          WHERE status='active' AND next_due_ms=0 AND expires_ms>? ORDER BY id LIMIT 64"
-    ).bind(now.timestamp_millis()).fetch_all(&server.pool).await?;
+    ).bind(now.timestamp_millis()).fetch_all(&server.engine.pool).await?;
     for clock in clocks {
         match clock.initialize(now) {
             Ok((plan, zone, due)) => {
                 let declaration = plan.is_none().then(|| zone.to_string());
                 let changed=sqlx::query("UPDATE responsibilities SET next_due_ms=?,plan_json=?,declaration_zone=? WHERE id=? AND revision=? AND status='active' AND next_due_ms=0")
-                    .bind(due).bind(plan).bind(declaration).bind(&clock.id).bind(clock.revision).execute(&server.pool).await?;
+                    .bind(due).bind(plan).bind(declaration).bind(&clock.id).bind(clock.revision).execute(&server.engine.pool).await?;
                 if changed.rows_affected() == 1 {
                     eprintln!(
                         "(jeeves) responsibility {} moved to the shared timer in {zone}",
@@ -334,7 +334,7 @@ pub(super) async fn tick(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx
          ORDER BY next_due_ms LIMIT 64",
     )
     .bind(ms)
-    .fetch_all(&server.pool)
+    .fetch_all(&server.engine.pool)
     .await?;
     for (id, revision, due, json, enabled) in rows {
         let selected = serde_json::from_str(&json)
@@ -357,7 +357,7 @@ pub(super) async fn tick(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx
             now: ms,
             recent,
         };
-        if claim::admit(&server.pool, claim).await? {
+        if claim::admit(&server.engine.pool, claim).await? {
             if recent {
                 eprintln!("(jeeves) responsibility {id} admitted slot {selected}");
             } else {

@@ -42,7 +42,7 @@ async fn main_mail_request_writes_one_local_draft_without_creating_a_task() {
         );
     }
     send(&server, INSTRUCTION, "draft", None).await.unwrap();
-    assert!(server.tasks.list(10).await.unwrap().is_empty());
+    assert!(server.engine.tasks.list(10).await.unwrap().is_empty());
     let drafts: Vec<_> = fs::read_dir(home.path().join("outbox"))
         .unwrap()
         .map(|entry| entry.unwrap().path())

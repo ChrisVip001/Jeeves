@@ -22,15 +22,15 @@ impl Server {
     ) -> ToolCtx {
         let settings = self.settings();
         tool_ctx(
-            &self.facts,
-            &self.episodes,
-            &self.chat,
+            &self.engine.facts,
+            &self.engine.episodes,
+            &self.engine.chat,
             &settings.home,
             Injections {
                 session_id: session_id.to_string(),
                 cwd,
                 approval,
-                jobs: self.jobs.clone(),
+                jobs: self.host.jobs.clone(),
                 computer_use: None,
             },
         )
@@ -46,9 +46,11 @@ impl Server {
     ) -> ToolCtx {
         let mut ctx = self.tool_ctx(session_id, cwd, approval);
         if self.settings().desktop_helper.is_some() {
-            let host: Arc<dyn jeeves_tools::computer_use::ComputerUseHost> = Arc::new(
-                crate::hosts::desktop::DesktopTools::new(self.pool.clone(), self.browser.clone()),
-            );
+            let host: Arc<dyn jeeves_tools::computer_use::ComputerUseHost> =
+                Arc::new(crate::hosts::desktop::DesktopTools::new(
+                    self.engine.pool.clone(),
+                    self.host.browser.clone(),
+                ));
             ctx.computer_use = Some(host);
         }
         ctx

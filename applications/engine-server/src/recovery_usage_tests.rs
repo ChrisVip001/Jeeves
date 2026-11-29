@@ -17,6 +17,7 @@ async fn fixture(unknown: bool) -> (tempfile::TempDir, Server, jeeves_state::Che
     )
     .await;
     server
+        .engine
         .tasks
         .create(jeeves_state::NewTask {
             id: "task",
@@ -33,11 +34,17 @@ async fn fixture(unknown: bool) -> (tempfile::TempDir, Server, jeeves_state::Che
         .await
         .unwrap();
     server
+        .engine
         .runs
         .start("run", "task", Some("chat"), Some("turn"))
         .await
         .unwrap();
-    server.tasks.set_running("task", "turn").await.unwrap();
+    server
+        .engine
+        .tasks
+        .set_running("task", "turn")
+        .await
+        .unwrap();
     let mut messages = vec![
         Message::user_text("Authorized work"),
         Message {
@@ -60,6 +67,7 @@ async fn fixture(unknown: bool) -> (tempfile::TempDir, Server, jeeves_state::Che
         });
     }
     server
+        .engine
         .checkpoints
         .save_with_operations(
             jeeves_state::checkpoints::CheckpointWrite {
@@ -85,7 +93,13 @@ async fn fixture(unknown: bool) -> (tempfile::TempDir, Server, jeeves_state::Che
         )
         .await
         .unwrap();
-    let row = server.checkpoints.get("turn").await.unwrap().unwrap();
+    let row = server
+        .engine
+        .checkpoints
+        .get("turn")
+        .await
+        .unwrap()
+        .unwrap();
     (home, server, row)
 }
 
@@ -95,11 +109,12 @@ async fn unknown_outcomes_charge_known_usage_without_a_model_or_double_charging(
     let (sink, _receiver) = EventSink::channel();
     assert!(!crate::resume::resume_turn(&server, &sink, row.clone(), None).await);
     assert!(!crate::resume::resume_turn(&server, &sink, row, None).await);
-    let task = server.tasks.get("task").await.unwrap().unwrap();
+    let task = server.engine.tasks.get("task").await.unwrap().unwrap();
     assert_eq!(task.spent_tokens, 15);
     assert_eq!(task.status, jeeves_state::TaskStatus::NeedsAttention);
     assert_eq!(
         server
+            .engine
             .checkpoints
             .get("turn")
             .await
@@ -115,17 +130,18 @@ async fn unknown_outcomes_charge_known_usage_without_a_model_or_double_charging(
 async fn historical_usage_charging_preserves_the_human_pause_fence() {
     let (_home, server, row) = fixture(true).await;
     server
+        .engine
         .tasks
         .suspend("task", Some("Human pause"))
         .await
         .unwrap();
     let (sink, _receiver) = EventSink::channel();
     crate::resume::resume_turn(&server, &sink, row, None).await;
-    let task = server.tasks.get("task").await.unwrap().unwrap();
+    let task = server.engine.tasks.get("task").await.unwrap().unwrap();
     assert_eq!(task.spent_tokens, 15);
     assert_eq!(task.status, jeeves_state::TaskStatus::Suspended);
     assert!(
-        jeeves_state::human_pauses::HumanPauses::new(server.pool.clone())
+        jeeves_state::human_pauses::HumanPauses::new(server.engine.pool.clone())
             .is_paused("task")
             .await
             .unwrap()
@@ -136,6 +152,7 @@ async fn historical_usage_charging_preserves_the_human_pause_fence() {
 async fn foreign_checkpoint_usage_cannot_charge_another_execution() {
     let (_home, server, mut row) = fixture(true).await;
     server
+        .engine
         .tasks
         .create(jeeves_state::NewTask {
             id: "other",
@@ -152,6 +169,7 @@ async fn foreign_checkpoint_usage_cannot_charge_another_execution() {
         .await
         .unwrap();
     server
+        .engine
         .runs
         .start("other-run", "other", Some("other-chat"), Some("other-turn"))
         .await
@@ -161,6 +179,7 @@ async fn foreign_checkpoint_usage_cannot_charge_another_execution() {
     crate::resume::resume_turn(&server, &sink, row, None).await;
     assert_eq!(
         server
+            .engine
             .tasks
             .get("other")
             .await
@@ -171,6 +190,7 @@ async fn foreign_checkpoint_usage_cannot_charge_another_execution() {
     );
     assert_eq!(
         server
+            .engine
             .tasks
             .get("task")
             .await
@@ -184,10 +204,10 @@ async fn foreign_checkpoint_usage_cannot_charge_another_execution() {
 #[tokio::test]
 async fn a_charging_failure_keeps_evidence_and_requires_attention_until_retry() {
     let (_home, server, row) = fixture(true).await;
-    sqlx::query("CREATE TRIGGER fail_recovery_charge BEFORE INSERT ON run_round_accounts BEGIN SELECT RAISE(FAIL,'injected usage failure'); END").execute(&server.pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER fail_recovery_charge BEFORE INSERT ON run_round_accounts BEGIN SELECT RAISE(FAIL,'injected usage failure'); END").execute(&server.engine.pool).await.unwrap();
     let (sink, _receiver) = EventSink::channel();
     crate::resume::resume_turn(&server, &sink, row.clone(), None).await;
-    let task = server.tasks.get("task").await.unwrap().unwrap();
+    let task = server.engine.tasks.get("task").await.unwrap().unwrap();
     assert_eq!(task.status, jeeves_state::TaskStatus::NeedsAttention);
     assert!(
         task.last_stop_reason
@@ -196,6 +216,7 @@ async fn a_charging_failure_keeps_evidence_and_requires_attention_until_retry() 
     );
     assert_eq!(
         server
+            .engine
             .checkpoints
             .get("turn")
             .await
@@ -205,12 +226,13 @@ async fn a_charging_failure_keeps_evidence_and_requires_attention_until_retry() 
         row.usage_json
     );
     sqlx::query("DROP TRIGGER fail_recovery_charge")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     crate::resume::resume_turn(&server, &sink, row, None).await;
     assert_eq!(
         server
+            .engine
             .tasks
             .get("task")
             .await
@@ -228,6 +250,7 @@ async fn missing_model_configuration_does_not_hide_known_native_usage() {
     assert!(!crate::resume::resume_turn(&server, &sink, row, None).await);
     assert_eq!(
         server
+            .engine
             .tasks
             .get("task")
             .await
@@ -238,6 +261,7 @@ async fn missing_model_configuration_does_not_hide_known_native_usage() {
     );
     assert_eq!(
         server
+            .engine
             .checkpoints
             .get("turn")
             .await

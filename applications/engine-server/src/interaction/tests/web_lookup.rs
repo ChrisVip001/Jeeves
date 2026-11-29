@@ -144,10 +144,10 @@ async fn run_case(case: Case) {
             Ok(result)
         })
     });
-    let mut tools = server.tools.without("search_web").without("fetch_url");
+    let mut tools = server.host.tools.without("search_web").without("fetch_url");
     tools.register(search_web_with_primary(Some(adapter.clone())));
     tools.register(fetch_url_with_primary(Some(adapter)));
-    server.tools = Arc::new(tools);
+    server.host.tools = Arc::new(tools);
     let model = Arc::new(Mock::streaming(vec![
         Mock::tool_use("search", "search_web", json!({"query":case.query})),
         Mock::tool_use("fetch", "fetch_url", json!({"url":case.url()})),
@@ -217,7 +217,7 @@ async fn run_case(case: Case) {
         })
         .collect();
     assert_eq!(replies.len(), 1);
-    let tasks = server.tasks.list(10).await.unwrap().len();
+    let tasks = server.engine.tasks.list(10).await.unwrap().len();
     let failures = case.failures(replies[0], &web[1].output, &recorded.lock().unwrap(), tasks);
     assert!(failures.is_empty(), "{}: {failures:?}", case.id);
 }
@@ -257,10 +257,10 @@ async fn seat_advice_can_search_nearby_without_inventing_a_seat_map() {
             Ok(output)
         })
     });
-    let mut tools = server.tools.without("search_web").without("fetch_url");
+    let mut tools = server.host.tools.without("search_web").without("fetch_url");
     tools.register(search_web_with_primary(Some(adapter.clone())));
     tools.register(fetch_url_with_primary(Some(adapter)));
-    server.tools = Arc::new(tools);
+    server.host.tools = Arc::new(tools);
     let reply = format!(
         "2030-11-08 甲城到乙城的候选是 [QZ123，06:25]({url})，比你记的早五分钟。没有核实机型和座位图，先不猜排号。"
     );
@@ -413,7 +413,7 @@ async fn seat_advice_can_search_nearby_without_inventing_a_seat_map() {
             .tools
             .is_empty()
     );
-    assert!(server.tasks.list(10).await.unwrap().is_empty());
+    assert!(server.engine.tasks.list(10).await.unwrap().is_empty());
 }
 
 mod dated_status;

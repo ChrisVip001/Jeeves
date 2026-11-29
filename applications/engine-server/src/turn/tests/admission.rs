@@ -10,6 +10,7 @@ async fn task_with_auto_route() -> (Server, Arc<Mock>, TurnStartParams) {
     )
     .unwrap();
     server
+        .engine
         .tasks
         .create(NewTask {
             id: "task",
@@ -37,7 +38,7 @@ async fn task_with_auto_route() -> (Server, Arc<Mock>, TurnStartParams) {
 async fn invalid_contract_stops_before_routing() {
     let (server, mock, params) = task_with_auto_route().await;
     sqlx::query("UPDATE agent_tasks SET acceptance_json='invalid'")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     let (sink, _) = EventSink::channel();
@@ -55,7 +56,7 @@ async fn invalid_contract_stops_before_routing() {
 #[tokio::test]
 async fn start_event_failure_rolls_back_admission_and_skips_the_provider() {
     let (server, mock, params) = task_with_auto_route().await;
-    sqlx::query("CREATE TRIGGER refuse_start BEFORE INSERT ON task_events WHEN NEW.kind='run_started' BEGIN SELECT RAISE(ABORT,'fixture start failure'); END").execute(&server.pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER refuse_start BEFORE INSERT ON task_events WHEN NEW.kind='run_started' BEGIN SELECT RAISE(ABORT,'fixture start failure'); END").execute(&server.engine.pool).await.unwrap();
     let (sink, _) = EventSink::channel();
     let error = crate::run_turn(&server, params, RequestId::Number(1), &sink)
         .await
@@ -65,10 +66,10 @@ async fn start_event_failure_rolls_back_admission_and_skips_the_provider() {
         "{}",
         error.message
     );
-    let task = server.tasks.get("task").await.unwrap().unwrap();
+    let task = server.engine.tasks.get("task").await.unwrap().unwrap();
     assert_eq!(task.status, TaskStatus::Pending);
     assert!(task.current_turn_id.is_none());
-    assert_eq!(server.runs.count_by_task("task").await.unwrap(), 0);
+    assert_eq!(server.engine.runs.count_by_task("task").await.unwrap(), 0);
     assert_eq!(mock.received.lock().unwrap().len(), 0);
 }
 
@@ -79,11 +80,17 @@ async fn routing_is_charged_to_the_same_run_as_execution() {
     crate::run_turn(&server, params, RequestId::Number(1), &sink)
         .await
         .unwrap();
-    let run = server.runs.list_by_task("task", 1).await.unwrap().remove(0);
+    let run = server
+        .engine
+        .runs
+        .list_by_task("task", 1)
+        .await
+        .unwrap()
+        .remove(0);
     let attributed: Vec<(String, Option<String>)> = sqlx::query_as(
         "SELECT purpose,run_id FROM model_requests WHERE task_id='task' ORDER BY id",
     )
-    .fetch_all(&server.pool)
+    .fetch_all(&server.engine.pool)
     .await
     .unwrap();
     assert!(attributed.iter().any(|(purpose, _)| purpose == "routing"));
@@ -99,10 +106,10 @@ async fn routing_is_charged_to_the_same_run_as_execution() {
 #[tokio::test]
 async fn reserving_a_slot_rejects_excess_work_and_colliding_turn_ids() {
     let server = server(Arc::new(Mock::new(vec![]))).await;
-    server.settings.write().unwrap().max_concurrent_turns = 1;
+    server.host.settings.write().unwrap().max_concurrent_turns = 1;
     server.begin_turn("first", "a").unwrap();
     assert!(server.begin_turn("second", "b").is_err());
-    server.settings.write().unwrap().max_concurrent_turns = 0;
+    server.host.settings.write().unwrap().max_concurrent_turns = 0;
     assert!(server.begin_turn("first", "b").is_err());
     assert_eq!(server.active_turns(Some("a")).len(), 1);
 }
@@ -119,10 +126,11 @@ async fn admit_before_first_round(server: &Server, input: &str) -> jeeves_state:
         notify_requested: false,
         notify_target: None,
     }
-    .commit(&server.pool, "Summarize the prior request", input)
+    .commit(&server.engine.pool, "Summarize the prior request", input)
     .await
     .unwrap();
     server
+        .engine
         .checkpoints
         .get("original-turn")
         .await
@@ -134,6 +142,7 @@ async fn admit_before_first_round(server: &Server, input: &str) -> jeeves_state:
 async fn admission_checkpoint_recovers_the_original_input_and_session_history() {
     let (server, mock, _) = task_with_auto_route().await;
     server
+        .engine
         .chat
         .append_exchange_for(
             "Keep ORCHID-203 in the answer",
@@ -159,8 +168,9 @@ async fn admission_checkpoint_recovers_the_original_input_and_session_history() 
         transcript.contains("ORCHID-203") && transcript.contains("Summarize the prior request"),
         "{transcript}"
     );
-    assert_eq!(server.runs.count_by_task("task").await.unwrap(), 1);
+    assert_eq!(server.engine.runs.count_by_task("task").await.unwrap(), 1);
     let row = server
+        .engine
         .checkpoints
         .get("original-turn")
         .await
@@ -178,6 +188,7 @@ async fn an_unknown_start_input_version_preserves_evidence_for_review() {
     assert!(!crate::resume::resume_turn(&server, &sink, row, None).await);
     assert!(mock.received.lock().unwrap().is_empty());
     let row = server
+        .engine
         .checkpoints
         .get("original-turn")
         .await
@@ -186,7 +197,14 @@ async fn an_unknown_start_input_version_preserves_evidence_for_review() {
     assert_eq!(row.status, "suspended");
     assert_eq!(row.start_input_json.as_deref(), Some(r#"{"version":"99"}"#));
     assert_eq!(
-        server.tasks.get("task").await.unwrap().unwrap().status,
+        server
+            .engine
+            .tasks
+            .get("task")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         TaskStatus::NeedsAttention
     );
 }
@@ -210,7 +228,7 @@ async fn replaced_attachment_never_reaches_the_model_after_restart() {
     let (sink, _) = EventSink::channel();
     assert!(!crate::resume::resume_turn(&server, &sink, row, None).await);
     assert!(mock.received.lock().unwrap().is_empty());
-    let task = server.tasks.get("task").await.unwrap().unwrap();
+    let task = server.engine.tasks.get("task").await.unwrap().unwrap();
     assert_eq!(task.status, TaskStatus::NeedsAttention);
     assert!(
         task.last_stop_reason
@@ -222,7 +240,7 @@ async fn replaced_attachment_never_reaches_the_model_after_restart() {
 #[tokio::test]
 async fn pending_recovery_obtains_the_slot_freed_by_the_active_turn() {
     let (server, _, _) = task_with_auto_route().await;
-    server.settings.write().unwrap().max_concurrent_turns = 1;
+    server.host.settings.write().unwrap().max_concurrent_turns = 1;
     for holder_session in ["other", "fixture"] {
         server.begin_turn("holder", holder_session).unwrap();
         let reservation = server.reserve_durable_turn("recovered", "fixture");
@@ -250,7 +268,7 @@ async fn damaged_admission_never_converts_an_unstarted_read_to_a_strategy_checkp
     sqlx::query("UPDATE turn_checkpoints SET messages_json=? WHERE turn_id=?")
         .bind(evidence)
         .bind(&row.turn_id)
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     row.messages_json = evidence.to_owned();
@@ -258,6 +276,7 @@ async fn damaged_admission_never_converts_an_unstarted_read_to_a_strategy_checkp
     assert!(!crate::resume::resume_turn(&server, &sink, row, None).await);
     assert!(mock.received.lock().unwrap().is_empty());
     let kept = server
+        .engine
         .checkpoints
         .get("original-turn")
         .await
@@ -276,12 +295,12 @@ async fn a_resume_decision_survives_restart_and_covers_only_observed_unknown_req
         sqlx::query(
         "INSERT INTO model_requests(session_id,turn_id,task_id,run_id,purpose,provider,model,termination)
          VALUES('fixture','original-turn','task','original-run','routing','fixture','fixture','interrupted')"
-    ).execute(&server.pool)
+    ).execute(&server.engine.pool)
     };
     interrupted().await.unwrap();
     let (sink, _) = EventSink::channel();
     assert!(!crate::resume::resume_turn(&server, &sink, row.clone(), None).await);
-    let pauses = jeeves_state::human_pauses::HumanPauses::new(server.pool.clone());
+    let pauses = jeeves_state::human_pauses::HumanPauses::new(server.engine.pool.clone());
     pauses
         .resume_checkpoint("task", &row.turn_id, &row.messages_json, "[]")
         .await
@@ -321,9 +340,15 @@ async fn changing_to_a_vision_model_can_continue_the_same_admitted_task() {
         .unwrap_err();
     assert!(error.message.contains("看不了图"));
     assert!(mock.received.lock().unwrap().is_empty());
-    let task = server.tasks.get("task").await.unwrap().unwrap();
+    let task = server.engine.tasks.get("task").await.unwrap().unwrap();
     assert_eq!(task.status, TaskStatus::NeedsAttention);
-    let run = server.runs.list_by_task("task", 1).await.unwrap().remove(0);
+    let run = server
+        .engine
+        .runs
+        .list_by_task("task", 1)
+        .await
+        .unwrap()
+        .remove(0);
     server.set_resolved(Some(Resolved {
         vision: true,
         ..server.resolved().unwrap()
@@ -339,11 +364,20 @@ async fn changing_to_a_vision_model_can_continue_the_same_admitted_task() {
     .await
     .unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(4), async {
-        while server.runs.get(&run.id).await.unwrap().unwrap().status != "completed" {
+        while server
+            .engine
+            .runs
+            .get(&run.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status
+            != "completed"
+        {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
-    assert_eq!(server.runs.count_by_task("task").await.unwrap(), 1);
+    assert_eq!(server.engine.runs.count_by_task("task").await.unwrap(), 1);
 }

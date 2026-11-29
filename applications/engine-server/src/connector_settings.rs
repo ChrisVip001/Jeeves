@@ -224,7 +224,7 @@ impl crate::Server {
         let lock = self.session_write_lock("connector-settings");
         let _guard = lock.lock().await;
         let result = save(&self.settings().home, params)?;
-        self.capabilities.invalidate();
+        self.host.capabilities.invalidate();
         eprintln!("(jeeves) connector settings saved; effective in the next turn");
         Ok(result)
     }

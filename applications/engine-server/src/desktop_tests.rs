@@ -28,9 +28,9 @@ mod worker {
         fs::write(&script, include_bytes!("../tests/fixtures/window.py")).unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
         fs::write(home.path().join("mode"), "allow").unwrap();
-        server.settings.write().unwrap().desktop_helper = Some(script);
+        server.host.settings.write().unwrap().desktop_helper = Some(script);
         sqlx::query("UPDATE agent_tasks SET status='pending' WHERE id='input-task'")
-            .execute(&server.pool)
+            .execute(&server.engine.pool)
             .await
             .unwrap();
         (home, server)
@@ -114,7 +114,7 @@ mod worker {
         );
         fs::write(&mode, "allow").unwrap();
         rpc(&s, "desktop/select", task()).await.unwrap();
-        s.browser.stop_task("other", false).await;
+        s.host.browser.stop_task("other", false).await;
         assert_eq!(
             rpc(&s, "desktop/status", task()).await.unwrap()["selected"],
             true
@@ -126,7 +126,7 @@ mod worker {
             .await
             .unwrap();
         assert!(rpc(&s, "desktop/select", task()).await.is_err());
-        assert!(!s.browser.executor_status().await.unwrap().stopped);
+        assert!(!s.host.browser.executor_status().await.unwrap().stopped);
         assert_eq!(
             rpc(&s, "desktop/status", task()).await.unwrap()["selected"],
             false
@@ -145,13 +145,13 @@ mod worker {
             })
             .await
             .unwrap();
-            let stopped = s.browser.emergency_stop().await.unwrap();
+            let stopped = s.host.browser.emergency_stop().await.unwrap();
             assert!(rpc(&s, "desktop/select", task()).await.is_err());
-            s.browser.release(stopped.generation).await.unwrap();
+            s.host.browser.release(stopped.generation).await.unwrap();
         };
         let (effect, ()) = tokio::join!(rpc(&s, "desktop/act", act(&o)), stop);
         assert!(effect.is_err());
-        let recovered = Server::boot(s.pool.clone(), s.settings()).await;
+        let recovered = Server::boot(s.engine.pool.clone(), s.settings()).await;
         let status = rpc(&recovered, "desktop/status", task()).await.unwrap();
         assert_eq!(status["selected"], false);
         assert_eq!(status["receipts"][0]["status"], "unknown");
@@ -168,7 +168,7 @@ mod worker {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let dest = listener.local_addr().unwrap();
         let profile=serde_json::from_value(json!({"id":"screen-fixture","provider":"ollama","model":"local-fixture","vision":true,"base_url":format!("http://{dest}/v1")})).unwrap();
-        s.models.write().unwrap().profiles.push(profile);
+        s.host.models.write().unwrap().profiles.push(profile);
         let o = rpc(&s, "desktop/select", task()).await.unwrap();
         let capture = json!({"taskId":"input-task","observationId":o["observationId"]});
         assert!(rpc(&s, "desktop/frame", capture.clone()).await.is_err());

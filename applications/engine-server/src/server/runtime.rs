@@ -1,3 +1,4 @@
+use super::context::{EngineHandles, HostConfig, SessionControls};
 use crate::{
     BuiltinTools, EventSink, Server, builtin_tools, lock, memory_worker, models, resources,
     subagent,
@@ -18,24 +19,24 @@ impl Server {
     /// deterministic (a background model call must never race an assertion). Without a
     /// worker, `finalize_turn` does the same memory work inline — one function, two callers.
     pub fn attach_memory_worker(&mut self) {
-        if self.memory_worker.is_some() {
+        if self.host.memory_worker.is_some() {
             return;
         }
         let worker = memory_worker::MemoryWorker::spawn(memory_worker::Deps {
-            pool: self.pool.clone(),
-            chat: self.chat.clone(),
-            facts: self.facts.clone(),
-            episodes: self.episodes.clone(),
-            settings: self.settings.clone(),
-            resolved: self.resolved.clone(),
-            _execution_owner: self._execution_owner.clone(),
+            pool: self.engine.pool.clone(),
+            chat: self.engine.chat.clone(),
+            facts: self.engine.facts.clone(),
+            episodes: self.engine.episodes.clone(),
+            settings: self.host.settings.clone(),
+            resolved: self.host.resolved.clone(),
+            _execution_owner: self.host._execution_owner.clone(),
         });
-        self.memory_worker = Some(worker);
+        self.host.memory_worker = Some(worker);
     }
 
     /// Stop the worker, waiting briefly for a run in flight. Called on orderly shutdown.
     pub async fn stop_memory_worker(&self) {
-        if let Some(worker) = self.memory_worker.as_ref() {
+        if let Some(worker) = self.host.memory_worker.as_ref() {
             worker.stop().await;
         }
     }
@@ -256,62 +257,68 @@ impl Server {
             approvals.clone(),
         ));
         let mut server = Self {
-            boot_settings,
-            browser,
-            permissions,
-            facts,
-            episodes,
-            chat,
-            ledger,
-            memory_worker: None,
-            usage,
-            checkpoints,
-            notifier,
-            approval_log,
-            settings,
-            resolved,
-            tools: Arc::new(tools),
-            turns: Default::default(),
-            capacity_changed: tokio::sync::watch::channel(()).0,
-            approvals,
-            push,
-            exec_allow,
-            exec_session_allow,
-            write_approved_dirs,
-            mcp,
-            todo,
-            jobs: jobs_handle,
-            queue: jeeves_state::Queue::new(pool.clone()),
-            tasks: jeeves_state::Tasks::new(pool.clone()),
-            completions: Arc::new(jeeves_state::completions::Completions::new(pool.clone())),
-            completion_lock: Arc::new(AsyncMutex::new(())),
-            runs: jeeves_state::Runs::new(pool.clone()),
-            steps: jeeves_state::Steps::new(pool.clone()),
-            events: jeeves_state::Events::new(pool.clone()),
-            artifacts: jeeves_state::Artifacts::new(pool.clone()),
-            suspending: Arc::new(Mutex::new(HashSet::new())),
-            models,
-            route_cache,
-            catalog,
-            session_locks: Arc::new(Mutex::new(HashMap::new())),
-            secrets,
-            pool,
-            _execution_owner: execution_owner,
-            context_usage: Arc::new(Mutex::new(HashMap::new())),
-            activations: Arc::new(Mutex::new(HashMap::new())),
-            capabilities: Default::default(),
-            grants,
-            restored_approvals: Arc::new(Mutex::new(restored_approvals)),
-            resume_yes: Default::default(),
-            drain_epoch: Arc::new(std::sync::atomic::AtomicI32::new(0)),
-            draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            engine: EngineHandles {
+                facts,
+                episodes,
+                chat,
+                ledger,
+                usage,
+                checkpoints,
+                approval_log,
+                queue: jeeves_state::Queue::new(pool.clone()),
+                tasks: jeeves_state::Tasks::new(pool.clone()),
+                completions: Arc::new(jeeves_state::completions::Completions::new(pool.clone())),
+                completion_lock: Arc::new(AsyncMutex::new(())),
+                runs: jeeves_state::Runs::new(pool.clone()),
+                steps: jeeves_state::Steps::new(pool.clone()),
+                events: jeeves_state::Events::new(pool.clone()),
+                artifacts: jeeves_state::Artifacts::new(pool.clone()),
+                pool,
+                grants,
+            },
+            sessions: SessionControls {
+                turns: Default::default(),
+                capacity_changed: tokio::sync::watch::channel(()).0,
+                approvals,
+                push,
+                todo,
+                suspending: Arc::new(Mutex::new(HashSet::new())),
+                session_locks: Arc::new(Mutex::new(HashMap::new())),
+                context_usage: Arc::new(Mutex::new(HashMap::new())),
+                activations: Arc::new(Mutex::new(HashMap::new())),
+                restored_approvals: Arc::new(Mutex::new(restored_approvals)),
+                resume_yes: Default::default(),
+                drain_epoch: Arc::new(std::sync::atomic::AtomicI32::new(0)),
+                draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            },
+            host: HostConfig {
+                boot_settings,
+                browser,
+                permissions,
+                memory_worker: None,
+                notifier,
+                settings,
+                resolved,
+                tools: Arc::new(tools),
+                exec_allow,
+                exec_session_allow,
+                write_approved_dirs,
+                mcp,
+                jobs: jobs_handle,
+                models,
+                route_cache,
+                catalog,
+                secrets,
+                _execution_owner: execution_owner,
+                capabilities: Default::default(),
+            },
         };
         configure(&mut server);
         server.restore_tasks().await;
         crate::completion_delivery::start(
-            &server.completions,
-            server.notifier.as_ref(),
-            &server.completion_lock,
+            &server.engine.completions,
+            server.host.notifier.as_ref(),
+            &server.engine.completion_lock,
             server.settings().home,
         );
         server
@@ -333,8 +340,8 @@ impl Server {
     /// There is no goal to restore any more: a goal is a column on the row, so step 3 already
     /// brings it back with everything else.
     pub(crate) async fn restore_tasks(&self) {
-        if self.jobs.is_none() {
-            match jeeves_state::Jobs::new(self.pool.clone())
+        if self.host.jobs.is_none() {
+            match jeeves_state::Jobs::new(self.engine.pool.clone())
                 .reconcile_interrupted()
                 .await
             {
@@ -351,7 +358,7 @@ impl Server {
         }
 
         match self
-            .steps
+            .engine.steps
             .settle_running("the process exited before this step was recorded, so the outcome is unknown — confirm whether to redo it")
             .await
         {
@@ -361,10 +368,10 @@ impl Server {
             ),
             Err(e) => eprintln!("(jeeves) step reconciliation could not read the database (not blocking startup): {e}"),
         }
-        match self.runs.open_runs().await {
+        match self.engine.runs.open_runs().await {
             Ok(runs) => {
                 for run in runs {
-                    match self.runs.close(&run.id, jeeves_state::RunStatus::Waiting,
+                    match self.engine.runs.close(&run.id, jeeves_state::RunStatus::Waiting,
                         Some("the process restarted before this run finished; waiting for confirmation")).await {
                         Ok(()) => eprintln!("(jeeves) reconcile: run {} (task {}) marked waiting after restart", run.id, run.task_id),
                         Err(error) => eprintln!("(jeeves) reconcile: could not mark run {} waiting: {error}", run.id),
@@ -375,7 +382,7 @@ impl Server {
                 "(jeeves) run-ledger reconciliation could not read the database (not blocking startup): {e}"
             ),
         }
-        match self.tasks.reconcile_restart().await {
+        match self.engine.tasks.reconcile_restart().await {
             Ok(rows) if !rows.is_empty() => {
                 for row in &rows {
                     eprintln!(
@@ -390,7 +397,7 @@ impl Server {
                 "(jeeves) task reconciliation could not read the database (not blocking startup): {e}"
             ),
         }
-        let dispatch = jeeves_state::dispatch::TaskDispatch::new(self.pool.clone());
+        let dispatch = jeeves_state::dispatch::TaskDispatch::new(self.engine.pool.clone());
         match dispatch.reconcile().await {
             Ok(ids) => {
                 for id in ids {
@@ -401,7 +408,7 @@ impl Server {
             }
             Err(e) => eprintln!("(jeeves) task dispatch reconciliation failed: {e}"),
         }
-        match self.queue.reconcile_interrupted().await {
+        match self.engine.queue.reconcile_interrupted().await {
             Ok(rows) => {
                 for row in rows {
                     let note = "(this queued instruction was interrupted; its outcome is unknown. Review the transcript and confirm before retrying.)";
@@ -410,6 +417,7 @@ impl Server {
                         row.id, row.session_id
                     );
                     if let Err(e) = self
+                        .engine
                         .chat
                         .append_exchange_for(
                             &row.message,
@@ -427,7 +435,7 @@ impl Server {
             }
             Err(e) => eprintln!("(jeeves) queued instruction reconciliation failed: {e}"),
         }
-        match jeeves_state::waits::JobWaits::new(self.pool.clone())
+        match jeeves_state::waits::JobWaits::new(self.engine.pool.clone())
             .pending()
             .await
         {
@@ -448,7 +456,7 @@ impl Server {
             }
             Err(e) => eprintln!("(jeeves) durable job waits could not be restored: {e}"),
         }
-        match jeeves_state::external_waits::ExternalWaits::new(self.pool.clone())
+        match jeeves_state::external_waits::ExternalWaits::new(self.engine.pool.clone())
             .pending()
             .await
         {
@@ -469,7 +477,7 @@ impl Server {
             }
             Err(error) => eprintln!("(jeeves) external-input waits could not be restored: {error}"),
         }
-        match self.queue.sessions_with_pending().await {
+        match self.engine.queue.sessions_with_pending().await {
             Ok(sessions) => {
                 for session in sessions {
                     eprintln!(

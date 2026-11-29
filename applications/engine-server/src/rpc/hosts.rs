@@ -9,16 +9,16 @@ pub(super) async fn route(
     _sink: &EventSink,
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
-        methods::DEVICE_PAIR => {
-            respond(crate::hosts::devices::pair(&server.push, parse(params, method)?).await?)
-        }
-        methods::DEVICE_REVOKE => {
-            respond(crate::hosts::devices::revoke(&server.push, parse(params, method)?).await?)
-        }
-        methods::DEVICE_LIST => respond(crate::hosts::devices::list(&server.pool).await?),
-        methods::DEVICE_REPORT => {
-            respond(crate::hosts::devices::report(&server.pool, parse(params, method)?).await?)
-        }
+        methods::DEVICE_PAIR => respond(
+            crate::hosts::devices::pair(&server.sessions.push, parse(params, method)?).await?,
+        ),
+        methods::DEVICE_REVOKE => respond(
+            crate::hosts::devices::revoke(&server.sessions.push, parse(params, method)?).await?,
+        ),
+        methods::DEVICE_LIST => respond(crate::hosts::devices::list(&server.engine.pool).await?),
+        methods::DEVICE_REPORT => respond(
+            crate::hosts::devices::report(&server.engine.pool, parse(params, method)?).await?,
+        ),
         methods::DESKTOP_STATUS => respond(
             server
                 .desktop_status(parse(params, method)?)
@@ -67,14 +67,27 @@ pub(super) async fn route(
                 .await
                 .map_err(internal)?,
         ),
-        methods::EXECUTOR_CONTROL => {
-            respond(server.browser.executor_status().await.map_err(internal)?)
-        }
-        methods::EXECUTOR_STOP => respond(server.browser.emergency_stop().await.map_err(internal)?),
+        methods::EXECUTOR_CONTROL => respond(
+            server
+                .host
+                .browser
+                .executor_status()
+                .await
+                .map_err(internal)?,
+        ),
+        methods::EXECUTOR_STOP => respond(
+            server
+                .host
+                .browser
+                .emergency_stop()
+                .await
+                .map_err(internal)?,
+        ),
         methods::EXECUTOR_RELEASE => {
             let p: jeeves_protocol::ExecutorReleaseParams = parse(params, method)?;
             respond(
                 server
+                    .host
                     .browser
                     .release(p.expected_generation)
                     .await
@@ -88,14 +101,21 @@ pub(super) async fn route(
         }
         methods::BROWSER_LIST => {
             let p: jeeves_protocol::BrowserListParams = parse(params, method)?;
-            respond(server.browser.list(&server.chat, &p.session_id).await?)
+            respond(
+                server
+                    .host
+                    .browser
+                    .list(&server.engine.chat, &p.session_id)
+                    .await?,
+            )
         }
         methods::BROWSER_START => {
             let p: jeeves_protocol::BrowserStartParams = parse(params, method)?;
-            respond(server.browser.start(&server.tasks, p).await?)
+            respond(server.host.browser.start(&server.engine.tasks, p).await?)
         }
         methods::BROWSER_INPUT => respond(
             server
+                .host
                 .browser
                 .human_input(parse(params, method)?)
                 .await
@@ -105,6 +125,7 @@ pub(super) async fn route(
             let p: jeeves_protocol::TaskGetParams = parse(params, method)?;
             respond(
                 server
+                    .host
                     .browser
                     .downloads(&p.task_id)
                     .await
@@ -113,6 +134,7 @@ pub(super) async fn route(
         }
         methods::BROWSER_DOWNLOAD => respond(
             server
+                .host
                 .browser
                 .decide_download(parse(params, method)?)
                 .await
@@ -120,11 +142,11 @@ pub(super) async fn route(
         ),
         methods::BROWSER_CONTROL => {
             let p: jeeves_protocol::BrowserControlParams = parse(params, method)?;
-            respond(server.browser.control(p).await?)
+            respond(server.host.browser.control(p).await?)
         }
         methods::BROWSER_FRAME => {
             let p: jeeves_protocol::TaskGetParams = parse(params, method)?;
-            respond(server.browser.frame(&p.task_id).await?)
+            respond(server.host.browser.frame(&p.task_id).await?)
         }
         _ => return Ok(None),
     }

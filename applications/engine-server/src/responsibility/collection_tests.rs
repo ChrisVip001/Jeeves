@@ -38,7 +38,7 @@ async fn private_census_uses_three_sources_and_only_the_reviewed_occurrence_wind
         "river_observations",
         "meadow_observations",
     ];
-    let mut tools = (*server.tools).clone();
+    let mut tools = (*server.host.tools).clone();
     for (index, name) in names.iter().enumerate() {
         let observed = reads.clone();
         tools.register_with_effect(Tool {
@@ -59,7 +59,7 @@ async fn private_census_uses_three_sources_and_only_the_reviewed_occurrence_wind
             }),
         },ToolEffect::Read);
     }
-    server.tools = Arc::new(tools);
+    server.host.tools = Arc::new(tools);
     let mut plan = json!({"trigger":{"kind":"every","intervalSeconds":604800,"anchor":at.to_rfc3339()},
         "action":{"kind":"records.collect","version":1,"config":{"sources":names.iter().map(|n|json!({
             "label":n,"read":{"tool":n,"args":{}},"rows":"/observations","include":["species"],
@@ -105,7 +105,7 @@ async fn private_census_uses_three_sources_and_only_the_reviewed_occurrence_wind
         let (first, duplicate) = tokio::join!(tick(&server, due), tick(&server, due));
         first.unwrap();
         duplicate.unwrap();
-        let work = admission::take(&server.pool, due.timestamp_millis())
+        let work = admission::take(&server.engine.pool, due.timestamp_millis())
             .await
             .unwrap()
             .unwrap();
@@ -113,7 +113,7 @@ async fn private_census_uses_three_sources_and_only_the_reviewed_occurrence_wind
         worker::process(&server, &sink, &work).await.unwrap();
         tick(&server, due).await.unwrap();
         assert!(
-            admission::take(&server.pool, due.timestamp_millis())
+            admission::take(&server.engine.pool, due.timestamp_millis())
                 .await
                 .unwrap()
                 .is_none()
@@ -149,7 +149,7 @@ async fn private_census_uses_three_sources_and_only_the_reviewed_occurrence_wind
     let (models, chat): (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM model_requests),(SELECT count(*) FROM chat_log)",
     )
-    .fetch_one(&server.pool)
+    .fetch_one(&server.engine.pool)
     .await
     .unwrap();
     assert_eq!((models, chat), (0, 0));

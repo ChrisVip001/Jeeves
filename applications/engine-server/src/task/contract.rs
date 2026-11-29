@@ -10,7 +10,7 @@ pub(crate) async fn charge_checkpoint(
     row: &jeeves_state::CheckpointRow,
     usage: jeeves_provider::Usage,
 ) -> Result<(), String> {
-    jeeves_runtime::contract::charge_checkpoint(&server.pool, row, usage).await
+    jeeves_runtime::contract::charge_checkpoint(&server.engine.pool, row, usage).await
 }
 
 pub(crate) async fn admit(
@@ -18,12 +18,12 @@ pub(crate) async fn admit(
     sink: &EventSink,
     task: &TaskRow,
 ) -> Result<Vec<Acceptance>, ErrorObject> {
-    let validation = jeeves_runtime::contract::preflight(&server.pool, task).await;
+    let validation = jeeves_runtime::contract::preflight(&server.engine.pool, task).await;
     match validation {
         Ok(acceptance) => Ok(acceptance),
         Err(reason) => {
             eprintln!("(jeeves) task {} admission stopped: {reason}", task.id);
-            if let Ok(Some(current)) = server.tasks.get(&task.id).await {
+            if let Ok(Some(current)) = server.engine.tasks.get(&task.id).await {
                 crate::task::notify(sink, &current, Some(&reason));
             }
             Err(ErrorObject {
@@ -41,13 +41,13 @@ pub(crate) async fn stop_recovery(
     row: &jeeves_state::CheckpointRow,
     reason: &str,
 ) {
-    if let Err(error) = jeeves_runtime::contract::hold(&server.pool, row, reason).await {
+    if let Err(error) = jeeves_runtime::contract::hold(&server.engine.pool, row, reason).await {
         eprintln!("(jeeves) recovery review could not be committed: {error}");
         return;
     }
     if let Some(id) = &row.run_id
-        && let Ok(Some(run)) = server.runs.get(id).await
-        && let Ok(Some(task)) = server.tasks.get(&run.task_id).await
+        && let Ok(Some(run)) = server.engine.runs.get(id).await
+        && let Ok(Some(task)) = server.engine.tasks.get(&run.task_id).await
     {
         crate::task::notify(sink, &task, task.last_stop_reason.as_deref());
     }

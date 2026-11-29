@@ -86,8 +86,7 @@ Cargo, Go and npm use their workspace or module manifests at the repository root
 Inside `applications/engine-server`, `server/` holds shared server state (`runtime.rs` boot and recovery,
 `tools.rs` tool assembly, `controls.rs` approvals, capacity and active-turn control,
 `settings.rs` configuration access); `rpc/mod.rs` hands each JSON-RPC method to one thin per-domain route file, and `stdio.rs` frames the transport;
-`hosts/` holds the edge hosts — the task browser, the selected Mac window, paired devices and
-approval push — each supervising its own process and state behind a handle the server shares;
+`server/context.rs` defines the three slices the composition root holds: `EngineHandles` for the store handles, `SessionControls` for the live conversation and `HostConfig` for boot state and attached adapters. `hosts/` holds the edge hosts — the task browser, the selected Mac window, paired devices and approval push — each supervising its own process and state behind a handle the server shares;
 `turn/` is one turn (entry, execution, finalization, history, prompt assembly,
 operation review); `task/` is the independent-task worker; `interaction/` is the main
 conversation entry; `scheduler/` fires jobs; `responsibility/` is the durable recurring-work

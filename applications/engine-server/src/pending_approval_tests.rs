@@ -25,6 +25,7 @@ async fn setup(
     )
     .await;
     server
+        .engine
         .chat
         .create_session("owner", Some("Owner"), None)
         .await
@@ -61,16 +62,22 @@ async fn an_unpolled_approval_cannot_accept_an_answer_after_its_original_deadlin
 async fn a_new_client_recovers_only_live_owner_requests_and_cannot_answer_twice() {
     let (_home, server, sink, mut frames) = setup(120).await;
     server
+        .engine
         .chat
         .create_session("other", None, None)
         .await
         .unwrap();
     server
+        .engine
         .chat
         .create_session("worker", None, None)
         .await
         .unwrap();
-    server.permissions.bind_task("worker", "owner").unwrap();
+    server
+        .host
+        .permissions
+        .bind_task("worker", "owner")
+        .unwrap();
     server.begin_turn("worker-turn", "worker").unwrap();
     let broker = server.approval_bridge_forced("worker-turn", &sink).unwrap();
     let waiting = broker.request(question());
@@ -182,7 +189,7 @@ async fn a_policy_change_voids_the_snapshot_and_a_restart_restores_no_old_questi
     );
     assert!(!server.answer_approval(&ask.turn_id, &ask.request_id, true, RememberScope::Once));
     assert_eq!(waiting.await, ApprovalOutcome::Withdrawn);
-    let restarted = Server::boot(server.pool.clone(), server.settings()).await;
+    let restarted = Server::boot(server.engine.pool.clone(), server.settings()).await;
     assert!(
         crate::pending_approvals::list(&restarted, "owner")
             .await
@@ -208,10 +215,11 @@ async fn a_pending_question_survives_a_restart_with_a_newer_version() {
     let (_home, server, sink, _frames) = setup(120).await;
     let _asking = ask_and_persist(&server, &sink).await;
 
-    let restarted = Server::boot(server.pool.clone(), server.settings()).await;
+    let restarted = Server::boot(server.engine.pool.clone(), server.settings()).await;
     let listed = crate::pending_approvals::list(&restarted, "turn-owner-missing").await;
     assert!(listed.is_err(), "unknown conversation still errors");
     restarted
+        .engine
         .chat
         .create_session("owner", Some("Owner"), None)
         .await
@@ -230,8 +238,9 @@ async fn a_pending_question_survives_a_restart_with_a_newer_version() {
 async fn an_answer_to_an_older_version_is_refused_with_text() {
     let (_home, server, sink, _frames) = setup(120).await;
     let _asking = ask_and_persist(&server, &sink).await;
-    let restarted = Server::boot(server.pool.clone(), server.settings()).await;
+    let restarted = Server::boot(server.engine.pool.clone(), server.settings()).await;
     restarted
+        .engine
         .chat
         .create_session("owner", Some("Owner"), None)
         .await
@@ -289,8 +298,9 @@ async fn an_answer_to_an_older_version_is_refused_with_text() {
 async fn the_resumed_turn_reuses_the_yes_given_after_the_restart_exactly_once() {
     let (_home, server, sink, _frames) = setup(120).await;
     let _asking = ask_and_persist(&server, &sink).await;
-    let restarted = Server::boot(server.pool.clone(), server.settings()).await;
+    let restarted = Server::boot(server.engine.pool.clone(), server.settings()).await;
     restarted
+        .engine
         .chat
         .create_session("owner", Some("Owner"), None)
         .await
@@ -336,8 +346,9 @@ async fn the_resumed_turn_reuses_the_yes_given_after_the_restart_exactly_once() 
 async fn a_denial_after_a_restart_is_not_turned_into_a_yes() {
     let (_home, server, sink, _frames) = setup(120).await;
     let _asking = ask_and_persist(&server, &sink).await;
-    let restarted = Server::boot(server.pool.clone(), server.settings()).await;
+    let restarted = Server::boot(server.engine.pool.clone(), server.settings()).await;
     restarted
+        .engine
         .chat
         .create_session("owner", Some("Owner"), None)
         .await
@@ -396,7 +407,7 @@ async fn an_approved_action_persists_a_scoped_once_grant_and_spends_it() {
         "SELECT scope, destination, revoked_version FROM action_grants WHERE destination = ?",
     )
     .bind("bob@example.com")
-    .fetch_one(&server.chat.pool())
+    .fetch_one(&server.engine.chat.pool())
     .await
     .unwrap();
     assert_eq!(row, ("once".into(), "bob@example.com".into(), 1));

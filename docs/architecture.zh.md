@@ -74,7 +74,7 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 
 `applications/engine-server` 内的 `server/` 放共享服务状态（`runtime.rs` 启动与恢复、`tools.rs` 工具
 装配、`controls.rs` 审批/容量/活动 turn 控制、`settings.rs` 配置读取）；`rpc/mod.rs` 把每个 JSON-RPC 方法交给对应域的薄路由文件，
-`stdio.rs` 负责传输帧；`hosts/` 放端宿主——任务浏览器、所选 Mac 窗口、配对设备与审批
+`stdio.rs` 负责传输帧；`server/context.rs` 定义组合根持有的三个切片：`EngineHandles` 是存储句柄，`SessionControls` 是活会话的控制状态，`HostConfig` 是启动配置与挂载的适配器。`hosts/` 放端宿主——任务浏览器、所选 Mac 窗口、配对设备与审批
 推送——各自监管自己的进程与状态，服务端只持有一个共享句柄；`turn/` 是一个 turn（入口、执行、收尾、历史、提示词
 装配、操作核对）；`task/` 是独立任务 worker；`interaction/` 是主会话入口；`scheduler/` 触发
 定时任务；`responsibility/` 是持久化的周期工作引擎——审阅后的计划、触发器与动作适配器、

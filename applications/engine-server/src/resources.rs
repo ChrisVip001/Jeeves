@@ -114,6 +114,7 @@ mod tests {
         .await;
         let first = server.tool_ctx("task", Some(workspace.path().into()), None);
         let result = server
+            .host
             .tools
             .execute(
                 first,
@@ -125,6 +126,7 @@ mod tests {
         let other = server.tool_ctx("chat", Some(workspace.path().into()), None);
         let args = serde_json::json!({"path":"result.txt","content":"second session"});
         let result = server
+            .host
             .tools
             .execute(other.clone(), "write_file", args.clone())
             .await;
@@ -133,12 +135,12 @@ mod tests {
             "{result}"
         );
         assert!(!workspace.path().join("result.txt").exists());
-        let jobs = server.jobs.as_ref().unwrap();
+        let jobs = server.host.jobs.as_ref().unwrap();
         let id = jobs.list("task")[0].id.clone();
         jobs.kill("task", &id).await.unwrap();
         let done = jobs.output("task", &id, 0, true).await.unwrap();
         assert!(!done.running);
-        let result = server.tools.execute(other, "write_file", args).await;
+        let result = server.host.tools.execute(other, "write_file", args).await;
         assert!(!result.starts_with("Error:"), "{result}");
         assert_eq!(
             std::fs::read_to_string(workspace.path().join("result.txt")).unwrap(),

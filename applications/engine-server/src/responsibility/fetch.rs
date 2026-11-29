@@ -61,7 +61,7 @@ pub(super) async fn read(server: &Server, wake_key: &str, source: &Fetch) -> Res
 fn registry(server: &Server) -> jeeves_tools::ToolRegistry {
     let settings = server.settings();
     crate::enabled_tools(
-        &crate::connector_settings::apply(&settings.home, &server.tools),
+        &crate::connector_settings::apply(&settings.home, &server.host.tools),
         &settings,
     )
 }

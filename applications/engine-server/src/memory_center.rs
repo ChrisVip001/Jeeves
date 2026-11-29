@@ -48,12 +48,14 @@ async fn ledger(server: &Server, params: Option<&Value>) -> Result<Value, ErrorO
     let p: MemoryLedgerParams = parse(params, methods::MEMORY_LEDGER)?;
     let limit = p.limit.unwrap_or(LEDGER_DEFAULT_LIMIT).clamp(1, 200) as u32;
     let turns = server
+        .engine
         .ledger
         .turns(&p.session_id, limit)
         .await
         .map_err(internal)?;
     let entries = match p.turn_id.as_deref() {
         Some(turn_id) => server
+            .engine
             .ledger
             .entries(&p.session_id, turn_id)
             .await
@@ -155,6 +157,7 @@ fn page(server: &Server, params: Option<&Value>) -> Result<Value, ErrorObject> {
 fn context(server: &Server, params: Option<&Value>) -> Result<Value, ErrorObject> {
     let p: ContextUsageParams = parse(params, methods::CONTEXT_USAGE)?;
     let usage = server
+        .sessions
         .context_usage
         .lock()
         .ok()
@@ -256,11 +259,13 @@ pub async fn compact_session(
         focus: focus.map(str::to_string),
     };
     let pairs = server
+        .engine
         .chat
         .session_history(&p.session_id)
         .await
         .map_err(internal)?;
     let previous = server
+        .engine
         .chat
         .load_rollup(&p.session_id)
         .await
@@ -289,9 +294,9 @@ pub async fn compact_session(
         .next()
         .map(|(turn, _, _)| turn);
     let turn = owner.unwrap_or_else(crate::turn::new_turn_id);
-    let run = server.runs.for_turn(&turn).await.map_err(internal)?;
+    let run = server.engine.runs.for_turn(&turn).await.map_err(internal)?;
     let resolved = crate::turn::meter::metered(
-        &server.pool,
+        &server.engine.pool,
         &resolved,
         &p.session_id,
         &turn,
@@ -307,6 +312,7 @@ pub async fn compact_session(
     )
     .await;
     match server
+        .engine
         .chat
         .save_rollup(&p.session_id, covered_now, &summary)
         .await

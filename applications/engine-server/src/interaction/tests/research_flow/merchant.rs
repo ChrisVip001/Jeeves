@@ -95,6 +95,7 @@ async fn deep(server: &Server, date: &str, timeout: Duration) -> (String, usize)
     .await
     .unwrap();
     let jobs = server
+        .engine
         .tasks
         .list_for_session(MAIN_SESSION, 10)
         .await
@@ -104,6 +105,7 @@ async fn deep(server: &Server, date: &str, timeout: Duration) -> (String, usize)
     settled_with_timeout(server, id, TaskStatus::NeedsAttention, timeout).await;
     assert!(
         server
+            .engine
             .completions
             .latest_delivery(id)
             .await
@@ -113,7 +115,7 @@ async fn deep(server: &Server, date: &str, timeout: Duration) -> (String, usize)
     let saved: String =
         sqlx::query_scalar("SELECT state_json FROM research_evidence WHERE task_id=?")
             .bind(id)
-            .fetch_one(&server.pool)
+            .fetch_one(&server.engine.pool)
             .await
             .unwrap();
     let state: serde_json::Value = serde_json::from_str(&saved).unwrap();
@@ -136,7 +138,7 @@ async fn deep(server: &Server, date: &str, timeout: Duration) -> (String, usize)
     let raw: String =
         sqlx::query_scalar("SELECT state_json FROM research_evidence WHERE task_id=?")
             .bind(id)
-            .fetch_one(&server.pool)
+            .fetch_one(&server.engine.pool)
             .await
             .unwrap();
     let (reply, complete) = jeeves_research_pack::render_saved(&raw).unwrap();
@@ -182,14 +184,14 @@ async fn live_merchant_catalog_stays_unresolved_in_both_research_modes() {
         .to_string();
     let (_home, mut server, _) = setup().await;
     install(&mut server, replies());
-    let mut tools = server.tools.without("fetch_url");
+    let mut tools = server.host.tools.without("fetch_url");
     tools.register(fetch_url());
-    server.tools = Arc::new(tools);
+    server.host.tools = Arc::new(tools);
     let (quick_reply, quick_observed) = quick(&server, &day).await;
 
-    let real_tools = server.tools.clone();
+    let real_tools = server.host.tools.clone();
     install(&mut server, replies());
-    server.tools = real_tools;
+    server.host.tools = real_tools;
     let (deep_reply, deep_observed) = deep(&server, &day, Duration::from_secs(55)).await;
     assert_eq!(
         (quick_observed, deep_observed),
@@ -225,10 +227,10 @@ fn install_live_model_pages(server: &mut Server) -> Arc<Mutex<Vec<String>>> {
             ))
         })
     });
-    let mut tools = server.tools.without("fetch_url").without("search_web");
+    let mut tools = server.host.tools.without("fetch_url").without("search_web");
     tools.register(bound_fetch_fixture(handler));
     tools.register(search_web_with_primary(Some(search)));
-    server.tools = Arc::new(tools);
+    server.host.tools = Arc::new(tools);
     reads
 }
 
@@ -302,6 +304,7 @@ async fn deepseek_merchant_deep_reads_required_sources() {
         .await
         .unwrap();
     let jobs = server
+        .engine
         .tasks
         .list_for_session(MAIN_SESSION, 10)
         .await
@@ -318,7 +321,7 @@ async fn deepseek_merchant_deep_reads_required_sources() {
     let raw: String =
         sqlx::query_scalar("SELECT state_json FROM research_evidence WHERE task_id=?")
             .bind(id)
-            .fetch_one(&server.pool)
+            .fetch_one(&server.engine.pool)
             .await
             .unwrap();
     let (reply, complete) = jeeves_research_pack::render_saved(&raw).unwrap();
@@ -328,6 +331,7 @@ async fn deepseek_merchant_deep_reads_required_sources() {
     assert!(!complete);
     assert!(
         server
+            .engine
             .completions
             .latest_delivery(id)
             .await

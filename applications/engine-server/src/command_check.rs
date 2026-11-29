@@ -15,14 +15,14 @@ impl crate::Server {
         let policy = settings.exec_enabled.then(|| {
             let mut policy = crate::server::tools::exec_policy(
                 &settings,
-                self.exec_allow.clone(),
-                self.exec_session_allow.clone(),
+                self.host.exec_allow.clone(),
+                self.host.exec_session_allow.clone(),
             );
             policy.worktree = worktree;
             policy
         });
         std::sync::Arc::new(ExecRunner {
-            registry: self.tools.clone(),
+            registry: self.host.tools.clone(),
             ctx,
             policy,
             log_dir: root.map(|r| r.join("checks")),

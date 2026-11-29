@@ -14,8 +14,8 @@ use jeeves_state::responsibility_runs::{self as store, Work};
 use std::time::Duration;
 
 pub(crate) async fn reports(server: &Server, id: &str) -> Result<ResponsibilityReportsResponse> {
-    let rows = store::list(&server.pool, id).await?;
-    let pending = server.approvals.lock().expect("approvals lock");
+    let rows = store::list(&server.engine.pool, id).await?;
+    let pending = server.sessions.approvals.lock().expect("approvals lock");
     let reports = rows
         .into_iter()
         .map(|r| {
@@ -51,7 +51,7 @@ pub(crate) async fn run(
 ) -> Result<()> {
     while !*stop.borrow() {
         let now = Utc::now().timestamp_millis();
-        match store::recover_before(&server.pool, Some(now)).await {
+        match store::recover_before(&server.engine.pool, Some(now)).await {
             Ok(keys) => {
                 for key in keys {
                     eprintln!("(jeeves) expired responsibility lease {key}; review required");
@@ -73,15 +73,18 @@ pub(crate) async fn run(
 }
 
 async fn next_work(server: &Server, sink: &EventSink, now: i64) -> Result<bool> {
-    if let Some(key) = super::periodic::unfinished(&server.pool).await? {
+    if let Some(key) = super::periodic::unfinished(&server.engine.pool).await? {
         super::periodic::process(server, sink, &key).await?;
         return Ok(true);
     }
-    if let Some(key) = triggers::pending(&server.pool, "action").await?.first() {
+    if let Some(key) = triggers::pending(&server.engine.pool, "action")
+        .await?
+        .first()
+    {
         action_run(server, sink, key).await?;
         return Ok(true);
     }
-    let Some(work) = admission::take(&server.pool, now).await? else {
+    let Some(work) = admission::take(&server.engine.pool, now).await? else {
         return Ok(false);
     };
     process(server, sink, &work).await?;
@@ -94,7 +97,7 @@ pub(crate) async fn process(server: &Server, sink: &EventSink, claim: &Claim) ->
         Route::Engine => super::periodic::process(server, sink, &work.wake_key).await,
         Route::Action => action_run(server, sink, &work.wake_key).await,
         Route::Invalid(reason) => {
-            Ok(store::finish(&server.pool, &work.wake_key, "review", reason, 0).await?)
+            Ok(store::finish(&server.engine.pool, &work.wake_key, "review", reason, 0).await?)
         }
     }
 }
@@ -104,7 +107,7 @@ async fn action_run(server: &Server, sink: &EventSink, key: &str) -> Result<()> 
         "SELECT input FROM trigger_executions WHERE wake_key=? AND kind='action'",
     )
     .bind(key)
-    .fetch_one(&server.pool)
+    .fetch_one(&server.engine.pool)
     .await?;
     let work: Work = serde_json::from_str(&frozen)?;
     let plan: ResponsibilityPlan = serde_json::from_str(&work.plan_json)?;
@@ -114,11 +117,11 @@ async fn action_run(server: &Server, sink: &EventSink, key: &str) -> Result<()> 
             work.expires_ms.min(start.saturating_add(i64::from(wall)))
         })
     };
-    triggers::drive(&server.pool, key, async {
+    triggers::drive(&server.engine.pool, key, async {
         let start: i64 =
             sqlx::query_scalar("SELECT started_ms FROM trigger_executions WHERE wake_key=?")
                 .bind(key)
-                .fetch_one(&server.pool)
+                .fetch_one(&server.engine.pool)
                 .await?;
         let remaining = deadline(start)
             .saturating_sub(Utc::now().timestamp_millis())
@@ -133,7 +136,7 @@ async fn action_run(server: &Server, sink: &EventSink, key: &str) -> Result<()> 
         )?
     })
     .await?;
-    let mut tx = server.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = server.engine.pool.begin_with("BEGIN IMMEDIATE").await?;
     let Some(result) = triggers::project_on(&mut tx, key).await? else {
         return Ok(());
     };
@@ -211,11 +214,16 @@ async fn prepare_output(
         None => work.created_at.parse()?,
     };
     ensure!(
-        store::active(&server.pool, &work.wake_key, Utc::now().timestamp_millis()).await?,
+        store::active(
+            &server.engine.pool,
+            &work.wake_key,
+            Utc::now().timestamp_millis()
+        )
+        .await?,
         "Responsibility changed or lost its lease before execution"
     );
     if adapter.initial_tools > 0 {
-        store::record_tools(&server.pool, &work.wake_key, adapter.initial_tools).await?;
+        store::record_tools(&server.engine.pool, &work.wake_key, adapter.initial_tools).await?;
     }
     let result = (adapter.run)(
         action::Input {
@@ -234,7 +242,7 @@ async fn prepare_output(
             tools: result.tools_used,
         },
         None => {
-            store::record_tools(&server.pool, &work.wake_key, result.tools_used).await?;
+            store::record_tools(&server.engine.pool, &work.wake_key, result.tools_used).await?;
             Product::Skipped("No matching records".into())
         }
     })

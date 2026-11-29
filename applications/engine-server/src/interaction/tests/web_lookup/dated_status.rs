@@ -24,7 +24,7 @@ async fn go(
     second: Option<(&'static str, Result<String, &'static str>)>,
 ) -> Vec<ServerNotification> {
     let (_home, mut server, _) = setup().await;
-    let mut tools = server.tools.without("search_web").without("fetch_url");
+    let mut tools = server.host.tools.without("search_web").without("fetch_url");
     tools.register(search_web_with_primary(Some(Arc::new(|_, _| {
         Box::pin(async { Ok(format!("Source 1: Timetable\n{LEADS}\nURL: {OLD}")) })
     }))));
@@ -54,7 +54,7 @@ async fn go(
         })
     });
     tools.register(tool);
-    server.tools = Arc::new(tools);
+    server.host.tools = Arc::new(tools);
     let mut plan = Vec::new();
     if first.is_none()
         && let Some((url, _)) = second
@@ -77,7 +77,7 @@ async fn go(
         ASK.to_string()
     };
     let events = send(&server, &ask, "dated-flight", None).await.unwrap();
-    assert!(server.tasks.list(10).await.unwrap().is_empty());
+    assert!(server.engine.tasks.list(10).await.unwrap().is_empty());
     let requests = model.received.lock().unwrap();
     assert!(!asked(&requests[0]).contains(TARGET));
     if first.is_some() {

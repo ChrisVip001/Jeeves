@@ -35,7 +35,15 @@ async fn a_matching_message_wakes_the_waiting_task_once() {
     assert_eq!(again["woken"], false);
     assert_eq!(again["duplicate"], true);
     wait_status(&server, jeeves_state::TaskStatus::Done).await;
-    assert_eq!(server.runs.count_by_task("input-task").await.unwrap(), 1);
+    assert_eq!(
+        server
+            .engine
+            .runs
+            .count_by_task("input-task")
+            .await
+            .unwrap(),
+        1
+    );
 }
 
 #[tokio::test]

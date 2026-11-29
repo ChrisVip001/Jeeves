@@ -126,6 +126,7 @@ pub(crate) async fn poll(
     let lock = server.session_write_lock(&format!("task-control:{}", condition.task_id));
     let _guard = lock.lock().await;
     let task = server
+        .engine
         .tasks
         .get(&condition.task_id)
         .await?
@@ -220,6 +221,7 @@ mod tests {
         )
         .unwrap();
         server
+            .engine
             .tasks
             .create(jeeves_state::NewTask {
                 id: "cal-task",
@@ -243,7 +245,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let rows = ExternalWaits::new(server.pool.clone());
+        let rows = ExternalWaits::new(server.engine.pool.clone());
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
             loop {
                 if rows

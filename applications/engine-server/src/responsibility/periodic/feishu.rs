@@ -106,7 +106,7 @@ impl Receiver for FeishuInbox<'_> {
             "SELECT EXISTS(SELECT 1 FROM authorized_periodic_runs auth
              JOIN responsibility_runs a USING(wake_key) JOIN responsibilities r ON r.id=a.responsibility_id
              WHERE auth.wake_key=? AND coalesce(json_extract(r.budget_json,'$.tools'),a.tools_used+1)>a.tools_used)"
-        ).bind(self.key).fetch_one(&self.server.pool).await?;
+        ).bind(self.key).fetch_one(&self.server.engine.pool).await?;
         ensure!(
             authorized,
             "Periodic delivery is no longer active or exceeds its tool budget"
@@ -134,12 +134,17 @@ impl Receiver for FeishuInbox<'_> {
         if answer.is_err() {
             let waiting = self
                 .server
+                .sessions
                 .approvals
                 .lock()
                 .expect("approvals lock")
                 .remove(self.key);
             for id in waiting.into_iter().flat_map(|w| w.into_keys()) {
-                self.server.grants.pending_remove(self.key, &id).await?;
+                self.server
+                    .engine
+                    .grants
+                    .pending_remove(self.key, &id)
+                    .await?;
             }
         }
         Ok((answer.is_ok_and(|a| a.approved()), expires))
@@ -155,7 +160,7 @@ impl Inbox for FeishuInbox<'_> {
             self.server.settings().approval == "on-request",
             "Feishu approval policy changed"
         );
-        let mut tx = self.server.pool.begin().await?;
+        let mut tx = self.server.engine.pool.begin().await?;
         let started = sqlx::query(
             "UPDATE periodic_runs SET send_started=1 WHERE wake_key=? AND send_started=0
             AND json_extract(checkpoint,'$.phase')='Dispatched'
@@ -176,7 +181,7 @@ impl Inbox for FeishuInbox<'_> {
             .await?;
         tx.commit().await?;
         let id = feishu::send_message(&config, &token, self.to, &op.body).await?;
-        let mut tx = self.server.pool.begin().await?;
+        let mut tx = self.server.engine.pool.begin().await?;
         sqlx::query("UPDATE periodic_runs SET message_id=? WHERE wake_key=?")
             .bind(&id)
             .bind(self.key)
@@ -197,7 +202,7 @@ impl Inbox for FeishuInbox<'_> {
         let (started, id): (bool, Option<String>) =
             sqlx::query_as("SELECT send_started,message_id FROM periodic_runs WHERE wake_key=?")
                 .bind(self.key)
-                .fetch_one(&self.server.pool)
+                .fetch_one(&self.server.engine.pool)
                 .await?;
         if !started {
             return Ok(None);
@@ -208,7 +213,7 @@ impl Inbox for FeishuInbox<'_> {
         let verified = feishu::verify_text(&config, &token, &id, self.to, &op.body).await?;
         let reference = format!("feishu:{id}");
         sqlx::query("UPDATE receipts SET status=?,observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE task_id=? AND kind='feishu_message' AND ref=?")
-            .bind(if verified {"confirmed"} else {"failed"}).bind(self.key).bind(&reference).execute(&self.server.pool).await?;
+            .bind(if verified {"confirmed"} else {"failed"}).bind(self.key).bind(&reference).execute(&self.server.engine.pool).await?;
         ensure!(
             verified,
             "Message read-back differs from the approved delivery"

@@ -237,7 +237,7 @@ pub(crate) async fn owns(server: &Server, id: &str) -> Result<bool> {
     Ok(
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM active_document_runs WHERE task_id=?)")
             .bind(id)
-            .fetch_one(&server.pool)
+            .fetch_one(&server.engine.pool)
             .await?,
     )
 }
@@ -257,7 +257,7 @@ pub(crate) fn kick(server: &Server, sink: &EventSink, id: &str) {
 }
 
 async fn attention(server: &Server, sink: &EventSink, id: &str, reason: &str) -> Result<()> {
-    let mut tx = server.pool.begin().await?;
+    let mut tx = server.engine.pool.begin().await?;
     let held = sqlx::query("UPDATE agent_tasks SET status='needs_attention',last_stop_reason=?,suspend_reason=?,updated_at=datetime('now')
         WHERE id=? AND status='running' AND EXISTS(SELECT 1 FROM active_document_runs d WHERE d.task_id=agent_tasks.id AND d.turn_id=agent_tasks.current_turn_id)")
         .bind(reason).bind(reason).bind(id).execute(&mut *tx).await?;
@@ -270,7 +270,7 @@ async fn attention(server: &Server, sink: &EventSink, id: &str, reason: &str) ->
 }
 
 async fn changed(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
-    if let Some(task) = server.tasks.get(id).await? {
+    if let Some(task) = server.engine.tasks.get(id).await? {
         super::publish_state(server, sink, &task, task.last_stop_reason.as_deref()).await;
     }
     Ok(())
@@ -283,6 +283,7 @@ async fn drive(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
         return Ok(());
     }
     let task = server
+        .engine
         .tasks
         .get(id)
         .await?
@@ -290,7 +291,7 @@ async fn drive(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
     if task.status != jeeves_state::TaskStatus::Running {
         return Ok(());
     }
-    let mut run = load(&server.pool, id).await?;
+    let mut run = load(&server.engine.pool, id).await?;
     let home = server.settings().home;
     let inbox = LocalInbox::open(&home.join("engine"), false).await?;
     ensure!(
@@ -298,7 +299,7 @@ async fn drive(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
         "Document receiver identity changed"
     );
     let journal = Checkpoints {
-        pool: &server.pool,
+        pool: &server.engine.pool,
         decision: None,
     };
     if run.phase == Phase::Approved {
@@ -325,7 +326,7 @@ async fn drive(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
         server.home_capacity().await.map_err(anyhow::Error::msg)?;
         let model = React::open(&home, profile)?.wrap_provider(|route| {
             crate::turn::meter::for_owner(
-                &server.pool,
+                &server.engine.pool,
                 route,
                 crate::interaction::MAIN_SESSION,
                 &turn,
@@ -354,6 +355,7 @@ async fn drive(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
         held
     };
     if !server
+        .engine
         .tasks
         .get(id)
         .await?

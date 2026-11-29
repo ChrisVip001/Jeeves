@@ -178,7 +178,7 @@ pub(crate) async fn notice(
     if !signed(&p, None, &check.signature) {
         return Ok(unavailable(ApprovalNoticeStatus::Revoked));
     }
-    let mut conn = server.pool.acquire().await.map_err(internal)?;
+    let mut conn = server.engine.pool.acquire().await.map_err(internal)?;
     if !push::review_granted(&mut conn, &p.device_id, &p.grant_id, p.generation)
         .await
         .map_err(internal)?
@@ -200,6 +200,7 @@ pub(crate) async fn notice(
     }
     drop(conn);
     let Some(task) = server
+        .engine
         .tasks
         .by_turn(&p.turn_id)
         .await
@@ -215,16 +216,20 @@ pub(crate) async fn notice(
     else {
         return Ok(unavailable(ApprovalNoticeStatus::Expired));
     };
-    let owner_session_id = server.permissions.owner(&session_id).map_err(internal)?;
+    let owner_session_id = server
+        .host
+        .permissions
+        .owner(&session_id)
+        .map_err(internal)?;
     let task = crate::task::view(server, &task).await?;
-    let mut conn = server.pool.acquire().await.map_err(internal)?;
+    let mut conn = server.engine.pool.acquire().await.map_err(internal)?;
     if !push::review_granted(&mut conn, &p.device_id, &p.grant_id, p.generation)
         .await
         .map_err(internal)?
     {
         return Ok(unavailable(ApprovalNoticeStatus::Revoked));
     }
-    let Some(request) = server.push.live(&p)? else {
+    let Some(request) = server.sessions.push.live(&p)? else {
         return Ok(unavailable(ApprovalNoticeStatus::Expired));
     };
     Ok(ApprovalNoticeView {
@@ -244,6 +249,7 @@ pub(crate) async fn decision(
     p: ApprovalNoticeDecisionParams,
 ) -> Result<ApprovalRespondResponse, ErrorObject> {
     let mut tx = server
+        .engine
         .pool
         .begin_with("BEGIN IMMEDIATE")
         .await
@@ -267,7 +273,7 @@ pub(crate) async fn decision(
         && push::review_granted(&mut tx, &n.device_id, &n.grant_id, n.generation)
             .await
             .map_err(internal)?
-        && server.push.live(n)?.is_some()
+        && server.sessions.push.live(n)?.is_some()
         && server.answer_approval_as(
             &n.turn_id,
             &n.approval_request_id,

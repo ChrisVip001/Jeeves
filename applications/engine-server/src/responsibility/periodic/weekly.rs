@@ -32,7 +32,7 @@ pub(super) async fn generate(job: &PeriodicJob<'_>, channel: &str, to: &str) -> 
         super::super::research::evidence(job.server, &serde_json::from_str(job.input)?, at).await?;
     super::super::model::quota(job.server).await?;
     let settings = job.server.settings();
-    let resolved = jeeves_provider::resolve_single_attempt(&settings, &job.server.catalog)
+    let resolved = jeeves_provider::resolve_single_attempt(&settings, &job.server.host.catalog)
         .map_err(anyhow::Error::msg)?;
     let model = crate::turn::meter::metered(
         pool,

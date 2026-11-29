@@ -30,7 +30,7 @@ async fn boot(home: &TempDir, notices: Arc<Notices>) -> Server {
         },
     )
     .await;
-    server.notifier = Some(notices);
+    server.host.notifier = Some(notices);
     server
 }
 
@@ -116,7 +116,7 @@ async fn reviewed_weekly_contract_needs_a_separate_unexpired_registration() {
     let stored = register(&server, reviewed.clone(), now + Duration::minutes(5)).await;
     assert_eq!(stored.unwrap_err().code, codes::INVALID_PARAMS);
     assert!(
-        Responsibilities(&server.pool)
+        Responsibilities(&server.engine.pool)
             .list()
             .await
             .unwrap()
@@ -135,22 +135,25 @@ async fn concurrent_claim_restart_pause_and_expiry_respect_the_human_contract() 
         let (a, b) = tokio::join!(tick(&server, now), tick(&server, now));
         a.unwrap();
         b.unwrap();
-        let pending = WakeInbox::new(server.pool.clone()).pending().await.unwrap();
+        let pending = WakeInbox::new(server.engine.pool.clone())
+            .pending()
+            .await
+            .unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].payload, contract().purpose);
         assert_eq!(pending[0].target_task, "responsibility:weekly");
-        server.pool.close().await;
+        server.engine.pool.close().await;
     }
     let server = boot(&home, notices.clone()).await;
-    let inbox = WakeInbox::new(server.pool.clone());
+    let inbox = WakeInbox::new(server.engine.pool.clone());
     tick(&server, now + Duration::seconds(20)).await.unwrap();
     assert_eq!(inbox.pending().await.unwrap().len(), 1);
     for _ in 0..2 {
         set_paused(&server, pause(true), now).await.unwrap();
     }
-    server.pool.close().await;
+    server.engine.pool.close().await;
     let server = boot(&home, notices.clone()).await;
-    let inbox = WakeInbox::new(server.pool.clone());
+    let inbox = WakeInbox::new(server.engine.pool.clone());
     let minute = |n| now + Duration::minutes(n);
     tick(&server, minute(1)).await.unwrap();
     assert!(inbox.pending().await.unwrap().is_empty());
@@ -195,11 +198,11 @@ async fn first_tick_after_downtime_expires_old_work_and_only_claims_matching_dut
         let next = (restart + Duration::minutes(1)).with_timezone(&Local);
         continuing.cron = format!("{} * * * *", next.minute());
         register(&server, continuing, now).await.unwrap();
-        server.pool.close().await;
+        server.engine.pool.close().await;
     }
     let server = boot(&home, notices.clone()).await;
     tick(&server, restart).await.unwrap();
-    let inbox = WakeInbox::new(server.pool.clone());
+    let inbox = WakeInbox::new(server.engine.pool.clone());
     assert!(inbox.pending().await.unwrap().is_empty());
     let held = inbox.needs_reconcile().await.unwrap();
     assert_eq!(held.len(), 1);
@@ -229,12 +232,12 @@ async fn an_unobserved_declaration_records_one_wake_without_acquiring_an_action(
         tick(&server, late).await.unwrap();
     }
     let rows: Vec<(String, Option<i64>)> = sqlx::query_as("SELECT payload,due_ms FROM wake_inbox")
-        .fetch_all(&server.pool)
+        .fetch_all(&server.engine.pool)
         .await
         .unwrap();
     assert_eq!(rows, [(contract().purpose, Some(due.timestamp_millis()))]);
     assert!(
-        admission::take(&server.pool, late.timestamp_millis())
+        admission::take(&server.engine.pool, late.timestamp_millis())
             .await
             .unwrap()
             .is_none()
@@ -252,11 +255,11 @@ async fn an_unknown_clock_version_holds_its_wakes_and_other_timers_continue() {
         register(&server, duty, now).await.unwrap();
     }
     sqlx::query("UPDATE responsibilities SET plan_json='{\"trigger\":{\"kind\":\"futureClock\"}}' WHERE id='broken'")
-        .execute(&server.pool).await.unwrap();
+        .execute(&server.engine.pool).await.unwrap();
     tick(&server, now).await.unwrap();
     let states: Vec<(String, String)> =
         sqlx::query_as("SELECT id,status FROM responsibilities ORDER BY id")
-            .fetch_all(&server.pool)
+            .fetch_all(&server.engine.pool)
             .await
             .unwrap();
     assert_eq!(
@@ -275,7 +278,10 @@ async fn an_unknown_clock_version_holds_its_wakes_and_other_timers_continue() {
             .contains("schedule")
     );
     assert!(duties[0].contract.plan.is_none());
-    let wakes = WakeInbox::new(server.pool.clone()).pending().await.unwrap();
+    let wakes = WakeInbox::new(server.engine.pool.clone())
+        .pending()
+        .await
+        .unwrap();
     assert_eq!(wakes.len(), 1);
     assert_eq!(wakes[0].target_task, "responsibility:ready");
 }
@@ -285,19 +291,19 @@ async fn failed_wake_insert_rolls_back_the_claim_for_retry() {
     let home = tempfile::tempdir().unwrap();
     let server = boot(&home, Default::default()).await;
     register(&server, contract(), start()).await.unwrap();
-    sqlx::query("CREATE TRIGGER fail_wake BEFORE INSERT ON wake_inbox BEGIN SELECT RAISE(ABORT, 'fixture failure'); END").execute(&server.pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER fail_wake BEFORE INSERT ON wake_inbox BEGIN SELECT RAISE(ABORT, 'fixture failure'); END").execute(&server.engine.pool).await.unwrap();
     assert!(tick(&server, start()).await.is_err());
     assert_eq!(
         list(&server, start()).await.unwrap().responsibilities[0].last_due_at,
         None
     );
     sqlx::query("DROP TRIGGER fail_wake")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     tick(&server, start()).await.unwrap();
     assert_eq!(
-        WakeInbox::new(server.pool.clone())
+        WakeInbox::new(server.engine.pool.clone())
             .pending()
             .await
             .unwrap()
@@ -324,7 +330,7 @@ async fn editing_fences_the_old_clock_and_preserves_each_claimed_revision() {
     let later = now + Duration::minutes(1);
     assert!(
         !jeeves_state::responsibility_clock::admit(
-            &server.pool,
+            &server.engine.pool,
             jeeves_state::responsibility_clock::Claim {
                 id: "weekly",
                 revision: 1,
@@ -340,7 +346,7 @@ async fn editing_fences_the_old_clock_and_preserves_each_claimed_revision() {
     );
     tick(&server, later).await.unwrap();
     let rows:Vec<(String,i32,String)>=sqlx::query_as("SELECT w.state,h.revision,json_extract(h.definition,'$.purpose') FROM wake_inbox w JOIN responsibility_revisions h ON w.target_task='responsibility:' || h.responsibility_id AND w.responsibility_revision=h.revision ORDER BY w.rowid")
-        .fetch_all(&server.pool).await.unwrap();
+        .fetch_all(&server.engine.pool).await.unwrap();
     assert_eq!(
         rows,
         vec![
@@ -379,7 +385,7 @@ async fn private_digest_previews_do_not_consume_the_chat_delivery() {
     );
     register(&server, p, start()).await.unwrap();
     tick(&server, start()).await.unwrap();
-    let w = admission::take(&server.pool, start().timestamp_millis())
+    let w = admission::take(&server.engine.pool, start().timestamp_millis())
         .await
         .unwrap()
         .unwrap();
@@ -387,7 +393,7 @@ async fn private_digest_previews_do_not_consume_the_chat_delivery() {
     worker::process(&server, &sink, &w).await.unwrap();
     tick(&server, start()).await.unwrap();
     assert!(
-        admission::take(&server.pool, start().timestamp_millis())
+        admission::take(&server.engine.pool, start().timestamp_millis())
             .await
             .unwrap()
             .is_none()
@@ -396,7 +402,7 @@ async fn private_digest_previews_do_not_consume_the_chat_delivery() {
         "SELECT content FROM chat_log WHERE session_id='jeeves-main' AND source=?",
     )
     .bind(w.work.wake_key)
-    .fetch_all(&server.pool)
+    .fetch_all(&server.engine.pool)
     .await
     .unwrap();
     assert_eq!(rows.len(), 1);
@@ -479,7 +485,7 @@ async fn advance_web_fixture_clock() -> anyhow::Result<()> {
     .await?;
     let (sink, _rx) = crate::EventSink::channel();
     tick(&host, instant).await?;
-    while let Some(work) = admission::take(&host.pool, instant.timestamp_millis()).await? {
+    while let Some(work) = admission::take(&host.engine.pool, instant.timestamp_millis()).await? {
         worker::process(&host, &sink, &work).await?;
     }
     Ok(())

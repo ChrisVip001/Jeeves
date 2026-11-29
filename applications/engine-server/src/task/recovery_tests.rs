@@ -30,6 +30,7 @@ async fn fixture(
         context_window: 100_000,
     });
     server
+        .engine
         .tasks
         .create(jeeves_state::NewTask {
             id: "task",
@@ -46,6 +47,7 @@ async fn fixture(
         .await
         .unwrap();
     server
+        .engine
         .runs
         .start("run", "task", Some("chat"), Some("run"))
         .await
@@ -63,6 +65,7 @@ async fn fixture(
         });
     }
     server
+        .engine
         .checkpoints
         .save_round(
             "run",
@@ -77,16 +80,19 @@ async fn fixture(
         .await
         .unwrap();
     server
+        .engine
         .checkpoints
         .finish("run", if unknown { "suspended" } else { "done" })
         .await
         .unwrap();
     server
+        .engine
         .tasks
         .needs_attention("task", "Review required")
         .await
         .unwrap();
     server
+        .engine
         .runs
         .close(
             "run",
@@ -124,7 +130,14 @@ async fn attention_without_heartbeat_cannot_resume_an_unknown_tool_intent() {
         "Human resume must first reconcile an unknown operation"
     );
     assert_eq!(
-        server.tasks.get("task").await.unwrap().unwrap().status,
+        server
+            .engine
+            .tasks
+            .get("task")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         jeeves_state::TaskStatus::NeedsAttention
     );
     assert!(mock.received.lock().unwrap().is_empty());
@@ -147,7 +160,16 @@ async fn a_new_chat_turn_cannot_bypass_an_unknown_task_checkpoint() {
     .await
     .unwrap_err();
     assert!(error.message.contains("reconcile"), "{}", error.message);
-    assert_eq!(server.runs.list_by_task("task", 10).await.unwrap().len(), 1);
+    assert_eq!(
+        server
+            .engine
+            .runs
+            .list_by_task("task", 10)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     assert!(mock.received.lock().unwrap().is_empty());
 }
 
@@ -173,7 +195,14 @@ async fn known_attention_checkpoint_resumes_its_exact_run_without_a_heartbeat() 
     }
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            if server.tasks.get("task").await.unwrap().unwrap().status
+            if server
+                .engine
+                .tasks
+                .get("task")
+                .await
+                .unwrap()
+                .unwrap()
+                .status
                 == jeeves_state::TaskStatus::Done
             {
                 return;
@@ -183,10 +212,19 @@ async fn known_attention_checkpoint_resumes_its_exact_run_without_a_heartbeat() 
     })
     .await
     .unwrap();
-    assert_eq!(server.runs.list_by_task("task", 10).await.unwrap().len(), 1);
+    assert_eq!(
+        server
+            .engine
+            .runs
+            .list_by_task("task", 10)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     assert_eq!(mock.received.lock().unwrap().len(), 1);
     assert_eq!(
-        server.runs.get("run").await.unwrap().unwrap().status,
+        server.engine.runs.get("run").await.unwrap().unwrap().status,
         "completed"
     );
 }
@@ -200,7 +238,7 @@ async fn exhausted_budget_blocks_both_new_turns_and_checkpoint_recovery() {
             "UPDATE agent_tasks SET budget_json='{\"tokens\":10}',spent_tokens=? WHERE id='task'",
         )
         .bind(already_spent)
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
         if checkpoint_tokens == 0 {
@@ -224,14 +262,23 @@ async fn exhausted_budget_blocks_both_new_turns_and_checkpoint_recovery() {
             .bind(format!(
                 "{{\"input_tokens\":{checkpoint_tokens},\"output_tokens\":0}}"
             ))
-            .execute(&server.pool)
+            .execute(&server.engine.pool)
             .await
             .unwrap();
         let (sink, _receiver) = EventSink::channel();
         crate::resume::reconcile(&server, &sink).await;
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
-                if server.checkpoints.get("run").await.unwrap().unwrap().status == "suspended" {
+                if server
+                    .engine
+                    .checkpoints
+                    .get("run")
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .status
+                    == "suspended"
+                {
                     break;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -240,7 +287,7 @@ async fn exhausted_budget_blocks_both_new_turns_and_checkpoint_recovery() {
         .await
         .unwrap();
         assert!(mock.received.lock().unwrap().is_empty());
-        let task = server.tasks.get("task").await.unwrap().unwrap();
+        let task = server.engine.tasks.get("task").await.unwrap().unwrap();
         assert_eq!(task.status, jeeves_state::TaskStatus::NeedsAttention);
         assert_eq!(task.spent_tokens, already_spent.max(checkpoint_tokens));
         assert!(task.last_stop_reason.unwrap().contains("budget"));
@@ -250,14 +297,28 @@ async fn exhausted_budget_blocks_both_new_turns_and_checkpoint_recovery() {
 #[tokio::test]
 async fn corrupt_checkpoint_usage_leaves_attention_instead_of_a_running_task() {
     let (_home, server, mock) = fixture(false, vec![]).await;
-    server.tasks.set_running("task", "run").await.unwrap();
+    server
+        .engine
+        .tasks
+        .set_running("task", "run")
+        .await
+        .unwrap();
     sqlx::query("UPDATE turn_checkpoints SET status='open',usage_json='{\"input_tokens\":-1}' WHERE turn_id='run'")
-        .execute(&server.pool).await.unwrap();
+        .execute(&server.engine.pool).await.unwrap();
     let (sink, _receiver) = EventSink::channel();
     crate::resume::reconcile(&server, &sink).await;
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            if server.checkpoints.get("run").await.unwrap().unwrap().status == "suspended" {
+            if server
+                .engine
+                .checkpoints
+                .get("run")
+                .await
+                .unwrap()
+                .unwrap()
+                .status
+                == "suspended"
+            {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -266,7 +327,14 @@ async fn corrupt_checkpoint_usage_leaves_attention_instead_of_a_running_task() {
     .await
     .unwrap();
     assert_eq!(
-        server.tasks.get("task").await.unwrap().unwrap().status,
+        server
+            .engine
+            .tasks
+            .get("task")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         jeeves_state::TaskStatus::NeedsAttention
     );
     assert!(mock.received.lock().unwrap().is_empty());
@@ -282,14 +350,16 @@ async fn late_turn_failures_preserve_human_stops() {
         let (_home, server, _mock) = fixture(false, vec![]).await;
         match status {
             jeeves_state::TaskStatus::Cancelled => {
-                server.tasks.finish("task", status).await.unwrap()
+                server.engine.tasks.finish("task", status).await.unwrap()
             }
             jeeves_state::TaskStatus::Suspended => server
+                .engine
                 .tasks
                 .suspend("task", Some("Human pause"))
                 .await
                 .unwrap(),
             _ => server
+                .engine
                 .tasks
                 .needs_attention("task", "Human review")
                 .await
@@ -306,11 +376,18 @@ async fn late_turn_failures_preserve_human_stops() {
         )
         .await;
         assert_eq!(
-            server.tasks.get("task").await.unwrap().unwrap().status,
+            server
+                .engine
+                .tasks
+                .get("task")
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
             status
         );
         assert_eq!(
-            server.runs.get("run").await.unwrap().unwrap().status,
+            server.engine.runs.get("run").await.unwrap().unwrap().status,
             run_status
         );
     }
@@ -320,17 +397,18 @@ async fn late_turn_failures_preserve_human_stops() {
 async fn an_open_checkpoint_cannot_override_a_persisted_human_pause() {
     let (_home, server, model) = fixture(false, vec![Mock::text("must not run")]).await;
     server
+        .engine
         .tasks
         .suspend("task", Some("Human pause"))
         .await
         .unwrap();
-    server.checkpoints.reopen("run").await.unwrap();
+    server.engine.checkpoints.reopen("run").await.unwrap();
     let (sink, _receiver) = EventSink::channel();
     crate::resume::reconcile(&server, &sink).await;
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            let task = server.tasks.get("task").await.unwrap().unwrap();
-            let cp = server.checkpoints.get("run").await.unwrap().unwrap();
+            let task = server.engine.tasks.get("task").await.unwrap().unwrap();
+            let cp = server.engine.checkpoints.get("run").await.unwrap().unwrap();
             if cp.status == "suspended" || task.status == jeeves_state::TaskStatus::Done {
                 break;
             }
@@ -341,11 +419,25 @@ async fn an_open_checkpoint_cannot_override_a_persisted_human_pause() {
     .unwrap();
     assert!(model.received.lock().unwrap().is_empty());
     assert_eq!(
-        server.tasks.get("task").await.unwrap().unwrap().status,
+        server
+            .engine
+            .tasks
+            .get("task")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         jeeves_state::TaskStatus::Suspended
     );
     assert_eq!(
-        server.checkpoints.get("run").await.unwrap().unwrap().status,
+        server
+            .engine
+            .checkpoints
+            .get("run")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         "suspended"
     );
 }
@@ -354,11 +446,13 @@ async fn an_open_checkpoint_cannot_override_a_persisted_human_pause() {
 async fn recovery_errors_do_not_resurrect_a_cancelled_task() {
     let (_home, server, _model) = fixture(false, vec![]).await;
     server
+        .engine
         .tasks
         .finish("task", jeeves_state::TaskStatus::Cancelled)
         .await
         .unwrap();
     server
+        .engine
         .runs
         .close(
             "run",
@@ -367,20 +461,39 @@ async fn recovery_errors_do_not_resurrect_a_cancelled_task() {
         )
         .await
         .unwrap();
-    server.checkpoints.finish("run", "abandoned").await.unwrap();
-    let row = server.checkpoints.get("run").await.unwrap().unwrap();
+    server
+        .engine
+        .checkpoints
+        .finish("run", "abandoned")
+        .await
+        .unwrap();
+    let row = server.engine.checkpoints.get("run").await.unwrap().unwrap();
     let (sink, _receiver) = EventSink::channel();
     crate::task::contract::stop_recovery(&server, &sink, &row, "Corrupt checkpoint usage").await;
     assert_eq!(
-        server.tasks.get("task").await.unwrap().unwrap().status,
+        server
+            .engine
+            .tasks
+            .get("task")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         jeeves_state::TaskStatus::Cancelled
     );
     assert_eq!(
-        server.runs.get("run").await.unwrap().unwrap().status,
+        server.engine.runs.get("run").await.unwrap().unwrap().status,
         "cancelled"
     );
     assert_eq!(
-        server.checkpoints.get("run").await.unwrap().unwrap().status,
+        server
+            .engine
+            .checkpoints
+            .get("run")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         "abandoned"
     );
 }
@@ -389,17 +502,31 @@ async fn recovery_errors_do_not_resurrect_a_cancelled_task() {
 async fn an_old_checkpoint_cannot_replace_a_newer_task_execution() {
     let (_home, server, model) = fixture(false, vec![Mock::text("must not run")]).await;
     server
+        .engine
         .runs
         .start("new-run", "task", Some("chat"), Some("new-turn"))
         .await
         .unwrap();
-    server.tasks.set_running("task", "new-turn").await.unwrap();
-    server.checkpoints.reopen("run").await.unwrap();
+    server
+        .engine
+        .tasks
+        .set_running("task", "new-turn")
+        .await
+        .unwrap();
+    server.engine.checkpoints.reopen("run").await.unwrap();
     let (sink, _receiver) = EventSink::channel();
     crate::resume::reconcile(&server, &sink).await;
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            if server.checkpoints.get("run").await.unwrap().unwrap().status == "abandoned"
+            if server
+                .engine
+                .checkpoints
+                .get("run")
+                .await
+                .unwrap()
+                .unwrap()
+                .status
+                == "abandoned"
                 || !model.received.lock().unwrap().is_empty()
             {
                 break;
@@ -412,6 +539,7 @@ async fn an_old_checkpoint_cannot_replace_a_newer_task_execution() {
     assert!(model.received.lock().unwrap().is_empty());
     assert_eq!(
         server
+            .engine
             .tasks
             .get("task")
             .await
@@ -422,7 +550,14 @@ async fn an_old_checkpoint_cannot_replace_a_newer_task_execution() {
         Some("new-turn")
     );
     assert_eq!(
-        server.runs.get("new-run").await.unwrap().unwrap().status,
+        server
+            .engine
+            .runs
+            .get("new-run")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         "running"
     );
 }
@@ -456,11 +591,18 @@ async fn human_continue_waits_for_the_previous_actor_before_reusing_its_turn() {
     });
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert_eq!(
-        server.tasks.get("task").await.unwrap().unwrap().status,
+        server
+            .engine
+            .tasks
+            .get("task")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         jeeves_state::TaskStatus::Suspended
     );
     assert!(
-        jeeves_state::human_pauses::HumanPauses::new(server.pool.clone())
+        jeeves_state::human_pauses::HumanPauses::new(server.engine.pool.clone())
             .is_paused("task")
             .await
             .unwrap()
@@ -469,7 +611,14 @@ async fn human_continue_waits_for_the_previous_actor_before_reusing_its_turn() {
     request.await.unwrap().unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            if server.tasks.get("task").await.unwrap().unwrap().status
+            if server
+                .engine
+                .tasks
+                .get("task")
+                .await
+                .unwrap()
+                .unwrap()
+                .status
                 == jeeves_state::TaskStatus::Done
             {
                 break;
@@ -515,7 +664,7 @@ fn call_ids_are_paired_chronologically_across_completed_rounds() {
 async fn missing_active_run_checkpoint_blocks_manual_and_inline_execution() {
     let (_home, server, mock) = fixture(true, vec![]).await;
     sqlx::query("DELETE FROM turn_checkpoints WHERE turn_id='run'")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     let (sink, _receiver) = EventSink::channel();
@@ -533,7 +682,14 @@ async fn missing_active_run_checkpoint_blocks_manual_and_inline_execution() {
         "missing active checkpoint must hold the task for review"
     );
     assert_eq!(
-        server.tasks.get("task").await.unwrap().unwrap().status,
+        server
+            .engine
+            .tasks
+            .get("task")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         jeeves_state::TaskStatus::NeedsAttention
     );
     let result = crate::turn::run_turn(
@@ -549,19 +705,24 @@ async fn missing_active_run_checkpoint_blocks_manual_and_inline_execution() {
     .await;
     assert!(result.is_err());
     assert!(mock.received.lock().unwrap().is_empty());
-    assert_eq!(server.runs.count_by_task("task").await.unwrap(), 1);
+    assert_eq!(server.engine.runs.count_by_task("task").await.unwrap(), 1);
 }
 
 #[tokio::test]
 async fn failure_receipt_write_failure_retains_the_owned_checkpoint_for_review() {
     let (_home, server, model) = fixture(false, vec![]).await;
-    server.tasks.set_running("task", "run").await.unwrap();
+    server
+        .engine
+        .tasks
+        .set_running("task", "run")
+        .await
+        .unwrap();
     sqlx::query("UPDATE turn_checkpoints SET status='open' WHERE turn_id='run'")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     sqlx::query("CREATE TRIGGER reject_failure BEFORE INSERT ON task_completions WHEN NEW.status='failed' BEGIN SELECT RAISE(ABORT,'receipt storage unavailable'); END")
-        .execute(&server.pool).await.unwrap();
+        .execute(&server.engine.pool).await.unwrap();
     let (sink, _receiver) = EventSink::channel();
     crate::turn::fail_turn(
         &server,
@@ -573,15 +734,29 @@ async fn failure_receipt_write_failure_retains_the_owned_checkpoint_for_review()
     )
     .await;
     assert_eq!(
-        server.tasks.get("task").await.unwrap().unwrap().status,
+        server
+            .engine
+            .tasks
+            .get("task")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         jeeves_state::TaskStatus::NeedsAttention
     );
     assert_eq!(
-        server.checkpoints.get("run").await.unwrap().unwrap().status,
+        server
+            .engine
+            .checkpoints
+            .get("run")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         "suspended"
     );
     assert_eq!(
-        server.runs.get("run").await.unwrap().unwrap().status,
+        server.engine.runs.get("run").await.unwrap().unwrap().status,
         "waiting"
     );
     assert!(model.received.lock().unwrap().is_empty());

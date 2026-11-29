@@ -543,20 +543,20 @@ mod gap_reconcile_tests {
         let due = at(2026, 9, 22, 8, 0);
         let mut task = job("once", "0 8 * * *");
         task.run_at = Some(due);
-        sqlx::query("INSERT INTO schedule_jobs(name,cron,prompt,delivery,catch_up,run_at) VALUES('once','0 8 * * *','do something','outbox',1,'2026-09-22 08:00')").execute(&server.pool).await.unwrap();
-        sqlx::query("CREATE TRIGGER fail_wake BEFORE INSERT ON wake_inbox BEGIN SELECT RAISE(ABORT,'fault'); END").execute(&server.pool).await.unwrap();
+        sqlx::query("INSERT INTO schedule_jobs(name,cron,prompt,delivery,catch_up,run_at) VALUES('once','0 8 * * *','do something','outbox',1,'2026-09-22 08:00')").execute(&server.engine.pool).await.unwrap();
+        sqlx::query("CREATE TRIGGER fail_wake BEFORE INSERT ON wake_inbox BEGIN SELECT RAISE(ABORT,'fault'); END").execute(&server.engine.pool).await.unwrap();
         let result = crate::scheduler::fire(&server, &task, due).await;
         assert!(model.received.lock().unwrap().is_empty());
         assert!(result.is_err());
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM schedule_jobs WHERE name='once'")
-                .fetch_one(&server.pool)
+                .fetch_one(&server.engine.pool)
                 .await
                 .unwrap(),
             1
         );
         assert!(
-            jeeves_state::Schedules::new(server.pool.clone())
+            jeeves_state::Schedules::new(server.engine.pool.clone())
                 .pending_claim("once")
                 .await
                 .unwrap()
@@ -567,7 +567,7 @@ mod gap_reconcile_tests {
     #[tokio::test]
     async fn a_failed_output_commit_keeps_the_wake_unsettled() {
         let (_home, server, model) = boot(1).await;
-        sqlx::query("CREATE TRIGGER fail_output BEFORE INSERT ON schedule_completions BEGIN SELECT RAISE(ABORT,'fault'); END").execute(&server.pool).await.unwrap();
+        sqlx::query("CREATE TRIGGER fail_output BEFORE INSERT ON schedule_completions BEGIN SELECT RAISE(ABORT,'fault'); END").execute(&server.engine.pool).await.unwrap();
         let task = job("brief", "0 8 * * *");
         let due = at(2026, 9, 22, 8, 0);
         assert!(crate::scheduler::fire(&server, &task, due).await.is_err());
@@ -575,7 +575,7 @@ mod gap_reconcile_tests {
         let state: String = sqlx::query_scalar(
             "SELECT state FROM wake_inbox WHERE source_key='schedule:brief:2026-09-22T08:00'",
         )
-        .fetch_one(&server.pool)
+        .fetch_one(&server.engine.pool)
         .await
         .unwrap();
         assert_eq!(state, "pending");
@@ -587,6 +587,7 @@ mod gap_reconcile_tests {
     async fn a_clock_occurrence_owns_its_turn_even_with_an_active_session_task() {
         let (_home, server, model) = boot(1).await;
         server
+            .engine
             .tasks
             .create(jeeves_state::NewTask {
                 id: "other-task",
@@ -609,14 +610,14 @@ mod gap_reconcile_tests {
         assert_eq!(model.received.lock().unwrap().len(), 1);
         let ledger: Vec<(String, Option<String>)> =
             sqlx::query_as("SELECT turn_id, task_id FROM model_requests WHERE purpose='execution'")
-                .fetch_all(&server.pool)
+                .fetch_all(&server.engine.pool)
                 .await
                 .unwrap();
         let key = "schedule:brief:2026-09-22T08:00";
         assert_eq!(ledger, [(key.into(), Some(key.into()))]);
         let runs: i64 =
             sqlx::query_scalar("SELECT count(*) FROM task_runs WHERE task_id='other-task'")
-                .fetch_one(&server.pool)
+                .fetch_one(&server.engine.pool)
                 .await
                 .unwrap();
         assert_eq!(runs, 0);
@@ -641,7 +642,7 @@ mod gap_reconcile_tests {
         }
         assert_eq!(model.received.lock().unwrap().len(), 1);
         assert_eq!(
-            jeeves_state::Schedules::new(server.pool.clone())
+            jeeves_state::Schedules::new(server.engine.pool.clone())
                 .last_fired("brief")
                 .await
                 .unwrap()
@@ -650,7 +651,7 @@ mod gap_reconcile_tests {
         );
         let skips: Vec<(String, String)> =
             sqlx::query_as("SELECT minute,reason FROM schedule_skips WHERE name='brief'")
-                .fetch_all(&server.pool)
+                .fetch_all(&server.engine.pool)
                 .await
                 .unwrap();
         assert_eq!(
@@ -686,7 +687,7 @@ mod gap_reconcile_tests {
             Some("2026-09-22T09:30")
         );
         assert_eq!(
-            jeeves_state::Schedules::new(server.pool.clone())
+            jeeves_state::Schedules::new(server.engine.pool.clone())
                 .last_fired("brief")
                 .await
                 .unwrap()

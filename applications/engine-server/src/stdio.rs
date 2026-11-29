@@ -111,7 +111,7 @@ pub async fn run_stdio(server: Server) -> Result<()> {
     drop(tx);
     let _ = writer.await;
     server.stop_memory_worker().await;
-    server.mcp.close().await;
+    server.host.mcp.close().await;
     Ok(())
 }
 

@@ -100,10 +100,10 @@ fn install(
             output
         })
     });
-    let mut tools = server.tools.without("search_web").without("fetch_url");
+    let mut tools = server.host.tools.without("search_web").without("fetch_url");
     tools.register(search_web_with_primary(Some(adapter.clone())));
     tools.register(fetch_url_with_primary(Some(adapter)));
-    server.tools = Arc::new(tools);
+    server.host.tools = Arc::new(tools);
     let model = Arc::new(Mock::streaming(responses));
     server.install_provider(Resolved {
         client: model.clone(),
@@ -214,7 +214,7 @@ async fn main_chat_replays_rank_swap_and_missing_throughput_under_same_cap() {
         assert_eq!(log, expected);
         assert!(log.len() <= 4);
         assert!(score(reply, &log[1..], has_teu), "{arm}: {reply}");
-        assert!(server.tasks.list(10).await.unwrap().is_empty());
+        assert!(server.engine.tasks.list(10).await.unwrap().is_empty());
     }
 }
 
@@ -225,7 +225,7 @@ fn write(id: &str, path: &str, content: &str) -> CreateResponse {
 async fn wait_for_status(server: &Server, wanted: jeeves_state::TaskStatus) {
     let result = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let row = server.tasks.get(TASK).await.unwrap().unwrap();
+            let row = server.engine.tasks.get(TASK).await.unwrap().unwrap();
             if row.status == wanted {
                 return;
             }
@@ -234,7 +234,7 @@ async fn wait_for_status(server: &Server, wanted: jeeves_state::TaskStatus) {
     })
     .await;
     if result.is_err() {
-        let row = server.tasks.get(TASK).await.unwrap().unwrap();
+        let row = server.engine.tasks.get(TASK).await.unwrap().unwrap();
         panic!(
             "expected {wanted:?}, observed {:?}: {}",
             row.status, row.checks_json
@@ -259,7 +259,7 @@ async fn pause_after_first_read(
             Mock::text("Draft only; terminal throughput remains unresolved."),
         ],
     );
-    server.tasks.create(NewTask {
+    server.engine.tasks.create(NewTask {
         id:TASK, session_id:Some("research-replay"), title:"Baltimore recovery",
         goal_condition:None, goal_draft:None,
         acceptance_json:r#"[{"kind":"fileExists","path":"report.md"},{"kind":"sourceSupports","path":"claims.json"}]"#,
@@ -279,7 +279,7 @@ async fn pause_after_first_read(
         std::fs::read_to_string(workspace.join("research-progress.json")).unwrap(),
         pending
     );
-    let waits = jeeves_state::external_waits::ExternalWaits::new(server.pool.clone());
+    let waits = jeeves_state::external_waits::ExternalWaits::new(server.engine.pool.clone());
     let turn = waits.waiting(TASK).await.unwrap().unwrap().turn_id;
     (home, workspace, turn)
 }
@@ -334,7 +334,13 @@ async fn task_reopen_preserves_unresolved_throughput_and_the_original_fetch() {
     )
     .await;
     let calls = calls.unwrap();
-    let checkpoint = reopened.checkpoints.get(&turn).await.unwrap().unwrap();
+    let checkpoint = reopened
+        .engine
+        .checkpoints
+        .get(&turn)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(checkpoint.status, "waiting_input");
     assert!(checkpoint.messages_json.contains(TRAFFIC));
     assert!(checkpoint.messages_json.contains("terminal throughput"));
@@ -350,7 +356,7 @@ async fn task_reopen_preserves_unresolved_throughput_and_the_original_fetch() {
         true
     );
     assert_eq!(*calls.lock().unwrap(), [Throughput.url(), Access.url()]);
-    assert_eq!(reopened.runs.count_by_task(TASK).await.unwrap(), 1);
+    assert_eq!(reopened.engine.runs.count_by_task(TASK).await.unwrap(), 1);
     let index = std::fs::read_to_string(workspace.join("sources/index.jsonl")).unwrap();
     assert_eq!(index.lines().count(), 3);
     let opened = index

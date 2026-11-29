@@ -168,7 +168,7 @@ pub(crate) async fn finalize_turn(
         .unwrap_or_default();
     if let Some(run) = &run_id {
         steers.extend(
-            jeeves_runtime::revisions::list(&server.pool, run)
+            jeeves_runtime::revisions::list(&server.engine.pool, run)
                 .await
                 .map_err(crate::rpc_error::internal)?,
         );
@@ -178,7 +178,7 @@ pub(crate) async fn finalize_turn(
             "SELECT EXISTS(SELECT 1 FROM browser_sessions WHERE task_id=?)",
         )
         .bind(&task.id)
-        .fetch_one(&server.pool)
+        .fetch_one(&server.engine.pool)
         .await
         .unwrap_or(true)
     } else {
@@ -195,7 +195,7 @@ pub(crate) async fn finalize_turn(
         meta,
     }));
     jeeves_state::interactions::record_exchange(
-        &server.pool,
+        &server.engine.pool,
         jeeves_state::chat::Exchange {
             user: user_message,
             steers: &steers,
@@ -241,6 +241,7 @@ pub(crate) async fn finalize_turn(
         &reply,
     );
     if let Err(e) = server
+        .engine
         .ledger
         .append(&session_id, &turn_id, &ledger_entries, user_message)
         .await
@@ -251,6 +252,7 @@ pub(crate) async fn finalize_turn(
     }
 
     if let Err(e) = server
+        .engine
         .chat
         .observe_context(
             &session_id,
@@ -264,7 +266,7 @@ pub(crate) async fn finalize_turn(
 
     if waiting_for_jobs
         && let Some(task) = &carried_task
-        && let Ok(Some(wait)) = jeeves_state::waits::JobWaits::new(server.pool.clone())
+        && let Ok(Some(wait)) = jeeves_state::waits::JobWaits::new(server.engine.pool.clone())
             .get(&task.id)
             .await
         && wait.state == "waiting"
@@ -275,7 +277,7 @@ pub(crate) async fn finalize_turn(
     if input_wait_committed
         && let Some(task) = &carried_task
         && let Ok(Some(wait)) =
-            jeeves_state::external_waits::ExternalWaits::new(server.pool.clone())
+            jeeves_state::external_waits::ExternalWaits::new(server.engine.pool.clone())
                 .waiting(&task.id)
                 .await
         && wait.state == "waiting"
@@ -283,11 +285,11 @@ pub(crate) async fn finalize_turn(
         crate::task::waits::arm(server.clone(), sink.clone(), crate::wake::Wake::Input(wait));
     }
 
-    if let Some(worker) = server.memory_worker.as_ref() {
+    if let Some(worker) = server.host.memory_worker.as_ref() {
         worker.wake();
         if super::title::wants_title(&session_id) {
             let titler = super::meter::metered(
-                &server.pool,
+                &server.engine.pool,
                 resolved,
                 &session_id,
                 &turn_id,
@@ -300,7 +302,7 @@ pub(crate) async fn finalize_turn(
             );
         }
         let resolved = super::meter::metered(
-            &server.pool,
+            &server.engine.pool,
             resolved,
             &session_id,
             &turn_id,
@@ -313,7 +315,7 @@ pub(crate) async fn finalize_turn(
         );
     } else {
         let resolved = super::meter::metered(
-            &server.pool,
+            &server.engine.pool,
             resolved,
             "workspace-memory",
             &crate::turn::new_turn_id(),
@@ -321,9 +323,9 @@ pub(crate) async fn finalize_turn(
             "memory",
         );
         let new_facts = jeeves_memory::consolidation::consolidate_if_due(
-            &server.chat,
-            &server.facts,
-            &server.episodes,
+            &server.engine.chat,
+            &server.engine.facts,
+            &server.engine.episodes,
             resolved.client.as_ref(),
             &resolved.small_model,
             settings.consolidate_every,

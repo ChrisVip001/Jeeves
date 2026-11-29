@@ -34,9 +34,9 @@ pub(crate) async fn run(server: crate::Server) {
                 match refresh(&store, &url, true).await {
                     Ok(true) => {
                         eprintln!("(jeeves) OAuth renewed for {}", spec.name);
-                        server.capabilities.invalidate();
-                        if !server.mcp.servers().contains(&spec.name) {
-                            server.mcp.invalidate();
+                        server.host.capabilities.invalidate();
+                        if !server.host.mcp.servers().contains(&spec.name) {
+                            server.host.mcp.invalidate();
                         }
                     }
                     Err(error) => {
@@ -49,7 +49,7 @@ pub(crate) async fn run(server: crate::Server) {
         for (name, error) in &current {
             if failures.get(name) != Some(error) {
                 eprintln!("(jeeves) MCP {name}: {error}");
-                server.capabilities.invalidate();
+                server.host.capabilities.invalidate();
             }
         }
         failures = current;

@@ -29,6 +29,7 @@ async fn fixture() -> (tempfile::TempDir, Server, Arc<Mock>) {
         context_window: 100_000,
     });
     server
+        .engine
         .tasks
         .create(jeeves_state::NewTask {
             id: "task",
@@ -45,6 +46,7 @@ async fn fixture() -> (tempfile::TempDir, Server, Arc<Mock>) {
         .await
         .unwrap();
     server
+        .engine
         .runs
         .start("run", "task", Some("work"), Some("turn"))
         .await
@@ -62,6 +64,7 @@ async fn fixture() -> (tempfile::TempDir, Server, Arc<Mock>) {
         },
     ];
     server
+        .engine
         .checkpoints
         .save_with_operations(
             jeeves_state::checkpoints::CheckpointWrite {
@@ -87,11 +90,13 @@ async fn fixture() -> (tempfile::TempDir, Server, Arc<Mock>) {
         .await
         .unwrap();
     server
+        .engine
         .checkpoints
         .finish("turn", "suspended")
         .await
         .unwrap();
     server
+        .engine
         .tasks
         .needs_attention("task", "External result unknown")
         .await
@@ -142,10 +147,23 @@ async fn a_human_receipt_resolves_only_its_operation_and_requires_explicit_conti
         .unwrap();
     assert!(model.received.lock().unwrap().is_empty());
     assert_eq!(
-        server.tasks.get("task").await.unwrap().unwrap().status,
+        server
+            .engine
+            .tasks
+            .get("task")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         jeeves_state::TaskStatus::NeedsAttention
     );
-    let cp = server.checkpoints.get("turn").await.unwrap().unwrap();
+    let cp = server
+        .engine
+        .checkpoints
+        .get("turn")
+        .await
+        .unwrap()
+        .unwrap();
     jeeves_runtime::lifecycle::require_known(&cp).unwrap();
     assert!(cp.messages_json.contains("Human reconciliation:"));
     crate::task::resume(
@@ -160,7 +178,14 @@ async fn a_human_receipt_resolves_only_its_operation_and_requires_explicit_conti
     .unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(8), async {
         loop {
-            if server.tasks.get("task").await.unwrap().unwrap().status
+            if server
+                .engine
+                .tasks
+                .get("task")
+                .await
+                .unwrap()
+                .unwrap()
+                .status
                 == jeeves_state::TaskStatus::Done
             {
                 break;
@@ -177,23 +202,30 @@ async fn a_human_receipt_resolves_only_its_operation_and_requires_explicit_conti
     assert_eq!(model.received.lock().unwrap().len(), 1);
     assert_eq!(
         server
+            .engine
             .steps
             .count_ok_by_tool_in_run("task", "run", "external_write")
             .await
             .unwrap(),
         0
     );
-    assert_eq!(server.runs.count_by_task("task").await.unwrap(), 1);
+    assert_eq!(server.engine.runs.count_by_task("task").await.unwrap(), 1);
 }
 
 #[tokio::test]
 async fn stopped_legacy_checkpoints_recover_only_labelled_operation_metadata() {
     let (_home, server, model) = fixture().await;
     sqlx::query("DELETE FROM tool_operations")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
-    let before = server.checkpoints.get("turn").await.unwrap().unwrap();
+    let before = server
+        .engine
+        .checkpoints
+        .get("turn")
+        .await
+        .unwrap()
+        .unwrap();
     let view = crate::task::operations::inspect(&server, "task")
         .await
         .unwrap();
@@ -203,7 +235,13 @@ async fn stopped_legacy_checkpoints_recover_only_labelled_operation_metadata() {
         view.operations[0].status,
         jeeves_protocol::OperationStatus::Intent
     );
-    let after = server.checkpoints.get("turn").await.unwrap().unwrap();
+    let after = server
+        .engine
+        .checkpoints
+        .get("turn")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(before.messages_json, after.messages_json);
     assert_eq!(after.status, "suspended");
     assert!(model.received.lock().unwrap().is_empty());
@@ -222,7 +260,14 @@ async fn stopped_legacy_checkpoints_recover_only_labelled_operation_metadata() {
     .await
     .unwrap();
     assert_eq!(
-        server.tasks.get("task").await.unwrap().unwrap().status,
+        server
+            .engine
+            .tasks
+            .get("task")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         jeeves_state::TaskStatus::NeedsAttention
     );
 }

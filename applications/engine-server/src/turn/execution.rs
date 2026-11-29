@@ -42,6 +42,7 @@ pub(crate) async fn full_turn(
     } = frame.clone();
     let settings = server.settings();
     let run = server
+        .engine
         .runs
         .for_turn(turn_id)
         .await
@@ -55,13 +56,13 @@ pub(crate) async fn full_turn(
         .await
         .map_err(crate::rpc_error::internal)?;
     let execution = jeeves_runtime::model::with_fallback(
-        &server.catalog,
+        &server.host.catalog,
         settings.max_tokens,
         resolved,
         backups,
         |model| {
             super::meter::metered(
-                &server.pool,
+                &server.engine.pool,
                 model,
                 session_id,
                 turn_id,
@@ -71,7 +72,7 @@ pub(crate) async fn full_turn(
         },
     );
     let summary_model = super::meter::metered(
-        &server.pool,
+        &server.engine.pool,
         resolved,
         session_id,
         turn_id,
@@ -79,7 +80,7 @@ pub(crate) async fn full_turn(
         "summary",
     );
     let scoped_task = if let Some(run) = &run {
-        jeeves_state::task_sources::get(&server.pool, &run.task_id)
+        jeeves_state::task_sources::get(&server.engine.pool, &run.task_id)
             .await
             .map_err(|error| ErrorObject {
                 code: codes::INTERNAL_ERROR,
@@ -90,18 +91,20 @@ pub(crate) async fn full_turn(
     } else {
         false
     };
-    if let Some((added, removed)) = server.mcp.refresh(&settings.home).await {
+    if let Some((added, removed)) = server.host.mcp.refresh(&settings.home).await {
         eprintln!(
             "(jeeves) MCP tools rebuilt between turns: added [{}], removed [{}]",
             added.join(", "),
             removed.join(", ")
         );
     }
-    let current_tools =
-        crate::connector_settings::apply(&settings.home, &server.mcp.apply(&server.tools));
+    let current_tools = crate::connector_settings::apply(
+        &settings.home,
+        &server.host.mcp.apply(&server.host.tools),
+    );
     let evidence_only = match &run {
         Some(r) => jeeves_research_pack::evidence_scope::resolve(
-            &server.pool,
+            &server.engine.pool,
             &r.id,
             &settings.home,
             &current_tools,
@@ -241,7 +244,12 @@ pub(crate) async fn full_turn(
         + jeeves_provider::tokens::estimate_text(&skills)
         + jeeves_provider::tokens::estimate_tools(&turn_tools.schemas())
         + SUMMARY_RESERVE_TOKENS;
-    let factor = server.chat.context_factor(session_id).await.unwrap_or(None);
+    let factor = server
+        .engine
+        .chat
+        .context_factor(session_id)
+        .await
+        .unwrap_or(None);
     let history_budget = budget_tokens(resolved, &settings, factor).saturating_sub(reserve);
 
     let session_write_lock = server.session_write_lock(session_id);
@@ -260,7 +268,7 @@ pub(crate) async fn full_turn(
                 tokio::time::timeout(
                     PRELOOP_TIMEOUT,
                     load_history(
-                        &server.chat,
+                        &server.engine.chat,
                         &summary_model,
                         session_id,
                         settings.history_turns,
@@ -287,7 +295,7 @@ pub(crate) async fn full_turn(
         String::new()
     } else {
         jeeves_memory::mirror::recall_catalog(
-            &server.facts,
+            &server.engine.facts,
             &jeeves_memory::bundle::Bundle::new(&settings.home),
         )
         .await
@@ -354,7 +362,7 @@ pub(crate) async fn full_turn(
             memory_index: Some(memory_index.as_str()),
             skill_index: Some(skill_index.as_str()),
             skills: &skills,
-            todo: server.todo.render(session_id).as_deref(),
+            todo: server.sessions.todo.render(session_id).as_deref(),
             summary,
             instructions: instructions.as_deref(),
             capabilities: capabilities.as_deref(),
@@ -404,7 +412,7 @@ pub(crate) async fn full_turn(
         budget_tokens(resolved, &settings, factor),
         settings.context_warn_ratio,
     );
-    if let Ok(mut map) = server.context_usage.lock() {
+    if let Ok(mut map) = server.sessions.context_usage.lock() {
         map.insert(session_id.to_string(), usage);
     }
 
@@ -430,7 +438,7 @@ pub(crate) async fn full_turn(
     };
     let limits = match &run {
         Some(run) => jeeves_runtime::contract::active_limits(
-            &server.pool,
+            &server.engine.pool,
             &run.task_id,
             &run.id,
             resume.as_ref(),
@@ -511,13 +519,14 @@ pub(crate) async fn full_turn(
     };
 
     let mut retried = false;
-    let output_ceiling =
-        server
-            .catalog
-            .output_ceiling(&resolved.provider_id, &resolved.model, settings.max_tokens);
+    let output_ceiling = server.host.catalog.output_ceiling(
+        &resolved.provider_id,
+        &resolved.model,
+        settings.max_tokens,
+    );
     let output = loop {
         let round = jeeves_harness::Round {
-            task_store: Some(server.pool.clone()),
+            task_store: Some(server.engine.pool.clone()),
             system_prefix: Some(prompt.stable.clone()),
             system: prompt.tail.clone(),
             history: history.clone(),
@@ -559,7 +568,7 @@ pub(crate) async fn full_turn(
                 let forced = {
                     let _compact_guard = session_write_lock.lock().await;
                     load_history(
-                        &server.chat,
+                        &server.engine.chat,
                         &summary_model,
                         session_id,
                         settings.history_turns,

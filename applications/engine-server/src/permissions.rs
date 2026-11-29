@@ -20,7 +20,7 @@ pub(crate) async fn load(pool: sqlx::SqlitePool) -> Arc<Policies> {
 
 impl Server {
     pub(crate) fn permission_note(&self, session: &str) -> &'static str {
-        match self.permissions.snapshot(session) {
+        match self.host.permissions.snapshot(session) {
             Ok(Some((PermissionMode::ReadOnly, _))) => {
                 "\nHuman session policy: read-only. Work in this session or its tasks is read-only. The delegate_task subagent tool is unavailable."
             }
@@ -37,10 +37,17 @@ impl Server {
         &self,
         session: &str,
     ) -> Result<SessionPermissionResponse, ErrorObject> {
-        if self.chat.session(session).await.map_err(invalid)?.is_none() {
+        if self
+            .engine
+            .chat
+            .session(session)
+            .await
+            .map_err(invalid)?
+            .is_none()
+        {
             return Err(invalid("Session not found"));
         }
-        let policy = self.permissions.snapshot(session).map_err(invalid)?;
+        let policy = self.host.permissions.snapshot(session).map_err(invalid)?;
         let settings = self.settings();
         Ok(SessionPermissionResponse {
             session_id: session.into(),
@@ -56,17 +63,22 @@ impl Server {
         params: SessionPermissionSetParams,
         sink: &EventSink,
     ) -> Result<SessionPermissionResponse, ErrorObject> {
-        self.permissions.update(&params).await.map_err(invalid)?;
-        self.browser.pause_owner(&params.session_id).await;
+        self.host
+            .permissions
+            .update(&params)
+            .await
+            .map_err(invalid)?;
+        self.host.browser.pause_owner(&params.session_id).await;
         let turns = self
             .active_turns(None)
             .into_iter()
             .filter(|(_, session, _)| {
-                self.permissions
+                self.host
+                    .permissions
                     .owner(session)
                     .is_ok_and(|owner| owner == params.session_id)
             });
-        if let Ok(mut pending) = self.approvals.lock() {
+        if let Ok(mut pending) = self.sessions.approvals.lock() {
             for (turn_id, _, _) in turns {
                 pending.remove(&turn_id);
             }
@@ -85,7 +97,7 @@ impl Server {
         sink: &EventSink,
     ) -> Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>> {
         Some(Arc::new(SessionBroker {
-            policies: self.permissions.clone(),
+            policies: self.host.permissions.clone(),
             session: session.into(),
             interactive: self.approval_bridge_forced(turn, sink),
             legacy: self.approval_bridge(turn, sink),

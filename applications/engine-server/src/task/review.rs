@@ -220,7 +220,7 @@ async fn store(
     view: &TaskReviewView,
 ) -> anyhow::Result<()> {
     sqlx::query("INSERT INTO task_reviews(task_id,run_id,review_json) VALUES(?,?,?) ON CONFLICT(task_id,run_id) DO NOTHING")
-        .bind(task).bind(run).bind(serde_json::to_string(view)?).execute(&server.pool).await?;
+        .bind(task).bind(run).bind(serde_json::to_string(view)?).execute(&server.engine.pool).await?;
     Ok(())
 }
 
@@ -233,7 +233,7 @@ pub(super) async fn load(
         sqlx::query_scalar("SELECT review_json FROM task_reviews WHERE task_id=? AND run_id=?")
             .bind(task)
             .bind(run)
-            .fetch_optional(&server.pool)
+            .fetch_optional(&server.engine.pool)
             .await?;
     Ok(json.map(|value| serde_json::from_str(&value)).transpose()?)
 }
@@ -248,7 +248,7 @@ pub(super) async fn remember_base(server: &Server, task: &str, root: &Path) -> a
     sqlx::query("INSERT INTO task_review_bases(task_id,base_commit) VALUES(?,?)")
         .bind(task)
         .bind(base)
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await?;
     Ok(())
 }
@@ -257,7 +257,7 @@ pub(crate) async fn at_delivery(server: &Server, task: &TaskRow, run: &str) -> a
     let base: Option<String> =
         sqlx::query_scalar("SELECT base_commit FROM task_review_bases WHERE task_id=?")
             .bind(&task.id)
-            .fetch_optional(&server.pool)
+            .fetch_optional(&server.engine.pool)
             .await?;
     let Some(base) = base else { return Ok(()) };
     let Some(root) = super::worktree::owned(&server.settings().home, Some(task)) else {
@@ -279,6 +279,7 @@ pub(crate) async fn capture(
     let lock = server.session_write_lock(&format!("task-control:{}", params.task_id));
     let _guard = lock.lock().await;
     let task = server
+        .engine
         .tasks
         .get(&params.task_id)
         .await
@@ -288,6 +289,7 @@ pub(crate) async fn capture(
         return Err(invalid("Attach commits to a finished delivery"));
     }
     let run = server
+        .engine
         .completions
         .latest_delivery(&task.id)
         .await

@@ -14,7 +14,7 @@ pub(super) async fn request(
         "SELECT p.revision,d.offered_at,t.goal_condition FROM workbench_documents d JOIN agent_tasks t ON t.id=d.task_id
          JOIN session_permissions p ON p.session_id=t.session_id WHERE t.id=? AND t.status='running'
          AND t.current_turn_id=? AND d.revision=? AND d.closed=0 AND p.mode IN ('standard','fullAccess')",
-    ).bind(&run.assignment.id).bind(&run.execution_id).bind(run.revision).fetch_optional(&server.pool).await?;
+    ).bind(&run.assignment.id).bind(&run.execution_id).bind(run.revision).fetch_optional(&server.engine.pool).await?;
     let Some((policy, offered, goal)) = row else {
         return Ok(None);
     };
@@ -54,12 +54,12 @@ pub(crate) async fn pending(server: &Server, owner: &str) -> Result<Vec<PendingA
          AND json_extract(d.checkpoint,'$.phase')='AwaitingApproval'",
     )
     .bind(owner)
-    .fetch_all(&server.pool)
+    .fetch_all(&server.engine.pool)
     .await?;
     let mut views = Vec::new();
     for json in snapshots {
         let run: Run = serde_json::from_str(&json)?;
-        let Some(task) = server.tasks.get(&run.assignment.id).await? else {
+        let Some(task) = server.engine.tasks.get(&run.assignment.id).await? else {
             continue;
         };
         if settlement::check_proposal(&task, &run).is_ok()
@@ -97,17 +97,17 @@ pub(crate) async fn answer(
     if !owns(server, id).await? {
         return Ok(false);
     }
-    let mut run = load(&server.pool, id).await?;
+    let mut run = load(&server.engine.pool, id).await?;
     let Some((expected, policy)) = request(server, &run).await? else {
         return Ok(false);
     };
     if expected.request_id != p.request_id || Some(expected.version) != p.version {
         return Ok(false);
     }
-    let task = server.tasks.get(id).await?.context("missing task")?;
+    let task = server.engine.tasks.get(id).await?.context("missing task")?;
     settlement::check_proposal(&task, &run)?;
     let journal = Checkpoints {
-        pool: &server.pool,
+        pool: &server.engine.pool,
         decision: Some((policy, &expected.request_id)),
     };
     let token = run.prepared()?.digest();

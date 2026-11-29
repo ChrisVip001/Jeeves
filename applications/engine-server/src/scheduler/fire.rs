@@ -32,7 +32,7 @@ pub(super) async fn skipped(
     .bind(name)
     .bind(&minute)
     .bind(reason)
-    .execute(&server.pool)
+    .execute(&server.engine.pool)
     .await?;
     eprintln!("(jeeves) schedule {name} at {minute}: {reason}");
     Ok(())
@@ -49,10 +49,10 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
         Delivery::Notify => "notify",
         Delivery::Quiet => "quiet",
     };
-    jeeves_state::Schedules::new(server.pool.clone())
+    jeeves_state::Schedules::new(server.engine.pool.clone())
         .ensure(&job.name, job.catch_up, delivery)
         .await?;
-    let mut tx = server.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = server.engine.pool.begin_with("BEGIN IMMEDIATE").await?;
     if !ScheduleCompletions::admit_on(&mut tx, &job.name, &minute, &job.prompt, once.as_deref())
         .await?
     {
@@ -110,7 +110,7 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
 }
 
 pub(super) async fn recover(server: &Server) -> Result<()> {
-    for key in triggers::pending(&server.pool, "cron").await? {
+    for key in triggers::pending(&server.engine.pool, "cron").await? {
         if let Err(error) = process(server, &key).await {
             eprintln!("(jeeves) schedule {key}: {error}");
         }
@@ -122,7 +122,7 @@ async fn process(server: &Server, key: &str) -> Result<()> {
     let frozen: String =
         sqlx::query_scalar("SELECT input FROM trigger_executions WHERE wake_key=? AND kind='cron'")
             .bind(key)
-            .fetch_one(&server.pool)
+            .fetch_one(&server.engine.pool)
             .await?;
     let Occurrence {
         job,
@@ -131,18 +131,18 @@ async fn process(server: &Server, key: &str) -> Result<()> {
         target,
     } = serde_json::from_str(&frozen)?;
     let minute = at.format("%Y-%m-%dT%H:%M").to_string();
-    triggers::drive(&server.pool,key,async {
+    triggers::drive(&server.engine.pool,key,async {
         if let Err(reason) = server.home_capacity().await { return Ok(Product::Blocked(reason)); }
-        let cp=server.checkpoints.get(key).await?.context("Missing cron checkpoint")?;
+        let cp=server.engine.checkpoints.get(key).await?.context("Missing cron checkpoint")?;
         crate::resume::resume_turn(server,&EventSink::channel().0,cp,None).await;
         let (reply,reason):(Option<String>,Option<String>)=sqlx::query_as("SELECT e.completed_reply,t.last_stop_reason FROM trigger_executions e JOIN agent_tasks t ON t.id=e.wake_key WHERE e.wake_key=?")
-            .bind(key).fetch_one(&server.pool).await?;
+            .bind(key).fetch_one(&server.engine.pool).await?;
         Ok(match reply {
             Some(body)=>Product::Body{body,tools:0},
             None=>Product::Review(reason.unwrap_or_else(||"No completed run receipt; review the scheduled task".into())),
         })
     }).await?;
-    let mut tx = server.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = server.engine.pool.begin_with("BEGIN IMMEDIATE").await?;
     let Some(result) = triggers::project_on(&mut tx, key).await? else {
         return Ok(());
     };
@@ -196,7 +196,7 @@ async fn process(server: &Server, key: &str) -> Result<()> {
     .await?;
     tx.commit().await?;
     server.flush_completion_notices().await;
-    let delivered = ScheduleCompletions::new(server.pool.clone())
+    let delivered = ScheduleCompletions::new(server.engine.pool.clone())
         .output_delivered(&job.name, &minute)
         .await?;
     append_run_log(

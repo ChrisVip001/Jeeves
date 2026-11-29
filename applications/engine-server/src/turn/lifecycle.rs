@@ -20,7 +20,7 @@ pub(crate) fn checkpoint_outlet(
     round_no: i32,
 ) -> jeeves_loop::CheckpointSink {
     let (checkpoints, session, user_message) = (
-        server.checkpoints.clone(),
+        server.engine.checkpoints.clone(),
         session_id.to_string(),
         user_message.to_string(),
     );
@@ -87,7 +87,7 @@ impl Drop for TurnGuard<'_> {
 /// Called when a turn ends (`TurnGuard::drop`) and once at boot. One message per call: the turn
 /// it starts ends and calls back in, so the queue advances one at a time without any loop here.
 pub(crate) async fn drain_queue(server: &Server, session_id: &str) {
-    match server.queue.pop(session_id).await {
+    match server.engine.queue.pop(session_id).await {
         Ok(Some(row)) => spawn_queued_turn(server.clone(), row),
         Ok(None) => {}
         Err(e) => eprintln!("(jeeves) queued instruction could not be claimed: {e}"),
@@ -127,7 +127,7 @@ pub(super) fn spawn_queued_turn(server: Server, row: jeeves_state::QueuedMessage
             run_turn(&server, params, id, &sink).await
         };
         let Err(error) = result else {
-            if let Err(e) = server.queue.complete(row.id).await {
+            if let Err(e) = server.engine.queue.complete(row.id).await {
                 eprintln!("(jeeves) queued instruction completion could not be recorded: {e}");
                 return;
             }
@@ -136,7 +136,7 @@ pub(super) fn spawn_queued_turn(server: Server, row: jeeves_state::QueuedMessage
         };
 
         if error.code == codes::SESSION_BUSY {
-            if let Err(e) = server.queue.release(row.id).await {
+            if let Err(e) = server.engine.queue.release(row.id).await {
                 eprintln!("(jeeves) queued message could not be put back in the queue: {e}");
             }
             return;
@@ -147,6 +147,7 @@ pub(super) fn spawn_queued_turn(server: Server, row: jeeves_state::QueuedMessage
             error.message
         );
         if let Err(e) = server
+            .engine
             .chat
             .append_exchange_for(&message, &note, &session_id, "app-server", None, None)
             .await
@@ -154,7 +155,7 @@ pub(super) fn spawn_queued_turn(server: Server, row: jeeves_state::QueuedMessage
             eprintln!("(jeeves) the queued message's failure could not be recorded either: {e}");
             return;
         }
-        if let Err(e) = server.queue.complete(row.id).await {
+        if let Err(e) = server.engine.queue.complete(row.id).await {
             eprintln!(
                 "(jeeves) queued instruction failure acknowledgement could not be recorded: {e}"
             );

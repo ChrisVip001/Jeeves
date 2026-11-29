@@ -98,7 +98,7 @@ pub(crate) async fn drive_task(
     let frame = host.frame.clone();
     let server = host.server;
     let judge = super::meter::metered(
-        &server.pool,
+        &server.engine.pool,
         host.resolved,
         frame.session_id,
         frame.turn_id,
@@ -106,7 +106,7 @@ pub(crate) async fn drive_task(
         "evaluation",
     );
     let planner = super::meter::metered(
-        &server.pool,
+        &server.engine.pool,
         host.resolved,
         frame.session_id,
         frame.turn_id,
@@ -117,7 +117,7 @@ pub(crate) async fn drive_task(
     let rounds = TaskRounds {
         home: &settings.home,
         ledger: RoundLedger::new(
-            &server.pool,
+            &server.engine.pool,
             task.as_ref(),
             run.as_deref(),
             frame.session_id,

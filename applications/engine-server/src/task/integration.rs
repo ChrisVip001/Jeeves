@@ -10,7 +10,7 @@ use std::path::Path;
 
 pub(super) async fn parent_root(server: &Server, id: &str) -> Result<String, ErrorObject> {
     let task = reload(server, id).await?;
-    let queued = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone())
+    let queued = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone())
         .get(id)
         .await
         .map_err(internal)?
@@ -42,7 +42,7 @@ pub(crate) async fn require_integrated(server: &Server, id: &str) -> Result<(), 
         "SELECT id FROM agent_tasks WHERE parent_task_id=? AND integrated_commit IS NULL LIMIT 1",
     )
     .bind(id)
-    .fetch_optional(&server.pool)
+    .fetch_optional(&server.engine.pool)
     .await
     .map_err(internal)?;
     if let Some(child) = next {
@@ -116,7 +116,7 @@ pub(crate) async fn integrate(
     .await
     .map_err(internal)?
     .map_err(invalid)?;
-    let mut tx = server.pool.begin().await.map_err(internal)?;
+    let mut tx = server.engine.pool.begin().await.map_err(internal)?;
     let changed = sqlx::query(
         "UPDATE agent_tasks SET integrated_commit=? WHERE id=? AND integrated_commit IS NOT ?",
     )

@@ -22,7 +22,7 @@ pub(super) async fn answer(
     let target = if let Some(entry) = request {
         let turn = entry.request.turn_id;
         let task:Option<String> = sqlx::query_scalar("SELECT r.task_id FROM task_runs r JOIN agent_tasks t ON t.id=r.task_id WHERE r.turn_id=? AND t.session_id=? AND (? IS NULL OR t.id=?)")
-            .bind(&turn).bind(&p.session_id).bind(&p.task_id).bind(&p.task_id).fetch_optional(&server.pool).await.map_err(internal)?;
+            .bind(&turn).bind(&p.session_id).bind(&p.task_id).bind(&p.task_id).fetch_optional(&server.engine.pool).await.map_err(internal)?;
         task.map(|task| (turn, task))
     } else {
         None

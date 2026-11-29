@@ -60,7 +60,7 @@ pub(crate) async fn declare(
         })
         .transpose()?;
     let id = format!("{}:input", params.task_id);
-    ExternalWaits::new(server.pool.clone())
+    ExternalWaits::new(server.engine.pool.clone())
         .define(NewInputCondition {
             condition_id: &id,
             task_id: &params.task_id,
@@ -72,6 +72,7 @@ pub(crate) async fn declare(
         .await
         .map_err(invalid)?;
     let task = server
+        .engine
         .tasks
         .get(&params.task_id)
         .await
@@ -87,7 +88,7 @@ pub(crate) async fn signal(
     params: TaskSignalParams,
 ) -> Result<TaskSignalResponse, ErrorObject> {
     let (task_id, fresh) = jeeves_runtime::input::signal(
-        &server.pool,
+        &server.engine.pool,
         &params.condition_id,
         &params.source,
         &params.event_key,
@@ -112,7 +113,7 @@ pub(crate) async fn wake(
 ) -> Result<jeeves_protocol::TaskWakeResponse, ErrorObject> {
     use jeeves_protocol::TaskWakeResponse;
     let result = jeeves_runtime::input::route(
-        &server.pool,
+        &server.engine.pool,
         &params.source,
         &params.event_key,
         &params.source_key,

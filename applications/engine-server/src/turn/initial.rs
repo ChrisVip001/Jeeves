@@ -99,9 +99,15 @@ impl InitialExecution<'_> {
                 None,
             )
         } else {
-            let active = server.models.read().expect("models lock").active.clone();
+            let active = server
+                .host
+                .models
+                .read()
+                .expect("models lock")
+                .active
+                .clone();
             let classifier = super::meter::metered(
-                &server.pool,
+                &server.engine.pool,
                 &resolved,
                 session_id,
                 turn_id,
@@ -141,11 +147,13 @@ impl InitialExecution<'_> {
             Err(error) => {
                 if let Some(task) = &task {
                     server
+                        .engine
                         .checkpoints
                         .review(turn_id, run_id.as_deref(), &error.message)
                         .await
                         .map_err(crate::rpc_error::internal)?;
                     if let Some(current) = server
+                        .engine
                         .tasks
                         .get(&task.id)
                         .await
@@ -167,7 +175,7 @@ impl InitialExecution<'_> {
         }
 
         let planner = super::meter::metered(
-            &server.pool,
+            &server.engine.pool,
             &resolved,
             session_id,
             turn_id,
@@ -178,7 +186,7 @@ impl InitialExecution<'_> {
             frame.interrupt.as_ref(),
             "task planning",
             load_plan(
-                &server.steps,
+                &server.engine.steps,
                 server.settings().plan_enabled,
                 &planner,
                 task.as_ref(),
@@ -193,6 +201,7 @@ impl InitialExecution<'_> {
             .map(|row| row.max_rounds.max(1))
             .unwrap_or_else(|| {
                 server
+                    .host
                     .settings
                     .read()
                     .expect("the settings lock cannot be poisoned")
@@ -342,7 +351,7 @@ pub(crate) async fn restore(
     let (operations, unknown): (bool,bool) = sqlx::query_as(
         "SELECT EXISTS(SELECT 1 FROM tool_operations WHERE turn_id=?),
                 EXISTS(SELECT 1 FROM model_requests WHERE run_id=? AND (termination='in_flight' OR (termination='interrupted' AND retry_authorized_at IS NULL)))"
-    ).bind(&row.turn_id).bind(&row.run_id).fetch_one(&server.pool).await?;
+    ).bind(&row.turn_id).bind(&row.run_id).fetch_one(&server.engine.pool).await?;
     ensure!(
         !operations,
         "An admitted task already has recorded operations; reconcile them before continuing"

@@ -19,12 +19,14 @@ pub async fn main_session(
     let lock = server.session_write_lock("main-session-init");
     let _guard = lock.lock().await;
     let existed = server
+        .engine
         .chat
         .session(MAIN_SESSION)
         .await
         .map_err(internal)?
         .is_some();
     server
+        .engine
         .chat
         .create_session(MAIN_SESSION, Some("Jeeves"), None)
         .await
@@ -100,7 +102,7 @@ async fn start_with_tier(
     let lock = server.session_write_lock(&format!("interaction:{}", p.session_id));
     let _guard = lock.lock().await;
     if !jeeves_state::interactions::claim(
-        &server.pool,
+        &server.engine.pool,
         &p.session_id,
         &p.message_id,
         &interaction_turn_id(&p.message_id, p.source.is_some()),
@@ -114,7 +116,7 @@ async fn start_with_tier(
     let result = execute(server, &p, id, sink, tier, use_inline_task).await;
     if let Err(error) = &result
         && let Err(failure) = jeeves_state::interactions::fail(
-            &server.pool,
+            &server.engine.pool,
             &p.session_id,
             &p.message_id,
             &error.message,
@@ -201,7 +203,7 @@ async fn execute(
     let reply = match route {
         Route::Approval(answer) => decision::answer(server, sink, p, answer).await?,
         Route::PrivateDraft(text) => jeeves_state::mail_actions::draft_for_interaction(
-            &server.pool,
+            &server.engine.pool,
             &p.session_id,
             p.task_id.as_deref(),
             Some(&p.message_id),
@@ -225,7 +227,7 @@ async fn execute(
                 "SELECT responsibility_id FROM responsibility_predecessors WHERE task_id=?",
             )
             .bind(task_id)
-            .fetch_optional(&server.pool)
+            .fetch_optional(&server.engine.pool)
             .await
             .map_err(internal)?;
             if let Some(replacement) = replacement {

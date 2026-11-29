@@ -411,9 +411,9 @@ fn now_secs() -> i64 {
 impl crate::Server {
     fn probe_all(&self) -> Vec<CapabilityCard> {
         let home = self.settings().home;
-        let models = self.models.read().expect("models lock").clone();
-        let connected: Vec<String> = self.mcp.servers();
-        let missing_scope = self.mcp.missing_scope();
+        let models = self.host.models.read().expect("models lock").clone();
+        let connected: Vec<String> = self.host.mcp.servers();
+        let missing_scope = self.host.mcp.missing_scope();
         let extra = std::env::var_os("JEEVES_MCP_CONFIG");
         let mut vault = jeeves_config::models::SecretStore::auto();
         let lookup = |name: &str| std::env::var(name).ok();
@@ -427,7 +427,7 @@ impl crate::Server {
             missing_scope_mcp: &missing_scope,
             mcp_extra: extra.as_deref(),
         };
-        self.capabilities.refresh(&mut env)
+        self.host.capabilities.refresh(&mut env)
     }
 
     pub(crate) fn capability_list(&self) -> jeeves_protocol::CapabilityListResponse {

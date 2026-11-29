@@ -238,8 +238,8 @@ async fn emergency_stop_fences_every_browser_until_manual_release() {
     use serde_json::json;
     let (_home, server, _) = fixture().await;
     for id in ["phone-task", "mac-task"] {
-        task(&server.pool, id).await;
-        session_in(&server.pool, id, "agent").await;
+        task(&server.engine.pool, id).await;
+        session_in(&server.engine.pool, id, "agent").await;
     }
     let stopped = rpc(&server, "executor/stop", json!({})).await.unwrap();
     assert_eq!(stopped["stopped"], true);
@@ -248,9 +248,9 @@ async fn emergency_stop_fences_every_browser_until_manual_release() {
         stopped
     );
     for id in ["phone-task", "mac-task"] {
-        let row = store::get(&server.pool, id).await.unwrap().unwrap();
+        let row = store::get(&server.engine.pool, id).await.unwrap().unwrap();
         assert_eq!(row.status, "needsAttention");
-        assert!(store::is_held(&server.pool, id).await.unwrap());
+        assert!(store::is_held(&server.engine.pool, id).await.unwrap());
     }
     assert!(
         rpc(&server, "executor/release", json!({"expectedGeneration":0}))
@@ -265,7 +265,11 @@ async fn emergency_stop_fences_every_browser_until_manual_release() {
     .await
     .unwrap();
     assert_eq!(released["stopped"], false);
-    assert!(store::is_held(&server.pool, "phone-task").await.unwrap());
+    assert!(
+        store::is_held(&server.engine.pool, "phone-task")
+            .await
+            .unwrap()
+    );
 }
 
 #[tokio::test]
@@ -344,10 +348,10 @@ async fn a_failed_stop_transaction_blocks_launch_and_release_until_retried() {
     use crate::input_wake_tests::{fixture, rpc};
     use serde_json::json;
     let (_home, server, _) = fixture().await;
-    task(&server.pool, "storage-error").await;
-    session_in(&server.pool, "storage-error", "agent").await;
+    task(&server.engine.pool, "storage-error").await;
+    session_in(&server.engine.pool, "storage-error", "agent").await;
     sqlx::query("CREATE TRIGGER reject_hold BEFORE INSERT ON browser_holds BEGIN SELECT RAISE(ABORT,'fixture write failure'); END")
-        .execute(&server.pool).await.unwrap();
+        .execute(&server.engine.pool).await.unwrap();
     assert!(
         rpc(&server, "executor/stop", json!({}))
             .await
@@ -371,12 +375,16 @@ async fn a_failed_stop_transaction_blocks_launch_and_release_until_retried() {
         .contains("Executors are stopped")
     );
     sqlx::query("DROP TRIGGER reject_hold")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     let stopped = rpc(&server, "executor/stop", json!({})).await.unwrap();
     assert_eq!(stopped["generation"], 1);
-    assert!(store::is_held(&server.pool, "storage-error").await.unwrap());
+    assert!(
+        store::is_held(&server.engine.pool, "storage-error")
+            .await
+            .unwrap()
+    );
 }
 
 #[tokio::test]

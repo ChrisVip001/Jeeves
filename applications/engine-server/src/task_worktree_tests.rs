@@ -139,6 +139,7 @@ async fn checkpoint_commits_only_explicit_files_and_never_the_human_branch() {
     assert!(worktree.join("not-approved.txt").exists());
     assert!(
         server
+            .engine
             .events
             .list(id, 10)
             .await
@@ -276,7 +277,7 @@ async fn automatic_policy_maps_real_execution_boundaries_only_after_human_opt_in
     .unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(12), async {
         loop {
-            let status = server.tasks.get(id).await.unwrap().unwrap().status;
+            let status = server.engine.tasks.get(id).await.unwrap().unwrap().status;
             if status == jeeves_state::TaskStatus::Done {
                 break;
             }
@@ -294,7 +295,7 @@ async fn automatic_policy_maps_real_execution_boundaries_only_after_human_opt_in
     let rows: Vec<String> =
         sqlx::query_scalar("SELECT commit_sha FROM task_git_checkpoint_boundaries WHERE task_id=?")
             .bind(id)
-            .fetch_all(&server.pool)
+            .fetch_all(&server.engine.pool)
             .await
             .unwrap();
     assert!(
@@ -363,7 +364,7 @@ async fn coding_task_cannot_select_another_worktree_as_its_turn_cwd() {
     .await;
     assert!(result.unwrap_err().contains("worktree"));
     let id = parent["task"]["id"].as_str().unwrap();
-    assert_eq!(server.runs.count_by_task(id).await.unwrap(), 0);
+    assert_eq!(server.engine.runs.count_by_task(id).await.unwrap(), 0);
 }
 
 #[tokio::test]

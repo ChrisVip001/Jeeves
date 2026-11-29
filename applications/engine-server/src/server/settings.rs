@@ -10,33 +10,34 @@ use std::sync::Arc;
 impl Server {
     /// The state-db connection pool (the scheduler's state goes into this same db — one dataset, no separate store). Clone is cheap.
     pub fn state_pool(&self) -> SqlitePool {
-        self.pool.clone()
+        self.engine.pool.clone()
     }
 
     /// The notifier (M3a). Used by the scheduler for job-completion delivery; None when unconfigured.
     pub fn notifier(&self) -> Option<Arc<dyn jeeves_tools::notify::Notifier>> {
-        self.notifier.clone()
+        self.host.notifier.clone()
     }
 
     /// A snapshot of the current settings. The copy you get can be used for any length of time —
     /// concurrent writes only affect the next turn.
     pub fn settings(&self) -> Settings {
-        self.settings
+        self.host
+            .settings
             .read()
             .expect("the settings lock should not be poisoned")
             .clone()
     }
 
     pub fn facts(&self) -> &Facts {
-        &self.facts
+        &self.engine.facts
     }
 
     pub fn episodes(&self) -> &Episodes {
-        &self.episodes
+        &self.engine.episodes
     }
 
     pub fn chat(&self) -> &Chat {
-        &self.chat
+        &self.engine.chat
     }
 
     /// This session's deferred-tool activation set, minted on first use.
@@ -44,7 +45,7 @@ impl Server {
     /// Shared with the turn's tool view (`session_view_with`) so `find_tools` in one turn and
     /// `schemas()` in the next read the same cell.
     pub(crate) fn activation_set(&self, session_id: &str) -> jeeves_tools::ActivationSet {
-        let mut sets = match self.activations.lock() {
+        let mut sets = match self.sessions.activations.lock() {
             Ok(sets) => sets,
             Err(poisoned) => poisoned.into_inner(),
         };
@@ -55,7 +56,8 @@ impl Server {
 
     /// A snapshot of the current provider resolution (None when no key is configured).
     pub fn resolved(&self) -> Option<Resolved> {
-        self.resolved
+        self.host
+            .resolved
             .read()
             .expect("the resolved lock should not be poisoned")
             .clone()
@@ -63,14 +65,16 @@ impl Server {
 
     pub(crate) fn set_settings(&self, settings: Settings) {
         *self
+            .host
             .settings
             .write()
             .expect("the settings lock should not be poisoned") = settings;
-        self.capacity_changed.send_replace(());
+        self.sessions.capacity_changed.send_replace(());
     }
 
     pub(crate) fn set_resolved(&self, resolved: Option<Resolved>) {
         *self
+            .host
             .resolved
             .write()
             .expect("the resolved lock should not be poisoned") = resolved;
@@ -85,14 +89,20 @@ impl Server {
 
     /// Restrict an embedded host's tool surface. This can only remove capabilities.
     pub fn restrict_tools(&mut self, allowed: &[&str]) {
-        let names: Vec<String> = self.tools.names().into_iter().map(str::to_string).collect();
-        let mut tools = (*self.tools).clone();
+        let names: Vec<String> = self
+            .host
+            .tools
+            .names()
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let mut tools = (*self.host.tools).clone();
         for name in names {
             if !allowed.contains(&name.as_str()) {
                 tools = tools.without(&name);
             }
         }
-        self.tools = Arc::new(tools);
+        self.host.tools = Arc::new(tools);
     }
 
     /// The body of `config/write`: validate patch → accumulate and persist → apply → re-resolve provider.
@@ -102,7 +112,7 @@ impl Server {
     pub(crate) fn apply_config_patch(&self, patch: &SettingsPatch) -> Result<SettingsView, String> {
         validate_patch(patch)?;
 
-        let _profiles = self.models.write().expect("models lock");
+        let _profiles = self.host.models.write().expect("models lock");
         let home = self.settings().home;
         let mut saved = jeeves_config::read_patch(&home)
             .map_err(|e| format!("could not read settings.json: {e}"))?;
@@ -113,7 +123,7 @@ impl Server {
         let mut settings = self.settings();
         jeeves_config::apply_patch(&saved, &mut settings);
 
-        let resolved = match jeeves_provider::resolve_with(&settings, &self.catalog) {
+        let resolved = match jeeves_provider::resolve_with(&settings, &self.host.catalog) {
             Ok(resolved) => Some(resolved),
             Err(reason) => {
                 eprintln!(
@@ -124,6 +134,7 @@ impl Server {
         };
         if patch.exec_allow.is_some() {
             *self
+                .host
                 .exec_allow
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = settings.exec_allow.clone();

@@ -37,10 +37,10 @@ fn install(server: &mut Server, responses: Vec<CreateResponse>) -> Arc<Mutex<Vec
             Ok(text)
         })
     });
-    let mut tools = server.tools.without("search_web").without("fetch_url");
+    let mut tools = server.host.tools.without("search_web").without("fetch_url");
     tools.register(search_web_with_primary(Some(handler.clone())));
     tools.register(bound_fetch_fixture(handler));
-    server.tools = Arc::new(tools);
+    server.host.tools = Arc::new(tools);
     server.install_provider(Resolved {
         client: Arc::new(Mock::streaming(responses)),
         model: "fixture".into(),
@@ -188,7 +188,7 @@ async fn quick_reports_observed_excerpts_and_keeps_unopened_and_invented_claims_
         |e| !matches!(e, ServerNotification::TextDelta(delta) if delta.delta.contains(MODEL_ONLY))
     ));
     assert_eq!(*calls.lock().unwrap(), ["search", RESERVOIR]);
-    assert!(server.tasks.list(10).await.unwrap().is_empty());
+    assert!(server.engine.tasks.list(10).await.unwrap().is_empty());
 }
 
 async fn settled(server: &Server, id: &str, wanted: TaskStatus) {
@@ -196,10 +196,10 @@ async fn settled(server: &Server, id: &str, wanted: TaskStatus) {
 }
 
 async fn settled_with_timeout(server: &Server, id: &str, wanted: TaskStatus, timeout: Duration) {
-    let queue = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone());
+    let queue = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone());
     tokio::time::timeout(timeout, async {
         loop {
-            let row = server.tasks.get(id).await.unwrap().unwrap();
+            let row = server.engine.tasks.get(id).await.unwrap().unwrap();
             if row.status == wanted
                 && queue
                     .get(id)
@@ -235,6 +235,7 @@ async fn partial_deep_task() -> (tempfile::TempDir, String) {
     .await
     .unwrap();
     let rows = server
+        .engine
         .tasks
         .list_for_session(MAIN_SESSION, 10)
         .await
@@ -244,6 +245,7 @@ async fn partial_deep_task() -> (tempfile::TempDir, String) {
     settled(&server, &id, TaskStatus::NeedsAttention).await;
     assert!(
         server
+            .engine
             .completions
             .latest_delivery(&id)
             .await
@@ -299,6 +301,7 @@ async fn deep_research_reuses_observations_after_restart_and_publishes_only_the_
     .unwrap();
     settled(&server, &id, TaskStatus::Done).await;
     let receipt = server
+        .engine
         .completions
         .latest_delivery(&id)
         .await
@@ -307,7 +310,7 @@ async fn deep_research_reuses_observations_after_restart_and_publishes_only_the_
     assert_eq!(receipt.status, "done");
     let text = receipt.summary.unwrap();
     assert!(text.contains(WATER) && text.contains(TRAINS));
-    let verification = jeeves_state::verification::Verifications::new(server.pool.clone())
+    let verification = jeeves_state::verification::Verifications::new(server.engine.pool.clone())
         .latest(&id)
         .await
         .unwrap()
@@ -322,7 +325,7 @@ async fn deep_research_reuses_observations_after_restart_and_publishes_only_the_
     let saved: String =
         sqlx::query_scalar("SELECT state_json FROM research_evidence WHERE task_id=?")
             .bind(&id)
-            .fetch_one(&server.pool)
+            .fetch_one(&server.engine.pool)
             .await
             .unwrap();
     let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
@@ -397,7 +400,7 @@ async fn quick_research_cites_only_bound_complete_fetches_and_uses_the_final_url
             Mock::text(MODEL_ONLY),
         ],
     );
-    let mut tools = server.tools.without("fetch_url");
+    let mut tools = server.host.tools.without("fetch_url");
     let mut tool = fetch_url();
     tool.handler = Arc::new(|ctx, args| {
         Box::pin(async move {
@@ -417,7 +420,7 @@ async fn quick_research_cites_only_bound_complete_fetches_and_uses_the_final_url
         })
     });
     tools.register(tool);
-    server.tools = Arc::new(tools);
+    server.host.tools = Arc::new(tools);
 
     let events = send(
         &server,
@@ -476,9 +479,9 @@ fn install_store_feeds(
             Ok(body)
         })
     });
-    let mut tools = server.tools.without("fetch_url");
+    let mut tools = server.host.tools.without("fetch_url");
     tools.register(bound_fetch_fixture(handler));
-    server.tools = Arc::new(tools);
+    server.host.tools = Arc::new(tools);
     calls
 }
 
@@ -572,6 +575,7 @@ async fn deep_research_does_not_deliver_a_conflicted_price() {
     .await
     .unwrap();
     let jobs = server
+        .engine
         .tasks
         .list_for_session(MAIN_SESSION, 10)
         .await
@@ -581,6 +585,7 @@ async fn deep_research_does_not_deliver_a_conflicted_price() {
     settled(&server, id, TaskStatus::NeedsAttention).await;
     assert!(
         server
+            .engine
             .completions
             .latest_delivery(id)
             .await
@@ -590,7 +595,7 @@ async fn deep_research_does_not_deliver_a_conflicted_price() {
     let saved: String =
         sqlx::query_scalar("SELECT state_json FROM research_evidence WHERE task_id=?")
             .bind(id)
-            .fetch_one(&server.pool)
+            .fetch_one(&server.engine.pool)
             .await
             .unwrap();
     let data: serde_json::Value = serde_json::from_str(&saved).unwrap();

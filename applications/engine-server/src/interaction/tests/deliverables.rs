@@ -104,7 +104,7 @@ async fn a_main_chat_deliverable_is_checked_and_repaired_in_the_same_task() {
     )
     .await
     .unwrap();
-    let tasks = server.tasks.list(10).await.unwrap();
+    let tasks = server.engine.tasks.list(10).await.unwrap();
     assert_eq!(
         tasks.len(),
         1,
@@ -137,7 +137,7 @@ async fn a_main_chat_deliverable_is_checked_and_repaired_in_the_same_task() {
     ));
     let id = &tasks[0].id;
     wait(&server, id).await;
-    let task = server.tasks.get(id).await.unwrap().unwrap();
+    let task = server.engine.tasks.get(id).await.unwrap().unwrap();
     assert_eq!(task.status, jeeves_state::TaskStatus::Done);
     assert!(task.goal_condition.is_none());
     assert_eq!(task.rounds_used, 2);
@@ -146,7 +146,7 @@ async fn a_main_chat_deliverable_is_checked_and_repaired_in_the_same_task() {
         std::fs::read_to_string(path).unwrap(),
         "本期共有 12 次事件。"
     );
-    let receipts = jeeves_state::verification::Verifications::new(server.pool.clone());
+    let receipts = jeeves_state::verification::Verifications::new(server.engine.pool.clone());
     let latest = receipts.latest(id).await.unwrap().unwrap();
     let receipt_id = latest.id.clone();
     let first = receipts
@@ -167,16 +167,16 @@ async fn a_main_chat_deliverable_is_checked_and_repaired_in_the_same_task() {
         .await
         .unwrap();
     wait(&server, id).await;
-    let follow_up = server.tasks.get(id).await.unwrap().unwrap();
+    let follow_up = server.engine.tasks.get(id).await.unwrap().unwrap();
     assert_eq!(follow_up.acceptance_json, "[]");
     assert_eq!(follow_up.checks_json, "[]");
-    assert_eq!(server.runs.count_by_task(id).await.unwrap(), 2);
+    assert_eq!(server.engine.runs.count_by_task(id).await.unwrap(), 2);
     assert!(receipts.get(&receipt_id).await.unwrap().is_some());
     let outcomes: Vec<(String, Option<String>)> = sqlx::query_as(
         "SELECT status,verification_id FROM task_completions WHERE task_id=? ORDER BY id",
     )
     .bind(id)
-    .fetch_all(&server.pool)
+    .fetch_all(&server.engine.pool)
     .await
     .unwrap();
     assert_eq!(
@@ -227,9 +227,9 @@ async fn a_chat_follow_up_cannot_clear_an_explicit_task_api_contract() {
     .await
     .unwrap_err();
     assert!(error.message.contains("completed conversational task"));
-    let row = server.tasks.get(&task.id).await.unwrap().unwrap();
+    let row = server.engine.tasks.get(&task.id).await.unwrap().unwrap();
     assert_eq!(row.status, jeeves_state::TaskStatus::Done);
-    assert_eq!(server.runs.count_by_task(&task.id).await.unwrap(), 1);
+    assert_eq!(server.engine.runs.count_by_task(&task.id).await.unwrap(), 1);
     assert!(row.acceptance_json.contains("report.txt"));
 }
 
@@ -295,7 +295,7 @@ async fn a_main_chat_follow_up_with_its_own_checks_is_verified_in_the_same_task(
     ));
     wait(&server, &task.id).await;
 
-    let row = server.tasks.get(&task.id).await.unwrap().unwrap();
+    let row = server.engine.tasks.get(&task.id).await.unwrap().unwrap();
     assert_eq!(row.status, jeeves_state::TaskStatus::Done);
     assert!(
         row.acceptance_json.contains("已复核"),
@@ -310,7 +310,7 @@ async fn a_main_chat_follow_up_with_its_own_checks_is_verified_in_the_same_task(
         "SELECT status,verification_id FROM task_completions WHERE task_id=? ORDER BY id DESC LIMIT 1",
     )
     .bind(&task.id)
-    .fetch_one(&server.pool)
+    .fetch_one(&server.engine.pool)
     .await
     .unwrap();
     assert_eq!(latest.0, "done");
@@ -325,6 +325,7 @@ async fn a_drafted_goal_judges_nothing_until_the_person_confirms_it() {
     let (_home, server, _) = setup().await;
     send(&server, DRAFTED, "boundaries", None).await.unwrap();
     let task = server
+        .engine
         .tasks
         .list(20)
         .await
@@ -338,7 +339,7 @@ async fn a_drafted_goal_judges_nothing_until_the_person_confirms_it() {
         "a model's draft never activates on its own"
     );
     wait(&server, &task.id).await;
-    let row = server.tasks.get(&task.id).await.unwrap().unwrap();
+    let row = server.engine.tasks.get(&task.id).await.unwrap().unwrap();
     assert_eq!(
         row.status,
         jeeves_state::TaskStatus::Done,
@@ -383,6 +384,7 @@ async fn a_declined_draft_leaves_the_task_unjudged() {
     let (_home, server, _) = setup().await;
     send(&server, DRAFTED, "boundaries", None).await.unwrap();
     let task = server
+        .engine
         .tasks
         .list(20)
         .await
@@ -427,5 +429,5 @@ async fn an_incomplete_upload_handoff_cannot_queue_a_generic_writer() {
             "incomplete document handoff escaped review: {result:?}"
         );
     }
-    assert!(server.tasks.list(1).await.unwrap().is_empty());
+    assert!(server.engine.tasks.list(1).await.unwrap().is_empty());
 }

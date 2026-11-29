@@ -93,6 +93,7 @@ async fn an_open_checkpoint_resumes_and_gets_full_accounting() {
     let server = server(Some(mock.clone())).await;
 
     server
+        .engine
         .checkpoints
         .save(
             "t-crash",
@@ -148,6 +149,7 @@ async fn an_open_checkpoint_resumes_and_gets_full_accounting() {
     );
 
     let history = server
+        .engine
         .chat
         .session_history("test")
         .await
@@ -160,6 +162,7 @@ async fn an_open_checkpoint_resumes_and_gets_full_accounting() {
     assert!(history[0].1.contains("the watching is done"));
     assert!(
         server
+            .engine
             .checkpoints
             .open_rows()
             .await
@@ -173,6 +176,7 @@ async fn an_open_checkpoint_resumes_and_gets_full_accounting() {
 async fn without_a_model_the_checkpoint_stays_open_for_later() {
     let server = server(None).await;
     server
+        .engine
         .checkpoints
         .save("t-wait", "test", "a long task", "[]", 1, "{}", None)
         .await
@@ -184,6 +188,7 @@ async fn without_a_model_the_checkpoint_stays_open_for_later() {
 
     assert_eq!(
         server
+            .engine
             .checkpoints
             .open_rows()
             .await
@@ -199,6 +204,7 @@ async fn unreadable_working_memory_is_abandoned_not_resumed() {
     let mock = Arc::new(Mock::new(vec![Mock::text("whatever")]));
     let server = server(Some(mock)).await;
     server
+        .engine
         .checkpoints
         .save(
             "t-broken",
@@ -216,6 +222,7 @@ async fn unreadable_working_memory_is_abandoned_not_resumed() {
     resume::reconcile(&server, &EventSink::new(tx)).await;
     for _ in 0..100 {
         if server
+            .engine
             .checkpoints
             .open_rows()
             .await
@@ -228,6 +235,7 @@ async fn unreadable_working_memory_is_abandoned_not_resumed() {
     }
     assert!(
         server
+            .engine
             .checkpoints
             .open_rows()
             .await
@@ -241,6 +249,7 @@ async fn a_turn_error_marks_its_checkpoint_abandoned() {
     let mock = Arc::new(Mock::new(vec![]));
     let server = server(Some(mock)).await;
     server
+        .engine
         .checkpoints
         .save(
             "t-doomed",
@@ -258,6 +267,7 @@ async fn a_turn_error_marks_its_checkpoint_abandoned() {
     resume::reconcile(&server, &EventSink::new(tx)).await;
     for _ in 0..100 {
         if server
+            .engine
             .checkpoints
             .open_rows()
             .await
@@ -270,6 +280,7 @@ async fn a_turn_error_marks_its_checkpoint_abandoned() {
     }
     assert!(
         server
+            .engine
             .checkpoints
             .open_rows()
             .await
@@ -282,6 +293,7 @@ async fn a_turn_error_marks_its_checkpoint_abandoned() {
 async fn a_checkpoint_past_the_age_limit_is_abandoned_not_resumed() {
     let (server, home) = server_with_path(None).await;
     server
+        .engine
         .checkpoints
         .save(
             "t-stale",
@@ -301,6 +313,7 @@ async fn a_checkpoint_past_the_age_limit_is_abandoned_not_resumed() {
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     let row = server
+        .engine
         .checkpoints
         .get("t-stale")
         .await
@@ -312,6 +325,7 @@ async fn a_checkpoint_past_the_age_limit_is_abandoned_not_resumed() {
     );
     assert!(
         server
+            .engine
             .checkpoints
             .open_rows()
             .await
@@ -330,6 +344,7 @@ async fn a_zero_limit_keeps_the_old_resume_everything_behaviour() {
         ..Settings::default()
     });
     server
+        .engine
         .checkpoints
         .save(
             "t-old",
@@ -349,6 +364,7 @@ async fn a_zero_limit_keeps_the_old_resume_everything_behaviour() {
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     let row = server
+        .engine
         .checkpoints
         .get("t-old")
         .await
@@ -411,6 +427,7 @@ async fn recovered_task_must_pass_acceptance_before_done() {
             std::fs::write(home.join("report.md"), "the report").expect("the file");
         }
         server
+            .engine
             .tasks
             .create(jeeves_state::NewTask {
                 id: "recovered-report",
@@ -427,6 +444,7 @@ async fn recovered_task_must_pass_acceptance_before_done() {
             .await
             .expect("the task");
         server
+            .engine
             .runs
             .start(
                 "t-report",
@@ -437,6 +455,7 @@ async fn recovered_task_must_pass_acceptance_before_done() {
             .await
             .expect("the run record");
         server
+            .engine
             .checkpoints
             .save_round(
                 "t-report",
@@ -451,6 +470,7 @@ async fn recovered_task_must_pass_acceptance_before_done() {
             .await
             .expect("the checkpoint");
         server
+            .engine
             .runs
             .account_round(
                 "t-report",
@@ -481,6 +501,7 @@ async fn recovered_task_must_pass_acceptance_before_done() {
         .await
         .expect("the recovery times out");
         let task = server
+            .engine
             .tasks
             .get("recovered-report")
             .await
@@ -505,6 +526,7 @@ async fn pending_tool_intent_is_not_replayed() {
     let mut messages: Vec<Message> = serde_json::from_str(&crashed_working_memory()).unwrap();
     messages.pop();
     server
+        .engine
         .checkpoints
         .save(
             "unknown",
@@ -522,6 +544,7 @@ async fn pending_tool_intent_is_not_replayed() {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if server
+                .engine
                 .checkpoints
                 .get("unknown")
                 .await
@@ -550,6 +573,7 @@ async fn recovered_goal_uses_the_shared_driver_until_satisfied() {
     ]));
     let (server, _) = server_with_path(Some(mock.clone())).await;
     server
+        .engine
         .tasks
         .create(jeeves_state::NewTask {
             id: "resume-goal",
@@ -566,11 +590,13 @@ async fn recovered_goal_uses_the_shared_driver_until_satisfied() {
         .await
         .unwrap();
     server
+        .engine
         .runs
         .start("goal-run", "resume-goal", Some("test"), Some("goal-run"))
         .await
         .unwrap();
     server
+        .engine
         .checkpoints
         .save_round(
             "goal-run",
@@ -585,7 +611,7 @@ async fn recovered_goal_uses_the_shared_driver_until_satisfied() {
         .await
         .unwrap();
     jeeves_harness::planning::record(
-        &server.steps,
+        &server.engine.steps,
         "resume-goal",
         &jeeves_agent::plan::Plan {
             version: 2,
@@ -608,11 +634,24 @@ async fn recovered_goal_uses_the_shared_driver_until_satisfied() {
     })
     .await
     .unwrap();
-    let task = server.tasks.get("resume-goal").await.unwrap().unwrap();
+    let task = server
+        .engine
+        .tasks
+        .get("resume-goal")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(task.status, jeeves_state::TaskStatus::Done);
     assert_eq!(task.rounds_used, 2);
     assert_eq!(
-        server.runs.get("goal-run").await.unwrap().unwrap().rounds,
+        server
+            .engine
+            .runs
+            .get("goal-run")
+            .await
+            .unwrap()
+            .unwrap()
+            .rounds,
         2
     );
     let requests = mock.received.lock().unwrap();
@@ -654,6 +693,7 @@ async fn recovery_uses_the_checkpoint_round_cap_instead_of_a_stale_task_counter(
     ]));
     let (server, _) = server_with_path(Some(mock.clone())).await;
     server
+        .engine
         .tasks
         .create(jeeves_state::NewTask {
             id: "round-cap",
@@ -670,11 +710,13 @@ async fn recovery_uses_the_checkpoint_round_cap_instead_of_a_stale_task_counter(
         .await
         .unwrap();
     server
+        .engine
         .runs
         .start("round-run", "round-cap", Some("test"), Some("round-turn"))
         .await
         .unwrap();
     server
+        .engine
         .checkpoints
         .save_numbered_round(jeeves_state::checkpoints::CheckpointWrite {
             turn_id: "round-turn",
@@ -689,7 +731,12 @@ async fn recovery_uses_the_checkpoint_round_cap_instead_of_a_stale_task_counter(
         })
         .await
         .unwrap();
-    server.tasks.record_round("round-cap", 1).await.unwrap();
+    server
+        .engine
+        .tasks
+        .record_round("round-cap", 1)
+        .await
+        .unwrap();
     let (sink, mut receiver) = EventSink::channel();
     resume::reconcile(&server, &sink).await;
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -707,6 +754,7 @@ async fn recovery_uses_the_checkpoint_round_cap_instead_of_a_stale_task_counter(
     assert_eq!(mock.received.lock().unwrap().len(), 2);
     assert_eq!(
         server
+            .engine
             .tasks
             .get("round-cap")
             .await
@@ -738,7 +786,16 @@ fn cut_off(calls: &[(&str, &str, serde_json::Value)]) -> String {
 
 async fn status_of(server: &Server, turn: &str, want: &str) {
     tokio::time::timeout(Duration::from_secs(5), async {
-        while server.checkpoints.get(turn).await.unwrap().unwrap().status != want {
+        while server
+            .engine
+            .checkpoints
+            .get(turn)
+            .await
+            .unwrap()
+            .unwrap()
+            .status
+            != want
+        {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -756,6 +813,7 @@ async fn an_interrupted_read_is_reported_to_the_model_and_the_turn_continues() {
     ]);
     let round = "round-1";
     server
+        .engine
         .checkpoints
         .save_with_operations(
             jeeves_state::checkpoints::CheckpointWrite {
@@ -822,7 +880,7 @@ async fn an_interrupted_read_is_reported_to_the_model_and_the_turn_continues() {
     let statuses: Vec<String> = sqlx::query_scalar(
         "SELECT status FROM tool_operations WHERE turn_id='t-read' ORDER BY tool_use_id",
     )
-    .fetch_all(&server.pool)
+    .fetch_all(&server.engine.pool)
     .await
     .unwrap();
     assert_eq!(
@@ -845,6 +903,7 @@ async fn a_cut_off_batch_with_any_write_still_waits_for_a_human() {
         ),
     ]);
     server
+        .engine
         .checkpoints
         .save(
             "t-mixed",
@@ -861,7 +920,13 @@ async fn a_cut_off_batch_with_any_write_still_waits_for_a_human() {
     resume::reconcile(&server, &EventSink::new(tx)).await;
     status_of(&server, "t-mixed", "suspended").await;
     assert!(mock.received.lock().unwrap().is_empty());
-    let kept = server.checkpoints.get("t-mixed").await.unwrap().unwrap();
+    let kept = server
+        .engine
+        .checkpoints
+        .get("t-mixed")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         kept.messages_json, memory,
         "nothing is settled when a human must decide"
@@ -873,6 +938,7 @@ async fn a_failed_recovery_admission_emits_no_started_or_resumed_event() {
     let mock = Arc::new(Mock::new(vec![]));
     let (server, _home) = server_with_path(Some(mock.clone())).await;
     server
+        .engine
         .tasks
         .create(jeeves_state::NewTask {
             id: "t",
@@ -889,11 +955,13 @@ async fn a_failed_recovery_admission_emits_no_started_or_resumed_event() {
         .await
         .unwrap();
     server
+        .engine
         .runs
         .start("r", "t", Some("test"), Some("u"))
         .await
         .unwrap();
     server
+        .engine
         .checkpoints
         .save_round(
             "u",
@@ -908,9 +976,9 @@ async fn a_failed_recovery_admission_emits_no_started_or_resumed_event() {
         .await
         .unwrap();
     sqlx::query("CREATE TRIGGER refuse_reopen BEFORE UPDATE OF status ON task_runs WHEN NEW.status='running' BEGIN SELECT RAISE(ABORT, 'fixture reopen failure'); END")
-        .execute(&server.pool).await.unwrap();
+        .execute(&server.engine.pool).await.unwrap();
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let row = server.checkpoints.get("u").await.unwrap().unwrap();
+    let row = server.engine.checkpoints.get("u").await.unwrap().unwrap();
     assert!(!resume::resume_turn(&server, &EventSink::new(tx), row, None).await);
     while let Ok(frame) = rx.try_recv() {
         assert!(
@@ -924,7 +992,7 @@ async fn a_failed_recovery_admission_emits_no_started_or_resumed_event() {
         );
     }
     assert_eq!(
-        server.tasks.get("t").await.unwrap().unwrap().status,
+        server.engine.tasks.get("t").await.unwrap().unwrap().status,
         jeeves_state::TaskStatus::NeedsAttention
     );
     assert!(mock.received.lock().unwrap().is_empty());
@@ -937,8 +1005,9 @@ async fn claimed_clock_checkpoints_do_not_restart_as_conversation_turns() {
         Mock::text("duplicate"),
     ]));
     let (server, _) = server_with_path(Some(mock.clone())).await;
-    let rows = jeeves_state::schedule_completions::ScheduleCompletions::new(server.pool.clone());
-    let schedules = jeeves_state::Schedules::new(server.pool.clone());
+    let rows =
+        jeeves_state::schedule_completions::ScheduleCompletions::new(server.engine.pool.clone());
+    let schedules = jeeves_state::Schedules::new(server.engine.pool.clone());
     for (name, turn) in [
         ("legacy", "t-old-clock"),
         ("current", "schedule:current:minute"),
@@ -946,6 +1015,7 @@ async fn claimed_clock_checkpoints_do_not_restart_as_conversation_turns() {
         schedules.ensure(name, true, "outbox").await.unwrap();
         rows.admit(name, "minute", "a report", None).await.unwrap();
         server
+            .engine
             .checkpoints
             .save(
                 turn,
@@ -963,7 +1033,14 @@ async fn claimed_clock_checkpoints_do_not_restart_as_conversation_turns() {
     resume::reconcile(&server, &sink).await;
     for id in ["t-old-clock", "schedule:current:minute"] {
         assert_eq!(
-            server.checkpoints.get(id).await.unwrap().unwrap().status,
+            server
+                .engine
+                .checkpoints
+                .get(id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
             "suspended"
         );
     }
@@ -983,6 +1060,7 @@ async fn partial_tool_batch_reserves_its_step_across_recovery() {
     ]));
     let server = server(Some(mock.clone())).await;
     server
+        .engine
         .checkpoints
         .save_with_operations(
             jeeves_state::checkpoints::CheckpointWrite {
@@ -1011,6 +1089,7 @@ async fn partial_tool_batch_reserves_its_step_across_recovery() {
         .await
         .unwrap();
     let row = server
+        .engine
         .checkpoints
         .get("ordinal-resume")
         .await
@@ -1022,7 +1101,7 @@ async fn partial_tool_batch_reserves_its_step_across_recovery() {
     status_of(&server, "ordinal-resume", "done").await;
     let rows: Vec<(String,String,String)> = sqlx::query_as(
         "SELECT execution_key,tool_use_id,status FROM tool_operations WHERE turn_id='ordinal-resume' ORDER BY rowid"
-    ).fetch_all(&server.pool).await.unwrap();
+    ).fetch_all(&server.engine.pool).await.unwrap();
     assert_eq!(
         rows,
         [

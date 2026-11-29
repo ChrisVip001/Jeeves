@@ -27,6 +27,7 @@ pub(super) async fn route(
                 .and_then(|c| c.parse::<usize>().ok())
                 .unwrap_or(0);
             let all: Vec<_> = server
+                .engine
                 .chat
                 .sessions()
                 .await
@@ -50,7 +51,12 @@ pub(super) async fn route(
 
         methods::SESSION_GET => {
             let p: SessionGetParams = parse(params, method)?;
-            let row = server.chat.session(&p.session_id).await.map_err(internal)?;
+            let row = server
+                .engine
+                .chat
+                .session(&p.session_id)
+                .await
+                .map_err(internal)?;
             match row {
                 Some(row) => respond(SessionGetResponse {
                     session: to_session(row),
@@ -68,11 +74,18 @@ pub(super) async fn route(
                 Some(text) => checked_cwd(Some(text))?,
             };
             server
+                .engine
                 .chat
                 .update_session(&p.session_id, p.title.as_deref(), cwd.as_deref())
                 .await
                 .map_err(internal)?;
-            match server.chat.session(&p.session_id).await.map_err(internal)? {
+            match server
+                .engine
+                .chat
+                .session(&p.session_id)
+                .await
+                .map_err(internal)?
+            {
                 Some(row) => respond(SessionUpdateResponse {
                     session: to_session(row),
                 }),
@@ -85,7 +98,7 @@ pub(super) async fn route(
             let limit = p.limit.unwrap_or(DEFAULT_LIMIT);
             let before = p.cursor.as_deref().and_then(|c| c.parse::<i64>().ok());
             let task_session = p.session_id.starts_with("task-work:")
-                && jeeves_state::dispatch::session_has_dispatch(&server.pool, &p.session_id)
+                && jeeves_state::dispatch::session_has_dispatch(&server.engine.pool, &p.session_id)
                     .await
                     .map_err(internal)?;
             let _snapshot = if task_session && p.cursor.is_none() {
@@ -94,6 +107,7 @@ pub(super) async fn route(
                 None
             };
             let rows = server
+                .engine
                 .chat
                 .messages(&p.session_id, before, limit)
                 .await

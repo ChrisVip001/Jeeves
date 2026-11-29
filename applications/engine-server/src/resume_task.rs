@@ -18,6 +18,7 @@ async fn fixture(budget: &str) -> (Server, CheckpointRow) {
     .await;
     let _ = dir.keep();
     server
+        .engine
         .tasks
         .create(jeeves_state::NewTask {
             id: "t1",
@@ -34,34 +35,49 @@ async fn fixture(budget: &str) -> (Server, CheckpointRow) {
         .await
         .unwrap();
     server
+        .engine
         .runs
         .start("turn1#1", "t1", None, Some("turn1"))
         .await
         .unwrap();
     server
+        .engine
         .checkpoints
         .save("turn1", "s", "go", "[]", 1, "{}", Some("turn1#1"))
         .await
         .unwrap();
-    let row = server.checkpoints.get("turn1").await.unwrap().unwrap();
+    let row = server
+        .engine
+        .checkpoints
+        .get("turn1")
+        .await
+        .unwrap()
+        .unwrap();
     (server, row)
 }
 
 #[tokio::test]
 async fn a_budgeted_open_task_is_exempt() {
     let (server, row) = fixture(r#"{"tokens":100000}"#).await;
-    assert!(!expire_stale(&server.pool, &row).await.unwrap());
+    assert!(!expire_stale(&server.engine.pool, &row).await.unwrap());
 }
 
 #[tokio::test]
 async fn no_budget_or_a_closed_task_expires() {
     let (server, row) = fixture("{}").await;
-    assert!(expire_stale(&server.pool, &row).await.unwrap(), "no budget");
+    assert!(
+        expire_stale(&server.engine.pool, &row).await.unwrap(),
+        "no budget"
+    );
     let (server, row) = fixture(r#"{"tokens":100000}"#).await;
     server
+        .engine
         .tasks
         .finish("t1", TaskStatus::Cancelled)
         .await
         .unwrap();
-    assert!(expire_stale(&server.pool, &row).await.unwrap(), "cancelled");
+    assert!(
+        expire_stale(&server.engine.pool, &row).await.unwrap(),
+        "cancelled"
+    );
 }

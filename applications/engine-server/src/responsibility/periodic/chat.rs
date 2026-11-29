@@ -12,7 +12,7 @@ struct ChatInbox<'a> {
 
 pub(super) async fn deliver(job: &mut PeriodicJob<'_>) -> Result<Outcome> {
     let inbox = ChatInbox {
-        pool: &job.server.pool,
+        pool: &job.server.engine.pool,
         key: job.journal.key,
     };
     let run = job.drive(&inbox, "main-chat", MAIN_SESSION).await?;

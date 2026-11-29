@@ -78,8 +78,8 @@ impl crate::Server {
         let (tx, rx) = oneshot::channel::<Result<String, String>>();
         let pending = Arc::new(Mutex::new(Some(tx)));
         let callback = pending.clone();
-        let cards = self.capabilities.clone();
-        let mcp = self.mcp.clone();
+        let cards = self.host.capabilities.clone();
+        let mcp = self.host.mcp.clone();
         let task = tokio::spawn(async move {
             let _guard = guard;
             let refresh_mcp = matches!(&target, Target::Mcp { .. });

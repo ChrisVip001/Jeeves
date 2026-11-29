@@ -30,6 +30,7 @@ async fn fixture() -> (Server, Arc<Mock>, tempfile::TempDir) {
         small_model: "test".into(),
     }));
     server
+        .engine
         .tasks
         .create(jeeves_state::NewTask {
             id: "waiting-task",
@@ -46,11 +47,12 @@ async fn fixture() -> (Server, Arc<Mock>, tempfile::TempDir) {
         .await
         .unwrap();
     server
+        .engine
         .runs
         .start("prior-run", "waiting-task", Some("s"), None)
         .await
         .unwrap();
-    jeeves_state::Jobs::new(server.pool.clone())
+    jeeves_state::Jobs::new(server.engine.pool.clone())
         .record_started_for_run("job", "s", "background", "output.log", Some("prior-run"))
         .await
         .unwrap();
@@ -67,7 +69,13 @@ async fn fixture() -> (Server, Arc<Mock>, tempfile::TempDir) {
     )
     .await
     .unwrap();
-    let task = server.tasks.get("waiting-task").await.unwrap().unwrap();
+    let task = server
+        .engine
+        .tasks
+        .get("waiting-task")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(task.status, jeeves_state::TaskStatus::Suspended);
     assert_eq!(task.suspend_reason.as_deref(), Some(JOB_WAIT_REASON));
     assert_eq!(mock.received.lock().unwrap().len(), 1);
@@ -78,6 +86,7 @@ async fn wait_for_status(server: &Server, status: jeeves_state::TaskStatus) {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             if server
+                .engine
                 .tasks
                 .get("waiting-task")
                 .await
@@ -98,7 +107,7 @@ async fn wait_for_status(server: &Server, status: jeeves_state::TaskStatus) {
 #[tokio::test]
 async fn a_waiting_task_wakes_on_known_job_completion_and_verifies() {
     let (server, mock, _home) = fixture().await;
-    jeeves_state::Jobs::new(server.pool.clone())
+    jeeves_state::Jobs::new(server.engine.pool.clone())
         .record_finished("job", "completed", Some(0))
         .await
         .unwrap();
@@ -114,7 +123,7 @@ async fn a_waiting_task_wakes_on_known_job_completion_and_verifies() {
         );
     }
     assert_eq!(
-        JobWaits::new(server.pool.clone())
+        JobWaits::new(server.engine.pool.clone())
             .get("waiting-task")
             .await
             .unwrap()
@@ -138,17 +147,23 @@ async fn a_human_pause_prevents_job_completion_from_waking_the_task() {
     )
     .await
     .unwrap();
-    jeeves_state::Jobs::new(server.pool.clone())
+    jeeves_state::Jobs::new(server.engine.pool.clone())
         .record_finished("job", "completed", Some(0))
         .await
         .unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-    let task = server.tasks.get("waiting-task").await.unwrap().unwrap();
+    let task = server
+        .engine
+        .tasks
+        .get("waiting-task")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(task.status, jeeves_state::TaskStatus::Suspended);
     assert_eq!(task.suspend_reason.as_deref(), Some("pause now"));
     assert_eq!(mock.received.lock().unwrap().len(), 1);
     assert_eq!(
-        JobWaits::new(server.pool.clone())
+        JobWaits::new(server.engine.pool.clone())
             .get("waiting-task")
             .await
             .unwrap()
@@ -161,7 +176,7 @@ async fn a_human_pause_prevents_job_completion_from_waking_the_task() {
 #[tokio::test]
 async fn an_unknown_job_outcome_stops_for_review_without_reexecution() {
     let (server, mock, _home) = fixture().await;
-    jeeves_state::Jobs::new(server.pool.clone())
+    jeeves_state::Jobs::new(server.engine.pool.clone())
         .record_finished("job", "interrupted", None)
         .await
         .unwrap();
@@ -259,6 +274,7 @@ async fn boot_restores_a_committed_wait_and_continues_after_the_job_finished() {
     assert_eq!(mock.received.lock().unwrap().len(), 1);
     assert_eq!(
         server
+            .engine
             .runs
             .get("recover-run")
             .await
@@ -283,13 +299,14 @@ async fn cancelling_a_waiting_task_prevents_later_completion_from_resuming_it() 
     )
     .await
     .unwrap();
-    jeeves_state::Jobs::new(server.pool.clone())
+    jeeves_state::Jobs::new(server.engine.pool.clone())
         .record_finished("job", "completed", Some(0))
         .await
         .unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
     assert_eq!(
         server
+            .engine
             .tasks
             .get("waiting-task")
             .await
@@ -304,7 +321,7 @@ async fn cancelling_a_waiting_task_prevents_later_completion_from_resuming_it() 
 #[tokio::test]
 async fn competing_wake_workers_continue_the_task_only_once() {
     let (server, mock, _home) = fixture().await;
-    let wait = JobWaits::new(server.pool.clone())
+    let wait = JobWaits::new(server.engine.pool.clone())
         .get("waiting-task")
         .await
         .unwrap()
@@ -316,7 +333,7 @@ async fn competing_wake_workers_continue_the_task_only_once() {
         crate::wake::Wake::Jobs(wait.clone()),
     );
     arm(server.clone(), sink, crate::wake::Wake::Jobs(wait));
-    jeeves_state::Jobs::new(server.pool.clone())
+    jeeves_state::Jobs::new(server.engine.pool.clone())
         .record_finished("job", "completed", Some(0))
         .await
         .unwrap();
@@ -398,7 +415,7 @@ async fn disabling_exec_after_restart_reconciles_running_jobs_instead_of_waiting
     .await;
     wait_for_status(&server, jeeves_state::TaskStatus::NeedsAttention).await;
     assert_eq!(
-        jeeves_state::Jobs::new(server.pool.clone())
+        jeeves_state::Jobs::new(server.engine.pool.clone())
             .get("job")
             .await
             .unwrap()
@@ -408,6 +425,7 @@ async fn disabling_exec_after_restart_reconciles_running_jobs_instead_of_waiting
     );
     assert_eq!(
         server
+            .engine
             .checkpoints
             .get("recover-run")
             .await
@@ -421,17 +439,17 @@ async fn disabling_exec_after_restart_reconciles_running_jobs_instead_of_waiting
 #[tokio::test]
 async fn a_corrupt_job_checkpoint_is_reviewed_atomically_and_can_be_retried() {
     let (server, mock, _home) = fixture().await;
-    let waits = JobWaits::new(server.pool.clone());
+    let waits = JobWaits::new(server.engine.pool.clone());
     let wait = waits.get("waiting-task").await.unwrap().unwrap();
     sqlx::query("UPDATE turn_checkpoints SET messages_json='broken' WHERE turn_id=?")
         .bind(&wait.turn_id)
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     sqlx::query("CREATE TRIGGER hold_wait BEFORE UPDATE OF state ON task_job_waits WHEN NEW.state='cancelled' BEGIN SELECT RAISE(ABORT,'fixture read-only wait'); END")
-        .execute(&server.pool).await.unwrap();
+        .execute(&server.engine.pool).await.unwrap();
     let _ = crate::wake::Wake::Jobs(wait.clone())
-        .poll(&server.pool, false)
+        .poll(&server.engine.pool, false)
         .await;
     assert_eq!(
         waits.get("waiting-task").await.unwrap().unwrap().state,
@@ -439,6 +457,7 @@ async fn a_corrupt_job_checkpoint_is_reviewed_atomically_and_can_be_retried() {
     );
     assert_eq!(
         server
+            .engine
             .checkpoints
             .get(&wait.turn_id)
             .await
@@ -449,6 +468,7 @@ async fn a_corrupt_job_checkpoint_is_reviewed_atomically_and_can_be_retried() {
     );
     assert_eq!(
         server
+            .engine
             .tasks
             .get("waiting-task")
             .await
@@ -458,11 +478,11 @@ async fn a_corrupt_job_checkpoint_is_reviewed_atomically_and_can_be_retried() {
         jeeves_state::TaskStatus::Suspended
     );
     sqlx::query("DROP TRIGGER hold_wait")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     let _ = crate::wake::Wake::Jobs(wait.clone())
-        .poll(&server.pool, false)
+        .poll(&server.engine.pool, false)
         .await;
     assert_eq!(
         waits.get("waiting-task").await.unwrap().unwrap().state,
@@ -470,6 +490,7 @@ async fn a_corrupt_job_checkpoint_is_reviewed_atomically_and_can_be_retried() {
     );
     assert_eq!(
         server
+            .engine
             .checkpoints
             .get(&wait.turn_id)
             .await
@@ -480,6 +501,7 @@ async fn a_corrupt_job_checkpoint_is_reviewed_atomically_and_can_be_retried() {
     );
     assert_eq!(
         server
+            .engine
             .tasks
             .get("waiting-task")
             .await
@@ -499,18 +521,18 @@ async fn cancellation_receipt_and_wait_roll_back_when_run_close_fails() {
         sqlx::query_as::<_,(String,String,String,String,i64)>(
             "SELECT t.status,r.status,c.status,w.state,(SELECT count(*) FROM task_completions WHERE task_id=t.id AND run_id=r.id AND status='cancelled')
              FROM agent_tasks t JOIN task_job_waits w ON w.task_id=t.id JOIN task_runs r ON r.id=w.run_id
-             JOIN turn_checkpoints c ON c.run_id=r.id WHERE t.id='waiting-task'").fetch_one(&server.pool).await.unwrap()
+             JOIN turn_checkpoints c ON c.run_id=r.id WHERE t.id='waiting-task'").fetch_one(&server.engine.pool).await.unwrap()
     };
     let before = query().await;
     let params = || jeeves_protocol::TaskActionParams {
         task_id: "waiting-task".into(),
         reason: Some("owner stop".into()),
     };
-    sqlx::query("CREATE TRIGGER reject_cancel BEFORE UPDATE OF status ON task_runs WHEN NEW.status='cancelled' BEGIN SELECT RAISE(ABORT,'run write fault'); END").execute(&server.pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_cancel BEFORE UPDATE OF status ON task_runs WHEN NEW.status='cancelled' BEGIN SELECT RAISE(ABORT,'run write fault'); END").execute(&server.engine.pool).await.unwrap();
     assert!(crate::task::cancel(&server, &sink, params()).await.is_err());
     assert_eq!(query().await, before);
     sqlx::query("DROP TRIGGER reject_cancel")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     for _ in 0..2 {

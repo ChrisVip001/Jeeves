@@ -9,7 +9,12 @@ pub(super) async fn settle_task(
     sink: &EventSink,
     t: &mut FinishedTurn<'_>,
 ) -> Result<Settlement, ErrorObject> {
-    let task = server.tasks.by_turn(&t.turn_id).await.map_err(internal)?;
+    let task = server
+        .engine
+        .tasks
+        .by_turn(&t.turn_id)
+        .await
+        .map_err(internal)?;
     let lock = task
         .as_ref()
         .map(|task| server.session_write_lock(&format!("task-control:{}", task.id)));
@@ -18,7 +23,7 @@ pub(super) async fn settle_task(
         None => None,
     };
     let settlement = settle(
-        &server.pool,
+        &server.engine.pool,
         Outcome {
             session_id: &t.session_id,
             turn_id: &t.turn_id,
@@ -43,7 +48,7 @@ pub(super) async fn settle_task(
     .await
     .map_err(internal)?;
     if let Some(task) = settlement.carried_task.as_ref()
-        && let Ok(Some(current)) = server.tasks.get(&task.id).await
+        && let Ok(Some(current)) = server.engine.tasks.get(&task.id).await
     {
         crate::task::publish_state(server, sink, &current, settlement.task_reason.as_deref()).await;
     }

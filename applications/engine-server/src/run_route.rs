@@ -12,7 +12,7 @@ struct Target {
 
 impl Target {
     fn capture(server: &Server, model: &Resolved, profile: Option<String>) -> Result<Self> {
-        let models = server.models.read().expect("models lock");
+        let models = server.host.models.read().expect("models lock");
         let descriptor = profile
             .as_deref()
             .and_then(|id| jeeves_config::models::find(&models, id))
@@ -50,7 +50,13 @@ enum Version {
 impl Binding {
     pub(crate) fn resolve(&self, server: &Server, active: &Resolved) -> Result<Resolved> {
         let primary = &self.primary;
-        let current_profile = server.models.read().expect("models lock").active.clone();
+        let current_profile = server
+            .host
+            .models
+            .read()
+            .expect("models lock")
+            .active
+            .clone();
         if primary.profile == current_profile
             && Target::capture(server, active, current_profile)? == *primary
         {
@@ -75,7 +81,7 @@ pub(crate) async fn load(server: &Server, run: Option<&str>) -> Result<Option<Bi
     let row: Option<Option<String>> =
         sqlx::query_scalar("SELECT binding FROM run_model_routes WHERE run_id=?")
             .bind(run)
-            .fetch_optional(&server.pool)
+            .fetch_optional(&server.engine.pool)
             .await?;
     row.map(|body| {
         let body=body.context("This older task has no model route record. Explicitly resume to authorize the current route.")?;
@@ -94,7 +100,13 @@ pub(crate) async fn restore(
     if let Some(run) = row.run_id.as_deref()
         && row.start_input_json.is_none()
     {
-        let profile = server.models.read().expect("models lock").active.clone();
+        let profile = server
+            .host
+            .models
+            .read()
+            .expect("models lock")
+            .active
+            .clone();
         pin(server, run, active, profile).await?;
     }
     Ok(active.clone())
@@ -118,7 +130,7 @@ pub(crate) async fn pin(
     let bytes = serde_json::to_string(&snapshot)?;
     let changed=sqlx::query("INSERT INTO run_model_routes(run_id,binding) VALUES(?,?)
         ON CONFLICT(run_id) DO UPDATE SET binding=excluded.binding WHERE run_model_routes.binding=excluded.binding")
-        .bind(run).bind(bytes).execute(&server.pool).await?;
+        .bind(run).bind(bytes).execute(&server.engine.pool).await?;
     ensure!(
         changed.rows_affected() == 1,
         "Task model route changed during admission"

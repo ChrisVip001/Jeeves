@@ -54,7 +54,7 @@ async fn a_plan_stays_in_review_until_a_human_activates_it() {
     .await
     .unwrap();
     let due: i64 = sqlx::query_scalar("SELECT next_due_ms FROM responsibilities WHERE id='remind'")
-        .fetch_one(&server.pool)
+        .fetch_one(&server.engine.pool)
         .await
         .unwrap();
     assert!((before + 1_800_000..=Utc::now().timestamp_millis() + 1_800_000).contains(&due));
@@ -63,8 +63,8 @@ async fn a_plan_stays_in_review_until_a_human_activates_it() {
     a.unwrap();
     b.unwrap();
     let (work, duplicate) = tokio::join!(
-        admission::take(&server.pool, due),
-        admission::take(&server.pool, due),
+        admission::take(&server.engine.pool, due),
+        admission::take(&server.engine.pool, due),
     );
     let work = match (work.unwrap(), duplicate.unwrap()) {
         (Some(work), None) | (None, Some(work)) => work,
@@ -74,14 +74,14 @@ async fn a_plan_stays_in_review_until_a_human_activates_it() {
     worker::process(&server, &sink, &work).await.unwrap();
     let output: Vec<String> = sqlx::query_scalar("SELECT content FROM chat_log WHERE source=?")
         .bind(work.work.wake_key)
-        .fetch_all(&server.pool)
+        .fetch_all(&server.engine.pool)
         .await
         .unwrap();
     assert_eq!(output, ["Take a break"]);
     let settled: Option<String> = sqlx::query_scalar(
         "SELECT json_extract(checkpoint,'$.phase.Delivered.id') FROM periodic_runs",
     )
-    .fetch_optional(&server.pool)
+    .fetch_optional(&server.engine.pool)
     .await
     .unwrap();
     assert!(settled.is_some_and(|receipt| receipt.starts_with("chat:")));
@@ -92,7 +92,7 @@ async fn a_private_morning_digest_stays_in_the_duty_history() {
     let home = tempfile::tempdir().unwrap();
     let server = test_server(&home).await;
     sqlx::query("INSERT INTO agent_tasks(id,title,status) VALUES('open','Open morning item','pending'),('done','Finished morning item','done')")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     let proposal = reviews::tool(
@@ -132,12 +132,15 @@ async fn a_private_morning_digest_stays_in_the_duty_history() {
     .unwrap();
     let due =
         sqlx::query_scalar("SELECT next_due_ms FROM responsibilities WHERE id='private-morning'")
-            .fetch_one(&server.pool)
+            .fetch_one(&server.engine.pool)
             .await
             .unwrap();
     let at = DateTime::from_timestamp_millis(due).unwrap();
     tick(&server, at).await.unwrap();
-    let work = admission::take(&server.pool, due).await.unwrap().unwrap();
+    let work = admission::take(&server.engine.pool, due)
+        .await
+        .unwrap()
+        .unwrap();
     let (sink, _rx) = crate::EventSink::channel();
     worker::process(&server, &sink, &work).await.unwrap();
     tick(&server, at).await.unwrap();
@@ -150,11 +153,11 @@ async fn a_private_morning_digest_stays_in_the_duty_history() {
     assert_eq!(runs[0].body.as_deref(), Some(preview.as_str()));
     let receipt: String = sqlx::query_scalar(
         "SELECT json_extract(checkpoint,'$.phase.Delivered.id') FROM periodic_runs WHERE wake_key=?",
-    ).bind(&work.work.wake_key).fetch_one(&server.pool).await.unwrap();
+    ).bind(&work.work.wake_key).fetch_one(&server.engine.pool).await.unwrap();
     assert!(runs[0].detail.contains(&receipt));
     let chat_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM chat_log WHERE source=?")
         .bind(&work.work.wake_key)
-        .fetch_one(&server.pool)
+        .fetch_one(&server.engine.pool)
         .await
         .unwrap();
     assert_eq!(chat_rows, 0);
@@ -177,16 +180,16 @@ async fn event_admission_preserves_the_cursor_when_a_wake_cannot_commit() {
             "action":{"kind":"reminder","version":1,"config":{"text":"Received"}},
             "delivery":{"kind":"chat"}}
     })).unwrap(),now-chrono::Duration::milliseconds(100)).await.unwrap();
-    sqlx::query("CREATE TRIGGER fail_event BEFORE INSERT ON wake_inbox BEGIN SELECT raise(abort,'fixture'); END").execute(&server.pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER fail_event BEFORE INSERT ON wake_inbox BEGIN SELECT raise(abort,'fixture'); END").execute(&server.engine.pool).await.unwrap();
     assert!(events::admit(&server, occurrence(now), now).await.is_err());
     let cursor: Option<String> =
         sqlx::query_scalar("SELECT cursor FROM responsibility_event_cursors")
-            .fetch_optional(&server.pool)
+            .fetch_optional(&server.engine.pool)
             .await
             .unwrap();
     assert_eq!(cursor, None);
     sqlx::query("DROP TRIGGER fail_event")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     assert_eq!(
@@ -227,19 +230,19 @@ async fn unavailable_model_blocks_a_due_plan_before_any_provider_request() {
     .await
     .unwrap();
     tick(&server, now).await.unwrap();
-    let work = admission::take(&server.pool, now.timestamp_millis())
+    let work = admission::take(&server.engine.pool, now.timestamp_millis())
         .await
         .unwrap()
         .unwrap();
     let (sink, _rx) = crate::EventSink::channel();
     worker::process(&server, &sink, &work).await.unwrap();
-    let runs = jeeves_state::responsibility_runs::list(&server.pool, "model-draft")
+    let runs = jeeves_state::responsibility_runs::list(&server.engine.pool, "model-draft")
         .await
         .unwrap();
     assert_eq!(runs[0].status, "blocked");
     assert!(runs[0].detail.contains("Set up a model"));
     let requests: i64 = sqlx::query_scalar("SELECT count(*) FROM model_requests")
-        .fetch_one(&server.pool)
+        .fetch_one(&server.engine.pool)
         .await
         .unwrap();
     assert_eq!(requests, 0);
@@ -292,7 +295,7 @@ async fn scheduled_records_check_the_latest_signed_observation() {
     let (sink, _rx) = crate::EventSink::channel();
     let mut due: i64 =
         sqlx::query_scalar("SELECT next_due_ms FROM responsibilities WHERE id='check-reading'")
-            .fetch_one(&server.pool)
+            .fetch_one(&server.engine.pool)
             .await
             .unwrap();
     for (event_id, previous_cursor, value, variant, expected) in [
@@ -365,7 +368,10 @@ async fn scheduled_records_check_the_latest_signed_observation() {
         tick(&server, DateTime::from_timestamp_millis(due).unwrap())
             .await
             .unwrap();
-        let work = admission::take(&server.pool, due).await.unwrap().unwrap();
+        let work = admission::take(&server.engine.pool, due)
+            .await
+            .unwrap()
+            .unwrap();
         worker::process(&server, &sink, &work).await.unwrap();
         let result = worker::reports(&server, "check-reading").await.unwrap();
         let run = result.reports.first().unwrap();
@@ -380,7 +386,12 @@ async fn scheduled_records_check_the_latest_signed_observation() {
         tick(&server, DateTime::from_timestamp_millis(due).unwrap())
             .await
             .unwrap();
-        assert!(admission::take(&server.pool, due).await.unwrap().is_none());
+        assert!(
+            admission::take(&server.engine.pool, due)
+                .await
+                .unwrap()
+                .is_none()
+        );
         due += 60_000;
     }
     let reports = worker::reports(&server, "check-reading")
@@ -391,12 +402,12 @@ async fn scheduled_records_check_the_latest_signed_observation() {
     let deliveries: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM chat_log WHERE source LIKE 'responsibility:check-reading:%'",
     )
-    .fetch_one(&server.pool)
+    .fetch_one(&server.engine.pool)
     .await
     .unwrap();
     assert_eq!(deliveries, 2);
     let calls: i64 = sqlx::query_scalar("SELECT count(*) FROM model_requests")
-        .fetch_one(&server.pool)
+        .fetch_one(&server.engine.pool)
         .await
         .unwrap();
     assert_eq!(calls, 0);

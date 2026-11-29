@@ -119,7 +119,7 @@ async fn work_card_serves_current_markdown_and_declared_binary_files() {
     .await
     .unwrap();
     let id = envelope["task"]["id"].as_str().unwrap();
-    let task = server.tasks.get(id).await.unwrap().unwrap();
+    let task = server.engine.tasks.get(id).await.unwrap().unwrap();
     let root = PathBuf::from(task.cwd.unwrap());
     let markdown = root.join("research.md");
     let workbook = b"PK\x03\x04\0actual workbook bytes";
@@ -129,11 +129,13 @@ async fn work_card_serves_current_markdown_and_declared_binary_files() {
     std::fs::hard_link(home.join("private.txt"), root.join("linked.txt")).unwrap();
     std::fs::write(root.join("unlisted.txt"), "unlisted").unwrap();
     server
+        .engine
         .artifacts
         .add(id, None, markdown.to_str().unwrap(), 10)
         .await
         .unwrap();
     server
+        .engine
         .artifacts
         .add(id, None, root.join("linked.txt").to_str().unwrap(), 7)
         .await
@@ -186,6 +188,7 @@ async fn several_tasks_may_be_open_in_one_session_and_the_newest_is_the_card() {
     assert_ne!(first.task.id, second.task.id);
 
     let open = server
+        .engine
         .tasks
         .list_active()
         .await
@@ -235,6 +238,7 @@ async fn a_task_can_declare_its_tier_and_a_typo_is_refused() {
 
     let id = created["task"]["id"].as_str().expect("it has an id");
     let row = server
+        .engine
         .tasks
         .get(id)
         .await
@@ -267,6 +271,7 @@ async fn setting_a_goal_creates_the_task_and_clearing_keeps_the_row() {
         .await
         .expect("clearing the goal should succeed");
     let task = server
+        .engine
         .tasks
         .get(&row.id)
         .await
@@ -310,6 +315,7 @@ async fn a_single_turn_task_closes_done_when_its_turn_ends() {
     .expect("the turn should finish");
 
     let row = server
+        .engine
         .tasks
         .get(&task.task.id)
         .await
@@ -337,6 +343,7 @@ async fn suspending_keeps_the_checkpoint_and_resuming_continues_it() {
     .await;
 
     server
+        .engine
         .runs
         .start("t-pause", &task.task.id, Some("default"), Some("t-pause"))
         .await
@@ -351,6 +358,7 @@ async fn suspending_keeps_the_checkpoint_and_resuming_continues_it() {
         },
     ];
     server
+        .engine
         .checkpoints
         .save(
             "t-pause",
@@ -364,11 +372,13 @@ async fn suspending_keeps_the_checkpoint_and_resuming_continues_it() {
         .await
         .expect("write the checkpoint");
     server
+        .engine
         .tasks
         .set_running(&task.task.id, "t-pause")
         .await
         .expect("mark it running");
     server
+        .engine
         .checkpoints
         .finish("t-pause", "suspended")
         .await
@@ -389,6 +399,7 @@ async fn suspending_keeps_the_checkpoint_and_resuming_continues_it() {
         "the suspension reason has to be recorded"
     );
     let checkpoint = server
+        .engine
         .checkpoints
         .get("t-pause")
         .await
@@ -400,6 +411,7 @@ async fn suspending_keeps_the_checkpoint_and_resuming_continues_it() {
     );
     assert_eq!(
         server
+            .engine
             .tasks
             .get(&task.task.id)
             .await
@@ -423,6 +435,7 @@ async fn suspending_keeps_the_checkpoint_and_resuming_continues_it() {
     let mut replied = false;
     for _ in 0..200 {
         replied = server
+            .engine
             .chat
             .session_history("default")
             .await
@@ -437,6 +450,7 @@ async fn suspending_keeps_the_checkpoint_and_resuming_continues_it() {
     assert!(replied, "the resumed reply reached the ledger");
 
     let checkpoint = server
+        .engine
         .checkpoints
         .get("t-pause")
         .await
@@ -456,6 +470,7 @@ async fn cancelling_closes_the_task_and_never_auto_continues() {
     )
     .await;
     server
+        .engine
         .checkpoints
         .save(
             "t-stop",
@@ -469,6 +484,7 @@ async fn cancelling_closes_the_task_and_never_auto_continues() {
         .await
         .expect("write the checkpoint");
     server
+        .engine
         .tasks
         .set_running(&task.task.id, "t-stop")
         .await
@@ -484,6 +500,7 @@ async fn cancelling_closes_the_task_and_never_auto_continues() {
     assert_eq!(cancelled["task"]["status"], json!("cancelled"));
 
     let checkpoint = server
+        .engine
         .checkpoints
         .get("t-stop")
         .await
@@ -495,6 +512,7 @@ async fn cancelling_closes_the_task_and_never_auto_continues() {
     );
     assert!(
         server
+            .engine
             .checkpoints
             .open_rows()
             .await
@@ -504,6 +522,7 @@ async fn cancelling_closes_the_task_and_never_auto_continues() {
     );
     assert!(
         server
+            .engine
             .tasks
             .active("default")
             .await
@@ -524,6 +543,7 @@ async fn a_restart_marks_a_running_task_suspended_honestly() {
     )
     .await;
     server
+        .engine
         .tasks
         .set_running(&task.task.id, "t-live")
         .await
@@ -542,6 +562,7 @@ async fn a_restart_marks_a_running_task_suspended_honestly() {
     )
     .await;
     let row = rebooted
+        .engine
         .tasks
         .get(&task.task.id)
         .await
@@ -571,6 +592,7 @@ async fn an_unknown_task_id_is_an_error_not_a_panic() {
 
     let task = create_task(&server, "default", "completed", None).await;
     server
+        .engine
         .tasks
         .finish(&task.task.id, jeeves_state::TaskStatus::Done)
         .await
@@ -709,6 +731,7 @@ async fn a_task_whose_acceptance_fails_needs_a_human_not_a_done() {
     drive(&server, "default", "let us start", None).await;
 
     let row = server
+        .engine
         .tasks
         .get(&id)
         .await
@@ -770,6 +793,7 @@ async fn a_condition_passes_only_after_the_file_really_exists() {
     drive(&server, "default", "let us start", None).await;
 
     let row = server
+        .engine
         .tasks
         .get(&id)
         .await
@@ -784,6 +808,7 @@ async fn a_condition_passes_only_after_the_file_really_exists() {
     assert!(row.finished_at.is_some());
 
     let artifacts = server
+        .engine
         .artifacts
         .list(&id, 10)
         .await
@@ -793,6 +818,7 @@ async fn a_condition_passes_only_after_the_file_really_exists() {
     assert!(artifacts[0].bytes > 0);
 
     let runs = server
+        .engine
         .runs
         .list_by_task(&id, 10)
         .await
@@ -802,6 +828,7 @@ async fn a_condition_passes_only_after_the_file_really_exists() {
     assert!(runs[0].tools_ok >= 1, "successful calls are recorded");
 
     let steps = server
+        .engine
         .steps
         .list_by_run(&runs[0].id)
         .await
@@ -851,6 +878,7 @@ async fn a_task_over_budget_stops_before_it_spends_more() {
     drive(&server, "default", "let us start", None).await;
 
     let row = server
+        .engine
         .tasks
         .get(&id)
         .await
@@ -905,6 +933,7 @@ async fn each_turn_that_carries_the_task_is_its_own_run() {
     drive(&server, "default", "step one", None).await;
     assert_eq!(
         server
+            .engine
             .runs
             .count_by_task(&id)
             .await
@@ -913,6 +942,7 @@ async fn each_turn_that_carries_the_task_is_its_own_run() {
         "the first pass is one run"
     );
     let row = server
+        .engine
         .tasks
         .get(&id)
         .await
@@ -927,6 +957,7 @@ async fn each_turn_that_carries_the_task_is_its_own_run() {
     drive(&server, "default", "step two", None).await;
     assert_eq!(
         server
+            .engine
             .runs
             .count_by_task(&id)
             .await
@@ -936,6 +967,7 @@ async fn each_turn_that_carries_the_task_is_its_own_run() {
     );
 
     let runs = server
+        .engine
         .runs
         .list_by_task(&id, 10)
         .await
@@ -988,6 +1020,7 @@ async fn each_round_keeps_its_own_step_so_tools_ok_counts_them_all() {
     drive(&server, "default", "let us start", None).await;
 
     let row = server
+        .engine
         .tasks
         .get(&id)
         .await
@@ -1005,11 +1038,13 @@ async fn each_round_keeps_its_own_step_so_tools_ok_counts_them_all() {
     );
 
     let runs = server
+        .engine
         .runs
         .list_by_task(&id, 10)
         .await
         .expect("list the runs");
     let steps = server
+        .engine
         .steps
         .list_by_run(&runs[0].id)
         .await
@@ -1109,6 +1144,7 @@ async fn an_interrupted_round_suspends_the_task_instead_of_spending_another() {
         .expect("an interrupt is an ordinary ending, not an error");
 
     let row = server
+        .engine
         .tasks
         .get(&id)
         .await
@@ -1122,6 +1158,7 @@ async fn an_interrupted_round_suspends_the_task_instead_of_spending_another() {
     );
     assert_eq!(row.rounds_used, 1, "only the interrupted round was spent");
     let runs = server
+        .engine
         .runs
         .list_by_task(&id, 10)
         .await
@@ -1164,6 +1201,7 @@ async fn the_planner_writes_plan_steps_without_touching_acceptance() {
     drive(&server, "default", "let us start", None).await;
 
     let row = server
+        .engine
         .tasks
         .get(&id)
         .await
@@ -1174,7 +1212,12 @@ async fn the_planner_writes_plan_steps_without_touching_acceptance() {
         serde_json::from_str(&row.acceptance_json).expect("the acceptance conditions");
     assert_eq!(acceptance.as_array().expect("an array").len(), 1);
 
-    let planned = server.steps.list_plan(&id).await.expect("list the plan");
+    let planned = server
+        .engine
+        .steps
+        .list_plan(&id)
+        .await
+        .expect("list the plan");
     assert_eq!(planned.len(), 2, "a two-step plan gets two rows");
     assert!(planned.iter().all(|step| step.kind == "plan"));
     assert!(planned.iter().all(|step| step.status == "planned"));
@@ -1190,11 +1233,13 @@ async fn the_planner_writes_plan_steps_without_touching_acceptance() {
     );
 
     let runs = server
+        .engine
         .runs
         .list_by_task(&id, 10)
         .await
         .expect("list the runs");
     let tool_steps = server
+        .engine
         .steps
         .list_by_run(&runs[0].id)
         .await
@@ -1239,6 +1284,7 @@ async fn a_broken_plan_is_ignored_not_fatal() {
     drive(&server, "default", "let us start", None).await;
 
     let row = server
+        .engine
         .tasks
         .get(&id)
         .await
@@ -1251,6 +1297,7 @@ async fn a_broken_plan_is_ignored_not_fatal() {
     );
     assert!(
         server
+            .engine
             .steps
             .list_plan(&id)
             .await
@@ -1295,7 +1342,7 @@ async fn observation_write_failures_stop_before_continuation_and_keep_known_spen
         .unwrap();
         sqlx::query(&format!(
             "CREATE TRIGGER fail_observation BEFORE {action} ON {table} BEGIN SELECT RAISE(ABORT, 'injected observation failure'); END"
-        )).execute(&server.pool).await.unwrap();
+        )).execute(&server.engine.pool).await.unwrap();
         drive(
             &server,
             "recording",
@@ -1329,7 +1376,7 @@ async fn observation_write_failures_stop_before_continuation_and_keep_known_spen
         );
         let completed: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM task_completions WHERE status = 'done'")
-                .fetch_one(&server.pool)
+                .fetch_one(&server.engine.pool)
                 .await
                 .unwrap();
         assert_eq!(
@@ -1339,11 +1386,11 @@ async fn observation_write_failures_stop_before_continuation_and_keep_known_spen
         let (turn_id, round_id): (String, String) = sqlx::query_as(
             "SELECT turn_id, round_id FROM turn_checkpoints WHERE session_id='recording'",
         )
-        .fetch_one(&server.pool)
+        .fetch_one(&server.engine.pool)
         .await
         .unwrap();
         let observation = jeeves_harness::measurement::observe_round(
-            &server.pool,
+            &server.engine.pool,
             &turn_id,
             &round_id,
             Some(&work),
@@ -1352,27 +1399,54 @@ async fn observation_write_failures_stop_before_continuation_and_keep_known_spen
         .unwrap();
         assert_eq!(observation.steps.len(), 1);
         sqlx::query("DROP TRIGGER fail_observation")
-            .execute(&server.pool)
+            .execute(&server.engine.pool)
             .await
             .unwrap();
-        let run = server.runs.for_turn(&turn_id).await.unwrap().unwrap();
+        let run = server
+            .engine
+            .runs
+            .for_turn(&turn_id)
+            .await
+            .unwrap()
+            .unwrap();
         let recorder = jeeves_verification::observe::Recorder {
-            steps: &server.steps,
-            artifacts: &server.artifacts,
-            events: &server.events,
+            steps: &server.engine.steps,
+            artifacts: &server.engine.artifacts,
+            events: &server.engine.events,
             task_id: &run.task_id,
             run_id: Some(&run.id),
         };
         for _ in 0..2 {
             recorder.record(&observation).await.unwrap();
         }
-        assert_eq!(server.steps.list_by_run(&run.id).await.unwrap().len(), 1);
         assert_eq!(
-            server.artifacts.list(&run.task_id, 10).await.unwrap().len(),
+            server
+                .engine
+                .steps
+                .list_by_run(&run.id)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            server
+                .engine
+                .artifacts
+                .list(&run.task_id, 10)
+                .await
+                .unwrap()
+                .len(),
             1
         );
         assert_eq!(mock.received.lock().unwrap().len(), 2);
-        let task = server.tasks.get(&run.task_id).await.unwrap().unwrap();
+        let task = server
+            .engine
+            .tasks
+            .get(&run.task_id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(task.spent_tokens, 43);
         assert_eq!(task.status, jeeves_state::TaskStatus::NeedsAttention);
     }
@@ -1396,7 +1470,7 @@ async fn failed_model_round_charges_checkpoint_once_and_retains_accounting_fault
         std::fs::create_dir(&work).unwrap();
         let created = create_task(&server, "failed-accounting", "Keep known spend", None).await;
         if fail_accounting {
-            sqlx::query("CREATE TRIGGER fail_round_charge BEFORE INSERT ON run_round_accounts BEGIN SELECT RAISE(FAIL,'injected accounting failure'); END").execute(&server.pool).await.unwrap();
+            sqlx::query("CREATE TRIGGER fail_round_charge BEFORE INSERT ON run_round_accounts BEGIN SELECT RAISE(FAIL,'injected accounting failure'); END").execute(&server.engine.pool).await.unwrap();
         }
         let (sink, _rx) = EventSink::channel();
         let result = crate::turn::run_turn(
@@ -1420,16 +1494,22 @@ async fn failed_model_round_charges_checkpoint_once_and_retains_accounting_fault
             }),
             "{error}"
         );
-        let task = server.tasks.get(&created.task.id).await.unwrap().unwrap();
-        let turn_id: String = sqlx::query_scalar("SELECT turn_id FROM task_runs WHERE task_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1").bind(&created.task.id).fetch_one(&server.pool).await.unwrap();
+        let task = server
+            .engine
+            .tasks
+            .get(&created.task.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let turn_id: String = sqlx::query_scalar("SELECT turn_id FROM task_runs WHERE task_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1").bind(&created.task.id).fetch_one(&server.engine.pool).await.unwrap();
         let turn = turn_id.as_str();
-        let row = server.checkpoints.get(turn).await.unwrap().unwrap();
+        let row = server.engine.checkpoints.get(turn).await.unwrap().unwrap();
         let usage = crate::task::contract::checkpoint_usage(&row.usage_json).unwrap();
         let known: i64 = sqlx::query_scalar(
             "SELECT SUM(input_tokens+output_tokens) FROM model_requests WHERE turn_id=?",
         )
         .bind(turn)
-        .fetch_one(&server.pool)
+        .fetch_one(&server.engine.pool)
         .await
         .unwrap();
         assert!(known > 0);
@@ -1447,7 +1527,7 @@ async fn failed_model_round_charges_checkpoint_once_and_retains_accounting_fault
             assert_eq!(row.status, "suspended");
             assert!(task.last_stop_reason.unwrap().contains("checkpoint usage"));
             sqlx::query("DROP TRIGGER fail_round_charge")
-                .execute(&server.pool)
+                .execute(&server.engine.pool)
                 .await
                 .unwrap();
         } else {
@@ -1466,9 +1546,15 @@ async fn failed_model_round_charges_checkpoint_once_and_retains_accounting_fault
             )
             .await;
         }
-        let task = server.tasks.get(&created.task.id).await.unwrap().unwrap();
+        let task = server
+            .engine
+            .tasks
+            .get(&created.task.id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(task.spent_tokens, known);
-        let run = server.runs.for_turn(turn).await.unwrap().unwrap();
+        let run = server.engine.runs.for_turn(turn).await.unwrap().unwrap();
         assert_eq!(run.tokens_in + run.tokens_out, known);
         assert_eq!(
             mock.received.lock().unwrap().len(),
@@ -1491,11 +1577,13 @@ async fn task_events_replay_a_timeline_from_cursor_zero_in_two_pages() {
         .enumerate()
     {
         server
+            .engine
             .events
             .append(&task, Some(run), "verify", Some(&format!("e{i}")))
             .await
             .unwrap();
         server
+            .engine
             .events
             .append(&other, None, "verify", Some("noise"))
             .await
@@ -1546,6 +1634,7 @@ async fn task_events_at_maximum_page_size_still_reports_more() {
         .id;
     for _ in 0..=jeeves_state::events::MAX_SINCE {
         server
+            .engine
             .events
             .append(&task, None, "verify", None)
             .await
@@ -1582,7 +1671,7 @@ async fn a_task_with_unreadable_stored_checks_is_not_shown_as_unchecked() {
         .task;
     sqlx::query("UPDATE agent_tasks SET checks_json='broken' WHERE id=?")
         .bind(&task.id)
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     let reply = call(&server, "task/get", json!({"taskId":task.id})).await;
@@ -1597,7 +1686,7 @@ async fn task_list_storage_failure_is_reported_and_genuine_absence_stays_empty()
         json!([])
     );
     sqlx::query("ALTER TABLE agent_tasks RENAME TO fixture_unavailable")
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .unwrap();
     assert!(call(&server, "task/list", json!({})).await.is_err());
@@ -1619,7 +1708,7 @@ async fn failed_budget_stop_is_reported_by_the_turn() {
     .await
     .unwrap();
     sqlx::query("CREATE TRIGGER reject_attention BEFORE UPDATE OF status ON agent_tasks WHEN NEW.status='needs_attention' BEGIN SELECT RAISE(FAIL,'fixture status write failed'); END")
-        .execute(&server.pool).await.unwrap();
+        .execute(&server.engine.pool).await.unwrap();
     let result = call(
         &server,
         "turn/start",
@@ -1681,7 +1770,13 @@ async fn an_unchecked_delivery_is_self_checked_against_the_request_before_it_clo
 
     drive(&server, "default", "write the agenda into notes.md", None).await;
 
-    let row = server.tasks.get(&id).await.expect("query").expect("row");
+    let row = server
+        .engine
+        .tasks
+        .get(&id)
+        .await
+        .expect("query")
+        .expect("row");
     assert_eq!(
         row.status,
         jeeves_state::TaskStatus::Done,
@@ -1696,7 +1791,7 @@ async fn an_unchecked_delivery_is_self_checked_against_the_request_before_it_clo
     });
     assert!(asked, "the self-check round names the original request");
     assert_eq!(row.rounds_used, 2, "the self-check is its own round");
-    let events = server.events.list(&id, 20).await.expect("events");
+    let events = server.engine.events.list(&id, 20).await.expect("events");
     assert!(
         events.iter().any(|event| event.kind == "self_check"),
         "the self-check is on record"
@@ -1705,7 +1800,7 @@ async fn an_unchecked_delivery_is_self_checked_against_the_request_before_it_clo
         "SELECT summary FROM task_completions WHERE task_id=? ORDER BY id DESC LIMIT 1",
     )
     .bind(&id)
-    .fetch_one(&server.pool)
+    .fetch_one(&server.engine.pool)
     .await
     .expect("completion");
     assert_eq!(
@@ -1748,7 +1843,13 @@ async fn a_correction_that_repeats_the_same_failure_goes_back_to_the_person_earl
 
     drive(&server, "default", "write the agenda into notes.md", None).await;
 
-    let row = server.tasks.get(&id).await.expect("query").expect("row");
+    let row = server
+        .engine
+        .tasks
+        .get(&id)
+        .await
+        .expect("query")
+        .expect("row");
     assert_eq!(row.status, jeeves_state::TaskStatus::NeedsAttention);
     assert!(
         row.suspend_reason
@@ -1797,7 +1898,7 @@ async fn a_goal_confirmed_while_the_task_runs_judges_that_delivery() {
     sqlx::query("UPDATE agent_tasks SET goal_draft=? WHERE id=?")
         .bind("the notes carry the agenda")
         .bind(&id)
-        .execute(&server.pool)
+        .execute(&server.engine.pool)
         .await
         .expect("store the draft");
 
@@ -1806,7 +1907,13 @@ async fn a_goal_confirmed_while_the_task_runs_judges_that_delivery() {
         let id = id.clone();
         tokio::spawn(async move {
             for _ in 0..2000 {
-                let row = server.tasks.get(&id).await.expect("query").expect("row");
+                let row = server
+                    .engine
+                    .tasks
+                    .get(&id)
+                    .await
+                    .expect("query")
+                    .expect("row");
                 if row.rounds_used >= 1 {
                     let (sink, _) = crate::EventSink::channel();
                     return crate::task::confirm_goal(
@@ -1831,7 +1938,13 @@ async fn a_goal_confirmed_while_the_task_runs_judges_that_delivery() {
         .expect("the confirming task should not crash")
         .expect("the person's answer should be accepted");
 
-    let row = server.tasks.get(&id).await.expect("query").expect("row");
+    let row = server
+        .engine
+        .tasks
+        .get(&id)
+        .await
+        .expect("query")
+        .expect("row");
     assert_eq!(
         row.goal_condition.as_deref(),
         Some("the notes carry the agenda")
@@ -1865,17 +1978,19 @@ async fn task_runs_and_artifacts_preserve_per_run_deliveries_and_files() {
     .await
     .unwrap();
     let id = created["task"]["id"].as_str().unwrap().to_string();
-    let task = server.tasks.get(&id).await.unwrap().unwrap();
+    let task = server.engine.tasks.get(&id).await.unwrap().unwrap();
     let root = PathBuf::from(task.cwd.unwrap());
     let report = root.join("report.md");
 
     server
+        .engine
         .runs
         .start("run-1", &id, Some("owner"), Some("turn-1"))
         .await
         .unwrap();
     std::fs::write(&report, "# First\n").unwrap();
     server
+        .engine
         .artifacts
         .add_with_text(
             &id,
@@ -1891,23 +2006,25 @@ async fn task_runs_and_artifacts_preserve_per_run_deliveries_and_files() {
          VALUES(?, 'run-1', 'owner', 'Quarterly report', 1, 'done', 'verified', 0, 'First delivery')",
     )
     .bind(&id)
-    .execute(&server.pool)
+    .execute(&server.engine.pool)
     .await
     .unwrap();
     sqlx::query(
         "UPDATE task_runs SET status='completed', ended_at=datetime('now') WHERE id='run-1'",
     )
-    .execute(&server.pool)
+    .execute(&server.engine.pool)
     .await
     .unwrap();
 
     server
+        .engine
         .runs
         .start("run-2", &id, Some("owner"), Some("turn-2"))
         .await
         .unwrap();
     std::fs::write(&report, "# Second edition\n").unwrap();
     server
+        .engine
         .artifacts
         .add_with_text(
             &id,
@@ -1923,13 +2040,13 @@ async fn task_runs_and_artifacts_preserve_per_run_deliveries_and_files() {
          VALUES(?, 'run-2', 'owner', 'Quarterly report', 1, 'done', 'verified', 0, 'Second delivery')",
     )
     .bind(&id)
-    .execute(&server.pool)
+    .execute(&server.engine.pool)
     .await
     .unwrap();
     sqlx::query(
         "UPDATE task_runs SET status='completed', ended_at=datetime('now') WHERE id='run-2'",
     )
-    .execute(&server.pool)
+    .execute(&server.engine.pool)
     .await
     .unwrap();
 

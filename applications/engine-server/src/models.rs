@@ -147,14 +147,17 @@ impl Server {
     pub async fn schedule_list(&self) -> ScheduleListResponse {
         let home = self.settings().home.clone();
         let mut error: Option<String> = None;
-        let state = match jeeves_state::Schedules::new(self.pool.clone()).list().await {
+        let state = match jeeves_state::Schedules::new(self.engine.pool.clone())
+            .list()
+            .await
+        {
             Ok(rows) => rows,
             Err(e) => {
                 error = Some(format!("the schedule state could not be read: {e}"));
                 Vec::new()
             }
         };
-        let stored = match jeeves_state::ScheduleJobs::new(self.pool.clone())
+        let stored = match jeeves_state::ScheduleJobs::new(self.engine.pool.clone())
             .list()
             .await
         {
@@ -242,7 +245,7 @@ impl Server {
             run_at: p.run_at,
         };
         let home = self.settings().home.clone();
-        jeeves_tools::schedules::save_job(&home, &self.pool, &body)
+        jeeves_tools::schedules::save_job(&home, &self.engine.pool, &body)
             .await
             .map(|message| ScheduleChangeResponse { message })
     }
@@ -253,7 +256,7 @@ impl Server {
         p: ScheduleRemoveParams,
     ) -> Result<ScheduleChangeResponse, String> {
         let home = self.settings().home.clone();
-        jeeves_tools::schedules::remove_job(&home, &self.pool, &p.name)
+        jeeves_tools::schedules::remove_job(&home, &self.engine.pool, &p.name)
             .await
             .map(|message| ScheduleChangeResponse { message })
     }
@@ -261,7 +264,7 @@ impl Server {
     /// Approval audit (migration 0011): the last 100 "asked before running" records, newest first.
     /// A read failure returns an empty list with a note — the same stance as usage_summary.
     pub async fn approval_log(&self) -> ApprovalLogResponse {
-        match self.approval_log.recent(100).await {
+        match self.engine.approval_log.recent(100).await {
             Ok(rows) => ApprovalLogResponse {
                 entries: rows
                     .into_iter()
@@ -292,6 +295,7 @@ impl Server {
     /// a note — an error would turn a "look at numbers" method into a "break a whole turn" method.
     pub async fn usage_summary(&self, p: UsageSummaryParams) -> UsageSummaryResponse {
         match self
+            .engine
             .usage
             .summary_between(p.since.as_deref(), p.until.as_deref())
             .await
@@ -326,6 +330,7 @@ impl Server {
 
     pub fn model_profiles(&self) -> ModelProfilesResponse {
         let file = self
+            .host
             .models
             .read()
             .expect("the models lock should not be poisoned");
@@ -345,7 +350,7 @@ impl Server {
         let recovery = cfg::recover_change(
             home,
             &mut file,
-            &mut self.secrets.lock().expect("secrets lock"),
+            &mut self.host.secrets.lock().expect("secrets lock"),
         );
         if !matches!(recovery, Ok(None)) {
             *live = file.clone();
@@ -365,6 +370,7 @@ impl Server {
         }
 
         let mut live = self
+            .host
             .models
             .write()
             .expect("the models lock should not be poisoned");
@@ -385,7 +391,7 @@ impl Server {
                 ));
             }
         };
-        let entry = provider_entry(&self.catalog, &provider)?;
+        let entry = provider_entry(&self.host.catalog, &provider)?;
         let model = match p.model.as_deref() {
             Some(value) if value.trim().is_empty() => entry.model.as_str(),
             Some(value) => value,
@@ -446,7 +452,7 @@ impl Server {
         let key_stored_in = cfg::save_profile(
             &home,
             &mut file,
-            &mut self.secrets.lock().expect("secrets lock"),
+            &mut self.host.secrets.lock().expect("secrets lock"),
             profile,
             key,
             p.make_active.unwrap_or(true),
@@ -468,6 +474,7 @@ impl Server {
     pub fn model_remove(&self, p: ModelRemoveParams) -> Result<ModelRemoveResponse, String> {
         let home = self.settings().home;
         let mut live = self
+            .host
             .models
             .write()
             .expect("the models lock should not be poisoned");
@@ -479,7 +486,7 @@ impl Server {
             let result = cfg::remove_profile(
                 &home,
                 &mut file,
-                &mut self.secrets.lock().expect("secrets lock"),
+                &mut self.host.secrets.lock().expect("secrets lock"),
                 &p.id,
             );
             *live = file;
@@ -514,6 +521,7 @@ impl Server {
         };
         let known: Vec<String> = {
             let file = self
+                .host
                 .models
                 .read()
                 .expect("the models lock should not be poisoned");
@@ -564,13 +572,14 @@ impl Server {
         {
             let home = settings.home.clone();
             let mut store = self
+                .host
                 .secrets
                 .lock()
                 .expect("the secrets lock should not be poisoned");
             if let Some(profile) = cfg::active_profile(file) {
                 cfg::apply_profile(profile, &home, &mut *store, &mut settings);
             } else {
-                let boot = &self.boot_settings;
+                let boot = &self.host.boot_settings;
                 settings.provider.clone_from(&boot.provider);
                 settings.model.clone_from(&boot.model);
                 settings.small_model.clone_from(&boot.small_model);
@@ -582,7 +591,7 @@ impl Server {
                     .clone_from(&boot.model_capabilities);
             }
         }
-        let resolved = match jeeves_provider::resolve_with(&settings, &self.catalog) {
+        let resolved = match jeeves_provider::resolve_with(&settings, &self.host.catalog) {
             Ok(resolved) => Some(resolved),
             Err(reason) => {
                 eprintln!(
@@ -594,7 +603,8 @@ impl Server {
         let label = current_label(&settings);
         self.set_settings(settings);
         self.set_resolved(resolved);
-        self.route_cache
+        self.host
+            .route_cache
             .lock()
             .expect("the route-cache lock should not be poisoned")
             .clear();

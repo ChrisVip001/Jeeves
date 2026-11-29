@@ -37,6 +37,7 @@ async fn a_chat_assignment_waits_for_an_existing_tasks_verified_delivery() {
         .await
         .unwrap();
     let dependent = server
+        .engine
         .tasks
         .list_for_session(MAIN_SESSION, 10)
         .await
@@ -44,7 +45,7 @@ async fn a_chat_assignment_waits_for_an_existing_tasks_verified_delivery() {
         .into_iter()
         .find(|row| row.title == "整理摘要")
         .unwrap();
-    let queue = TaskDispatch::new(server.pool.clone());
+    let queue = TaskDispatch::new(server.engine.pool.clone());
     assert_eq!(
         queue.get(&dependent.id).await.unwrap().unwrap().state,
         "pending"
@@ -53,9 +54,22 @@ async fn a_chat_assignment_waits_for_an_existing_tasks_verified_delivery() {
         queue.unresolved_dependencies(&dependent.id).await.unwrap(),
         std::slice::from_ref(&prerequisite.id)
     );
-    assert_eq!(server.runs.count_by_task(&dependent.id).await.unwrap(), 0);
     assert_eq!(
-        server.runs.count_by_task(&prerequisite.id).await.unwrap(),
+        server
+            .engine
+            .runs
+            .count_by_task(&dependent.id)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        server
+            .engine
+            .runs
+            .count_by_task(&prerequisite.id)
+            .await
+            .unwrap(),
         0
     );
     assert!(queue.claim_leased("worker", 60, 1).await.unwrap().is_none());
@@ -81,6 +95,7 @@ async fn a_chat_assignment_waits_for_an_existing_tasks_verified_delivery() {
 
     assert_eq!(
         server
+            .engine
             .tasks
             .get(&dependent.id)
             .await
@@ -90,13 +105,22 @@ async fn a_chat_assignment_waits_for_an_existing_tasks_verified_delivery() {
         TaskStatus::Done
     );
     let receipt = server
+        .engine
         .completions
         .latest_delivery(&prerequisite.id)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(receipt.status, "done");
-    assert_eq!(server.runs.count_by_task(&dependent.id).await.unwrap(), 1);
+    assert_eq!(
+        server
+            .engine
+            .runs
+            .count_by_task(&dependent.id)
+            .await
+            .unwrap(),
+        1
+    );
     assert!(
         queue
             .unresolved_dependencies(&dependent.id)
@@ -139,6 +163,7 @@ async fn the_model_cannot_add_a_prerequisite_missing_from_the_assignment() {
         .await
         .unwrap();
     let tasks = server
+        .engine
         .tasks
         .list_for_session(MAIN_SESSION, 10)
         .await

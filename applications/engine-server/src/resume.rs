@@ -50,7 +50,7 @@ pub(crate) async fn resume_turn(
     row: CheckpointRow,
     waiting: Option<crate::wake::Wake>,
 ) -> bool {
-    let owner = match jeeves_runtime::lifecycle::recovery_owner(&server.pool, &row).await {
+    let owner = match jeeves_runtime::lifecycle::recovery_owner(&server.engine.pool, &row).await {
         Ok(owner) => owner,
         Err(error) => {
             if row.run_id.is_none() {
@@ -105,7 +105,7 @@ pub(crate) async fn resume_turn(
         return false;
     }
     let task = match owner {
-        Some(run) => match server.tasks.get(&run.task_id).await {
+        Some(run) => match server.engine.tasks.get(&run.task_id).await {
             Ok(Some(task)) if task.status.is_open() => Some(task),
             _ => {
                 eprintln!(
@@ -118,7 +118,7 @@ pub(crate) async fn resume_turn(
         None => None,
     };
     let background_lock = match &task {
-        Some(task) => match jeeves_state::dispatch::TaskDispatch::new(server.pool.clone())
+        Some(task) => match jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone())
             .get(&task.id)
             .await
         {
@@ -174,7 +174,7 @@ pub(crate) async fn resume_turn(
     };
     let acceptance = if let Some(task) = &task {
         let admission = match crate::task::contract::charge_checkpoint(server, &row, usage).await {
-            Ok(()) => match server.tasks.get(&task.id).await {
+            Ok(()) => match server.engine.tasks.get(&task.id).await {
                 Ok(Some(current)) => crate::task::contract::admit(server, sink, &current)
                     .await
                     .map_err(|error| error.message),
@@ -212,7 +212,7 @@ pub(crate) async fn resume_turn(
         None => None,
     };
     if let Some(wait) = &waiting {
-        match wait.claim(&server.pool, &row.messages_json).await {
+        match wait.claim(&server.engine.pool, &row.messages_json).await {
             Ok(true) => eprintln!(
                 "(jeeves) task {} input dependencies settled; resuming authorized work",
                 wait.task_id()
@@ -235,7 +235,7 @@ pub(crate) async fn resume_turn(
         .clone()
         .unwrap_or_else(|| format!("legacy:{}", row.turn_id));
     let wall_offset_ms = match run_id.as_deref() {
-        Some(id) => match server.runs.round_account(id, &round_id).await {
+        Some(id) => match server.engine.runs.round_account(id, &round_id).await {
             Ok(account) => {
                 usage.input_tokens = usage.input_tokens.max(account.tokens_in);
                 usage.output_tokens = usage.output_tokens.max(account.tokens_out);
@@ -255,7 +255,8 @@ pub(crate) async fn resume_turn(
         None => 0,
     };
     let plan = match &task {
-        Some(task) => match jeeves_harness::planning::restore(&server.steps, &task.id).await {
+        Some(task) => match jeeves_harness::planning::restore(&server.engine.steps, &task.id).await
+        {
             Ok(plan) => plan,
             Err(error) => {
                 crate::task::contract::stop_recovery(
@@ -271,7 +272,9 @@ pub(crate) async fn resume_turn(
         None => None,
     };
     if let Some(task) = &task {
-        if let Err(error) = jeeves_runtime::lifecycle::resume(&server.pool, &task.id, &row).await {
+        if let Err(error) =
+            jeeves_runtime::lifecycle::resume(&server.engine.pool, &task.id, &row).await
+        {
             crate::task::contract::stop_recovery(
                 server,
                 sink,
@@ -281,7 +284,7 @@ pub(crate) async fn resume_turn(
             .await;
             return false;
         }
-        if let Ok(Some(row)) = server.tasks.get(&task.id).await {
+        if let Ok(Some(row)) = server.engine.tasks.get(&task.id).await {
             crate::task::notify(sink, &row, Some("turn resumed"));
         }
     }

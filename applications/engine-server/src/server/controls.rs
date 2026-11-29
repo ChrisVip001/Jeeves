@@ -16,6 +16,7 @@ impl Server {
     /// Two hash lookups are nothing next to what the lock actually protects.
     pub(crate) fn session_write_lock(&self, session_id: &str) -> Arc<AsyncMutex<()>> {
         let mut locks = self
+            .sessions
             .session_locks
             .lock()
             .expect("the session_locks should not be poisoned");
@@ -27,7 +28,8 @@ impl Server {
 
     /// Dashboard read surface: the session's todo sheet. `None` = never written.
     pub fn todo_view(&self, session_id: &str) -> Option<jeeves_protocol::TodoListView> {
-        self.todo
+        self.sessions
+            .todo
             .read(session_id)
             .map(|list| jeeves_protocol::TodoListView {
                 revision: list.revision as i64,
@@ -63,27 +65,28 @@ impl Server {
     ) -> Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>> {
         let settings = self.settings();
         Some(Arc::new(approval::Bridge {
-            pending: self.approvals.clone(),
+            pending: self.sessions.approvals.clone(),
             push: settings
                 .web_push_contact
                 .as_ref()
-                .map(|_| self.push.clone()),
+                .map(|_| self.sessions.push.clone()),
             sink: sink.clone(),
             turn_id: turn_id.to_string(),
             timeout_secs: settings.approval_timeout_secs,
-            notify: self.notifier.clone(),
-            logbook: self.approval_log.clone(),
-            grants: self.grants.clone(),
-            runs: self.runs.clone(),
-            events: self.events.clone(),
+            notify: self.host.notifier.clone(),
+            logbook: self.engine.approval_log.clone(),
+            grants: self.engine.grants.clone(),
+            runs: self.engine.runs.clone(),
+            events: self.engine.events.clone(),
             session_id: self
+                .sessions
                 .turns
                 .lock()
                 .ok()
                 .and_then(|turns| turns.get(turn_id).map(|t| t.session_id.clone()))
                 .unwrap_or_else(|| turn_id.to_string()),
-            restored: self.restored_approvals.clone(),
-            resume_yes: self.resume_yes.clone(),
+            restored: self.sessions.restored_approvals.clone(),
+            resume_yes: self.sessions.resume_yes.clone(),
         }))
     }
 
@@ -117,6 +120,7 @@ impl Server {
         if let Some(sent) = version {
             let current = {
                 let table = self
+                    .sessions
                     .approvals
                     .lock()
                     .expect("the approvals lock should not be poisoned");
@@ -126,7 +130,8 @@ impl Server {
                     .map(|w| w.request.version)
             };
             let current = current.or_else(|| {
-                self.restored_approvals
+                self.sessions
+                    .restored_approvals
                     .lock()
                     .ok()?
                     .iter()
@@ -141,6 +146,7 @@ impl Server {
         }
         let leftover = {
             let mut rows = self
+                .sessions
                 .restored_approvals
                 .lock()
                 .expect("the restored approvals lock should not be poisoned");
@@ -149,11 +155,17 @@ impl Server {
                 .map(|at| rows.remove(at))
         };
         if let Some(row) = leftover {
-            match self.grants.decide_restored(&row, approved, actor).await {
+            match self
+                .engine
+                .grants
+                .decide_restored(&row, approved, actor)
+                .await
+            {
                 Ok(true) => {}
                 Ok(false) => return Ok(false),
                 Err(error) => {
-                    self.restored_approvals
+                    self.sessions
+                        .restored_approvals
                         .lock()
                         .expect("restored approvals")
                         .push(row);
@@ -161,7 +173,8 @@ impl Server {
                 }
             }
             if approved {
-                self.resume_yes
+                self.sessions
+                    .resume_yes
                     .lock()
                     .expect("the resume yes lock should not be poisoned")
                     .insert(crate::approval::yes_key(
@@ -185,6 +198,7 @@ impl Server {
         actor: &str,
     ) -> bool {
         let waiting = self
+            .sessions
             .approvals
             .lock()
             .expect("the approvals lock should not be poisoned")
@@ -219,13 +233,13 @@ impl Server {
         }
         match target {
             RememberTarget::Command(command) => {
-                push_unique(&self.exec_session_allow, command.trim().to_string());
+                push_unique(&self.host.exec_session_allow, command.trim().to_string());
                 if scope == RememberScope::Always {
                     self.persist_exec_allow(command.trim());
                 }
             }
             RememberTarget::Directory(dir) => {
-                push_unique(&self.write_approved_dirs, dir.clone());
+                push_unique(&self.host.write_approved_dirs, dir.clone());
                 if scope == RememberScope::Always {
                     self.persist_write_dir(dir);
                 }
@@ -302,10 +316,15 @@ impl Server {
         turn_id: &str,
         session_id: &str,
     ) -> Result<LiveTurn, jeeves_engine::AdmissionError> {
-        if self.draining.load(std::sync::atomic::Ordering::Acquire) {
+        if self
+            .sessions
+            .draining
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
             return Err(jeeves_engine::AdmissionError::Draining);
         }
         let cap = self
+            .host
             .settings
             .read()
             .expect("settings lock")
@@ -313,7 +332,7 @@ impl Server {
             .max(0) as usize;
         let interrupt = Interrupt::new();
         let steering = Steering::new();
-        self.turns.lock().expect("turns lock").reserve(
+        self.sessions.turns.lock().expect("turns lock").reserve(
             turn_id,
             session_id,
             cap,
@@ -332,7 +351,7 @@ impl Server {
         turn: &str,
         session: &str,
     ) -> Result<LiveTurn, jeeves_engine::AdmissionError> {
-        let mut changes = self.capacity_changed.subscribe();
+        let mut changes = self.sessions.capacity_changed.subscribe();
         loop {
             match self.begin_turn(turn, session) {
                 Err(jeeves_engine::AdmissionError::SessionBusy(holder)) if holder != turn => {
@@ -391,7 +410,8 @@ impl Server {
     /// The steering channel of a running turn — what `turn/start` hands to the loop and what the
     /// transcript reads afterwards (a message accepted just before the end must still be logged).
     pub(crate) fn steering_of(&self, turn_id: &str) -> Option<Arc<Mutex<Steering>>> {
-        self.turns
+        self.sessions
+            .turns
             .lock()
             .expect("the turns lock should not be poisoned")
             .get(turn_id)
@@ -405,6 +425,7 @@ impl Server {
     /// many additions it has accepted, this one included.
     pub(crate) fn steer(&self, session_id: &str, message: &str) -> Result<(String, i32), ()> {
         let turns = self
+            .sessions
             .turns
             .lock()
             .expect("the turns lock should not be poisoned");
@@ -426,7 +447,7 @@ impl Server {
     }
 
     pub(crate) fn withdraw_superseded_sends(&self, turn_id: &str) {
-        let mut approvals = self.approvals.lock().expect("approvals lock");
+        let mut approvals = self.sessions.approvals.lock().expect("approvals lock");
         if let Some(waiting) = approvals.get_mut(turn_id) {
             let sends: Vec<_> = waiting
                 .iter()
@@ -450,7 +471,7 @@ impl Server {
         if self.active_turns(Some(session_id)).is_empty() {
             return FollowUp::Idle;
         }
-        match self.queue.push(session_id, message).await {
+        match self.engine.queue.push(session_id, message).await {
             Ok(position) => FollowUp::Queued(position as i32),
             Err(e) => FollowUp::Failed(e.to_string()),
         }
@@ -460,6 +481,7 @@ impl Server {
     /// reshuffles between two polls reads as "something changed" when nothing did.
     pub(crate) fn active_turns(&self, session: Option<&str>) -> Vec<(String, String, String)> {
         let turns = self
+            .sessions
             .turns
             .lock()
             .expect("the turns lock should not be poisoned");
@@ -481,17 +503,20 @@ impl Server {
     /// Remove a turn. Once finished, there is nothing left to interrupt.
     pub(crate) fn finish_turn(&self, turn_id: &str) {
         let mut turns = self
+            .sessions
             .turns
             .lock()
             .expect("the turns lock should not be poisoned");
-        self.suspending
+        self.sessions
+            .suspending
             .lock()
             .expect("the suspending lock should not be poisoned")
             .remove(turn_id);
         turns.release(turn_id);
         drop(turns);
-        self.capacity_changed.send_replace(());
-        self.approvals
+        self.sessions.capacity_changed.send_replace(());
+        self.sessions
+            .approvals
             .lock()
             .expect("the approvals lock should not be poisoned")
             .remove(turn_id);
@@ -503,13 +528,15 @@ impl Server {
     /// Returns false = no live turn (the task was idle; nothing to interrupt).
     pub(crate) fn suspend_turn(&self, turn_id: &str) -> bool {
         let turns = self
+            .sessions
             .turns
             .lock()
             .expect("the turns lock should not be poisoned");
         let Some(turn) = turns.get(turn_id) else {
             return false;
         };
-        self.suspending
+        self.sessions
+            .suspending
             .lock()
             .expect("the suspending lock should not be poisoned")
             .insert(turn_id.to_string());
@@ -519,7 +546,8 @@ impl Server {
 
     /// Was this turn paused rather than stopped? Consumes the flag: one verdict per turn.
     pub(crate) fn take_suspending(&self, turn_id: &str) -> bool {
-        self.suspending
+        self.sessions
+            .suspending
             .lock()
             .expect("the suspending lock should not be poisoned")
             .remove(turn_id)
@@ -529,6 +557,7 @@ impl Server {
     /// Exposed for eval: the interrupt scenario needs to flip the token mid-stream.
     pub fn interrupt_turn(&self, turn_id: &str) -> bool {
         let found = self
+            .sessions
             .turns
             .lock()
             .expect("the turns lock should not be poisoned")
@@ -544,8 +573,11 @@ impl Server {
     }
 
     pub async fn idle_snapshot(&self) -> Result<jeeves_protocol::IdleSnapshotView> {
-        let epoch = self.drain_epoch.load(std::sync::atomic::Ordering::Acquire);
-        let db = self.runs.active_snapshot(epoch).await?;
+        let epoch = self
+            .sessions
+            .drain_epoch
+            .load(std::sync::atomic::Ordering::Acquire);
+        let db = self.engine.runs.active_snapshot(epoch).await?;
         let live_turns = self.active_turns(None).len() as i32;
         let active_runs = db.active_runs.max(live_turns);
         Ok(jeeves_protocol::IdleSnapshotView {
@@ -562,15 +594,17 @@ impl Server {
         req: jeeves_protocol::PrepareDrainParams,
     ) -> Result<jeeves_protocol::DrainReceiptResponse> {
         use std::sync::atomic::Ordering;
-        let current = self.drain_epoch.load(Ordering::Acquire);
+        let current = self.sessions.drain_epoch.load(Ordering::Acquire);
         let accepted = req.epoch > current;
         if accepted {
-            self.drain_epoch.store(req.epoch, Ordering::Release);
-            self.draining.store(true, Ordering::Release);
+            self.sessions
+                .drain_epoch
+                .store(req.epoch, Ordering::Release);
+            self.sessions.draining.store(true, Ordering::Release);
         }
         let idle_snapshot = self.idle_snapshot().await?;
         Ok(jeeves_protocol::DrainReceiptResponse {
-            epoch: self.drain_epoch.load(Ordering::Acquire),
+            epoch: self.sessions.drain_epoch.load(Ordering::Acquire),
             accepted,
             idle_snapshot,
         })
@@ -607,16 +641,18 @@ impl Server {
         condition: Option<&str>,
     ) -> Option<jeeves_state::TaskRow> {
         let trimmed = condition.map(str::trim).filter(|text| !text.is_empty());
-        let active = self.tasks.active(session_id).await.ok().flatten();
+        let active = self.engine.tasks.active(session_id).await.ok().flatten();
         match (trimmed, active) {
             (Some(condition), None) => {
                 let max_rounds = self
+                    .host
                     .settings
                     .read()
                     .expect("the settings lock should not be poisoned")
                     .goal_max_rounds;
                 let id = format!("task{}", chrono::Local::now().timestamp_millis());
                 if let Err(e) = self
+                    .engine
                     .tasks
                     .create(jeeves_state::NewTask {
                         id: &id,
@@ -637,17 +673,17 @@ impl Server {
                 }
             }
             (Some(condition), Some(task)) => {
-                if let Err(e) = self.tasks.set_goal(&task.id, Some(condition)).await {
+                if let Err(e) = self.engine.tasks.set_goal(&task.id, Some(condition)).await {
                     eprintln!("(jeeves) the goal was not written to the task ledger: {e}");
                 }
             }
             (None, Some(task)) => {
-                if let Err(e) = self.tasks.set_goal(&task.id, None).await {
+                if let Err(e) = self.engine.tasks.set_goal(&task.id, None).await {
                     eprintln!("(jeeves) clearing the goal was not written to the task ledger: {e}");
                 }
             }
             (None, None) => return None,
         }
-        self.tasks.active(session_id).await.ok().flatten()
+        self.engine.tasks.active(session_id).await.ok().flatten()
     }
 }

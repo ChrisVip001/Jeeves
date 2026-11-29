@@ -145,6 +145,7 @@ async fn propose(
         contract,
     };
     let mut tx = server
+        .engine
         .pool
         .begin_with("BEGIN IMMEDIATE")
         .await
@@ -160,7 +161,7 @@ async fn propose(
 }
 
 pub(crate) async fn list(server: &Server) -> Result<Vec<ResponsibilityReview>, ErrorObject> {
-    let rows:Vec<(String,String,String,i32,String)>=sqlx::query_as("SELECT id,action,request,expected_revision,contract_json FROM responsibility_reviews WHERE state='pending' ORDER BY rowid DESC").fetch_all(&server.pool).await.map_err(internal)?;
+    let rows:Vec<(String,String,String,i32,String)>=sqlx::query_as("SELECT id,action,request,expected_revision,contract_json FROM responsibility_reviews WHERE state='pending' ORDER BY rowid DESC").fetch_all(&server.engine.pool).await.map_err(internal)?;
     rows.into_iter()
         .map(|(id, action, request, expected_revision, json)| {
             let contract: ResponsibilityContract = serde_json::from_str(&json).map_err(internal)?;
@@ -182,6 +183,7 @@ pub(crate) async fn decide(
 ) -> Result<bool, ErrorObject> {
     let now = Utc::now();
     let mut tx = server
+        .engine
         .pool
         .begin_with("BEGIN IMMEDIATE")
         .await

@@ -4,11 +4,11 @@ use crate::{EventSink, Server};
 /// Resume every `open` checkpoint. Called once per transport start; each resume runs as its
 /// own task, so one broken turn never blocks the others (or the request loop).
 pub async fn reconcile(server: &Server, sink: &EventSink) {
-    if let Err(error) = server.usage.charge_pending(None, None).await {
+    if let Err(error) = server.engine.usage.charge_pending(None, None).await {
         eprintln!("(jeeves) cannot recover reported model usage; recovery stopped: {error}");
         return;
     }
-    let work = match server.checkpoints.recovery_plan().await {
+    let work = match server.engine.checkpoints.recovery_plan().await {
         Ok(rows) => rows,
         Err(e) => {
             eprintln!(
@@ -22,10 +22,11 @@ pub async fn reconcile(server: &Server, sink: &EventSink) {
     }
     let max_age = server.settings().resume_max_age_minutes;
     let now = chrono::Utc::now().naive_utc();
-    let clocks = jeeves_state::schedule_completions::ScheduleCompletions::new(server.pool.clone());
+    let clocks =
+        jeeves_state::schedule_completions::ScheduleCompletions::new(server.engine.pool.clone());
     for row in work.turns {
         if let Err(reason) =
-            jeeves_harness::measurement::restore_observation(&server.pool, &row).await
+            jeeves_harness::measurement::restore_observation(&server.engine.pool, &row).await
         {
             crate::task::contract::stop_recovery(server, sink, &row, &reason).await;
             continue;
@@ -65,7 +66,7 @@ pub async fn reconcile(server: &Server, sink: &EventSink) {
             && max_age > 0
             && age > i64::from(max_age)
         {
-            match jeeves_runtime::restore::expire_stale(&server.pool, &row).await {
+            match jeeves_runtime::restore::expire_stale(&server.engine.pool, &row).await {
                 Ok(false) => {}
                 Ok(true) => {
                     eprintln!(

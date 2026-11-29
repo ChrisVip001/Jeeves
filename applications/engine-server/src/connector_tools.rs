@@ -34,8 +34,8 @@ impl crate::Server {
             .strip_prefix("mcp:")
             .ok_or("expected an MCP capability id")?;
         let home = self.settings().home;
-        self.mcp.refresh(&home).await;
-        let remote = self.mcp.remote_tool_names(name);
+        self.host.mcp.refresh(&home).await;
+        let remote = self.host.mcp.remote_tool_names(name);
         for path in crate::server::mcp_live::config_paths(&home) {
             if !path.exists() {
                 continue;
@@ -62,7 +62,7 @@ impl crate::Server {
             p.id.strip_prefix("mcp:")
                 .ok_or("expected an MCP capability id")?;
         let home = self.settings().home;
-        let remote = self.mcp.remote_tool_names(name);
+        let remote = self.host.mcp.remote_tool_names(name);
         jeeves_mcp::config::edit(&home, |cfg| {
             let spec = cfg
                 .servers
@@ -88,7 +88,7 @@ impl crate::Server {
             spec.effective_manifest(&home)?;
             Ok(())
         })?;
-        self.capabilities.invalidate();
+        self.host.capabilities.invalidate();
         eprintln!("(jeeves) connector tool switch saved for {name}; effective on the next turn");
         self.connector_tools(&p.id).await
     }

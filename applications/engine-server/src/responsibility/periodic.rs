@@ -63,7 +63,7 @@ pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Res
         "SELECT EXISTS(SELECT 1 FROM responsibility_runs WHERE wake_key=? AND status='preparing')",
     )
     .bind(key)
-    .fetch_one(&server.pool)
+    .fetch_one(&server.engine.pool)
     .await?;
     if !pending {
         return Ok(());
@@ -71,9 +71,9 @@ pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Res
     let started = std::time::Instant::now();
     let row: PeriodicRow = sqlx::query_as(
         "SELECT input,generate_report,revision,checkpoint,deadline_ms,delivery_kind,recipient FROM periodic_runs WHERE wake_key=?",
-    ).bind(key).fetch_one(&server.pool).await?;
+    ).bind(key).fetch_one(&server.engine.pool).await?;
     let journal = Checkpoint {
-        pool: &server.pool,
+        pool: &server.engine.pool,
         key,
     };
     let result = async {
@@ -99,7 +99,7 @@ pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Res
     }
     .await;
     let (status, mut detail) = result.unwrap_or_else(|error| ("review", format!("{error:#}")));
-    let mut tx = server.pool.begin().await?;
+    let mut tx = server.engine.pool.begin().await?;
     if status == "review"
         && let Some(to) = row.recipient
     {

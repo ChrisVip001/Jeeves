@@ -22,12 +22,14 @@ use std::sync::{Arc, Mutex};
 async fn paired_phone_receives_an_encrypted_task_notice_and_reviews_once() {
     let (_home, mut server, _model) = fixture().await;
     server
+        .host
         .secrets
         .lock()
         .unwrap()
         .set_backend(jeeves_config::models::SecretBackend::Memory);
     assert!(rpc(&server, "approval/pushKey", json!({})).await.unwrap()["publicKey"].is_null());
-    Arc::make_mut(&mut server.push).contact = Some("mailto:fixture@example.invalid".into());
+    Arc::make_mut(&mut server.sessions.push).contact =
+        Some("mailto:fixture@example.invalid".into());
     let vapid = rpc(&server, "approval/pushKey", json!({})).await.unwrap()["publicKey"]
         .as_str()
         .unwrap()
@@ -86,11 +88,13 @@ async fn paired_phone_receives_an_encrypted_task_notice_and_reviews_once() {
     );
     assert!(rpc(&server, "approval/pushSubscribe", sub).await.is_err());
     server
+        .engine
         .tasks
         .set_running("input-task", "turn")
         .await
         .unwrap();
     server
+        .engine
         .chat
         .create_session("chat", None, None)
         .await
@@ -123,6 +127,7 @@ async fn paired_phone_receives_an_encrypted_task_notice_and_reviews_once() {
     let sent = Mutex::new(Vec::new());
     for _ in 0..2 {
         server
+            .sessions
             .push
             .deliver("input-task", &row, |request| {
                 sent.lock().unwrap().push(request);
@@ -272,6 +277,7 @@ async fn paired_phone_receives_an_encrypted_task_notice_and_reviews_once() {
         ..row
     };
     server
+        .sessions
         .push
         .deliver("input-task", &row, |_| {
             std::future::ready(Ok(reqwest::StatusCode::CREATED))
@@ -324,10 +330,14 @@ async fn paired_phone_receives_an_encrypted_task_notice_and_reviews_once() {
     assert_eq!(waiting.await, ApprovalOutcome::Denied);
     assert!(
         server
+            .host
             .secrets
             .lock()
             .unwrap()
-            .get(&server.boot_settings.home, &subscription::slot(epoch, 1))
+            .get(
+                &server.host.boot_settings.home,
+                &subscription::slot(epoch, 1)
+            )
             .is_none()
     );
 }

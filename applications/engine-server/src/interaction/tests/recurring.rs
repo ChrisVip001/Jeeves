@@ -32,7 +32,7 @@ async fn check_collection(scenario: Scenario) {
     let (_home, mut server, _) = setup().await;
     let both_reading = Arc::new(Barrier::new(2));
     let second_finished = Arc::new(Notify::new());
-    let mut tools = (*server.tools).clone();
+    let mut tools = (*server.host.tools).clone();
     tools.register_with_effect(
         Tool {
             name: "fixture_quote_list".into(),
@@ -63,7 +63,7 @@ async fn check_collection(scenario: Scenario) {
         },
         ToolEffect::Read,
     );
-    server.tools = Arc::new(tools);
+    server.host.tools = Arc::new(tools);
     let source = |label, supplier| {
         json!({
             "label":label,"read":{"tool":"fixture_quote_list","args":{"supplier":supplier}},
@@ -153,16 +153,16 @@ async fn check_collection(scenario: Scenario) {
     .await
     .unwrap();
     if matches!(scenario, Scenario::Revoked) {
-        server.tools = Arc::new(server.tools.without("fixture_quote_list"));
+        server.host.tools = Arc::new(server.host.tools.without("fixture_quote_list"));
     }
     let due =
         sqlx::query_scalar("SELECT next_due_ms FROM responsibilities WHERE id='two-source-report'")
-            .fetch_one(&server.pool)
+            .fetch_one(&server.engine.pool)
             .await
             .unwrap();
     let at = DateTime::from_timestamp_millis(due).unwrap();
     responsibility::tick(&server, at).await.unwrap();
-    let work = responsibility::admission::take(&server.pool, due)
+    let work = responsibility::admission::take(&server.engine.pool, due)
         .await
         .unwrap()
         .unwrap();
@@ -179,7 +179,7 @@ async fn check_collection(scenario: Scenario) {
         .remove(0);
     let body: Option<String> = sqlx::query_scalar("SELECT content FROM chat_log WHERE source=?")
         .bind(&work.work.wake_key)
-        .fetch_optional(&server.pool)
+        .fetch_optional(&server.engine.pool)
         .await
         .unwrap();
     match scenario {
@@ -208,7 +208,7 @@ async fn check_collection(scenario: Scenario) {
     }
     responsibility::tick(&server, at).await.unwrap();
     assert!(
-        responsibility::admission::take(&server.pool, due)
+        responsibility::admission::take(&server.engine.pool, due)
             .await
             .unwrap()
             .is_none()

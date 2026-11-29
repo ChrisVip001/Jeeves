@@ -46,13 +46,14 @@ fn stored<T: serde::de::DeserializeOwned>(field: &str, json: &str) -> Result<T, 
 /// number has to come from the run ledger, not from a guess.
 pub(crate) async fn view(server: &Server, row: &TaskRow) -> Result<AgentTaskView, ErrorObject> {
     let run_count = server
+        .engine
         .runs
         .count_by_task(&row.id)
         .await
         .map(narrow)
         .map_err(internal)?;
     let wt = worktree::of(&server.settings().home, &row.id, row.cwd.as_deref());
-    let source = match jeeves_state::task_sources::get(&server.pool, &row.id).await {
+    let source = match jeeves_state::task_sources::get(&server.engine.pool, &row.id).await {
         Ok(source) => source.map(|s| jeeves_protocol::InteractionSource {
             channel: s.channel,
             account_id: s.account_id,
@@ -65,7 +66,7 @@ pub(crate) async fn view(server: &Server, row: &TaskRow) -> Result<AgentTaskView
             None
         }
     };
-    let queue = TaskDispatch::new(server.pool.clone());
+    let queue = TaskDispatch::new(server.engine.pool.clone());
     let dispatch = match queue.get(&row.id).await {
         Ok(dispatch) => dispatch,
         Err(error) => {
@@ -74,7 +75,7 @@ pub(crate) async fn view(server: &Server, row: &TaskRow) -> Result<AgentTaskView
         }
     };
     let input_condition =
-        match jeeves_state::external_waits::ExternalWaits::new(server.pool.clone())
+        match jeeves_state::external_waits::ExternalWaits::new(server.engine.pool.clone())
             .get(&row.id)
             .await
         {
@@ -138,7 +139,7 @@ pub(crate) async fn publish_state(
 ) {
     notify(sink, row, reason);
     if row.status == TaskStatus::Done {
-        let queue = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone());
+        let queue = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone());
         match queue.has_ready_dependents(&row.id).await {
             Ok(true) => crate::task::dispatch::kick(server.clone(), sink.clone()),
             Ok(false) => (),
@@ -162,6 +163,7 @@ pub(crate) fn notify(sink: &EventSink, row: &TaskRow, reason: Option<&str>) {
 /// Read back the row after a write so the caller answers with the authoritative state.
 async fn reload(server: &Server, id: &str) -> Result<TaskRow, ErrorObject> {
     server
+        .engine
         .tasks
         .get(id)
         .await
@@ -249,7 +251,12 @@ pub(crate) async fn create_with_handoff(
         if dependencies[..index].contains(prerequisite) {
             return Err(invalid("task prerequisites must be distinct"));
         }
-        let row = server.tasks.get(prerequisite).await.map_err(internal)?;
+        let row = server
+            .engine
+            .tasks
+            .get(prerequisite)
+            .await
+            .map_err(internal)?;
         if !row.is_some_and(|row| row.session_id.as_deref() == session) {
             return Err(invalid(
                 "a prerequisite task is unavailable in this conversation",
@@ -341,15 +348,18 @@ pub(crate) async fn create_with_handoff(
     };
     let evidence_registry = if params.evidence_reads.is_some() || pack.is_some() {
         let settings = server.settings();
-        server.mcp.refresh(&settings.home).await;
+        server.host.mcp.refresh(&settings.home).await;
         Some(crate::enabled_tools(
-            &crate::connector_settings::apply(&settings.home, &server.mcp.apply(&server.tools)),
+            &crate::connector_settings::apply(
+                &settings.home,
+                &server.host.mcp.apply(&server.host.tools),
+            ),
             &settings,
         ))
     } else {
         None
     };
-    let mut tx = server.pool.begin().await.map_err(internal)?;
+    let mut tx = server.engine.pool.begin().await.map_err(internal)?;
     jeeves_state::Tasks::insert(&mut tx, task, parent)
         .await
         .map_err(internal)?;
@@ -392,7 +402,7 @@ pub(crate) async fn create_with_handoff(
 
     if !edit_checks.is_empty() {
         let json = serde_json::to_string(&edit_checks).map_err(|e| invalid(e.to_string()))?;
-        jeeves_state::EditChecks::new(server.pool.clone())
+        jeeves_state::EditChecks::new(server.engine.pool.clone())
             .set(&id, &json)
             .await
             .map_err(|e| invalid(format!("the task's edit checks were not saved: {e}")))?;
@@ -458,7 +468,7 @@ pub(crate) async fn start_with_origin(
     let _guard = lock.lock().await;
     let row = reload(server, &params.task_id).await?;
     integration::require_integrated(server, &row.id).await?;
-    jeeves_state::dispatch::TaskDispatch::new(server.pool.clone())
+    jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone())
         .enqueue_with_origin(
             &row.id,
             &params.message,
@@ -486,7 +496,12 @@ pub(crate) async fn list(
     server: &Server,
     cursor: Option<&str>,
 ) -> Result<TaskListResponse, ErrorObject> {
-    let mut rows = server.tasks.page(cursor, 101).await.map_err(internal)?;
+    let mut rows = server
+        .engine
+        .tasks
+        .page(cursor, 101)
+        .await
+        .map_err(internal)?;
     let next_cursor = if rows.len() > 100 {
         rows.pop();
         rows.last().map(|r| r.id.clone())
@@ -504,7 +519,13 @@ pub(crate) async fn view_of(
     server: &Server,
     session_id: &str,
 ) -> Result<TaskViewResponse, ErrorObject> {
-    let task = match server.tasks.latest(session_id).await.map_err(internal)? {
+    let task = match server
+        .engine
+        .tasks
+        .latest(session_id)
+        .await
+        .map_err(internal)?
+    {
         Some(row) => Some(view(server, &row).await?),
         None => None,
     };
@@ -532,11 +553,17 @@ pub(crate) async fn events(
     let task = p.task_id.as_deref();
     let read = |e: anyhow::Error| invalid(format!("task events could not be read: {e}"));
     let (rows, next) = server
+        .engine
         .events
         .since(i64::from(cursor), task, limit)
         .await
         .map_err(read)?;
-    let latest = server.events.latest_cursor(task).await.map_err(read)?;
+    let latest = server
+        .engine
+        .events
+        .latest_cursor(task)
+        .await
+        .map_err(read)?;
     let has_more = latest > next;
     Ok(jeeves_protocol::TaskEventsResponse {
         events: rows
@@ -570,11 +597,12 @@ fn delivery_view(row: jeeves_state::completions::DeliveryRow) -> jeeves_protocol
 /// `task/runs`: every attempt of one task, newest first.
 pub(crate) async fn runs(server: &Server, task_id: &str) -> Result<TaskRunsResponse, ErrorObject> {
     let rows = server
+        .engine
         .runs
         .list_by_task(task_id, 50)
         .await
         .map_err(internal)?;
-    let deliveries = jeeves_state::completions::Completions::new(server.pool.clone())
+    let deliveries = jeeves_state::completions::Completions::new(server.engine.pool.clone())
         .deliveries(task_id, 50)
         .await
         .map_err(internal)?;
@@ -628,10 +656,11 @@ pub(crate) async fn artifacts(
     task_id: &str,
     run_id: Option<&str>,
 ) -> Result<TaskArtifactsResponse, ErrorObject> {
-    let completions = jeeves_state::completions::Completions::new(server.pool.clone());
+    let completions = jeeves_state::completions::Completions::new(server.engine.pool.clone());
     let (rows, delivery, include_workspace) = match run_id {
         Some(run) => {
             let rows = server
+                .engine
                 .artifacts
                 .list_for_run(task_id, run, 50)
                 .await
@@ -641,6 +670,7 @@ pub(crate) async fn artifacts(
                 .await
                 .map_err(internal)?;
             let is_latest = server
+                .engine
                 .runs
                 .list_by_task(task_id, 1)
                 .await
@@ -650,7 +680,12 @@ pub(crate) async fn artifacts(
             (rows, delivery, is_latest)
         }
         None => {
-            let rows = server.artifacts.list(task_id, 50).await.map_err(internal)?;
+            let rows = server
+                .engine
+                .artifacts
+                .list(task_id, 50)
+                .await
+                .map_err(internal)?;
             let delivery = completions
                 .latest_delivery(task_id)
                 .await
@@ -675,7 +710,7 @@ pub(crate) async fn artifacts(
         })
         .collect();
     let artifacts = if include_workspace
-        && let Some(task) = server.tasks.get(task_id).await.map_err(internal)?
+        && let Some(task) = server.engine.tasks.get(task_id).await.map_err(internal)?
     {
         files::list(server.settings().home, task, artifacts).await?
     } else {
@@ -705,10 +740,10 @@ pub(crate) async fn suspend(
         .as_deref()
         .unwrap_or("paused by the user")
         .to_string();
-    jeeves_runtime::waits::pause(&server.pool, &row.id, &reason)
+    jeeves_runtime::waits::pause(&server.engine.pool, &row.id, &reason)
         .await
         .map_err(invalid)?;
-    server.browser.stop_task(&row.id, false).await;
+    server.host.browser.stop_task(&row.id, false).await;
     if let Some(turn_id) = &row.current_turn_id
         && !server.suspend_turn(turn_id)
     {
@@ -779,7 +814,7 @@ async fn resume_ready(
             task: view(server, &reload(server, &row.id).await?).await?,
         });
     }
-    if let Some(wait) = jeeves_runtime::waits::resumed_wait(&server.pool, &row)
+    if let Some(wait) = jeeves_runtime::waits::resumed_wait(&server.engine.pool, &row)
         .await
         .map_err(invalid)?
     {
@@ -802,7 +837,7 @@ async fn resume_ready(
             row.status
         )));
     }
-    let unstarted = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone())
+    let unstarted = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone())
         .resume_unstarted(&row.id)
         .await
         .map_err(|e| invalid(format!("Cannot resume queued task: {e}")))?;
@@ -816,11 +851,11 @@ async fn resume_ready(
     }
     let mut checkpoint = crate::task::recovery::checkpoint(server, &row).await?;
     if let Some(checkpoint) = &mut checkpoint {
-        jeeves_runtime::waits::resume_checkpoint(&server.pool, &row.id, checkpoint)
+        jeeves_runtime::waits::resume_checkpoint(&server.engine.pool, &row.id, checkpoint)
             .await
             .map_err(invalid)?;
     } else {
-        if jeeves_state::dispatch::TaskDispatch::new(server.pool.clone())
+        if jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone())
             .get(&row.id)
             .await
             .map_err(|e| invalid(format!("Cannot read task dispatch: {e}")))?
@@ -831,6 +866,7 @@ async fn resume_ready(
             ));
         }
         server
+            .engine
             .tasks
             .resume(&row.id)
             .await
@@ -873,17 +909,18 @@ pub(crate) async fn cancel(
     }
     let reason = params.reason.as_deref().unwrap_or("cancelled by the user");
     server
+        .engine
         .tasks
         .cancel(&row.id, reason)
         .await
         .map_err(|e| invalid(format!("The cancellation was not recorded: {e}")))?;
-    server.browser.stop_task(&row.id, true).await;
+    server.host.browser.stop_task(&row.id, true).await;
     if let Some(turn_id) = &row.current_turn_id {
         server.interrupt_turn(turn_id);
     }
     if let (Some(host), Ok(jobs)) = (
-        &server.jobs,
-        jeeves_state::Jobs::new(server.pool.clone())
+        &server.host.jobs,
+        jeeves_state::Jobs::new(server.engine.pool.clone())
             .for_task(&row.id)
             .await,
     ) {
@@ -946,6 +983,7 @@ pub(crate) async fn confirm_goal(
             .map_err(|e| invalid(e.to_string()))?
     } else {
         server
+            .engine
             .tasks
             .confirm_goal_draft(&row.id, params.accept)
             .await
@@ -963,6 +1001,7 @@ pub(crate) async fn confirm_goal(
         "drafted goal declined by the user"
     };
     if let Err(e) = server
+        .engine
         .events
         .append(&row.id, None, "goal_draft_answered", Some(reason))
         .await

@@ -172,6 +172,7 @@ async fn the_loop_continues_until_the_judge_is_satisfied() {
 
     assert_eq!(
         server
+            .engine
             .steps
             .count_ok_by_tool(&task.id, "memory")
             .await
@@ -235,6 +236,7 @@ async fn running_out_of_rounds_is_reported_honestly() {
         "one round is the limit"
     );
     let row = server
+        .engine
         .tasks
         .latest("goal-session")
         .await
@@ -275,7 +277,7 @@ async fn a_truncated_answer_cannot_complete_a_goal_or_reach_the_judge() {
     )
     .await
     .unwrap();
-    let task = server.tasks.get(&task.id).await.unwrap().unwrap();
+    let task = server.engine.tasks.get(&task.id).await.unwrap().unwrap();
     assert_eq!(task.status, jeeves_state::TaskStatus::NeedsAttention);
     assert!(task.last_stop_reason.unwrap().contains("token limit"));
     assert_eq!(
@@ -292,7 +294,7 @@ async fn an_uncertain_effect_suspends_the_goal_before_any_model_retry() {
         Mock::text("must not be requested"),
     ]));
     let (mut server, _home) = server(mock.clone(), 2).await;
-    let mut tools = (*server.tools).clone();
+    let mut tools = (*server.host.tools).clone();
     tools.register_exclusive(jeeves_tools::Tool {
         name: "unknown_effect".into(),
         description: "test remote uncertainty".into(),
@@ -304,7 +306,7 @@ async fn an_uncertain_effect_suspends_the_goal_before_any_model_retry() {
             })
         }),
     });
-    server.tools = Arc::new(tools);
+    server.host.tools = Arc::new(tools);
     let task = server
         .set_task_goal("goal-session", Some("finish safely"))
         .await
@@ -323,18 +325,32 @@ async fn an_uncertain_effect_suspends_the_goal_before_any_model_retry() {
     .await
     .unwrap();
     assert_eq!(
-        server.tasks.get(&task.id).await.unwrap().unwrap().status,
+        server
+            .engine
+            .tasks
+            .get(&task.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         jeeves_state::TaskStatus::NeedsAttention
     );
     assert_eq!(mock.received.lock().unwrap().len(), 1);
     let run = server
+        .engine
         .runs
         .list_by_task(&task.id, 1)
         .await
         .unwrap()
         .remove(0);
     assert_eq!(run.status, "waiting");
-    let checkpoint = server.checkpoints.get(&run.id).await.unwrap().unwrap();
+    let checkpoint = server
+        .engine
+        .checkpoints
+        .get(&run.id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(checkpoint.status, "suspended");
     let messages: Vec<jeeves_provider::Message> =
         serde_json::from_str(&checkpoint.messages_json).unwrap();

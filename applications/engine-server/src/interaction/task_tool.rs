@@ -178,7 +178,7 @@ async fn run(
             let fresh =
                 available_spans(&p.message, [&*p.message], &spans.lock().expect("span lock"))?;
             let reply = jeeves_state::mail_actions::draft_for_interaction(
-                &server.pool,
+                &server.engine.pool,
                 &p.session_id,
                 p.task_id.as_deref(),
                 Some(&p.message_id),
@@ -200,7 +200,7 @@ async fn run(
                 .bind(&source.channel)
                 .bind(&source.chat_id)
                 .bind(&source.sender_id)
-                .fetch_all(&server.pool)
+                .fetch_all(&server.engine.pool)
                 .await
                 .map_err(|error| error.to_string())?;
                 let mut rows = Vec::new();
@@ -212,6 +212,7 @@ async fn run(
                 rows
             } else {
                 server
+                    .engine
                     .tasks
                     .list_for_session(&p.session_id, 20)
                     .await
@@ -419,7 +420,7 @@ async fn validate_dependencies(
         .bind(p.source.as_ref().map(|s| &s.channel))
         .bind(p.source.as_ref().map(|s| &s.chat_id))
         .bind(p.source.as_ref().map(|s| &s.sender_id))
-        .fetch_one(&server.pool)
+        .fetch_one(&server.engine.pool)
         .await
         .map_err(|error| error.to_string())?;
         if !item.instruction.contains(&row.title) || matches != 1 {
@@ -436,6 +437,7 @@ pub(super) async fn owned_task(
     task_id: &str,
 ) -> Result<jeeves_state::TaskRow, String> {
     let task = server
+        .engine
         .tasks
         .get(task_id)
         .await
@@ -445,7 +447,7 @@ pub(super) async fn owned_task(
         return Err("task belongs to another conversation".into());
     }
     if let Some(source) = &p.source {
-        let origin = jeeves_state::task_sources::get(&server.pool, task_id)
+        let origin = jeeves_state::task_sources::get(&server.engine.pool, task_id)
             .await
             .map_err(|error| error.to_string())?;
         if !origin.is_some_and(|origin| {
@@ -479,7 +481,7 @@ pub(super) async fn continue_task(
         return Err("This document is bound to its approved source and objective; use the task controls or add a follow-up after delivery".into());
     }
     let has_attachments = p.attachments.as_ref().is_some_and(|a| !a.is_empty());
-    let queue = jeeves_state::dispatch::TaskDispatch::new(server.pool.clone());
+    let queue = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone());
     if !acceptance.is_empty() && task.status != jeeves_state::TaskStatus::Done {
         return Err("new acceptance checks apply only to a finished task; wait for this run to end, then pass the follow-up with its checks".into());
     }
@@ -495,13 +497,14 @@ pub(super) async fn continue_task(
                 .as_deref()
                 .ok_or("Task has no active turn")?;
             let run = server
+                .engine
                 .runs
                 .for_turn(turn)
                 .await
                 .map_err(|e| e.to_string())?
                 .ok_or("Task has no active run")?;
             let recorded = jeeves_runtime::revisions::record(
-                &server.pool,
+                &server.engine.pool,
                 task_id,
                 &run.id,
                 &p.message_id,
@@ -548,7 +551,7 @@ pub(super) async fn continue_task(
                 "SELECT EXISTS(SELECT 1 FROM research_evidence WHERE task_id=?)",
             )
             .bind(task_id)
-            .fetch_one(&server.pool)
+            .fetch_one(&server.engine.pool)
             .await
             .map_err(|e| e.to_string())?
             {
@@ -571,6 +574,7 @@ pub(super) async fn continue_task(
     }
     on_accepted();
     let fresh = server
+        .engine
         .tasks
         .get(task_id)
         .await
@@ -584,6 +588,7 @@ pub(super) async fn continue_task(
 /// Worker transcripts never enter this packet; only the main conversation is read.
 async fn task_context(server: &Server, session: &str) -> Result<String, String> {
     let history = server
+        .engine
         .chat
         .session_history(session)
         .await
