@@ -81,7 +81,7 @@ async fn restart_requires_attention_and_old_instance_cannot_update_replacement()
     .unwrap();
     assert_ne!(second.id, abandoned_id);
     assert_eq!(
-        second.clone().view().unwrap().provider,
+        super::store::view(second.clone()).unwrap().provider,
         Some(BrowserProviderKind::Chrome)
     );
 

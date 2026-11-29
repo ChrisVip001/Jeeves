@@ -17,6 +17,7 @@ pub mod admission;
 pub mod approval_push;
 pub mod approvals;
 pub mod artifacts;
+pub mod browser;
 pub mod chat;
 pub mod checkpoints;
 pub mod completions;

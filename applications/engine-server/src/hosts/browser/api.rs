@@ -87,7 +87,7 @@ impl BrowserHost {
                 .await
                 .map_err(invalid)?
                 .into_iter()
-                .map(Row::view)
+                .map(store::view)
                 .collect::<Result<Vec<_>>>()
                 .map_err(invalid)?,
         })
@@ -270,10 +270,11 @@ impl BrowserHost {
                 task.id
             );
         }
-        store::get(&self.pool, &task.id)
-            .await?
-            .ok_or_else(|| anyhow!("Browser state missing"))?
-            .view()
+        store::view(
+            store::get(&self.pool, &task.id)
+                .await?
+                .ok_or_else(|| anyhow!("Browser state missing"))?,
+        )
     }
     pub(crate) async fn control(
         &self,
@@ -321,7 +322,7 @@ impl BrowserHost {
                 .as_deref()
                 .ok_or_else(|| anyhow!("This browser has no profile to forget"))?;
             profile_forget(&self.home, &owner, id)?;
-            return row.view();
+            return store::view(row);
         }
         let new_origin = if params.action == BrowserControlAction::AllowOrigin {
             ensure!(
@@ -401,10 +402,11 @@ impl BrowserHost {
                 .map_err(|_| anyhow!("Browser sessions unavailable"))?
                 .retain(|_, current| current.id != session.id);
         }
-        store::get(&self.pool, &row.task_id)
-            .await?
-            .ok_or_else(|| anyhow!("Browser state missing"))?
-            .view()
+        store::view(
+            store::get(&self.pool, &row.task_id)
+                .await?
+                .ok_or_else(|| anyhow!("Browser state missing"))?,
+        )
     }
     pub(crate) async fn frame(&self, task: &str) -> Result<BrowserFrameResponse, ErrorObject> {
         let session = self.session(task).map_err(invalid)?;
