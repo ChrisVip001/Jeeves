@@ -116,7 +116,7 @@ pub(crate) async fn take(pool: &SqlitePool, now: i64) -> Result<Option<Claim>> {
                         input: &frozen.input,
                         generate: frozen.generate,
                         deadline: frozen.deadline,
-                        delivery_kind: &frozen.delivery_kind,
+                        delivery_kind: frozen.delivery_kind,
                         recipient: frozen.recipient,
                     },
                 )
