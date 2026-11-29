@@ -11,10 +11,11 @@ use jeeves_protocol::{
     ContextUsage, ErrorObject, RequestId, TurnStartParams, TurnStartedNotification,
 };
 use jeeves_provider::{Resolved, catalog::Catalog};
-use jeeves_state::{Ledger, Queue};
+use jeeves_state::{CheckpointRow, Ledger, Queue};
 use jeeves_tools::{
     ActivationSet, Tool, ToolCtx, ToolRegistry, approval::ApprovalBroker, notify::Notifier,
 };
+use std::collections::BTreeMap;
 use std::{
     future::Future,
     path::{Path, PathBuf},
@@ -187,4 +188,14 @@ pub trait TurnHost: TaskHost + SettlementHost + TurnStores + Send + Sync + 'stat
         note: &'a str,
         session_id: &'a str,
     ) -> BoxFuture<'a, Result<(), String>>;
+}
+
+pub trait ResumeHost: TurnHost {
+    fn evidence_receipts<'a>(
+        &'a self,
+        row: &'a CheckpointRow,
+    ) -> BoxFuture<'a, anyhow::Result<BTreeMap<String, String>>>;
+    fn browser_hold<'a>(&'a self, task_id: &'a str) -> BoxFuture<'a, anyhow::Result<bool>>;
+    fn document_kick(&self, sink: &EventSink, id: &str);
+    fn schedule_resume(&self, sink: &EventSink, row: CheckpointRow);
 }

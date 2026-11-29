@@ -113,29 +113,6 @@ pub(crate) fn capture_json(
     serde_json::to_string(&snapshot).context("Model route binding could not be serialised")
 }
 
-pub(crate) async fn restore(
-    server: &Server,
-    row: &jeeves_state::CheckpointRow,
-    active: &Resolved,
-) -> Result<Resolved> {
-    if let Some(binding) = load(server, row.run_id.as_deref()).await? {
-        return binding.resolve(server, active);
-    }
-    if let Some(run) = row.run_id.as_deref()
-        && row.start_input_json.is_none()
-    {
-        let profile = server
-            .host
-            .models
-            .read()
-            .expect("models lock")
-            .active
-            .clone();
-        pin(server, run, active, profile).await?;
-    }
-    Ok(active.clone())
-}
-
 pub(crate) async fn store_json(server: &Server, run: &str, bytes: &str) -> Result<bool> {
     Ok(jeeves_state::runs::store_binding(&server.engine.pool, run, bytes).await?)
 }

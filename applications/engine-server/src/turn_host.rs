@@ -6,7 +6,8 @@ use jeeves_protocol::{
     ContextUsage, ErrorObject, RequestId, TurnStartParams, TurnStartedNotification,
 };
 use jeeves_provider::{Resolved, catalog::Catalog};
-use jeeves_runtime::turn_host::{BoxFuture, LiveTurn, TurnHost};
+use jeeves_runtime::turn_host::{BoxFuture, LiveTurn, ResumeHost, TurnHost};
+use jeeves_state::CheckpointRow;
 use jeeves_tools::{
     ActivationSet, Tool, ToolCtx, ToolRegistry, approval::ApprovalBroker, notify::Notifier,
 };
@@ -441,5 +442,49 @@ impl TurnExecutionHost for Server {
             prompt: policy.prompt.to_string(),
             answer: policy.answer,
         }
+    }
+}
+
+impl ResumeHost for Server {
+    fn evidence_receipts<'a>(
+        &'a self,
+        row: &'a CheckpointRow,
+    ) -> BoxFuture<'a, anyhow::Result<std::collections::BTreeMap<String, String>>> {
+        Box::pin(async move {
+            let mut receipts = std::collections::BTreeMap::new();
+            if row.run_id.is_none()
+                && row.status == "open"
+                && row.start_input_json.is_none()
+                && let Ok(messages) =
+                    serde_json::from_str::<Vec<jeeves_provider::Message>>(&row.messages_json)
+            {
+                for (id, (tool, input)) in jeeves_runtime::recovery::pending_tools(&messages)
+                    .map_err(anyhow::Error::msg)?
+                {
+                    if tool == interaction::task_tool::NAME
+                        && let Some(receipt) =
+                            interaction::handoff::committed_result(self, row, id, input).await?
+                    {
+                        receipts.insert(id.to_string(), receipt);
+                    }
+                }
+            }
+            Ok(receipts)
+        })
+    }
+
+    fn browser_hold<'a>(&'a self, task_id: &'a str) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(crate::hosts::browser::is_held(&self.engine.pool, task_id))
+    }
+
+    fn document_kick(&self, sink: &EventSink, id: &str) {
+        #[cfg(feature = "assistant")]
+        crate::task::document::kick(self, sink, id);
+        #[cfg(not(feature = "assistant"))]
+        let _ = (sink, id);
+    }
+
+    fn schedule_resume(&self, sink: &EventSink, row: CheckpointRow) {
+        crate::resume::schedule_resume(self, sink, row);
     }
 }

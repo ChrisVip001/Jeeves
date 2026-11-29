@@ -5,6 +5,7 @@ pub mod judge;
 pub mod measurement;
 pub mod planning;
 mod progress;
+pub mod resume;
 pub mod round;
 pub mod round_ledger;
 pub mod subagent;

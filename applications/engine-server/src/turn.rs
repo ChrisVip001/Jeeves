@@ -1,28 +1,22 @@
 //! Turn lifecycle facade; stages share the same fresh/recovered execution contracts.
 
-pub(crate) mod driver {
-    pub use jeeves_harness::turn_driver::{DriveTask, drive_task};
-}
-
 pub(crate) mod initial {
-    pub use jeeves_harness::turn_initial::{InitialExecution, StartInput, restore};
+    pub use jeeves_harness::turn_initial::StartInput;
+    #[cfg(test)]
+    pub use jeeves_harness::turn_initial::restore;
 }
 
 pub use jeeves_harness::turn_entry::{ConversationTurn, Origin, execute_turn, run_turn};
-pub(crate) use jeeves_harness::turn_finalize::finalize_turn;
-pub(crate) use jeeves_harness::turn_lifecycle::{
-    TurnGuard, checkpoint_outlet, drain_queue, fail_turn,
-};
+#[cfg(test)]
+pub(crate) use jeeves_harness::turn_lifecycle::fail_turn;
+pub(crate) use jeeves_harness::turn_lifecycle::{TurnGuard, drain_queue};
 pub(crate) use jeeves_runtime::turn_chat_operations as operations;
 pub(crate) use jeeves_runtime::turn_lifecycle::new_turn_id;
-pub(crate) use jeeves_runtime::turn_state::FinishedTurn;
 
-pub(crate) use context::TurnFrame;
 #[cfg(test)]
 pub(crate) use context::interruptible;
 pub(crate) use context::resolve_turn_cwd;
 pub(crate) use context::session_cwd;
-pub(crate) use jeeves_harness::turn_execution::full_turn;
 pub(crate) use jeeves_runtime::meter;
 pub(crate) use jeeves_runtime::turn_context as context;
 pub(crate) use jeeves_runtime::turn_prompt as prompt;
