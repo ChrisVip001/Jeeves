@@ -92,7 +92,7 @@ operation review); `task/` is the independent-task worker; `interaction/` is the
 conversation entry; `scheduler/` fires jobs; `responsibility/` is the durable recurring-work
 engine — reviewed plans, trigger and action adapters, event admission, and the shared run
 worker; `memory_worker.rs`, `ledger_writer.rs` and `memory_center.rs` are the background memory
-worker, the ledger writer and the memory-center read surface. HTTP handlers live under
+worker, the ledger writer and the memory-center read surface. State access belongs to `jeeves-state`: production SQL lives in its typed modules, while this crate keeps protocol views, credential-store transactions and process orchestration. HTTP handlers live under
 `jeeves-ops/src/api/`, grouped by resource.
 
 ## Crate dependency graph

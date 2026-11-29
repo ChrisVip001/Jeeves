@@ -79,7 +79,7 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 装配、操作核对）；`task/` 是独立任务 worker；`interaction/` 是主会话入口；`scheduler/` 触发
 定时任务；`responsibility/` 是持久化的周期工作引擎——审阅后的计划、触发器与动作适配器、
 事件准入和共享运行 worker；`memory_worker.rs`、`ledger_writer.rs`、`memory_center.rs` 分别是
-后台记忆 worker、账本写入器和记忆中心的只读面。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
+后台记忆 worker、账本写入器和记忆中心的只读面。状态访问归 `jeeves-state` 所有：生产 SQL 在其类型化模块中，本 crate 只保留协议视图、凭据库事务与进程编排。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
 
 ## crate 依赖图
 
