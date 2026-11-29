@@ -4,7 +4,7 @@
 
 本文档定义如何将 `applications/engine-server`（`jeeves-app-server`）拆解为薄 JSON-RPC 宿主，使其与 [architecture.zh.md](../architecture.zh.md) 以及 `Codex app-server`、`OpenCode`、`pi` 的分层原则保持一致。
 
-**状态。** 阶段 1 与阶段 2 已在 `codex/architecture-2-execution` 落地。端宿主（任务浏览器、所选 Mac 窗口、配对设备与审批推送）位于 `hosts/`，不再接收 `&Server`；`image_meta` 已在 `jeeves-provider`。110 个 RPC 方法全部经 `rpc/` 下的域薄文件路由，每个文件不超过 150 行，只做解析—调用—响应。`Server` 由 `server/context.rs` 的 `EngineHandles`、`SessionControls`、`HostConfig` 组成；模型、能力与连接器处理器已改为只接收所需切片的领域函数，仅在 CLI 仍需处保留薄委托。所有生产 SQL 语句均已在 `jeeves-state` 中，只有测试夹具自行建行。阶段 3（助理产品域迁入 `applications/assistant`）与阶段 4（`turn/`、`task/`、`jobs`、`approval` 下沉 `engine/` 并统一双端宿主）尚未完成。下文第 1–4 节描述的是起始基线与计划。
+**状态。** 阶段 1 与阶段 2 已在 `codex/architecture-2-execution` 落地。端宿主（任务浏览器、所选 Mac 窗口、配对设备与审批推送）位于 `hosts/`，不再接收 `&Server`；`image_meta` 已在 `jeeves-provider`。110 个 RPC 方法全部经 `rpc/` 下的域薄文件路由，每个文件不超过 150 行，只做解析—调用—响应。`Server` 由 `server/context.rs` 的 `EngineHandles`、`SessionControls`、`HostConfig` 组成；模型、能力与连接器处理器已改为只接收所需切片的领域函数，仅在 CLI 仍需处保留薄委托。所有生产 SQL 语句均已在 `jeeves-state` 中，只有测试夹具自行建行。阶段 3a 已落地：`schedule_output.rs` 与 `wake.rs` 已迁入 `applications/assistant`，改用状态句柄而非 `Server`。阶段 3 剩余部分（`responsibility/`、`interaction/`、`task/document/`、`scheduler/` 经 `AssistantExtension` 迁入）与阶段 4（`turn/`、`task/`、`jobs`、`approval` 下沉 `engine/` 并统一双端宿主）尚未完成。下文第 1–4 节描述的是起始基线与计划。
 
 ## 1. 现状基线与核心瓶颈
 
