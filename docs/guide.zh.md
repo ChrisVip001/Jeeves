@@ -155,16 +155,9 @@ jeeves skill export --to claude,codex                # 复制到其他 agent（-
 
 任务浏览器从干净实例启动，不保存站点密码。Jeeves 不破解验证码、不绕过机器人检查，也不会把密码存进浏览器。遇到登录、2FA、通行密钥或付款确认，用任务卡把控制权交回给人；人完成那一步后再归还浏览器。敏感字段、弹窗、上传和下载始终需要人协助。可选装一个 [Browse 连接器](configuration.zh.md#内置-mcp-服务器jeeves_mcp_config)来复用已登录的浏览器；它只是传输通道，不是绕过验证的办法，也不提供任务浏览器的代际栅栏或基于画面的接管。
 
-## 12. 在本地与云端之间搬家
+## 12. Home 目录与多用户托管
 
-Jeeves 知道的一切都在一个文件夹里，也就是它的 *home*（默认 `./.jeeves`，或 `JEEVES_HOME`）：数据库、记忆、技能、设置。这样搬：
-
-```bash
-jeeves home export <dir>      # 导出到一个新的空目录；Jeeves 运行中也安全
-jeeves home import <dir>      # 导入到一个空的 JEEVES_HOME；较旧的 schema 会被迁移
-```
-
-同一对命令可以在机器之间、也可以在本地安装与托管 Pod 之间搬家。密钥与登录不导出（`secrets.json`、`mcp-auth/`、`connector-auth/`）；导入后重新添加。多用户托管见[运行手册](operations.zh.md#给多个用户运行-jeeves)。
+Jeeves 知道的一切都在一个文件夹里，也就是它的 *home*（默认 `./.jeeves`，或 `JEEVES_HOME`）：数据库、记忆、技能、设置。多用户托管见[运行手册](operations.zh.md#给多个用户运行-jeeves)。
 
 ## 13. 公开研究
 

@@ -1,6 +1,8 @@
-//! Admission to a single runtime's active executions. The host supplies cancellation and IO.
+//! Zero-IO Domain Kernel: core execution entities, strategy contracts, and admission slots.
+pub mod domain;
 pub mod effect;
 pub mod lifecycle;
+pub mod strategy;
 pub mod workflow;
 
 /// The logical step and zero-based proposal ordinal inside one execution round.

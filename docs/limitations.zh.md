@@ -185,7 +185,7 @@
   摘要也不是匿名保证。抑制表出现之前被删除的事实没有标记。
 * **刻意** — 完全重复的内容进不了表：`(subject, lower(trim(content)))` 上的唯一索引让 `add` 返回已有行。近似重复
   （同一事实换种说法）会成为第二行；合并它们没做。
-  → `runtime/crates/jeeves-state/src/facts.rs`、`migrations/0008_memory_dedup.sql`
+  → `runtime/crates/jeeves-state/src/facts.rs`、`migrations/0001_init.sql`
 * **刻意** — 记忆类别是固定的五种（`fact` 兜底）；自创的类别落入 `fact`。
   → `runtime/crates/jeeves-state/src/facts.rs`（`KINDS`）
 * **刻意** — 临时性表述的过滤是标记词表，不是分类器，遇到不寻常的措辞会漏。

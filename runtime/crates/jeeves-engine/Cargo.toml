@@ -9,6 +9,7 @@ description = "Execution admission independent of the Assistant, transport and s
 [dependencies]
 anyhow.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 
 [lints]

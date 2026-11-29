@@ -311,21 +311,9 @@ and conversation, the source of truth), `SOUL.md` (persona), `skills/`
 (procedural memory), `mcp-auth/` (OAuth tokens, 0600). `traces/`
 and `outbox/` are regenerable derivatives.
 
-`jeeves home export <dir>` copies the source database at its current schema and includes regular files such as project lockfiles. The version 2 manifest records each included file’s SHA-256. Exports exclude Runtime locks, symlinks, `secrets.json`, `mcp-auth/` and `connector-auth/`. Keep credential backups separate. A live export gives a consistent SQLite snapshot. Stop writers for a cutover so workspace files and other stores correspond to the same point in time.
+## Schema changes
 
-`jeeves home import <dir>` restores into an empty `JEEVES_HOME`. It checks the file inventory before migrating, checks SQLite integrity and foreign keys, seals the WAL, then publishes the staged directory. Older format 1 bundles retain schema verification. Sign in again after moving. Rehearse two offline imports, rejection of a damaged bundle and recovery of the pre-upgrade database with `python3 scripts/smoke-storage-cutover.py --home <source-home>`. External worktrees and device credentials need their own preservation procedure.
-
-## Schema changes: expand, migrate, contract
-
-Every change to `state.db` follows three steps, so a downgrade never breaks work in flight:
-
-1. **Expand.** Add only nullable columns or new tables. Old and new binaries both run on the result. Never rename a column in place.
-2. **Migrate.** Backfill in code, and make the backfill safe to run twice.
-3. **Contract.** Drop the old structure at least one release after nothing reads it.
-
-For the pre-release cutover the Runtime verifies the complete incremental v24 or v25 migration history, archives it and applies the current baseline and its successors. A matching version number with an unrecognized checksum is refused. Before upgrading an existing store, SQLite creates a consistent `state.db.pre-<target-version>` snapshot once. Adopting v24 also archives existing session origins.
-
-From the checkout run `cargo build -p jeeves-cli` and `python3 scripts/smoke-storage-cutover.py <old-state.db> <gateway-accounts.sqlite>`. The rehearsal takes read-only snapshots, imports and re-exports a temporary Runtime, compares original columns across work, artifacts, receipts and usage, and checks the separate gateway account records. Rehearse on copies before upgrading a running installation.
+All persistent tables live in the squashed Architecture 2.0 SQLite baseline (`0001_init.sql`). Subsequent schema changes append new numbered migrations without altering already-applied files.
 
 ## Troubleshooting
 

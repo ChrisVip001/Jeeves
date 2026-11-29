@@ -1,4 +1,4 @@
-//! Aggregate provider-reported request usage and historical turn-only records.
+//! Aggregate provider-reported request usage from `model_requests`.
 
 use anyhow::Result;
 use sqlx::{FromRow, SqlitePool};
@@ -57,29 +57,6 @@ impl Usage {
         Ok(())
     }
 
-    #[cfg(test)]
-    async fn record_legacy(
-        &self,
-        session_id: &str,
-        provider: &str,
-        model: &str,
-        input_tokens: i64,
-        output_tokens: i64,
-    ) -> Result<()> {
-        sqlx::query(
-            "INSERT INTO historical_turn_usage (session_id, provider, model, input_tokens, output_tokens)
-             VALUES (?, ?, ?, ?, ?)",
-        )
-        .bind(session_id)
-        .bind(provider)
-        .bind(model)
-        .bind(input_tokens)
-        .bind(output_tokens)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
     /// Full summary over all time (per-model aggregates + totals), by_model sorted by total input desc.
     pub async fn summary(&self) -> Result<UsageSummary> {
         self.summary_between(None, None).await
@@ -94,14 +71,13 @@ impl Usage {
         until: Option<&str>,
     ) -> Result<UsageSummary> {
         let rows = sqlx::query_as::<_, (bool, String, String, i64, i64, i64)>(
-            "WITH entries AS (
-                SELECT provider,model,created_at,input_tokens,output_tokens,'legacy:'||id AS owner FROM historical_turn_usage
-                UNION ALL SELECT provider,model,created_at,input_tokens,output_tokens,'turn:'||turn_id FROM model_requests
-             ), period AS (
-                SELECT * FROM entries WHERE (?1 IS NULL OR created_at >= ?1) AND (?2 IS NULL OR created_at < ?2)
+            "WITH period AS (
+                SELECT provider, model, created_at, input_tokens, output_tokens, turn_id
+                FROM model_requests
+                WHERE (?1 IS NULL OR created_at >= ?1) AND (?2 IS NULL OR created_at < ?2)
              )
-             SELECT 0 AS overall, provider, model, COUNT(DISTINCT owner), COALESCE(SUM(input_tokens),0) AS input, COALESCE(SUM(output_tokens),0) FROM period GROUP BY provider,model
-             UNION ALL SELECT 1,'','',COUNT(DISTINCT owner), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0) FROM period
+             SELECT 0 AS overall, provider, model, COUNT(DISTINCT turn_id), COALESCE(SUM(input_tokens),0) AS input, COALESCE(SUM(output_tokens),0) FROM period GROUP BY provider,model
+             UNION ALL SELECT 1,'','',COUNT(DISTINCT turn_id), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0) FROM period
              ORDER BY input DESC,provider,model",
         )
         .bind(since).bind(until).fetch_all(&self.pool).await?;
@@ -144,18 +120,25 @@ mod tests {
         let empty = usage.summary().await.expect("empty summary");
         assert_eq!(empty.turns, 0);
 
-        usage
-            .record_legacy("s1", "deepseek", "deepseek-flash", 100, 50)
+        for (turn_id, session_id, provider, model, input, output) in [
+            ("t1", "s1", "deepseek", "deepseek-flash", 100_i64, 50_i64),
+            ("t2", "s1", "deepseek", "deepseek-flash", 200, 80),
+            ("t3", "s2", "openai", "gpt-5.2", 1000, 10),
+        ] {
+            sqlx::query(
+                "INSERT INTO model_requests(session_id,turn_id,purpose,provider,model,termination,input_tokens,output_tokens)
+                 VALUES(?,?,'chat',?,?,'end_turn',?,?)",
+            )
+            .bind(session_id)
+            .bind(turn_id)
+            .bind(provider)
+            .bind(model)
+            .bind(input)
+            .bind(output)
+            .execute(&usage.pool)
             .await
-            .expect("record one row");
-        usage
-            .record_legacy("s1", "deepseek", "deepseek-flash", 200, 80)
-            .await
-            .expect("record another row");
-        usage
-            .record_legacy("s2", "openai", "gpt-5.2", 1000, 10)
-            .await
-            .expect("another vendor");
+            .expect("record request row");
+        }
 
         let summary = usage.summary().await.expect("summary");
         assert_eq!(summary.turns, 3);
@@ -207,18 +190,25 @@ mod tests {
     #[tokio::test]
     async fn a_period_only_counts_rows_inside_it() {
         let (usage, _dir) = db().await;
-        for (at, input) in [
+        for (idx, (at, input)) in [
             ("2026-10-31 23:59:59", 1),
             ("2026-11-01 00:00:00", 10),
             ("2026-11-30 23:59:59", 100),
             ("2026-12-01 00:00:00", 1000),
-        ] {
-            sqlx::query("INSERT INTO historical_turn_usage (session_id, provider, model, input_tokens, output_tokens, created_at) VALUES ('s', 'p', 'm', ?, 0, ?)")
-                .bind(input)
-                .bind(at)
-                .execute(&usage.pool)
-                .await
-                .expect("insert a dated row");
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            sqlx::query(
+                "INSERT INTO model_requests (session_id, turn_id, purpose, provider, model, termination, input_tokens, output_tokens, created_at)
+                 VALUES ('s', ?, 'chat', 'p', 'm', 'end_turn', ?, 0, ?)",
+            )
+            .bind(format!("turn-{idx}"))
+            .bind(input)
+            .bind(at)
+            .execute(&usage.pool)
+            .await
+            .expect("insert a dated row");
         }
         let november = usage
             .summary_between(Some("2026-11-01"), Some("2026-12-01"))

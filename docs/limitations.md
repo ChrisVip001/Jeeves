@@ -265,7 +265,7 @@ straight from the file header.
 * **Deliberate** — Exact duplicates never enter the table: a unique index on
   `(subject, lower(trim(content)))` makes `add` return the existing row. Near-duplicates (the
   same fact reworded) land as a second row; merging them is not done.
-  → `runtime/crates/jeeves-state/src/facts.rs`, `migrations/0008_memory_dedup.sql`
+  → `runtime/crates/jeeves-state/src/facts.rs`, `migrations/0001_init.sql`
 * **Deliberate** — Memory kinds are a closed set of five (`fact` is the fallback); an invented
   category lands in `fact`.
   → `runtime/crates/jeeves-state/src/facts.rs` (`KINDS`)

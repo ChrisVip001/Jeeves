@@ -19,7 +19,6 @@
 | `jeeves app-server` | stdio 上的 JSON-RPC；挂上记忆 worker 和调度器 |
 | `jeeves runtime` | `jeeves_ops::serve`（HTTP + SSE） |
 | `jeeves schedule acknowledge <name>` | 释放被中断的定时槽位；`schedule` 的其他形式一律拒绝（任务在 Runtime 内触发） |
-| `jeeves home export <dir>` / `import <dir>` | 搬运一个 home（7.3） |
 | `jeeves memory [rebuild\|backfill]` | 记忆维护（7.3） |
 | `jeeves skill [list\|export\|install\|update]` | 技能（7.3） |
 | `jeeves mcp [list\|login <name>\|serve]` | MCP 客户端配置与记忆 MCP 服务（7.3） |
@@ -50,8 +49,6 @@ hook 通过 `sh` 运行，Windows 凭据库无法读回密钥。
 
 | 命令 | 行为 |
 |---|---|
-| `jeeves home export <dir>` | 写出一个普通目录：一致的 `state.db` 快照、其余文件原样复制，以及 `jeeves-home.json` 清单（`format`、`schema`、`jeeves`、`exportedAt`、被排除的内容）。目标必须为空 |
-| `jeeves home import <dir>` | 把这样的目录恢复进 home |
 | `jeeves memory rebuild`（默认） | 先把手工修改折回，再由事实重新生成明文库 |
 | `jeeves memory backfill` | 由聊天历史构建账本行，只做一次，且仅当账本为空时 |
 | `jeeves skill list`（默认） | 每个技能一行 |
@@ -63,9 +60,6 @@ hook 通过 `sh` 运行，Windows 凭据库无法读回密钥。
 | `jeeves mcp serve` | 通过 stdio 把事实与情节作为 MCP 服务暴露 |
 | `jeeves connector list` / `feishu login\|logout\|status` | 连接器状态与飞书用户授权 |
 | `jeeves connector feishu --to <id> --text <body> [--dry-run]` | 经由与工具相同的允许名单和线路代码发送；敲命令的人即审批 |
-
-`home export` 不包含 `state.db` 的活动文件、锁文件、`secrets.json`、`mcp-auth/` 和 `connector-auth/`；
-导入后需要重新提供密钥和登录。
 
 ## 7.4 `jeeves-ops`：HTTP 门面
 

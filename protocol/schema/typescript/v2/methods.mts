@@ -24,6 +24,8 @@ export const METHODS = {
   EXECUTOR_CONTROL: "executor/control",
   EXECUTOR_STOP: "executor/stop",
   EXECUTOR_RELEASE: "executor/release",
+  ENGINE_IDLE: "engine/idle",
+  ENGINE_PREPARE_DRAIN: "engine/prepareDrain",
   BROWSER_LIST: "browser/list",
   BROWSER_START: "browser/start",
   BROWSER_INPUT: "browser/input",

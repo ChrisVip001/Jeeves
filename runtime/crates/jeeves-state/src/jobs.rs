@@ -136,7 +136,8 @@ impl Jobs {
             for (path, bytes) in artifacts {
                 sqlx::query(
                     "INSERT INTO task_artifacts(task_id,run_id,path,bytes)
-                    SELECT task_id,run_id,?,? FROM jobs WHERE id=? AND task_id IS NOT NULL",
+                    SELECT task_id,COALESCE(run_id,''),?,? FROM jobs WHERE id=? AND task_id IS NOT NULL
+                    ON CONFLICT(run_id,path) DO UPDATE SET bytes=excluded.bytes,at=datetime('now')",
                 )
                 .bind(path)
                 .bind(bytes)

@@ -3503,6 +3503,28 @@
       ],
       "type": "string"
     },
+    "DrainReceiptResponse": {
+      "description": "Response returned after processing a drain preparation request.",
+      "properties": {
+        "accepted": {
+          "type": "boolean"
+        },
+        "epoch": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "idleSnapshot": {
+          "$ref": "#/definitions/IdleSnapshotView"
+        }
+      },
+      "required": [
+        "accepted",
+        "epoch",
+        "idleSnapshot"
+      ],
+      "title": "DrainReceiptResponse",
+      "type": "object"
+    },
     "EmailConnectorSettings": {
       "additionalProperties": false,
       "properties": {
@@ -3723,6 +3745,39 @@
         "turnId"
       ],
       "title": "GoalRoundNotification",
+      "type": "object"
+    },
+    "IdleSnapshotView": {
+      "description": "Point-in-time engine liveness snapshot used for scale-down and drain control.",
+      "properties": {
+        "activeLeases": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "activeRuns": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "drainEpoch": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "idle": {
+          "type": "boolean"
+        },
+        "pendingOperations": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "activeLeases",
+        "activeRuns",
+        "drainEpoch",
+        "idle",
+        "pendingOperations"
+      ],
+      "title": "IdleSnapshotView",
       "type": "object"
     },
     "InteractionSource": {
@@ -5011,6 +5066,26 @@
       "title": "PermissionMode",
       "type": "string"
     },
+    "PrepareDrainParams": {
+      "additionalProperties": false,
+      "description": "Request an engine host to stop admitting new work for `epoch` and drain in-flight runs.",
+      "properties": {
+        "drainTimeoutSecs": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "epoch": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "drainTimeoutSecs",
+        "epoch"
+      ],
+      "title": "PrepareDrainParams",
+      "type": "object"
+    },
     "ReceiptApproval": {
       "description": "One recorded decision for an approval requested during this execution.",
       "properties": {
@@ -5822,6 +5897,16 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "strategy": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StrategyKindView"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "tokensIn": {
@@ -7217,6 +7302,21 @@
         "wallMs"
       ],
       "type": "object"
+    },
+    "StrategyKindView": {
+      "description": "Strategy bound to one task execution run.",
+      "enum": [
+        "directResponse",
+        "react",
+        "planAndExecute",
+        "adaptivePlanning",
+        "workflow",
+        "hybrid",
+        "multiAgent",
+        "eventDriven"
+      ],
+      "title": "StrategyKindView",
+      "type": "string"
     },
     "TaskActionParams": {
       "description": "`task/suspend|resume|cancel`: address one task and say why (the reason is shown, not dropped).",

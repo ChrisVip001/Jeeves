@@ -16,7 +16,7 @@ per-layer implementation tutorial is under `docs/internals/`.
    source of truth for the cross-language contract: `ts-rs` emits TypeScript,
    `schemars` emits JSON Schema, and the artifacts are checked in.
 3. **One engine, many shells.** `jeeves-app-server` composes the strategies, supplies host adapters and is the
-   only executing runtime for a given `state.db`. The memory MCP opens the same database for memory operations, and home export opens it for a consistent snapshot. The private HTTP API (`jeeves-ops`) spawns it as a subprocess
+   only executing runtime for a given `state.db`. The memory MCP opens the same database for memory operations. The private HTTP API (`jeeves-ops`) spawns it as a subprocess
    and speaks newline-delimited JSON-RPC over stdio; the chat gateways reach it through its
    private HTTP endpoint (`/api/gateway/rpc`). Native CLI commands embed the same
    runtime in-process. A runtime takes an OS advisory lock on the canonical database path
@@ -65,11 +65,7 @@ Engine-side pieces a host relies on:
   `session/capabilities` round trip), or 503.
 * Capacity caps: `JEEVES_MAX_TURNS` refuses a new turn when that many are already running;
   `JEEVES_HOME_MAX_MB` refuses a new turn when the home directory is over the cap. Both are
-  off at 0; reads, exports and cleanup keep working.
-* `jeeves home export <dir>` / `jeeves home import <dir>` move a home (backup, another machine,
-  local to cloud): a consistent `state.db` snapshot plus the other files, with a manifest.
-  Lock files, `secrets.json`, `mcp-auth/` and `connector-auth/` are left out; keys and
-  sign-ins are given again after an import.
+  off at 0; reads and cleanup keep working.
 * SIGTERM (what a container runtime sends) drains running turns for up to 25 seconds.
 
 ## Module responsibilities
@@ -140,7 +136,7 @@ The reasoning loop receives a turn-scoped operation gateway with tool schemas, r
 
 The document pack selects a single-file contract and verifies the proposed bytes before human review. The host independently reads and checks the received workspace file.
 
-The public research pack owns question parsing, observed page bodies, citation validation and report rendering. The shared ReAct adapter opens its registered procedure for both hosts. Quick replies use an in-memory session. Durable reports keep evidence per Run, with an explicit parent link for a requested continuation of incomplete work. The loop exposes observation and output controls to its caller. [Registered procedure](../runtime/crates/jeeves-react-runtime/src/public_research.rs) · [Run evidence migration](../runtime/crates/jeeves-state/migrations/0045_public_research_runs.sql)
+The public research pack owns question parsing, observed page bodies, citation validation and report rendering. The shared ReAct adapter opens its registered procedure for both hosts. Quick replies use an in-memory session. Durable reports keep evidence per Run, with an explicit parent link for a requested continuation of incomplete work. The loop exposes observation and output controls to its caller. [Registered procedure](../runtime/crates/jeeves-react-runtime/src/public_research.rs) · [Run evidence schema](../runtime/crates/jeeves-state/migrations/0001_init.sql)
 
 For registered research procedures, the shared ReAct adapter resolves a versioned declaration, binds its digest at admission, and projects only its owner-authorized source calls. The shared task driver checks mapped evidence against Run operations before final delivery. Topic-specific rules and source mappings live in the installed declaration. [Pack registration](../runtime/crates/jeeves-react-runtime/src/capability_pack.rs) · [Evidence verification](../runtime/crates/jeeves-react-runtime/src/evidence_scope.rs)
 

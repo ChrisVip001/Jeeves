@@ -595,6 +595,18 @@ pub(crate) async fn runs(server: &Server, task_id: &str) -> Result<TaskRunsRespo
                     status: serde_json::from_value(row.status.into()).map_err(|error| {
                         internal(format!("Cannot read stored run status: {error}"))
                     })?,
+                    strategy: Some(match row.executor {
+                        jeeves_engine::lifecycle::TaskExecutor::React => {
+                            jeeves_protocol::StrategyKindView::React
+                        }
+                        jeeves_engine::lifecycle::TaskExecutor::ReviewedDocument
+                        | jeeves_engine::lifecycle::TaskExecutor::Workflow => {
+                            jeeves_protocol::StrategyKindView::Workflow
+                        }
+                        jeeves_engine::lifecycle::TaskExecutor::Hybrid => {
+                            jeeves_protocol::StrategyKindView::Hybrid
+                        }
+                    }),
                     rounds: row.rounds,
                     tokens_in: narrow(row.tokens_in),
                     tokens_out: narrow(row.tokens_out),

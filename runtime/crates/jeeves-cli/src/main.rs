@@ -7,7 +7,6 @@
 //! just translating the protocol into HTTP + SSE.
 
 mod connector_cmd;
-mod home_cmd;
 mod mcp_cmd;
 mod memory_cmd;
 mod repl;
@@ -21,7 +20,6 @@ use anyhow::Result;
 const USAGE: &str = "\nJeeves — your personal assistant\n\nUsage:\n    jeeves                terminal chat\n    jeeves schedule history <name>       inspect cron, responsibility or signed-source outcomes
     jeeves schedule acknowledge <name>   release an interrupted scheduled slot (jobs themselves fire inside the Runtime)
     jeeves engine …       run or review a standalone document or general tool task
-    jeeves home export|import <dir>   move this home (backup, another machine, local ⇄ cloud)
     jeeves memory         rebuild the plaintext memory library / backfill the ledger\n    jeeves connector …    list connectors; feishu login/status/send; calendar test\n    jeeves mcp …          list MCP servers; login runs browser OAuth; serve exposes memory as an MCP server\n    jeeves skill …        skills: list / export --to claude,codex / install <url|path> / update [index]\n    jeeves eval [path]    deterministic eval (offline 0/1, must be 100% to pass = release gate)\n    jeeves eval --replay  replay eval: recorded conversations + expected event sequences (reads evals/replay/)\n    jeeves judge [path]   one real model turn + a judge scores it (needs a key; the score never blocks a release)\n    jeeves research [path] research-quality: separate citation/review/overall scores on unseen sources (recorded only)\n    jeeves bench [path]   long-task benchmark: success rate and resume rate (recorded only, never blocks)\n    jeeves service …      install / uninstall / status / print a launchd or systemd user unit (nothing starts without --start)\n    jeeves runtime        start the private Runtime HTTP API\n    jeeves app-server     start the JSON-RPC server (stdin/stdout, newline-delimited JSON)\n    jeeves --version      print the version\n\nEnvironment:\n    JEEVES_HOME           state directory, ./.jeeves by default (state.db, SOUL.md, traces/ live here)\n    JEEVES_PORT           private Runtime port, 7777 by default\n";
 
 /// State directory. Defaults to under the current working directory rather than
@@ -137,10 +135,6 @@ async fn main() -> Result<()> {
         Some("service") => {
             let args: Vec<String> = std::env::args().skip(2).collect();
             service_cmd::run_command(&home(), &args)
-        }
-        Some("home") => {
-            let args: Vec<String> = std::env::args().skip(2).collect();
-            home_cmd::run(&home(), &args).await
         }
         Some("memory") => {
             let mut settings = jeeves_config::Settings::from_env();

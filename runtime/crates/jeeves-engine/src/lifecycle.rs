@@ -4,6 +4,8 @@
 pub enum TaskExecutor {
     React,
     ReviewedDocument,
+    Workflow,
+    Hybrid,
 }
 
 impl TaskExecutor {
@@ -11,6 +13,8 @@ impl TaskExecutor {
         match self {
             Self::React => "react",
             Self::ReviewedDocument => "reviewed_document",
+            Self::Workflow => "workflow",
+            Self::Hybrid => "hybrid",
         }
     }
 }
@@ -21,6 +25,8 @@ impl TryFrom<String> for TaskExecutor {
         match value.as_str() {
             "react" => Ok(Self::React),
             "reviewed_document" => Ok(Self::ReviewedDocument),
+            "workflow" => Ok(Self::Workflow),
+            "hybrid" => Ok(Self::Hybrid),
             _ => Err(format!("Unknown task executor: {value}")),
         }
     }

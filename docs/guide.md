@@ -161,16 +161,9 @@ An optional [Browse connector](configuration.md#built-in-mcp-servers-jeeves_mcp_
 already-signed-in browser; it is a transport, not a way around a challenge, and it does not add the
 task browser's generation fencing or frame-based takeover.
 
-## 12. Moving a home between local and cloud
+## 12. Home directory and multi-tenant hosting
 
-Everything Jeeves knows is under one folder, its *home* (`./.jeeves` by default, or `JEEVES_HOME`): database, memory, skills, settings. Move it with:
-
-```bash
-jeeves home export <dir>      # into a new, empty directory; safe while Jeeves runs
-jeeves home import <dir>      # into an empty JEEVES_HOME; older schemas are migrated
-```
-
-The same pair moves a home between machines and between a local install and a hosted Pod. Keys and sign-ins are not exported (`secrets.json`, `mcp-auth/`, `connector-auth/`); add them again after importing. For hosting many users, see [operations](operations.md#running-jeeves-for-many-users).
+Everything Jeeves knows lives under one folder, its *home* (`./.jeeves` by default, or `JEEVES_HOME`): database, memory, skills, settings. For hosting many users, see [operations](operations.md#running-jeeves-for-many-users).
 
 ## 13. Public research
 

@@ -12,7 +12,7 @@
    crate 按职责拆分（目标：每个模块 <500 行）。
 2. **协议只有一份定义。** `jeeves-protocol` 是跨语言契约的唯一来源：`ts-rs` 生成
    TypeScript，`schemars` 生成 JSON Schema，生成物入库。
-3. **一个引擎，多个外壳。** `jeeves-app-server` 组装执行策略并提供宿主适配器，是每个 `state.db` 的唯一执行 Runtime。记忆 MCP 可独立开库读写记忆，home 导出命令可开库制作一致快照。私网 HTTP API（`jeeves-ops`）把它作为子进程拉起，经 stdio 说换行分隔的 JSON-RPC；
+3. **一个引擎，多个外壳。** `jeeves-app-server` 组装执行策略并提供宿主适配器，是每个 `state.db` 的唯一执行 Runtime。记忆 MCP 可独立开库读写记忆。私网 HTTP API（`jeeves-ops`）把它作为子进程拉起，经 stdio 说换行分隔的 JSON-RPC；
    聊天网关通过 Runtime 的私网 HTTP 端点（`/api/gateway/rpc`）接入；原生 CLI 命令在进程内嵌入
    同一个运行时。运行时在恢复前先对规范化的数据库路径加 OS 建议锁，所以同一数据库上的
    第二个执行运行时会明确失败。
@@ -54,10 +54,7 @@ flowchart LR
 * `GET /healthz` 返回 200 及 `status`、`version`、`protocolVersion`（一次有时限的
   `session/capabilities` 往返），否则 503。
 * 容量上限：`JEEVES_MAX_TURNS` 在已有这么多个 turn 在跑时拒绝新 turn；`JEEVES_HOME_MAX_MB`
-  在 home 目录超限时拒绝新 turn。两者为 0 即关闭；读取、导出和清理仍可用。
-* `jeeves home export <dir>` / `jeeves home import <dir>` 搬家（备份、换机器、本地与云端互转）：
-  一份一致的 `state.db` 快照加其余文件，附清单。锁文件、`secrets.json`、`mcp-auth/`、
-  `connector-auth/` 不导出；导入后需要重新给出密钥并重新登录。
+  在 home 目录超限时拒绝新 turn。两者为 0 即关闭；读取和清理仍可用。
 * SIGTERM（容器运行时发的信号）会让运行中的 turn 最多排空 25 秒。
 
 ## 模块职责
@@ -119,7 +116,7 @@ cli        → app-server, config, connector, engine-local, eval, mcp, memory, o
 
 文档能力包选择单文件验收契约，并在人工审批前校验正文。收件后宿主独立读回工作区文件并执行验收。
 
-公共研究包负责解析问题、记录网页正文、校验引文并生成报告。工作台与独立程序通过共享 ReAct 适配器打开已注册的流程。快速答复使用内存会话，长期任务按 Run 保存证据，只有明确续办未完成的研究才会关联上一次运行。执行循环向调用方提供观察记录和输出控制。[注册流程](../runtime/crates/jeeves-react-runtime/src/public_research.rs) · [运行证据迁移](../runtime/crates/jeeves-state/migrations/0045_public_research_runs.sql)
+公共研究包负责解析问题、记录网页正文、校验引文并生成报告。工作台与独立程序通过共享 ReAct 适配器打开已注册的流程。快速答复使用内存会话，长期任务按 Run 保存证据，只有明确续办未完成的研究才会关联上一次运行。执行循环向调用方提供观察记录和输出控制。[注册流程](../runtime/crates/jeeves-react-runtime/src/public_research.rs) · [运行证据表结构](../runtime/crates/jeeves-state/migrations/0001_init.sql)
 
 对于注册的研究流程，共享 ReAct 适配器在准入时解析版本声明、绑定摘要，只向模型提供用户授权且由声明映射的调用。共享任务驱动在交付前按原 Run 的操作记录核实映射来源。各主题的规则与来源映射保存在已安装的声明中。[能力包注册](../runtime/crates/jeeves-react-runtime/src/capability_pack.rs) · [来源核验](../runtime/crates/jeeves-react-runtime/src/evidence_scope.rs)
 

@@ -20,7 +20,6 @@ Directories: `runtime/crates/jeeves-cli/`, `runtime/crates/jeeves-ops/`, `web/`,
 | `jeeves app-server` | JSON-RPC over stdio; attaches the memory worker and the scheduler |
 | `jeeves runtime` | `jeeves_ops::serve` (HTTP + SSE) |
 | `jeeves schedule acknowledge <name>` | Releases an interrupted scheduled slot; any other `schedule` form is refused (jobs fire inside the Runtime) |
-| `jeeves home export <dir>` / `import <dir>` | Moves one home (7.3) |
 | `jeeves memory [rebuild\|backfill]` | Memory maintenance (7.3) |
 | `jeeves skill [list\|export\|install\|update]` | Skills (7.3) |
 | `jeeves mcp [list\|login <name>\|serve]` | MCP client config and the memory MCP server (7.3) |
@@ -55,8 +54,6 @@ expired.
 
 | Command | Behavior |
 |---|---|
-| `jeeves home export <dir>` | Writes a plain directory: a consistent `state.db` snapshot, every other file copied, and a `jeeves-home.json` manifest (`format`, `schema`, `jeeves`, `exportedAt`, what was left out). The target must be empty |
-| `jeeves home import <dir>` | Restores such a directory into the home |
 | `jeeves memory rebuild` (default) | Folds hand edits of the plaintext library back in, then regenerates it from the facts |
 | `jeeves memory backfill` | Builds ledger rows from chat history, once, only while the ledger is empty |
 | `jeeves skill list` (default) | One line per skill |
@@ -68,9 +65,6 @@ expired.
 | `jeeves mcp serve` | Exposes facts and episodes as an MCP server over stdio |
 | `jeeves connector list` / `feishu login\|logout\|status` | Connector state and Feishu user authorization |
 | `jeeves connector feishu --to <id> --text <body> [--dry-run]` | Sends through the same allowlist and wire code as the tool; the person typing is the approval |
-
-`home export` leaves out `state.db`'s live files, lock files, `secrets.json`, `mcp-auth/` and `connector-auth/`;
-after an import, keys and sign-ins are given again.
 
 ## 7.4 `jeeves-ops`: the HTTP face
 

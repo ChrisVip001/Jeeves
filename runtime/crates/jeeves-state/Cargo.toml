@@ -24,9 +24,8 @@ sqlx = { workspace = true, features = ["json"] }
 # Row and round digests for the ledger (sha256); already in the workspace, no new dependency.
 sha2 = { workspace = true }
 
-tempfile = { workspace = true }
-
 [dev-dependencies]
+tempfile = { workspace = true }
 tokio = { workspace = true }
 
 [lints]

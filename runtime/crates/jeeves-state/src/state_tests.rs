@@ -975,8 +975,7 @@ async fn an_unrecognized_incremental_database_is_refused_without_changing_its_hi
 
     let err = crate::open(&path).await.unwrap_err();
     assert!(
-        err.to_string()
-            .contains("Unrecognized incremental schema history"),
+        err.to_string().contains("newer than supported schema"),
         "{err}"
     );
     let mut conn = SqliteConnection::connect_with(&options).await?;
@@ -1404,10 +1403,6 @@ async fn database_path_with_url_punctuation_is_a_literal_filename() {
         crate::db::known_schema_version()
     );
     pool.close().await;
-    assert_eq!(
-        crate::db::snapshot_version(&path).await.unwrap(),
-        crate::db::known_schema_version()
-    );
 }
 
 #[tokio::test]

@@ -49,6 +49,8 @@
     "DEVICE_PAIR": "device/pair",
     "DEVICE_REPORT": "device/report",
     "DEVICE_REVOKE": "device/revoke",
+    "ENGINE_IDLE": "engine/idle",
+    "ENGINE_PREPARE_DRAIN": "engine/prepareDrain",
     "EXECUTOR_CONTROL": "executor/control",
     "EXECUTOR_RELEASE": "executor/release",
     "EXECUTOR_STOP": "executor/stop",

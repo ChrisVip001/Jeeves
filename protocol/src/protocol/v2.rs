@@ -68,6 +68,8 @@ pub mod methods {
     pub const EXECUTOR_CONTROL: &str = "executor/control";
     pub const EXECUTOR_STOP: &str = "executor/stop";
     pub const EXECUTOR_RELEASE: &str = "executor/release";
+    pub const ENGINE_IDLE: &str = "engine/idle";
+    pub const ENGINE_PREPARE_DRAIN: &str = "engine/prepareDrain";
     pub const DEVICE_PAIR: &str = "device/pair";
     pub const DEVICE_REVOKE: &str = "device/revoke";
     pub const DEVICE_LIST: &str = "device/list";
@@ -1277,6 +1279,52 @@ pub enum RunStatus {
     Cancelled,
 }
 
+/// Strategy bound to one task execution run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub enum StrategyKindView {
+    DirectResponse,
+    React,
+    PlanAndExecute,
+    AdaptivePlanning,
+    Workflow,
+    Hybrid,
+    MultiAgent,
+    EventDriven,
+}
+
+/// Point-in-time engine liveness snapshot used for scale-down and drain control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct IdleSnapshotView {
+    pub active_runs: i32,
+    pub pending_operations: i32,
+    pub active_leases: i32,
+    pub drain_epoch: i32,
+    pub idle: bool,
+}
+
+/// Request an engine host to stop admitting new work for `epoch` and drain in-flight runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct PrepareDrainParams {
+    pub epoch: i32,
+    pub drain_timeout_secs: i32,
+}
+
+/// Response returned after processing a drain preparation request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct DrainReceiptResponse {
+    pub epoch: i32,
+    pub accepted: bool,
+    pub idle_snapshot: IdleSnapshotView,
+}
+
 /// One execution of a task. A task may run several times; each attempt is its own account.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -1284,6 +1332,9 @@ pub enum RunStatus {
 pub struct RunView {
     pub id: String,
     pub status: RunStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub strategy: Option<StrategyKindView>,
     pub rounds: i32,
     pub tokens_in: i32,
     pub tokens_out: i32,
