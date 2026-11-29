@@ -10,6 +10,7 @@ mod handshake;
 mod hosts;
 mod memory;
 mod notices;
+#[cfg(feature = "assistant")]
 mod responsibility;
 mod session;
 mod tasks;
@@ -84,6 +85,7 @@ async fn dispatch(
             )*
         };
     }
+    #[cfg(feature = "assistant")]
     routes!(
         approvals,
         config,
@@ -96,6 +98,10 @@ async fn dispatch(
         session,
         tasks,
         turns
+    );
+    #[cfg(not(feature = "assistant"))]
+    routes!(
+        approvals, config, connectors, handshake, hosts, memory, notices, session, tasks, turns
     );
     match crate::memory_center::handle(server, method, params).await {
         Some(result) => result.map(Outcome::Value),

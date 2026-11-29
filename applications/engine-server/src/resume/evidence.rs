@@ -1,3 +1,7 @@
+#[cfg(not(feature = "assistant"))]
+use crate::headless as interaction;
+#[cfg(feature = "assistant")]
+use crate::interaction;
 use crate::{EventSink, Server};
 use jeeves_provider::Message;
 use jeeves_state::CheckpointRow;
@@ -18,10 +22,9 @@ pub(super) async fn recover_messages(
             for (id, (tool, input)) in
                 jeeves_runtime::recovery::pending_tools(&messages).map_err(anyhow::Error::msg)?
             {
-                if tool == crate::interaction::task_tool::NAME
+                if tool == interaction::task_tool::NAME
                     && let Some(receipt) =
-                        crate::interaction::handoff::committed_result(server, row, id, input)
-                            .await?
+                        interaction::handoff::committed_result(server, row, id, input).await?
                 {
                     receipts.insert(id.to_string(), receipt);
                 }

@@ -1,6 +1,10 @@
 use super::{
     HistoryStats, Settlement, TaskDecision, fold_tool_activity, settle_task, strip_echoed_footer,
 };
+#[cfg(not(feature = "assistant"))]
+use crate::headless as interaction;
+#[cfg(feature = "assistant")]
+use crate::interaction;
 use crate::{EventSink, Server, narrow, trace};
 use chrono::Local;
 use jeeves_loop::LoopResult;
@@ -111,8 +115,7 @@ pub(crate) async fn finalize_turn(
         goal_status: goal_status.clone(),
         goal_rounds,
         route_reason: route_reason.clone(),
-        started_tasks: crate::interaction::receipt::started_tasks(server, &session_id, &turn_id)
-            .await?,
+        started_tasks: interaction::receipt::started_tasks(server, &session_id, &turn_id).await?,
     };
 
     let meta_json = serde_json::to_string(&meta).map_err(crate::rpc_error::internal)?;

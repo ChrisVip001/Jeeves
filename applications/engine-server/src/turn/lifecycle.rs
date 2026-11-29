@@ -1,4 +1,8 @@
 use super::run_turn;
+#[cfg(not(feature = "assistant"))]
+use crate::headless as interaction;
+#[cfg(feature = "assistant")]
+use crate::interaction;
 use crate::{EventSink, Server, narrow};
 use jeeves_protocol::{
     RequestId, RetryNotification, ServerNotification, TurnCheckpointedNotification,
@@ -112,8 +116,8 @@ pub(super) fn spawn_queued_turn(server: Server, row: jeeves_state::QueuedMessage
             ..TurnStartParams::default()
         };
         let id = RequestId::Number(0);
-        let result = if session_id == crate::interaction::MAIN_SESSION {
-            crate::interaction::submit_main(
+        let result = if session_id == interaction::MAIN_SESSION {
+            interaction::submit_main(
                 &server,
                 TurnStartParams {
                     request_id: Some(format!("queued-{}", row.id)),

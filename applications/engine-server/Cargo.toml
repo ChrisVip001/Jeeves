@@ -11,6 +11,10 @@ name = "jeeves_app_server"
 path = "src/lib.rs"
 doctest = false
 
+[features]
+default = ["assistant"]
+assistant = ["dep:jeeves-assistant"]
+
 [dependencies]
 anyhow.workspace = true
 base64 = "0.22"
@@ -21,7 +25,7 @@ chrono-tz = "=0.10.4"
 futures-util.workspace = true
 iana-time-zone = "0.1"
 jeeves-agent.workspace = true
-jeeves-assistant.workspace = true
+jeeves-assistant = { workspace = true, optional = true }
 jeeves-capability.workspace = true
 jeeves-config.workspace = true
 jeeves-connector.workspace = true

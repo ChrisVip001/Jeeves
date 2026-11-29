@@ -17,9 +17,12 @@ pub async fn reconcile(server: &Server, sink: &EventSink) {
             return;
         }
     };
+    #[cfg(feature = "assistant")]
     for task in work.documents {
         crate::task::document::kick(server, sink, &task);
     }
+    #[cfg(not(feature = "assistant"))]
+    let _ = work.documents;
     let max_age = server.settings().resume_max_age_minutes;
     let now = chrono::Utc::now().naive_utc();
     let clocks =

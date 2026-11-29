@@ -86,9 +86,10 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 箭头表示 workspace 内的直接生产依赖，节点名省略共同的 `jeeves-` 前缀。架构检查读取锁定的 Cargo 元数据，并检查重命名、可选、平台限定、构建及测试依赖。
 
 ```text
-engine, settings, workspace, protocol-noop-macros, assistant, records-pack → ∅
+engine, settings, workspace, protocol-noop-macros, records-pack → ∅
 protocol     → protocol-noop-macros, settings
 config       → settings
+assistant    → config, connector, engine, engine-local, memory, protocol, provider, records-pack, research, runtime, state, tools
 state        → engine, workspace
 provider     → config, engine, protocol
 memory       → provider, state
@@ -107,10 +108,12 @@ research-pack → capability, engine, protocol, state, tools, verification
 ops          → config, connector, mcp, memory, protocol
 engine-local → config, engine
 engine-local [react] → capability, harness, loop, mcp, provider, research, research-pack, runtime, state, tools
-app-server   → agent, assistant, capability, config, connector, document-pack, engine, engine-local, harness, loop, mcp, memory, protocol, provider, records-pack, research, research-pack, runtime, state, tools, verification, workspace
+app-server   → agent, assistant（可选）, capability, config, connector, document-pack, engine, engine-local, harness, loop, mcp, memory, protocol, provider, records-pack, research, research-pack, runtime, state, tools, verification, workspace
 eval         → app-server, config, protocol, provider, state, tools
 cli          → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
+
+助理产品域位于 `jeeves-assistant`：周期工作、常驻调度及冻结的定时输出、完成回执投递、消息路由及其单测。`jeeves-app-server` 通过 `AssistantExtension` 契约挂载该域，并使用窄化的 `AssistantHost` 与 `EventOutlet` trait 注入；`engine/*` 不需要了解产品层。`assistant` Cargo feature 默认开启；使用 `--no-default-features` 构建时，无头 Session/Turn/Task/Memory JSON-RPC 宿主、`jeeves-engine` 与 `jeeves-engine-local` 均可在不链接产品 crate 的情况下编译，剩余由助理 feature 控制的主聊天、文档与审批路由退化为明确不可用响应。
 
 推理循环通过本回合的操作接口获取工具描述、只读并发规则、进度和结果未知信号。宿主将授权、资源租约和调用身份绑定到具体工具。大输出写入共享工作区的溢出存储。
 

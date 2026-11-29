@@ -16,7 +16,10 @@
 //! * **Nothing is silent.** Every transition sends `TaskUpdated` (the hub folds it into a ping)
 //!   and the reason is stored, not dropped.
 
+#[cfg(feature = "assistant")]
 pub(crate) mod document;
+#[cfg(not(feature = "assistant"))]
+use crate::headless::document;
 pub(crate) mod files;
 pub(crate) mod git_checkpoint;
 pub(crate) mod integration;
@@ -25,6 +28,10 @@ pub(crate) mod review;
 mod workspace;
 pub(crate) mod worktree;
 
+#[cfg(not(feature = "assistant"))]
+use crate::headless::handoff as interaction_handoff;
+#[cfg(feature = "assistant")]
+use crate::interaction::handoff as interaction_handoff;
 use jeeves_protocol::{
     AcceptanceView, AgentTaskView, ArtifactView, BudgetView, ErrorObject, RunView,
     ServerNotification, SpentView, TaskActionParams, TaskArtifactsResponse, TaskCreateParams,
@@ -200,7 +207,10 @@ pub(crate) fn normalise_acceptance(views: &[AcceptanceView]) -> Result<String, E
     })
 }
 
+#[cfg(not(feature = "assistant"))]
+pub(crate) use crate::headless::normalise_budget;
 /// Same for the budget: a zero or negative cap is a typo, not an intention.
+#[cfg(feature = "assistant")]
 pub(crate) use jeeves_assistant::error::normalise_budget;
 
 pub(crate) async fn create(
@@ -213,7 +223,7 @@ pub(crate) async fn create(
 pub(crate) async fn create_with_handoff(
     server: &Server,
     params: TaskCreateParams,
-    handoff: Option<&crate::interaction::handoff::Assignment<'_>>,
+    handoff: Option<&interaction_handoff::Assignment<'_>>,
 ) -> Result<TaskEnvelope, ErrorObject> {
     let title = params.title.trim();
     if title.is_empty() {

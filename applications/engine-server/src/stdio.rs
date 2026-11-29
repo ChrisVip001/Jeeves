@@ -54,10 +54,17 @@ pub async fn run_stdio(server: Server) -> Result<()> {
         });
     }
 
+    #[cfg(feature = "assistant")]
     let renewal = tokio::spawn(crate::mcp_renewal::run(server.clone()));
+    #[cfg(not(feature = "assistant"))]
+    let renewal = tokio::spawn(async { Ok::<(), anyhow::Error>(()) });
+    #[cfg(feature = "assistant")]
     let (stop_recurring, drain) = tokio::sync::watch::channel(false);
-    let weekly_host = server.clone();
-    let weekly_sink = EventSink::new(tx.clone());
+    #[cfg(not(feature = "assistant"))]
+    let (stop_recurring, _drain) = tokio::sync::watch::channel(false);
+    #[cfg(feature = "assistant")]
+    let (weekly_host, weekly_sink) = (server.clone(), EventSink::new(tx.clone()));
+    #[cfg(feature = "assistant")]
     let weekly = tokio::spawn(async move {
         if let Err(error) =
             crate::responsibility::worker::run(Box::new(weekly_host), Box::new(weekly_sink), drain)
@@ -66,6 +73,8 @@ pub async fn run_stdio(server: Server) -> Result<()> {
             eprintln!("(jeeves) responsibility worker stopped: {error}");
         }
     });
+    #[cfg(not(feature = "assistant"))]
+    let weekly = tokio::spawn(async { Ok::<(), anyhow::Error>(()) });
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {
         let line = line.trim();

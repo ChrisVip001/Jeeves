@@ -1,7 +1,11 @@
 //! Workers for human-authorized tasks (`JEEVES_TASK_WORKERS`, default 1); conversational turns keep
 //! their own context. Each running task holds a lease that a heartbeat renews; a lease that stops
 //! being renewed is swept exactly once.
+#[cfg(not(feature = "assistant"))]
+use crate::headless as delegation;
 use crate::{EventSink, Server};
+#[cfg(feature = "assistant")]
+use jeeves_assistant::delegation;
 use jeeves_protocol::TurnStartParams;
 use jeeves_state::dispatch::{DispatchOutcome, DispatchRow, TaskDispatch};
 
@@ -215,7 +219,7 @@ pub(crate) async fn active_inputs(
     let Some((turn, message)) = row else {
         return Ok(None);
     };
-    let mut inputs = vec![jeeves_assistant::delegation::visible_instruction(&message).to_owned()];
+    let mut inputs = vec![delegation::visible_instruction(&message).to_owned()];
     if let Some(steering) = server.steering_of(&turn) {
         inputs.extend(steering.lock().expect("steering lock").all());
     }

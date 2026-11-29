@@ -1,5 +1,9 @@
 //! Turns: start, interrupt, steer, follow-up and the operations ledger.
 use super::*;
+#[cfg(not(feature = "assistant"))]
+use crate::headless as interaction;
+#[cfg(feature = "assistant")]
+use crate::interaction;
 
 pub(super) async fn route(
     server: &Server,
@@ -33,12 +37,12 @@ pub(super) async fn route(
 
         methods::INTERACTION_START => {
             let p: jeeves_protocol::InteractionStartParams = parse(params, method)?;
-            crate::interaction::start(server, p, request_id.clone(), sink).await?;
+            interaction::start(server, p, request_id.clone(), sink).await?;
             Ok(Outcome::SelfSent)
         }
         methods::TURN_START => {
             let p: TurnStartParams = parse(params, method)?;
-            crate::interaction::submit_main(server, p, request_id.clone(), sink).await?;
+            interaction::submit_main(server, p, request_id.clone(), sink).await?;
             Ok(Outcome::SelfSent)
         }
 
@@ -59,7 +63,7 @@ pub(super) async fn route(
                     data: None,
                 });
             }
-            let session_id = crate::interaction::require_main(Some(&p.session_id))?.to_string();
+            let session_id = interaction::require_main(Some(&p.session_id))?.to_string();
             match server.steer(&session_id, message) {
                 Ok((turn_id, queued)) => {
                     sink.notification(ServerNotification::TurnSteered(TurnSteeredNotification {
@@ -92,7 +96,7 @@ pub(super) async fn route(
                     data: None,
                 });
             }
-            let session_id = crate::interaction::require_main(Some(&p.session_id))?.to_string();
+            let session_id = interaction::require_main(Some(&p.session_id))?.to_string();
             match server.follow_up(&session_id, message).await {
                 crate::FollowUp::Queued(queued) => {
                     respond(TurnFollowUpResponse { session_id, queued })

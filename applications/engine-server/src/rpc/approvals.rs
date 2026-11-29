@@ -1,5 +1,9 @@
 //! Approval questions: the audit log, the live answer and what a paired device sees.
 use super::*;
+#[cfg(not(feature = "assistant"))]
+use crate::headless as pending_approvals;
+#[cfg(feature = "assistant")]
+use crate::pending_approvals;
 
 pub(super) async fn route(
     server: &Server,
@@ -25,7 +29,7 @@ pub(super) async fn route(
         ),
         methods::APPROVAL_PENDING => {
             let p: jeeves_protocol::ApprovalPendingParams = parse(params, method)?;
-            respond(crate::pending_approvals::list(server, &p.session_id).await?)
+            respond(pending_approvals::list(server, &p.session_id).await?)
         }
         methods::APPROVAL_LOG => {
             if let Some(value) = params
@@ -43,7 +47,7 @@ pub(super) async fn route(
 
         methods::APPROVAL_RESPOND => {
             let p: ApprovalRespondParams = parse(params, method)?;
-            respond(crate::pending_approvals::answer(server, sink, &p).await?)
+            respond(pending_approvals::answer(server, sink, &p).await?)
         }
         _ => return Ok(None),
     }

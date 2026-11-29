@@ -4,6 +4,10 @@ use super::{
     resolve_attachments, retry_outlet,
 };
 use crate::Server;
+#[cfg(not(feature = "assistant"))]
+use crate::headless as interaction;
+#[cfg(feature = "assistant")]
+use crate::interaction;
 use chrono::Local;
 use jeeves_protocol::{ErrorObject, ServerNotification, TurnAttachment, TurnStartedNotification};
 use jeeves_provider::Resolved;
@@ -215,7 +219,7 @@ impl InitialExecution<'_> {
             );
         }
 
-        crate::interaction::receipt::started(
+        interaction::receipt::started(
             server,
             sink,
             TurnStartedNotification {

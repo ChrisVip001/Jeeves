@@ -100,9 +100,10 @@ worker, the ledger writer and the memory-center read surface. State access belon
 The arrows show direct production dependencies within the workspace. Names omit the common `jeeves-` prefix. The architecture check reads locked Cargo metadata and checks renamed, optional, platform-specific, build and test edges.
 
 ```text
-engine, settings, workspace, protocol-noop-macros, assistant, records-pack → ∅
+engine, settings, workspace, protocol-noop-macros, records-pack → ∅
 protocol     → protocol-noop-macros, settings
 config       → settings
+assistant    → config, connector, engine, engine-local, memory, protocol, provider, records-pack, research, runtime, state, tools
 state        → engine, workspace
 provider     → config, engine, protocol
 memory       → provider, state
@@ -121,10 +122,20 @@ research-pack → capability, engine, protocol, state, tools, verification
 ops          → config, connector, mcp, memory, protocol
 engine-local → config, engine
 engine-local [react] → capability, harness, loop, mcp, provider, research, research-pack, runtime, state, tools
-app-server   → agent, assistant, capability, config, connector, document-pack, engine, engine-local, harness, loop, mcp, memory, protocol, provider, records-pack, research, research-pack, runtime, state, tools, verification, workspace
+app-server   → agent, assistant (optional), capability, config, connector, document-pack, engine, engine-local, harness, loop, mcp, memory, protocol, provider, records-pack, research, research-pack, runtime, state, tools, verification, workspace
 eval         → app-server, config, protocol, provider, state, tools
 cli          → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
+
+The assistant product domain lives in `jeeves-assistant`: recurring work, the resident
+scheduler with frozen schedule output, completion delivery, message routing and their
+unit tests. `jeeves-app-server` mounts it through the `AssistantExtension` contract with
+narrow `AssistantHost` and `EventOutlet` traits; `engine/*` never learns about the
+product. The `assistant` Cargo feature is on by default. Building with
+`--no-default-features` leaves the headless Session/Turn/Task/Memory JSON-RPC host,
+`jeeves-engine`, and `jeeves-engine-local` compiling without the product crate; the
+remaining assistant-gated main-chat, document and approval routes fall back to explicit
+unavailable responses.
 
 Schema 39 pins a task run to its executor at admission. Both workbench strategies commit the same task, run and start event with their own checkpoint. Startup selects work from one SQLite snapshot. Chat and RPC decisions resolve the executor from the run. The tool gateway for general ReAct work and the reviewed delivery driver both pass through Engine dispatch admission and observation confirmation. General work stores individual tool observations. Reviewed deliveries retain the approved bytes and receiver readback. Both commit task completion, the run event and the owner receipt together before waking dependants.
 

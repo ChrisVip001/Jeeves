@@ -1,3 +1,7 @@
+#[cfg(not(feature = "assistant"))]
+use crate::headless as interaction;
+#[cfg(feature = "assistant")]
+use crate::interaction;
 use std::sync::Arc;
 
 use super::{
@@ -115,13 +119,12 @@ pub(crate) async fn full_turn(
         None => false,
     };
     let channel_chat = turn_id.starts_with(jeeves_protocol::CHANNEL_TURN_PREFIX);
-    let chat_pack =
-        if run.is_none() && !channel_chat && session_id == crate::interaction::MAIN_SESSION {
-            jeeves_research_pack::capability_pack::chat(&settings.home, message)
-                .map_err(crate::rpc_error::invalid)?
-        } else {
-            None
-        };
+    let chat_pack = if run.is_none() && !channel_chat && session_id == interaction::MAIN_SESSION {
+        jeeves_research_pack::capability_pack::chat(&settings.home, message)
+            .map_err(crate::rpc_error::invalid)?
+    } else {
+        None
+    };
     let shared = channel_chat || scoped_task || evidence_only || chat_pack.is_some();
     let chat_operations = if channel_chat || evidence_only {
         crate::turn::operations::ChatContext {
@@ -210,7 +213,7 @@ pub(crate) async fn full_turn(
             }
         }
     }
-    let main_chat = session_id == crate::interaction::MAIN_SESSION;
+    let main_chat = session_id == interaction::MAIN_SESSION;
     if chat_operations.unresolved || (main_chat && frame.interaction_tool.is_none()) {
         turn_tools.restrict_to_reads(!chat_operations.unresolved);
     }
@@ -226,6 +229,7 @@ pub(crate) async fn full_turn(
         && !chat_operations.unresolved
         && let Some(tool) = frame.interaction_tool.cloned()
     {
+        #[cfg(feature = "assistant")]
         if !channel_chat {
             turn_tools = turn_tools.without("schedule_job").without("recurring_work");
             turn_tools.register_exclusive_with_effect(
@@ -320,10 +324,7 @@ pub(crate) async fn full_turn(
     } else if scoped_task {
         Some("Work in this task's isolated directory. Report results for the chat that requested this work.".into())
     } else if main_chat && tools_available {
-        let note = if turn_tools
-            .get(crate::interaction::task_tool::NAME)
-            .is_some()
-        {
+        let note = if turn_tools.get(interaction::task_tool::NAME).is_some() {
             concat!(
                 "Answer conversation, advice and progress questions here. Use recurring_work to propose scheduled or event-driven work from the enabled capabilities. ",
                 "Deliver the requested result here using the enabled tools and per-action approval. Include sources and clearly identify evidence you could not verify. For work requiring restart-safe follow-up, its own workspace, or independent acceptance checks, use task with the human's exact words. ",

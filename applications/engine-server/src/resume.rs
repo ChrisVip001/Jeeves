@@ -25,6 +25,10 @@ pub use startup::reconcile;
 #[cfg(test)]
 pub(crate) use startup::{age_minutes, humanize};
 
+#[cfg(not(feature = "assistant"))]
+use crate::headless as interaction;
+#[cfg(feature = "assistant")]
+use crate::interaction;
 use jeeves_protocol::{ServerNotification, TurnResumedNotification, TurnStartedNotification};
 use jeeves_provider::{Resolved, Usage};
 use jeeves_state::CheckpointRow;
@@ -338,7 +342,7 @@ pub(crate) async fn resume_turn(
             }
         };
     }
-    if let Err(error) = crate::interaction::receipt::started(
+    if let Err(error) = interaction::receipt::started(
         server,
         sink,
         TurnStartedNotification {

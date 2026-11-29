@@ -1,5 +1,9 @@
 //! Long tasks: creation, operations, waits, git checkpoints, artifacts and review.
 use super::*;
+#[cfg(not(feature = "assistant"))]
+use crate::headless as interaction;
+#[cfg(feature = "assistant")]
+use crate::interaction;
 
 pub(super) async fn route(
     server: &Server,
@@ -35,8 +39,8 @@ pub(super) async fn route(
         }
         methods::TASK_CREATE => {
             let mut p: TaskCreateParams = parse(params, method)?;
-            let main = crate::interaction::require_main(p.session_id.as_deref())?;
-            crate::interaction::main_session(server, sink).await?;
+            let main = interaction::require_main(p.session_id.as_deref())?;
+            interaction::main_session(server, sink).await?;
             p.session_id = Some(main.into());
             respond(crate::task::create(server, p).await?)
         }

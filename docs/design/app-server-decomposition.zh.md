@@ -4,7 +4,7 @@
 
 本文档定义如何将 `applications/engine-server`（`jeeves-app-server`）拆解为薄 JSON-RPC 宿主，使其与 [architecture.zh.md](../architecture.zh.md) 以及 `Codex app-server`、`OpenCode`、`pi` 的分层原则保持一致。
 
-**状态。** 阶段 1 与阶段 2 已在 `codex/architecture-2-execution` 落地。端宿主（任务浏览器、所选 Mac 窗口、配对设备与审批推送）位于 `hosts/`，不再接收 `&Server`；`image_meta` 已在 `jeeves-provider`。110 个 RPC 方法全部经 `rpc/` 下的域薄文件路由，每个文件不超过 150 行，只做解析—调用—响应。`Server` 由 `server/context.rs` 的 `EngineHandles`、`SessionControls`、`HostConfig` 组成；模型、能力与连接器处理器已改为只接收所需切片的领域函数，仅在 CLI 仍需处保留薄委托。所有生产 SQL 语句均已在 `jeeves-state` 中，只有测试夹具自行建行。阶段 3a 已落地：`schedule_output.rs` 与 `wake.rs` 已迁入 `applications/assistant`，改用状态句柄而非 `Server`。阶段 3 剩余部分（`responsibility/`、`interaction/`、`task/document/`、`scheduler/` 经 `AssistantExtension` 迁入）与阶段 4（`turn/`、`task/`、`jobs`、`approval` 下沉 `engine/` 并统一双端宿主）尚未完成。下文第 1–4 节描述的是起始基线与计划。
+**状态。** 阶段 1 与阶段 2 已在 `codex/architecture-2-execution` 落地。端宿主（任务浏览器、所选 Mac 窗口、配对设备与审批推送）位于 `hosts/`，不再接收 `&Server`；`image_meta` 已在 `jeeves-provider`。110 个 RPC 方法全部经 `rpc/` 下的域薄文件路由，每个文件不超过 150 行，只做解析—调用—响应。`Server` 由 `server/context.rs` 的 `EngineHandles`、`SessionControls`、`HostConfig` 组成；模型、能力与连接器处理器已改为只接收所需切片的领域函数，仅在 CLI 仍需处保留薄委托。所有生产 SQL 语句均已在 `jeeves-state` 中，只有测试夹具自行建行。阶段 3b–3d 已落地：完成回执投递、周期职责与常驻调度器已迁入 `applications/assistant`，并通过 `AssistantExtension` 配合窄化的 `AssistantHost`/`EventOutlet` 注入挂载。`assistant` Cargo feature 默认开启；使用 `--no-default-features` 时，`engine/*`、`applications/engine-local` 与无头 `applications/engine-server`（Session/Turn/Task/Memory JSON-RPC）均可在不链接产品 crate 的情况下编译。由助理 feature 控制的主聊天交互、文档交付与待审批辅助模块仍留在 `applications/engine-server`，是阶段 3 的剩余迁移；阶段 4（将 `turn/`、`task/`、`jobs`、`approval` 下沉 `engine/` 并统一双端宿主）尚未完成。下文第 1–4 节描述的是起始基线与计划。
 
 ## 1. 现状基线与核心瓶颈
 
@@ -74,6 +74,8 @@ applications/engine-server/src/
 * 将 `responsibility/`、`responsibility.rs`、`interaction/`、`task/document/`、`scheduler/`、`schedule_output.rs` 与 `wake.rs`（连同对应单测）迁入 `applications/assistant`（或助理产品子包）。
 * 启动时通过 `AssistantExtension` 契约将助理路由与能力挂载到服务宿主。
 * **阶段验收**：关闭或移除 `applications/assistant` 后，`engine/*`、`applications/engine-local` 与无头 `applications/engine-server`（Session/Turn/Task/Memory JSON-RPC）仍可独立编译并通过引擎测试。
+
+本阶段已落地：`schedule_output.rs`、`wake.rs`、`completion_delivery.rs`、`responsibility/`、`connector_settings/publish.rs` 与 `scheduler/`。`AssistantExtension` 拥有职责 RPC 与调度器启动，`AssistantHost`/`EventOutlet` 承载宿主切片。剩余：`interaction/`、`task/document/` 与 `pending_approvals.rs` 仍由默认开启的 `assistant` feature 控制，关闭时使用无头回退实现。
 
 ### 阶段 4：通用 Turn/Task/Jobs 下沉 `engine/` 并统一双端宿主（再减 ~10,000 生产行）
 

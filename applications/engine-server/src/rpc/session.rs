@@ -1,5 +1,13 @@
 //! Conversations: capabilities, permissions, listing, updates and transcript pages.
 use super::*;
+#[cfg(not(feature = "assistant"))]
+use crate::headless as interaction;
+#[cfg(not(feature = "assistant"))]
+use crate::headless as delegation;
+#[cfg(feature = "assistant")]
+use crate::interaction;
+#[cfg(feature = "assistant")]
+use jeeves_assistant::delegation;
 
 pub(super) async fn route(
     server: &Server,
@@ -33,7 +41,7 @@ pub(super) async fn route(
                 .await
                 .map_err(internal)?
                 .into_iter()
-                .filter(|session| session.id == crate::interaction::MAIN_SESSION)
+                .filter(|session| session.id == interaction::MAIN_SESSION)
                 .collect();
             let data: Vec<_> = all
                 .iter()
@@ -67,7 +75,7 @@ pub(super) async fn route(
 
         methods::SESSION_UPDATE => {
             let p: SessionUpdateParams = parse(params, method)?;
-            crate::interaction::require_main(Some(&p.session_id))?;
+            interaction::require_main(Some(&p.session_id))?;
             let cwd = match p.cwd.as_deref() {
                 None => None,
                 Some(text) if text.trim().is_empty() => Some(String::new()),
@@ -127,8 +135,7 @@ pub(super) async fn route(
                 for message in &mut data {
                     if message.role == MessageRole::User {
                         message.content =
-                            jeeves_assistant::delegation::visible_instruction(&message.content)
-                                .to_owned();
+                            delegation::visible_instruction(&message.content).to_owned();
                     }
                 }
             }
@@ -139,7 +146,7 @@ pub(super) async fn route(
             })
         }
 
-        methods::SESSION_MAIN => respond(crate::interaction::main_session(server, sink).await?),
+        methods::SESSION_MAIN => respond(interaction::main_session(server, sink).await?),
         _ => return Ok(None),
     }
     .map(Some)

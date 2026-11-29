@@ -1,3 +1,7 @@
+#[cfg(not(feature = "assistant"))]
+use crate::headless as interaction;
+#[cfg(feature = "assistant")]
+use crate::interaction;
 use crate::{EventSink, Server, rpc_error::invalid};
 use jeeves_protocol::{
     ErrorObject, PermissionMode, SessionPermissionResponse, SessionPermissionSetParams,
@@ -10,8 +14,8 @@ pub(crate) async fn load(pool: sqlx::SqlitePool) -> Arc<Policies> {
     Policies::load(
         pool,
         Some(Intake {
-            session: crate::interaction::MAIN_SESSION,
-            handoff: crate::interaction::task_tool::NAME,
+            session: interaction::MAIN_SESSION,
+            handoff: interaction::task_tool::NAME,
             review: "recurring_work",
         }),
     )

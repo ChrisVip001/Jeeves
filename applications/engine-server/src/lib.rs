@@ -17,12 +17,17 @@
 
 mod agents_md;
 mod approval;
+#[cfg(feature = "assistant")]
 mod assistant_host;
 mod capability;
 mod command_check;
 mod completion_delivery {
+    #[cfg(not(feature = "assistant"))]
+    pub(crate) use crate::headless::{approval_decisions, flush_completions as flush};
+    #[cfg(feature = "assistant")]
     #[cfg(test)]
     pub(crate) use jeeves_assistant::completion_delivery::deliver;
+    #[cfg(feature = "assistant")]
     pub(crate) use jeeves_assistant::completion_delivery::{approval_decisions, flush};
 }
 mod connector_oauth;
@@ -31,9 +36,15 @@ mod connector_tools;
 mod connector_wait;
 mod control_lease;
 mod edit_check_host;
+#[cfg(not(feature = "assistant"))]
+mod headless;
 mod hosts;
+#[cfg(feature = "assistant")]
 mod interaction;
 mod rpc;
+#[cfg(not(feature = "assistant"))]
+pub use headless::{MAIN_SESSION, main_session};
+#[cfg(feature = "assistant")]
 pub use interaction::{MAIN_SESSION, main_session, submit_main};
 mod job_delivery;
 mod jobs;
@@ -46,12 +57,14 @@ pub mod memory_center;
 mod memory_center_tests;
 mod memory_worker;
 pub mod models;
+#[cfg(feature = "assistant")]
 mod pending_approvals;
 mod permissions;
 #[cfg(test)]
 mod permissions_tests;
 
 mod resources;
+#[cfg(feature = "assistant")]
 mod responsibility;
 mod resume;
 #[cfg(test)]
@@ -59,6 +72,7 @@ mod resume_task;
 mod route;
 mod rpc_error;
 mod run_route;
+#[cfg(feature = "assistant")]
 mod scheduler;
 mod server;
 mod stdio;
@@ -68,7 +82,7 @@ mod task_binding;
 mod trace;
 mod turn;
 mod wake {
-    pub(crate) use jeeves_assistant::wake::Wake;
+    pub(crate) use jeeves_runtime::waits::Wake;
 }
 
 #[cfg(test)]
@@ -104,11 +118,15 @@ use server::{EngineHandles, HostConfig, SessionControls};
 use std::sync::{Arc, Mutex};
 
 pub use rpc::handle;
+#[cfg(feature = "assistant")]
 pub use scheduler::acknowledge as acknowledge_schedule;
+#[cfg(feature = "assistant")]
 pub fn attach_scheduler(host: Box<dyn jeeves_assistant::host::AssistantHost>) {
     use jeeves_assistant::extension::{AssistantExtension, DefaultAssistant};
     <DefaultAssistant as AssistantExtension<Server>>::attach_scheduler(&DefaultAssistant, host);
 }
+#[cfg(not(feature = "assistant"))]
+pub fn attach_scheduler(_host: ()) {}
 pub use server::events::{EventSink, Frame};
 pub use server::open;
 pub(crate) use server::tools::{BuiltinTools, builtin_tools};
@@ -185,6 +203,9 @@ mod recovery_usage_tests;
 #[cfg(test)]
 mod memory_recovery_tests;
 
+#[cfg(not(feature = "assistant"))]
+pub(crate) use headless::narrow;
+#[cfg(feature = "assistant")]
 pub(crate) use jeeves_assistant::error::narrow;
 
 #[cfg(test)]
