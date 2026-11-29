@@ -1,5 +1,5 @@
 use super::*;
-use crate::rpc_error::invalid;
+use crate::error::invalid;
 use jeeves_protocol::*;
 fn origin(value: &str) -> Result<String> {
     let url = reqwest::Url::parse(value)?;
@@ -68,7 +68,7 @@ fn scope_origin(value: &str) -> Result<String> {
     origin(value)
 }
 impl BrowserHost {
-    pub(crate) async fn list(
+    pub async fn list(
         &self,
         chat: &jeeves_state::Chat,
         owner: &str,
@@ -92,7 +92,7 @@ impl BrowserHost {
                 .map_err(invalid)?,
         })
     }
-    pub(crate) async fn start(
+    pub async fn start(
         self: &Arc<Self>,
         tasks: &jeeves_state::Tasks,
         params: BrowserStartParams,
@@ -276,7 +276,7 @@ impl BrowserHost {
                 .ok_or_else(|| anyhow!("Browser state missing"))?,
         )
     }
-    pub(crate) async fn control(
+    pub async fn control(
         &self,
         params: BrowserControlParams,
     ) -> Result<BrowserSessionView, ErrorObject> {
@@ -402,7 +402,7 @@ impl BrowserHost {
                 .ok_or_else(|| anyhow!("Browser state missing"))?,
         )
     }
-    pub(crate) async fn frame(&self, task: &str) -> Result<BrowserFrameResponse, ErrorObject> {
+    pub async fn frame(&self, task: &str) -> Result<BrowserFrameResponse, ErrorObject> {
         let session = self.session(task).map_err(invalid)?;
         let reply = self
             .exchange(&session, BrowserWorkerCommand::Frame)

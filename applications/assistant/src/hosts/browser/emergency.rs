@@ -5,7 +5,7 @@ use jeeves_protocol::ExecutorControlView;
 use std::sync::Arc;
 
 impl BrowserHost {
-    pub(crate) async fn executor_status(&self) -> Result<ExecutorControlView> {
+    pub async fn executor_status(&self) -> Result<ExecutorControlView> {
         let pending = self.executor_gate.lock().await;
         ensure!(
             !*pending,
@@ -22,7 +22,7 @@ impl BrowserHost {
         })
     }
 
-    pub(crate) async fn admitted_generation(&self, stop_pending: bool) -> Result<i32> {
+    pub async fn admitted_generation(&self, stop_pending: bool) -> Result<i32> {
         let state = self.read_control().await?;
         ensure!(
             !stop_pending && !state.stopped,
@@ -44,7 +44,7 @@ impl BrowserHost {
         Ok(())
     }
 
-    pub(crate) async fn emergency_stop(&self) -> Result<ExecutorControlView> {
+    pub async fn emergency_stop(&self) -> Result<ExecutorControlView> {
         let mut pending = self.executor_gate.lock().await;
         *pending = true;
         let mut workers = Vec::new();
@@ -76,7 +76,7 @@ impl BrowserHost {
         self.read_control().await
     }
 
-    pub(crate) async fn release(&self, expected: i32) -> Result<ExecutorControlView> {
+    pub async fn release(&self, expected: i32) -> Result<ExecutorControlView> {
         let pending = self.executor_gate.lock().await;
         ensure!(
             !*pending,

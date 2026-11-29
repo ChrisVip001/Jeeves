@@ -1,5 +1,5 @@
 use super::PushHost;
-use crate::rpc_error::internal;
+use crate::error::internal;
 use anyhow::{Result, anyhow, ensure};
 use base64::{
     Engine,
@@ -44,7 +44,7 @@ impl PushHost {
         EcdsaKeyPair::from_pkcs8(algorithm, &der, &rng).map_err(|_| anyhow!("Invalid VAPID key"))
     }
 
-    pub(crate) fn public_key(&self) -> Result<ApprovalPushKeyResponse, ErrorObject> {
+    pub fn public_key(&self) -> Result<ApprovalPushKeyResponse, ErrorObject> {
         let Some(contact) = self.contact.as_deref() else {
             return Ok(ApprovalPushKeyResponse { public_key: None });
         };
@@ -61,7 +61,7 @@ impl PushHost {
         })
     }
 
-    pub(crate) async fn subscribe(
+    pub async fn subscribe(
         &self,
         p: ApprovalPushSubscribeParams,
     ) -> Result<DeviceReportResponse, ErrorObject> {
@@ -140,7 +140,7 @@ impl PushHost {
         })
     }
 
-    pub(crate) fn forget(&self, grant: &str, seq: i32) {
+    pub fn forget(&self, grant: &str, seq: i32) {
         if !self
             .secrets
             .lock()

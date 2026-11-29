@@ -16,20 +16,16 @@ use jeeves_protocol::{
     ScheduleRemoveParams, ScheduleSaveParams, TierRoute, UsageByModel, UsageSummaryParams,
     UsageSummaryResponse,
 };
-use std::sync::{Mutex, RwLock};
+use std::sync::RwLock;
 
 /// The two pieces of state the Server holds: the config itself + the credentials backend.
 pub(crate) type Models = Arc<RwLock<cfg::ModelsFile>>;
-pub(crate) type Secrets = Arc<Mutex<cfg::SecretStore>>;
+pub(crate) use jeeves_assistant::secrets::{Secrets, new_secrets};
 
 use std::sync::Arc;
 
 pub(crate) fn new_models(file: cfg::ModelsFile) -> Models {
     Arc::new(RwLock::new(file))
-}
-
-pub(crate) fn new_secrets() -> Secrets {
-    Arc::new(Mutex::new(cfg::SecretStore::auto()))
 }
 
 fn views(file: &cfg::ModelsFile) -> Vec<ModelProfileView> {

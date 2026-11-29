@@ -7,7 +7,7 @@ use sqlx::SqlitePool;
 /// for model-driven browser/computer tools: the run must exist, belong to this session and
 /// its task must still be running. RPC handlers use a different admission rule and do not
 /// call this function.
-pub(crate) async fn bound_active_task(
+pub async fn bound_active_task(
     pool: &SqlitePool,
     ctx: &ToolCtx,
     tool_label: &'static str,

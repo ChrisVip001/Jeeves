@@ -94,7 +94,7 @@ async fn deliver(pool: &SqlitePool, home: &Path, accepted: Accepted) -> Result<(
     Ok(())
 }
 
-pub(crate) async fn recover(pool: &SqlitePool, home: &Path) -> Result<()> {
+pub async fn recover(pool: &SqlitePool, home: &Path) -> Result<()> {
     let rows = jeeves_state::browser::pending_downloads(pool).await?;
     for (session, id) in rows {
         if let Some(row) = pending(pool, &session, &id).await?
@@ -129,7 +129,7 @@ impl BrowserHost {
         }
         Ok(BrowserDownloadsResponse { downloads: rows })
     }
-    pub(crate) async fn downloads(&self, task: &str) -> Result<BrowserDownloadsResponse> {
+    pub async fn downloads(&self, task: &str) -> Result<BrowserDownloadsResponse> {
         let session = self.session(task)?;
         self.require_remote_worker(&session)?;
         let reply = self
@@ -137,7 +137,7 @@ impl BrowserHost {
             .await?;
         self.download_view(&session, download_rows(reply)?).await
     }
-    pub(crate) async fn decide_download(
+    pub async fn decide_download(
         &self,
         p: BrowserDownloadParams,
     ) -> Result<BrowserDownloadsResponse> {
@@ -232,10 +232,7 @@ impl BrowserHost {
         );
         Ok(())
     }
-    pub(crate) async fn human_input(
-        &self,
-        p: BrowserHumanInputParams,
-    ) -> Result<BrowserFrameResponse> {
+    pub async fn human_input(&self, p: BrowserHumanInputParams) -> Result<BrowserFrameResponse> {
         let session = self.session(&p.task_id)?;
         self.human_authority(&session, p.generation).await?;
         ensure!(valid_id(&p.frame_id), "Refresh the human browser frame");

@@ -1,15 +1,12 @@
-//! A preview pins both pixels and provider. Only a separate human confirmation sends it.
+//! Host-side window screen preview RPCs.
 use super::*;
+use crate::Server;
+use anyhow::{Result, anyhow, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
+use jeeves_assistant::hosts::desktop::screen::Preview;
 use jeeves_config::models::{self, ModelProfile};
 use jeeves_provider::{ContentBlock, CreateRequest, Message, Resolved, Role, Wire};
 
-pub(super) struct Preview {
-    id: String,
-    profile: String,
-    resolved: Resolved,
-    jpeg: String,
-}
 impl Server {
     pub(super) async fn screen_profile(&self) -> Result<Option<String>> {
         jeeves_state::desktop::model_profile(&self.engine.pool).await

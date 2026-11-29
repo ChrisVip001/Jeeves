@@ -6,13 +6,13 @@ use serde_json::Value;
 use sqlx::SqlitePool;
 use std::sync::Arc;
 
-pub(crate) struct DesktopTools {
+pub struct DesktopTools {
     pool: SqlitePool,
     browser: Arc<crate::hosts::browser::BrowserHost>,
 }
 
 impl DesktopTools {
-    pub(crate) fn new(pool: SqlitePool, browser: Arc<crate::hosts::browser::BrowserHost>) -> Self {
+    pub fn new(pool: SqlitePool, browser: Arc<crate::hosts::browser::BrowserHost>) -> Self {
         Self { pool, browser }
     }
     async fn active_task(&self, ctx: &ToolCtx) -> Result<String> {

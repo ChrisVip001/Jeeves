@@ -72,7 +72,6 @@ mod scheduler;
 mod server;
 mod stdio;
 mod task;
-mod task_binding;
 mod trace;
 mod turn;
 mod wake {

@@ -12,7 +12,7 @@ use jeeves_state::{
 };
 use std::{future::Future, sync::Arc, time::Duration};
 
-pub(crate) fn notify(push: Arc<PushHost>, task: &str, row: &PendingRow) {
+pub fn notify(push: Arc<PushHost>, task: &str, row: &PendingRow) {
     let task = task.to_owned();
     let row = row.clone();
     tokio::spawn(async move {
@@ -38,7 +38,7 @@ pub(crate) fn notify(push: Arc<PushHost>, task: &str, row: &PendingRow) {
 }
 
 impl PushHost {
-    pub(crate) async fn deliver<F, Fut>(&self, task: &str, row: &PendingRow, send: F) -> Result<()>
+    pub async fn deliver<F, Fut>(&self, task: &str, row: &PendingRow, send: F) -> Result<()>
     where
         F: Fn(reqwest::Request) -> Fut,
         Fut: Future<Output = Result<reqwest::StatusCode>>,

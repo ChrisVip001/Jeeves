@@ -23,7 +23,7 @@ fn expand<const N: usize>(salt: &[u8], secret: &[u8], info: &[&[u8]]) -> Result<
         .map_err(|_| anyhow!("Web Push key derivation failed"))?;
     Ok(out)
 }
-pub(super) fn keys(
+pub fn keys(
     shared: &[u8],
     receiver: &[u8],
     sender: &[u8],

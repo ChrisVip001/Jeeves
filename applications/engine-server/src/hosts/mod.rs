@@ -1,6 +1,5 @@
-//! Edge hosts the Runtime supervises: a task browser, the selected Mac window, paired devices and
-//! approval push. Each holds only what its own protocol needs and never receives the `Server`.
-pub(crate) mod approval_push;
-pub(crate) mod browser;
-pub(crate) mod desktop;
-pub(crate) mod devices;
+//! Edge hosts the Runtime supervises. Core host state lives in `jeeves_assistant::hosts`; this
+//! crate keeps only the RPC-side adapters that bind those hosts to the JSON-RPC server.
+pub mod desktop;
+pub mod devices;
+pub use jeeves_assistant::hosts::{approval_push, browser};

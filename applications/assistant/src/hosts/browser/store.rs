@@ -2,11 +2,11 @@
 //! with the Runtime, while the SQL itself lives in `jeeves_state::browser`.
 use anyhow::{Result, ensure};
 use jeeves_protocol::{BrowserProviderKind, BrowserSessionView, ControlLeaseRef};
-pub(super) use jeeves_state::browser::{self, Row};
+pub use jeeves_state::browser::{self, Row};
 use sqlx::SqlitePool;
 
 /// One stored row → one protocol view. The lease is derived from the row id, never stored twice.
-pub(super) fn view(row: Row) -> Result<BrowserSessionView> {
+pub fn view(row: Row) -> Result<BrowserSessionView> {
     let lease_id = crate::control_lease::browser_lease_id(&row.id);
     let handoff_reason = matches!(row.status.as_str(), "human" | "needsAttention").then(|| {
         row.error
@@ -119,7 +119,7 @@ pub(super) async fn hold_clear(
 pub(super) async fn hold_capture(pool: &SqlitePool) -> Result<Vec<String>> {
     browser::hold_capture(pool).await
 }
-pub(crate) async fn is_held(pool: &SqlitePool, task: &str) -> Result<bool> {
+pub async fn is_held(pool: &SqlitePool, task: &str) -> Result<bool> {
     Ok(hold_get(pool, task).await?.is_some())
 }
 /// Origin only: a page URL can carry a token in its query, and this text reaches the UI.

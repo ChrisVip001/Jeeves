@@ -7,7 +7,7 @@ use tokio::{
     sync::{mpsc, oneshot, watch},
 };
 
-pub(super) struct Worker {
+pub struct Worker {
     tx: mpsc::Sender<(Command, oneshot::Sender<Result<Reply>>)>,
     stop: watch::Sender<bool>,
     exited: watch::Receiver<bool>,
@@ -70,7 +70,7 @@ impl Worker {
         });
         Ok(Self { tx, stop, exited })
     }
-    pub(super) fn cancellation(&self) -> watch::Receiver<bool> {
+    pub fn cancellation(&self) -> watch::Receiver<bool> {
         self.stop.subscribe()
     }
     pub fn is_closing(&self) -> bool {
