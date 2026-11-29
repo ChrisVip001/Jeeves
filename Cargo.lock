@@ -1587,11 +1587,13 @@ name = "jeeves-harness"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "jeeves-agent",
  "jeeves-capability",
  "jeeves-config",
  "jeeves-engine",
  "jeeves-loop",
+ "jeeves-memory",
  "jeeves-protocol",
  "jeeves-provider",
  "jeeves-runtime",

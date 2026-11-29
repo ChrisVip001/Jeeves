@@ -2,7 +2,7 @@
 use super::{FullTurn, TurnFrame, checkpoint_outlet, fail_turn, full_turn};
 use crate::Server;
 pub(crate) use jeeves_harness::driver::DrivenTask;
-use jeeves_harness::driver::{RoundHost, RoundLedger, RoundOutput, TaskRounds};
+use jeeves_harness::driver::{RoundHost, RoundLedger, TaskRounds};
 use jeeves_protocol::ErrorObject;
 use jeeves_provider::Resolved;
 use jeeves_state::TaskRow;
@@ -19,15 +19,6 @@ pub(crate) struct DriveTask<'a> {
     pub max_rounds: i32,
     pub started: std::time::Instant,
     pub wall_offset_ms: i64,
-}
-
-impl RoundOutput for FullTurn {
-    fn result(&self) -> &jeeves_loop::LoopResult {
-        &self.result
-    }
-    fn research(&self) -> Option<Result<(), &'static str>> {
-        self.verification
-    }
 }
 
 impl RoundHost for DriveTask<'_> {

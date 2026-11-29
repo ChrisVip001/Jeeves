@@ -11,13 +11,15 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use jeeves_protocol::{
-    ContextPart, ContextUsage, ContextUsageParams, ContextUsageResponse, ErrorObject,
-    LedgerEntryView, LedgerTurnView, MemoryIndexResponse, MemoryLedgerParams, MemoryLedgerResponse,
-    MemoryPageParams, MemoryPageResponse, MemoryPageSummary, MemoryPageView, SessionCompactParams,
+    ContextUsageParams, ContextUsageResponse, ErrorObject, LedgerEntryView, LedgerTurnView,
+    MemoryIndexResponse, MemoryLedgerParams, MemoryLedgerResponse, MemoryPageParams,
+    MemoryPageResponse, MemoryPageSummary, MemoryPageView, SessionCompactParams,
     SessionCompactResponse, SkillStat, SkillStatsResponse, codes, methods,
 };
 
 use crate::Server;
+#[cfg(test)]
+pub(crate) use jeeves_runtime::context_usage::usage_of;
 
 /// `/compact` keeps the newest few turns in the prompt: "compact now" means "fold the old
 /// part in", never "forget what we were just doing".
@@ -163,46 +165,6 @@ fn context(server: &Server, params: Option<&Value>) -> Result<Value, ErrorObject
         .ok()
         .and_then(|map| map.get(&p.session_id).cloned());
     encode(ContextUsageResponse { usage })
-}
-
-/// Assemble one breakdown from the pieces the turn already measured.
-///
-/// Public inside the crate because `turn.rs` is the only place that holds all six sections
-/// at once; anything else would be re-estimating from files and disagreeing with the prompt
-/// the model actually received.
-pub(crate) fn usage_of(
-    parts: Vec<(&str, usize)>,
-    budget_tokens: usize,
-    warn_at: i32,
-) -> ContextUsage {
-    let parts: Vec<ContextPart> = parts
-        .into_iter()
-        .map(|(name, tokens)| ContextPart {
-            name: name.to_string(),
-            tokens: crate::narrow(tokens as i64),
-        })
-        .collect();
-    let used: usize = parts.iter().map(|p| p.tokens.max(0) as usize).sum();
-    let ratio = if budget_tokens == 0 {
-        0.0
-    } else {
-        used as f64 / budget_tokens as f64
-    };
-    let notice = (ratio * 100.0 >= warn_at as f64).then(|| {
-        format!(
-            "Context is {:.0}% used ({} / {} tokens): it should be compacted soon.",
-            ratio * 100.0,
-            used,
-            budget_tokens
-        )
-    });
-    ContextUsage {
-        used_tokens: crate::narrow(used as i64),
-        budget_tokens: crate::narrow(budget_tokens as i64),
-        ratio,
-        parts,
-        notice,
-    }
 }
 
 /// Aggregate `<home>/skill-hits.jsonl`.

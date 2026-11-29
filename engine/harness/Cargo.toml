@@ -13,11 +13,13 @@ doctest = false
 
 [dependencies]
 anyhow.workspace = true
+chrono.workspace = true
 jeeves-agent.workspace = true
 jeeves-capability.workspace = true
 jeeves-config.workspace = true
 jeeves-engine.workspace = true
 jeeves-loop.workspace = true
+jeeves-memory.workspace = true
 jeeves-protocol.workspace = true
 jeeves-provider.workspace = true
 jeeves-runtime.workspace = true

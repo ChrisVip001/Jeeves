@@ -159,7 +159,7 @@ the requested outcome. Per-operation admission depends on the user, source, work
 and action. Keep the restriction on mutations while an earlier effect is unresolved. The same Rust
 driver serves conversation work, durable work and recovery. The app-server owns admission and
 scheduling. Shells submit human requests and render committed results.
-[Tool assembly](../../applications/engine-server/src/turn/execution.rs) ·
+[Tool assembly](../../engine/harness/src/turn_execution.rs) ·
 [Architecture](../architecture.md)
 
 **Moving work into a task.** Bind the originating message, confirmed goal, current amendments,
@@ -169,7 +169,7 @@ creation and dispatch. Keep prior measurements attached to the version they chec
 threshold supersedes the old one. Reuse the durable handoff and source ownership checks. An
 assignment retains the original authority boundaries through the transition.
 [Main-chat handoff](../../applications/engine-server/src/interaction/task_tool.rs) ·
-[Task handoff](../../applications/engine-server/src/task/handoff.rs)
+[Task handoff](../../engine/runtime/src/task_handoff.rs)
 
 **Tool calls and recovery.** Give each proposed invocation a stable identity. Persist dispatch
 intent immediately before handing an effectful call to its executor, then commit its observed

@@ -934,7 +934,6 @@ pub(crate) async fn cancel(
 pub(crate) mod contract;
 pub(crate) mod dispatch;
 
-pub(crate) mod handoff;
 pub(crate) mod waits;
 
 #[cfg(test)]

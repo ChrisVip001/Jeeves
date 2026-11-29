@@ -77,12 +77,40 @@ impl Binding {
 }
 
 pub(crate) async fn load(server: &Server, run: Option<&str>) -> Result<Option<Binding>> {
+    let Some(json) = load_json(server, run).await? else {
+        return Ok(None);
+    };
+    serde_json::from_str(&json)
+        .context("Unsupported or damaged model route binding")
+        .map(Some)
+}
+
+pub(crate) async fn load_json(server: &Server, run: Option<&str>) -> Result<Option<String>> {
     let Some(run) = run else { return Ok(None) };
     let row = jeeves_state::runs::load_binding(&server.engine.pool, run).await?;
     row.map(|body| {
-        let body=body.context("This older task has no model route record. Explicitly resume to authorize the current route.")?;
-        serde_json::from_str(&body).context("Unsupported or damaged model route binding")
-    }).transpose()
+        body.context("This older task has no model route record. Explicitly resume to authorize the current route.")
+    })
+    .transpose()
+}
+
+pub(crate) fn resolve_json(server: &Server, json: &str, active: &Resolved) -> Result<Resolved> {
+    let binding: Binding =
+        serde_json::from_str(json).context("Unsupported or damaged model route binding")?;
+    binding.resolve(server, active)
+}
+
+pub(crate) fn capture_json(
+    server: &Server,
+    primary: &Resolved,
+    profile: Option<String>,
+) -> Result<String> {
+    let snapshot = Binding {
+        version: Version::V1,
+        primary: Target::capture(server, primary, profile)?,
+        backups: Vec::new(),
+    };
+    serde_json::to_string(&snapshot).context("Model route binding could not be serialised")
 }
 
 pub(crate) async fn restore(
@@ -108,6 +136,10 @@ pub(crate) async fn restore(
     Ok(active.clone())
 }
 
+pub(crate) async fn store_json(server: &Server, run: &str, bytes: &str) -> Result<bool> {
+    Ok(jeeves_state::runs::store_binding(&server.engine.pool, run, bytes).await?)
+}
+
 pub(crate) async fn pin(
     server: &Server,
     run: &str,
@@ -124,7 +156,7 @@ pub(crate) async fn pin(
         backups,
     };
     let bytes = serde_json::to_string(&snapshot)?;
-    let changed = jeeves_state::runs::store_binding(&server.engine.pool, run, &bytes).await?;
+    let changed = store_json(server, run, &bytes).await?;
     ensure!(changed, "Task model route changed during admission");
     Ok(())
 }

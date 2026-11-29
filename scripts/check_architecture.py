@@ -41,7 +41,7 @@ PRODUCTION = {
     "connector": ("config", "state", "tools"),
     "capability": ("engine", "tools", "verification", "state"),
     "runtime": ("config", "engine", "loop", "memory", "protocol", "provider", "state", "tools", "verification", "workspace"),
-    "harness": ("agent", "capability", "config", "engine", "loop", "protocol", "provider", "runtime", "state", "tools", "verification"),
+    "harness": ("agent", "capability", "config", "engine", "loop", "memory", "protocol", "provider", "runtime", "state", "tools", "verification"),
     "research": ("workspace",),
     "document-pack": ("verification",),
     "research-pack": ("capability", "engine", "protocol", "state", "tools", "verification"),
