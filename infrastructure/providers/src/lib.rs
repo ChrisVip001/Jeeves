@@ -22,10 +22,12 @@ pub mod error;
 pub mod fallback;
 pub mod image_meta;
 pub mod mock;
+pub mod models_admin;
 pub mod openai;
 pub mod responses;
 pub mod retry;
 pub mod routing;
+pub mod run_routes;
 pub mod sse;
 pub mod tokens;
 

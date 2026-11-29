@@ -103,6 +103,7 @@ pub(crate) struct HostConfig {
     /// What the host booted with and what it attached: settings, models, tools and executors.
     pub(crate) settings: Arc<RwLock<Settings>>,
     pub(crate) boot_settings: Arc<Settings>,
+    pub(crate) capacity_changed: tokio::sync::watch::Sender<()>,
     pub(crate) resolved: Arc<RwLock<Option<Resolved>>>,
     /// Multiple model profiles (`<home>/models.json`) and the credentials backend (see models.rs).
     /// Switching models = edit here + re-resolve the provider, no restart.
@@ -176,6 +177,17 @@ impl HostConfig {
             .resolved
             .write()
             .expect("the resolved lock should not be poisoned") = resolved;
+    }
+
+    pub(crate) fn set_settings_only(&self, settings: Settings) {
+        *self
+            .settings
+            .write()
+            .expect("the settings lock should not be poisoned") = settings;
+    }
+
+    pub(crate) fn notify_capacity(&self) {
+        self.capacity_changed.send_replace(());
     }
 }
 

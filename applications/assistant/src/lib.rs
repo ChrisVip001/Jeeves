@@ -1,4 +1,5 @@
 //! Product routing of one human message. The host supplies activated capability commands and executes the result.
+pub mod admin;
 pub mod completion_delivery;
 pub mod connector_settings;
 pub mod connector_wait;

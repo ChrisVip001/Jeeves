@@ -301,6 +301,7 @@ impl Server {
             secrets.clone(),
             approvals.clone(),
         ));
+        let capacity_changed = tokio::sync::watch::channel(()).0;
         let mut server = Self {
             engine: EngineHandles {
                 facts,
@@ -323,7 +324,7 @@ impl Server {
             },
             sessions: SessionControls {
                 turns: Default::default(),
-                capacity_changed: tokio::sync::watch::channel(()).0,
+                capacity_changed: capacity_changed.clone(),
                 approvals,
                 push,
                 todo,
@@ -338,6 +339,7 @@ impl Server {
             },
             host: HostConfig {
                 boot_settings,
+                capacity_changed,
                 browser,
                 permissions,
                 memory_worker: None,
