@@ -1,10 +1,10 @@
 //! Dispatch only completion receipts committed with their task status.
-use crate::Server;
+use crate::host::AssistantHost;
 use jeeves_state::completions::Completions;
 use jeeves_tools::notify::{Notifier, NotifyEvent};
 use std::sync::Arc;
 
-pub(crate) fn approval_decisions(
+pub fn approval_decisions(
     rows: Option<Vec<jeeves_state::completions::ReceiptApproval>>,
 ) -> Option<Vec<jeeves_protocol::ReceiptApproval>> {
     rows.map(|rows| {
@@ -18,7 +18,7 @@ pub(crate) fn approval_decisions(
     })
 }
 
-pub(crate) fn start(
+pub fn start(
     rows: &Arc<Completions>,
     notifier: Option<&Arc<dyn Notifier>>,
     lock: &Arc<tokio::sync::Mutex<()>>,
@@ -46,19 +46,15 @@ pub(crate) fn start(
     });
 }
 
-pub(crate) async fn flush(server: &Server) {
-    let _guard = server.engine.completion_lock.lock().await;
-    crate::schedule_output::deliver(
-        &server.engine.completions.schedules(),
-        &server.settings().home,
-    )
-    .await;
-    if let Some(notifier) = &server.host.notifier {
-        deliver(&server.engine.completions, notifier.as_ref()).await;
+pub async fn flush<H: AssistantHost>(host: &H) {
+    let _guard = host.completion_lock().lock().await;
+    crate::schedule_output::deliver(&host.completions().schedules(), &host.settings().home).await;
+    if let Some(notifier) = host.notifier() {
+        deliver(host.completions(), notifier.as_ref()).await;
     }
 }
 
-pub(crate) async fn deliver(rows: &Completions, notifier: &dyn Notifier) {
+pub async fn deliver(rows: &Completions, notifier: &dyn Notifier) {
     let pending = match rows.pending().await {
         Ok(rows) => rows,
         Err(error) => {

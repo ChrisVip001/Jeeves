@@ -17,9 +17,14 @@
 
 mod agents_md;
 mod approval;
+mod assistant_host;
 mod capability;
 mod command_check;
-mod completion_delivery;
+mod completion_delivery {
+    #[cfg(test)]
+    pub(crate) use jeeves_assistant::completion_delivery::deliver;
+    pub(crate) use jeeves_assistant::completion_delivery::{approval_decisions, flush};
+}
 mod connector_oauth;
 mod connector_settings;
 mod connector_tools;
@@ -62,10 +67,6 @@ mod task;
 mod task_binding;
 mod trace;
 mod turn;
-mod schedule_output {
-    pub(crate) use jeeves_assistant::schedule_output::deliver;
-}
-
 mod wake {
     pub(crate) use jeeves_assistant::wake::{Wake, reconcile_unsettled_schedules};
 }

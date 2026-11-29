@@ -4,6 +4,7 @@ use crate::{
     subagent,
 };
 use anyhow::Result;
+use jeeves_assistant::extension::{AssistantExtension, DefaultAssistant};
 use jeeves_config::Settings;
 use jeeves_state::{Chat, Episodes, Facts};
 use sqlx::sqlite::SqlitePool;
@@ -310,18 +311,13 @@ impl Server {
         };
         configure(&mut server);
         server.restore_tasks().await;
-        crate::completion_delivery::start(
-            &server.engine.completions,
-            server.host.notifier.as_ref(),
-            &server.engine.completion_lock,
-            server.settings().home,
-        );
+        DefaultAssistant.start_completion_delivery(&server);
         server
     }
 
     /// Flush already committed production receipts; this grants no execution capability.
     pub async fn flush_completion_notices(&self) {
-        crate::completion_delivery::flush(self).await;
+        DefaultAssistant.flush_completions(self).await;
     }
 
     /// Boot restore for long tasks (migrations 0014 + 0017), in dependency order:

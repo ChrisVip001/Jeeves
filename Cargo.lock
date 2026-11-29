@@ -1418,10 +1418,13 @@ version = "0.18.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "jeeves-config",
  "jeeves-engine",
  "jeeves-engine-local",
+ "jeeves-protocol",
  "jeeves-runtime",
  "jeeves-state",
+ "jeeves-tools",
  "serde_json",
  "sqlx",
  "tempfile",
