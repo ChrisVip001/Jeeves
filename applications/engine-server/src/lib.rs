@@ -71,7 +71,6 @@ mod run_route;
 mod scheduler;
 mod server;
 mod stdio;
-mod subagent;
 mod task;
 mod task_binding;
 mod trace;
@@ -121,8 +120,8 @@ pub fn attach_scheduler(host: Box<dyn jeeves_assistant::host::AssistantHost>) {
 pub fn attach_scheduler(_host: ()) {}
 pub use server::events::{EventSink, Frame};
 pub use server::open;
+pub(crate) use server::tools::enabled_tools;
 pub(crate) use server::tools::{BuiltinTools, builtin_tools};
-pub(crate) use server::tools::{Injections, enabled_tools, tool_ctx, tool_result_budget};
 pub use stdio::run_stdio;
 pub use turn::run_turn;
 

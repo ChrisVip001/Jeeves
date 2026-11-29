@@ -1,7 +1,5 @@
 use jeeves_config::Settings;
-pub(crate) use jeeves_runtime::tools::{
-    Injections, enabled_tools, exec_policy, tool_ctx, tool_result_budget,
-};
+pub(crate) use jeeves_runtime::tools::{Injections, enabled_tools, exec_policy, tool_ctx};
 use jeeves_tools::ToolCtx;
 use jeeves_tools::ToolRegistry;
 use std::path::PathBuf;

@@ -79,7 +79,7 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 装配、操作核对）；`task/` 是独立任务 worker；`interaction/` 是主会话入口；`scheduler/` 触发
 定时任务；`responsibility/` 是持久化的周期工作引擎——审阅后的计划、触发器与动作适配器、
 事件准入和共享运行 worker；`memory_worker.rs`、`ledger_writer.rs`、`memory_center.rs` 分别是
-后台记忆 worker、账本写入器和记忆中心的只读面。`jeeves-runtime` 拥有后台任务（`jobs.rs`、`jobs_buffer.rs`、`jobs_worktree.rs` 与 `job_delivery.rs`）：服务端只注入一个不透明的 execution-owner 句柄，并注册得到的 `JobRegistry`。它也拥有审批桥（`approval.rs`）：宿主注入审批出口与可选推送适配器，协议投递与设备传输仍留在 `applications/engine-server`。项目指令发现（`agents_md.rs`）与回合到账本投影（`ledger_writer.rs`）同样归它所有。状态访问归 `jeeves-state` 所有：生产 SQL 在其类型化模块中，本 crate 只保留协议视图、凭据库事务与进程编排。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
+后台记忆 worker、账本写入器和记忆中心的只读面。`jeeves-runtime` 拥有后台任务（`jobs.rs`、`jobs_buffer.rs`、`jobs_worktree.rs` 与 `job_delivery.rs`）：服务端只注入一个不透明的 execution-owner 句柄，并注册得到的 `JobRegistry`。它也拥有审批桥（`approval.rs`）：宿主注入审批出口与可选推送适配器，协议投递与设备传输仍留在 `applications/engine-server`。项目指令发现（`agents_md.rs`）与回合到账本投影（`ledger_writer.rs`）同样归它所有。`jeeves-harness` 拥有委派子代理循环（`subagent.rs`）；宿主通过 `SubagentHost` 注入工具组装与系统提示词文本。状态访问归 `jeeves-state` 所有：生产 SQL 在其类型化模块中，本 crate 只保留协议视图、凭据库事务与进程编排。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
 
 ## crate 依赖图
 

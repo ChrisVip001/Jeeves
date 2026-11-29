@@ -1,17 +1,67 @@
 use super::context::{EngineHandles, HostConfig, SessionControls};
 use crate::{
     BuiltinTools, EventSink, Server, builtin_tools, lock, memory_worker, models, resources,
-    subagent,
 };
 use anyhow::Result;
 #[cfg(feature = "assistant")]
 use jeeves_assistant::extension::{AssistantExtension, DefaultAssistant};
 use jeeves_config::Settings;
+use jeeves_harness::subagent::{Delegated, SubagentHost};
+use jeeves_provider::Resolved;
 use jeeves_state::{Chat, Episodes, Facts};
+use jeeves_tools::ToolRegistry;
 use sqlx::sqlite::SqlitePool;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
 use tokio::sync::Mutex as AsyncMutex;
+
+struct RuntimeSubagentHost {
+    mcp: Arc<super::mcp_live::McpLive>,
+}
+
+impl SubagentHost for RuntimeSubagentHost {
+    fn child_tools(
+        &self,
+        tools: &ToolRegistry,
+        home: &Path,
+        settings: &Settings,
+        readonly: bool,
+    ) -> ToolRegistry {
+        let tools = crate::connector_settings::apply(home, &self.mcp.apply(tools));
+        let child = jeeves_runtime::tools::enabled_tools(&tools, settings)
+            .without(jeeves_tools::subagent::NAME)
+            .without("todo_write");
+        if readonly { child.readonly() } else { child }
+    }
+
+    fn system_prompt(
+        &self,
+        home: &Path,
+        settings: &Settings,
+        resolved: &Resolved,
+        tools_available: bool,
+    ) -> (Option<String>, String) {
+        let soul = crate::turn::load_soul(
+            home,
+            crate::turn::thin_soul_for(&settings.soul_mode, &resolved.provider_id),
+        );
+        let prompt = crate::turn::build_system(crate::turn::PromptParts {
+            soul: &soul,
+            model: &resolved.model,
+            provider: &resolved.provider_id,
+            memory: "",
+            memory_index: None,
+            skill_index: None,
+            skills: "",
+            todo: None,
+            summary: None,
+            instructions: None,
+            capabilities: crate::turn::capability_note(settings, tools_available).as_deref(),
+        });
+        (Some(prompt.stable), prompt.tail)
+    }
+}
 
 impl Server {
     /// Start the background memory worker on this server (idempotent).
@@ -231,18 +281,16 @@ impl Server {
         tools.register(jeeves_tools::todo::todo_write(todo.clone()));
 
         {
-            tools.register_exclusive(jeeves_tools::subagent::delegate_task(Arc::new(
-                subagent::Delegated {
-                    tools: Arc::new(tools.clone()),
-                    mcp: mcp.clone(),
-                    facts: facts.clone(),
-                    episodes: episodes.clone(),
-                    chat: chat.clone(),
-                    settings: settings.clone(),
-                    resolved: resolved.clone(),
-                    catalog: catalog.clone(),
-                },
-            )));
+            tools.register_exclusive(jeeves_tools::subagent::delegate_task(Arc::new(Delegated {
+                tools: Arc::new(tools.clone()),
+                host: Arc::new(RuntimeSubagentHost { mcp: mcp.clone() }),
+                facts: facts.clone(),
+                episodes: episodes.clone(),
+                chat: chat.clone(),
+                settings: settings.clone(),
+                resolved: resolved.clone(),
+                catalog: catalog.clone(),
+            })));
         }
 
         let approvals = Arc::new(Mutex::new(HashMap::new()));

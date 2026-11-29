@@ -1,7 +1,7 @@
 //! The subagent's executor.
 //!
-//! It lives at this layer because it needs the model, state handles, and tool table — `jeeves-tools`
-//! only knows the `SubagentRunner` trait (the dependency direction cannot be reversed: loop depends on tools).
+//! The harness owns the subagent loop; the host supplies only tool assembly and prompt text.
+//! `jeeves-tools` knows the `SubagentRunner` trait, so the dependency direction stays one-way.
 //!
 //! Differences from the parent turn, spelled out one by one:
 //!
@@ -18,11 +18,15 @@
 //! a turn arriving after `config/write` switches providers, or after `install_provider` in tests,
 //! must use the **current** client — capturing a snapshot from startup is a silent trap.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use jeeves_config::Settings;
 use jeeves_provider::Resolved;
+use jeeves_runtime::{
+    meter,
+    tools::{Injections, tool_ctx, tool_result_budget},
+};
 use jeeves_state::{Chat, Episodes, Facts};
 use jeeves_tools::{BoxFut, ToolRegistry, subagent::SubagentRunner};
 use serde_json::Value;
@@ -33,17 +37,36 @@ const SUBAGENT_TOKEN_BUDGET: Option<usize> = Some(120_000);
 /// Distinguishes subagents spawned within the same millisecond (a batch spawns up to four).
 static SUBAGENT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-pub(crate) struct Delegated {
+/// Host capabilities needed by one delegated run.
+pub trait SubagentHost: Send + Sync {
+    fn child_tools(
+        &self,
+        tools: &ToolRegistry,
+        home: &Path,
+        settings: &Settings,
+        readonly: bool,
+    ) -> ToolRegistry;
+
+    fn system_prompt(
+        &self,
+        home: &Path,
+        settings: &Settings,
+        resolved: &Resolved,
+        tools_available: bool,
+    ) -> (Option<String>, String);
+}
+
+pub struct Delegated {
     /// A copy of the parent turn's tool table (already without `delegate_task`).
-    pub(crate) tools: Arc<ToolRegistry>,
-    pub(crate) mcp: Arc<crate::server::mcp_live::McpLive>,
-    pub(crate) facts: Facts,
-    pub(crate) episodes: Episodes,
-    pub(crate) chat: Chat,
+    pub tools: Arc<ToolRegistry>,
+    pub host: Arc<dyn SubagentHost>,
+    pub facts: Facts,
+    pub episodes: Episodes,
+    pub chat: Chat,
     /// Settings and model handles shared with `Server` (read at runtime; see module docs).
-    pub(crate) settings: Arc<RwLock<Settings>>,
-    pub(crate) resolved: Arc<RwLock<Option<Resolved>>>,
-    pub(crate) catalog: Arc<jeeves_provider::catalog::Catalog>,
+    pub settings: Arc<RwLock<Settings>>,
+    pub resolved: Arc<RwLock<Option<Resolved>>>,
+    pub catalog: Arc<jeeves_provider::catalog::Catalog>,
 }
 
 /// What gets fed to the subagent this time.
@@ -124,7 +147,7 @@ impl SubagentRunner for Delegated {
         readonly: bool,
     ) -> BoxFut {
         let tools = self.tools.clone();
-        let mcp = self.mcp.clone();
+        let host = self.host.clone();
         let settings = self.settings.clone();
         let resolved = self.resolved.clone();
         let facts = self.facts.clone();
@@ -149,40 +172,14 @@ impl SubagentRunner for Delegated {
                 .expect("the settings lock should not be poisoned")
                 .clone();
             let home: PathBuf = settings.home.clone();
-            let tools = crate::connector_settings::apply(&home, &mcp.apply(&tools));
-
-            let child_tools = crate::enabled_tools(&tools, &settings)
-                .without(jeeves_tools::subagent::NAME)
-                .without("todo_write");
-            let child_tools = if readonly {
-                child_tools.readonly()
-            } else {
-                child_tools
-            };
-
-            let soul = crate::turn::load_soul(
+            let child_tools = host.child_tools(&tools, &home, &settings, readonly);
+            let (system_prefix, prompt_tail) = host.system_prompt(
                 &home,
-                crate::turn::thin_soul_for(&settings.soul_mode, &resolved.provider_id),
+                &settings,
+                &resolved,
+                !child_tools.schemas().is_empty(),
             );
-            let prompt = crate::turn::build_system(crate::turn::PromptParts {
-                soul: &soul,
-                model: &resolved.model,
-                provider: &resolved.provider_id,
-                memory: "",
-                memory_index: None,
-                skill_index: None,
-                skills: "",
-                todo: None,
-                summary: None,
-                instructions: None,
-                capabilities: crate::turn::capability_note(
-                    &settings,
-                    !child_tools.schemas().is_empty(),
-                )
-                .as_deref(),
-            });
-            let system_prefix = Some(prompt.stable);
-            let system = prompt.tail
+            let system = prompt_tail
                 + "\n\nYou are a subagent: do the one task below and answer with the \
                    conclusion only. Whoever asked cannot see your steps, and you cannot ask \
                    follow-up questions."
@@ -213,7 +210,7 @@ impl SubagentRunner for Delegated {
                 parent.task_run_id.is_none() || owner_turn.is_some(),
                 "Missing parent execution for delegated request"
             );
-            let resolved = crate::turn::meter::metered(
+            let resolved = meter::metered(
                 &chat.pool(),
                 &resolved,
                 &parent.session_id,
@@ -221,12 +218,12 @@ impl SubagentRunner for Delegated {
                 parent.task_run_id.as_deref(),
                 "delegation",
             );
-            let mut ctx = crate::tool_ctx(
+            let mut ctx = tool_ctx(
                 &facts,
                 &episodes,
                 &chat,
                 &home,
-                crate::Injections {
+                Injections {
                     session_id: child_session.clone(),
                     cwd,
                     jobs: None,
@@ -236,7 +233,7 @@ impl SubagentRunner for Delegated {
             );
 
             ctx.worktree = worktree;
-            let budget = crate::tool_result_budget(&settings);
+            let budget = tool_result_budget(&settings);
             let context_window = settings.context_window.unwrap_or(resolved.context_window());
             let output_ceiling =
                 catalog.output_ceiling(&resolved.provider_id, &resolved.model, settings.max_tokens);

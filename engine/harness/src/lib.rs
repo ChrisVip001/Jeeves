@@ -7,5 +7,6 @@ pub mod planning;
 mod progress;
 pub mod round;
 pub mod round_ledger;
+pub mod subagent;
 
 pub use round::{Reasoning, Round, RoundResult, budget_tokens};

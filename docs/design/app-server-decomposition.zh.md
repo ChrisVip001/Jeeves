@@ -4,7 +4,7 @@
 
 本文档定义如何将 `applications/engine-server`（`jeeves-app-server`）拆解为薄 JSON-RPC 宿主，使其与 [architecture.zh.md](../architecture.zh.md) 以及 `Codex app-server`、`OpenCode`、`pi` 的分层原则保持一致。
 
-**状态。** 阶段 1 与阶段 2 已在 `codex/architecture-2-execution` 落地。端宿主（任务浏览器、所选 Mac 窗口、配对设备与审批推送）位于 `hosts/`，不再接收 `&Server`；`image_meta` 已在 `jeeves-provider`。110 个 RPC 方法全部经 `rpc/` 下的域薄文件路由，每个文件不超过 150 行，只做解析—调用—响应。`Server` 由 `server/context.rs` 的 `EngineHandles`、`SessionControls`、`HostConfig` 组成；模型、能力与连接器处理器已改为只接收所需切片的领域函数，仅在 CLI 仍需处保留薄委托。所有生产 SQL 语句均已在 `jeeves-state` 中，只有测试夹具自行建行。阶段 3b–3d 已落地：完成回执投递、周期职责与常驻调度器已迁入 `applications/assistant`，并通过 `AssistantExtension` 配合窄化的 `AssistantHost`/`EventOutlet` 注入挂载。`assistant` Cargo feature 默认开启；使用 `--no-default-features` 时，`engine/*`、`applications/engine-local` 与无头 `applications/engine-server`（Session/Turn/Task/Memory JSON-RPC）均可在不链接产品 crate 的情况下编译。由助理 feature 控制的主聊天交互、文档交付与待审批辅助模块仍留在 `applications/engine-server`，是阶段 3 的剩余迁移。阶段 4 已开始：`jobs.rs`、`jobs_buffer.rs`、`jobs_worktree.rs`、`job_delivery.rs` 及其测试已迁入 `jeeves-runtime`，宿主仅注入不透明的 execution-owner 句柄；`approval.rs` 也已迁入 `jeeves-runtime`，并通过注入的审批出口与推送 trait 与宿主交互；随后 `agents_md.rs` 与 `ledger_writer.rs` 也完成下沉。剩余的 `turn/`、通用 `task/`、`subagent`/`resume` 下沉与双端宿主统一仍未完成。下文第 1–4 节描述的是起始基线与计划。
+**状态。** 阶段 1 与阶段 2 已在 `codex/architecture-2-execution` 落地。端宿主（任务浏览器、所选 Mac 窗口、配对设备与审批推送）位于 `hosts/`，不再接收 `&Server`；`image_meta` 已在 `jeeves-provider`。110 个 RPC 方法全部经 `rpc/` 下的域薄文件路由，每个文件不超过 150 行，只做解析—调用—响应。`Server` 由 `server/context.rs` 的 `EngineHandles`、`SessionControls`、`HostConfig` 组成；模型、能力与连接器处理器已改为只接收所需切片的领域函数，仅在 CLI 仍需处保留薄委托。所有生产 SQL 语句均已在 `jeeves-state` 中，只有测试夹具自行建行。阶段 3b–3d 已落地：完成回执投递、周期职责与常驻调度器已迁入 `applications/assistant`，并通过 `AssistantExtension` 配合窄化的 `AssistantHost`/`EventOutlet` 注入挂载。`assistant` Cargo feature 默认开启；使用 `--no-default-features` 时，`engine/*`、`applications/engine-local` 与无头 `applications/engine-server`（Session/Turn/Task/Memory JSON-RPC）均可在不链接产品 crate 的情况下编译。由助理 feature 控制的主聊天交互、文档交付与待审批辅助模块仍留在 `applications/engine-server`，是阶段 3 的剩余迁移。阶段 4 已开始：`jobs.rs`、`jobs_buffer.rs`、`jobs_worktree.rs`、`job_delivery.rs` 及其测试已迁入 `jeeves-runtime`，宿主仅注入不透明的 execution-owner 句柄；`approval.rs` 也已迁入 `jeeves-runtime`，并通过注入的审批出口与推送 trait 与宿主交互；随后 `agents_md.rs` 与 `ledger_writer.rs` 也完成下沉；`subagent.rs` 现在位于 `jeeves-harness`，通过 `SubagentHost` 注入工具组装与提示词文本。剩余的 `turn/`、通用 `task/`、`resume` 下沉与双端宿主统一仍未完成。下文第 1–4 节描述的是起始基线与计划。
 
 ## 1. 现状基线与核心瓶颈
 
@@ -83,7 +83,7 @@ applications/engine-server/src/
 * 让 `applications/engine-local` 与 `applications/engine-server` 共用同一套底层回合/任务引擎；将 `evaluation/runner`（`jeeves-eval`）中纯引擎不变量的评测从 `jeeves-app-server` 解耦。
 * **阶段验收**：`applications/engine-server` 收敛为 ~1,500–2,000 生产行的薄 JSON-RPC 宿主；`check_architecture.py` 强制锁定全仓单向分层边界。
 
-已落地：后台任务注册表、有界环形缓冲、工作树证据采集、完成回执投递及其测试已迁入 `jeeves-runtime`。`applications/engine-server` 现在构造 runtime 的 `Jobs`，并注入类型擦除的 execution-owner 句柄，而不再把自己的 `DaemonLock` 类型借给引擎层。审批桥随后下沉，`ApprovalSink` 与 `ApprovalPush` 只承载它需要的宿主能力。项目指令发现与账本投影连同测试原样迁入。
+已落地：后台任务注册表、有界环形缓冲、工作树证据采集、完成回执投递及其测试已迁入 `jeeves-runtime`。`applications/engine-server` 现在构造 runtime 的 `Jobs`，并注入类型擦除的 execution-owner 句柄，而不再把自己的 `DaemonLock` 类型借给引擎层。审批桥随后下沉，`ApprovalSink` 与 `ApprovalPush` 只承载它需要的宿主能力。项目指令发现与账本投影连同测试原样迁入。子代理循环迁入 `jeeves-harness`，`SubagentHost` 只提供宿主拥有的工具与提示词装配。
 
 ## 5. 迁移期间的不可变约束
 
