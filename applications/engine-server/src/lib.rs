@@ -15,7 +15,6 @@
 //! It can start even without a configured key: memory and session methods work as usual, only `turn/*`
 //! reports PROVIDER_ERROR, telling the caller where to get a key.
 
-mod agents_md;
 #[cfg(feature = "assistant")]
 mod assistant_host;
 mod capability;
@@ -45,7 +44,6 @@ mod rpc;
 pub use headless::{MAIN_SESSION, main_session};
 #[cfg(feature = "assistant")]
 pub use interaction::{MAIN_SESSION, main_session, submit_main};
-mod ledger_writer;
 /// Guardian lock: only one app-server per home (`jeeves_app_server::lock`).
 pub mod lock;
 mod mcp_renewal;
@@ -110,7 +108,7 @@ use jeeves_loop::{Interrupt, Steering};
 use server::{EngineHandles, HostConfig, SessionControls};
 use std::sync::{Arc, Mutex};
 
-pub(crate) use jeeves_runtime::approval;
+pub(crate) use jeeves_runtime::{agents_md, approval, ledger_writer};
 pub use rpc::handle;
 #[cfg(feature = "assistant")]
 pub use scheduler::acknowledge as acknowledge_schedule;

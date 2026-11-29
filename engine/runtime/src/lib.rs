@@ -1,4 +1,5 @@
 //! Deterministic runtime control: lifecycle, checkpoints, recovery, permissions, and metering.
+pub mod agents_md;
 pub mod approval;
 pub mod checkpoint;
 pub mod command_check;
@@ -8,6 +9,7 @@ mod job_delivery;
 pub mod jobs;
 #[cfg(test)]
 mod jobs_tests;
+pub mod ledger_writer;
 pub mod lifecycle;
 pub mod meter;
 pub mod model;
