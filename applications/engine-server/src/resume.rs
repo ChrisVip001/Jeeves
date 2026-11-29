@@ -21,9 +21,9 @@ mod evidence;
 mod ownership;
 mod startup;
 
-pub use startup::reconcile;
 #[cfg(test)]
-pub(crate) use startup::{age_minutes, humanize};
+pub(crate) use jeeves_runtime::resume_timing::{age_minutes, humanize};
+pub use startup::reconcile;
 
 #[cfg(not(feature = "assistant"))]
 use crate::headless as interaction;

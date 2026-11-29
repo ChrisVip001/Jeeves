@@ -1,5 +1,6 @@
 use super::resume_turn;
 use crate::{EventSink, Server};
+use jeeves_runtime::resume_timing::{age_minutes, humanize};
 
 /// Resume every `open` checkpoint. Called once per transport start; each resume runs as its
 /// own task, so one broken turn never blocks the others (or the request loop).
@@ -94,27 +95,5 @@ pub async fn reconcile(server: &Server, sink: &EventSink) {
         let server = server.clone();
         let sink = sink.clone();
         tokio::spawn(async move { resume_turn(&server, &sink, row, None).await });
-    }
-}
-
-/// How long ago the checkpoint was written, in minutes — `None` when the stamp is unreadable.
-///
-/// `updated_at` comes from SQLite's `datetime('now')`: UTC, second resolution, no zone
-/// marker. A stamp we cannot parse is **not** treated as stale: refusing to resume costs
-/// the human work they asked for, while resuming is exactly what the old rule did. Unknown
-/// is a reason to be loud on stderr, not a reason to throw a turn away.
-pub(crate) fn age_minutes(updated_at: &str, now: chrono::NaiveDateTime) -> Option<i64> {
-    let at = chrono::NaiveDateTime::parse_from_str(updated_at.trim(), "%Y-%m-%d %H:%M:%S").ok()?;
-    Some((now - at).num_minutes())
-}
-
-/// 90 → `1 hour`, 3000 → `2 days`. Rounded down on purpose: "2 days ago" must not read as 1.
-pub(crate) fn humanize(minutes: i64) -> String {
-    if minutes >= 1_440 {
-        format!("{} days", minutes / 1_440)
-    } else if minutes >= 60 {
-        format!("{} hours", minutes / 60)
-    } else {
-        format!("{} minutes", minutes.max(0))
     }
 }

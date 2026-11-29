@@ -16,6 +16,7 @@ pub mod model;
 pub mod permissions;
 pub mod recovery;
 pub mod restore;
+pub mod resume_timing;
 pub mod revisions;
 pub mod runtime_engine;
 pub mod settlement;
