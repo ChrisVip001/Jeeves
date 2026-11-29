@@ -1,5 +1,5 @@
 use crate::{EventSink, Server};
-use jeeves_provider::{ContentBlock, Message, Role};
+use jeeves_infra::provider::{ContentBlock, Message, Role};
 use serde_json::json;
 
 async fn fixture(unknown: bool) -> (tempfile::TempDir, Server, jeeves_state::CheckpointRow) {
@@ -80,7 +80,7 @@ async fn fixture(unknown: bool) -> (tempfile::TempDir, Server, jeeves_state::Che
                 tool: "external_write".into(),
                 input_json: "{}".into(),
                 output: (!unknown)
-                    .then(|| jeeves_tools::ToolOutput::success("Observed result".into())),
+                    .then(|| jeeves_infra::tools::ToolOutput::success("Observed result".into())),
             }],
         )
         .await

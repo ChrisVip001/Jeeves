@@ -189,7 +189,7 @@ async fn checkpoint_commits_only_explicit_files_and_never_the_human_branch() {
 
 #[tokio::test]
 async fn automatic_policy_maps_real_execution_boundaries_only_after_human_opt_in() {
-    use jeeves_provider::{Resolved, mock::Mock};
+    use jeeves_infra::provider::{Resolved, mock::Mock};
     let (_home, server, _model) = fixture().await;
     let repo = repo();
     let made = rpc(

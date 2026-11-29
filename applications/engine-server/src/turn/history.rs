@@ -1,6 +1,6 @@
 use crate::Server;
+use jeeves_infra::provider::{ContentBlock, Message, Resolved, Role};
 use jeeves_protocol::{GoalRoundNotification, ServerNotification};
-use jeeves_provider::{ContentBlock, Message, Resolved, Role};
 
 /// One full loop: retrieval gate → system prompt → sliding-window history → THE LOOP.
 ///
@@ -18,14 +18,14 @@ pub(super) const FORCED_RETRY_TURNS: usize = 2;
 /// The summary is generated inside load_history; at budget time it does not exist yet, so it must be set aside up front.
 pub(super) const SUMMARY_RESERVE_TOKENS: usize = 800;
 
-pub(super) use jeeves_react_runtime::budget_tokens;
+pub(super) use jeeves_runtime::budget_tokens;
 
 /// Is this error a "context overflow"? The loop wrapped the provider error in anyhow;
 /// drill down one level here to recognize it — overflow is the only error worth "retry once after compaction".
 pub(super) fn is_context_overflow(error: &anyhow::Error) -> bool {
     error
-        .downcast_ref::<jeeves_provider::ProviderError>()
-        .is_some_and(jeeves_provider::ProviderError::is_context_overflow)
+        .downcast_ref::<jeeves_infra::provider::ProviderError>()
+        .is_some_and(jeeves_infra::provider::ProviderError::is_context_overflow)
 }
 
 /// Emit one goal-loop notification (`GoalRound` is the only answer to "why another round ran").
@@ -102,13 +102,13 @@ pub(super) async fn load_history(
     let ceiling = history_turns.max(0) as usize;
     let window = match window_override {
         Some(forced) => forced,
-        None => ceiling.min(jeeves_memory::compaction::turns_that_fit(
+        None => ceiling.min(jeeves_infra::memory::compaction::turns_that_fit(
             &pairs,
             token_budget,
         )),
     };
 
-    let (summary, compacted) = jeeves_memory::compaction::refresh_with_status(
+    let (summary, compacted) = jeeves_infra::memory::compaction::refresh_with_status(
         chat,
         resolved.client.as_ref(),
         &resolved.small_model,
@@ -195,7 +195,7 @@ pub(super) async fn precompact(server: &Server, resolved: &Resolved, session_id:
 /// `None` folds without writing anything (the old behavior).
 pub(crate) fn fold_tool_activity(
     reply: &str,
-    calls: &[jeeves_evidence::ToolOutcome],
+    calls: &[jeeves_engine::evidence::ToolOutcome],
     spill_dir: Option<&std::path::Path>,
 ) -> String {
     if calls.is_empty() {
@@ -235,16 +235,16 @@ pub(crate) const FOLD_SPILL_CHARS: usize = 2_000;
 
 /// One call, one line: `name(1.2k chars, full output at spill/20261112/exec-….txt: first line…)`.
 pub(super) fn fold_one(
-    call: &jeeves_evidence::ToolOutcome,
+    call: &jeeves_engine::evidence::ToolOutcome,
     spill_dir: Option<&std::path::Path>,
 ) -> String {
     let chars = call.output.chars().count();
     let first = call.output.lines().next().unwrap_or("").trim();
-    let head = jeeves_provider::truncate_chars(first, 160);
+    let head = jeeves_infra::provider::truncate_chars(first, 160);
     let address = match spill_address(&call.output) {
         Some(address) => Some(address.to_string()),
         None if chars > FOLD_SPILL_CHARS => spill_dir.and_then(|dir| {
-            let spilled = jeeves_workspace::spill::spill_text(dir, &call.output, "fold");
+            let spilled = jeeves_state::workspace::spill::spill_text(dir, &call.output, "fold");
             if spilled.is_none() {
                 eprintln!(
                     "(jeeves) could not keep the full output of {} ({chars} chars) for later turns; only its first line survives",
@@ -268,7 +268,7 @@ pub(super) fn fold_one(
 ///
 /// Parsed back out of the text instead of threaded through the loop: the text the model read
 /// is exactly the text folded here, so there is one source of truth and no second field to
-/// keep in sync (`jeeves_tools::spill` writes "... full output at <path>)").
+/// keep in sync (`jeeves_infra::tools::spill` writes "... full output at <path>)").
 pub(super) fn spill_address(output: &str) -> Option<&str> {
     /// The Chinese markers are still here on purpose: ledgers written before the wording was
     /// translated contain them, and a resume re-reads those rows.

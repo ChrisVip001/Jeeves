@@ -1,6 +1,6 @@
 use crate::task::waits::arm;
 use crate::{EventSink, Server};
-use jeeves_provider::{Resolved, mock::Mock};
+use jeeves_infra::provider::{Resolved, mock::Mock};
 use jeeves_state::waits::{JOB_WAIT_REASON, JobWaits};
 use std::sync::Arc;
 
@@ -22,7 +22,7 @@ async fn fixture() -> (Server, Arc<Mock>, tempfile::TempDir) {
         Mock::text("Verified the completed result."),
     ]));
     server.set_resolved(Some(Resolved {
-        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
         vision: false,
         provider_id: "mock".into(),
         client: mock.clone(),
@@ -208,7 +208,7 @@ async fn boot_restores_a_committed_wait_and_continues_after_the_job_finished() {
     jobs.record_started_for_run("job", "s", "background", "output.log", Some("recover-run"))
         .await
         .unwrap();
-    let memory = serde_json::to_string(&vec![jeeves_provider::Message::user_text(
+    let memory = serde_json::to_string(&vec![jeeves_infra::provider::Message::user_text(
         "complete the task",
     )])
     .unwrap();
@@ -248,7 +248,7 @@ async fn boot_restores_a_committed_wait_and_continues_after_the_job_finished() {
     .await;
     let mock = Arc::new(Mock::new(vec![Mock::text("Verified after restart.")]));
     server.set_resolved(Some(Resolved {
-        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
         vision: false,
         provider_id: "mock".into(),
         client: mock.clone(),

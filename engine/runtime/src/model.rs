@@ -3,7 +3,7 @@ use jeeves_config::{
     Settings,
     models::{ModelOrigin, SecretStore, apply_profile, find, read_models},
 };
-use jeeves_provider::{Resolved, catalog::Catalog};
+use jeeves_infra::provider::{Resolved, catalog::Catalog};
 use std::path::Path;
 use std::sync::Arc;
 /// The turn's main model wrapped in the person's fallback chain (`model-routes.json`
@@ -21,7 +21,7 @@ pub fn with_fallback(
         return metered;
     }
     let target = |label: String, resolved: &Resolved, client, rescue_only| {
-        jeeves_provider::fallback::Target {
+        jeeves_infra::provider::fallback::Target {
             label,
             client,
             model: resolved.model.clone(),
@@ -35,7 +35,7 @@ pub fn with_fallback(
             rescue_only,
         }
     };
-    let chain = jeeves_provider::fallback::Fallback::new(
+    let chain = jeeves_infra::provider::fallback::Fallback::new(
         target(
             primary.provider_id.clone(),
             primary,
@@ -79,7 +79,7 @@ impl LocalProfile {
         let entry = catalog
             .lookup(&profile.provider)
             .context("unknown provider")?;
-        let resolved = jeeves_provider::resolve_single_attempt(&settings, &catalog)
+        let resolved = jeeves_infra::provider::resolve_single_attempt(&settings, &catalog)
             .map_err(anyhow::Error::msg)?;
         let route = jeeves_engine::workflow::digest(&[
             domain,

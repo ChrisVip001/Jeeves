@@ -1,5 +1,5 @@
 //! Idle, resident credential maintenance. No turn or business tool is dispatched here.
-use jeeves_mcp::{config::Config, oauth::TokenStore, renewal::refresh};
+use jeeves_infra::mcp::{config::Config, oauth::TokenStore, renewal::refresh};
 use std::{
     collections::{HashMap, HashSet},
     time::Duration,

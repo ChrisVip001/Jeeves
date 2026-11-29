@@ -1359,14 +1359,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
-name = "jeeves-agent"
-version = "0.18.0"
-dependencies = [
- "jeeves-provider",
- "serde_json",
-]
-
-[[package]]
 name = "jeeves-app-server"
 version = "0.18.0"
 dependencies = [
@@ -1378,28 +1370,15 @@ dependencies = [
  "chrono-tz",
  "futures-util",
  "iana-time-zone",
- "jeeves-agent",
  "jeeves-assistant",
+ "jeeves-capabilities",
  "jeeves-config",
- "jeeves-connector",
- "jeeves-document-pack",
  "jeeves-engine",
  "jeeves-engine-local",
- "jeeves-evidence",
- "jeeves-loop",
- "jeeves-mcp",
- "jeeves-memory",
+ "jeeves-infra",
  "jeeves-protocol",
- "jeeves-provider",
- "jeeves-react-runtime",
- "jeeves-records-pack",
- "jeeves-research",
- "jeeves-research-pack",
- "jeeves-schedule",
+ "jeeves-runtime",
  "jeeves-state",
- "jeeves-tools",
- "jeeves-verification",
- "jeeves-workspace",
  "reqwest",
  "ring",
  "serde",
@@ -1415,6 +1394,24 @@ name = "jeeves-assistant"
 version = "0.18.0"
 
 [[package]]
+name = "jeeves-capabilities"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "deunicode",
+ "jeeves-engine",
+ "jeeves-infra",
+ "jeeves-state",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "jeeves-cli"
 version = "0.18.0"
 dependencies = [
@@ -1422,17 +1419,11 @@ dependencies = [
  "chrono",
  "jeeves-app-server",
  "jeeves-config",
- "jeeves-connector",
  "jeeves-engine-local",
  "jeeves-eval",
- "jeeves-mcp",
- "jeeves-memory",
- "jeeves-ops",
+ "jeeves-infra",
  "jeeves-protocol",
- "jeeves-provider",
  "jeeves-state",
- "jeeves-tools",
- "jeeves-workspace",
  "reqwest",
  "serde_json",
  "tempfile",
@@ -1453,46 +1444,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "jeeves-connector"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "async-imap",
- "chrono",
- "chrono-tz",
- "futures-util",
- "icalendar",
- "jeeves-config",
- "jeeves-state",
- "jeeves-tools",
- "lettre",
- "mailparse",
- "reqwest",
- "rrule",
- "rustls",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "tokio",
- "tokio-rustls",
- "webpki-roots",
-]
-
-[[package]]
-name = "jeeves-document-pack"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "jeeves-verification",
- "serde_json",
-]
-
-[[package]]
 name = "jeeves-engine"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "serde",
  "serde_json",
  "sha2",
@@ -1505,12 +1461,9 @@ dependencies = [
  "anyhow",
  "jeeves-config",
  "jeeves-engine",
- "jeeves-loop",
- "jeeves-mcp",
- "jeeves-provider",
- "jeeves-react-runtime",
+ "jeeves-infra",
+ "jeeves-runtime",
  "jeeves-state",
- "jeeves-tools",
  "serde",
  "serde_json",
  "sqlx",
@@ -1526,98 +1479,52 @@ dependencies = [
  "chrono",
  "jeeves-app-server",
  "jeeves-config",
- "jeeves-memory",
- "jeeves-protocol",
- "jeeves-provider",
- "jeeves-state",
- "jeeves-tools",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "jeeves-evidence"
-version = "0.18.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "jeeves-loop"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "jeeves-engine",
- "jeeves-evidence",
- "jeeves-provider",
- "jeeves-state",
- "jeeves-tool-port",
- "jeeves-tools",
- "jeeves-workspace",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "jeeves-mcp"
-version = "0.18.0"
-dependencies = [
- "anyhow",
+ "jeeves-infra",
  "jeeves-protocol",
  "jeeves-state",
- "jeeves-tools",
- "jeeves-workspace",
- "reqwest",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "tokio",
 ]
 
 [[package]]
-name = "jeeves-memory"
+name = "jeeves-infra"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "async-imap",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
  "chrono",
- "jeeves-provider",
+ "chrono-tz",
+ "futures-util",
+ "getrandom 0.3.4",
+ "icalendar",
+ "jeeves-config",
+ "jeeves-engine",
+ "jeeves-protocol",
  "jeeves-state",
+ "jsonschema",
+ "lettre",
+ "mailparse",
  "reqwest",
+ "ring",
+ "rrule",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
  "sqlx",
  "tempfile",
+ "thiserror 2.0.20",
+ "tiktoken-rs",
  "tokio",
-]
-
-[[package]]
-name = "jeeves-ops"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "axum",
- "chrono",
- "futures-util",
- "getrandom 0.3.4",
- "jeeves-config",
- "jeeves-connector",
- "jeeves-mcp",
- "jeeves-memory",
- "jeeves-protocol",
- "reqwest",
- "ring",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
+ "tokio-rustls",
  "tower",
  "tower-http",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -1637,91 +1544,21 @@ name = "jeeves-protocol-noop-macros"
 version = "0.18.0"
 
 [[package]]
-name = "jeeves-provider"
-version = "0.18.0"
-dependencies = [
- "bytes",
- "chrono",
- "futures-util",
- "jeeves-config",
- "jeeves-protocol",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror 2.0.20",
- "tiktoken-rs",
- "tokio",
-]
-
-[[package]]
-name = "jeeves-react-runtime"
+name = "jeeves-runtime"
 version = "0.18.0"
 dependencies = [
  "anyhow",
- "jeeves-agent",
+ "jeeves-capabilities",
  "jeeves-config",
  "jeeves-engine",
- "jeeves-evidence",
- "jeeves-loop",
+ "jeeves-infra",
  "jeeves-protocol",
- "jeeves-provider",
- "jeeves-research-pack",
  "jeeves-state",
- "jeeves-tools",
- "jeeves-verification",
  "serde",
  "serde_json",
  "sqlx",
  "tempfile",
  "tokio",
-]
-
-[[package]]
-name = "jeeves-records-pack"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "chrono",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "jeeves-research"
-version = "0.18.0"
-dependencies = [
- "chrono",
- "jeeves-workspace",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "jeeves-research-pack"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "chrono",
- "deunicode",
- "jeeves-evidence",
- "jeeves-state",
- "jeeves-tools",
- "regex",
- "serde",
- "serde_json",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "jeeves-schedule"
-version = "0.18.0"
-dependencies = [
- "chrono",
- "serde",
 ]
 
 [[package]]
@@ -1740,70 +1577,12 @@ dependencies = [
  "anyhow",
  "chrono",
  "jeeves-engine",
- "jeeves-evidence",
- "jeeves-workspace",
  "serde",
  "serde_json",
  "sha2",
  "sqlx",
  "tempfile",
  "tokio",
-]
-
-[[package]]
-name = "jeeves-tool-port"
-version = "0.18.0"
-dependencies = [
- "jeeves-evidence",
- "jeeves-provider",
- "serde_json",
-]
-
-[[package]]
-name = "jeeves-tools"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "chrono",
- "jeeves-evidence",
- "jeeves-memory",
- "jeeves-protocol",
- "jeeves-provider",
- "jeeves-schedule",
- "jeeves-state",
- "jeeves-tool-port",
- "jeeves-workspace",
- "jsonschema",
- "reqwest",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "jeeves-verification"
-version = "0.18.0"
-dependencies = [
- "jeeves-protocol",
- "jeeves-research",
- "jeeves-state",
- "jeeves-workspace",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "jeeves-workspace"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "chrono",
- "sha2",
- "tempfile",
 ]
 
 [[package]]

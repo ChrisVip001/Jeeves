@@ -1,8 +1,8 @@
 use super::FinishedTurn;
 use crate::{EventSink, Server, dispatch::internal};
 use jeeves_protocol::{ErrorObject, ServerNotification, TurnSuspendedNotification};
-pub(super) use jeeves_react_runtime::settlement::Settlement;
-use jeeves_react_runtime::settlement::{Outcome, settle};
+pub(super) use jeeves_runtime::settlement::Settlement;
+use jeeves_runtime::settlement::{Outcome, settle};
 
 pub(super) async fn settle_task(
     server: &Server,

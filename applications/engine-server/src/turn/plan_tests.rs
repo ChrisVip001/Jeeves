@@ -1,4 +1,4 @@
-use jeeves_react_runtime::planning::{self as plan, Plan};
+use jeeves_runtime::planning::{self as plan, Plan};
 use jeeves_state::Steps;
 
 #[tokio::test]

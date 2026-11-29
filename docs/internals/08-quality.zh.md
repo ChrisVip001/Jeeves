@@ -138,14 +138,10 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 | Recipe | 脚本 | 启动什么 |
 |---|---|---|
 | `smoke` | `scripts/smoke.sh` | 真实 `jeeves app-server`，经 stdin 喂 JSON-RPC，以 `fake_sse_server.py` 作 provider |
-| `smoke-resume` | `scripts/smoke-resume.sh` | app-server 在轮中被 `kill -9`，新进程接着恢复检查点（POSIX） |
 | `smoke-recovery` | `scripts/smoke-recovery.py` | 在分发、副作用、检查点边界处 SIGKILL，用本地 provider 与 MCP 夹具（POSIX） |
 | `smoke-web` | `scripts/smoke-web.py` | 带认证的 dashboard HTTP：设置、策略、流式、审批 |
-| `smoke-interaction` | `scripts/smoke-interaction.py` | 主对话到任务工作区、追问与 worker 审批 |
 | `smoke-dashboard` | `scripts/smoke-dashboard.sh` | 用 curl 驱动 `jeeves runtime`（HTTP 到 JSON-RPC、SSE） |
 | `smoke-gateway` | `scripts/smoke-gateway.sh` | app-server 加 TypeScript 网关 |
-| `smoke-connector` | `scripts/smoke-connector.sh` | `jeeves connector feishu` 对 `fake_feishu_server.py` |
-| `smoke-business` | `scripts/smoke-business.sh` | 任务 API、入站 webhook、分级路由（回调用 `fake_callback_server.py`） |
 | `smoke-desktop` | `scripts/smoke-desktop.py` | 带脚本化 provider 的 app-server，即桌面壳的用法 |
 | `smoke-browser` | `scripts/smoke-browser.py` | 浏览器 worker 测试加离线浏览器/任务流程（Playwright 运行时来自 `browser-runtime`） |
 

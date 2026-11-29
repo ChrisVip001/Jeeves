@@ -69,8 +69,10 @@ fn registration(home: &Path, id: &str, bundled: bool) -> Result<Registration> {
     let file = home.join("capability-packs").join(format!("{id}.json"));
     let bytes = match std::fs::read(file) {
         Err(e) if bundled && e.kind() == std::io::ErrorKind::NotFound => {
-            if id == jeeves_research_pack::ID {
-                return Ok(serde_json::from_str(jeeves_research_pack::REGISTRATION)?);
+            if id == jeeves_capabilities::research_pack::ID {
+                return Ok(serde_json::from_str(
+                    jeeves_capabilities::research_pack::REGISTRATION,
+                )?);
             }
             if id == INVESTMENT_RESEARCH_ID {
                 return Ok(serde_json::from_str(INVESTMENT_RESEARCH_REGISTRATION)?);
@@ -84,11 +86,13 @@ fn registration(home: &Path, id: &str, bundled: bool) -> Result<Registration> {
 
 impl Pin {
     pub fn admit(home: &Path, id: &str) -> Result<(Self, Declaration)> {
-        let bundled = matches!(id, jeeves_research_pack::ID | INVESTMENT_RESEARCH_ID)
-            && !home
-                .join("capability-packs")
-                .join(format!("{id}.json"))
-                .try_exists()?;
+        let bundled = matches!(
+            id,
+            jeeves_capabilities::research_pack::ID | INVESTMENT_RESEARCH_ID
+        ) && !home
+            .join("capability-packs")
+            .join(format!("{id}.json"))
+            .try_exists()?;
         let Registration {
             active,
             mut releases,
@@ -137,9 +141,9 @@ impl Declaration {
         );
         let limit = self
             .max_quote_chars
-            .unwrap_or(jeeves_research_pack::MAX_QUOTE);
+            .unwrap_or(jeeves_capabilities::research_pack::MAX_QUOTE);
         ensure!(
-            (4..=jeeves_research_pack::MAX_QUOTE).contains(&limit),
+            (4..=jeeves_capabilities::research_pack::MAX_QUOTE).contains(&limit),
             "Invalid citation length limit"
         );
         Ok((self.rules, limit))
@@ -191,11 +195,11 @@ pub struct TaskCommand {
 
 pub fn command(message: &str) -> Option<Result<Option<TaskCommand>>> {
     [
-        (jeeves_research_pack::QUICK, None),
+        (jeeves_capabilities::research_pack::QUICK, None),
         (
-            jeeves_research_pack::DEEP,
+            jeeves_capabilities::research_pack::DEEP,
             Some(TaskCommand {
-                pack: jeeves_research_pack::ID,
+                pack: jeeves_capabilities::research_pack::ID,
                 title: "Deep research",
                 check: "researchEvidence",
             }),
@@ -203,7 +207,7 @@ pub fn command(message: &str) -> Option<Result<Option<TaskCommand>>> {
     ]
     .into_iter()
     .find_map(|(prefix, task)| {
-        jeeves_research_pack::command(message, prefix).map(|r| r.map(|_| task))
+        jeeves_capabilities::research_pack::command(message, prefix).map(|r| r.map(|_| task))
     })
 }
 
@@ -232,7 +236,7 @@ pub fn select<'a>(
 pub fn require_checks(pack: Option<&str>, checks: &mut Vec<jeeves_protocol::AcceptanceView>) {
     if matches!(
         pack,
-        Some(jeeves_research_pack::ID) | Some(INVESTMENT_RESEARCH_ID)
+        Some(jeeves_capabilities::research_pack::ID) | Some(INVESTMENT_RESEARCH_ID)
     ) {
         crate::public_research::require_check(checks)
     }
@@ -245,10 +249,10 @@ impl CapabilityPackRegistry {
     pub fn builtin_specs() -> Vec<CapabilityPackSpec> {
         vec![
             CapabilityPackSpec {
-                id: jeeves_research_pack::ID.into(),
+                id: jeeves_capabilities::research_pack::ID.into(),
                 version: "1.0.0".into(),
                 digest: jeeves_state::ledger::digest_of(
-                    jeeves_research_pack::REGISTRATION.as_bytes(),
+                    jeeves_capabilities::research_pack::REGISTRATION.as_bytes(),
                 ),
                 allowed_tools: vec![
                     "search_web".into(),

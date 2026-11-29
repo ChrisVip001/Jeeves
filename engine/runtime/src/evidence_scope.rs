@@ -1,8 +1,8 @@
 //! An owner's optional read scope narrows both the visible schemas and executable calls.
 use crate::capability_pack::Pin;
 use anyhow::{Result, ensure};
+use jeeves_infra::tools::evidence::Bindings;
 pub use jeeves_protocol::EvidenceReads;
-use jeeves_tools::evidence::Bindings;
 use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, SqlitePool};
 use std::path::Path;
@@ -53,9 +53,9 @@ pub struct Scope {
 }
 
 pub(crate) fn check_acceptance(
-    checks: &[jeeves_verification::verify::Acceptance],
+    checks: &[crate::verification::verify::Acceptance],
 ) -> Result<(), String> {
-    use jeeves_verification::verify::Acceptance;
+    use crate::verification::verify::Acceptance;
     if checks.iter().any(|check| {
         !matches!(
             check,
@@ -76,12 +76,12 @@ pub async fn save(
     reads: Option<&EvidenceReads>,
     acceptance: &str,
     pack: Option<(&Path, &str)>,
-    registry: &jeeves_tools::ToolRegistry,
+    registry: &jeeves_infra::tools::ToolRegistry,
 ) -> Result<()> {
     let checks =
-        jeeves_verification::verify::parse_checked(acceptance).map_err(anyhow::Error::msg)?;
+        crate::verification::verify::parse_checked(acceptance).map_err(anyhow::Error::msg)?;
     check_acceptance(&checks).map_err(anyhow::Error::msg)?;
-    let (proof, grants) = if let Some((home, jeeves_research_pack::ID)) = pack {
+    let (proof, grants) = if let Some((home, jeeves_capabilities::research_pack::ID)) = pack {
         let (contract, grants) =
             crate::public_research::Contract::admit(home, instruction, reads, registry)?;
         (
@@ -95,7 +95,7 @@ pub async fn save(
         ensure!(
             !checks
                 .iter()
-                .any(|c| matches!(c, jeeves_verification::verify::Acceptance::ResearchEvidence)),
+                .any(|c| matches!(c, crate::verification::verify::Acceptance::ResearchEvidence)),
             "Research evidence acceptance requires the public research pack"
         );
         for (tool, arguments) in reads {
@@ -144,7 +144,7 @@ pub async fn resolve(
     pool: &SqlitePool,
     run: &str,
     home: &Path,
-    registry: &jeeves_tools::ToolRegistry,
+    registry: &jeeves_infra::tools::ToolRegistry,
 ) -> Result<Option<Scope>> {
     let (turn,task, raw, saved, legacy): (String,String, Option<String>, Option<String>,bool) = sqlx::query_as(
         "SELECT coalesce(r.turn_id,r.id),t.id,t.evidence_reads,t.evidence_bindings,
@@ -171,7 +171,7 @@ pub async fn resolve(
             let store =
                 jeeves_state::research::ResearchStore::new(pool.clone(), task.clone(), run.into());
             if let Some(raw) = store.load().await? {
-                jeeves_research_pack::check_snapshot(
+                jeeves_capabilities::research_pack::check_snapshot(
                     &raw,
                     &bound.instruction,
                     bound.urls.as_deref(),
@@ -210,7 +210,7 @@ fn verify(
     raw: &str,
     saved: &str,
     home: &Path,
-    registry: &jeeves_tools::ToolRegistry,
+    registry: &jeeves_infra::tools::ToolRegistry,
 ) -> Result<Scope> {
     let reads = serde_json::from_str(raw)?;
     let (sources, reads, pack_rules) = match serde_json::from_str(saved)? {
@@ -233,7 +233,7 @@ fn verify(
         }
         Proof::Sources(sources) => (sources, reads, None),
     };
-    jeeves_tools::evidence::verify(&sources, &registry.evidence_bindings(&reads)?)?;
+    jeeves_infra::tools::evidence::verify(&sources, &registry.evidence_bindings(&reads)?)?;
     Ok(Scope {
         reads,
         pack_rules,
@@ -265,7 +265,7 @@ pub(crate) async fn verify_delivery(
             .load()
             .await?
             .context("Missing public research evidence")?;
-        jeeves_research_pack::verify_report(
+        jeeves_capabilities::research_pack::verify_report(
             &state,
             &bound.instruction,
             bound.urls.as_deref(),

@@ -6,7 +6,7 @@ pub(super) fn verification_runner(
     server: &Server,
     frame: &TurnFrame<'_>,
     task: Option<&TaskRow>,
-) -> Option<std::sync::Arc<dyn jeeves_verification::verify::CommandRunner>> {
+) -> Option<std::sync::Arc<dyn jeeves_runtime::verification::verify::CommandRunner>> {
     task.filter(|t| t.acceptance_json != "[]").map(|_| {
         server.check_runner(
             server.turn_tool_ctx(
@@ -16,6 +16,6 @@ pub(super) fn verification_runner(
             ),
             frame.turn_cwd.as_deref(),
             crate::task::worktree::owned(&server.settings().home, task),
-        ) as std::sync::Arc<dyn jeeves_verification::verify::CommandRunner>
+        ) as std::sync::Arc<dyn jeeves_runtime::verification::verify::CommandRunner>
     })
 }

@@ -13,8 +13,6 @@ doctest = false
 
 [dependencies]
 jeeves-engine.workspace = true
-jeeves-evidence.workspace = true
-jeeves-workspace.workspace = true
 # A fact's vector is stored as JSON array text (see facts.rs).
 serde_json = { workspace = true }
 serde = { workspace = true }

@@ -33,7 +33,7 @@ async fn inspect_inner(
         .map_err(invalid)?
         .ok_or_else(|| invalid("Task is unavailable"))?;
     let checkpoint = crate::task::recovery::checkpoint(server, &task).await?;
-    jeeves_react_runtime::lifecycle::restore_intents(
+    jeeves_runtime::lifecycle::restore_intents(
         &server.pool,
         &task,
         checkpoint.as_ref(),
@@ -97,7 +97,7 @@ pub(crate) fn reconciled_messages(
     resolution: &str,
     evidence: &str,
 ) -> Result<String, ErrorObject> {
-    jeeves_react_runtime::recovery::reconciled_messages(cp, operation, digest, resolution, evidence)
+    jeeves_runtime::recovery::reconciled_messages(cp, operation, digest, resolution, evidence)
         .map_err(invalid)
 }
 
@@ -108,7 +108,7 @@ pub(crate) async fn reconcile(
 ) -> Result<TaskOperationsResponse, ErrorObject> {
     let lock = server.session_write_lock(&format!("task-control:{}", params.task_id));
     let _guard = lock.lock().await;
-    jeeves_react_runtime::lifecycle::reconcile(
+    jeeves_runtime::lifecycle::reconcile(
         &server.pool,
         &params.task_id,
         &params.operation_id,

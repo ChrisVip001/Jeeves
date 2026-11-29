@@ -60,10 +60,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build -p jeeves-cli
-      # jeeves-tools is excluded wholesale: the exec sandbox backend does not exist on Windows,
-      # and some of its tests really start one.
-      - run: cargo test --workspace --exclude jeeves-tools
-      - run: cargo test -p jeeves-tools -- --skip sandbox --skip spill
+      # jeeves-infra exec sandbox tests are Unix-only (macOS seatbelt / Linux bubblewrap).
+      - run: cargo test --workspace --exclude jeeves-infra
+      - run: cargo test -p jeeves-infra -- --skip sandbox --skip spill
 
   schema:
     name: Protocol artifacts (drift check)

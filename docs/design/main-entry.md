@@ -179,9 +179,9 @@ committed. Independent reads can finish and report separately while their model-
 retain request order. Return typed execution status, readable output and evidence references from
 the tool boundary. Derive task steps, notifications and verification inputs from those records.
 Remove status inference from text prefixes and reconstruction of executed calls from the model
-transcript. [Loop](../../engine/loop/src/lib.rs) ·
+transcript. [Loop](../../engine/runtime/src/agent_loop/mod.rs) ·
 [Operation records](../../infrastructure/storage/src/operations.rs) ·
-[Task observations](../../engine/verification/src/observe.rs)
+[Task observations](../../engine/runtime/src/verification/observe.rs)
 
 **Model requests and context.** Record each request's purpose, execution owner, termination and
 provider-reported usage. At the adapter boundary normalize full input, output and cache breakdown.
@@ -191,9 +191,9 @@ distinct. Preserve unknown usage on failed requests. Use current instructions, a
 results, pending decisions and addressable evidence to assemble context for both continuation and
 recovery. Retain file, source and receipt references through compaction. Evaluate the benefit and
 cost of model-generated summaries against this baseline.
-[Provider usage](../../infrastructure/providers/src/lib.rs) ·
-[Budget](../../engine/loop/src/budget.rs) ·
-[Projection](../../engine/loop/src/projection.rs)
+[Provider usage](../../infrastructure/platform/src/provider/mod.rs) ·
+[Budget](../../engine/runtime/src/agent_loop/budget.rs) ·
+[Projection](../../engine/runtime/src/agent_loop/projection.rs)
 
 **Delivery and verification.** Use the same typed criteria for a main-chat assignment, an explicit
 task and a resumed run. Return a sourced conclusion for research, an openable artifact for
@@ -201,7 +201,7 @@ documents, the tested version and observed checks for code, and a service receip
 send. Record subjective review separately from mechanical checks. An acceptance command runs under
 normal execution policy. Failed criteria drive correction in the same task and remain visible
 alongside the later measurement.
-[Verifier](../../engine/verification/src/verify.rs) ·
+[Verifier](../../engine/runtime/src/verification/verify.rs) ·
 [Delivery regression](../../applications/engine-server/src/interaction/tests/deliverables.rs)
 
 ## 5. Acceptance evidence

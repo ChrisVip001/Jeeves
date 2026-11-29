@@ -29,7 +29,7 @@ async fn an_expiry_observation_cannot_replace_a_later_human_pause() {
             .poll(&server.pool, false)
             .await
             .unwrap(),
-        jeeves_react_runtime::waits::Poll::Inactive
+        jeeves_runtime::waits::Poll::Inactive
     ));
     assert_eq!(
         server

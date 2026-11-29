@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use jeeves_protocol::{
     BudgetView, ResponsibilityPlan, ResponsibilityReportsResponse, WeeklyReportView,
 };
-use jeeves_react_runtime::triggers::{self, Product};
+use jeeves_runtime::triggers::{self, Product};
 use jeeves_state::responsibility_runs::{self as store, Work};
 use std::time::Duration;
 

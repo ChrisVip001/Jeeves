@@ -3,7 +3,7 @@ use super::{Delivery, Job, append_run_log, run_log_line};
 use crate::{EventSink, Server};
 use anyhow::{Context, Result};
 use chrono::NaiveDateTime;
-use jeeves_react_runtime::triggers::{self, Product};
+use jeeves_runtime::triggers::{self, Product};
 use jeeves_state::{
     NewTask, TaskStatus, Tasks,
     admission::TaskRunAdmission,
@@ -89,7 +89,7 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
     )
     .await?;
     let input = crate::turn::initial::StartInput::new(cwd.as_deref(), None, None);
-    jeeves_react_runtime::lifecycle::admit_on(
+    jeeves_runtime::lifecycle::admit_on(
         &mut tx,
         TaskRunAdmission {
             task_id: &key,

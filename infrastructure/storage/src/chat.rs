@@ -38,7 +38,7 @@ pub struct SessionRow {
     pub started_at: Option<String>,
     pub last_at: Option<String>,
     /// The working directory this session works in: the root of what it may write. `None` = not
-    /// chosen yet, which means write tools refuse every write (see `jeeves_tools::fs_write`).
+    /// chosen yet, which means write tools refuse every write (see `jeeves_infra::tools::fs_write`).
     pub cwd: Option<String>,
 }
 

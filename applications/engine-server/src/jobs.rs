@@ -23,8 +23,8 @@ use buffer::Log;
 pub(crate) use buffer::Ring;
 use std::sync::{Arc, Mutex};
 
-use jeeves_tools::exec::ExecPolicy;
-use jeeves_tools::jobs::{JobFut, JobId, JobRead, JobRegistry, JobSummary};
+use jeeves_infra::tools::exec::ExecPolicy;
+use jeeves_infra::tools::jobs::{JobFut, JobId, JobRead, JobRegistry, JobSummary};
 use tokio::io::AsyncReadExt;
 use tokio::sync::oneshot;
 
@@ -54,7 +54,7 @@ pub struct Jobs {
     jobs: Arc<Mutex<HashMap<JobId, Job>>>,
     rows: Arc<jeeves_state::Jobs>,
     /// Notifier (M3a): pushes job completions outward — a side path; absent means nothing is sent.
-    notify: Option<Arc<dyn jeeves_tools::notify::Notifier>>,
+    notify: Option<Arc<dyn jeeves_infra::tools::notify::Notifier>>,
     delivery_lock: Arc<tokio::sync::Mutex<()>>,
     /// In-memory snapshot of historical jobs (loaded at reconcile). Ledger queries are async while
     /// `JobRegistry::list` is sync — rather than building a sync bridge, load history once at startup:
@@ -88,7 +88,7 @@ impl Jobs {
     /// Attach the notifier (called at boot; not attached in tests).
     pub fn with_notifier(
         mut self,
-        notify: Option<Arc<dyn jeeves_tools::notify::Notifier>>,
+        notify: Option<Arc<dyn jeeves_infra::tools::notify::Notifier>>,
     ) -> Self {
         self.notify = notify;
         if let Some(notifier) = &self.notify {
@@ -199,7 +199,7 @@ impl JobRegistry for Jobs {
         command: &str,
         cwd: Option<String>,
         run_id: Option<String>,
-        lease: Option<jeeves_tools::resources::Lease>,
+        lease: Option<jeeves_infra::tools::resources::Lease>,
         worktree: Option<std::path::PathBuf>,
     ) -> JobFut<Result<JobId, String>> {
         self.spawn_with_run(owner, command, cwd, run_id, lease, worktree)
@@ -219,7 +219,7 @@ impl JobRegistry for Jobs {
         let policy = self.policy.clone();
         Box::pin(async move {
             let scrub = |mut read: JobRead| {
-                read.text = jeeves_tools::exec::scrub(read.text, &policy);
+                read.text = jeeves_infra::tools::exec::scrub(read.text, &policy);
                 read
             };
             let table = table.clone();
@@ -365,7 +365,7 @@ impl Jobs {
         command: &str,
         cwd: Option<String>,
         run_id: Option<String>,
-        lease: Option<jeeves_tools::resources::Lease>,
+        lease: Option<jeeves_infra::tools::resources::Lease>,
         worktree: Option<std::path::PathBuf>,
     ) -> JobFut<Result<JobId, String>> {
         let owner = owner.to_string();
@@ -427,7 +427,7 @@ impl Jobs {
             )
             .await
             .map_err(|e| format!("Cannot persist job intent: {e}"))?;
-            let mut child = match jeeves_tools::exec::spawn_background_sandboxed(
+            let mut child = match jeeves_infra::tools::exec::spawn_background_sandboxed(
                 &command, &policy, &writable,
             ) {
                 Ok(child) => child,

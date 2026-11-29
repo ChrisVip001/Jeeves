@@ -1,6 +1,6 @@
 //! Recovery age rules are tested with checkpoints written through the workbench.
 use crate::Server;
-use jeeves_react_runtime::restore::expire_stale;
+use jeeves_runtime::restore::expire_stale;
 use jeeves_state::{CheckpointRow, TaskStatus};
 
 async fn fixture(budget: &str) -> (Server, CheckpointRow) {

@@ -385,16 +385,6 @@ CREATE TABLE "periodic_runs" (
     CHECK (delivery_kind IN ('draft','chat','feishu')), chat_message_id INTEGER, generate_report INTEGER NOT NULL DEFAULT 0
     CHECK(generate_report IN (0,1)));
 
-CREATE TABLE price_watches (
-    task_id TEXT PRIMARY KEY REFERENCES conversation_handoffs(task_id),
-    operation_id TEXT NOT NULL REFERENCES tool_operations(id),
-    quote_json TEXT NOT NULL,
-    threshold_minor INTEGER NOT NULL CHECK(threshold_minor>0),
-    expires_ms INTEGER NOT NULL,
-    next_check_ms INTEGER NOT NULL,
-    revision INTEGER NOT NULL DEFAULT 1
-);
-
 CREATE TABLE receipts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id TEXT NOT NULL,
@@ -841,15 +831,6 @@ CREATE TABLE wake_inbox (
     settled_at TEXT
 , responsibility_revision INTEGER, due_ms INTEGER, event_json TEXT);
 
-CREATE TABLE watch_observations (
-    task_id TEXT NOT NULL REFERENCES price_watches(task_id),
-    checked_ms INTEGER NOT NULL,
-    revision INTEGER NOT NULL,
-    threshold_minor INTEGER NOT NULL,
-    evidence TEXT NOT NULL,
-    PRIMARY KEY(task_id,checked_ms,revision)
-);
-
 CREATE TABLE workbench_documents (
     task_id TEXT PRIMARY KEY REFERENCES agent_tasks(id),
     version INTEGER NOT NULL CHECK(version=1),
@@ -1053,24 +1034,6 @@ WHERE NOT EXISTS (
       AND c.status='done' AND c.verification_id IS NOT NULL
 );
 
-CREATE VIEW price_responsibility_plans AS
-SELECT 'watch-'||task_id AS duty_id,
-       json_object('trigger',json_object('kind','every','intervalSeconds',3600,'anchor',strftime('%Y-%m-%dT%H:%M:%fZ',next_check_ms/1000.0,'unixepoch')),
-         'action',json_object('kind','productQuote','version',1,'config',json('{}')),
-         'delivery',json_object('kind','chat')) AS plan
-FROM price_watches;
-
-CREATE VIEW price_watch_definitions AS
-SELECT 'watch-'||w.task_id AS id, w.task_id,
-       printf('%s %s · < %.2f %s',json_extract(w.quote_json,'$.model'),
-              json_extract(w.quote_json,'$.spec'),w.threshold_minor/100.0,
-              json_extract(w.quote_json,'$.currency')) AS purpose,
-       json_array(json_extract(w.quote_json,'$.url')) AS sources_json,
-       w.expires_ms,t.budget_json,w.revision,
-       CASE WHEN t.status IN ('pending','running') THEN 'active'
-            WHEN t.status IN ('suspended','needs_attention') THEN 'paused' ELSE 'expired' END AS status
-FROM price_watches w JOIN agent_tasks t ON t.id=w.task_id;
-
 CREATE VIEW ready_task_dispatches AS
 SELECT d.task_id, d.rowid AS dispatch_order
 FROM task_dispatch d JOIN agent_tasks t ON t.id=d.task_id
@@ -1179,7 +1142,6 @@ WHEN NEW.executor<>OLD.executor BEGIN SELECT RAISE(ABORT,'Task run executor is i
 
 CREATE TRIGGER main_task_completion AFTER INSERT ON task_completions
 WHEN NEW.session_id='jeeves-main' AND NEW.status IN ('done','produced_unverified','failed','cancelled')
-AND NOT (NEW.status='failed' AND EXISTS(SELECT 1 FROM price_watches WHERE task_id=NEW.task_id))
 BEGIN
     INSERT INTO chat_log(role,session_id,source,task_id,notice_key,content)
     VALUES('assistant',NEW.session_id,'task_completion',NEW.task_id,CAST(NEW.id AS TEXT),

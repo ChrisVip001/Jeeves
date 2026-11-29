@@ -1,7 +1,7 @@
 //! Owner-only proposals. A human decision consumes exactly the reviewed fields and revision.
 use super::*;
+use jeeves_infra::tools::Tool;
 use jeeves_protocol::{ResponsibilityDecision, ResponsibilityReview};
-use jeeves_tools::Tool;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;

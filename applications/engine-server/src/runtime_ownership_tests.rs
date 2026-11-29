@@ -98,7 +98,7 @@ async fn database_symlinks_share_the_same_execution_owner() {
 
 #[tokio::test]
 async fn a_background_process_keeps_execution_ownership_after_the_client_drops() {
-    if !jeeves_tools::exec::sandbox_available() {
+    if !jeeves_infra::tools::exec::sandbox_available() {
         return;
     }
     let home = tempfile::tempdir().unwrap();

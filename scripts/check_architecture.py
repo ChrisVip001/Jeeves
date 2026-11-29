@@ -18,37 +18,26 @@ ROOT = Path(__file__).resolve().parent.parent
 # not agent behaviour or state. Everywhere else the engine stays platform-free.
 CFG_ALLOWLIST = {
     "infrastructure/config/src/models.rs",
-    "infrastructure/connectors/src/feishu_oauth.rs",
+    "infrastructure/platform/src/connectors/feishu_oauth.rs",
 }
 # Direct internal production edges. An addition is an architectural decision.
 PRODUCTION = {
-    "react-runtime": ("agent", "config", "engine", "evidence", "loop", "protocol", "provider", "research-pack", "state", "tools", "verification"),
-    "engine-local": ("config", "engine", "loop", "mcp", "provider", "react-runtime", "state", "tools"),
-    "engine": (), "protocol-noop-macros": (), "state": ("engine", "evidence", "workspace"), "workspace": (), "schedule": (),
-    "protocol": ("protocol-noop-macros", "settings"),
+    "engine": (),
     "settings": (),
+    "protocol-noop-macros": (),
+    "protocol": ("protocol-noop-macros", "settings"),
     "config": ("settings",),
-    "provider": ("config", "protocol"),
-    "memory": ("provider", "state"),
-    "agent": ("provider",),
-    "research": ("workspace",),
-    "document-pack": ("verification",),
-    "records-pack": (),
+    "state": ("engine",),
+    "infra": ("config", "engine", "protocol", "state"),
+    "capabilities": ("engine", "infra", "state"),
+    "runtime": ("capabilities", "config", "engine", "infra", "protocol", "state"),
     "assistant": (),
-    "research-pack": ("evidence", "state", "tools"),
-    "evidence": (),
-    "verification": ("protocol", "research", "state", "workspace"),
-    "tools": ("evidence", "memory", "protocol", "provider", "schedule", "state", "tool-port", "workspace"),
-    "loop": ("engine", "evidence", "provider", "tool-port", "workspace"),
-    "tool-port": ("evidence", "provider"),
-    "mcp": ("protocol", "state", "tools", "workspace"),
-    "connector": ("config", "state", "tools"),
-    "app-server": ("react-runtime", "agent", "assistant", "config", "connector", "document-pack", "engine", "engine-local", "evidence", "loop", "mcp", "memory", "protocol", "provider", "research", "records-pack", "research-pack", "schedule", "state", "tools", "verification", "workspace"),
-    "ops": ("config", "connector", "mcp", "memory", "protocol"),
-    "eval": ("app-server", "config", "protocol", "provider", "state", "tools"),
-    "cli": ("app-server", "config", "connector", "engine-local", "eval", "mcp", "memory", "ops", "protocol", "provider", "state", "tools", "workspace"),
+    "engine-local": ("config", "engine", "infra", "runtime", "state"),
+    "app-server": ("assistant", "capabilities", "config", "engine", "engine-local", "infra", "protocol", "runtime", "state"),
+    "eval": ("app-server", "config", "infra", "protocol", "state"),
+    "cli": ("app-server", "config", "engine-local", "eval", "infra", "protocol", "state"),
 }
-TEST_ONLY = {"loop": ("state", "tools"), "eval": ("memory",)}
+TEST_ONLY: dict[str, tuple[str, ...]] = {}
 errors: list[str] = []
 
 
@@ -115,7 +104,7 @@ def check_round_storage() -> None:
 
 
 def check_platform_cfg() -> None:
-    sources = [*ROOT.glob("engine/*/src/**/*.rs"), *ROOT.glob("infrastructure/*/src/**/*.rs"), *ROOT.glob("capabilities/*/src/**/*.rs"), *ROOT.glob("applications/*/src/**/*.rs"), *ROOT.glob("clients/cli/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
+    sources = [*ROOT.glob("engine/*/src/**/*.rs"), *ROOT.glob("infrastructure/*/src/**/*.rs"), *ROOT.glob("capabilities/src/**/*.rs"), *ROOT.glob("applications/*/src/**/*.rs"), *ROOT.glob("clients/cli/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
     for src in sorted(sources):
         path = rel(src)
         if path in CFG_ALLOWLIST:

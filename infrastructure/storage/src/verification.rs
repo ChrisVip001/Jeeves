@@ -1,6 +1,6 @@
 //! Immutable verification receipts bind acceptance to observed file content and an exact run.
+use crate::workspace::FileMeasurement;
 use anyhow::{Result, ensure};
-use jeeves_workspace::FileMeasurement;
 use sqlx::{FromRow, SqlitePool};
 
 #[derive(Debug, Clone, FromRow)]

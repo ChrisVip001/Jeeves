@@ -115,11 +115,11 @@ impl CapabilityProbe for McpProbe {
     fn cards(&self, e: &mut ProbeEnv<'_>) -> Vec<CapabilityCard> {
         let mut seen = std::collections::HashSet::new();
         let mut out = Vec::new();
-        for path in jeeves_mcp::config::config_paths_for(e.home, e.mcp_extra) {
+        for path in jeeves_infra::mcp::config::config_paths_for(e.home, e.mcp_extra) {
             if !path.exists() {
                 continue;
             }
-            let config = match jeeves_mcp::config::Config::read(&path) {
+            let config = match jeeves_infra::mcp::config::Config::read(&path) {
                 Ok(c) => c,
                 Err(error) => {
                     let mut c = card(
@@ -147,7 +147,7 @@ impl CapabilityProbe for McpProbe {
 }
 
 fn mcp_card(
-    spec: &jeeves_mcp::config::ServerSpec,
+    spec: &jeeves_infra::mcp::config::ServerSpec,
     auth_home: &Path,
     e: &ProbeEnv<'_>,
 ) -> CapabilityCard {
@@ -168,7 +168,7 @@ fn mcp_card(
     }
     if spec.oauth.unwrap_or(false) {
         c.secret_pointer = Some("file".into());
-        let auth = jeeves_mcp::oauth::TokenStore::new(auth_home, &spec.name).load();
+        let auth = jeeves_infra::mcp::oauth::TokenStore::new(auth_home, &spec.name).load();
         if !auth.matches_resource(spec.url.as_deref().unwrap_or_default()) {
             c.state = CapabilityState::Unauthorized;
             c.detail = Some("the connection address changed; sign in again".into());
@@ -218,8 +218,8 @@ impl CapabilityProbe for FeishuProbe {
             "feishu_send".into(),
             e.now,
         );
-        c.manifest = Some(jeeves_mcp::manifest::builtin("feishu").clone());
-        let config = match jeeves_connector::config::load(e.home) {
+        c.manifest = Some(jeeves_infra::mcp::manifest::builtin("feishu").clone());
+        let config = match jeeves_infra::connectors::config::load(e.home) {
             Ok(cfg) => cfg,
             Err(error) => {
                 c.state = CapabilityState::Unknown;
@@ -237,7 +237,7 @@ impl CapabilityProbe for FeishuProbe {
             c.state = CapabilityState::Unauthorized;
             c.detail = Some("the app secret was not found".into());
         } else if feishu.identity().is_ok_and(|i| i == "user") {
-            match jeeves_connector::feishu_oauth::status(e.home) {
+            match jeeves_infra::connectors::feishu_oauth::status(e.home) {
                 None => {
                     c.state = CapabilityState::Unauthorized;
                     c.detail = Some("no user sign-in: run `jeeves connector feishu login`".into());
@@ -272,8 +272,8 @@ impl CapabilityProbe for CalendarProbe {
             "calendar_list".into(),
             e.now,
         );
-        c.manifest = Some(jeeves_mcp::manifest::builtin("calendar").clone());
-        let config = match jeeves_connector::config::load(e.home) {
+        c.manifest = Some(jeeves_infra::mcp::manifest::builtin("calendar").clone());
+        let config = match jeeves_infra::connectors::config::load(e.home) {
             Ok(cfg) => cfg,
             Err(error) => {
                 c.state = CapabilityState::Unknown;
@@ -308,8 +308,8 @@ impl CapabilityProbe for EmailProbe {
             "email_read,email_send".into(),
             e.now,
         );
-        c.manifest = Some(jeeves_mcp::manifest::builtin("email").clone());
-        let config = match jeeves_connector::config::load(e.home) {
+        c.manifest = Some(jeeves_infra::mcp::manifest::builtin("email").clone());
+        let config = match jeeves_infra::connectors::config::load(e.home) {
             Ok(cfg) => cfg,
             Err(error) => {
                 c.state = CapabilityState::Unknown;

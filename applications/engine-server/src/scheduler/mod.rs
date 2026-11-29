@@ -92,7 +92,7 @@ pub struct Job {
 pub async fn load_jobs(home: &Path, pool: &sqlx::SqlitePool) -> Vec<Job> {
     let mut jobs = Vec::new();
 
-    for skill in jeeves_memory::skills::loaded_skills(home) {
+    for skill in jeeves_infra::memory::skills::loaded_skills(home) {
         if let Some(cron) = skill.schedule {
             jobs.push(Job {
                 name: skill.name.clone(),
@@ -113,7 +113,7 @@ pub async fn load_jobs(home: &Path, pool: &sqlx::SqlitePool) -> Vec<Job> {
         Ok(rows) => jobs.extend(rows.into_iter().filter_map(|job| {
             let run_at = match job.run_at.as_deref() {
                 None => None,
-                Some(text) => match jeeves_schedule::parse_run_at(text) {
+                Some(text) => match jeeves_engine::schedule::parse_run_at(text) {
                     Some(at) => Some(at),
                     None => {
                         eprintln!(
@@ -144,7 +144,7 @@ pub async fn load_jobs(home: &Path, pool: &sqlx::SqlitePool) -> Vec<Job> {
 /// The capability center shows "next run" for the same patterns this process fires on, and
 /// two matchers would drift into "the panel says 08:00, nothing ran at 08:00". One copy, two
 /// callers; the tests below test the shared one.
-pub use jeeves_schedule::cron::matches as cron_matches;
+pub use jeeves_engine::schedule::cron::matches as cron_matches;
 
 /// Which repeating jobs should fire this minute (one-shot jobs are [`once`]'s). `fired` maps "job → minute last fired";
 /// the same job is handed out only once per minute.
@@ -231,7 +231,7 @@ pub async fn run(server: Server) -> Result<()> {
     let schedules = jeeves_state::Schedules::new(server.state_pool());
     let mut fired: HashMap<String, String> = HashMap::new();
 
-    match jeeves_tools::schedules::import_legacy_file(&home, &server.state_pool()).await {
+    match jeeves_infra::tools::schedules::import_legacy_file(&home, &server.state_pool()).await {
         Ok(0) => {}
         Ok(count) => eprintln!(
             "(jeeves) imported {count} job(s) from schedules.json into the state database; the file is now schedules.json.migrated"

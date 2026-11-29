@@ -1,15 +1,15 @@
-//! Host side of `jeeves_tools::edit_checks::EditChecks`: run a task's `after: edit` checks in its
+//! Host side of `jeeves_infra::tools::edit_checks::EditChecks`: run a task's `after: edit` checks in its
 //! worktree through the same exec gate and sandbox as every other check.
 use crate::Server;
-use jeeves_tools::edit_checks::{CheckFut, EditChecks};
-use jeeves_verification::verify::{CommandOutcome, CommandRunner};
+use jeeves_infra::tools::edit_checks::{CheckFut, EditChecks};
+use jeeves_runtime::verification::verify::{CommandOutcome, CommandRunner};
 use std::path::PathBuf;
 use std::time::Duration;
 
 const OUTPUT_LIMIT: usize = 4096;
 const EDIT_CHECK_TIMEOUT: Duration = Duration::from_mins(1);
 
-pub(crate) struct HostEditChecks(pub(crate) Server, pub(crate) jeeves_tools::ToolCtx);
+pub(crate) struct HostEditChecks(pub(crate) Server, pub(crate) jeeves_infra::tools::ToolCtx);
 
 /// At most `OUTPUT_LIMIT` bytes, cut on a character boundary, with an honest marker.
 fn clip(text: &str) -> String {
@@ -40,7 +40,7 @@ impl EditChecks for HostEditChecks {
         &self,
         run_id: Option<String>,
         cwd: Option<PathBuf>,
-        lease: Option<jeeves_tools::resources::Lease>,
+        lease: Option<jeeves_infra::tools::resources::Lease>,
     ) -> CheckFut {
         let server = self.0.clone();
         let mut ctx = self.1.clone();

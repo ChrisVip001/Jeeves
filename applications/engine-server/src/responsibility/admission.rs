@@ -127,7 +127,7 @@ pub(crate) async fn take(pool: &SqlitePool, now: i64) -> Result<Option<Claim>> {
 }
 
 pub(super) async fn bind_action(conn: &mut sqlx::SqliteConnection, work: &Work) -> Result<()> {
-    jeeves_react_runtime::triggers::bind(
+    jeeves_runtime::triggers::bind(
         conn,
         &work.wake_key,
         "action",

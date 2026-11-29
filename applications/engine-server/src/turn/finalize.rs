@@ -3,12 +3,12 @@ use super::{
 };
 use crate::{EventSink, Server, narrow, trace};
 use chrono::Local;
-use jeeves_loop::LoopResult;
+use jeeves_infra::provider::Resolved;
 use jeeves_protocol::{
     ConsolidationCompletedNotification, ErrorObject, ServerNotification, TokenUsage,
     ToolCallRecord, ToolStatus, TurnCompletedNotification, TurnMeta, codes,
 };
-use jeeves_provider::Resolved;
+use jeeves_runtime::agent_loop::LoopResult;
 
 /// Everything one finished turn leaves behind — shared by the fresh path and the resumed one,
 /// so "a resumed turn gets exactly the same accounting" holds by construction, not by copy-paste.
@@ -71,7 +71,7 @@ pub(crate) async fn finalize_turn(
 
     let spill_dir = settings.home.join("spill");
     let mut reply = fold_tool_activity(&result.reply, &result.tool_calls, Some(&spill_dir));
-    if result.stop_reason == jeeves_provider::StopReason::MaxTokens && !result.interrupted {
+    if result.stop_reason == jeeves_infra::provider::StopReason::MaxTokens && !result.interrupted {
         reply.push_str("\n\n(The output limit was reached; this response is incomplete.)");
     }
     if waiting_for_jobs {
@@ -168,7 +168,7 @@ pub(crate) async fn finalize_turn(
         .unwrap_or_default();
     if let Some(run) = &run_id {
         steers.extend(
-            jeeves_react_runtime::revisions::list(&server.pool, run)
+            jeeves_runtime::revisions::list(&server.pool, run)
                 .await
                 .map_err(crate::rpc_error::internal)?,
         );
@@ -320,7 +320,7 @@ pub(crate) async fn finalize_turn(
             None,
             "memory",
         );
-        let new_facts = jeeves_memory::consolidation::consolidate_if_due(
+        let new_facts = jeeves_infra::memory::consolidation::consolidate_if_due(
             &server.chat,
             &server.facts,
             &server.episodes,

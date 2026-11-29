@@ -1,8 +1,8 @@
+use jeeves_infra::provider::Resolved;
 use jeeves_protocol::{
     ConsolidationCompletedNotification, ErrorObject, JSONRPC_VERSION, JsonRpcMessage,
     JsonRpcResponse, RequestId, ServerNotification, TurnStartParams, TurnStartResponse, codes,
 };
-use jeeves_provider::Resolved;
 use std::sync::Arc;
 
 use super::{TurnFrame, TurnGuard, checkpoint_outlet, new_turn_id, resolve_turn_cwd, session_cwd};
@@ -16,7 +16,7 @@ pub(crate) struct ConversationTurn<'a> {
 
 pub(crate) enum Origin<'a> {
     Direct,
-    Conversation(ConversationTurn<'a>, Option<&'a jeeves_tools::Tool>),
+    Conversation(ConversationTurn<'a>, Option<&'a jeeves_infra::tools::Tool>),
     Task(&'a jeeves_state::dispatch::DispatchRow, &'a str),
 }
 
@@ -147,7 +147,7 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
     if let Some(selected) = &task {
         crate::task::integration::require_integrated(server, &selected.id).await?;
         task = Some(
-            jeeves_react_runtime::lifecycle::admission_candidate(
+            jeeves_runtime::lifecycle::admission_candidate(
                 &server.pool,
                 &selected.id,
                 dispatch.is_some(),
@@ -165,13 +165,12 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
     let worktree = crate::task::worktree::owned(&server.settings().home, task.as_ref());
     let requested = resolve_turn_cwd(&params.cwd)?;
     if let Some(root) = &worktree {
-        jeeves_tools::roots::check_worktree(root, requested.as_deref().unwrap_or(root)).map_err(
-            |message| ErrorObject {
+        jeeves_infra::tools::roots::check_worktree(root, requested.as_deref().unwrap_or(root))
+            .map_err(|message| ErrorObject {
                 code: codes::INVALID_PARAMS,
                 message,
                 data: None,
-            },
-        )?;
+            })?;
     }
     let tier = route::clean_tier(params.tier.as_deref())?
         .or_else(|| task.as_ref().and_then(|task| task.tier.clone()));
@@ -193,7 +192,7 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
             .notifier
             .as_ref()
             .and_then(|notifier| notifier.delivery_target());
-        jeeves_react_runtime::lifecycle::admit(
+        jeeves_runtime::lifecycle::admit(
             &server.pool,
             jeeves_state::admission::TaskRunAdmission {
                 task_id: &task.id,
@@ -240,7 +239,7 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
         interrupt: Some(interrupt),
         worktree,
         turn_cwd,
-        tool_limits: Arc::new(jeeves_tools::web::TurnLimits::from_env()),
+        tool_limits: Arc::new(jeeves_infra::tools::web::TurnLimits::from_env()),
         steering: (!channel).then_some(steering),
         resume: None,
         checkpoint: Some(checkpoint),

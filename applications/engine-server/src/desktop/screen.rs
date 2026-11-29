@@ -2,7 +2,7 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use jeeves_config::models::{self, ModelProfile};
-use jeeves_provider::{ContentBlock, CreateRequest, Message, Resolved, Role, Wire};
+use jeeves_infra::provider::{ContentBlock, CreateRequest, Message, Resolved, Role, Wire};
 
 pub(super) struct Preview {
     id: String,
@@ -32,7 +32,7 @@ impl Server {
             &mut *self.secrets.lock().expect("secrets lock"),
             &mut settings,
         );
-        let resolved = jeeves_provider::resolve_screen(&settings, &self.catalog)
+        let resolved = jeeves_infra::provider::resolve_screen(&settings, &self.catalog)
             .map_err(anyhow::Error::msg)?;
         ensure!(resolved.vision, "Select a vision-capable screen profile");
         let info = self

@@ -1,6 +1,6 @@
 use jeeves_config::Settings;
+use jeeves_infra::tools::{ToolCtx, ToolRegistry};
 use jeeves_state::{Chat, Episodes, Facts};
-use jeeves_tools::{ToolCtx, ToolRegistry};
 use std::sync::Arc;
 /// The tool names each capability switch controls. `job` goes with `run_command`.
 const EXEC_TOOLS: [&str; 2] = ["run_command", "job"];
@@ -15,7 +15,7 @@ pub fn enabled_tools(all: &ToolRegistry, settings: &Settings) -> ToolRegistry {
         (settings.write_enabled, &WRITE_TOOLS[..]),
         (
             settings.delegate_enabled,
-            &[jeeves_tools::subagent::NAME][..],
+            &[jeeves_infra::tools::subagent::NAME][..],
         ),
     ];
     for (enabled, names) in off {
@@ -29,8 +29,8 @@ pub fn enabled_tools(all: &ToolRegistry, settings: &Settings) -> ToolRegistry {
 }
 
 /// The in-turn tool-result budget (`JEEVES_TOOL_RESULT_*`). Turn and subagent share one policy — the subagent inherits the parent's discipline.
-pub fn tool_result_budget(settings: &Settings) -> jeeves_loop::budget::ToolResultBudget {
-    jeeves_loop::budget::ToolResultBudget {
+pub fn tool_result_budget(settings: &Settings) -> crate::agent_loop::budget::ToolResultBudget {
+    crate::agent_loop::budget::ToolResultBudget {
         total_chars: settings.tool_result_total_chars.max(0) as usize,
         per_result_chars: settings.tool_result_max_chars.max(0) as usize,
         keep_recent: settings.tool_result_keep_recent.max(0) as usize,
@@ -46,9 +46,9 @@ pub struct Injections {
     pub session_id: String,
     /// This turn's working directory; None = the process cwd.
     pub cwd: Option<std::path::PathBuf>,
-    pub approval: Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>>,
-    pub jobs: Option<Arc<dyn jeeves_tools::jobs::JobRegistry>>,
-    pub computer_use: Option<Arc<dyn jeeves_tools::computer_use::ComputerUseHost>>,
+    pub approval: Option<Arc<dyn jeeves_infra::tools::approval::ApprovalBroker>>,
+    pub jobs: Option<Arc<dyn jeeves_infra::tools::jobs::JobRegistry>>,
+    pub computer_use: Option<Arc<dyn jeeves_infra::tools::computer_use::ComputerUseHost>>,
 }
 
 pub fn tool_ctx(
@@ -73,7 +73,7 @@ pub fn tool_ctx(
         session_id: injected.session_id,
         cwd: injected.cwd,
         approval: injected.approval,
-        turn_limits: std::sync::Arc::new(jeeves_tools::web::TurnLimits::from_env()),
+        turn_limits: std::sync::Arc::new(jeeves_infra::tools::web::TurnLimits::from_env()),
         jobs: injected.jobs,
         computer_use: injected.computer_use,
         on_delta: None,
@@ -86,20 +86,20 @@ pub fn register_file_writes(
     settings: &Settings,
     write_approved_dirs: Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>,
 ) {
-    let policy = jeeves_tools::fs_write::WritePolicy {
+    let policy = jeeves_infra::tools::fs_write::WritePolicy {
         approval: settings.approval == "on-request",
         approval_timeout_secs: settings.approval_timeout_secs,
         extra_roots: settings.exec_writable_roots.clone(),
         approved_dirs: write_approved_dirs,
     };
-    tools.register_exclusive(jeeves_tools::fs_write::write_file(policy.clone()));
-    tools.register_exclusive(jeeves_tools::fs_write::edit(policy.clone()));
-    tools.register_exclusive(jeeves_tools::patch::apply_patch(policy));
+    tools.register_exclusive(jeeves_infra::tools::fs_write::write_file(policy.clone()));
+    tools.register_exclusive(jeeves_infra::tools::fs_write::edit(policy.clone()));
+    tools.register_exclusive(jeeves_infra::tools::patch::apply_patch(policy));
 }
 
 /// Vault `(NAME, value)` pairs read when a command starts or its output is scrubbed.
-pub fn vault_values(home: std::path::PathBuf) -> jeeves_tools::exec::SecretsFn {
-    jeeves_tools::exec::SecretsFn(Arc::new(move || {
+pub fn vault_values(home: std::path::PathBuf) -> jeeves_infra::tools::exec::SecretsFn {
+    jeeves_infra::tools::exec::SecretsFn(Arc::new(move || {
         let names = jeeves_config::vault::names(&home);
         if names.is_empty() {
             return Vec::new();
@@ -120,8 +120,8 @@ pub fn exec_policy(
     settings: &Settings,
     allow: Arc<std::sync::Mutex<Vec<String>>>,
     session_allow: Arc<std::sync::Mutex<Vec<String>>>,
-) -> jeeves_tools::exec::ExecPolicy {
-    jeeves_tools::exec::ExecPolicy {
+) -> jeeves_infra::tools::exec::ExecPolicy {
+    jeeves_infra::tools::exec::ExecPolicy {
         allow,
         timeout_secs: settings.exec_timeout_secs,
         network: settings.exec_network,

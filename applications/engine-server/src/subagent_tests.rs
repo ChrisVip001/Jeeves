@@ -3,15 +3,15 @@
 
 use std::sync::Arc;
 
+use jeeves_infra::provider::Resolved;
+use jeeves_infra::provider::mock::Mock;
 use jeeves_protocol::{RequestId, ServerNotification, TurnStartParams};
-use jeeves_provider::Resolved;
-use jeeves_provider::mock::Mock;
 use serde_json::json;
 
 use crate::{EventSink, Frame, run_turn};
 
 async fn server_with(
-    responses: Vec<jeeves_provider::CreateResponse>,
+    responses: Vec<jeeves_infra::provider::CreateResponse>,
 ) -> (crate::Server, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("temporary directory");
     let settings = jeeves_config::Settings {
@@ -25,7 +25,7 @@ async fn server_with(
     };
     let server = crate::open(&settings).await.expect("assemble");
     server.install_provider(Resolved {
-        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
         vision: false,
         provider_id: "mock".to_string(),
         client: Arc::new(Mock::new(responses)),

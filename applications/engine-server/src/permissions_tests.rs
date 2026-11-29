@@ -21,7 +21,7 @@ async fn fixture() -> (tempfile::TempDir, Server, Arc<AtomicUsize>) {
     server.chat.create_session("s", None, None).await.unwrap();
     let called = Arc::new(AtomicUsize::new(0));
     let observed = called.clone();
-    Arc::make_mut(&mut server.tools).register(jeeves_tools::Tool {
+    Arc::make_mut(&mut server.tools).register(jeeves_infra::tools::Tool {
         name: "fixture_mutation".into(),
         description: "Unknown effect".into(),
         input_schema: json!({"type":"object"}),
@@ -110,7 +110,8 @@ async fn full_access_requires_confirmation_and_survives_restart_without_enabling
     assert_eq!(called.load(Ordering::SeqCst), 1);
     let restored = super::permissions::load(server.pool.clone()).await;
     assert!(
-        jeeves_tools::permissions::ExecutionPolicy::validate(restored.as_ref(), "s", 1).is_ok()
+        jeeves_infra::tools::permissions::ExecutionPolicy::validate(restored.as_ref(), "s", 1)
+            .is_ok()
     );
     assert!(
         mode(&server, PermissionMode::ReadOnly, 0, false)
@@ -186,7 +187,7 @@ async fn standard_approval_runs_once_and_revoked_full_broker_cannot_autoapprove(
 #[cfg(unix)]
 #[tokio::test]
 async fn revocation_while_waiting_for_resources_prevents_handler() {
-    use jeeves_tools::resources::{Acquire, ResourceCoordinator, ResourceLease};
+    use jeeves_infra::tools::resources::{Acquire, ResourceCoordinator, ResourceLease};
     struct Barrier {
         entered: Arc<tokio::sync::Notify>,
         release: Arc<tokio::sync::Notify>,
@@ -200,7 +201,7 @@ async fn revocation_while_waiting_for_resources_prevents_handler() {
             Box::pin(async move {
                 entered.notify_one();
                 release.notified().await;
-                Ok(Arc::new(Permit) as jeeves_tools::resources::Lease)
+                Ok(Arc::new(Permit) as jeeves_infra::tools::resources::Lease)
             })
         }
     }

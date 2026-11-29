@@ -122,7 +122,7 @@ cli        → app-server, config, connector, engine-local, eval, mcp, memory, o
 
 从数据库版本 39 起，任务准入时就固定本次运行的执行策略。工作台的两类策略在同一事务里写入任务、运行、开始事件和各自的检查点。启动恢复从同一份数据库快照选取工作，主聊天和协议审批均按运行记录找到执行方。通用 ReAct 工具调用和审阅后交付都经过 Engine 的派发准入和结果确认。通用工具逐项保存观察结果，审阅交付保留获准的内容和收件方证据。两类任务在同一事务中结算任务、运行事件和所有者回执，提交后再唤醒依赖任务。
 
-独立 Engine 和工作台的通用 ReAct 任务调用 `jeeves-react-runtime::Round::execute`。该库将任务准入和初始检查点放入同一事务，恢复时校验归属，将人工核对证据绑定到已停止的操作及检查点摘要，并在收尾时记录运行、任务与交付回执。模型计量、会话权限和工具执行也由该库绑定。[生命周期命令](../engine/runtime/src/lifecycle.rs) · [任务收尾](../engine/runtime/src/settlement.rs)独立命令提供本地账号身份、已配置的 MCP 连接和标准输入审批。工作台提供用户会话、审批卡、设备和任务事件。[独立通用工具任务](operations.zh.md#独立通用工具任务)
+独立 Engine 和工作台的通用 ReAct 任务调用 `jeeves-runtime::Round::execute`。该库将任务准入和初始检查点放入同一事务，恢复时校验归属，将人工核对证据绑定到已停止的操作及检查点摘要，并在收尾时记录运行、任务与交付回执。模型计量、会话权限和工具执行也由该库绑定。[生命周期命令](../engine/runtime/src/lifecycle.rs) · [任务收尾](../engine/runtime/src/settlement.rs)独立命令提供本地账号身份、已配置的 MCP 连接和标准输入审批。工作台提供用户会话、审批卡、设备和任务事件。[独立通用工具任务](operations.zh.md#独立通用工具任务)
 
 测试额外允许 `loop → state, tools` 和 `eval → memory`。`engine` 持有 Runtime 的执行名额与会话互斥，并驱动独立文档任务的操作、审批、对账和结算。`engine-local` 注入策略、SQLite 检查点和独立收件箱；单独构建它即可运行这一流程。对于工作台交办的单附件 Markdown 事项，app-server 在同一事务中保存聊天交办和 Engine 检查点，并提供审批与结果视图。Engine 驱动运行并复用独立命令的收件端。周期私密提醒和飞书文字提醒使用同一 Engine 复制策略及按时点保存的检查点。飞书研究周报使用同一 Engine 的单次生成策略。请求模型前持久化已核验证据与本次生成记录，返回的提案和报告正文一起提交。各收件端提供审批依据与交付证据。飞书适配器在 POST 前持久化发送记录，按远端消息 ID 读回消息。[独立文档执行](operations.zh.md#独立文档执行) [依赖规则](../scripts/check_architecture.py)
 

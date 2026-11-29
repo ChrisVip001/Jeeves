@@ -14,7 +14,7 @@
 
 use std::path::{Path, PathBuf};
 
-use jeeves_provider::{ContentBlock, Message, Role};
+use jeeves_infra::provider::{ContentBlock, Message, Role};
 use jeeves_state::NewEntry;
 use serde_json::json;
 

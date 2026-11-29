@@ -12,21 +12,15 @@ name = "jeeves"
 path = "src/main.rs"
 
 [dependencies]
-jeeves-workspace.workspace = true
 anyhow = { workspace = true }
 chrono = { workspace = true }
 jeeves-app-server = { workspace = true }
 jeeves-config = { workspace = true }
-jeeves-connector = { workspace = true }
 jeeves-engine-local.workspace = true
 jeeves-eval = { workspace = true }
-jeeves-memory = { workspace = true }
-jeeves-mcp = { workspace = true }
-jeeves-ops = { workspace = true }
+jeeves-infra = { workspace = true }
 jeeves-protocol = { workspace = true }
-jeeves-provider = { workspace = true }
 jeeves-state = { workspace = true }
-jeeves-tools = { workspace = true }
 reqwest = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

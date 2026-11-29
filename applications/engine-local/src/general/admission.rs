@@ -20,8 +20,8 @@ pub(super) struct Input {
 
 pub(super) struct Assignment<'a> {
     pub pack: Option<(&'a std::path::Path, &'a str)>,
-    pub registry: Option<&'a jeeves_tools::ToolRegistry>,
-    pub evidence_reads: Option<jeeves_react_runtime::evidence_scope::EvidenceReads>,
+    pub registry: Option<&'a jeeves_infra::tools::ToolRegistry>,
+    pub evidence_reads: Option<jeeves_runtime::evidence_scope::EvidenceReads>,
     pub goal: &'a str,
     pub acceptance: &'a str,
     pub condition: Option<&'a str>,
@@ -64,7 +64,7 @@ pub(super) async fn start(
                 .fetch_one(&mut *tx)
                 .await?;
         ensure!(
-            jeeves_react_runtime::evidence_scope::same_grant(
+            jeeves_runtime::evidence_scope::same_grant(
                 stored.as_deref(),
                 proof.as_deref(),
                 evidence_reads.as_ref(),
@@ -105,7 +105,7 @@ pub(super) async fn start(
     )
     .await?;
     if pack.is_some() || evidence_reads.is_some() {
-        jeeves_react_runtime::evidence_scope::save(
+        jeeves_runtime::evidence_scope::save(
             &mut tx,
             id,
             goal,
@@ -174,7 +174,7 @@ async fn admit(
     goal: &str,
     binding: &str,
 ) -> Result<()> {
-    jeeves_react_runtime::lifecycle::admit_on(
+    jeeves_runtime::lifecycle::admit_on(
         conn,
         TaskRunAdmission {
             task_id: task,

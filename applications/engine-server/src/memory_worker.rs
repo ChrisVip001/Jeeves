@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::Duration;
 
 use jeeves_config::Settings;
-use jeeves_provider::Resolved;
+use jeeves_infra::provider::Resolved;
 use jeeves_state::{Chat, Episodes, Facts};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -172,7 +172,7 @@ async fn run_once(
     };
 
     let new_facts = if let Some(resolved) = &resolved {
-        jeeves_memory::consolidation::consolidate_if_due(
+        jeeves_infra::memory::consolidation::consolidate_if_due(
             &deps.chat,
             &deps.facts,
             &deps.episodes,
@@ -191,10 +191,10 @@ async fn run_once(
         );
     }
 
-    let bundle = jeeves_memory::bundle::Bundle::new(&settings.home);
+    let bundle = jeeves_infra::memory::bundle::Bundle::new(&settings.home);
 
     if let (Some(resolved), true) = (&resolved, new_facts > 0)
-        && let Err(error) = jeeves_memory::tidy::after_consolidation(
+        && let Err(error) = jeeves_infra::memory::tidy::after_consolidation(
             &deps.facts,
             &bundle,
             resolved.client.as_ref(),
@@ -205,7 +205,7 @@ async fn run_once(
     {
         eprintln!("(jeeves) memory tidy failed (facts and pages are intact): {error:#}");
     }
-    match jeeves_memory::mirror::reindex_from_pages(&deps.facts, &bundle).await {
+    match jeeves_infra::memory::mirror::reindex_from_pages(&deps.facts, &bundle).await {
         Ok(0) => {}
         Ok(restored) => {
             eprintln!("(jeeves) memory library: restored {restored} facts from their pages")
@@ -214,7 +214,7 @@ async fn run_once(
             eprintln!("(jeeves) memory reindex from pages failed (nothing was changed): {error}")
         }
     }
-    match jeeves_memory::mirror::sync_edited_pages(&deps.facts, &bundle).await {
+    match jeeves_infra::memory::mirror::sync_edited_pages(&deps.facts, &bundle).await {
         Ok(sync) if sync.changed() => eprintln!(
             "(jeeves) memory library: took your page edits ({} changed, {} removed, {} added)",
             sync.updated, sync.deleted, sync.added
@@ -231,7 +231,7 @@ async fn run_once(
     }
     let mut projection_ok = true;
 
-    match jeeves_memory::mirror::mirror_facts(&deps.facts, &bundle).await {
+    match jeeves_infra::memory::mirror::mirror_facts(&deps.facts, &bundle).await {
         Ok(report) if report.written > 0 || report.skipped > 0 => eprintln!(
             "(jeeves) memory library: wrote {} pages{}",
             report.written,

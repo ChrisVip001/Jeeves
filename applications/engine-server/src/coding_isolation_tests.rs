@@ -1,6 +1,6 @@
 use super::{repo, rpc};
 use crate::Server;
-use jeeves_verification::verify::{CommandOutcome, CommandRunner};
+use jeeves_runtime::verification::verify::{CommandOutcome, CommandRunner};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -64,7 +64,7 @@ async fn ordinary_sessions_keep_shared_writes_but_coding_commands_and_checks_sta
         let result = server.tools.execute(ctx.clone(), name, args).await;
         assert!(result.starts_with("Error:"), "{name}: {result}");
     }
-    if !jeeves_tools::exec::sandbox_available() {
+    if !jeeves_infra::tools::exec::sandbox_available() {
         return;
     }
     let job_cmd = format!("printf coding > '{}'", shared_file.display());
@@ -211,8 +211,8 @@ async fn parent_integrates_disjoint_checkpoints_and_leaves_conflicting_ones_for_
 
 #[tokio::test]
 async fn parent_final_command_measures_the_integrated_files() {
-    use jeeves_provider::{Resolved, mock::Mock};
-    if !jeeves_tools::exec::sandbox_available() {
+    use jeeves_infra::provider::{Resolved, mock::Mock};
+    if !jeeves_infra::tools::exec::sandbox_available() {
         return;
     }
     let (home, shared, repo) = (
@@ -275,7 +275,7 @@ async fn parent_final_command_measures_the_integrated_files() {
 
 #[tokio::test]
 async fn independent_worktrees_hold_simultaneous_writer_permits() {
-    use jeeves_tools::resources::ResourceCoordinator;
+    use jeeves_infra::tools::resources::ResourceCoordinator;
     let gate = crate::resources::Mutations::default();
     let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let first = gate.acquire("write_file", Some(a.path())).await.unwrap();
@@ -295,7 +295,7 @@ async fn independent_worktrees_hold_simultaneous_writer_permits() {
 
 #[tokio::test]
 async fn dispatched_task_applies_its_stored_scope_to_model_write_tools() {
-    use jeeves_provider::{Resolved, mock::Mock};
+    use jeeves_infra::provider::{Resolved, mock::Mock};
     let (home, shared, repo) = (
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),

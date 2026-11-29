@@ -127,7 +127,7 @@ fn validated_row(
     now: DateTime<Utc>,
 ) -> Result<ResponsibilityRow, ErrorObject> {
     let id = p.id.trim();
-    jeeves_schedule::validate_name(id).map_err(invalid)?;
+    jeeves_engine::schedule::validate_name(id).map_err(invalid)?;
     let purpose = p.purpose.trim();
     if purpose.is_empty() {
         return Err(invalid("a responsibility needs a purpose"));
@@ -137,7 +137,7 @@ fn validated_row(
         return Err(invalid("each responsibility needs named sources"));
     }
     let cron = p.cron.trim();
-    if p.plan.is_none() && !jeeves_schedule::cron::valid(cron) {
+    if p.plan.is_none() && !jeeves_engine::schedule::cron::valid(cron) {
         return Err(invalid("invalid five-field responsibility cron"));
     }
     let expires_ms = DateTime::parse_from_rfc3339(&p.expires_at)
@@ -375,7 +375,7 @@ async fn stop_notice(server: &Server, id: &str, status: &str) {
                 return;
             }
         }
-        notifier.notify(jeeves_tools::notify::NotifyEvent::ScheduleRan {
+        notifier.notify(jeeves_infra::tools::notify::NotifyEvent::ScheduleRan {
             name: format!("responsibility:{id}"),
             status: status.into(),
             preview: "Future wakes stopped".into(),

@@ -1,7 +1,7 @@
 //! Admission uses exact task/run lineage even after attention clears the live heartbeat.
 use crate::Server;
+use jeeves_infra::provider::Message;
 use jeeves_protocol::{ErrorObject, codes};
-use jeeves_provider::Message;
 use jeeves_state::{CheckpointRow, TaskRow};
 use std::collections::BTreeMap;
 
@@ -17,7 +17,7 @@ pub(crate) async fn checkpoint(
     server: &Server,
     task: &TaskRow,
 ) -> Result<Option<CheckpointRow>, ErrorObject> {
-    jeeves_react_runtime::lifecycle::checkpoint(&server.pool, task)
+    jeeves_runtime::lifecycle::checkpoint(&server.pool, task)
         .await
         .map_err(blocked)
 }
@@ -25,5 +25,5 @@ pub(crate) async fn checkpoint(
 pub(crate) fn pending_tools(
     messages: &[Message],
 ) -> Result<BTreeMap<&str, (&str, &serde_json::Value)>, ErrorObject> {
-    jeeves_react_runtime::recovery::pending_tools(messages).map_err(blocked)
+    jeeves_runtime::recovery::pending_tools(messages).map_err(blocked)
 }

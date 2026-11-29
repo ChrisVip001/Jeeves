@@ -1,5 +1,5 @@
 use crate::{EventSink, Server};
-use jeeves_provider::{ContentBlock, Message, Resolved, Role, mock::Mock};
+use jeeves_infra::provider::{ContentBlock, Message, Resolved, Role, mock::Mock};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -146,7 +146,7 @@ async fn a_human_receipt_resolves_only_its_operation_and_requires_explicit_conti
         jeeves_state::TaskStatus::NeedsAttention
     );
     let cp = server.checkpoints.get("turn").await.unwrap().unwrap();
-    jeeves_react_runtime::lifecycle::require_known(&cp).unwrap();
+    jeeves_runtime::lifecycle::require_known(&cp).unwrap();
     assert!(cp.messages_json.contains("Human reconciliation:"));
     crate::task::resume(
         &server,

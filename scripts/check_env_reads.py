@@ -22,18 +22,18 @@ HOST = {
     "applications/engine-server/src/server/search_mcp.rs": "JEEVES_SEARCH_MCP: operator switch",
     "applications/engine-server/src/interaction/tests/research_replay/live.rs": "opt-in test fixture uses a dedicated DeepSeek credential from the test process",
     "applications/engine-server/src/browser/process.rs": "inherits the host environment for the browser child",
-    "infrastructure/mcp/src/lib.rs": "JEEVES_MCP_CONFIG bundled packs; ${VAR} credentials by name",
-    "infrastructure/memory/src/skills.rs": "JEEVES_SKILL_DIRS: bundled skill packs",
-    "infrastructure/ops/src/client.rs": "JEEVES_WRITE / JEEVES_APPROVAL defaults for the dashboard child",
-    "infrastructure/ops/src/lib.rs": "JEEVES_PORT and JEEVES_OPS_TOKEN: the private Runtime listener",
-    "infrastructure/ops/src/gateways.rs": "JEEVES_GATEWAY_BIN: where the host finds the gateway script",
-    "infrastructure/ops/src/capabilities.rs": "JEEVES_MCP_CONFIG bundled packs",
-    "infrastructure/ops/src/webhooks.rs": "hook secrets by name (credential)",
-    "infrastructure/ops/src/api/files.rs": "HOME for the file picker's starting point",
-    "infrastructure/connectors/src/config.rs": "connector secrets by name (credential)",
-    "infrastructure/tools/src/exec.rs": "PATH to find the sandbox binary",
-    "infrastructure/tools/src/web.rs": "search keys by name (credential) and operator switches",
-    "infrastructure/tools/src/fs.rs": "HOME for ~ expansion",
+    "infrastructure/platform/src/mcp/mod.rs": "JEEVES_MCP_CONFIG bundled packs; ${VAR} credentials by name",
+    "infrastructure/platform/src/memory/skills.rs": "JEEVES_SKILL_DIRS: bundled skill packs",
+    "infrastructure/platform/src/ops/client.rs": "JEEVES_WRITE / JEEVES_APPROVAL defaults for the dashboard child",
+    "infrastructure/platform/src/ops/mod.rs": "JEEVES_PORT and JEEVES_OPS_TOKEN: the private Runtime listener",
+    "infrastructure/platform/src/ops/gateways.rs": "JEEVES_GATEWAY_BIN: where the host finds the gateway script",
+    "infrastructure/platform/src/ops/capabilities.rs": "JEEVES_MCP_CONFIG bundled packs",
+    "infrastructure/platform/src/ops/webhooks.rs": "hook secrets by name (credential)",
+    "infrastructure/platform/src/ops/api/files.rs": "HOME for the file picker's starting point",
+    "infrastructure/platform/src/connectors/config.rs": "connector secrets by name (credential)",
+    "infrastructure/platform/src/tools/exec.rs": "PATH to find the sandbox binary",
+    "infrastructure/platform/src/tools/web.rs": "search keys by name (credential) and operator switches",
+    "infrastructure/platform/src/tools/fs.rs": "HOME for ~ expansion",
     "protocol/src/export.rs": "schema generator (build tool)",
     "clients/cli/src/main.rs": "CLI entry point",
     "clients/cli/src/skill_cmd.rs": "CLI entry point",
@@ -44,7 +44,7 @@ HOST = {
 
 def main() -> int:
     bad = []
-    sources = [*ROOT.glob("engine/*/src/**/*.rs"), *ROOT.glob("infrastructure/*/src/**/*.rs"), *ROOT.glob("capabilities/*/src/**/*.rs"), *ROOT.glob("applications/*/src/**/*.rs"), *ROOT.glob("clients/cli/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs")]
+    sources = [*ROOT.glob("engine/*/src/**/*.rs"), *ROOT.glob("infrastructure/*/src/**/*.rs"), *ROOT.glob("capabilities/src/**/*.rs"), *ROOT.glob("applications/*/src/**/*.rs"), *ROOT.glob("clients/cli/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs")]
     for path in sorted(sources):
         rel = str(path.relative_to(ROOT))
         if rel.startswith("infrastructure/config/") or "test" in path.name:

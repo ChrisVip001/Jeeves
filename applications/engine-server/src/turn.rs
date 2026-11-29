@@ -20,9 +20,9 @@ pub(crate) use lifecycle::fail_turn;
 pub(crate) use lifecycle::new_turn_id;
 use lifecycle::retry_outlet;
 mod accounting;
-pub(crate) use jeeves_react_runtime::settlement::TaskDecision;
+pub(crate) use jeeves_runtime::settlement::TaskDecision;
 
-pub(crate) use jeeves_react_runtime::meter;
+pub(crate) use jeeves_runtime::meter;
 mod context;
 use context::PRELOOP_TIMEOUT;
 pub(crate) use context::TurnFrame;
@@ -59,7 +59,7 @@ pub(crate) use history::strip_echoed_footer;
 #[cfg(test)]
 #[path = "turn/plan_tests.rs"]
 mod plan_tests;
-use jeeves_react_runtime::planning::load_plan;
+use jeeves_runtime::planning::load_plan;
 
 pub(crate) mod failure;
 pub(crate) mod operations;

@@ -16,7 +16,7 @@ The vault hides a value from `run_command` output by exact text match. A command
 transforms the value (base64, splitting it) before printing defeats the scrub, and a secret
 sent to a remote server is out of Jeeves's hands. It narrows what the model can read; it is not a
 sandbox for hostile commands.
-→ `infrastructure/config/src/vault.rs`, `infrastructure/ops/src/api/vault.rs`
+→ `infrastructure/config/src/vault.rs`, `infrastructure/platform/src/ops/api/vault.rs`
 
 ## Models and keys
 
@@ -44,7 +44,7 @@ sandbox for hostile commands.
   a network error, never on 5xx, 401/402/403, a broken stream or after visible text. With the switch
   off, switching is manual. A rescue profile is marked as such in the fallback chain, so ordinary
   explicit `fallback` entries keep the broader switchable rule.
-  → `infrastructure/providers/src/fallback.rs`, `applications/engine-server/src/route.rs`
+  → `infrastructure/platform/src/provider/fallback.rs`, `applications/engine-server/src/route.rs`
 * **Boundary** — The platform may serve several capability lines (language, multimodal,
   video-understanding, video-generation, decision). A turn with a video attachment is routed to
   the platform `video-understanding` profile **only when a platform profile is active**; a BYOK/local
@@ -61,7 +61,7 @@ sandbox for hostile commands.
 * **Deliberate** — The model catalog (`<home>/models-catalog.json`) is read once at boot; a
   new entry needs a restart. Broken rows cost one stderr line each and are skipped; a broken
   file falls back to the built-in table.
-  → `infrastructure/providers/src/catalog.rs`
+  → `infrastructure/platform/src/provider/catalog.rs`
 
 ## Notifications and sync
 
@@ -74,7 +74,7 @@ sandbox for hostile commands.
   DingTalk/WeCom channels are deferred (human decision 2026-11-18), so their signed
   formats are not implemented. The outbox records transport acknowledgement, not user
   readership.
-  → `infrastructure/tools/src/notify_queue.rs`
+  → `infrastructure/platform/src/tools/notify_queue.rs`
 * **Deliberate** — Cross-device sync is a knock, not a feed: `/api/events` pings say
   "something happened" and the client re-pulls what it shows. Task events are the exception: `task/events` reads them from a cursor. There is no message-level delta
   protocol for chat, no offline chat queue or general-purpose chat push. Paired devices can receive [task approval notifications](protocol.md#task-approval-notifications).
@@ -118,22 +118,22 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   The Jeeves home is not writable: it holds `settings.json` (the exec allow table) and
   `hooks.json`, so a shell that could write it could grant itself more. Entries that are the
   home, an ancestor of it, or one of `HOME_CONTROL` are dropped even when listed.
-  → `infrastructure/tools/src/roots.rs`, `exec.rs` (`sandbox_argv`)
+  → `infrastructure/platform/src/tools/roots.rs`, `exec.rs` (`sandbox_argv`)
 * **Deliberate** — Without a working sandbox nothing runs. On Linux `bwrap` must exist and be
   able to create a namespace (Ubuntu 24.04 restricts unprivileged user namespaces), so
   availability is probed by running it once per process.
-  → `infrastructure/tools/src/exec.rs` (`sandbox_backend`)
+  → `infrastructure/platform/src/tools/exec.rs` (`sandbox_backend`)
 * **Deliberate** — The write tools (`write_file` / `edit`, `JEEVES_WRITE=1`) have no process
   sandbox; the hard gate is the writable roots, resolved from the selected workspace and the applicable extra roots.
   With no folder chosen nothing is writable. Outside them is refused before approval is
   consulted.
-  → `infrastructure/tools/src/roots.rs`, `fs_write.rs`
+  → `infrastructure/platform/src/tools/roots.rs`, `fs_write.rs`
 * **Deliberate** — `JEEVES_WRITE_ALLOW_DIRS` is a "don't ask again" list, not a writable root.
-  → `infrastructure/tools/src/fs_write.rs` (`pass_write_gate`)
+  → `infrastructure/platform/src/tools/fs_write.rs` (`pass_write_gate`)
 * **Deliberate** — The hard deny list is substring matching plus a hand-written
   pipe-into-shell check, so obfuscated variants (`bash -c "$(printf …)"`) slip past. It is a
   seatbelt; the allowlist and the sandbox are what hold.
-  → `infrastructure/tools/src/exec.rs` (`HARD_DENY`, `pipes_into_a_shell`)
+  → `infrastructure/platform/src/tools/exec.rs` (`HARD_DENY`, `pipes_into_a_shell`)
 * **Deliberate** — `JEEVES_APPROVAL` is `never` (default) or `on-request`, per mode rather than
   per tool class: only exec and writes have a gate to ask at.
   → `infrastructure/config/src/lib.rs`
@@ -154,7 +154,7 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   → `applications/engine-server/src/server/mcp_live.rs`
 * **Deliberate** — Spilled command output is cleaned by age only (`spill/` keeps 7 days,
   pruned at startup), not by a size quota. Nothing else in `JEEVES_HOME` is rotated.
-  → `infrastructure/tools/src/exec.rs` (`prune_spill`)
+  → `infrastructure/platform/src/tools/exec.rs` (`prune_spill`)
 * **Deliberate** — Background commands go through the same gate as foreground ones. The
   in-process output ring is 64 KiB (overflow drops the oldest bytes and says how many); output
   also streams to `<home>/jobs/` with a 1 MiB cap. After a crash, boot reconciliation marks
@@ -165,7 +165,7 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   error. One MCP connection carries one in-flight request at a time; different servers run in
   parallel. The circuit breaker is in-process: 3 consecutive failures open it for 60 seconds,
   with no persistence and no knob.
-  → `infrastructure/mcp/src/transport.rs`, `lib.rs` (`Breaker`)
+  → `infrastructure/platform/src/mcp/transport.rs`, `lib.rs` (`Breaker`)
 * **Deliberate** — `jeeves mcp serve` implements `initialize`, `tools/list`, `tools/call`,
   `resources/list`, `resources/read` (the two read-only memory views at `jeeves://memory/facts` and
   `jeeves://memory/episodes`) and `prompts/list` / `prompts/get` (`recall` and `digest`). Sampling
@@ -173,10 +173,10 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   has no reason to ask the client to sample a model or push changes on its own. MCP OAuth needs a
   manual `jeeves mcp login <name>`; there is no background re-authorisation after a refresh token
   expires.
-  → `infrastructure/mcp/src/server.rs`, `oauth.rs`
+  → `infrastructure/platform/src/mcp/server.rs`, `oauth.rs`
 * **Deliberate** — Model calls are retried only for 429/5xx/network, at most `JEEVES_LLM_RETRIES`
   times (default 2) inside a 30-second budget, and never by switching provider.
-  → `infrastructure/providers/src/retry.rs`
+  → `infrastructure/platform/src/provider/retry.rs`
 * **Deliberate** — The sandbox is Unix-only (macOS `sandbox-exec`, Linux `bubblewrap`). On
   native Windows the `jeeves` binary refuses to boot (exit 2) with the reasons printed; WSL2 is
   the supported route (see the matrix in [operations.md](operations.md)). CI keeps a Windows job
@@ -193,12 +193,12 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
 * **Deliberate** — Batched subagents (`tasks`, at most 4) are read-only: their tool table
   carries no `run_command` / `write_file` / `edit` / `apply_patch`, because the one-write-at-a-time
   barrier cannot reach concurrent loops. Single delegations get the full table.
-  → `infrastructure/tools/src/lib.rs` (`ToolRegistry::readonly`)
+  → `infrastructure/platform/src/tools/mod.rs` (`ToolRegistry::readonly`)
 * **Deliberate** — Active context compaction keeps current instructions and recent tool exchanges. A single oversized instruction or tool input can still exceed the window. The Runtime reports the stop after saving completed work.
   [Loop exits and wrap-up](internals/03-model-and-loop.md#314-exits-and-wrap-up)
 * **Deliberate** — The todo list is capped at 20 items of 4000 characters, one `in_progress`
   at a time.
-  → `infrastructure/tools/src/todo.rs`
+  → `infrastructure/platform/src/tools/todo.rs`
 * **Deliberate** — The `/goal` judge sees only the conversation (a cheap model, no tools, no
   retrieval), so its verdict can be wrong; it may only continue a round, never get anything past
   a permission check. Goals are set by humans only (`goalCondition` on the task row). After a
@@ -209,13 +209,13 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   `turn/follow-up` (a durable queue that survives restart, one message at a time). After a
   restart, uncertain claims are retained as `needs_attention`, never auto-replayed. A queued
   follow-up shows up in an SSE stream only when the next turn starts.
-  → `engine/loop/src/lib.rs` (`Steering`), `infrastructure/storage/src/queue.rs`
+  → `engine/runtime/src/agent_loop/mod.rs` (`Steering`), `infrastructure/storage/src/queue.rs`
 * **Deliberate** — `turn/interrupt` interrupts model calls and running tools. Before the loop starts, local memory lookup and history compaction also observe cancellation.
   → `applications/engine-server/src/turn/`
 * **Deliberate** — The report hardening (`Human:` / `System:` prefixes and control markers get
   a backslash, plus a "this is a transcription" header) is a speed bump, not a sandbox. It does
   not judge maliciousness or change any permission check.
-  → `infrastructure/tools/src/report.rs`
+  → `infrastructure/platform/src/tools/report.rs`
 
 ## Model routing
 
@@ -226,7 +226,7 @@ a profile's `fallback` list in `model-routes.json` names backup profiles tried i
 main provider's own retries fail on 429/5xx/401/402/403, a network error, or a stream that breaks
 before any text; it never fires after text was shown, on context overflow, or on other 4xx. If a
 route resolves to no usable profile at all, the turn falls back to the active profile and says so.
-→ `infrastructure/providers/src/fallback.rs`, `applications/engine-server/src/route.rs`
+→ `infrastructure/platform/src/provider/fallback.rs`, `applications/engine-server/src/route.rs`
 
 * **Deliberate** — A declared `tier` beats `fixed` mode. When `model-routes.json` has no entry
   for that tier it falls through to the active profile, and `TurnMeta.routeReason` says so
@@ -251,7 +251,7 @@ straight from the file header.
 * **Deliberate** — `vision` follows the vendor's catalog row by default and errs toward
   `false`. A declaration on the profile (`--vision` on `/model add`, or `"vision": true` in
   `models.json`) wins.
-  → `infrastructure/config/src/models.rs`, `infrastructure/providers/src/lib.rs`
+  → `infrastructure/config/src/models.rs`, `infrastructure/platform/src/provider/mod.rs`
 
 ## Memory
 
@@ -271,11 +271,11 @@ straight from the file header.
   → `infrastructure/storage/src/facts.rs` (`KINDS`)
 * **Deliberate** — Temporary-statement filtering is a marker list, not a classifier, and will
   miss unusual phrasing.
-  → `infrastructure/memory/src/consolidation.rs` (`TEMPORARY_MARKERS`)
+  → `infrastructure/platform/src/memory/consolidation.rs` (`TEMPORARY_MARKERS`)
 * **Deliberate** — Skill discovery is lexical: ASCII words and adjacent Han-character pairs,
   with at least two distinct overlaps. It does not understand synonyms; the skill catalog stays
   available to the model for semantic selection.
-  → `infrastructure/memory/src/skills.rs`
+  → `infrastructure/platform/src/memory/skills.rs`
 * **Deliberate** — Database-backed memory pages are checked against current durable facts at
   recall time; a missing, corrected or bounded source excludes the whole page, while raw files
   stay on disk. Validity applies to facts, not to episodes or checkpoints
@@ -291,7 +291,7 @@ straight from the file header.
   summary plus newly evicted turns within a 700-token output budget; model failure falls back
   to a 600-character excerpt (and the prompt says so). Details can be lost through repeated
   compression, and the summary is not a durable record of authorization or task commitments.
-  → `infrastructure/memory/src/compaction.rs`
+  → `infrastructure/platform/src/memory/compaction.rs`
 * **Deliberate** — Compaction does not preserve file-operation state. What survives eviction is
   the rolling summary plus the `[tools used: …]` fold; a fold line carries a `spill/…` address
   for output over 2000 characters, so shorter output or a changed file has to be read again.
@@ -304,10 +304,10 @@ straight from the file header.
 * **Deliberate** — Token counts are estimated with a tiktoken encoding applied across
   providers. The estimate decides when to compact, never what is billed; the provider's
   reported `usage` is authoritative. Calibration is a ratio clamped to 0.5–2.0.
-  → `infrastructure/providers/src/tokens.rs`, `infrastructure/storage/src/chat.rs` (`context_factor`)
+  → `infrastructure/platform/src/provider/tokens.rs`, `infrastructure/storage/src/chat.rs` (`context_factor`)
 * **Deliberate** — The per-turn tool-result budget only touches individually large results; many
   medium results overflowing the cap are left alone (one stderr line).
-  → `engine/loop/src/budget.rs`
+  → `engine/runtime/src/agent_loop/budget.rs`
 * **Deliberate** — The runtime speaks English to the model and to the human. Data stays in the
   language it was written in (model output, session titles, task text, memory pages,
   `AGENTS.md`, a hand-edited `SOUL.md`). The only switcher is the dashboard's zh/en button;
@@ -330,13 +330,13 @@ straight from the file header.
   it, `failed` otherwise. Email claims `email_message` and confirms from SMTP acceptance, fails on a
   permanent SMTP rejection, and leaves an unknown post-DATA outcome claimed without retrying. Outside a
   task run both send but write no receipt and say so. Other tools write no receipts.
-  → `infrastructure/storage/src/receipts.rs`, `infrastructure/connectors/src/{feishu,email}.rs`
+  → `infrastructure/storage/src/receipts.rs`, `infrastructure/platform/src/connectors/{feishu,email}.rs`
 * **Boundary** — "Done" is decided by facts, not by the model: `fileExists`, `fileContains`,
   `jsonEquals`, `toolsOk`, `receiptConfirmed`, `commandSucceeds` and `sourceSupports` are checked after every round and a
   failing condition skips the judge. A command check that did not run (exec off, no sandbox, refused) is
   reported as `skipped:` and counts as not met. Anything else ("the report is good") is not accepted as a condition. `fileContains` is
   a plain substring, never a regex.
-  → `engine/verification/src/verify.rs`
+  → `engine/runtime/src/verification/verify.rs`
 * **Boundary** — Budgets are checked once per round, before the next model call, so a single
   round can overshoot a cap; the ledger reports the overshoot instead of pretending to cut
   mid-call. Budgets are not provider billing reservations.
@@ -361,17 +361,17 @@ straight from the file header.
   bounded exponential backoff (2 retries, 500ms→8s); other 4xx surface at once. Message sends are
   deliberately NOT retried — a resend would duplicate an action the human approved once — and
   there is still no general rate limiting. Bulk third-party calls remain out of scope.
-  → `infrastructure/connectors/src/retry.rs`, `feishu.rs`
+  → `infrastructure/platform/src/connectors/retry.rs`, `feishu.rs`
 * **Boundary** — Feishu sends as the app (`tenant_access_token`) by default; acting as a person
   needs one browser authorization (`jeeves connector feishu login`). The flow has no PKCE and the
   callback is fixed at `127.0.0.1:41766/callback`, which must be registered in the console.
   Renewal rotates the refresh token, so a long-lived app-server renews ten minutes before
   expiry; with every process stopped nothing renews and an expired refresh token needs a new
   login.
-  → `infrastructure/connectors/src/feishu_oauth.rs`
+  → `infrastructure/platform/src/connectors/feishu_oauth.rs`
 * **Deliberate** — Connector allowlists are exact matches: no wildcards, no regex, no domain
   suffix entries. Only the human edits them, and a change takes effect on the next turn.
-  → `infrastructure/connectors/src/config.rs`
+  → `infrastructure/platform/src/connectors/config.rs`
 * **Boundary** — Calendar support is read-only CalDAV/ICS. TZIDs must resolve through the IANA
   database; a custom `VTIMEZONE` definition is not interpreted. Recurrence expansion covers
   `RRULE` and `EXDATE`; `RECURRENCE-ID` overrides and `EXRULE` are ignored. Email reads UNSEEN
@@ -379,7 +379,7 @@ straight from the file header.
   each body. Sending is plain text; attachments are not supported. Email sending has no automatic
   retry (unlike the idempotent Feishu token request), so an uncertain SMTP result is reported rather
   than replayed.
-  → `infrastructure/connectors/src/{calendar,email}.rs`
+  → `infrastructure/platform/src/connectors/{calendar,email}.rs`
 * **Gap** — The Lark gateway has never been pointed at the real platform; it is tested against
   fakes only. Voice gateways do not exist.
   → `integrations/channels/`
@@ -398,13 +398,13 @@ straight from the file header.
 * **Deliberate** — `/api/run` and synchronous webhooks wait for the turn to finish; "accept now,
   deliver later" is the webhook `callback` mode. Neither has a job queue: if delivery fails (or
   the process dies first) it is lost. The answer is in the session history but is not re-pushed.
-  → `infrastructure/ops/src/api/stream.rs` (`run_headless`), `webhooks.rs`
+  → `infrastructure/platform/src/ops/api/stream.rs` (`run_headless`), `webhooks.rs`
 * **Deliberate** — Replay protection exists only with `signature: true`, and freshness is judged
   by the local clock with a ±300 s window. Plain `X-Jeeves-Secret` mode does not refuse replays.
-  → `infrastructure/ops/src/webhooks.rs` (`SIGNATURE_WINDOW`)
+  → `infrastructure/platform/src/ops/webhooks.rs` (`SIGNATURE_WINDOW`)
 * **Deliberate** — The webhook rate cap is a per-process per-minute counter, with no per-caller
   buckets; a restart clears it.
-  → `infrastructure/ops/src/webhooks.rs`
+  → `infrastructure/platform/src/ops/webhooks.rs`
 
 ## Configuration
 
@@ -436,7 +436,7 @@ straight from the file header.
   code also reports unknown effects and stops further tools; killing a process does not undo its
   writes. A nonzero exit is a known failure and cannot satisfy `toolsOk`. This is conservative
   batch-level protection, not end-to-end exactly-once execution.
-  → `engine/loop/src/lib.rs`, `jeeves-mcp/src/lib.rs`, `jeeves-app-server/src/resume.rs`
+  → `engine/runtime/src/agent_loop/mod.rs`, `jeeves-mcp/src/lib.rs`, `jeeves-app-server/src/resume.rs`
 * **Boundary** — Round accounts have stable checkpoint identities; task and run totals commit
   atomically with cumulative watermarks, recovery charges only new deltas, and an accounting
   failure stops the task for review. Wall time lost before a crash is approximate, usage the

@@ -86,7 +86,7 @@ pub(crate) async fn signal(
     server: &Server,
     params: TaskSignalParams,
 ) -> Result<TaskSignalResponse, ErrorObject> {
-    let (task_id, fresh) = jeeves_react_runtime::input::signal(
+    let (task_id, fresh) = jeeves_runtime::input::signal(
         &server.pool,
         &params.condition_id,
         &params.source,
@@ -111,7 +111,7 @@ pub(crate) async fn wake(
     params: jeeves_protocol::TaskWakeParams,
 ) -> Result<jeeves_protocol::TaskWakeResponse, ErrorObject> {
     use jeeves_protocol::TaskWakeResponse;
-    let result = jeeves_react_runtime::input::route(
+    let result = jeeves_runtime::input::route(
         &server.pool,
         &params.source,
         &params.event_key,

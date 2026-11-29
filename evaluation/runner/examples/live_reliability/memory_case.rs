@@ -46,7 +46,7 @@ pub(super) async fn run(home: &Path, resolved: &Resolved) -> Result<Value> {
         inner: resolved.client.clone(),
         output: Default::default(),
     };
-    let result = jeeves_memory::consolidation::consolidate_if_due(
+    let result = jeeves_infra::memory::consolidation::consolidate_if_due(
         &chat,
         &facts,
         &episodes,
@@ -107,14 +107,14 @@ mod tests {
             }
             let output = json!({"facts":facts,"states":[{"subject":"用户","content":"今天有些疲惫","observation":{"sourceRef":format!("chat:1@{digest}"),"quote":"今天有些疲惫","confidence":0.8,"ttlHours":2}}],"episode":"用户介绍称呼和暂时状态。"});
             let resolved = Resolved {
-                client: Arc::new(jeeves_provider::mock::Mock::new(vec![
-                    jeeves_provider::mock::Mock::text(&output.to_string()),
+                client: Arc::new(jeeves_infra::provider::mock::Mock::new(vec![
+                    jeeves_infra::provider::mock::Mock::text(&output.to_string()),
                 ])),
                 provider_id: "test".into(),
                 model: "test".into(),
                 small_model: "test".into(),
                 vision: false,
-                context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+                context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
             };
             let home = tempfile::tempdir()?;
             let report = run(home.path(), &resolved).await?;

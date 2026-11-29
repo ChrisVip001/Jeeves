@@ -191,7 +191,7 @@ async fn execute(
     };
     let route = intake
         .route(|| {
-            jeeves_react_runtime::capability_pack::command(&p.message).map(|r| {
+            jeeves_runtime::capability_pack::command(&p.message).map(|r| {
                 r.map(|task| task.map_or(CapabilityMode::Conversation, CapabilityMode::Task))
                     .map_err(|e| e.to_string())
             })

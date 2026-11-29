@@ -13,7 +13,7 @@ const CONNECTORS: &[Outbound] = &[Outbound {
     id: "feishu",
     label: "Feishu",
     ready: |home| {
-        Ok(jeeves_connector::config::load(home)?
+        Ok(jeeves_infra::connectors::config::load(home)?
             .feishu
             .is_some_and(|c| c.live))
     },

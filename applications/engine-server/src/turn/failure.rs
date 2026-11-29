@@ -124,7 +124,7 @@ pub(crate) async fn finish(
         if run_id.is_none() {
             checkpoint(server, turn_id, "abandoned").await;
         }
-        if let Err(error) = jeeves_react_runtime::settlement::finish_receipt(
+        if let Err(error) = jeeves_runtime::settlement::finish_receipt(
             &server.pool,
             task_id,
             TaskStatus::Failed,

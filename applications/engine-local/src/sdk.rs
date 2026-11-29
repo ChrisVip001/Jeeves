@@ -8,11 +8,11 @@ use jeeves_engine::strategy::{
     CapabilityPackSpec, DrainControl, DrainReceipt, ExecutionStrategy, IdleSnapshot, PrepareDrain,
     VerifierContract,
 };
-use jeeves_react_runtime::capability_pack::CapabilityPackRegistry;
-pub use jeeves_react_runtime::harness::{
+use jeeves_runtime::capability_pack::CapabilityPackRegistry;
+pub use jeeves_runtime::harness::{
     HybridHarness, ReActHarness, WorkflowDefinition, WorkflowHarness, WorkflowNode,
 };
-pub use jeeves_react_runtime::runtime_engine::{RunOutcome, RuntimeEngine, ToolDispatcher};
+pub use jeeves_runtime::runtime_engine::{RunOutcome, RuntimeEngine, ToolDispatcher};
 use sqlx::SqlitePool;
 
 /// Standalone embedded Engine host owning `state.db` without Assistant or UI dependencies.

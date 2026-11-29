@@ -1,16 +1,16 @@
 //! Validate durable constraints before any planning, retrieval, or execution model call.
 use crate::{EventSink, Server};
 use jeeves_protocol::{ErrorObject, codes};
+use jeeves_runtime::verification::verify::Acceptance;
 use jeeves_state::TaskRow;
-use jeeves_verification::verify::Acceptance;
 
-pub(crate) use jeeves_react_runtime::contract::{checkpoint_usage, validate};
+pub(crate) use jeeves_runtime::contract::{checkpoint_usage, validate};
 pub(crate) async fn charge_checkpoint(
     server: &Server,
     row: &jeeves_state::CheckpointRow,
-    usage: jeeves_provider::Usage,
+    usage: jeeves_infra::provider::Usage,
 ) -> Result<(), String> {
-    jeeves_react_runtime::contract::charge_checkpoint(&server.pool, row, usage).await
+    jeeves_runtime::contract::charge_checkpoint(&server.pool, row, usage).await
 }
 
 pub(crate) async fn admit(
@@ -18,7 +18,7 @@ pub(crate) async fn admit(
     sink: &EventSink,
     task: &TaskRow,
 ) -> Result<Vec<Acceptance>, ErrorObject> {
-    let validation = jeeves_react_runtime::contract::preflight(&server.pool, task).await;
+    let validation = jeeves_runtime::contract::preflight(&server.pool, task).await;
     match validation {
         Ok(acceptance) => Ok(acceptance),
         Err(reason) => {
@@ -41,7 +41,7 @@ pub(crate) async fn stop_recovery(
     row: &jeeves_state::CheckpointRow,
     reason: &str,
 ) {
-    if let Err(error) = jeeves_react_runtime::contract::hold(&server.pool, row, reason).await {
+    if let Err(error) = jeeves_runtime::contract::hold(&server.pool, row, reason).await {
         eprintln!("(jeeves) recovery review could not be committed: {error}");
         return;
     }

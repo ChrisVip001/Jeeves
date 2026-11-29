@@ -71,9 +71,9 @@ fn expired_mcp_oauth_token_reports_expired() {
                        {"name":"bare","url":"https://y.example/mcp","oauth":true}]}"#,
     )
     .unwrap();
-    let store = jeeves_mcp::oauth::TokenStore::new(dir.path(), "gh");
+    let store = jeeves_infra::mcp::oauth::TokenStore::new(dir.path(), "gh");
     store
-        .save_tokens(jeeves_mcp::oauth::StoredTokens {
+        .save_tokens(jeeves_infra::mcp::oauth::StoredTokens {
             access_token: KEY.into(),
             refresh_token: None,
             expires_at: Some(1),

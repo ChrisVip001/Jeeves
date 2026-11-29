@@ -131,9 +131,9 @@ fn locked_remove_error(profile: &cfg::ModelProfile) -> Option<String> {
 }
 
 fn provider_entry<'a>(
-    catalog: &'a jeeves_provider::catalog::Catalog,
+    catalog: &'a jeeves_infra::provider::catalog::Catalog,
     provider: &str,
-) -> Result<&'a jeeves_provider::catalog::CatalogEntry, String> {
+) -> Result<&'a jeeves_infra::provider::catalog::CatalogEntry, String> {
     catalog.lookup(provider).ok_or_else(|| format!(
         "unknown provider '{provider}'. Select a supported wire provider ({}) for a custom endpoint, or define the provider in models-catalog.json.",
         catalog.ids().join(", ")
@@ -176,7 +176,7 @@ impl Server {
             let row = state.iter().find(|row| row.name == name);
             let (next_run, next_run_note) = match run_at.as_deref() {
                 Some(at) => (Some(at.to_string()), None),
-                None => match jeeves_schedule::next_run_at(&cron, now) {
+                None => match jeeves_engine::schedule::next_run_at(&cron, now) {
                     Ok(when) => (Some(when), None),
                     Err(why) => (None, Some(why)),
                 },
@@ -196,7 +196,7 @@ impl Server {
                 run_at,
             });
         };
-        for skill in jeeves_memory::skills::loaded_skills(&home) {
+        for skill in jeeves_infra::memory::skills::loaded_skills(&home) {
             let Some(cron) = skill.schedule.clone() else {
                 continue;
             };
@@ -233,7 +233,7 @@ impl Server {
         &self,
         p: ScheduleSaveParams,
     ) -> Result<ScheduleChangeResponse, String> {
-        let body = jeeves_schedule::JobBody {
+        let body = jeeves_engine::schedule::JobBody {
             name: p.name,
             cron: p.cron,
             prompt: p.prompt,
@@ -242,7 +242,7 @@ impl Server {
             run_at: p.run_at,
         };
         let home = self.settings().home.clone();
-        jeeves_tools::schedules::save_job(&home, &self.pool, &body)
+        jeeves_infra::tools::schedules::save_job(&home, &self.pool, &body)
             .await
             .map(|message| ScheduleChangeResponse { message })
     }
@@ -253,7 +253,7 @@ impl Server {
         p: ScheduleRemoveParams,
     ) -> Result<ScheduleChangeResponse, String> {
         let home = self.settings().home.clone();
-        jeeves_tools::schedules::remove_job(&home, &self.pool, &p.name)
+        jeeves_infra::tools::schedules::remove_job(&home, &self.pool, &p.name)
             .await
             .map(|message| ScheduleChangeResponse { message })
     }
@@ -399,7 +399,7 @@ impl Server {
                 .as_ref()
                 .and_then(|profile| profile.capabilities.as_ref())
         });
-        jeeves_provider::capabilities::validate(capabilities, entry.wire, model)?;
+        jeeves_infra::provider::capabilities::validate(capabilities, entry.wire, model)?;
 
         let key = p
             .api_key
@@ -582,7 +582,7 @@ impl Server {
                     .clone_from(&boot.model_capabilities);
             }
         }
-        let resolved = match jeeves_provider::resolve_with(&settings, &self.catalog) {
+        let resolved = match jeeves_infra::provider::resolve_with(&settings, &self.catalog) {
             Ok(resolved) => Some(resolved),
             Err(reason) => {
                 eprintln!(

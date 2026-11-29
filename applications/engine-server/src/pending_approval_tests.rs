@@ -1,6 +1,6 @@
 use crate::{EventSink, Frame, Server};
+use jeeves_infra::tools::approval::{ActionGrant, ApprovalOutcome, ApprovalRequest};
 use jeeves_protocol::{RememberScope, ServerNotification};
-use jeeves_tools::approval::{ActionGrant, ApprovalOutcome, ApprovalRequest};
 use std::time::Duration;
 
 async fn setup(

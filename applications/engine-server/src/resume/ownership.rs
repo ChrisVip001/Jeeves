@@ -16,8 +16,7 @@ pub(super) async fn can_resume(
             return false;
         }
     };
-    match jeeves_react_runtime::lifecycle::check_owner(&server.pool, row, &task.id, expected, held)
-        .await
+    match jeeves_runtime::lifecycle::check_owner(&server.pool, row, &task.id, expected, held).await
     {
         Ok(()) => true,
         Err(error) => {

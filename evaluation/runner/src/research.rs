@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use jeeves_provider::{CreateRequest, Message, Provider, Resolved};
+use jeeves_infra::provider::{CreateRequest, Message, Provider, Resolved};
 use serde::Deserialize;
 
 use crate::{judge_model, report, server_from_env};

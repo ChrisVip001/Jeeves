@@ -25,7 +25,7 @@ pub async fn reconcile(server: &Server, sink: &EventSink) {
     let clocks = jeeves_state::schedule_completions::ScheduleCompletions::new(server.pool.clone());
     for row in work.turns {
         if let Err(reason) =
-            jeeves_react_runtime::measurement::restore_observation(&server.pool, &row).await
+            jeeves_runtime::measurement::restore_observation(&server.pool, &row).await
         {
             crate::task::contract::stop_recovery(server, sink, &row, &reason).await;
             continue;
@@ -65,7 +65,7 @@ pub async fn reconcile(server: &Server, sink: &EventSink) {
             && max_age > 0
             && age > i64::from(max_age)
         {
-            match jeeves_react_runtime::restore::expire_stale(&server.pool, &row).await {
+            match jeeves_runtime::restore::expire_stale(&server.pool, &row).await {
                 Ok(false) => {}
                 Ok(true) => {
                     eprintln!(

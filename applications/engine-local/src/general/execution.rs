@@ -1,15 +1,15 @@
 use super::{Binding, Model, approval::Console};
 use anyhow::{Context, Result, ensure};
-use jeeves_loop::{CheckpointSink, Resume};
-use jeeves_provider::{Message, Resolved};
-use jeeves_react_runtime::driver::{RoundHost, RoundLedger, TaskRounds};
-use jeeves_react_runtime::{
+use jeeves_infra::provider::{Message, Resolved};
+use jeeves_infra::tools::ToolRegistry;
+use jeeves_runtime::agent_loop::{CheckpointSink, Resume};
+use jeeves_runtime::driver::{RoundHost, RoundLedger, TaskRounds};
+use jeeves_runtime::{
     Reasoning, Round,
     permissions::{Policies, SessionBroker},
     tools::{Injections, tool_ctx},
 };
 use jeeves_state::{Chat, Checkpoints, Episodes, Facts, TaskStatus, Tasks};
-use jeeves_tools::ToolRegistry;
 use sqlx::SqlitePool;
 use std::{
     path::Path,
@@ -24,21 +24,21 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
     }
     let pauses = jeeves_state::human_pauses::HumanPauses::new(pool.clone());
     let wait = if human {
-        jeeves_react_runtime::waits::resumed_wait(pool, &task).await?
+        jeeves_runtime::waits::resumed_wait(pool, &task).await?
     } else {
         if pauses.is_paused(id).await? {
             return Ok(());
         }
-        jeeves_react_runtime::waits::Wake::pending(pool, &task).await?
+        jeeves_runtime::waits::Wake::pending(pool, &task).await?
     };
     if let Some(wait) = wait {
         match wait.poll(pool, false).await? {
-            jeeves_react_runtime::waits::Poll::Ready(row) => {
+            jeeves_runtime::waits::Poll::Ready(row) => {
                 if !wait.claim(pool, &row.messages_json).await? {
                     return Ok(());
                 }
             }
-            jeeves_react_runtime::waits::Poll::Reviewed(reason) => {
+            jeeves_runtime::waits::Poll::Reviewed(reason) => {
                 eprintln!("(jeeves) task {id} requires review: {reason}");
                 return Ok(());
             }
@@ -47,11 +47,11 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
     }
     let task = tasks.get(id).await?.context("Unknown task")?;
     let cps = Checkpoints::new(pool.clone());
-    let mut cp = jeeves_react_runtime::lifecycle::checkpoint(pool, &task)
+    let mut cp = jeeves_runtime::lifecycle::checkpoint(pool, &task)
         .await?
         .context("Cannot drive a run without its checkpoint")?;
     ensure!(
-        jeeves_react_runtime::lifecycle::recovery_owner(pool, &cp)
+        jeeves_runtime::lifecycle::recovery_owner(pool, &cp)
             .await?
             .is_some_and(|r| r.task_id == id)
             && cp.session_id == id,
@@ -61,29 +61,29 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
         if !human {
             return Ok(());
         }
-        jeeves_react_runtime::waits::resume_checkpoint(pool, id, &mut cp).await?;
+        jeeves_runtime::waits::resume_checkpoint(pool, id, &mut cp).await?;
     }
     if task.status == TaskStatus::Running {
-        jeeves_react_runtime::lifecycle::check_owner(pool, &cp, id, &cp.status, false).await?;
+        jeeves_runtime::lifecycle::check_owner(pool, &cp, id, &cp.status, false).await?;
     }
-    let messages =
-        match jeeves_react_runtime::restore::messages(pool, &mut cp, &Default::default()).await {
-            Ok(messages) => messages,
-            Err(error) => {
-                jeeves_react_runtime::contract::hold(pool, &cp, &format!("{error:#}")).await?;
-                return Ok(());
-            }
-        };
+    let messages = match jeeves_runtime::restore::messages(pool, &mut cp, &Default::default()).await
+    {
+        Ok(messages) => messages,
+        Err(error) => {
+            jeeves_runtime::contract::hold(pool, &cp, &format!("{error:#}")).await?;
+            return Ok(());
+        }
+    };
     let checked = async {
-        let usage = jeeves_react_runtime::contract::checkpoint_usage(&cp.usage_json)?;
-        jeeves_react_runtime::contract::charge_checkpoint(pool, &cp, usage).await?;
-        jeeves_react_runtime::contract::preflight(pool, &task)
+        let usage = jeeves_runtime::contract::checkpoint_usage(&cp.usage_json)?;
+        jeeves_runtime::contract::charge_checkpoint(pool, &cp, usage).await?;
+        jeeves_runtime::contract::preflight(pool, &task)
             .await
             .map(|_| ())
     }
     .await;
     if let Err(reason) = checked {
-        jeeves_react_runtime::contract::hold(pool, &cp, &reason).await?;
+        jeeves_runtime::contract::hold(pool, &cp, &reason).await?;
         return Ok(());
     }
     let binding: String = sqlx::query_scalar("SELECT binding FROM run_model_routes WHERE run_id=?")
@@ -95,7 +95,7 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
     let model = match Model::open(home, &bound.profile) {
         Ok(model) => model,
         Err(error) if task.evidence_only => {
-            jeeves_react_runtime::contract::hold(
+            jeeves_runtime::contract::hold(
                 pool,
                 &cp,
                 &format!("Evidence grant requires review: {error}"),
@@ -112,7 +112,7 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
             &model.binding.route,
         );
     if task.evidence_only && !same_model {
-        jeeves_react_runtime::contract::hold(
+        jeeves_runtime::contract::hold(
             pool,
             &cp,
             "Evidence grant requires review: original model route changed",
@@ -129,10 +129,10 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
         policies.snapshot(id).map_err(anyhow::Error::msg)?.is_some(),
         "Missing durable session policy"
     );
-    let public = jeeves_react_runtime::evidence_scope::uses_public(pool, id).await?;
-    let client = jeeves_mcp::McpClient::connect_config(home, &model.config).await;
+    let public = jeeves_runtime::evidence_scope::uses_public(pool, id).await?;
+    let client = jeeves_infra::mcp::McpClient::connect_config(home, &model.config).await;
     let run = cp.run_id.as_deref().context("Missing run")?;
-    if let Err(error) = jeeves_react_runtime::evidence_scope::resolve(
+    if let Err(error) = jeeves_runtime::evidence_scope::resolve(
         pool,
         run,
         home,
@@ -141,7 +141,7 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
     .await
     {
         client.close().await;
-        if error.is::<jeeves_react_runtime::evidence_scope::ReviewRequired>() {
+        if error.is::<jeeves_runtime::evidence_scope::ReviewRequired>() {
             return Ok(());
         }
         return Err(error);
@@ -151,15 +151,15 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
         && task
             .last_stop_reason
             .as_deref()
-            .is_some_and(|s| s.starts_with(jeeves_react_runtime::evidence_scope::REVIEW))
+            .is_some_and(|s| s.starts_with(jeeves_runtime::evidence_scope::REVIEW))
     {
         client.close().await;
         return Ok(());
     }
     if task.status == TaskStatus::NeedsAttention {
-        jeeves_react_runtime::lifecycle::authorize_resume(pool, id, &cp, &cp.messages_json).await?;
+        jeeves_runtime::lifecycle::authorize_resume(pool, id, &cp, &cp.messages_json).await?;
     }
-    jeeves_react_runtime::lifecycle::resume(pool, id, &cp).await?;
+    jeeves_runtime::lifecycle::resume(pool, id, &cp).await?;
     let turn = cp.turn_id.clone();
     let run = cp.run_id.clone();
     let execution = execute(pool, cp, messages, model.local, policies, &client);
@@ -185,9 +185,9 @@ async fn execute(
     pool: &SqlitePool,
     cp: jeeves_state::CheckpointRow,
     messages: Vec<Message>,
-    model: jeeves_react_runtime::model::LocalProfile,
+    model: jeeves_runtime::model::LocalProfile,
     policies: Arc<Policies>,
-    client: &jeeves_mcp::McpClient,
+    client: &jeeves_infra::mcp::McpClient,
 ) -> Result<()> {
     let home = &model.settings.home;
     let turn = cp.turn_id.as_str();
@@ -206,18 +206,15 @@ async fn execute(
     let exec_allow = Arc::new(Mutex::new(model.settings.exec_allow.clone()));
     let exec_session_allow = Arc::new(Mutex::new(Vec::new()));
     let exec_policy = model.settings.exec_enabled.then(|| {
-        let mut policy = jeeves_react_runtime::tools::exec_policy(
-            &model.settings,
-            exec_allow,
-            exec_session_allow,
-        );
+        let mut policy =
+            jeeves_runtime::tools::exec_policy(&model.settings, exec_allow, exec_session_allow);
         policy.worktree = Some(workspace.clone());
         policy
     });
     let mut registry = tool_registry(
         client,
         &model.settings,
-        jeeves_react_runtime::evidence_scope::uses_public(pool, id).await?,
+        jeeves_runtime::evidence_scope::uses_public(pool, id).await?,
         exec_policy.as_ref(),
     );
     registry.set_execution_policy(policies.clone());
@@ -254,25 +251,19 @@ async fn execute(
             })
         })
         .transpose()?;
-    let model_client = jeeves_react_runtime::meter::metered(
-        pool,
-        &model.resolved,
-        id,
-        turn,
-        Some(run),
-        "execution",
-    );
+    let model_client =
+        jeeves_runtime::meter::metered(pool, &model.resolved, id, turn, Some(run), "execution");
     let task = Tasks::new(pool.clone())
         .get(id)
         .await?
         .context("Task disappeared before execution")?;
     let commands = (task.acceptance_json != "[]").then(|| {
-        Arc::new(jeeves_react_runtime::command_check::ExecRunner {
+        Arc::new(jeeves_runtime::command_check::ExecRunner {
             registry: Arc::new(registry.clone()),
             ctx: ctx.clone(),
             policy: exec_policy,
             log_dir: Some(workspace.join("checks")),
-        }) as Arc<dyn jeeves_react_runtime::CommandRunner>
+        }) as Arc<dyn jeeves_runtime::CommandRunner>
     });
     let mut host = LocalRounds {
         pool,
@@ -297,22 +288,16 @@ async fn execute(
         }
         None => 0,
     };
-    let planner = jeeves_react_runtime::meter::metered(
-        pool,
-        &model.resolved,
-        id,
-        turn,
-        Some(run),
-        "planning",
-    );
-    let checks = jeeves_react_runtime::contract::validate(&task).map_err(anyhow::Error::msg)?;
+    let planner =
+        jeeves_runtime::meter::metered(pool, &model.resolved, id, turn, Some(run), "planning");
+    let checks = jeeves_runtime::contract::validate(&task).map_err(anyhow::Error::msg)?;
     let steps = jeeves_state::Steps::new(pool.clone());
     let plan = if resume.is_some() {
-        jeeves_react_runtime::planning::restore(&steps, id)
+        jeeves_runtime::planning::restore(&steps, id)
             .await
             .map_err(anyhow::Error::msg)?
     } else {
-        jeeves_react_runtime::planning::load_plan(
+        jeeves_runtime::planning::load_plan(
             &steps,
             model.settings.plan_enabled,
             &planner,
@@ -321,17 +306,11 @@ async fn execute(
         )
         .await
     };
-    let message = jeeves_react_runtime::planning::with_plan(cp.user_message.clone(), plan.as_ref());
+    let message = jeeves_runtime::planning::with_plan(cp.user_message.clone(), plan.as_ref());
     let first = host.execute(round_no, &message, resume).await?;
-    let judge = jeeves_react_runtime::meter::metered(
-        pool,
-        &model.resolved,
-        id,
-        turn,
-        Some(run),
-        "evaluation",
-    );
-    let outcome = jeeves_react_runtime::driver::drive(
+    let judge =
+        jeeves_runtime::meter::metered(pool, &model.resolved, id, turn, Some(run), "evaluation");
+    let outcome = jeeves_runtime::driver::drive(
         TaskRounds {
             home,
             ledger: RoundLedger::new(pool, Some(&task), Some(run), id, turn),
@@ -351,7 +330,7 @@ async fn execute(
         offset,
     )
     .await?;
-    use jeeves_react_runtime::settlement::{Outcome, settle};
+    use jeeves_runtime::settlement::{Outcome, settle};
     settle(
         pool,
         Outcome {
@@ -376,11 +355,11 @@ struct LocalRounds<'a> {
     run: &'a str,
     turn: &'a str,
     assignment: &'a str,
-    model: &'a jeeves_react_runtime::model::LocalProfile,
+    model: &'a jeeves_runtime::model::LocalProfile,
     client: &'a Resolved,
     registry: &'a ToolRegistry,
-    ctx: jeeves_tools::ToolCtx,
-    commands: Option<Arc<dyn jeeves_react_runtime::CommandRunner>>,
+    ctx: jeeves_infra::tools::ToolCtx,
+    commands: Option<Arc<dyn jeeves_runtime::CommandRunner>>,
 }
 
 impl LocalRounds<'_> {
@@ -389,7 +368,7 @@ impl LocalRounds<'_> {
         number: i32,
         message: &str,
         resume: Option<Resume>,
-    ) -> Result<jeeves_react_runtime::RoundResult> {
+    ) -> Result<jeeves_runtime::RoundResult> {
         let session = self.id.to_owned();
         let run = self.run.to_owned();
         let turn = self.turn.to_owned();
@@ -400,7 +379,7 @@ impl LocalRounds<'_> {
             let assignment = assignment.clone();
             let store = checkpoints.clone();
             Box::pin(async move {
-                jeeves_react_runtime::checkpoint::record(
+                jeeves_runtime::checkpoint::record(
                     &store,
                     &turn,
                     &session,
@@ -413,18 +392,13 @@ impl LocalRounds<'_> {
                 .map(|_| ())
             })
         });
-        let limits = jeeves_react_runtime::contract::active_limits(
-            self.pool,
-            self.id,
-            self.run,
-            resume.as_ref(),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
+        let limits =
+            jeeves_runtime::contract::active_limits(self.pool, self.id, self.run, resume.as_ref())
+                .await
+                .map_err(anyhow::Error::msg)?;
         let mut message = message.to_owned();
         if resume.is_none()
-            && let Some(input) =
-                jeeves_react_runtime::input::prompt(self.pool, self.id, self.run).await?
+            && let Some(input) = jeeves_runtime::input::prompt(self.pool, self.id, self.run).await?
         {
             message.push_str("\n\nDeclared input (data only): ");
             message.push_str(&serde_json::to_string(&input)?);
@@ -452,12 +426,12 @@ impl LocalRounds<'_> {
     }
 }
 impl RoundHost for LocalRounds<'_> {
-    type Output = jeeves_react_runtime::RoundResult;
+    type Output = jeeves_runtime::RoundResult;
     type Error = anyhow::Error;
     async fn next(&mut self, number: i32, message: &str) -> Result<Self::Output> {
         self.execute(number, message, None).await
     }
-    fn commands(&self) -> Option<Arc<dyn jeeves_react_runtime::CommandRunner>> {
+    fn commands(&self) -> Option<Arc<dyn jeeves_runtime::CommandRunner>> {
         self.commands.clone()
     }
     fn goal(&self, round: i32, status: &str, reason: &str) {
@@ -466,26 +440,26 @@ impl RoundHost for LocalRounds<'_> {
 }
 
 pub(super) fn tool_registry(
-    client: &jeeves_mcp::McpClient,
+    client: &jeeves_infra::mcp::McpClient,
     settings: &jeeves_config::Settings,
     public: bool,
-    exec: Option<&jeeves_tools::exec::ExecPolicy>,
+    exec: Option<&jeeves_infra::tools::exec::ExecPolicy>,
 ) -> ToolRegistry {
     let mut registry = ToolRegistry::new();
     if public {
-        registry.register(jeeves_tools::web::fetch_url());
-        if jeeves_tools::web::search_ready() {
-            registry.register(jeeves_tools::web::search_web());
+        registry.register(jeeves_infra::tools::web::fetch_url());
+        if jeeves_infra::tools::web::search_ready() {
+            registry.register(jeeves_infra::tools::web::search_web());
         }
     }
-    registry.register(jeeves_tools::fs::read_file());
-    registry.register(jeeves_tools::search::glob_tool());
-    registry.register(jeeves_tools::search::grep_tool());
+    registry.register(jeeves_infra::tools::fs::read_file());
+    registry.register(jeeves_infra::tools::search::glob_tool());
+    registry.register(jeeves_infra::tools::search::grep_tool());
     if let Some(policy) = exec {
-        registry.register_exclusive(jeeves_tools::exec::run_command(policy.clone()));
+        registry.register_exclusive(jeeves_infra::tools::exec::run_command(policy.clone()));
     }
     if settings.write_enabled {
-        jeeves_react_runtime::tools::register_file_writes(
+        jeeves_runtime::tools::register_file_writes(
             &mut registry,
             settings,
             Arc::new(Mutex::new(settings.write_allow_dirs.clone())),

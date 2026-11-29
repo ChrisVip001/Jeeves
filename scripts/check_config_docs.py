@@ -89,7 +89,7 @@ def code_vars() -> set[str]:
     found: set[str] = set()
 
     # Search source folders directly, outside build trees.
-    crates = [*(ROOT / "engine").glob("*/src"), *(ROOT / "infrastructure").glob("*/src"), *(ROOT / "capabilities").glob("*/src"), *(ROOT / "applications").glob("*/src"), ROOT / "clients/cli/src", ROOT / "evaluation/runner/src", ROOT / "protocol/src"]
+    crates = [*(ROOT / "engine").glob("*/src"), *(ROOT / "infrastructure").glob("*/src"), ROOT / "capabilities/src", *(ROOT / "applications").glob("*/src"), ROOT / "clients/cli/src", ROOT / "evaluation/runner/src", ROOT / "protocol/src"]
     for path in (p for source in crates for p in source.rglob("*.rs")):
         if path.name.endswith("_tests.rs"):
             continue

@@ -83,8 +83,8 @@ fn the_same_minute_only_fires_once() {
 async fn firing_runs_a_turn_and_writes_the_reply_to_the_outbox() {
     use std::sync::Arc;
 
-    use jeeves_provider::Resolved;
-    use jeeves_provider::mock::Mock;
+    use jeeves_infra::provider::Resolved;
+    use jeeves_infra::provider::mock::Mock;
 
     let dir = tempfile::tempdir().expect("temp dir");
     let home = dir.path().to_path_buf();
@@ -100,7 +100,7 @@ async fn firing_runs_a_turn_and_writes_the_reply_to_the_outbox() {
         client: Arc::new(Mock::new(vec![Mock::text("check-in done.")])),
         model: "test".to_string(),
         small_model: "test-small".to_string(),
-        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
     });
 
     let job = job("tick", "* * * * *");
@@ -228,7 +228,7 @@ async fn the_legacy_file_is_imported_once_with_the_same_cron() {
     )
     .unwrap();
     let pool = pool_in(home).await;
-    let imported = jeeves_tools::schedules::import_legacy_file(home, &pool)
+    let imported = jeeves_infra::tools::schedules::import_legacy_file(home, &pool)
         .await
         .expect("import");
     assert_eq!(
@@ -250,7 +250,7 @@ async fn the_legacy_file_is_imported_once_with_the_same_cron() {
     assert!(cron_matches(&standup.cron, at(2026, 9, 21, 9, 0)));
 
     assert_eq!(
-        jeeves_tools::schedules::import_legacy_file(home, &pool)
+        jeeves_infra::tools::schedules::import_legacy_file(home, &pool)
             .await
             .unwrap(),
         0
@@ -349,10 +349,10 @@ fn the_run_log_appends_and_never_panics() {
 
 #[tokio::test]
 async fn an_uncertain_trigger_is_not_replayed_and_requires_explicit_review() {
-    if !jeeves_tools::exec::sandbox_available() {
+    if !jeeves_infra::tools::exec::sandbox_available() {
         return;
     }
-    use jeeves_provider::{Resolved, mock::Mock};
+    use jeeves_infra::provider::{Resolved, mock::Mock};
     use std::sync::Arc;
     let home = tempfile::tempdir().unwrap();
     let effects = tempfile::tempdir().unwrap();
@@ -505,10 +505,16 @@ mod gap_tests {
 mod gap_reconcile_tests {
     use super::*;
     use crate::{Server, scheduler::gap};
-    use jeeves_provider::Resolved;
+    use jeeves_infra::provider::Resolved;
     use std::sync::Arc;
 
-    async fn boot(replies: usize) -> (tempfile::TempDir, Server, Arc<jeeves_provider::mock::Mock>) {
+    async fn boot(
+        replies: usize,
+    ) -> (
+        tempfile::TempDir,
+        Server,
+        Arc<jeeves_infra::provider::mock::Mock>,
+    ) {
         let home = tempfile::tempdir().unwrap();
         let pool = jeeves_state::open(&home.path().join("state.db"))
             .await
@@ -521,9 +527,9 @@ mod gap_reconcile_tests {
             },
         )
         .await;
-        let model = Arc::new(jeeves_provider::mock::Mock::new(
+        let model = Arc::new(jeeves_infra::provider::mock::Mock::new(
             (0..replies)
-                .map(|_| jeeves_provider::mock::Mock::text("Brief ready."))
+                .map(|_| jeeves_infra::provider::mock::Mock::text("Brief ready."))
                 .collect(),
         ));
         server.install_provider(Resolved {

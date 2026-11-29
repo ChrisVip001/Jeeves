@@ -1,8 +1,8 @@
 //! IP-literal fixture identifiers avoid DNS; the injected adapter handles both web calls.
 
 use super::*;
-use jeeves_provider::{ContentBlock, mock::Mock};
-use jeeves_tools::web::{fetch_url_with_primary, search_web_with_primary};
+use jeeves_infra::provider::{ContentBlock, mock::Mock};
+use jeeves_infra::tools::web::{fetch_url_with_primary, search_web_with_primary};
 use serde_json::Value;
 
 #[derive(serde::Deserialize)]
@@ -134,7 +134,7 @@ async fn run_case(case: Case) {
     let source = case.url();
     let excerpt = case.excerpt.clone();
     let body = case.body.clone();
-    let adapter: jeeves_tools::Handler = Arc::new(move |_, args| {
+    let adapter: jeeves_infra::tools::Handler = Arc::new(move |_, args| {
         let calls = calls.clone();
         let result = if args == expected[0] {
             format!("Source 1: Search lead\n{excerpt}\nURL: {source}")
@@ -238,7 +238,7 @@ async fn seat_advice_can_search_nearby_without_inventing_a_seat_map() {
     let timetable = "2030-11-08 甲城到乙城 QZ123 06:25\n未公布机型或客舱图。";
     let recorded = Arc::new(Mutex::new(Vec::new()));
     let calls = Arc::clone(&recorded);
-    let adapter: jeeves_tools::Handler = Arc::new(move |_, args| {
+    let adapter: jeeves_infra::tools::Handler = Arc::new(move |_, args| {
         let calls = Arc::clone(&calls);
         Box::pin(async move {
             let output = match args["query"].as_str() {

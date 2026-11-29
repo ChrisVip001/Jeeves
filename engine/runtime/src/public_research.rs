@@ -1,14 +1,14 @@
 //! The registered public-web procedure binds owner questions, web authority and the citation renderer.
 use crate::capability_pack::Pin;
 use anyhow::{Context, Result, ensure};
+use jeeves_capabilities::research_pack::{DEEP, QUICK, Session};
+use jeeves_infra::tools::{ToolRegistry, evidence::Bindings};
 use jeeves_protocol::EvidenceReads;
-use jeeves_research_pack::{DEEP, QUICK, Session};
 use jeeves_state::research::ResearchStore;
-use jeeves_tools::{ToolRegistry, evidence::Bindings};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-pub use jeeves_research_pack::{ID, INCOMPLETE};
+pub use jeeves_capabilities::research_pack::{ID, INCOMPLETE};
 
 pub fn require_check(checks: &mut Vec<jeeves_protocol::AcceptanceView>) {
     if !checks.iter().any(|c| c.kind == "researchEvidence") {
@@ -28,7 +28,7 @@ pub fn exact_grants(message: &str) -> Result<Option<EvidenceReads>> {
     let mut urls = Vec::new();
     for line in message.lines().map(str::trim) {
         if let Some(url) = line.strip_prefix("only source ") {
-            let url = jeeves_research_pack::source_url(url.trim())?;
+            let url = jeeves_capabilities::research_pack::source_url(url.trim())?;
             ensure!(!urls.contains(&url), "Duplicate exact source");
             urls.push(url);
         }
@@ -81,7 +81,7 @@ fn urls(reads: &EvidenceReads) -> Result<Vec<String>> {
                 .get("url")
                 .and_then(|v| v.as_str())
                 .context("Missing authorized URL")?;
-            let canonical = jeeves_research_pack::source_url(url)?;
+            let canonical = jeeves_capabilities::research_pack::source_url(url)?;
             ensure!(
                 args.len() == 1 && canonical == url,
                 "Authorize the exact canonical URL only"
@@ -115,7 +115,7 @@ impl Contract {
         grants: Option<&EvidenceReads>,
         registry: &ToolRegistry,
     ) -> Result<(Self, EvidenceReads)> {
-        let instruction = if jeeves_research_pack::command(assignment, DEEP)
+        let instruction = if jeeves_capabilities::research_pack::command(assignment, DEEP)
             .transpose()?
             .is_some()
         {
@@ -123,7 +123,7 @@ impl Contract {
         } else {
             format!("{DEEP}\n{assignment}")
         };
-        let request = jeeves_research_pack::command(&instruction, DEEP)
+        let request = jeeves_capabilities::research_pack::command(&instruction, DEEP)
             .context("Invalid research assignment")??;
         let listed = exact_grants(&instruction)?;
         let grants = match (listed.as_ref(), grants) {
@@ -174,12 +174,12 @@ impl Contract {
         })
     }
     pub fn verify(&self, registry: &ToolRegistry, reads: &EvidenceReads) -> Result<()> {
-        jeeves_tools::evidence::verify(&self.sources, &registry.evidence_bindings(reads)?)
+        jeeves_infra::tools::evidence::verify(&self.sources, &registry.evidence_bindings(reads)?)
     }
 }
 
 pub fn chat(home: &Path, message: &str) -> Result<Option<Procedure>> {
-    let Some(req) = jeeves_research_pack::command(message, QUICK) else {
+    let Some(req) = jeeves_capabilities::research_pack::command(message, QUICK) else {
         return Ok(None);
     };
     let request = req?;

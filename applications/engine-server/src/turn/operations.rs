@@ -3,10 +3,10 @@ use crate::{
     Server,
     task::operations::{invalid, operation_view, reconciled_messages},
 };
+use jeeves_infra::provider::Message;
 use jeeves_protocol::{
     ErrorObject, TaskOperationsResponse, TurnOperationsParams, TurnReconcileParams,
 };
-use jeeves_provider::Message;
 use jeeves_state::operations::{OperationOwner, OperationSnapshot, Reconciliation, ToolOperations};
 
 pub(crate) async fn inspect(

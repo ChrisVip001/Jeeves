@@ -52,7 +52,7 @@ pub async fn list(pool: &SqlitePool, run: &str) -> Result<Vec<String>> {
     )
 }
 
-pub(crate) fn reader(pool: SqlitePool, run: String) -> jeeves_loop::RevisionReader {
+pub(crate) fn reader(pool: SqlitePool, run: String) -> crate::agent_loop::RevisionReader {
     Arc::new(move || {
         let pool = pool.clone();
         let run = run.clone();

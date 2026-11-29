@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
+use jeeves_infra::provider::Resolved;
+use jeeves_infra::provider::mock::Mock;
+use jeeves_infra::tools::approval::RememberTarget;
 use jeeves_protocol::{RememberScope, RequestId, ServerNotification, TurnStartParams};
-use jeeves_provider::Resolved;
-use jeeves_provider::mock::Mock;
-use jeeves_tools::approval::RememberTarget;
 use tokio::sync::oneshot;
 
 use crate::{EventSink, Frame, Server, run_turn};
@@ -26,7 +26,7 @@ async fn answering_an_unknown_request_is_false_not_an_error() {
 
 #[tokio::test]
 async fn a_turn_asks_and_runs_the_command_only_after_being_answered() {
-    if !jeeves_tools::exec::sandbox_available() {
+    if !jeeves_infra::tools::exec::sandbox_available() {
         return;
     }
 
@@ -45,7 +45,7 @@ async fn a_turn_asks_and_runs_the_command_only_after_being_answered() {
     };
     let server = crate::open(&settings).await.expect("assemble");
     server.install_provider(Resolved {
-        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
         vision: false,
         provider_id: "mock".to_string(),
         client: Arc::new(Mock::new(vec![
@@ -127,7 +127,7 @@ async fn a_turn_asks_and_runs_the_command_only_after_being_answered() {
 
 #[tokio::test]
 async fn without_on_request_the_command_is_simply_refused() {
-    if !jeeves_tools::exec::sandbox_available() {
+    if !jeeves_infra::tools::exec::sandbox_available() {
         return;
     }
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -143,7 +143,7 @@ async fn without_on_request_the_command_is_simply_refused() {
     };
     let server: Server = crate::open(&settings).await.expect("assemble");
     server.install_provider(Resolved {
-        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
         vision: false,
         provider_id: "mock".to_string(),
         client: Arc::new(Mock::new(vec![

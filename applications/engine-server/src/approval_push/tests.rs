@@ -7,8 +7,8 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD as B64},
 };
+use jeeves_infra::tools::approval::{ApprovalOutcome, ApprovalRequest};
 use jeeves_state::grants::PendingRow;
-use jeeves_tools::approval::{ApprovalOutcome, ApprovalRequest};
 use ring::{
     agreement,
     rand::SystemRandom,

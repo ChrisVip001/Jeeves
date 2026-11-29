@@ -1,6 +1,6 @@
 //! Durable commands shared by the standalone host and the workbench.
 use anyhow::{Context, Result, ensure};
-use jeeves_provider::Message;
+use jeeves_infra::provider::Message;
 use jeeves_state::{
     CheckpointRow, Checkpoints, Runs, TaskRow,
     admission::TaskRunAdmission,

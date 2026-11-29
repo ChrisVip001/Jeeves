@@ -62,16 +62,16 @@ struct PendingExtraction {
     started: std::sync::Arc<tokio::sync::Notify>,
     cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
-impl jeeves_provider::Provider for PendingExtraction {
+impl jeeves_infra::provider::Provider for PendingExtraction {
     fn create(
         &self,
-        _: jeeves_provider::CreateRequest,
+        _: jeeves_infra::provider::CreateRequest,
     ) -> std::pin::Pin<
         Box<
             dyn std::future::Future<
                     Output = Result<
-                        jeeves_provider::CreateResponse,
-                        jeeves_provider::ProviderError,
+                        jeeves_infra::provider::CreateResponse,
+                        jeeves_infra::provider::ProviderError,
                     >,
                 > + Send
                 + '_,
@@ -109,12 +109,12 @@ async fn stopping_a_stalled_memory_worker_cancels_and_joins_its_model_future() {
     .await;
     let started = std::sync::Arc::new(tokio::sync::Notify::new());
     let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    server.install_provider(jeeves_provider::Resolved {
+    server.install_provider(jeeves_infra::provider::Resolved {
         provider_id: "test".into(),
         model: "test".into(),
         small_model: "test".into(),
         vision: false,
-        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
         client: std::sync::Arc::new(PendingExtraction {
             started: started.clone(),
             cancelled: cancelled.clone(),

@@ -15,40 +15,24 @@ WORKDIR /src
 # Manifests first, with stub sources: the dependency layer is cached by Docker, so a code
 # change does not rebuild every dependency.
 COPY Cargo.toml Cargo.lock ./
-COPY engine/agent/Cargo.toml ./engine/agent/
-COPY engine/runtime/Cargo.toml ./engine/runtime/
-COPY capabilities/research-pack/Cargo.toml ./capabilities/research-pack/
-COPY capabilities/document-pack/Cargo.toml ./capabilities/document-pack/
-COPY capabilities/records-pack/Cargo.toml ./capabilities/records-pack/
-COPY applications/assistant/Cargo.toml ./applications/assistant/
-COPY engine/evidence/Cargo.toml ./engine/evidence/
-COPY engine/tool-port/Cargo.toml ./engine/tool-port/
-COPY engine/verification/Cargo.toml ./engine/verification/
-COPY capabilities/research/Cargo.toml ./capabilities/research/
-COPY applications/engine-server/Cargo.toml ./applications/engine-server/
-COPY clients/cli/Cargo.toml ./clients/cli/
-COPY infrastructure/config/Cargo.toml ./infrastructure/config/
-COPY infrastructure/connectors/Cargo.toml ./infrastructure/connectors/
-COPY applications/engine-local/Cargo.toml ./applications/engine-local/
 COPY engine/kernel/Cargo.toml ./engine/kernel/
+COPY engine/runtime/Cargo.toml ./engine/runtime/
+COPY infrastructure/config/Cargo.toml ./infrastructure/config/
+COPY infrastructure/storage/Cargo.toml ./infrastructure/storage/
+COPY infrastructure/platform/Cargo.toml ./infrastructure/platform/
+COPY capabilities/Cargo.toml ./capabilities/
+COPY applications/assistant/Cargo.toml ./applications/assistant/
+COPY applications/engine-local/Cargo.toml ./applications/engine-local/
+COPY applications/engine-server/Cargo.toml ./applications/engine-server/
 COPY evaluation/runner/Cargo.toml ./evaluation/runner/
-COPY engine/loop/Cargo.toml ./engine/loop/
-COPY infrastructure/mcp/Cargo.toml ./infrastructure/mcp/
-COPY infrastructure/memory/Cargo.toml ./infrastructure/memory/
-COPY infrastructure/ops/Cargo.toml ./infrastructure/ops/
+COPY clients/cli/Cargo.toml ./clients/cli/
 COPY protocol/Cargo.toml ./protocol/
 COPY protocol/noop-macros/Cargo.toml ./protocol/noop-macros/
 COPY protocol/settings/Cargo.toml ./protocol/settings/
-COPY infrastructure/providers/Cargo.toml ./infrastructure/providers/
-
-COPY engine/schedule/Cargo.toml ./engine/schedule/
-COPY infrastructure/workspace/Cargo.toml ./infrastructure/workspace/
-COPY infrastructure/storage/Cargo.toml ./infrastructure/storage/
-COPY infrastructure/tools/Cargo.toml ./infrastructure/tools/
 # Every library crate gets an empty lib.rs and the CLI an empty main. Our own stub crates
 # may fail to link against each other; `|| true` is fine because only the dependency
 # artefacts are wanted from this step.
-RUN for crate in engine/*/ infrastructure/config/ infrastructure/providers/ infrastructure/storage/ infrastructure/memory/ infrastructure/tools/ infrastructure/mcp/ infrastructure/connectors/ infrastructure/workspace/ infrastructure/ops/ capabilities/*/ applications/*/ clients/cli/ evaluation/runner/ protocol/ protocol/noop-macros/ protocol/settings/; do mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
+RUN for crate in engine/*/ infrastructure/*/ capabilities/ applications/*/ clients/cli/ evaluation/runner/ protocol/ protocol/noop-macros/ protocol/settings/; do mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
     && rm clients/cli/src/lib.rs \
     && echo 'fn main() {}' > clients/cli/src/main.rs \
     && cargo build --release --locked -p jeeves-cli || true

@@ -1,6 +1,6 @@
 use crate::{EventSink, Server};
-use jeeves_loop::Steering;
 use jeeves_protocol::{ErrorObject, codes};
+use jeeves_runtime::agent_loop::Steering;
 use std::sync::{Arc, Mutex};
 
 /// Positioning info for one turn: session, turn, event outlet, cancellation token, working directory.
@@ -11,15 +11,15 @@ pub(crate) struct TurnFrame<'a> {
     pub(crate) session_id: &'a str,
     pub(crate) turn_id: &'a str,
     pub(crate) sink: &'a EventSink,
-    pub(crate) interaction_tool: Option<&'a jeeves_tools::Tool>,
-    pub(crate) interrupt: Option<Arc<jeeves_loop::Interrupt>>,
+    pub(crate) interaction_tool: Option<&'a jeeves_infra::tools::Tool>,
+    pub(crate) interrupt: Option<Arc<jeeves_runtime::agent_loop::Interrupt>>,
     pub(crate) worktree: Option<std::path::PathBuf>,
     pub(crate) turn_cwd: Option<std::path::PathBuf>,
-    pub(crate) tool_limits: Arc<jeeves_tools::web::TurnLimits>,
+    pub(crate) tool_limits: Arc<jeeves_infra::tools::web::TurnLimits>,
     /// Resume from a checkpoint instead of assembling history (crash recovery).
-    pub(crate) resume: Option<jeeves_loop::Resume>,
+    pub(crate) resume: Option<jeeves_runtime::agent_loop::Resume>,
     /// The checkpoint outlet: every tool-results boundary lands here (None = no checkpointing).
-    pub(crate) checkpoint: Option<jeeves_loop::CheckpointSink>,
+    pub(crate) checkpoint: Option<jeeves_runtime::agent_loop::CheckpointSink>,
     /// Additions accepted while this turn runs (`turn/steer`). Same channel for every round of
     /// the turn, including stop-hook continuations — a message added during round 2 is still
     /// "about this turn".
@@ -80,7 +80,7 @@ pub(super) const PRELOOP_TIMEOUT: std::time::Duration = std::time::Duration::fro
 /// the turn was stopped, and the caller proceeds without that step instead of blocking —
 /// the loop sees the same cancellation on its first iteration and answers honestly.
 pub(crate) async fn interruptible<T>(
-    interrupt: Option<&Arc<jeeves_loop::Interrupt>>,
+    interrupt: Option<&Arc<jeeves_runtime::agent_loop::Interrupt>>,
     what: &str,
     future: impl std::future::Future<Output = T>,
 ) -> Option<T> {
@@ -122,7 +122,7 @@ pub(super) async fn retrieve_memory(
         "memory retrieval",
         tokio::time::timeout(
             PRELOOP_TIMEOUT,
-            jeeves_memory::retrieve_context(
+            jeeves_infra::memory::retrieve_context(
                 &server.facts,
                 &server.episodes,
                 &query,

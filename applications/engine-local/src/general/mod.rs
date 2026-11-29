@@ -4,9 +4,9 @@ mod approval;
 mod execution;
 
 use anyhow::{Context, Result, bail, ensure};
-use jeeves_mcp::config::Config;
-use jeeves_react_runtime::model::LocalProfile;
-use jeeves_react_runtime::{input, lifecycle, waits};
+use jeeves_infra::mcp::config::Config;
+use jeeves_runtime::model::LocalProfile;
+use jeeves_runtime::{input, lifecycle, waits};
 use jeeves_state::{Tasks, operations::ToolOperations};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -41,7 +41,7 @@ impl Model {
             server.manifest = server
                 .effective_manifest(home)
                 .map_err(anyhow::Error::msg)?
-                .map(jeeves_mcp::manifest::ManifestSource::Inline);
+                .map(jeeves_infra::mcp::manifest::ManifestSource::Inline);
             server.tool_switches.clear();
         }
         let tools = jeeves_state::ledger::digest_of(&serde_json::to_vec(&config)?);
@@ -112,24 +112,24 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
                     _ => bail!("{USAGE}"),
                 }
             }
-            let acceptance =
-                jeeves_react_runtime::contract::acceptance_json(criteria.unwrap_or("[]"))
-                    .map_err(anyhow::Error::msg)?;
+            let acceptance = jeeves_runtime::contract::acceptance_json(criteria.unwrap_or("[]"))
+                .map_err(anyhow::Error::msg)?;
             ensure!(!goal.trim().is_empty(), "Empty assignment");
-            pack = jeeves_react_runtime::capability_pack::select(
+            pack = jeeves_runtime::capability_pack::select(
                 pack,
                 Some(goal),
                 evidence_reads.is_some(),
             )?;
-            let public = Some(jeeves_react_runtime::public_research::ID);
+            let public = Some(jeeves_runtime::public_research::ID);
             let acceptance = if pack == public {
-                jeeves_react_runtime::public_research::acceptance(&acceptance)?
+                jeeves_runtime::public_research::acceptance(&acceptance)?
             } else {
                 acceptance
             };
             let model = Model::open(home, profile)?;
             let registry = if evidence_reads.is_some() || pack == public {
-                let client = jeeves_mcp::McpClient::connect_config(home, &model.config).await;
+                let client =
+                    jeeves_infra::mcp::McpClient::connect_config(home, &model.config).await;
                 let registry =
                     execution::tool_registry(&client, &model.local.settings, pack == public, None);
                 client.close().await;
@@ -156,8 +156,7 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
         }
         ("revise", [run, message, instruction]) => {
             let fresh =
-                jeeves_react_runtime::revisions::record(&pool, id, run, message, instruction)
-                    .await?;
+                jeeves_runtime::revisions::record(&pool, id, run, message, instruction).await?;
             println!("{}", json!({"runId": run, "recorded": fresh}));
             return Ok(());
         }
@@ -187,7 +186,7 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
         ("rerun", [key]) => admission::rerun(&pool, id, key).await?,
         ("status", []) => (),
         ("reconcile", [operation, digest, resolution, evidence]) => {
-            jeeves_react_runtime::lifecycle::reconcile(
+            jeeves_runtime::lifecycle::reconcile(
                 &pool,
                 id,
                 operation,
@@ -208,8 +207,7 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
         .await?
         .context("Missing checkpoint")?;
     if owns_run {
-        jeeves_react_runtime::lifecycle::restore_intents(&pool, &task, Some(&cp), |_| false)
-            .await?;
+        jeeves_runtime::lifecycle::restore_intents(&pool, &task, Some(&cp), |_| false).await?;
     }
     let ledger = ToolOperations::new(pool.clone()).list(id).await?;
     let run_receipts:Vec<(String,String)>=sqlx::query_as("SELECT run_id,status FROM task_completions WHERE task_id=? AND run_id IS NOT NULL ORDER BY rowid").bind(id).fetch_all(&pool).await?;

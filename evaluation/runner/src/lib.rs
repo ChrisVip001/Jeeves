@@ -39,8 +39,8 @@ use anyhow::Result;
 use jeeves_app_server::{
     EventSink, Frame, MAIN_SESSION, Server, handle, open as open_server, run_turn,
 };
+use jeeves_infra::provider::{CreateRequest, CreateResponse, Resolved};
 use jeeves_protocol::{JsonRpcRequest, RequestId, ServerNotification, TurnStartParams};
-use jeeves_provider::{CreateRequest, CreateResponse, Resolved};
 
 use scenario::{Expectations, Scenario};
 
@@ -232,7 +232,7 @@ fn score(expect: &Expectations, out: &TurnOutput) -> Verdict {
 /// A provider wrapper: carbon-copies each request's full text — raw material for
 /// prompt assertions. `inner` is the scripted mock; zero changes beyond the copy.
 struct RecordingProvider {
-    inner: Arc<dyn jeeves_provider::Provider>,
+    inner: Arc<dyn jeeves_infra::provider::Provider>,
     prompts: Mutex<Vec<String>>,
 }
 
@@ -245,21 +245,21 @@ fn render(request: &CreateRequest) -> String {
         text.push('\n');
         for block in &message.content {
             match block {
-                jeeves_provider::ContentBlock::Text { text: t } => text.push_str(t),
-                jeeves_provider::ContentBlock::ToolUse { name, input, .. } => {
+                jeeves_infra::provider::ContentBlock::Text { text: t } => text.push_str(t),
+                jeeves_infra::provider::ContentBlock::ToolUse { name, input, .. } => {
                     text.push_str(&format!("[tool_use {name} {input}]"));
                 }
-                jeeves_provider::ContentBlock::ToolResult { content, .. } => {
+                jeeves_infra::provider::ContentBlock::ToolResult { content, .. } => {
                     text.push_str(&format!("[tool_result {content}]"));
                 }
-                jeeves_provider::ContentBlock::Image { media_type, data } => {
+                jeeves_infra::provider::ContentBlock::Image { media_type, data } => {
                     text.push_str(&format!("[image {media_type} {}b]", data.len()));
                 }
-                jeeves_provider::ContentBlock::ResponseItem { .. }
-                | jeeves_provider::ContentBlock::ContinuationRoute { .. } => {}
-                jeeves_provider::ContentBlock::OpenAiReasoning { .. }
-                | jeeves_provider::ContentBlock::Thinking { .. }
-                | jeeves_provider::ContentBlock::RedactedThinking { .. } => {}
+                jeeves_infra::provider::ContentBlock::ResponseItem { .. }
+                | jeeves_infra::provider::ContentBlock::ContinuationRoute { .. } => {}
+                jeeves_infra::provider::ContentBlock::OpenAiReasoning { .. }
+                | jeeves_infra::provider::ContentBlock::Thinking { .. }
+                | jeeves_infra::provider::ContentBlock::RedactedThinking { .. } => {}
             }
         }
     }
@@ -268,13 +268,14 @@ fn render(request: &CreateRequest) -> String {
 
 type ProviderFuture<'a> = std::pin::Pin<
     Box<
-        dyn std::future::Future<Output = Result<CreateResponse, jeeves_provider::ProviderError>>
-            + Send
+        dyn std::future::Future<
+                Output = Result<CreateResponse, jeeves_infra::provider::ProviderError>,
+            > + Send
             + 'a,
     >,
 >;
 
-impl jeeves_provider::Provider for RecordingProvider {
+impl jeeves_infra::provider::Provider for RecordingProvider {
     fn create(&self, request: CreateRequest) -> ProviderFuture<'_> {
         self.prompts.lock().expect("lock").push(render(&request));
         self.inner.create(request)
@@ -283,7 +284,7 @@ impl jeeves_provider::Provider for RecordingProvider {
     fn stream(
         &self,
         request: CreateRequest,
-        on_text: jeeves_provider::TextSink,
+        on_text: jeeves_infra::provider::TextSink,
     ) -> ProviderFuture<'_> {
         self.prompts.lock().expect("lock").push(render(&request));
         self.inner.stream(request, on_text)
@@ -369,7 +370,7 @@ async fn run_scenario(home: &Path, scenario: &Scenario) -> Result<TurnOutput> {
         client: recording.clone(),
         model: "eval-model".to_string(),
         small_model: "eval-small".to_string(),
-        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
         vision: false,
     });
 
@@ -417,7 +418,7 @@ async fn run_scenario(home: &Path, scenario: &Scenario) -> Result<TurnOutput> {
                 client: recording.clone(),
                 model: "eval-model".to_string(),
                 small_model: "eval-small".to_string(),
-                context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+                context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
                 vision: false,
             });
             eprintln!(
@@ -578,7 +579,7 @@ async fn run_scenario(home: &Path, scenario: &Scenario) -> Result<TurnOutput> {
                 client: recording.clone(),
                 model: "eval-model".to_string(),
                 small_model: "eval-small".to_string(),
-                context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+                context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
                 vision: false,
             });
         }
@@ -945,7 +946,7 @@ fn prereq_missing(scenario: &Scenario) -> Option<&'static str> {
         Some("sh") if !runnable("sh", &["-c", "exit 0"]) => {
             Some("there is no sh on this machine (the hook cases run shell commands)")
         }
-        Some("sandbox") if !jeeves_tools::exec::sandbox_available() => {
+        Some("sandbox") if !jeeves_infra::tools::exec::sandbox_available() => {
             Some("there is no usable sandbox on this machine (sandbox-exec / bubblewrap)")
         }
         _ => None,

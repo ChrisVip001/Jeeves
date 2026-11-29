@@ -2,13 +2,13 @@
 mod assessment;
 
 use self::assessment::assess;
+use crate::agent_loop::LoopResult;
 use crate::measurement::RoundCtx;
 use crate::progress::Progress;
 pub use crate::round_ledger::RoundLedger;
 use crate::settlement::TaskDecision;
-use jeeves_loop::LoopResult;
-use jeeves_provider::Resolved;
-use jeeves_verification::verify::CommandRunner;
+use crate::verification::verify::CommandRunner;
+use jeeves_infra::provider::Resolved;
 use std::{future::Future, path::PathBuf, sync::Arc, time::Instant};
 /// A run that did real work but has no mechanical checks gets one round to compare its result
 /// with the original request before it is delivered. A self-report is still not a measurement:
@@ -81,7 +81,7 @@ pub async fn drive<H: RoundHost>(
         let acceptance = ctx
             .ledger
             .task
-            .map(|task| jeeves_verification::verify::parse_checked(&task.acceptance_json))
+            .map(|task| crate::verification::verify::parse_checked(&task.acceptance_json))
             .transpose()?
             .unwrap_or_default();
         let progress = ctx

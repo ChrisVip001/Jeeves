@@ -1,12 +1,12 @@
 //! Storage capabilities of a single multi-round execution.
+use crate::agent_loop::LoopResult;
 use crate::measurement::{RoundCtx, account_round, observe_round};
 use crate::planning::Plan;
 use crate::progress::Progress;
-use jeeves_loop::LoopResult;
+use crate::verification::{observe::Observation, verify::CheckResult};
 use jeeves_state::{
     Chat, Events, JobRow, Jobs, Steps, TaskRow, Tasks, external_waits::ExternalWaits,
 };
-use jeeves_verification::{observe::Observation, verify::CheckResult};
 use sqlx::SqlitePool;
 
 pub struct RoundLedger<'a> {
@@ -189,7 +189,8 @@ impl<'a> RoundLedger<'a> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         crate::measurement::record_checks(&mut tx, task, run, previous, checks).await?;
         jeeves_state::operations::require_settled(&mut tx, run).await?;
-        let messages = serde_json::to_string(&[jeeves_provider::Message::user_text(message)])?;
+        let messages =
+            serde_json::to_string(&[jeeves_infra::provider::Message::user_text(message)])?;
         let seed = jeeves_state::ledger::digest_of(previous.as_bytes());
         let changed = sqlx::query(
             "UPDATE turn_checkpoints SET round_no=?,round_id=?,messages_json=?,iterations=0,

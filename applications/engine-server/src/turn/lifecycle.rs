@@ -18,7 +18,7 @@ pub(crate) fn checkpoint_outlet(
     user_message: &str,
     run_id: Option<&str>,
     round_no: i32,
-) -> jeeves_loop::CheckpointSink {
+) -> jeeves_runtime::agent_loop::CheckpointSink {
     let (checkpoints, session, user_message) = (
         server.checkpoints.clone(),
         session_id.to_string(),
@@ -27,7 +27,7 @@ pub(crate) fn checkpoint_outlet(
     let (sink, turn_id) = (sink.clone(), turn_id.to_string());
     let run = run_id.map(str::to_string);
     let server = server.clone();
-    Arc::new(move |cp: jeeves_loop::Checkpoint| {
+    Arc::new(move |cp: jeeves_runtime::agent_loop::Checkpoint| {
         let (checkpoints, session, user_message) =
             (checkpoints.clone(), session.clone(), user_message.clone());
         let (sink, turn_id) = (sink.clone(), turn_id.clone());
@@ -35,7 +35,7 @@ pub(crate) fn checkpoint_outlet(
         let server = server.clone();
         Box::pin(async move {
             let iterations = cp.iterations;
-            let digest = jeeves_react_runtime::checkpoint::record(
+            let digest = jeeves_runtime::checkpoint::record(
                 &checkpoints,
                 &turn_id,
                 &session,
@@ -190,12 +190,12 @@ pub(super) fn retry_outlet(
     sink: &EventSink,
     turn_id: &str,
     retries: Arc<AtomicI32>,
-) -> jeeves_provider::retry::NoteSink {
+) -> jeeves_infra::provider::retry::NoteSink {
     {
         let counter = retries;
         let sink = sink.clone();
         let turn_id = turn_id.to_string();
-        Arc::new(move |notice: jeeves_provider::retry::RetryNotice| {
+        Arc::new(move |notice: jeeves_infra::provider::retry::RetryNotice| {
             counter.fetch_add(1, Ordering::Relaxed);
             sink.notification(ServerNotification::Retry(RetryNotification {
                 turn_id: turn_id.clone(),

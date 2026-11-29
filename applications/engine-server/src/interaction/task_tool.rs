@@ -6,8 +6,8 @@
 //! and it cannot invent work: every instruction must be a verbatim span of the human's current message.
 use crate::{EventSink, Server};
 use jeeves_assistant::delegation::{available_spans, task_input};
+use jeeves_infra::tools::Tool;
 use jeeves_protocol::{AcceptanceView, InteractionStartParams, TaskActionParams, TaskCreateParams};
-use jeeves_tools::Tool;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -56,7 +56,7 @@ fn quoted_checks(
     checks: &[AcceptanceView],
 ) -> Result<Vec<AcceptanceView>, String> {
     for check in checks {
-        jeeves_verification::verify::Acceptance::from_view(check)?;
+        jeeves_runtime::verification::verify::Acceptance::from_view(check)?;
         for literal in [&check.path, &check.pattern, &check.cwd]
             .into_iter()
             .flatten()
@@ -306,7 +306,7 @@ pub(super) async fn start_capability(
     server: &Server,
     p: &InteractionStartParams,
     sink: &EventSink,
-    cmd: jeeves_react_runtime::capability_pack::TaskCommand,
+    cmd: jeeves_runtime::capability_pack::TaskCommand,
 ) -> Result<String, String> {
     let item = Item {
         title: cmd.title.into(),
@@ -500,7 +500,7 @@ pub(super) async fn continue_task(
                 .await
                 .map_err(|e| e.to_string())?
                 .ok_or("Task has no active run")?;
-            let recorded = jeeves_react_runtime::revisions::record(
+            let recorded = jeeves_runtime::revisions::record(
                 &server.pool,
                 task_id,
                 &run.id,
@@ -527,7 +527,8 @@ pub(super) async fn continue_task(
         }
         jeeves_state::TaskStatus::NeedsAttention
             if p.source.is_none()
-                && task.last_stop_reason.as_deref() == Some(jeeves_research_pack::INCOMPLETE) =>
+                && task.last_stop_reason.as_deref()
+                    == Some(jeeves_capabilities::research_pack::INCOMPLETE) =>
         {
             if has_attachments {
                 return Err("Research continuation accepts public-source instructions only".into());
@@ -537,7 +538,7 @@ pub(super) async fn continue_task(
                     task_id,
                     text,
                     &p.message_id,
-                    jeeves_research_pack::INCOMPLETE,
+                    jeeves_capabilities::research_pack::INCOMPLETE,
                 )
                 .await
                 .map_err(|e| e.to_string())?;

@@ -2,8 +2,8 @@ use crate::{EventSink, Server, rpc_error::invalid};
 use jeeves_protocol::{
     ErrorObject, PermissionMode, SessionPermissionResponse, SessionPermissionSetParams,
 };
-pub(crate) use jeeves_react_runtime::permissions::Policies;
-use jeeves_react_runtime::permissions::{Intake, SessionBroker};
+pub(crate) use jeeves_runtime::permissions::Policies;
+use jeeves_runtime::permissions::{Intake, SessionBroker};
 use std::sync::Arc;
 
 pub(crate) async fn load(pool: sqlx::SqlitePool) -> Arc<Policies> {
@@ -83,7 +83,7 @@ impl Server {
         session: &str,
         turn: &str,
         sink: &EventSink,
-    ) -> Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>> {
+    ) -> Option<Arc<dyn jeeves_infra::tools::approval::ApprovalBroker>> {
         Some(Arc::new(SessionBroker {
             policies: self.permissions.clone(),
             session: session.into(),

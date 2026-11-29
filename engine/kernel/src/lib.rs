@@ -1,5 +1,9 @@
-//! Zero-IO Domain Kernel: core execution entities, strategy contracts, and admission slots.
+//! Zero-IO Domain Kernel: core execution entities, strategy contracts, admission slots, evidence, schedule, and tool port.
 pub mod domain;
+pub mod evidence;
+pub mod schedule;
+pub mod tool_port;
+pub use tool_port::ToolSchema;
 pub mod effect;
 pub mod lifecycle;
 pub mod strategy;

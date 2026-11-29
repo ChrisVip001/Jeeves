@@ -195,14 +195,10 @@ Smokes use the real `jeeves` binary, because they test the process boundary that
 | Recipe | Script | What it starts |
 |---|---|---|
 | `smoke` | `scripts/smoke.sh` | real `jeeves app-server` fed JSON-RPC over stdin, with `fake_sse_server.py` as provider |
-| `smoke-resume` | `scripts/smoke-resume.sh` | app-server killed with `kill -9` mid-turn, then a fresh process resumes the checkpoint (POSIX) |
 | `smoke-recovery` | `scripts/smoke-recovery.py` | SIGKILL at dispatch, effect and checkpoint boundaries with local provider and MCP fixtures (POSIX) |
 | `smoke-web` | `scripts/smoke-web.py` | authenticated dashboard HTTP: settings, policy, streaming, approval |
-| `smoke-interaction` | `scripts/smoke-interaction.py` | main conversation to task workspaces, follow-up and worker approval |
 | `smoke-dashboard` | `scripts/smoke-dashboard.sh` | `jeeves runtime` driven with curl (HTTP to JSON-RPC, SSE) |
 | `smoke-gateway` | `scripts/smoke-gateway.sh` | app-server plus the TypeScript gateways |
-| `smoke-connector` | `scripts/smoke-connector.sh` | `jeeves connector feishu` against `fake_feishu_server.py` |
-| `smoke-business` | `scripts/smoke-business.sh` | task API, inbound webhooks, tier routing (`fake_callback_server.py` for callbacks) |
 | `smoke-desktop` | `scripts/smoke-desktop.py` | app-server with a scripted provider, as the desktop shell uses it |
 | `smoke-browser` | `scripts/smoke-browser.py` | browser worker tests plus the offline browser/task flow (Playwright runtime from `browser-runtime`) |
 

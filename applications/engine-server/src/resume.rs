@@ -25,8 +25,8 @@ pub use startup::reconcile;
 #[cfg(test)]
 pub(crate) use startup::{age_minutes, humanize};
 
+use jeeves_infra::provider::{Resolved, Usage};
 use jeeves_protocol::{ServerNotification, TurnResumedNotification, TurnStartedNotification};
-use jeeves_provider::{Resolved, Usage};
 use jeeves_state::CheckpointRow;
 use std::sync::Arc;
 
@@ -50,7 +50,7 @@ pub(crate) async fn resume_turn(
     row: CheckpointRow,
     waiting: Option<crate::wake::Wake>,
 ) -> bool {
-    let owner = match jeeves_react_runtime::lifecycle::recovery_owner(&server.pool, &row).await {
+    let owner = match jeeves_runtime::lifecycle::recovery_owner(&server.pool, &row).await {
         Ok(owner) => owner,
         Err(error) => {
             if row.run_id.is_none() {
@@ -255,27 +255,23 @@ pub(crate) async fn resume_turn(
         None => 0,
     };
     let plan = match &task {
-        Some(task) => {
-            match jeeves_react_runtime::planning::restore(&server.steps, &task.id).await {
-                Ok(plan) => plan,
-                Err(error) => {
-                    crate::task::contract::stop_recovery(
-                        server,
-                        sink,
-                        &row,
-                        &format!("Cannot restore task plan: {error}"),
-                    )
-                    .await;
-                    return false;
-                }
+        Some(task) => match jeeves_runtime::planning::restore(&server.steps, &task.id).await {
+            Ok(plan) => plan,
+            Err(error) => {
+                crate::task::contract::stop_recovery(
+                    server,
+                    sink,
+                    &row,
+                    &format!("Cannot restore task plan: {error}"),
+                )
+                .await;
+                return false;
             }
-        }
+        },
         None => None,
     };
     if let Some(task) = &task {
-        if let Err(error) =
-            jeeves_react_runtime::lifecycle::resume(&server.pool, &task.id, &row).await
-        {
+        if let Err(error) = jeeves_runtime::lifecycle::resume(&server.pool, &task.id, &row).await {
             crate::task::contract::stop_recovery(
                 server,
                 sink,
@@ -305,7 +301,7 @@ pub(crate) async fn resume_turn(
             interrupt: Some(interrupt),
             worktree,
             turn_cwd: cwd,
-            tool_limits: Arc::new(jeeves_tools::web::TurnLimits::from_env()),
+            tool_limits: Arc::new(jeeves_infra::tools::web::TurnLimits::from_env()),
             resume: None,
             steering: Some(steering),
             checkpoint: Some(crate::turn::checkpoint_outlet(
@@ -379,8 +375,8 @@ pub(crate) async fn resume_turn(
         interrupt: Some(interrupt.clone()),
         worktree,
         turn_cwd: cwd,
-        tool_limits: Arc::new(jeeves_tools::web::TurnLimits::from_env()),
-        resume: Some(jeeves_loop::Resume {
+        tool_limits: Arc::new(jeeves_infra::tools::web::TurnLimits::from_env()),
+        resume: Some(jeeves_runtime::agent_loop::Resume {
             operation_step: row.operation_step,
             round_id: round_id.clone(),
             messages,

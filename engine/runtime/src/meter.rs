@@ -1,5 +1,7 @@
 //! Bind each model invocation to its runtime owner before contact with the provider.
-use jeeves_provider::{CreateRequest, CreateResponse, Provider, ProviderError, Resolved, TextSink};
+use jeeves_infra::provider::{
+    CreateRequest, CreateResponse, Provider, ProviderError, Resolved, TextSink,
+};
 use std::{future::Future, pin::Pin, sync::Arc};
 
 type Reply<'a> = Pin<Box<dyn Future<Output = Result<CreateResponse, ProviderError>> + Send + 'a>>;
@@ -59,8 +61,8 @@ struct Transport {
     request: i64,
 }
 
-impl jeeves_provider::attempts::Journal for Transport {
-    fn dispatch(&self) -> jeeves_provider::attempts::Receipt<'_, i64> {
+impl jeeves_infra::provider::attempts::Journal for Transport {
+    fn dispatch(&self) -> jeeves_infra::provider::attempts::Receipt<'_, i64> {
         Box::pin(async {
             sqlx::query_scalar("INSERT INTO model_attempts(request_id) VALUES(?) RETURNING id")
                 .bind(self.request)
@@ -69,7 +71,11 @@ impl jeeves_provider::attempts::Journal for Transport {
                 .map_err(db_error)
         })
     }
-    fn received(&self, id: i64, status: Option<u16>) -> jeeves_provider::attempts::Receipt<'_, ()> {
+    fn received(
+        &self,
+        id: i64,
+        status: Option<u16>,
+    ) -> jeeves_infra::provider::attempts::Receipt<'_, ()> {
         Box::pin(async move {
             sqlx::query("UPDATE model_attempts SET transport_state=?,http_status=? WHERE id=?")
                 .bind(if status.is_some() {
@@ -166,7 +172,7 @@ impl Meter {
             Some(sink) => self.inner.stream(request, sink),
             None => self.inner.create(request),
         };
-        let result = jeeves_provider::attempts::with_journal(
+        let result = jeeves_infra::provider::attempts::with_journal(
             Arc::new(Transport {
                 pool: self.pool.clone(),
                 request: id,

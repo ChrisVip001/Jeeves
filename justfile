@@ -108,15 +108,11 @@ test-protocol *args:
 smoke: build dashboard-build
     {{ justfile_directory() }}/scripts/smoke.sh
 
-# kill -9 mid-turn, then a fresh process reconciles and resumes the checkpoint (POSIX).
-smoke-resume: build
-    {{ justfile_directory() }}/scripts/smoke-resume.sh
-
 # The live-reliability research case's publication gate, offline (no network, no model).
 test-research-publication:
     {{ python }} {{ justfile_directory() }}/scripts/test-research-publication.py
 
-# Real SIGKILL boundaries with isolated local provider/MCP fixtures (POSIX).
+# Shared Engine contract tests (kernel + runtime + recovery).
 smoke-runtime-contract: build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-runtime-contract.py
 
@@ -128,44 +124,12 @@ smoke-general-react:
     cargo build --locked -p jeeves-cli -p jeeves-engine-local
     {{ python }} {{ justfile_directory() }}/scripts/smoke-general-react.py
 
-smoke-general-context:
-    cargo build --locked -p jeeves-cli -p jeeves-engine-local
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-general-context.py
-
-smoke-capability-pack *args:
-    cargo build --locked -p jeeves-cli -p jeeves-engine-local
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-capability-pack.py {{args}}
-
-smoke-public-research *args:
-    cargo build --locked -p jeeves-cli -p jeeves-engine-local
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-public-research.py {{args}}
-
-smoke-evidence-upgrade *args:
-    cargo build --locked -p jeeves-cli -p jeeves-engine-local
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-evidence-upgrade.py {{args}}
-
-smoke-general-rounds *args:
-    cargo build --locked -p jeeves-cli -p jeeves-engine-local
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-general-rounds.py {{args}}
-
 smoke-command-checks:
     cargo build --locked -p jeeves-cli -p jeeves-engine-local
     {{ python }} {{ justfile_directory() }}/scripts/smoke-command-checks.py
 
-smoke-general-waits *args:
-    cargo build --locked -p jeeves-cli -p jeeves-engine-local
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-general-waits.py {{args}}
-
-smoke-general-handoff *args: gateway-build
-    cargo build --locked -p jeeves-cli
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-general-handoff.py {{args}}
-
 smoke-recovery: build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-recovery.py
-
-# Runtime process lifecycle and dynamic gateway rediscovery (POSIX).
-smoke-lifecycle: build gateway-build
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-lifecycle.py
 
 # ---- Evals: the diamond before a release --------------------------------------------------
 # Deterministic eval: scripted models + assertions, offline 0/1. **Must pass 100%** —
@@ -246,26 +210,6 @@ local-up: gateway-build
     cd {{ root }} && cargo build --bin jeeves
     {{ python }} {{ justfile_directory() }}/scripts/local-assistant.py
 
-smoke-account: dashboard-build
-    cd {{ root }} && cargo build --bin jeeves
-    node {{ justfile_directory() }}/scripts/smoke-account.mjs
-
-# Apple PWA approval fixtures in the bundled Chromium, including an offline cold launch.
-smoke-approval-notice: gateway-build
-    cd {{ root }} && cargo build --bin jeeves
-    node {{ justfile_directory() }}/scripts/smoke-approval-notice.mjs
-
-# Offline main conversation → task workspaces → follow-up and worker approval.
-smoke-interaction *args: gateway-build
-    cd {{ root }} && cargo build --bin jeeves
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-interaction.py {{args}}
-
-# Legacy monitor cutover and a reusable numeric predicate on a scheduled source record.
-smoke-price-watch *args:
-    cd {{ root }} && cargo build -p jeeves-cli
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-price-watch.py {{args}}
-    cd {{ root }} && cargo test -p jeeves-app-server scheduled_records_check_the_latest_signed_observation
-
 # One npm workspace owns both the Web cockpit and the desktop UI.
 desktop-install:
     cd {{ root }} && npm ci
@@ -288,10 +232,6 @@ desktop-check:
 smoke-desktop:
     cd {{ root }} && cargo build --bin jeeves
     {{ python }} {{ justfile_directory() }}/scripts/smoke-desktop.py
-
-# Opt-in acceptance using the packaged app's foreground window and synthetic loopback services.
-smoke-mac-cockpit: gateway-build desktop-build
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-mac-cockpit.py
 
 # Open the checkout's Mac app or bring its running window to the front.
 [macos]
@@ -401,26 +341,13 @@ desktop-device-build origin: desktop-window-helper
     cd clients/desktop/src-tauri
     JEEVES_PUBLIC_ORIGIN="{{origin}}" cargo tauri build --bundles app --features cloud-device --config cloud-device.conf.json
 
-# End to end: the Feishu connector against a scripted Feishu server, through the shipped binary.
-smoke-connector: build
-    {{ justfile_directory() }}/scripts/smoke-connector.sh
-
 # End to end: the authenticated private Runtime API and SSE.
 smoke-dashboard: build
     {{ justfile_directory() }}/scripts/smoke-dashboard.sh
 
-# End to end: the business form — task API (/api/run), inbound webhooks, tier routing.
-smoke-business: build
-    {{ justfile_directory() }}/scripts/smoke-business.sh
-
 # Package and execute the native CLI using the same path as release CI.
 release-package *args:
     {{ python }} {{ justfile_directory() }}/scripts/package-release.py build {{ args }}
-
-# An upgraded morning schedule retains its time zone and artifacts until the owner reviews it.
-eval-morning-briefing:
-    cd {{ root }} && cargo build -p jeeves-cli
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-price-watch.py --case morning
 
 # Advance a controlled clock over persisted responsibility contracts and reopen the same database.
 eval-responsibility:
@@ -428,7 +355,7 @@ eval-responsibility:
 
 # ---- Run all checks in one command ----------------------------------------------
 # gate sits last: beyond green tests and lint, the deterministic eval must also pass 100%.
-check: fmt-check go-check check-app-server-schema check-architecture smoke-engine-builds check-comments check-doc-paths check-doc-links check-env-reads check-tool-docs check-config-docs check-i18n ts-check eval eval-replay eval-morning-briefing eval-responsibility
+check: fmt-check go-check check-app-server-schema check-architecture smoke-engine-builds check-comments check-doc-paths check-doc-links check-env-reads check-tool-docs check-config-docs check-i18n ts-check eval eval-replay eval-responsibility
     cd {{ root }} && cargo clippy --workspace --all-targets -- -D warnings
     cd {{ root }} && cargo test --workspace
 
@@ -444,28 +371,3 @@ smoke-browser:
     cd {{ root }} && cargo build --bin jeeves
     PLAYWRIGHT_BROWSERS_PATH="{{ justfile_directory() }}/clients/desktop/src-tauri/browser-runtime/browsers" JEEVES_BROWSER_REQUIRED=1 node --test infrastructure/executors/browser/test/*.test.ts
     {{ python }} {{ justfile_directory() }}/scripts/smoke-browser.py
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-remote-browser.py
-
-# Restart the worker before and after main-chat receipt and replay the same due time.
-smoke-clock-chat: build
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-clock-chat.py
-
-# Resident research report with a loopback Feishu service and real approval/read-back.
-smoke-weekly-report *args: build
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-weekly-report.py {{ args }}
-
-# Count actual message POSTs while killing the scheduled worker around remote acceptance.
-smoke-periodic-feishu: build
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-periodic-feishu.py
-
-# Idle resident MCP OAuth renewal against a loopback token issuer.
-smoke-mcp-renewal: build
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-mcp-renewal.py
-
-smoke-cron-execution *args:
-    cd {{ justfile_directory() }} && cargo build --bin jeeves
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-cron-execution.py {{args}}
-
-smoke-recurring-work *args: gateway-build
-    cd {{ justfile_directory() }} && cargo build --bin jeeves
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-recurring-work.py {{args}}

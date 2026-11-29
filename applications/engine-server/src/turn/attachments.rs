@@ -28,7 +28,7 @@ pub(super) async fn resolve_attachments(
     provider_id: &str,
     vision: bool,
     digests: Option<Vec<String>>,
-) -> Result<Vec<jeeves_provider::ContentBlock>, ErrorObject> {
+) -> Result<Vec<jeeves_infra::provider::ContentBlock>, ErrorObject> {
     let Some(attachments) = attachments else {
         return Ok(Vec::new());
     };
@@ -52,7 +52,7 @@ fn load_attachments(
     home: &std::path::Path,
     attachments: &[TurnAttachment],
     digests: Option<&[String]>,
-) -> Result<Vec<jeeves_provider::ContentBlock>, ErrorObject> {
+) -> Result<Vec<jeeves_infra::provider::ContentBlock>, ErrorObject> {
     let bad = |message: String| crate::rpc_error::invalid(message);
     let home_real = home
         .canonicalize()
@@ -72,7 +72,7 @@ fn load_attachments(
             {
                 return Err(bad("Video attachment changed since admission".into()));
             }
-            images.push(jeeves_provider::ContentBlock::Text {
+            images.push(jeeves_infra::provider::ContentBlock::Text {
                 text: format!("Video attachment: {}", path.display()),
             });
             continue;
@@ -122,7 +122,7 @@ fn load_attachments(
             )));
         }
         use base64::Engine as _;
-        images.push(jeeves_provider::ContentBlock::Image {
+        images.push(jeeves_infra::provider::ContentBlock::Image {
             media_type: media_type.to_string(),
             data: base64::engine::general_purpose::STANDARD.encode(&bytes),
         });

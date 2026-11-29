@@ -1,5 +1,5 @@
 //! Human-owned MCP switches. Effects always come from the connection manifest.
-use jeeves_mcp::config::{Config, ServerSpec};
+use jeeves_infra::mcp::config::{Config, ServerSpec};
 use jeeves_protocol::{ConnectorToolView, ConnectorToolsResponse, ConnectorToolsSetParams};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -63,7 +63,7 @@ impl crate::Server {
                 .ok_or("expected an MCP capability id")?;
         let home = self.settings().home;
         let remote = self.mcp.remote_tool_names(name);
-        jeeves_mcp::config::edit(&home, |cfg| {
+        jeeves_infra::mcp::config::edit(&home, |cfg| {
             let spec = cfg
                 .servers
                 .iter_mut()

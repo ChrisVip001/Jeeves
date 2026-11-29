@@ -12,10 +12,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use jeeves_protocol::{ApprovalRequestedNotification, ServerNotification};
-use jeeves_tools::approval::{
+use jeeves_infra::tools::approval::{
     ActionGrant, ApprovalBroker, ApprovalFut, ApprovalOutcome, ApprovalRequest, RememberTarget,
 };
+use jeeves_protocol::{ApprovalRequestedNotification, ServerNotification};
 use tokio::sync::oneshot;
 
 use crate::{EventSink, narrow};
@@ -76,7 +76,7 @@ pub(crate) struct Bridge {
     pub(crate) turn_id: String,
     pub(crate) timeout_secs: i64,
     /// People off-screen should also know "approval is being awaited" — a side path; absent means nothing is sent.
-    pub(crate) notify: Option<Arc<dyn jeeves_tools::notify::Notifier>>,
+    pub(crate) notify: Option<Arc<dyn jeeves_infra::tools::notify::Notifier>>,
     /// Audit ledger (M3b): all four outcome states each leave one row.
     pub(crate) logbook: jeeves_state::Approvals,
     /// Durable copy of the question, so a restart does not lose it.
@@ -172,12 +172,14 @@ impl ApprovalBroker for Bridge {
         let args_preview = notification.args_preview.clone();
         let reason = notification.reason.clone();
         if let Some(notifier) = &self.notify {
-            notifier.notify(jeeves_tools::notify::NotifyEvent::ApprovalRequested {
-                turn_id: self.turn_id.clone(),
-                tool: tool.clone(),
-                args_preview: args_preview.clone(),
-                reason: reason.clone(),
-            });
+            notifier.notify(
+                jeeves_infra::tools::notify::NotifyEvent::ApprovalRequested {
+                    turn_id: self.turn_id.clone(),
+                    tool: tool.clone(),
+                    args_preview: args_preview.clone(),
+                    reason: reason.clone(),
+                },
+            );
         }
         self.sink
             .notification(ServerNotification::ApprovalRequested(notification));

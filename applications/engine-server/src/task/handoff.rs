@@ -45,7 +45,7 @@ pub(crate) async fn load(
     let acceptance: Value = serde_json::from_str(&task.acceptance_json).map_err(failed)?;
     let budget: Value = serde_json::from_str(&task.budget_json).map_err(failed)?;
     let previous_checks: Value = serde_json::from_str(&task.checks_json).map_err(failed)?;
-    let plan = jeeves_react_runtime::planning::restore(&server.steps, &task.id)
+    let plan = jeeves_runtime::planning::restore(&server.steps, &task.id)
         .await
         .map_err(failed)?
         .map(|plan| json!({"version":plan.version,"steps":plan.steps}));
@@ -138,7 +138,7 @@ pub(crate) async fn load(
         Ok(json!({"receiptId":receipt.id,"runId":receipt.run_id,"roundId":receipt.round_id,
             "measuredAt":receipt.measured_at,"previousReceiptId":receipt.previous_id,"files":files}))
     }).transpose()?;
-    let input = jeeves_react_runtime::input::prompt(&server.pool, &task.id, &run.id)
+    let input = jeeves_runtime::input::prompt(&server.pool, &task.id, &run.id)
         .await
         .map_err(failed)?;
     let events = server.events.list(&task.id, 64).await.map_err(failed)?;

@@ -106,7 +106,7 @@ pub(crate) fn preview_of(payload: &str) -> String {
 
 fn index(server: &Server) -> Result<Value, ErrorObject> {
     let home = server.settings().home;
-    let bundle = jeeves_memory::bundle::Bundle::new(&home);
+    let bundle = jeeves_infra::memory::bundle::Bundle::new(&home);
     let pages = bundle.pages().map_err(|e| {
         failure(format!(
             "the memory library could not be read ({}): {e}",
@@ -132,7 +132,7 @@ fn index(server: &Server) -> Result<Value, ErrorObject> {
 fn page(server: &Server, params: Option<&Value>) -> Result<Value, ErrorObject> {
     let p: MemoryPageParams = parse(params, methods::MEMORY_PAGE)?;
     let home = server.settings().home;
-    let bundle = jeeves_memory::bundle::Bundle::new(&home);
+    let bundle = jeeves_infra::memory::bundle::Bundle::new(&home);
     let found = bundle.read(&p.page).map_err(|e| {
         failure(format!(
             "could not read the memory page ({}): {e}",
@@ -266,14 +266,14 @@ pub async fn compact_session(
         .await
         .map_err(internal)?;
     let covered = previous.as_ref().map(|(covered, _)| *covered).unwrap_or(0);
-    let fresh = jeeves_memory::compaction::newly_evicted(&pairs, MANUAL_KEEP_TURNS, covered);
+    let fresh = jeeves_infra::memory::compaction::newly_evicted(&pairs, MANUAL_KEEP_TURNS, covered);
     if fresh.is_empty() {
         return Ok(SessionCompactResponse {
             covered_turns: covered,
             summary_tokens: previous
                 .as_ref()
                 .map(|(_, summary)| {
-                    crate::narrow(jeeves_provider::tokens::estimate_text(summary) as i64)
+                    crate::narrow(jeeves_infra::provider::tokens::estimate_text(summary) as i64)
                 })
                 .unwrap_or(0),
         });
@@ -298,7 +298,7 @@ pub async fn compact_session(
         run.as_ref().map(|r| r.id.as_str()),
         "summary",
     );
-    let (covered_now, summary) = jeeves_memory::compaction::roll_forward_with(
+    let (covered_now, summary) = jeeves_infra::memory::compaction::roll_forward_with(
         resolved.client.as_ref(),
         &resolved.model,
         previous,
@@ -322,7 +322,9 @@ pub async fn compact_session(
     }
     Ok(SessionCompactResponse {
         covered_turns: covered_now,
-        summary_tokens: crate::narrow(jeeves_provider::tokens::estimate_text(&summary) as i64),
+        summary_tokens: crate::narrow(
+            jeeves_infra::provider::tokens::estimate_text(&summary) as i64
+        ),
     })
 }
 

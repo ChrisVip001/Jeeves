@@ -6,7 +6,7 @@ pub async fn record(
     user_message: &str,
     run: Option<&str>,
     round_no: i32,
-    cp: jeeves_loop::Checkpoint,
+    cp: crate::agent_loop::Checkpoint,
 ) -> Result<String, String> {
     let messages_json = serde_json::to_string(&cp.messages)
         .map_err(|e| format!("cannot serialize checkpoint messages: {e}"))?;

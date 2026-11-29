@@ -1,5 +1,5 @@
 //! Produce completion notices from outcome events committed with the job ledger.
-use jeeves_tools::notify::{Notifier, NotifyEvent};
+use jeeves_infra::tools::notify::{Notifier, NotifyEvent};
 use std::sync::Arc;
 
 pub(crate) fn start(

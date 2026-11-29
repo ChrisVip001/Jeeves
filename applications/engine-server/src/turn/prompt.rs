@@ -329,7 +329,7 @@ pub(crate) fn build_system(parts_in: PromptParts<'_>) -> SystemPrompt {
     if let Some(instructions) = instructions {
         parts.push(instructions.to_string());
     }
-    if let Some(section) = summary.and_then(jeeves_memory::compaction::summary_section) {
+    if let Some(section) = summary.and_then(jeeves_infra::memory::compaction::summary_section) {
         parts.push(section);
     }
     SystemPrompt {

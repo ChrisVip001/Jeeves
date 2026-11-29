@@ -1,6 +1,6 @@
 //! Provide the workbench timer, connector ports and execution slot to an Engine wait.
 use crate::{EventSink, Server};
-use jeeves_react_runtime::waits::{Poll, Wake};
+use jeeves_runtime::waits::{Poll, Wake};
 use jeeves_state::external_waits::ExternalWaits;
 
 pub(crate) fn arm(server: Server, sink: EventSink, wait: Wake) {

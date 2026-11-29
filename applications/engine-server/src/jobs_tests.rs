@@ -6,8 +6,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use jeeves_tools::exec::ExecPolicy;
-use jeeves_tools::jobs::JobRegistry;
+use jeeves_infra::tools::exec::ExecPolicy;
+use jeeves_infra::tools::jobs::JobRegistry;
 
 use crate::jobs::{Jobs, Ring};
 
@@ -43,7 +43,7 @@ async fn jobs(allow: &[&str]) -> (Arc<Jobs>, tempfile::TempDir) {
 
 #[tokio::test]
 async fn a_job_runs_reads_and_lands_in_the_outbox() {
-    if !jeeves_tools::exec::sandbox_available() {
+    if !jeeves_infra::tools::exec::sandbox_available() {
         return;
     }
     let (jobs, dir) = jobs(&["echo*"]).await;
@@ -92,7 +92,7 @@ async fn a_job_runs_reads_and_lands_in_the_outbox() {
 
 #[tokio::test]
 async fn another_session_cannot_touch_the_job() {
-    if !jeeves_tools::exec::sandbox_available() {
+    if !jeeves_infra::tools::exec::sandbox_available() {
         return;
     }
     let (jobs, _dir) = jobs(&["echo*"]).await;
@@ -120,7 +120,7 @@ async fn another_session_cannot_touch_the_job() {
 
 #[tokio::test]
 async fn a_running_job_can_be_killed() {
-    if !jeeves_tools::exec::sandbox_available() {
+    if !jeeves_infra::tools::exec::sandbox_available() {
         return;
     }
     let (jobs, _dir) = jobs(&["echo*"]).await;
@@ -173,7 +173,7 @@ fn a_single_huge_write_keeps_only_the_tail() {
 
 #[tokio::test]
 async fn the_ledger_records_how_jobs_end() {
-    if !jeeves_tools::exec::sandbox_available() {
+    if !jeeves_infra::tools::exec::sandbox_available() {
         return;
     }
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -308,7 +308,7 @@ async fn a_crash_leaves_an_interrupted_record_not_a_zombie() {
 
 #[tokio::test]
 async fn job_ids_survive_registry_recreation() {
-    if !jeeves_tools::exec::sandbox_available() {
+    if !jeeves_infra::tools::exec::sandbox_available() {
         return;
     }
     let (first, dir) = jobs(&["echo*"]).await;

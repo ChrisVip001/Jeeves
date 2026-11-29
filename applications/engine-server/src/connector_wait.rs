@@ -20,7 +20,7 @@ pub(crate) fn kind(source: &str, key: &str) -> Option<ConnectorWait> {
 }
 
 fn calendar_candidate(
-    events: &[jeeves_connector::calendar::CalendarEvent],
+    events: &[jeeves_infra::connectors::calendar::CalendarEvent],
     now: DateTime<Utc>,
 ) -> Option<Value> {
     let end = now + Duration::minutes(15);
@@ -48,7 +48,7 @@ pub(crate) async fn poll(
         return Ok(false);
     };
     let home = server.settings().home;
-    let config = jeeves_connector::config::load(&home)?;
+    let config = jeeves_infra::connectors::config::load(&home)?;
     let data = match kind {
         ConnectorWait::Email => {
             let config = config.email.context("email is not configured")?;
@@ -70,7 +70,8 @@ pub(crate) async fn poll(
             } else {
                 None
             };
-            let observed = jeeves_connector::email::poll_inbox(&home, &config, cursor).await?;
+            let observed =
+                jeeves_infra::connectors::email::poll_inbox(&home, &config, cursor).await?;
             if cursor.is_none() {
                 rows.establish_mail_cursor(
                     &condition.condition_id,
@@ -107,7 +108,7 @@ pub(crate) async fn poll(
                     .await?;
             }
             let now = Utc::now();
-            let events = jeeves_connector::calendar::read_events(
+            let events = jeeves_infra::connectors::calendar::read_events(
                 &home,
                 &config,
                 now,
@@ -161,7 +162,7 @@ mod tests {
         let now = DateTime::parse_from_rfc3339("2026-11-19T08:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
-        let events = jeeves_connector::calendar::events_in_range(
+        let events = jeeves_infra::connectors::calendar::events_in_range(
             "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:past\r\nDTSTART:20261119T075900Z\r\nDTEND:20261119T080200Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:all-day\r\nDTSTART;VALUE=DATE:20261119\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:later\r\nDTSTART:20261119T081600Z\r\nDTEND:20261119T082000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:wanted\r\nDTSTART:20261119T080500Z\r\nDTEND:20261119T081000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
             now - Duration::hours(1),
             now + Duration::hours(1),

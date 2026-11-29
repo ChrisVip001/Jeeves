@@ -1,8 +1,8 @@
 use super::*;
-use jeeves_evidence::WebReceipt;
-use jeeves_provider::mock::Mock;
+use jeeves_engine::evidence::WebReceipt;
+use jeeves_infra::provider::mock::Mock;
+use jeeves_infra::tools::web::{fetch_url, search_web_with_primary};
 use jeeves_state::TaskStatus;
-use jeeves_tools::web::{fetch_url, search_web_with_primary};
 
 const RESERVOIR: &str = "https://93.184.216.34/fixture/reservoir";
 const TRANSIT: &str = "https://93.184.216.34/fixture/transit";
@@ -15,7 +15,7 @@ const MODEL_ONLY: &str = "Unverified model prose must not be delivered.";
 fn install(server: &mut Server, responses: Vec<CreateResponse>) -> Arc<Mutex<Vec<String>>> {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let log = calls.clone();
-    let handler: jeeves_tools::Handler = Arc::new(move |_, args| {
+    let handler: jeeves_infra::tools::Handler = Arc::new(move |_, args| {
         let log = log.clone();
         let (action, text) = if let Some(url) = args["url"].as_str() {
             (
@@ -53,12 +53,14 @@ fn install(server: &mut Server, responses: Vec<CreateResponse>) -> Arc<Mutex<Vec
 }
 
 /// The test corpus is the direct HTTP response. Keep DNS and external I/O out of replay.
-pub(super) fn bound_fetch_fixture(handler: jeeves_tools::Handler) -> jeeves_tools::Tool {
+pub(super) fn bound_fetch_fixture(
+    handler: jeeves_infra::tools::Handler,
+) -> jeeves_infra::tools::Tool {
     let mut tool = fetch_url();
     tool.handler = Arc::new(move |ctx, args| {
         let handler = handler.clone();
         Box::pin(async move {
-            let url = jeeves_tools::require_str(&args, "url")?;
+            let url = jeeves_infra::tools::require_str(&args, "url")?;
             let body = handler(ctx.clone(), args).await?;
             if let Some(capture) = ctx.web_receipt {
                 capture.set(WebReceipt::Page {
@@ -68,7 +70,7 @@ pub(super) fn bound_fetch_fixture(handler: jeeves_tools::Handler) -> jeeves_tool
                 });
             }
             if let Some(cwd) = ctx.task_run_id.and(ctx.cwd) {
-                jeeves_tools::snapshot::save(&cwd, &url, &body)?;
+                jeeves_infra::tools::snapshot::save(&cwd, &url, &body)?;
             }
             Ok(body)
         })
@@ -401,7 +403,7 @@ async fn quick_research_cites_only_bound_complete_fetches_and_uses_the_final_url
     let mut tool = fetch_url();
     tool.handler = Arc::new(|ctx, args| {
         Box::pin(async move {
-            let url = jeeves_tools::require_str(&args, "url")?;
+            let url = jeeves_infra::tools::require_str(&args, "url")?;
             let (effective, complete) = match url.as_str() {
                 UNBOUND => (None, true),
                 PARTIAL => (Some(PARTIAL), false),
@@ -467,7 +469,7 @@ fn install_store_feeds(
 ) -> Arc<Mutex<Vec<String>>> {
     let calls = install(server, responses);
     let recorded = calls.clone();
-    let handler: jeeves_tools::Handler = Arc::new(move |_, args| {
+    let handler: jeeves_infra::tools::Handler = Arc::new(move |_, args| {
         let url = args["url"].as_str().unwrap().to_owned();
         let body = feeds.iter().find(|(key, _)| *key == url).unwrap().1.clone();
         let recorded = recorded.clone();

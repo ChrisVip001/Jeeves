@@ -1,6 +1,8 @@
 //! The local owner reviews exact arguments and a nonce before the adapter receives permission.
+use jeeves_infra::tools::approval::{
+    ApprovalBroker, ApprovalFut, ApprovalOutcome, ApprovalRequest,
+};
 use jeeves_state::{Approvals, approvals::Decision};
-use jeeves_tools::approval::{ApprovalBroker, ApprovalFut, ApprovalOutcome, ApprovalRequest};
 use serde::Deserialize;
 use serde_json::json;
 use std::{

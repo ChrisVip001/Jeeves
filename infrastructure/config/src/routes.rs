@@ -42,7 +42,7 @@ pub struct RouteFile {
     #[serde(default)]
     pub routes: HashMap<String, String>,
     /// Profile ids to ask, in order, when the turn's model provider is down or refuses the
-    /// account (see `jeeves_provider::fallback`). Empty = no fallback; applies in both modes.
+    /// account (see `jeeves_infra::provider::fallback`). Empty = no fallback; applies in both modes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fallback: Vec<String>,
 }

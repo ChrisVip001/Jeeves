@@ -47,8 +47,8 @@ fn config(value: &Value) -> Result<Config> {
     Ok(config)
 }
 
-fn available(server: &Server, name: &str) -> Result<jeeves_memory::skills::LoadedSkill> {
-    jeeves_memory::skills::loaded_skills(&server.settings().home)
+fn available(server: &Server, name: &str) -> Result<jeeves_infra::memory::skills::LoadedSkill> {
+    jeeves_infra::memory::skills::loaded_skills(&server.settings().home)
         .into_iter()
         .find(|skill| skill.allow_model_invocation && skill.name == name)
         .with_context(|| format!("Skill {name} is not available to this responsibility"))
@@ -56,7 +56,7 @@ fn available(server: &Server, name: &str) -> Result<jeeves_memory::skills::Loade
 
 pub(super) fn catalog(server: &Server) -> Value {
     Value::Array(
-        jeeves_memory::skills::loaded_skills(&server.settings().home)
+        jeeves_infra::memory::skills::loaded_skills(&server.settings().home)
             .into_iter()
             .filter(|skill| skill.allow_model_invocation)
             .take(30)
@@ -84,7 +84,7 @@ pub(super) fn pin(
     } else if let Some(skill) = &config.skill {
         let skill = available(server, skill)?;
         let text = std::fs::read_to_string(skill.folder.join("SKILL.md"))?;
-        let body = jeeves_memory::skills::parse_skill_text(&text)
+        let body = jeeves_infra::memory::skills::parse_skill_text(&text)
             .context("Could not read skill")?
             .body;
         ensure!(
@@ -175,17 +175,17 @@ pub(super) const ADAPTER: Adapter = Adapter {
             );
             let response = metered
                 .client
-                .create(jeeves_provider::CreateRequest {
+                .create(jeeves_infra::provider::CreateRequest {
                     model: metered.model.clone(),
                     cache_prefix: None,
                     system: Some(system.into()),
-                    messages: vec![jeeves_provider::Message::user_text(request)],
+                    messages: vec![jeeves_infra::provider::Message::user_text(request)],
                     tools: vec![],
                     max_tokens: (total - estimate as i32).min(2048),
                 })
                 .await?;
-            let reply = jeeves_provider::Message {
-                role: jeeves_provider::Role::Assistant,
+            let reply = jeeves_infra::provider::Message {
+                role: jeeves_infra::provider::Role::Assistant,
                 content: response.content,
             }
             .text();

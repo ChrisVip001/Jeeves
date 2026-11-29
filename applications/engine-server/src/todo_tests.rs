@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use jeeves_config::Settings;
+use jeeves_infra::provider::Resolved;
+use jeeves_infra::provider::mock::Mock;
 use jeeves_protocol::{RequestId, TurnStartParams};
-use jeeves_provider::Resolved;
-use jeeves_provider::mock::Mock;
 use serde_json::json;
 
 use crate::{EventSink, Server};
@@ -43,7 +43,7 @@ async fn run_twice(
     )
     .await;
     server.set_resolved(Some(Resolved {
-        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
         vision: false,
         provider_id: "mock".to_string(),
         client: mock.clone(),
@@ -110,7 +110,7 @@ async fn a_todo_list_is_injected_into_the_next_turn() {
         "the tool reply has to carry the authoritative list: {tool_output}"
     );
     assert!(
-        system.contains(jeeves_tools::todo::INJECTION_HEADER),
+        system.contains(jeeves_infra::tools::todo::INJECTION_HEADER),
         "the second round's system prompt has to carry that list section: {system}"
     );
     assert!(system.contains("in_progress: write tests"), "{system}");
@@ -140,7 +140,7 @@ async fn a_session_without_a_list_gets_no_section() {
     )
     .await;
     server.set_resolved(Some(Resolved {
-        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
         vision: false,
         provider_id: "mock".to_string(),
         client: mock.clone(),
@@ -169,7 +169,7 @@ async fn a_session_without_a_list_gets_no_section() {
     let requests = mock.received.lock().unwrap();
     let system = requests[0].system.clone().unwrap_or_default();
     assert!(
-        !system.contains(jeeves_tools::todo::INJECTION_HEADER),
+        !system.contains(jeeves_infra::tools::todo::INJECTION_HEADER),
         "no list means no such section: {system}"
     );
 }

@@ -2,11 +2,11 @@
 use super::{Outcome, PeriodicJob, Receiver};
 use crate::{EventSink, Server};
 use anyhow::{Context, Result, ensure};
-use jeeves_connector::{
+use jeeves_engine::workflow::{Inbox, Operation, Phase, Receipt, Run, digest};
+use jeeves_infra::connectors::{
     config::{self, FeishuConfig},
     feishu::{self, TokenCache},
 };
-use jeeves_engine::workflow::{Inbox, Operation, Phase, Receipt, Run, digest};
 use std::path::PathBuf;
 
 struct FeishuInbox<'a> {

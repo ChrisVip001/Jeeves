@@ -8,7 +8,7 @@ use std::{
 use tokio::sync::oneshot;
 
 enum Target {
-    Feishu(jeeves_connector::config::FeishuConfig),
+    Feishu(jeeves_infra::connectors::config::FeishuConfig),
     Mcp {
         home: PathBuf,
         name: String,
@@ -27,7 +27,7 @@ fn https_url(value: &str) -> bool {
 
 fn target(home: &std::path::Path, id: &str) -> Result<Target, String> {
     if id == "connector:feishu" {
-        let f = jeeves_connector::config::load(home)
+        let f = jeeves_infra::connectors::config::load(home)
             .map_err(|_| "invalid connector configuration")?
             .feishu
             .ok_or("Feishu is not configured")?;
@@ -44,8 +44,8 @@ fn target(home: &std::path::Path, id: &str) -> Result<Target, String> {
         if !path.exists() {
             continue;
         }
-        let config =
-            jeeves_mcp::config::Config::read(&path).map_err(|_| "invalid MCP configuration")?;
+        let config = jeeves_infra::mcp::config::Config::read(&path)
+            .map_err(|_| "invalid MCP configuration")?;
         if let Some(spec) = config.servers.into_iter().find(|s| s.name == name) {
             let url = spec
                 .url
@@ -93,16 +93,20 @@ impl crate::Server {
                 }
             };
             let result = match target {
-                Target::Feishu(f) => jeeves_connector::feishu_oauth::login_with(&f, &home, &ready)
-                    .await
-                    .is_ok(),
+                Target::Feishu(f) => {
+                    jeeves_infra::connectors::feishu_oauth::login_with(&f, &home, &ready)
+                        .await
+                        .is_ok()
+                }
                 Target::Mcp { home, name, url } => match reqwest::Client::builder()
                     .timeout(Duration::from_secs(15))
                     .build()
                 {
-                    Ok(client) => jeeves_mcp::oauth::sign_in(&client, &home, &name, &url, &ready)
-                        .await
-                        .is_ok(),
+                    Ok(client) => {
+                        jeeves_infra::mcp::oauth::sign_in(&client, &home, &name, &url, &ready)
+                            .await
+                            .is_ok()
+                    }
                     Err(_) => false,
                 },
             };

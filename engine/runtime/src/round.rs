@@ -1,12 +1,12 @@
 //! Bind the model, authorized registry and recovery boundary before entering the general harness.
-use anyhow::Context;
-use jeeves_config::Settings;
-use jeeves_evidence::{WebPreflight, evidence::AnswerGate};
-use jeeves_loop::{
+use crate::agent_loop::{
     CheckpointSink, Interrupt, LoopResult, Observer, Resume, Steering, budget::RunLimits,
 };
-use jeeves_provider::{ContentBlock, Message, Resolved, TextSink};
-use jeeves_tools::{ToolCtx, ToolRegistry};
+use anyhow::Context;
+use jeeves_config::Settings;
+use jeeves_engine::evidence::{WebPreflight, evidence::AnswerGate};
+use jeeves_infra::provider::{ContentBlock, Message, Resolved, TextSink};
+use jeeves_infra::tools::{ToolCtx, ToolRegistry};
 use std::sync::{Arc, Mutex};
 
 /// This turn's context budget (tokens): window (`JEEVES_CONTEXT_WINDOW` first, else the
@@ -153,7 +153,7 @@ impl Round {
             let senders: Vec<_> = registry
                 .schemas()
                 .into_iter()
-                .filter(|s| registry.effect(&s.name) == jeeves_tools::ToolEffect::Send)
+                .filter(|s| registry.effect(&s.name) == jeeves_infra::tools::ToolEffect::Send)
                 .map(|s| s.name)
                 .collect();
             let receipts = jeeves_state::operations::ToolOperations::new(pool.clone())
@@ -168,13 +168,13 @@ impl Round {
         }
         let context_budget = budget_tokens(model, settings, self.context_factor)
             .saturating_sub(
-                jeeves_provider::tokens::estimate_text(&self.system)
+                jeeves_infra::provider::tokens::estimate_text(&self.system)
                     + self
                         .system_prefix
                         .as_deref()
-                        .map(jeeves_provider::tokens::estimate_text)
+                        .map(jeeves_infra::provider::tokens::estimate_text)
                         .unwrap_or(0)
-                    + jeeves_provider::tokens::estimate_tools(&registry.schemas()),
+                    + jeeves_infra::provider::tokens::estimate_tools(&registry.schemas()),
             )
             .max(1024);
         let revisions = match &ctx.task_run_id {
@@ -185,7 +185,7 @@ impl Round {
             )),
             None => None,
         };
-        let turn = jeeves_loop::Turn {
+        let turn = crate::agent_loop::Turn {
             revisions,
             system_prefix: self.system_prefix,
             client: model.client.as_ref(),
@@ -210,7 +210,7 @@ impl Round {
             steering: self.steering,
             resume: self.resume,
         };
-        let mut result = jeeves_loop::run_observed(
+        let mut result = crate::agent_loop::run_observed(
             turn,
             reasoning.preflight,
             reasoning.answer,
@@ -232,7 +232,7 @@ impl Round {
                 if complete && !result.interrupted && result.stop_detail.is_none() {
                     Ok(())
                 } else {
-                    Err(jeeves_research_pack::INCOMPLETE)
+                    Err(jeeves_capabilities::research_pack::INCOMPLETE)
                 },
             );
         }

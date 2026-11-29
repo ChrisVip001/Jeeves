@@ -7,7 +7,7 @@ use super::{
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
-pub(super) use jeeves_records_pack::Fetch;
+pub(super) use jeeves_capabilities::records_pack::Fetch;
 
 pub(super) fn config(value: &Value) -> Result<Fetch> {
     let config: Fetch = serde_json::from_value(value.clone())?;
@@ -30,7 +30,7 @@ pub(super) fn validate(server: &Server, source: &Fetch) -> Result<()> {
     let tool = tools
         .get(&source.tool)
         .with_context(|| format!("Tool {} is not installed", source.tool))?;
-    jeeves_tools::validate_value(&tool.input_schema, &source.args)
+    jeeves_infra::tools::validate_value(&tool.input_schema, &source.args)
         .map_err(|error| anyhow::anyhow!("Tool arguments are invalid: {error}"))
 }
 
@@ -58,7 +58,7 @@ pub(super) async fn read(server: &Server, wake_key: &str, source: &Fetch) -> Res
         .with_context(|| format!("Source {} is not structured", source.tool))
 }
 
-fn registry(server: &Server) -> jeeves_tools::ToolRegistry {
+fn registry(server: &Server) -> jeeves_infra::tools::ToolRegistry {
     let settings = server.settings();
     crate::enabled_tools(
         &crate::connector_settings::apply(&settings.home, &server.tools),

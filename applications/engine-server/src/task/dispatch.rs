@@ -225,7 +225,7 @@ pub(crate) async fn active_inputs(
         .map_err(crate::dispatch::internal)?
     {
         inputs.extend(
-            jeeves_react_runtime::revisions::list(&server.pool, &run.id)
+            jeeves_runtime::revisions::list(&server.pool, &run.id)
                 .await
                 .map_err(crate::dispatch::internal)?,
         );

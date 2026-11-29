@@ -1,13 +1,13 @@
 //! `Acceptance::CommandSucceeds` on the workbench host via the shared runtime command runner.
 
-pub(crate) use jeeves_react_runtime::command_check::ExecRunner;
+pub(crate) use jeeves_runtime::command_check::ExecRunner;
 use std::path::PathBuf;
 
 impl crate::Server {
     /// The runner for one verification. `None` policy when exec is off.
     pub(crate) fn check_runner(
         &self,
-        ctx: jeeves_tools::ToolCtx,
+        ctx: jeeves_infra::tools::ToolCtx,
         root: Option<&std::path::Path>,
         worktree: Option<PathBuf>,
     ) -> std::sync::Arc<ExecRunner> {

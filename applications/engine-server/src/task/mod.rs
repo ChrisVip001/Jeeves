@@ -33,7 +33,7 @@ use jeeves_protocol::{
 use jeeves_state::{TaskRow, TaskStatus, dispatch::TaskDispatch};
 
 use crate::{EventSink, Server, dispatch::internal, narrow, rpc_error::invalid};
-use jeeves_verification::verify::Acceptance;
+use jeeves_runtime::verification::verify::Acceptance;
 
 fn stored<T: serde::de::DeserializeOwned>(field: &str, json: &str) -> Result<T, ErrorObject> {
     serde_json::from_str(json)
@@ -275,7 +275,7 @@ pub(crate) async fn create_with_handoff(
             "a task takes either a confirmed goal or a drafted one, not both",
         ));
     }
-    let pack = jeeves_react_runtime::capability_pack::select(
+    let pack = jeeves_runtime::capability_pack::select(
         params.capability_pack.as_deref(),
         handoff
             .filter(|_| params.capability_pack.is_some())
@@ -287,7 +287,7 @@ pub(crate) async fn create_with_handoff(
     let (edit_checks, final_checks) = split_checks(&params.code_checks)?;
     let mut acceptance = params.acceptance.clone();
     acceptance.extend(final_checks);
-    jeeves_react_runtime::capability_pack::require_checks(pack, &mut acceptance);
+    jeeves_runtime::capability_pack::require_checks(pack, &mut acceptance);
     let acceptance_json = normalise_acceptance(&acceptance)?;
     let budget_json = normalise_budget(params.budget.as_ref())?;
     let id = workspace::task_id();
@@ -355,7 +355,7 @@ pub(crate) async fn create_with_handoff(
         .map_err(internal)?;
     let pack_home = server.settings().home;
     if let Some(registry) = &evidence_registry {
-        jeeves_react_runtime::evidence_scope::save(
+        jeeves_runtime::evidence_scope::save(
             &mut tx,
             &id,
             handoff.map_or(title, |h| h.instruction),
@@ -705,7 +705,7 @@ pub(crate) async fn suspend(
         .as_deref()
         .unwrap_or("paused by the user")
         .to_string();
-    jeeves_react_runtime::waits::pause(&server.pool, &row.id, &reason)
+    jeeves_runtime::waits::pause(&server.pool, &row.id, &reason)
         .await
         .map_err(invalid)?;
     server.browser.stop_task(&row.id, false).await;
@@ -779,7 +779,7 @@ async fn resume_ready(
             task: view(server, &reload(server, &row.id).await?).await?,
         });
     }
-    if let Some(wait) = jeeves_react_runtime::waits::resumed_wait(&server.pool, &row)
+    if let Some(wait) = jeeves_runtime::waits::resumed_wait(&server.pool, &row)
         .await
         .map_err(invalid)?
     {
@@ -816,7 +816,7 @@ async fn resume_ready(
     }
     let mut checkpoint = crate::task::recovery::checkpoint(server, &row).await?;
     if let Some(checkpoint) = &mut checkpoint {
-        jeeves_react_runtime::waits::resume_checkpoint(&server.pool, &row.id, checkpoint)
+        jeeves_runtime::waits::resume_checkpoint(&server.pool, &row.id, checkpoint)
             .await
             .map_err(invalid)?;
     } else {

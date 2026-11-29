@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use jeeves_config::Settings;
-use jeeves_provider::Resolved;
-use jeeves_provider::mock::Mock;
+use jeeves_infra::provider::Resolved;
+use jeeves_infra::provider::mock::Mock;
 
 use crate::memory_worker::{Deps, MemoryWorker};
 
@@ -32,7 +32,7 @@ async fn fixtures(
         ..Settings::default()
     };
     let resolved = Arc::new(std::sync::RwLock::new(Some(Resolved {
-        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
         vision: false,
         provider_id: "mock".to_string(),
         client: Arc::new(Mock::new(Vec::new())),

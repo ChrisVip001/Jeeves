@@ -12,7 +12,12 @@ const MAX_INPUT_ESTIMATE: usize = 12_000;
 pub(in crate::interaction::tests) struct Bounded {
     inner: Arc<dyn Provider>,
     sent: AtomicUsize,
-    responses: Mutex<Vec<(jeeves_provider::Usage, jeeves_provider::StopReason)>>,
+    responses: Mutex<
+        Vec<(
+            jeeves_infra::provider::Usage,
+            jeeves_infra::provider::StopReason,
+        )>,
+    >,
     stopped: Mutex<Option<&'static str>>,
 }
 
@@ -33,9 +38,9 @@ impl Provider for Bounded {
 impl Bounded {
     fn run(&self, mut request: CreateRequest, sink: Option<TextSink>) -> Reply<'_> {
         Box::pin(async move {
-            let tokens = jeeves_provider::tokens::estimate_messages(&request.messages)
-                + jeeves_provider::tokens::estimate_tools(&request.tools)
-                + jeeves_provider::tokens::estimate_text(
+            let tokens = jeeves_infra::provider::tokens::estimate_messages(&request.messages)
+                + jeeves_infra::provider::tokens::estimate_tools(&request.tools)
+                + jeeves_infra::provider::tokens::estimate_text(
                     &request.system_text().unwrap_or_default(),
                 );
             let stopped = if request.model != MODEL {
@@ -161,8 +166,8 @@ pub(in crate::interaction::tests) fn live_provider() -> (Resolved, Arc<Bounded>)
         llm_timeout_secs: 40,
         ..Default::default()
     };
-    let catalog = jeeves_provider::catalog::Catalog::load(&settings.home);
-    let mut resolved = jeeves_provider::resolve_screen(&settings, &catalog)
+    let catalog = jeeves_infra::provider::catalog::Catalog::load(&settings.home);
+    let mut resolved = jeeves_infra::provider::resolve_screen(&settings, &catalog)
         .unwrap_or_else(|_| panic!("DeepSeek fixture profile is unavailable"));
     let bounded = Arc::new(Bounded {
         inner: resolved.client.clone(),
@@ -268,7 +273,7 @@ fn tools(server: &mut Server, pool: &[Record], deep: bool) -> Trace {
             })
         });
         registry = registry.without(&tool.name);
-        registry.register_with_effect(tool, jeeves_tools::ToolEffect::Read);
+        registry.register_with_effect(tool, jeeves_infra::tools::ToolEffect::Read);
     }
     if deep {
         let mut writer = registry.get("write_file").unwrap().clone();

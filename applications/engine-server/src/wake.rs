@@ -1,6 +1,6 @@
 //! Both event sources re-enter the same task recovery and accounting driver.
 use crate::Server;
-pub(crate) use jeeves_react_runtime::waits::Wake;
+pub(crate) use jeeves_runtime::waits::Wake;
 
 /// Startup: a scheduled firing still pending was claimed but never settled. It is never
 /// redelivered; it waits for a human (`schedule acknowledge`) without blocking other jobs.

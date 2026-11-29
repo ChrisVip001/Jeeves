@@ -1,4 +1,6 @@
-//! General ReAct adapters used by standalone and workbench execution.
+//! Execution runtime: ReAct/Workflow harnesses, planning agent, turn loop, and verification.
+pub mod agent;
+pub mod agent_loop;
 pub mod checkpoint;
 pub mod meter;
 pub mod model;
@@ -6,7 +8,8 @@ pub mod permissions;
 mod round;
 mod round_ledger;
 pub mod tools;
-pub use jeeves_verification::verify::CommandRunner;
+pub mod verification;
+pub use crate::verification::verify::CommandRunner;
 pub use round::{Reasoning, Round, RoundResult, budget_tokens};
 pub mod capability_pack;
 pub mod command_check;
