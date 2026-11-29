@@ -3,6 +3,7 @@ use crate::completion_delivery;
 use crate::error::{internal, invalid};
 use crate::host::AssistantHost;
 use crate::responsibility;
+use crate::scheduler;
 use chrono::Utc;
 use jeeves_protocol::{
     ErrorObject, ResponsibilityAmendParams, ResponsibilityContract, ResponsibilityDecision,
@@ -21,6 +22,7 @@ pub trait AssistantExtension<H: AssistantHost> {
         &'a self,
         host: &'a H,
     ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+    fn attach_scheduler(&self, host: Box<dyn AssistantHost>);
     fn responsibility<'a>(
         &'a self,
         host: &'a H,
@@ -59,6 +61,10 @@ impl<H: AssistantHost> AssistantExtension<H> for DefaultAssistant {
         host: &'a H,
     ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
         Box::pin(completion_delivery::flush(host))
+    }
+
+    fn attach_scheduler(&self, host: Box<dyn AssistantHost>) {
+        scheduler::attach_scheduler(host);
     }
 
     fn responsibility<'a>(

@@ -129,7 +129,7 @@ async fn main() -> Result<()> {
             settings.ensure_home()?;
             let mut server = jeeves_app_server::open(&settings).await?;
             server.attach_memory_worker();
-            jeeves_app_server::attach_scheduler(server.clone());
+            jeeves_app_server::attach_scheduler(Box::new(server.clone()));
             jeeves_app_server::run_stdio(server).await
         }
         Some("service") => {

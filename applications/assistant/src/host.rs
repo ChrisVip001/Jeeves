@@ -5,7 +5,9 @@ use jeeves_protocol::{
 };
 use jeeves_provider::{Resolved, catalog::Catalog};
 use jeeves_runtime::permissions::Policies;
-use jeeves_state::{Artifacts, Episodes, Facts, Steps, Tasks, completions::Completions};
+use jeeves_state::{
+    Artifacts, Checkpoints, Episodes, Facts, Steps, Tasks, completions::Completions,
+};
 use jeeves_tools::{ToolCtx, ToolRegistry, approval::ApprovalBroker, notify::Notifier};
 use sqlx::sqlite::SqlitePool;
 use std::future::Future;
@@ -44,6 +46,7 @@ pub trait AssistantHost: Send + Sync + 'static {
     fn tasks(&self) -> &Tasks;
     fn steps(&self) -> &Steps;
     fn events(&self) -> &jeeves_state::Events;
+    fn checkpoints(&self) -> &Checkpoints;
     fn artifacts(&self) -> &Artifacts;
     fn facts(&self) -> &Facts;
     fn episodes(&self) -> &Episodes;
@@ -58,6 +61,17 @@ pub trait AssistantHost: Send + Sync + 'static {
     fn notifier(&self) -> Option<Arc<dyn Notifier>>;
 
     fn session_write_lock(&self, key: &str) -> Arc<AsyncMutex<()>>;
+    fn session_cwd<'a>(
+        &'a self,
+        session: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Option<PathBuf>> + Send + 'a>>;
+    fn home_capacity(&self) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>>;
+    fn resume_checkpoint<'a>(
+        &'a self,
+        row: jeeves_state::CheckpointRow,
+        waiting: Option<crate::wake::Wake>,
+    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+    fn start_input(&self, cwd: Option<&Path>) -> Result<String, ErrorObject>;
     fn tool_ctx(
         &self,
         session_id: &str,

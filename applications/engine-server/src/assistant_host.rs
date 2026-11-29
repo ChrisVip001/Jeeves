@@ -53,6 +53,10 @@ impl AssistantHost for Server {
         &self.engine.events
     }
 
+    fn checkpoints(&self) -> &jeeves_state::Checkpoints {
+        &self.engine.checkpoints
+    }
+
     fn artifacts(&self) -> &Artifacts {
         &self.engine.artifacts
     }
@@ -103,6 +107,38 @@ impl AssistantHost for Server {
 
     fn session_write_lock(&self, key: &str) -> Arc<AsyncMutex<()>> {
         self.session_write_lock(key)
+    }
+
+    fn session_cwd<'a>(
+        &'a self,
+        session: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Option<PathBuf>> + Send + 'a>> {
+        Box::pin(crate::turn::session_cwd(self, session))
+    }
+
+    fn home_capacity(&self) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>> {
+        Box::pin(self.home_capacity())
+    }
+
+    fn resume_checkpoint<'a>(
+        &'a self,
+        row: jeeves_state::CheckpointRow,
+        waiting: Option<jeeves_assistant::wake::Wake>,
+    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        Box::pin(async move {
+            let (sink, _receiver) = EventSink::channel();
+            crate::resume::resume_turn(self, &sink, row, waiting).await
+        })
+    }
+
+    fn start_input(&self, cwd: Option<&Path>) -> Result<String, ErrorObject> {
+        serde_json::to_string(&crate::turn::initial::StartInput::new(cwd, None, None)).map_err(
+            |error| ErrorObject {
+                code: jeeves_protocol::codes::INTERNAL_ERROR,
+                message: error.to_string(),
+                data: None,
+            },
+        )
     }
 
     fn tool_ctx(

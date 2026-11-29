@@ -50,8 +50,8 @@ pub fn key(run_at: NaiveDateTime) -> String {
 }
 
 /// Runs every one-shot job that is due or overdue at `at`.
-pub(super) async fn tick(
-    server: &crate::Server,
+pub async fn tick(
+    server: &dyn crate::host::AssistantHost,
     jobs: &[Job],
     at: NaiveDateTime,
     fired: &mut std::collections::HashMap<String, String>,
@@ -102,13 +102,17 @@ pub(super) async fn tick(
     }
 }
 
-async fn drop_missed(server: &crate::Server, job: &Job, when: &str) -> anyhow::Result<()> {
+async fn drop_missed(
+    server: &dyn crate::host::AssistantHost,
+    job: &Job,
+    when: &str,
+) -> anyhow::Result<()> {
     let why = if job.catch_up {
         "more than a week late"
     } else {
         "catch_up is off"
     };
-    let mut tx = server.engine.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = server.pool().begin_with("BEGIN IMMEDIATE").await?;
     if jeeves_state::ScheduleJobs::remove_once_on(&mut tx, &job.name, when).await? {
         jeeves_state::scheduler::skip_one_shot(&mut tx, &job.name, when, why).await?;
         tx.commit().await?;

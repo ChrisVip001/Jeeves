@@ -68,7 +68,7 @@ mod task_binding;
 mod trace;
 mod turn;
 mod wake {
-    pub(crate) use jeeves_assistant::wake::{Wake, reconcile_unsettled_schedules};
+    pub(crate) use jeeves_assistant::wake::Wake;
 }
 
 #[cfg(test)]
@@ -104,7 +104,11 @@ use server::{EngineHandles, HostConfig, SessionControls};
 use std::sync::{Arc, Mutex};
 
 pub use rpc::handle;
-pub use scheduler::{acknowledge as acknowledge_schedule, attach_scheduler};
+pub use scheduler::acknowledge as acknowledge_schedule;
+pub fn attach_scheduler(host: Box<dyn jeeves_assistant::host::AssistantHost>) {
+    use jeeves_assistant::extension::{AssistantExtension, DefaultAssistant};
+    <DefaultAssistant as AssistantExtension<Server>>::attach_scheduler(&DefaultAssistant, host);
+}
 pub use server::events::{EventSink, Frame};
 pub use server::open;
 pub(crate) use server::tools::{BuiltinTools, builtin_tools};

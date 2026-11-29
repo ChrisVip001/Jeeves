@@ -1,6 +1,6 @@
 //! Bind a schedule slot to a general Engine run and project its frozen output into the outbox.
 use super::{Delivery, Job, append_run_log, run_log_line};
-use crate::{EventSink, Server};
+use crate::host::AssistantHost;
 use anyhow::{Context, Result};
 use chrono::NaiveDateTime;
 use jeeves_runtime::triggers::{self, Product};
@@ -19,33 +19,33 @@ struct Occurrence {
     target: Option<String>,
 }
 
-pub(super) async fn skipped(
-    server: &Server,
+pub async fn skipped(
+    server: &dyn AssistantHost,
     name: &str,
     at: NaiveDateTime,
     reason: &str,
 ) -> Result<()> {
     let minute = at.format("%Y-%m-%dT%H:%M").to_string();
-    jeeves_state::scheduler::skip(&server.engine.pool, name, &minute, reason).await?;
+    jeeves_state::scheduler::skip(server.pool(), name, &minute, reason).await?;
     eprintln!("(jeeves) schedule {name} at {minute}: {reason}");
     Ok(())
 }
 
-pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Result<()> {
+pub async fn fire(server: &dyn AssistantHost, job: &Job, at: NaiveDateTime) -> Result<()> {
     let minute = at.format("%Y-%m-%dT%H:%M").to_string();
     let key = format!("schedule:{}:{minute}", job.name);
     let session = format!("schedule:{}", job.name);
-    let cwd = crate::turn::session_cwd(server, &session).await;
+    let cwd = server.session_cwd(&session).await;
     let once = job.run_at.map(super::once::key);
     let delivery = match job.delivery {
         Delivery::Outbox => "outbox",
         Delivery::Notify => "notify",
         Delivery::Quiet => "quiet",
     };
-    jeeves_state::Schedules::new(server.engine.pool.clone())
+    jeeves_state::Schedules::new(server.pool().clone())
         .ensure(&job.name, job.catch_up, delivery)
         .await?;
-    let mut tx = server.engine.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = server.pool().begin_with("BEGIN IMMEDIATE").await?;
     if !ScheduleCompletions::admit_on(&mut tx, &job.name, &minute, &job.prompt, once.as_deref())
         .await?
     {
@@ -80,7 +80,9 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
         None,
     )
     .await?;
-    let input = crate::turn::initial::StartInput::new(cwd.as_deref(), None, None);
+    let input = server
+        .start_input(cwd.as_deref())
+        .map_err(|error| anyhow::anyhow!(error.message))?;
     jeeves_runtime::lifecycle::admit_on(
         &mut tx,
         TaskRunAdmission {
@@ -94,15 +96,15 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
             notify_target: None,
         },
         &job.prompt,
-        &serde_json::to_string(&input)?,
+        &input,
     )
     .await?;
     tx.commit().await?;
     process(server, &key).await
 }
 
-pub(super) async fn recover(server: &Server) -> Result<()> {
-    for key in triggers::pending(&server.engine.pool, "cron").await? {
+pub async fn recover(server: &dyn AssistantHost) -> Result<()> {
+    for key in triggers::pending(server.pool(), "cron").await? {
         if let Err(error) = process(server, &key).await {
             eprintln!("(jeeves) schedule {key}: {error}");
         }
@@ -110,8 +112,8 @@ pub(super) async fn recover(server: &Server) -> Result<()> {
     Ok(())
 }
 
-async fn process(server: &Server, key: &str) -> Result<()> {
-    let frozen = jeeves_state::scheduler::cron_input(&server.engine.pool, key).await?;
+async fn process(server: &dyn AssistantHost, key: &str) -> Result<()> {
+    let frozen = jeeves_state::scheduler::cron_input(server.pool(), key).await?;
     let Occurrence {
         job,
         at,
@@ -119,19 +121,17 @@ async fn process(server: &Server, key: &str) -> Result<()> {
         target,
     } = serde_json::from_str(&frozen)?;
     let minute = at.format("%Y-%m-%dT%H:%M").to_string();
-    triggers::drive(&server.engine.pool, key, async {
+    triggers::drive(server.pool(), key, async {
         if let Err(reason) = server.home_capacity().await {
             return Ok(Product::Blocked(reason));
         }
         let cp = server
-            .engine
-            .checkpoints
+            .checkpoints()
             .get(key)
             .await?
             .context("Missing cron checkpoint")?;
-        crate::resume::resume_turn(server, &EventSink::channel().0, cp, None).await;
-        let (reply, reason) =
-            jeeves_state::scheduler::cron_result(&server.engine.pool, key).await?;
+        server.resume_checkpoint(cp, None).await;
+        let (reply, reason) = jeeves_state::scheduler::cron_result(server.pool(), key).await?;
         Ok(match reply {
             Some(body) => Product::Body { body, tools: 0 },
             None => {
@@ -142,7 +142,7 @@ async fn process(server: &Server, key: &str) -> Result<()> {
         })
     })
     .await?;
-    let mut tx = server.engine.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = server.pool().begin_with("BEGIN IMMEDIATE").await?;
     let Some(result) = triggers::project_on(&mut tx, key).await? else {
         return Ok(());
     };
@@ -196,7 +196,7 @@ async fn process(server: &Server, key: &str) -> Result<()> {
     .await?;
     tx.commit().await?;
     server.flush_completion_notices().await;
-    let delivered = ScheduleCompletions::new(server.engine.pool.clone())
+    let delivered = ScheduleCompletions::new(server.pool().clone())
         .output_delivered(&job.name, &minute)
         .await?;
     append_run_log(

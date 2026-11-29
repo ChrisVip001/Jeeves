@@ -35,14 +35,14 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::Server;
+use crate::host::AssistantHost;
 use anyhow::Result;
 use chrono::{Local, NaiveDateTime, Utc};
 
-mod fire;
+pub mod fire;
 pub mod gap;
 pub mod once;
-use fire::fire;
+pub use fire::fire;
 
 /// Where output is delivered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -164,7 +164,7 @@ pub fn due_now<'a>(
 /// One ledger line per run (JSONL). The outbox is output (quiet has no output
 /// at all); this ledger answers
 /// "what ran and how each ended" — inspection, debugging, and frequency math.
-pub(crate) fn run_log_line(
+pub fn run_log_line(
     name: &str,
     minute: &str,
     status: &str,
@@ -186,7 +186,7 @@ pub(crate) fn run_log_line(
 
 /// Appends one line to `<home>/schedule-runs.jsonl`. Side path: a write failure
 /// only reports to stderr — a broken ledger must not turn a success into an error.
-pub(crate) fn append_run_log(home: &Path, line: &str) {
+pub fn append_run_log(home: &Path, line: &str) {
     use std::io::Write as _;
     let path = home.join("schedule-runs.jsonl");
     match std::fs::OpenOptions::new()
@@ -226,20 +226,20 @@ pub fn last_missed(job: &Job, from: NaiveDateTime, to: NaiveDateTime) -> Option<
 
 /// Resident loop: every 20 seconds, check whether anything should fire. Skill
 /// changes are rescanned each tick — effectively hot reload.
-pub async fn run(server: Server) -> Result<()> {
+pub async fn run(server: Box<dyn AssistantHost>) -> Result<()> {
     let home = server.settings().home.clone();
-    let schedules = jeeves_state::Schedules::new(server.state_pool());
+    let schedules = jeeves_state::Schedules::new(server.pool().clone());
     let mut fired: HashMap<String, String> = HashMap::new();
 
-    match jeeves_tools::schedules::import_legacy_file(&home, &server.state_pool()).await {
+    match jeeves_tools::schedules::import_legacy_file(&home, server.pool()).await {
         Ok(0) => {}
         Ok(count) => eprintln!(
             "(jeeves) imported {count} job(s) from schedules.json into the state database; the file is now schedules.json.migrated"
         ),
         Err(why) => eprintln!("(jeeves) {why}"),
     }
-    let pool = server.state_pool();
-    fire::recover(&server).await?;
+    let pool = server.pool().clone();
+    fire::recover(server.as_ref()).await?;
     let initial = load_jobs(&home, &pool).await;
     if initial.is_empty() {
         eprintln!(
@@ -252,8 +252,8 @@ pub async fn run(server: Server) -> Result<()> {
         }
     }
 
-    crate::wake::reconcile_unsettled_schedules(&server.engine.pool).await;
-    fire::recover(&server).await?;
+    crate::wake::reconcile_unsettled_schedules(server.pool()).await;
+    fire::recover(server.as_ref()).await?;
     let startup = Utc::now();
     for job in initial.into_iter().filter(|job| job.run_at.is_none()) {
         let now0 = startup.with_timezone(&chrono::Local).naive_local();
@@ -278,7 +278,7 @@ pub async fn run(server: Server) -> Result<()> {
                 );
                 if let Ok(after) = NaiveDateTime::parse_from_str(&claimed, "%Y-%m-%dT%H:%M") {
                     gap::record_skips(
-                        &server,
+                        server.as_ref(),
                         &job,
                         after,
                         now0,
@@ -318,7 +318,7 @@ pub async fn run(server: Server) -> Result<()> {
                 } else {
                     "Catch-up disabled"
                 };
-                gap::record_skips(&server, &job, last, now0, selected, reason).await?;
+                gap::record_skips(server.as_ref(), &job, last, now0, selected, reason).await?;
                 if !job.catch_up {
                     if selected.is_none() {
                         eprintln!("(jeeves) schedule '{}': catch-up disabled", job.name);
@@ -339,7 +339,7 @@ pub async fn run(server: Server) -> Result<()> {
                     ..job.clone()
                 };
                 let minute = now0.format("%Y-%m-%dT%H:%M").to_string();
-                if let Err(e) = fire(&server, &catch_up, missed).await {
+                if let Err(e) = fire(server.as_ref(), &catch_up, missed).await {
                     eprintln!(
                         "(jeeves) the catch-up run of job '{}' failed: {e}",
                         job.name
@@ -352,23 +352,23 @@ pub async fn run(server: Server) -> Result<()> {
 
     let mut last_tick = startup;
     loop {
-        if let Err(error) = fire::recover(&server).await {
+        if let Err(error) = fire::recover(server.as_ref()).await {
             eprintln!("(jeeves) cron execution recovery: {error}");
         }
         server.flush_completion_notices().await;
         let now = Utc::now();
-        if let Err(error) = crate::responsibility::tick(&server, now).await {
+        if let Err(error) = crate::responsibility::tick(server.as_ref(), now).await {
             eprintln!("(jeeves) responsibility clock: {error}");
         }
         let jobs = load_jobs(&home, &pool).await;
-        tick(&server, &jobs, last_tick, now, &mut fired).await;
+        tick(server.as_ref(), &jobs, last_tick, now, &mut fired).await;
         last_tick = now;
         tokio::time::sleep(Duration::from_secs(20)).await;
     }
 }
 
-async fn tick(
-    server: &Server,
+pub async fn tick(
+    server: &dyn AssistantHost,
     jobs: &[Job],
     last_tick: chrono::DateTime<Utc>,
     now: chrono::DateTime<Utc>,
@@ -389,8 +389,8 @@ async fn tick(
 }
 
 /// Human review releases an interrupted slot without rerunning its work.
-pub async fn acknowledge(server: &Server, name: &str) -> Result<()> {
-    let rows = jeeves_state::schedule_completions::ScheduleCompletions::new(server.state_pool());
+pub async fn acknowledge(server: &dyn AssistantHost, name: &str) -> Result<()> {
+    let rows = jeeves_state::schedule_completions::ScheduleCompletions::new(server.pool().clone());
     match rows.acknowledge(name).await? {
         Some(minute) => {
             append_run_log(
@@ -411,11 +411,8 @@ pub async fn acknowledge(server: &Server, name: &str) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests;
-
 /// Starts the clock inside this Runtime process. Fire-and-forget: the loop ends with the process.
-pub fn attach_scheduler(server: Server) {
+pub fn attach_scheduler(server: Box<dyn AssistantHost>) {
     tokio::spawn(async move {
         if let Err(error) = run(server).await {
             eprintln!("(jeeves) the scheduler stopped: {error}");

@@ -7,12 +7,12 @@
 
 use chrono::{NaiveDateTime, TimeDelta, Timelike};
 
-use super::{Job, Server, last_missed};
+use super::{AssistantHost, Job, last_missed};
 
 /// Same cap as startup catch-up: older misses are not worth a scan.
 const LOOKBACK_DAYS: i64 = 7;
 
-fn minute_start(at: NaiveDateTime) -> NaiveDateTime {
+pub fn minute_start(at: NaiveDateTime) -> NaiveDateTime {
     at.date()
         .and_hms_opt(at.hour(), at.minute(), 0)
         .expect("existing hour and minute")
@@ -38,8 +38,8 @@ pub fn missed_in_gap(job: &Job, after: NaiveDateTime, now: NaiveDateTime) -> Opt
 }
 
 /// Audit each matching minute in the bounded catch-up window except the selected slot.
-pub(super) async fn record_skips(
-    server: &Server,
+pub async fn record_skips(
+    server: &dyn AssistantHost,
     job: &Job,
     after: NaiveDateTime,
     through: NaiveDateTime,
@@ -58,7 +58,7 @@ pub(super) async fn record_skips(
     }
     if !minutes.is_empty() {
         jeeves_state::scheduler::skip_missed(
-            &server.engine.pool,
+            server.pool(),
             &job.name,
             reason,
             &serde_json::to_string(&minutes)?,
@@ -90,14 +90,14 @@ pub fn verdict(job: &Job, missed: Option<NaiveDateTime>, claim_pending: bool) ->
 
 /// The reconcile pass over a gap. Every outcome is a stderr line; a fired catch-up carries a note
 /// in its prompt saying why it ran late.
-pub(super) async fn reconcile(
-    server: &crate::Server,
+pub async fn reconcile(
+    server: &dyn crate::host::AssistantHost,
     jobs: &[Job],
     last_tick: NaiveDateTime,
     now: NaiveDateTime,
     fired: &mut std::collections::HashMap<String, String>,
 ) {
-    let schedules = jeeves_state::Schedules::new(server.state_pool());
+    let schedules = jeeves_state::Schedules::new(server.pool().clone());
     eprintln!(
         "(jeeves) the clock jumped from {} to {} (the machine slept?); checking for missed triggers",
         last_tick.format("%Y-%m-%d %H:%M"),

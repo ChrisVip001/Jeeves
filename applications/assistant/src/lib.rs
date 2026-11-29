@@ -6,6 +6,7 @@ pub mod error;
 pub mod extension;
 pub mod host;
 pub mod responsibility;
+pub mod scheduler;
 
 pub const MAIN_SESSION: &str = "jeeves-main";
 
