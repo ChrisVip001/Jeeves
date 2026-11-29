@@ -9,7 +9,7 @@ This crate is the single execution runtime per `state.db`, and it is where every
 | Path (`applications/engine-server/src/`) | Owns |
 |---|---|
 | `lib.rs`, `server/` | `Server` (shared handles), boot (`runtime.rs`), tool assembly (`tools.rs`), turn table, capacity caps and follow-up queue (`controls.rs`), event sink (`events.rs`) |
-| `stdio.rs`, `dispatch.rs` | transport and the method table |
+| `stdio.rs`, `rpc/` | transport and the per-domain method routes |
 | `turn/` | the turn lifecycle: `entry.rs` (prepare), `execution.rs` (one loop pass), `driver.rs` (task rounds), `finalize.rs`, `settlement.rs`, `prompt.rs`, `history.rs` |
 | `task/`, `interaction/` | task ledger switches, dispatch worker, waits, workspaces; the main conversation and its `task` tool |
 | `approval.rs`, `permissions.rs`, `pending_approvals.rs` | approval broker, session policies, live pending snapshot |
@@ -64,7 +64,7 @@ Before the first strategy checkpoint, `start_input_json` identifies the preparat
 
 ## Dispatch
 
-`dispatch.rs::handle` always produces a response: `Ok(Value)` becomes a response, `Err` an error, and `Outcome::SelfSent` (turn and interaction methods) means the turn already sent it. The match covers session, memory, config, model, schedule, usage, approval, permission, task, browser and turn methods; anything unknown is offered to `memory_center::handle` and otherwise answers `METHOD_NOT_FOUND`. The authoritative method list is `jeeves_protocol::methods`; do not copy counts here.
+`rpc::handle` always produces a response: `Ok(Value)` becomes a response, `Err` an error, and `Outcome::SelfSent` (turn and interaction methods) means the turn already sent it. Each domain file under `rpc/` claims its own methods; anything unknown is offered to `memory_center::handle` and otherwise answers `METHOD_NOT_FOUND`. The authoritative method list is `jeeves_protocol::methods`; do not copy counts here.
 
 Conventions worth knowing before editing: storage `i64` is narrowed to protocol `i32` by clamping (`narrow`); list methods page by an opaque cursor computed on raw rows; `session/main` opens the sole public conversation; `turn/interrupt` returns `interrupted: false` for an unknown turn; `approval/respond` returns `accepted: false` when it arrived too late.
 
@@ -212,7 +212,7 @@ Invariants: `entries_for_turn` and `payload_text` decode the same rows, so a spi
 
 | To change | Edit |
 |---|---|
-| a method | `jeeves-protocol` v2 types and `methods`, then `dispatch.rs`, then `just write-app-server-schema` |
+| a method | `jeeves-protocol` v2 types and `methods`, then the matching file under `rpc/`, then `just write-app-server-schema` |
 | the order of a turn | `turn/entry.rs`, `driver.rs`, `finalize.rs`; keep checks before the judge and the response after the notifications |
 | a tool's capability switch | `enabled_tools` and `builtin_tools` in `server/tools.rs` |
 | prompt sections | `turn/prompt.rs` (`stable` must stay byte-stable per session) |

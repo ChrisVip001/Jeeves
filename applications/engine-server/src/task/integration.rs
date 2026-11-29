@@ -2,7 +2,7 @@
 //! Git changes only the pending parent's worktree. The parent still runs its own final checks.
 use super::git_checkpoint::{git, validate_root};
 use super::{invalid, reload, worktree};
-use crate::{Server, dispatch::internal};
+use crate::{Server, rpc_error::internal};
 use jeeves_protocol::{ErrorObject, TaskGitCheckpointResponse, TaskIntegrateParams};
 use jeeves_state::TaskStatus;
 use jeeves_verification::verify::{Acceptance, parse_checked};

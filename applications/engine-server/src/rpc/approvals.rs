@@ -1,0 +1,47 @@
+//! Approval questions: the audit log, the live answer and what a paired device sees.
+use super::*;
+
+pub(super) async fn route(
+    server: &Server,
+    method: &str,
+    params: Option<&Value>,
+    _request_id: &RequestId,
+    sink: &EventSink,
+) -> Result<Option<Outcome>, ErrorObject> {
+    match method {
+        methods::APPROVAL_NOTICE => {
+            respond(crate::hosts::devices::notice(server, parse(params, method)?).await?)
+        }
+        methods::APPROVAL_NOTICE_DECISION => {
+            respond(crate::hosts::devices::decision(server, parse(params, method)?).await?)
+        }
+        methods::APPROVAL_PUSH_KEY => respond(server.push.public_key()?),
+        methods::APPROVAL_PUSH_SUBSCRIBE => {
+            respond(server.push.subscribe(parse(params, method)?).await?)
+        }
+        methods::APPROVAL_PENDING => {
+            let p: jeeves_protocol::ApprovalPendingParams = parse(params, method)?;
+            respond(crate::pending_approvals::list(server, &p.session_id).await?)
+        }
+        methods::APPROVAL_LOG => {
+            if let Some(value) = params
+                && value.as_object().is_some_and(|o| !o.is_empty())
+            {
+                return Err(ErrorObject {
+                    code: codes::INVALID_PARAMS,
+                    message: format!("{method} takes no parameters"),
+                    data: None,
+                });
+            }
+            let _: ApprovalLogParams = ApprovalLogParams;
+            respond(server.approval_log().await)
+        }
+
+        methods::APPROVAL_RESPOND => {
+            let p: ApprovalRespondParams = parse(params, method)?;
+            respond(crate::pending_approvals::answer(server, sink, &p).await?)
+        }
+        _ => return Ok(None),
+    }
+    .map(Some)
+}

@@ -4,12 +4,14 @@ English | [简体中文](app-server-decomposition.zh.md)
 
 This document defines the target decomposition of `applications/engine-server` (`jeeves-app-server`) into a thin JSON-RPC host aligned with [architecture.md](../architecture.md), `Codex app-server`, `OpenCode`, and `pi` layering principles.
 
+**Status.** Stage 1a and the `dispatch.rs` half of stage 2 have landed on `codex/architecture-2-execution`: the edge hosts live under `hosts/` without `&Server`, `image_meta` sits in `jeeves-provider`, and every one of the 110 RPC methods is routed through one thin domain file under `rpc/`. The stage 1b modules turned out to be RPC handlers over infrastructure that already lives in its owning crates, so they are relocated through `rpc/` rather than moved as crates; moving their handler bodies out of `models.rs`, `route.rs`, `capability.rs` and `connector_*` is still open, as are the `Server` field split into `EngineHandles`, `SessionControls` and `HostConfig`, the inline SQL sweep, stage 3 and stage 4. Sections 1–4 below describe the starting baseline and the plan.
+
 ## 1. Current Baseline and Bottleneck
 
 As measured on branch `codex/architecture-2-execution`, `applications/engine-server/src/` contains **189 Rust files totaling 51,413 lines** (**28,807 production lines** and **22,606 test lines**). Instead of acting as a transport and assembly shell, it currently acts as a five-layer monolith bound together by two structural bottlenecks:
 
 1. **The `Server` God Object** ([lib.rs](../../applications/engine-server/src/lib.rs#L160-L271)): holds 40+ fields spanning SQLite stores, model routing tables, MCP live state, browser/desktop executors, approval queues, active turns, and background workers. Because nearly every internal module accepts `&Server`, core execution logic cannot be reused by `applications/engine-local` or tested without booting the full server.
-2. **A single-file RPC switchboard** ([dispatch.rs](../../applications/engine-server/src/dispatch.rs)): 1,163 lines handling 110 JSON-RPC methods with inline parameter validation, direct SQL queries, and cross-domain branching.
+2. **A single-file RPC switchboard** (`dispatch.rs` (since split into `rpc/` by stage 2)): 1,163 lines handling 110 JSON-RPC methods with inline parameter validation, direct SQL queries, and cross-domain branching.
 
 ## 2. Module Ownership and Target Mapping
 

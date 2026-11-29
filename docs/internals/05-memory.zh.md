@@ -81,7 +81,7 @@
 2. 在 `facts` 中做出改动。
 3. 仅当页面仍是 Jeeves 自己的（`mirror::owned`，在改动前判定）时，才根据事实重写该主语的页面，没有事实时删除页面。
 
-`memory` 工具、`dispatch.rs` 中的记忆 RPC 以及整理都经过它。提炼直接写表，页面留给 worker 的镜像。
+`memory` 工具、`rpc/memory.rs` 中的记忆 RPC 以及整理都经过它。提炼直接写表，页面留给 worker 的镜像。
 
 `tidy::after_consolidation` 在写入了事实的提炼之后运行。对最新事实所属的主语（每次最多 2 个），
 若至少有 4 条事实且页面归 Jeeves 所有，就向小模型（`max_tokens` 1024）要 `{"drop":[{"id","keptBy"}]}`。

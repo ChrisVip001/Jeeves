@@ -1,0 +1,149 @@
+//! The memory surface: search, lists, validity, provenance, remember and forget.
+use super::*;
+
+pub(super) async fn route(
+    server: &Server,
+    method: &str,
+    params: Option<&Value>,
+    _request_id: &RequestId,
+    _sink: &EventSink,
+) -> Result<Option<Outcome>, ErrorObject> {
+    match method {
+        methods::MEMORY_SEARCH => {
+            let p: MemorySearchParams = parse(params, method)?;
+            let top_k = p.top_k.unwrap_or(DEFAULT_TOP_K);
+            let facts = server
+                .facts
+                .search(&p.query, top_k)
+                .await
+                .map_err(internal)?;
+            let episodes = server
+                .episodes
+                .search(&p.query, EPISODE_HITS)
+                .await
+                .map_err(internal)?;
+            respond(MemorySearchResponse {
+                facts: facts.into_iter().map(to_fact).collect(),
+                episodes: episodes.into_iter().map(to_episode).collect(),
+            })
+        }
+
+        methods::MEMORY_LIST => {
+            let p: MemoryListParams = parse(params, method)?;
+            let limit = p.limit.unwrap_or(DEFAULT_LIMIT);
+            let offset = p
+                .cursor
+                .as_deref()
+                .and_then(|c| c.parse::<u32>().ok())
+                .unwrap_or(0);
+            let rows = server.facts.recent(limit, offset).await.map_err(internal)?;
+            let next = (rows.len() as u32 == limit).then(|| (offset + limit).to_string());
+            respond(MemoryListResponse {
+                data: rows.into_iter().map(to_fact).collect(),
+                next_cursor: next,
+            })
+        }
+
+        methods::MEMORY_LIST_EPISODES => {
+            let p: MemoryListEpisodesParams = parse(params, method)?;
+            let limit = p.limit.unwrap_or(EPISODE_LIMIT);
+            let rows = server.episodes.recent(limit).await.map_err(internal)?;
+            respond(MemoryListEpisodesResponse {
+                data: rows.into_iter().map(to_episode).collect(),
+                next_cursor: None,
+            })
+        }
+
+        methods::MEMORY_VALIDITY => {
+            let p: jeeves_protocol::MemoryValidityParams = parse(params, method)?;
+            let changed = server
+                .facts
+                .set_validity(
+                    i64::from(p.fact_id),
+                    p.valid_from.as_deref(),
+                    p.valid_until.as_deref(),
+                )
+                .await
+                .map_err(internal)?;
+            respond(jeeves_protocol::MemoryValidityResponse { changed })
+        }
+        methods::MEMORY_PROVENANCE => {
+            let p: jeeves_protocol::MemoryProvenanceParams = parse(params, method)?;
+            let (valid_from, valid_until) = server
+                .facts
+                .validity(i64::from(p.fact_id))
+                .await
+                .map_err(internal)?;
+            let observations = server
+                .facts
+                .observations_detailed(i64::from(p.fact_id))
+                .await
+                .map_err(internal)?;
+            let observations = observations
+                .into_iter()
+                .map(|(context_digest, refs, observed_at, assessment_json)| {
+                    Ok(jeeves_protocol::MemoryObservation {
+                        context_digest,
+                        source_refs: serde_json::from_str(&refs)?,
+                        observed_at,
+                        assessment_json,
+                    })
+                })
+                .collect::<anyhow::Result<Vec<_>>>()
+                .map_err(internal)?;
+            respond(jeeves_protocol::MemoryProvenanceResponse {
+                fact_id: p.fact_id,
+                valid_from,
+                valid_until,
+                validity_origin: server
+                    .facts
+                    .validity_origin(i64::from(p.fact_id))
+                    .await
+                    .map_err(internal)?,
+                observations,
+            })
+        }
+        methods::MEMORY_REMEMBER => {
+            let p: MemoryRememberParams = parse(params, method)?;
+            let source = p
+                .source
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "user".to_string());
+            let bundle = jeeves_memory::bundle::Bundle::new(&server.settings().home);
+            let change = jeeves_memory::store::Change::Remember {
+                subject: &p.subject,
+                content: &p.content,
+                source: &source,
+                kind: "fact",
+            };
+            let row = match jeeves_memory::store::apply(&server.facts, &bundle, change)
+                .await
+                .map_err(internal)?
+            {
+                jeeves_memory::store::Outcome::Remembered { row, .. } => row,
+                _ => unreachable!("Remember answers Remembered"),
+            };
+            respond(MemoryRememberResponse { fact: to_fact(row) })
+        }
+
+        methods::MEMORY_FORGET => {
+            let p: MemoryForgetParams = parse(params, method)?;
+            let bundle = jeeves_memory::bundle::Bundle::new(&server.settings().home);
+            let change = jeeves_memory::store::Change::ForgetSubject {
+                subject: &p.subject,
+            };
+            let removed = match jeeves_memory::store::apply(&server.facts, &bundle, change)
+                .await
+                .map_err(internal)?
+            {
+                jeeves_memory::store::Outcome::Forgot(removed) => removed,
+                _ => unreachable!("ForgetSubject answers Forgot"),
+            };
+            respond(MemoryForgetResponse {
+                removed: narrow(removed as i64),
+            })
+        }
+        _ => return Ok(None),
+    }
+    .map(Some)
+}

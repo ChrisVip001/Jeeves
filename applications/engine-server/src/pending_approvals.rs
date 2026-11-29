@@ -124,7 +124,7 @@ pub(crate) async fn answer(
         .runs
         .for_turn(&p.turn_id)
         .await
-        .map_err(crate::dispatch::internal)?;
+        .map_err(crate::rpc_error::internal)?;
     let accepted = if let Some(run) =
         run.filter(|r| r.executor == jeeves_engine::lifecycle::TaskExecutor::ReviewedDocument)
     {
@@ -151,7 +151,7 @@ pub(crate) async fn answer(
             .approval_log
             .decided(&p.turn_id, &p.request_id)
             .await
-            .map_err(crate::dispatch::internal)?
+            .map_err(crate::rpc_error::internal)?
             .filter(|(outcome, _)| matches!(outcome.as_str(), "approved" | "denied"))
             .map(|(_, who)| who)
     };

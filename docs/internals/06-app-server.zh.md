@@ -9,7 +9,7 @@
 | 路径（`applications/engine-server/src/`） | 负责 |
 |---|---|
 | `lib.rs`、`server/` | `Server`（共享句柄）、启动（`runtime.rs`）、工具装配（`tools.rs`）、轮表/容量上限/跟进队列（`controls.rs`）、事件出口（`events.rs`） |
-| `stdio.rs`、`dispatch.rs` | 传输与方法表 |
+| `stdio.rs`、`rpc/` | 传输与按域划分的方法路由 |
 | `turn/` | 一轮的生命周期：`entry.rs`（准备）、`execution.rs`（一次 loop）、`driver.rs`（任务回合）、`finalize.rs`、`settlement.rs`、`prompt.rs`、`history.rs` |
 | `task/`、`interaction/` | 任务账本开关、派发 worker、等待、工作区；主对话及其 `task` 工具 |
 | `approval.rs`、`permissions.rs`、`pending_approvals.rs` | 批准代理、会话策略、实时待批快照 |
@@ -64,7 +64,7 @@ std 锁只守一次读改写，绝不跨 await。每会话写段锁覆盖历史�
 
 ## 分发
 
-`dispatch.rs::handle` 一定产出响应：`Ok(Value)` 成为响应，`Err` 成为错误，`Outcome::SelfSent`（轮与交互方法）表示轮已自己发过响应。match 覆盖会话、记忆、配置、模型、定时、用量、批准、权限、任务、浏览器与轮方法；未知方法先交给 `memory_center::handle`，否则回 `METHOD_NOT_FOUND`。权威方法清单是 `jeeves_protocol::methods`，这里不抄数量。
+`rpc::handle` 一定产出响应：`Ok(Value)` 成为响应，`Err` 成为错误，`Outcome::SelfSent`（轮与交互方法）表示轮已自己发过响应。`rpc/` 下每个域文件认领各自的方法；未知方法先交给 `memory_center::handle`，否则回 `METHOD_NOT_FOUND`。权威方法清单是 `jeeves_protocol::methods`，这里不抄数量。
 
 改之前值得知道的约定：存储的 `i64` 通过 `narrow` 夹取成协议的 `i32`；列表方法按不透明游标分页，游标在原始行上计算；`session/main` 打开唯一公开会话；`turn/interrupt` 对未知轮返回 `interrupted: false`；`approval/respond` 来迟时返回 `accepted: false`。
 
@@ -212,7 +212,7 @@ tail   = 时钟（按天）· 能力缺口 · 能力使用说明 · todo · 记�
 
 | 想改 | 改哪里 |
 |---|---|
-| 一个方法 | `jeeves-protocol` 的 v2 类型与 `methods`，再 `dispatch.rs`，然后 `just write-app-server-schema` |
+| 一个方法 | `jeeves-protocol` 的 v2 类型与 `methods`，再在 `rpc/` 下对应域的文件里处理，然后 `just write-app-server-schema` |
 | 一轮的顺序 | `turn/entry.rs`、`driver.rs`、`finalize.rs`；保持检查先于裁判、响应在通知之后 |
 | 某工具的能力开关 | `server/tools.rs` 的 `enabled_tools` 与 `builtin_tools` |
 | 提示各段 | `turn/prompt.rs`（`stable` 必须在会话内字节稳定） |

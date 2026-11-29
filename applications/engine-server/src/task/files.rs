@@ -15,7 +15,7 @@ use jeeves_protocol::{
 };
 use jeeves_state::TaskRow;
 
-use crate::{Server, dispatch::internal, rpc_error::invalid};
+use crate::{Server, rpc_error::internal, rpc_error::invalid};
 
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_FILES: usize = 50;

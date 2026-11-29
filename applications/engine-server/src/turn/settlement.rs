@@ -1,5 +1,5 @@
 use super::FinishedTurn;
-use crate::{EventSink, Server, dispatch::internal};
+use crate::{EventSink, Server, rpc_error::internal};
 use jeeves_protocol::{ErrorObject, ServerNotification, TurnSuspendedNotification};
 pub(super) use jeeves_runtime::settlement::Settlement;
 use jeeves_runtime::settlement::{Outcome, settle};

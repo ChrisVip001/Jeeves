@@ -1,5 +1,5 @@
 //! Human RPCs declare a duty. The resident clock records due wakes without acquiring tool grants.
-use crate::{Server, dispatch::internal, rpc_error::invalid};
+use crate::{Server, rpc_error::internal, rpc_error::invalid};
 use chrono::{DateTime, Utc};
 use jeeves_protocol::{
     BudgetView, ErrorObject, ResponsibilityContract, ResponsibilityListResponse,

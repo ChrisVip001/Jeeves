@@ -4,12 +4,14 @@
 
 本文档定义如何将 `applications/engine-server`（`jeeves-app-server`）拆解为薄 JSON-RPC 宿主，使其与 [architecture.zh.md](../architecture.zh.md) 以及 `Codex app-server`、`OpenCode`、`pi` 的分层原则保持一致。
 
+**状态。** 阶段 1a 与阶段 2 的 `dispatch.rs` 部分已在 `codex/architecture-2-execution` 落地：端宿主位于 `hosts/` 且不再接收 `&Server`，`image_meta` 已在 `jeeves-provider`，110 个 RPC 方法全部经 `rpc/` 下的一个域薄文件路由。阶段 1b 的模块实际是架在所属 crate 基础设施之上的 RPC 处理器，因此通过 `rpc/` 归位而不是整体移成 crate；把它们的处理器主体从 `models.rs`、`route.rs`、`capability.rs`、`connector_*` 里移出仍未完成，`Server` 字段拆分为 `EngineHandles`、`SessionControls`、`HostConfig`、内联 SQL 的归并、阶段 3 与阶段 4 同样未完成。下文第 1–4 节描述的是起始基线与计划。
+
 ## 1. 现状基线与核心瓶颈
 
 在 `codex/architecture-2-execution` 分支当前实测下，`applications/engine-server/src/` 包含 **189 个 Rust 文件、共 51,413 行代码**（生产代码 **28,807 行**，测试 **22,606 行**）。它目前并非薄传输宿主，而是一个被两处结构性瓶颈锁死的五层混合单体：
 
 1. **`Server` 上帝对象（God Object）**（[lib.rs](../../applications/engine-server/src/lib.rs#L160-L271)）：持有 40+ 个字段，涵盖 SQLite 存储、模型路由表、MCP 实时状态、浏览器/桌面执行器、审批队列、运行中回合及后台 worker。由于几乎所有内部模块都直接传入 `&Server`，通用执行逻辑既无法被 `applications/engine-local` 复用，也无法脱离完整服务器单独测试。
-2. **单文件巨型 RPC 分发器**（[dispatch.rs](../../applications/engine-server/src/dispatch.rs)）：1,163 行代码中集中处理 110 个 JSON-RPC 方法，将参数解析、SQL 直查与跨域业务分支全部内联在 `match` 分支里。
+2. **单文件巨型 RPC 分发器**（`dispatch.rs`（阶段 2 已拆入 `rpc/`））：1,163 行代码中集中处理 110 个 JSON-RPC 方法，将参数解析、SQL 直查与跨域业务分支全部内联在 `match` 分支里。
 
 ## 2. 模块归属与目标边界映射
 

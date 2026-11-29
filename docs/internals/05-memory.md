@@ -93,7 +93,7 @@ reclaimed once due. `recover_consolidation_claims` resets half-finished claims a
 3. Rewrite the subject's page from the facts, or remove it when no facts remain, only if the page is
    still ours (`mirror::owned`, decided before the change).
 
-The `memory` tool, the memory RPCs in `dispatch.rs`, and tidying use it. Consolidation writes the table
+The `memory` tool, the memory RPCs in `rpc/memory.rs`, and tidying use it. Consolidation writes the table
 directly and leaves the page to the worker's mirror.
 
 `tidy::after_consolidation` runs after a distillation that wrote facts. For the subjects of the newest
