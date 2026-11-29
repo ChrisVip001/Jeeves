@@ -8,6 +8,11 @@ mod progress;
 pub mod round;
 pub mod round_ledger;
 pub mod subagent;
+pub mod turn_driver;
+pub mod turn_entry;
 pub mod turn_execution;
+pub mod turn_finalize;
+pub mod turn_initial;
+pub mod turn_lifecycle;
 
 pub use round::{Reasoning, Round, RoundResult, budget_tokens};

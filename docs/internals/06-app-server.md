@@ -52,7 +52,7 @@ Std locks are held only for a read-modify-write and never across an await. The p
 
 An interactive request acquires its session and Runtime capacity together or receives a busy response. Dispatched work and recovery wait for a free slot when the Runtime is at capacity. A dispatched worker must also own the live lease for that turn. One state transaction rechecks the task, session, turn and human pause before recording the running task, notification destination, Run, start input and start event. Routing and planning may call a model only after the contract check and this commit. A late worker cannot renew, flag or acknowledge its successor's claim. [Admission transaction](../../infrastructure/storage/src/admission.rs) · [Lease settlement](../../infrastructure/storage/src/dispatch.rs)
 
-Before the first strategy checkpoint, `start_input_json` identifies the preparation phase. Recovery keeps the Run, reloads session history, retains the assignment, selected tier and working directory, and checks staged attachments against their SHA-256 digests. An unsupported version, changed attachment or existing tool operation requires review. Interrupted preparatory model requests with unknown usage require explicit human resumption. The first strategy checkpoint replaces the preparation marker with working messages and round identity. A refused media input leaves the task open for review. Selecting a compatible model and resuming reuses the same Run. Older checkpoints keep their original working messages. [Preparation recovery](../../applications/engine-server/src/turn/initial.rs) · [Strategy checkpoints](../../infrastructure/storage/src/checkpoints.rs)
+Before the first strategy checkpoint, `start_input_json` identifies the preparation phase. Recovery keeps the Run, reloads session history, retains the assignment, selected tier and working directory, and checks staged attachments against their SHA-256 digests. An unsupported version, changed attachment or existing tool operation requires review. Interrupted preparatory model requests with unknown usage require explicit human resumption. The first strategy checkpoint replaces the preparation marker with working messages and round identity. A refused media input leaves the task open for review. Selecting a compatible model and resuming reuses the same Run. Older checkpoints keep their original working messages. [Preparation recovery](../../engine/harness/src/turn_initial.rs) · [Strategy checkpoints](../../infrastructure/storage/src/checkpoints.rs)
 
 ### Startup reconciliation
 
@@ -70,7 +70,7 @@ Conventions worth knowing before editing: storage `i64` is narrowed to protocol 
 
 ## One turn
 
-`run_turn` ([`turn/entry.rs`](../../applications/engine-server/src/turn/entry.rs)) is the order below; each step sits where it does so that a rejected turn leaves nothing behind.
+`run_turn` ([`turn/entry.rs`](../../engine/harness/src/turn_entry.rs)) is the order below; each step sits where it does so that a rejected turn leaves nothing behind.
 
 ### Prepare
 

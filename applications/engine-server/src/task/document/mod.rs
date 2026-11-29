@@ -313,7 +313,7 @@ async fn drive(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
             .await
             .map_err(|e| anyhow::anyhow!("{e}"))?;
         let slot = crate::turn::TurnGuard {
-            server,
+            host: server,
             turn_id: turn.clone(),
             session_id: turn.clone(),
         };

@@ -1,20 +1,12 @@
-use super::run_turn;
-#[cfg(not(feature = "assistant"))]
-use crate::headless as interaction;
-#[cfg(feature = "assistant")]
-use crate::interaction;
-use crate::{EventSink, Server};
+//! Turn guards, checkpoint outlets and follow-up queues shared by every host.
 use jeeves_protocol::{
     RequestId, ServerNotification, TurnCheckpointedNotification, TurnStartParams, codes,
 };
-pub(crate) use jeeves_runtime::turn_lifecycle::{new_turn_id, retry_outlet};
+use jeeves_runtime::{events::EventSink, turn_host::TurnHost};
 use std::sync::Arc;
 
-/// The checkpoint outlet, constructed once per turn (fresh or resumed): every tool-results
-/// boundary lands in state.db before execution advances. A failed save stops the turn;
-/// an unknown in-flight tool batch remains suspended rather than being replayed.
-pub(crate) fn checkpoint_outlet(
-    server: &Server,
+pub fn checkpoint_outlet<H: TurnHost>(
+    host: &H,
     sink: &EventSink,
     turn_id: &str,
     session_id: &str,
@@ -23,19 +15,19 @@ pub(crate) fn checkpoint_outlet(
     round_no: i32,
 ) -> jeeves_loop::CheckpointSink {
     let (checkpoints, session, user_message) = (
-        server.engine.checkpoints.clone(),
+        host.checkpoints().clone(),
         session_id.to_string(),
         user_message.to_string(),
     );
     let (sink, turn_id) = (sink.clone(), turn_id.to_string());
     let run = run_id.map(str::to_string);
-    let server = server.clone();
+    let host = host.clone_host();
     Arc::new(move |cp: jeeves_loop::Checkpoint| {
         let (checkpoints, session, user_message) =
             (checkpoints.clone(), session.clone(), user_message.clone());
         let (sink, turn_id) = (sink.clone(), turn_id.clone());
         let run = run.clone();
-        let server = server.clone();
+        let host = host.clone_host();
         Box::pin(async move {
             let iterations = cp.iterations;
             let digest = jeeves_runtime::checkpoint::record(
@@ -49,9 +41,7 @@ pub(crate) fn checkpoint_outlet(
             )
             .await?;
             if let Some(run_id) = run.as_deref()
-                && let Err(error) =
-                    crate::task::git_checkpoint::record_boundary(&server, &turn_id, run_id, &digest)
-                        .await
+                && let Err(error) = host.record_boundary(&turn_id, run_id, &digest).await
             {
                 eprintln!("(jeeves) automatic Git checkpoint failed; stopping execution: {error}");
                 return Err(format!("automatic Git checkpoint failed: {error}"));
@@ -68,41 +58,30 @@ pub(crate) fn checkpoint_outlet(
     })
 }
 
-/// Deregistration guard for a turn: however this turn exits (success, error, interrupted),
-/// the cancellation token is removed from the table — a finished turn has nothing left to interrupt.
-pub(crate) struct TurnGuard<'a> {
-    pub(crate) server: &'a Server,
-    pub(crate) turn_id: String,
-    pub(crate) session_id: String,
+pub struct TurnGuard<'a, H: TurnHost> {
+    pub host: &'a H,
+    pub turn_id: String,
+    pub session_id: String,
 }
 
-impl Drop for TurnGuard<'_> {
+impl<H: TurnHost> Drop for TurnGuard<'_, H> {
     fn drop(&mut self) {
-        self.server.finish_turn(&self.turn_id);
-        let server = self.server.clone();
+        self.host.finish_turn(&self.turn_id);
+        let host = self.host.clone_host();
         let session_id = self.session_id.clone();
-        tokio::spawn(async move { drain_queue(&server, &session_id).await });
+        tokio::spawn(async move { drain_queue(host.as_ref(), &session_id).await });
     }
 }
 
-/// Hand the next queued message to a turn of its own, if there is one.
-///
-/// Called when a turn ends (`TurnGuard::drop`) and once at boot. One message per call: the turn
-/// it starts ends and calls back in, so the queue advances one at a time without any loop here.
-pub(crate) async fn drain_queue(server: &Server, session_id: &str) {
-    match server.engine.queue.pop(session_id).await {
-        Ok(Some(row)) => spawn_queued_turn(server.clone(), row),
+pub async fn drain_queue<H: TurnHost + ?Sized>(host: &H, session_id: &str) {
+    match host.queue().pop(session_id).await {
+        Ok(Some(row)) => spawn_queued_turn(host.clone_host(), row),
         Ok(None) => {}
         Err(e) => eprintln!("(jeeves) queued instruction could not be claimed: {e}"),
     }
 }
 
-/// Run one queued message as its own turn, with **no client attached**.
-///
-/// `EventSink` already tolerates that ("a send failure has only one possible cause: the writer
-/// is gone"), so the notifications simply expire. What must never be silent is a **failure**: a
-/// queued turn runs while the human is away, so the error has to land in the transcript.
-pub(super) fn spawn_queued_turn(server: Server, row: jeeves_state::QueuedMessage) {
+pub fn spawn_queued_turn(host: Box<dyn TurnHost>, row: jeeves_state::QueuedMessage) {
     tokio::spawn(async move {
         let session_id = row.session_id;
         let message = row.message;
@@ -115,9 +94,8 @@ pub(super) fn spawn_queued_turn(server: Server, row: jeeves_state::QueuedMessage
             ..TurnStartParams::default()
         };
         let id = RequestId::Number(0);
-        let result = if session_id == interaction::MAIN_SESSION {
-            interaction::submit_main(
-                &server,
+        let result = if host.is_main_session(&session_id) {
+            host.submit_main(
                 TurnStartParams {
                     request_id: Some(format!("queued-{}", row.id)),
                     ..params
@@ -127,19 +105,19 @@ pub(super) fn spawn_queued_turn(server: Server, row: jeeves_state::QueuedMessage
             )
             .await
         } else {
-            run_turn(&server, params, id, &sink).await
+            host.run_turn(params, id, &sink).await
         };
         let Err(error) = result else {
-            if let Err(e) = server.engine.queue.complete(row.id).await {
+            if let Err(e) = host.queue_complete(row.id).await {
                 eprintln!("(jeeves) queued instruction completion could not be recorded: {e}");
                 return;
             }
-            drain_queue(&server, &session_id).await;
+            drain_queue(host.as_ref(), &session_id).await;
             return;
         };
 
         if error.code == codes::SESSION_BUSY {
-            if let Err(e) = server.engine.queue.release(row.id).await {
+            if let Err(e) = host.queue_release(row.id).await {
                 eprintln!("(jeeves) queued message could not be put back in the queue: {e}");
             }
             return;
@@ -149,34 +127,30 @@ pub(super) fn spawn_queued_turn(server: Server, row: jeeves_state::QueuedMessage
             "(this queued turn failed; review prior actions before retrying: {})",
             error.message
         );
-        if let Err(e) = server
-            .engine
-            .chat
-            .append_exchange_for(&message, &note, &session_id, "app-server", None, None)
+        if let Err(e) = host
+            .append_queue_failure(&message, &note, &session_id)
             .await
         {
             eprintln!("(jeeves) the queued message's failure could not be recorded either: {e}");
             return;
         }
-        if let Err(e) = server.engine.queue.complete(row.id).await {
+        if let Err(e) = host.queue_complete(row.id).await {
             eprintln!(
                 "(jeeves) queued instruction failure acknowledgement could not be recorded: {e}"
             );
             return;
         }
-        drain_queue(&server, &session_id).await;
+        drain_queue(host.as_ref(), &session_id).await;
     });
 }
 
-/// A turn that failed inside the loop (model died, graph blew up): close the checkpoint, the
-/// run and the task honestly, so nothing is left looking "still running".
-pub(crate) async fn fail_turn(
-    server: &Server,
+pub async fn fail_turn<H: TurnHost>(
+    host: &H,
     sink: &EventSink,
     turn_id: &str,
     run_id: Option<&str>,
     task_id: Option<&str>,
     message: &str,
 ) {
-    crate::turn::failure::finish(server, sink, turn_id, run_id, task_id, message).await;
+    jeeves_runtime::turn_failure::finish(host, sink, turn_id, run_id, task_id, message).await;
 }

@@ -1,22 +1,29 @@
 //! Drive an admitted execution until its first strategy boundary and through settlement.
-use super::{
-    FinishedTurn, FullTurn, TurnFrame, driver, fail_turn, finalize_turn, full_turn, load_plan,
-    resolve_attachments, retry_outlet,
-};
-use crate::Server;
-#[cfg(not(feature = "assistant"))]
-use crate::headless as interaction;
-#[cfg(feature = "assistant")]
-use crate::interaction;
-use chrono::Local;
+use crate::turn_driver::{DriveTask, drive_task};
+use crate::turn_entry::TurnOutcome;
+use crate::turn_execution::{TurnExecutionHost, full_turn, internal};
+use crate::turn_finalize::finalize_turn;
+use crate::turn_lifecycle::fail_turn;
 use jeeves_protocol::{ErrorObject, ServerNotification, TurnAttachment, TurnStartedNotification};
 use jeeves_provider::Resolved;
+use jeeves_runtime::turn_lifecycle::retry_outlet;
+use jeeves_runtime::{
+    meter,
+    task_host::notify,
+    turn_attachments::{attachment_digests, resolve_attachments},
+    turn_capability::required_line,
+    turn_context::{TurnFrame, interruptible, resolve_turn_cwd},
+    turn_host::TurnHost,
+};
 use jeeves_state::TaskRow;
 use jeeves_verification::verify::Acceptance;
 use serde::{Deserialize, Serialize};
-use std::sync::{
-    Arc,
-    atomic::{AtomicI32, Ordering},
+use std::{
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicI32, Ordering},
+    },
 };
 
 #[derive(Serialize, Deserialize)]
@@ -26,17 +33,17 @@ enum Version {
 }
 
 #[derive(Serialize, Deserialize)]
-pub(crate) struct StartInput {
+pub struct StartInput {
     version: Version,
-    pub(crate) cwd: Option<String>,
+    pub cwd: Option<String>,
     tier: Option<String>,
     attachments: Option<Vec<TurnAttachment>>,
     digests: Option<Vec<String>>,
 }
 
 impl StartInput {
-    pub(crate) fn new(
-        cwd: Option<&std::path::Path>,
+    pub fn new(
+        cwd: Option<&Path>,
         tier: Option<String>,
         attachments: Option<Vec<TurnAttachment>>,
     ) -> Self {
@@ -48,20 +55,20 @@ impl StartInput {
             digests: None,
         }
     }
-    pub(super) async fn pin_attachments(&mut self, server: &Server) -> Result<(), ErrorObject> {
+
+    pub async fn pin_attachments(&mut self, home: &Path) -> Result<(), ErrorObject> {
         if let Some(items) = self
             .attachments
             .as_deref()
             .filter(|items| !items.is_empty())
         {
-            self.digests =
-                Some(super::attachments::attachment_digests(server.settings().home, items).await?);
+            self.digests = Some(attachment_digests(home.to_path_buf(), items).await?);
         }
         Ok(())
     }
 }
 
-pub(crate) struct InitialExecution<'a> {
+pub struct InitialExecution<'a, H: TurnExecutionHost> {
     pub(crate) assignment: &'a str,
     pub(crate) input: StartInput,
     pub(crate) task: Option<TaskRow>,
@@ -70,14 +77,35 @@ pub(crate) struct InitialExecution<'a> {
     pub(crate) frame: TurnFrame<'a>,
     pub(crate) recovered: bool,
     pub(crate) started: std::time::Instant,
+    marker: std::marker::PhantomData<&'a H>,
 }
 
-impl InitialExecution<'_> {
-    pub(crate) async fn execute(
-        self,
-        server: &Server,
-        resolved: Resolved,
-    ) -> Result<super::TurnOutcome, ErrorObject> {
+impl<'a, H: TurnExecutionHost> InitialExecution<'a, H> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        assignment: &'a str,
+        input: StartInput,
+        task: Option<TaskRow>,
+        acceptance: Vec<Acceptance>,
+        run_id: Option<String>,
+        frame: TurnFrame<'a>,
+        recovered: bool,
+        started: std::time::Instant,
+    ) -> Self {
+        Self {
+            assignment,
+            input,
+            task,
+            acceptance,
+            run_id,
+            frame,
+            recovered,
+            started,
+            marker: std::marker::PhantomData,
+        }
+    }
+
+    pub async fn execute(self, host: &H, resolved: Resolved) -> Result<TurnOutcome, ErrorObject> {
         let Self {
             assignment,
             input,
@@ -87,50 +115,44 @@ impl InitialExecution<'_> {
             frame,
             started,
             recovered,
+            ..
         } = self;
         let session_id = frame.session_id;
         let turn_id = frame.turn_id;
         let sink = frame.sink;
-        let saved = crate::run_route::load(server, run_id.as_deref())
+        let saved = host
+            .binding_load(run_id.as_deref())
             .await
-            .map_err(crate::rpc_error::internal)?;
+            .map_err(internal)?;
         let (resolved, turn_route, profile) = if let Some(saved) = saved.as_ref() {
             (
-                saved
-                    .resolve(server, &resolved)
-                    .map_err(crate::rpc_error::internal)?,
+                host.binding_resolve(saved, &resolved).map_err(internal)?,
                 None,
                 None,
             )
         } else {
-            let active = server
-                .host
-                .models
-                .read()
-                .expect("models lock")
-                .active
-                .clone();
-            let classifier = super::meter::metered(
-                &server.engine.pool,
+            let classifier = meter::metered(
+                host.pool(),
                 &resolved,
                 session_id,
                 turn_id,
                 run_id.as_deref(),
                 "routing",
             );
-            let route = server.resolved_for_turn(
+            let route = host.resolved_for_turn(
                 resolved.clone(),
                 &classifier,
                 assignment,
                 input.tier.as_deref(),
             );
             let (resolved, turn_route, tier_profile) =
-                super::interruptible(frame.interrupt.as_ref(), "model routing", route)
+                interruptible(frame.interrupt.as_ref(), "model routing", route)
                     .await
                     .unwrap_or((resolved, None, None));
 
-            let line = super::capability::required_line(input.attachments.as_deref());
-            let (resolved, line_route, line_profile) = server.resolved_for_line(resolved, line);
+            let line = required_line(input.attachments.as_deref());
+            let (resolved, line_route, line_profile) = host.resolved_for_line(resolved, line);
+            let active = host.active_profile();
             (
                 resolved,
                 line_route.or(turn_route),
@@ -139,7 +161,7 @@ impl InitialExecution<'_> {
         };
 
         let user_images = match resolve_attachments(
-            server.settings().home,
+            host.home(),
             input.attachments,
             &resolved.provider_id,
             resolved.vision,
@@ -150,20 +172,12 @@ impl InitialExecution<'_> {
             Ok(images) => images,
             Err(error) => {
                 if let Some(task) = &task {
-                    server
-                        .engine
-                        .checkpoints
+                    host.checkpoints()
                         .review(turn_id, run_id.as_deref(), &error.message)
                         .await
-                        .map_err(crate::rpc_error::internal)?;
-                    if let Some(current) = server
-                        .engine
-                        .tasks
-                        .get(&task.id)
-                        .await
-                        .map_err(crate::rpc_error::internal)?
-                    {
-                        crate::task::notify(sink, &current, Some(&error.message));
+                        .map_err(internal)?;
+                    if let Some(current) = host.tasks().get(&task.id).await.map_err(internal)? {
+                        notify(sink, &current, Some(&error.message));
                     }
                 }
                 return Err(error);
@@ -173,25 +187,25 @@ impl InitialExecution<'_> {
         if let Some(id) = run_id.as_deref()
             && saved.is_none()
         {
-            crate::run_route::pin(server, id, &resolved, profile)
+            host.binding_pin(id, &resolved, profile)
                 .await
-                .map_err(crate::rpc_error::internal)?;
+                .map_err(internal)?;
         }
 
-        let planner = super::meter::metered(
-            &server.engine.pool,
+        let planner = meter::metered(
+            host.pool(),
             &resolved,
             session_id,
             turn_id,
             run_id.as_deref(),
             "planning",
         );
-        let plan = super::interruptible(
+        let plan = interruptible(
             frame.interrupt.as_ref(),
             "task planning",
-            load_plan(
-                &server.engine.steps,
-                server.settings().plan_enabled,
+            crate::planning::load_plan(
+                &host.steps(),
+                host.settings().plan_enabled,
                 &planner,
                 task.as_ref(),
                 &acceptance,
@@ -203,30 +217,18 @@ impl InitialExecution<'_> {
         let max_rounds = task
             .as_ref()
             .map(|row| row.max_rounds.max(1))
-            .unwrap_or_else(|| {
-                server
-                    .host
-                    .settings
-                    .read()
-                    .expect("the settings lock cannot be poisoned")
-                    .goal_max_rounds
-                    .max(1)
-            });
+            .unwrap_or_else(|| host.settings().goal_max_rounds.max(1));
         if let Some(path) = &frame.turn_cwd {
-            jeeves_config::workspaces::record_workspace(
-                &server.settings().home,
-                &path.display().to_string(),
-            );
+            host.record_workspace(path);
         }
 
-        interaction::receipt::started(
-            server,
+        host.receipt_started(
             sink,
             TurnStartedNotification {
                 turn_id: turn_id.to_owned(),
                 session_id: session_id.to_owned(),
                 user_message: assignment.to_owned(),
-                ts: Local::now().to_rfc3339(),
+                ts: chrono::Local::now().to_rfc3339(),
             },
         )
         .await?;
@@ -241,49 +243,41 @@ impl InitialExecution<'_> {
                 },
             ));
         }
-        let message = jeeves_harness::planning::with_plan(assignment.to_owned(), plan.as_ref());
+        let message = crate::planning::with_plan(assignment.to_owned(), plan.as_ref());
 
         let retries = Arc::new(AtomicI32::new(0));
         let retry_sink = retry_outlet(sink, turn_id, retries.clone());
 
-        let dispatched: Result<_, jeeves_protocol::ErrorObject> =
+        let dispatched: Result<_, ErrorObject> =
             jeeves_provider::retry::with_note_sink(retry_sink, async {
-                full_turn(
-                    server,
-                    &resolved,
-                    &message,
-                    user_images,
-                    frame.clone(),
-                    None,
-                )
-                .await
+                full_turn(host, &resolved, &message, user_images, frame.clone(), None).await
             })
             .await;
 
         let full = match dispatched {
             Ok(full) => full,
-            Err(e) => {
+            Err(error) => {
                 fail_turn(
-                    server,
+                    host,
                     sink,
                     turn_id,
                     run_id.as_deref(),
                     task.as_ref().map(|task| task.id.as_str()),
-                    &e.message,
+                    &error.message,
                 )
                 .await;
-                return Err(e);
+                return Err(error);
             }
         };
 
-        let driver::DrivenTask {
+        let crate::driver::DrivenTask {
             full,
             decision,
             goal_status,
             round_no,
-        } = driver::drive_task(
-            driver::DriveTask {
-                server,
+        } = drive_task(
+            DriveTask {
+                host,
                 resolved: &resolved,
                 task,
                 assignment,
@@ -299,14 +293,14 @@ impl InitialExecution<'_> {
         )
         .await?;
 
-        let FullTurn {
+        let crate::turn_execution::FullTurn {
             result, history, ..
         } = full;
 
         finalize_turn(
-            server,
+            host,
             sink,
-            FinishedTurn {
+            jeeves_runtime::turn_state::FinishedTurn {
                 recovered,
                 session_id: session_id.to_owned(),
                 turn_id: turn_id.to_owned(),
@@ -327,14 +321,12 @@ impl InitialExecution<'_> {
     }
 }
 
-/// Only owner amendments can precede the first strategy boundary. An interrupted
-/// preparatory model request has an unknown cost until a person authorizes another attempt.
-pub(crate) async fn restore(
-    server: &Server,
+pub async fn restore<H: TurnHost>(
+    host: &H,
     row: &jeeves_state::CheckpointRow,
     encoded: &str,
     amendments: &[jeeves_provider::Message],
-    worktree: Option<&std::path::Path>,
+    worktree: Option<&Path>,
 ) -> anyhow::Result<(StartInput, Option<std::path::PathBuf>)> {
     use anyhow::{Context, ensure};
     let input: StartInput =
@@ -353,7 +345,7 @@ pub(crate) async fn restore(
         "Admission checkpoint contains strategy work; review its evidence"
     );
     let (operations, unknown) = jeeves_state::checkpoints::admission_state(
-        &server.engine.pool,
+        host.pool(),
         &row.turn_id,
         row.run_id.as_deref(),
     )
@@ -371,16 +363,15 @@ pub(crate) async fn restore(
         .as_deref()
         .filter(|items| !items.is_empty())
     {
-        let current = super::attachments::attachment_digests(server.settings().home, items)
+        let current = attachment_digests(host.home(), items)
             .await
-            .map_err(|err| anyhow::anyhow!(err.message))?;
+            .map_err(|error| anyhow::anyhow!(error.message))?;
         ensure!(
             Some(&current) == input.digests.as_ref(),
             "Staged attachments changed since admission; review the input before continuing"
         );
     }
-    let cwd =
-        super::resolve_turn_cwd(&input.cwd).map_err(|error| anyhow::anyhow!(error.message))?;
+    let cwd = resolve_turn_cwd(&input.cwd).map_err(|error| anyhow::anyhow!(error.message))?;
     if let Some(root) = worktree {
         jeeves_tools::roots::check_worktree(root, cwd.as_deref().unwrap_or(root))
             .map_err(anyhow::Error::msg)?;

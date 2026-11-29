@@ -52,7 +52,7 @@ std 锁只守一次读改写，绝不跨 await。每会话写段锁覆盖历史�
 
 交互请求立即取得会话和 Runtime 的并发名额，或收到忙碌响应。已派发及需恢复的工作在总名额耗尽时等待。领取派发记录的 worker 还需持有该轮的有效租约。状态库在一次事务中复核任务、会话、轮次和人工暂停，写入运行状态、通知地址、Run、启动输入和启动事件。契约及这次事务完成后才允许调用路由和规划模型。超时 worker 的心跳、报错与确认不能修改后继领取者的记录。[准入事务](../../infrastructure/storage/src/admission.rs) · [租约结算](../../infrastructure/storage/src/dispatch.rs)
 
-在首个策略检查点之前，`start_input_json` 标记准备阶段。恢复使用同一个 Run，重新读取会话历史，保留原指令、选定层级和工作目录，并比对暂存附件的 SHA-256。版本不支持、附件变化或遗留工具操作须复核。启动时发现准备阶段有用量未知的模型请求，会要求用户明确续跑。实际循环检查点提交时，工作对话与轮次取代准备标记。媒体输入不兼容时任务保留待复核，选择支持该媒体的模型后可续跑同一个 Run。旧检查点沿用已有的工作对话。[准备阶段恢复](../../applications/engine-server/src/turn/initial.rs) · [策略检查点](../../infrastructure/storage/src/checkpoints.rs)
+在首个策略检查点之前，`start_input_json` 标记准备阶段。恢复使用同一个 Run，重新读取会话历史，保留原指令、选定层级和工作目录，并比对暂存附件的 SHA-256。版本不支持、附件变化或遗留工具操作须复核。启动时发现准备阶段有用量未知的模型请求，会要求用户明确续跑。实际循环检查点提交时，工作对话与轮次取代准备标记。媒体输入不兼容时任务保留待复核，选择支持该媒体的模型后可续跑同一个 Run。旧检查点沿用已有的工作对话。[准备阶段恢复](../../engine/harness/src/turn_initial.rs) · [策略检查点](../../infrastructure/storage/src/checkpoints.rs)
 
 ### 启动对账
 
@@ -70,7 +70,7 @@ std 锁只守一次读改写，绝不跨 await。每会话写段锁覆盖历史�
 
 ## 一轮
 
-`run_turn`（[`turn/entry.rs`](../../applications/engine-server/src/turn/entry.rs)）的顺序如下；每一步放在那个位置，是为了让被拒绝的轮不留下任何东西。
+`run_turn`（[`turn/entry.rs`](../../engine/harness/src/turn_entry.rs)）的顺序如下；每一步放在那个位置，是为了让被拒绝的轮不留下任何东西。
 
 ### 准备
 

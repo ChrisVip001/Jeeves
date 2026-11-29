@@ -1,19 +1,19 @@
 //! Workbench ports for the shared general-task round driver.
-use super::{FullTurn, TurnFrame, checkpoint_outlet, fail_turn, full_turn};
-use crate::Server;
-pub(crate) use jeeves_harness::driver::DrivenTask;
-use jeeves_harness::driver::{RoundHost, RoundLedger, TaskRounds};
+use crate::driver::{DrivenTask, RoundHost, RoundLedger, TaskRounds};
+use crate::turn_execution::{FullTurn, TurnExecutionHost, full_turn};
+use crate::turn_lifecycle::{checkpoint_outlet, fail_turn};
 use jeeves_protocol::ErrorObject;
 use jeeves_provider::Resolved;
+use jeeves_runtime::{meter, turn_history::notify_goal};
 use jeeves_state::TaskRow;
 
-pub(crate) struct DriveTask<'a> {
-    pub server: &'a Server,
+pub struct DriveTask<'a, H: TurnExecutionHost> {
+    pub host: &'a H,
     pub resolved: &'a Resolved,
     pub task: Option<TaskRow>,
     pub assignment: &'a str,
     pub run_id: Option<String>,
-    pub frame: TurnFrame<'a>,
+    pub frame: jeeves_runtime::turn_context::TurnFrame<'a>,
     pub plan: Option<jeeves_agent::plan::Plan>,
     pub round_no: i32,
     pub max_rounds: i32,
@@ -21,12 +21,13 @@ pub(crate) struct DriveTask<'a> {
     pub wall_offset_ms: i64,
 }
 
-impl RoundHost for DriveTask<'_> {
+impl<H: TurnExecutionHost> RoundHost for DriveTask<'_, H> {
     type Output = FullTurn;
     type Error = ErrorObject;
+
     async fn next(&mut self, number: i32, message: &str) -> Result<FullTurn, ErrorObject> {
         self.frame.checkpoint = Some(checkpoint_outlet(
-            self.server,
+            self.host,
             self.frame.sink,
             self.frame.turn_id,
             self.frame.session_id,
@@ -35,7 +36,7 @@ impl RoundHost for DriveTask<'_> {
             number,
         ));
         match full_turn(
-            self.server,
+            self.host,
             self.resolved,
             message,
             Vec::new(),
@@ -45,31 +46,41 @@ impl RoundHost for DriveTask<'_> {
         .await
         {
             Ok(full) => Ok(full),
-            Err(e) => {
+            Err(error) => {
                 fail_turn(
-                    self.server,
+                    self.host,
                     self.frame.sink,
                     self.frame.turn_id,
                     self.run_id.as_deref(),
-                    self.task.as_ref().map(|t| t.id.as_str()),
-                    &e.message,
+                    self.task.as_ref().map(|task| task.id.as_str()),
+                    &error.message,
                 )
                 .await;
-                Err(e)
+                Err(error)
             }
         }
     }
+
     fn commands(&self) -> Option<std::sync::Arc<dyn jeeves_verification::verify::CommandRunner>> {
-        super::accounting::verification_runner(self.server, &self.frame, self.task.as_ref())
+        self.host.verification_runner(
+            self.frame.session_id,
+            self.frame.turn_id,
+            self.frame.sink,
+            self.frame.turn_cwd.as_deref(),
+            self.task.as_ref(),
+        )
     }
+
     fn scope(&self) -> Option<&dyn jeeves_capability::EvidenceScopeService> {
-        Some(&jeeves_research_pack::ResearchScopeService)
+        self.host.research_scope()
     }
+
     fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn> {
-        Some(jeeves_research::check)
+        self.host.source_check()
     }
+
     fn goal(&self, round: i32, status: &str, reason: &str) {
-        super::history::notify_goal(
+        notify_goal(
             self.frame.sink,
             self.frame.turn_id,
             round,
@@ -80,35 +91,35 @@ impl RoundHost for DriveTask<'_> {
     }
 }
 
-pub(crate) async fn drive_task(
-    mut host: DriveTask<'_>,
+pub async fn drive_task<H: TurnExecutionHost>(
+    mut host: DriveTask<'_, H>,
     full: FullTurn,
 ) -> Result<DrivenTask<FullTurn>, ErrorObject> {
     let task = host.task.clone();
     let run = host.run_id.clone();
     let frame = host.frame.clone();
-    let server = host.server;
-    let judge = super::meter::metered(
-        &server.engine.pool,
+    let host_ref = host.host;
+    let judge = meter::metered(
+        host_ref.pool(),
         host.resolved,
         frame.session_id,
         frame.turn_id,
         run.as_deref(),
         "evaluation",
     );
-    let planner = super::meter::metered(
-        &server.engine.pool,
+    let planner = meter::metered(
+        host_ref.pool(),
         host.resolved,
         frame.session_id,
         frame.turn_id,
         run.as_deref(),
         "planning",
     );
-    let settings = server.settings();
+    let settings = host_ref.settings();
     let rounds = TaskRounds {
         home: &settings.home,
         ledger: RoundLedger::new(
-            &server.engine.pool,
+            host_ref.pool(),
             task.as_ref(),
             run.as_deref(),
             frame.session_id,
@@ -120,9 +131,9 @@ pub(crate) async fn drive_task(
         max_rounds: host.max_rounds,
         judge: &judge,
         planner: &planner,
-        plan_enabled: server.settings().plan_enabled,
+        plan_enabled: settings.plan_enabled,
         plan: host.plan.take(),
     };
     let (round, started, offset) = (host.round_no, host.started, host.wall_offset_ms);
-    jeeves_harness::driver::drive(rounds, &mut host, full, round, started, offset).await
+    crate::driver::drive(rounds, &mut host, full, round, started, offset).await
 }

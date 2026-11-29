@@ -2,9 +2,11 @@ use crate::{EventSink, Server};
 use jeeves_capability::{ChatProcedure, EvidenceScopeService};
 use jeeves_config::Settings;
 use jeeves_harness::turn_execution::{ResearchLookup, TurnExecutionHost};
-use jeeves_protocol::{ContextUsage, ErrorObject};
+use jeeves_protocol::{
+    ContextUsage, ErrorObject, RequestId, TurnStartParams, TurnStartedNotification,
+};
 use jeeves_provider::{Resolved, catalog::Catalog};
-use jeeves_runtime::turn_host::{BoxFuture, TurnHost};
+use jeeves_runtime::turn_host::{BoxFuture, LiveTurn, TurnHost};
 use jeeves_tools::{
     ActivationSet, Tool, ToolCtx, ToolRegistry, approval::ApprovalBroker, notify::Notifier,
 };
@@ -19,8 +21,24 @@ use crate::headless as interaction;
 use crate::interaction;
 
 impl TurnHost for Server {
+    fn clone_host(&self) -> Box<dyn TurnHost> {
+        Box::new(self.clone())
+    }
+
+    fn queue(&self) -> &jeeves_state::Queue {
+        &self.engine.queue
+    }
+
+    fn ledger(&self) -> &jeeves_state::Ledger {
+        &self.engine.ledger
+    }
+
     fn catalog(&self) -> &Arc<Catalog> {
         &self.host.catalog
+    }
+
+    fn resolved(&self) -> Option<Resolved> {
+        Server::resolved(self)
     }
 
     fn notifier(&self) -> Option<Arc<dyn Notifier>> {
@@ -209,6 +227,175 @@ impl TurnHost for Server {
         let home = self.settings().home;
         jeeves_config::workspaces::record_workspace(&home, &path.display().to_string());
     }
+
+    fn clean_tier(&self, tier: Option<&str>) -> Result<Option<String>, ErrorObject> {
+        crate::route::clean_tier(tier)
+    }
+
+    fn delivery_target(&self) -> Option<String> {
+        self.host
+            .notifier
+            .as_ref()
+            .and_then(|notifier| notifier.delivery_target())
+    }
+
+    fn memory_worker_exists(&self) -> bool {
+        self.host.memory_worker.is_some()
+    }
+
+    fn memory_worker_take_pending(&self) -> usize {
+        self.host
+            .memory_worker
+            .as_ref()
+            .map(|worker| worker.take_pending() as usize)
+            .unwrap_or(0)
+    }
+
+    fn memory_worker_wake(&self) {
+        if let Some(worker) = self.host.memory_worker.as_ref() {
+            worker.wake();
+        }
+    }
+
+    fn binding_pin<'a>(
+        &'a self,
+        run: &'a str,
+        primary: &'a Resolved,
+        profile: Option<String>,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(crate::run_route::pin(self, run, primary, profile))
+    }
+
+    fn receipt_started<'a>(
+        &'a self,
+        sink: &'a EventSink,
+        notification: TurnStartedNotification,
+    ) -> BoxFuture<'a, Result<(), ErrorObject>> {
+        Box::pin(interaction::receipt::started(self, sink, notification))
+    }
+
+    fn started_tasks<'a>(
+        &'a self,
+        session_id: &'a str,
+        turn_id: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<String>, ErrorObject>> {
+        Box::pin(interaction::receipt::started_tasks(
+            self, session_id, turn_id,
+        ))
+    }
+
+    fn record_boundary<'a>(
+        &'a self,
+        turn_id: &'a str,
+        run_id: &'a str,
+        digest: &'a str,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            crate::task::git_checkpoint::record_boundary(self, turn_id, run_id, digest)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    fn arm_wait(&self, sink: &EventSink, wake: jeeves_runtime::waits::Wake) {
+        crate::task::waits::arm(self.clone(), sink.clone(), wake);
+    }
+
+    fn trace(&self, value: serde_json::Value) {
+        crate::trace::record_turn(&self.settings().home, &value);
+    }
+
+    fn completion_flush<'a>(&'a self) -> BoxFuture<'a, ()> {
+        Box::pin(crate::completion_delivery::flush(self))
+    }
+
+    fn begin_turn(
+        &self,
+        turn_id: &str,
+        session_id: &str,
+    ) -> Result<LiveTurn, jeeves_engine::AdmissionError> {
+        self.begin_turn(turn_id, session_id)
+    }
+
+    fn reserve_durable_turn<'a>(
+        &'a self,
+        turn_id: &'a str,
+        session_id: &'a str,
+    ) -> BoxFuture<'a, Result<LiveTurn, jeeves_engine::AdmissionError>> {
+        Box::pin(Server::reserve_durable_turn(self, turn_id, session_id))
+    }
+
+    fn home_capacity<'a>(&'a self) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(Server::home_capacity(self))
+    }
+
+    fn finish_turn(&self, turn_id: &str) {
+        self.finish_turn(turn_id);
+    }
+
+    fn steering_of(
+        &self,
+        turn_id: &str,
+    ) -> Option<std::sync::Arc<std::sync::Mutex<jeeves_loop::Steering>>> {
+        self.steering_of(turn_id)
+    }
+
+    fn take_suspending(&self, turn_id: &str) -> bool {
+        self.take_suspending(turn_id)
+    }
+
+    fn run_turn<'a>(
+        &'a self,
+        params: TurnStartParams,
+        id: RequestId,
+        sink: &'a EventSink,
+    ) -> BoxFuture<'a, Result<(), ErrorObject>> {
+        Box::pin(crate::turn::run_turn(self, params, id, sink))
+    }
+
+    fn submit_main<'a>(
+        &'a self,
+        params: TurnStartParams,
+        id: RequestId,
+        sink: &'a EventSink,
+    ) -> BoxFuture<'a, Result<(), ErrorObject>> {
+        Box::pin(interaction::submit_main(self, params, id, sink))
+    }
+
+    fn queue_complete<'a>(&'a self, id: i64) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            self.engine
+                .queue
+                .complete(id)
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    fn queue_release<'a>(&'a self, id: i64) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            self.engine
+                .queue
+                .release(id)
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    fn append_queue_failure<'a>(
+        &'a self,
+        message: &'a str,
+        note: &'a str,
+        session_id: &'a str,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            self.engine
+                .chat
+                .append_exchange_for(message, note, session_id, "app-server", None, None)
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
 }
 
 impl TurnExecutionHost for Server {
@@ -235,6 +422,10 @@ impl TurnExecutionHost for Server {
 
     fn research_scope(&self) -> Option<&dyn EvidenceScopeService> {
         Some(&jeeves_research_pack::ResearchScopeService)
+    }
+
+    fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn> {
+        Some(jeeves_research::check)
     }
 
     fn research_lookup(

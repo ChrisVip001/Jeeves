@@ -222,7 +222,10 @@ async fn replaced_attachment_never_reaches_the_model_after_restart() {
             media_type: Some("video/mp4".into()),
         }]),
     );
-    input.pin_attachments(&server).await.unwrap();
+    input
+        .pin_attachments(&server.settings().home)
+        .await
+        .unwrap();
     let row = admit_before_first_round(&server, &serde_json::to_string(&input).unwrap()).await;
     std::fs::write(home.join("clip.mp4"), b"different").unwrap();
     let (sink, _) = EventSink::channel();

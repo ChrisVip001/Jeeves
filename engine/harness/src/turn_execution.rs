@@ -49,6 +49,7 @@ pub trait TurnExecutionHost: TurnHost {
         message: &str,
     ) -> Option<Arc<dyn jeeves_capability::ChatProcedure>>;
     fn research_scope(&self) -> Option<&dyn jeeves_capability::EvidenceScopeService>;
+    fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn>;
     fn research_lookup(
         &self,
         enabled: bool,
@@ -613,4 +614,12 @@ pub async fn full_turn<H: TurnExecutionHost>(
         verification: output.verification,
         history: history_stats,
     })
+}
+
+pub(crate) fn internal(error: impl std::fmt::Display) -> ErrorObject {
+    ErrorObject {
+        code: codes::INTERNAL_ERROR,
+        message: error.to_string(),
+        data: None,
+    }
 }

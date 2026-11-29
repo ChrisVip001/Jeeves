@@ -156,7 +156,7 @@ pub async fn load_history(
 /// so this one is approximate: 90% of the budget minus the summary reserve. It can
 /// only fold less than the turn would; the turn's own `refresh` covers the rest. Fail-open and
 /// bounded; the monotonic save guard keeps a late run from undoing a newer summary.
-pub async fn precompact<H: TurnStores>(host: &H, resolved: &Resolved, session_id: &str) {
+pub async fn precompact<H: TurnStores + ?Sized>(host: &H, resolved: &Resolved, session_id: &str) {
     let settings = host.settings();
     let factor = host.chat().context_factor(session_id).await.unwrap_or(None);
     let budget = (budget_tokens(resolved, &settings, factor) as f64 * 0.9) as usize;

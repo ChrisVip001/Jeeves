@@ -147,7 +147,7 @@ pub(crate) async fn resume_turn(
         }
     };
     let _guard = TurnGuard {
-        server,
+        host: server,
         turn_id: turn_id.clone(),
         session_id: session_id.clone(),
     };
@@ -321,16 +321,16 @@ pub(crate) async fn resume_turn(
                 1,
             )),
         };
-        let execution = crate::turn::initial::InitialExecution {
-            assignment: &row.user_message,
+        let execution = crate::turn::initial::InitialExecution::new(
+            &row.user_message,
             input,
             task,
             acceptance,
             run_id,
             frame,
-            started: std::time::Instant::now(),
-            recovered: true,
-        };
+            true,
+            std::time::Instant::now(),
+        );
         return match Box::pin(execution.execute(server, resolved)).await {
             Ok(_) => true,
             Err(error) => {
@@ -415,7 +415,7 @@ pub(crate) async fn resume_turn(
         Ok(full) => {
             let driven = crate::turn::driver::drive_task(
                 crate::turn::driver::DriveTask {
-                    server,
+                    host: server,
                     resolved: &resolved,
                     task: task.clone(),
                     assignment: &row.user_message,
