@@ -4,7 +4,7 @@
 
 本文档定义如何将 `applications/engine-server`（`jeeves-app-server`）拆解为薄 JSON-RPC 宿主，使其与 [architecture.zh.md](../architecture.zh.md) 以及 `Codex app-server`、`OpenCode`、`pi` 的分层原则保持一致。
 
-**状态。** 阶段 1a 与阶段 2 的 `dispatch.rs` 部分已在 `codex/architecture-2-execution` 落地：端宿主位于 `hosts/` 且不再接收 `&Server`，`image_meta` 已在 `jeeves-provider`，110 个 RPC 方法全部经 `rpc/` 下的一个域薄文件路由。阶段 1b 的模块实际是架在所属 crate 基础设施之上的 RPC 处理器，因此通过 `rpc/` 归位而不是整体移成 crate；把它们的处理器主体从 `models.rs`、`route.rs`、`capability.rs`、`connector_*` 里移出仍未完成，这些处理器与 `Server` 的解耦、`rpc/` 与设备、推送宿主之外的内联 SQL 归并、阶段 3 与阶段 4 同样未完成。`Server` 本身已由 `server/context.rs` 的 `EngineHandles`、`SessionControls`、`HostConfig` 组成。下文第 1–4 节描述的是起始基线与计划。
+**状态。** 阶段 1a 与阶段 2 的 `dispatch.rs` 部分已在 `codex/architecture-2-execution` 落地：端宿主位于 `hosts/` 且不再接收 `&Server`，`image_meta` 已在 `jeeves-provider`，110 个 RPC 方法全部经 `rpc/` 下的一个域薄文件路由。阶段 1b 的模块实际是架在所属 crate 基础设施之上的 RPC 处理器，因此通过 `rpc/` 归位而不是整体移成 crate；把它们的处理器主体从 `models.rs`、`route.rs`、`capability.rs`、`connector_*` 里移出仍未完成，`rpc/` 与设备、推送宿主之外的内联 SQL 归并、阶段 3 与阶段 4 同样未完成。`Server` 本身已由 `server/context.rs` 的 `EngineHandles`、`SessionControls`、`HostConfig` 组成；模型、能力与连接器处理器已改为只接收所需切片的领域函数，路由只做解析、调用和响应。下文第 1–4 节描述的是起始基线与计划。
 
 ## 1. 现状基线与核心瓶颈
 
