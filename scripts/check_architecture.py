@@ -32,7 +32,7 @@ PRODUCTION = {
     "config": ("settings",),
     "state": ("engine", "workspace"),
     "provider": ("config", "engine", "protocol"),
-    "memory": ("provider", "state"),
+    "memory": ("config", "protocol", "provider", "state"),
     "agent": ("provider",),
     "loop": ("engine", "provider", "workspace"),
     "verification": ("protocol", "state", "workspace"),

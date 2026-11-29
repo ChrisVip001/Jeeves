@@ -106,7 +106,7 @@ config       → settings
 assistant    → config, connector, engine, engine-local, memory, protocol, provider, records-pack, research, runtime, state, tools
 state        → engine, workspace
 provider     → config, engine, protocol
-memory       → provider, state
+memory       → config, protocol, provider, state
 agent        → provider
 loop         → engine, provider, workspace
 verification → protocol, state, workspace
@@ -127,7 +127,7 @@ eval         → app-server, config, protocol, provider, state, tools
 cli          → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
 
-Capability cards and their probes live in `jeeves-mcp`; the workbench passes only a `CapabilityHost` slice, so probes never see the full server or its stores. Model-routing policy, profile administration and run-route fingerprints live in `jeeves-provider` behind `RoutingHost` and `ModelAdminHost`; the host supplies a narrow slice of settings, profiles, catalog, secrets and route cache. Workbench schedule, approval and usage views live in `jeeves-assistant::admin`.
+Capability cards and their probes live in `jeeves-mcp`; the workbench passes only a `CapabilityHost` slice, so probes never see the full server or its stores. Model-routing policy, profile administration and run-route fingerprints live in `jeeves-provider` behind `RoutingHost` and `ModelAdminHost`; the host supplies a narrow slice of settings, profiles, catalog, secrets and route cache. Workbench schedule, approval and usage views live in `jeeves-assistant::admin`. The background memory worker and memory-center views live in `jeeves-memory`; host ports supply only model metering, an opaque ownership guard and live state.
 
 The assistant product domain lives in `jeeves-assistant`: recurring work, the resident
 scheduler with frozen schedule output, completion delivery, message routing and their

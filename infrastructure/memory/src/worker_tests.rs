@@ -10,7 +10,19 @@ use jeeves_config::Settings;
 use jeeves_provider::Resolved;
 use jeeves_provider::mock::Mock;
 
-use crate::memory_worker::{Deps, MemoryWorker};
+use crate::worker::{Deps, MemoryMeter, MemoryWorker};
+
+struct NoMeter;
+
+impl MemoryMeter for NoMeter {
+    fn metered(&self, resolved: &Resolved, _purpose: &str, _turn_id: &str) -> Resolved {
+        resolved.clone()
+    }
+
+    fn new_turn_id(&self) -> String {
+        "memory-test".to_string()
+    }
+}
 
 async fn fixtures(
     name: &str,
@@ -41,13 +53,13 @@ async fn fixtures(
     })));
 
     let deps = Deps {
-        pool: pool.clone(),
         chat: jeeves_state::Chat::new(pool.clone()),
         facts: jeeves_state::Facts::new(pool.clone()),
         episodes: jeeves_state::Episodes::new(pool),
         settings: Arc::new(std::sync::RwLock::new(settings)),
         resolved: resolved.clone(),
-        _execution_owner: None,
+        meter: Arc::new(NoMeter),
+        owner: None,
     };
     (deps, home, resolved)
 }

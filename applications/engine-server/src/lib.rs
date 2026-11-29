@@ -48,8 +48,6 @@ pub use interaction::{MAIN_SESSION, main_session, submit_main};
 pub mod lock;
 mod mcp_renewal;
 pub mod memory_center;
-#[cfg(test)]
-mod memory_center_tests;
 mod memory_worker;
 pub mod models;
 #[cfg(feature = "assistant")]

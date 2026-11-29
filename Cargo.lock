@@ -1647,6 +1647,8 @@ version = "0.18.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "jeeves-config",
+ "jeeves-protocol",
  "jeeves-provider",
  "jeeves-state",
  "reqwest",

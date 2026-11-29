@@ -11,7 +11,6 @@ pub use jeeves_harness::turn_entry::{ConversationTurn, Origin, execute_turn, run
 pub(crate) use jeeves_harness::turn_lifecycle::fail_turn;
 pub(crate) use jeeves_harness::turn_lifecycle::{TurnGuard, drain_queue};
 pub(crate) use jeeves_runtime::turn_chat_operations as operations;
-pub(crate) use jeeves_runtime::turn_lifecycle::new_turn_id;
 
 #[cfg(test)]
 pub(crate) use context::interruptible;

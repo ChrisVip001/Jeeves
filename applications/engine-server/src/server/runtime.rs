@@ -75,13 +75,17 @@ impl Server {
             return;
         }
         let worker = memory_worker::MemoryWorker::spawn(memory_worker::Deps {
-            pool: self.engine.pool.clone(),
             chat: self.engine.chat.clone(),
             facts: self.engine.facts.clone(),
             episodes: self.engine.episodes.clone(),
             settings: self.host.settings.clone(),
             resolved: self.host.resolved.clone(),
-            _execution_owner: self.host._execution_owner.clone(),
+            meter: memory_worker::runtime_meter(self.engine.pool.clone()),
+            owner: self
+                .host
+                ._execution_owner
+                .clone()
+                .map(|owner| owner as Arc<dyn Send + Sync>),
         });
         self.host.memory_worker = Some(worker);
     }

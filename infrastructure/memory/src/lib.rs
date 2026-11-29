@@ -10,6 +10,7 @@
 //! Consolidation deliberately **fails open**: if it errors, logs stay undistilled (raw records stay).
 
 pub mod bundle;
+pub mod center;
 pub mod compaction;
 pub mod consolidation;
 pub mod frontmatter;
@@ -18,6 +19,7 @@ pub mod mirror;
 pub mod skills;
 pub mod store;
 pub mod tidy;
+pub mod worker;
 
 #[cfg(test)]
 #[path = "memory_tests.rs"]
