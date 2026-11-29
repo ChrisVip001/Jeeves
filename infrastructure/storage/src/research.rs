@@ -45,3 +45,11 @@ impl ResearchStore {
         Ok(())
     }
 }
+
+/// Whether a task already carries bound research evidence.
+pub async fn has_evidence(pool: &SqlitePool, task: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_evidence WHERE task_id=?)")
+        .bind(task)
+        .fetch_one(pool)
+        .await
+}

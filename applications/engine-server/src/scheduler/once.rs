@@ -110,8 +110,7 @@ async fn drop_missed(server: &crate::Server, job: &Job, when: &str) -> anyhow::R
     };
     let mut tx = server.engine.pool.begin_with("BEGIN IMMEDIATE").await?;
     if jeeves_state::ScheduleJobs::remove_once_on(&mut tx, &job.name, when).await? {
-        sqlx::query("INSERT OR IGNORE INTO schedule_skips(name,minute,reason) VALUES(?,replace(?,' ','T'),?)")
-            .bind(&job.name).bind(when).bind(why).execute(&mut *tx).await?;
+        jeeves_state::scheduler::skip_one_shot(&mut tx, &job.name, when, why).await?;
         tx.commit().await?;
         eprintln!(
             "(jeeves) one-shot job '{}' missed its {when} time ({why}); removed",

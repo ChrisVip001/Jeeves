@@ -223,13 +223,10 @@ async fn execute(
             task_tool::owned_task(server, p, task_id)
                 .await
                 .map_err(invalid)?;
-            let replacement: Option<String> = sqlx::query_scalar(
-                "SELECT responsibility_id FROM responsibility_predecessors WHERE task_id=?",
-            )
-            .bind(task_id)
-            .fetch_optional(&server.engine.pool)
-            .await
-            .map_err(internal)?;
+            let replacement =
+                jeeves_state::responsibilities::predecessor_of(&server.engine.pool, task_id)
+                    .await
+                    .map_err(internal)?;
             if let Some(replacement) = replacement {
                 let reply = format!(
                     "Manage this imported assignment in Recurring Work ({replacement}). Its old history is here. Ask in the main chat to review its new sources and conditions."

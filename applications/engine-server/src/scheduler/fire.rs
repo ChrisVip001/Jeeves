@@ -26,14 +26,7 @@ pub(super) async fn skipped(
     reason: &str,
 ) -> Result<()> {
     let minute = at.format("%Y-%m-%dT%H:%M").to_string();
-    sqlx::query(
-        "INSERT INTO schedule_skips(name,minute,reason) VALUES(?,?,?) ON CONFLICT DO NOTHING",
-    )
-    .bind(name)
-    .bind(&minute)
-    .bind(reason)
-    .execute(&server.engine.pool)
-    .await?;
+    jeeves_state::scheduler::skip(&server.engine.pool, name, &minute, reason).await?;
     eprintln!("(jeeves) schedule {name} at {minute}: {reason}");
     Ok(())
 }
@@ -56,9 +49,8 @@ pub(super) async fn fire(server: &Server, job: &Job, at: NaiveDateTime) -> Resul
     if !ScheduleCompletions::admit_on(&mut tx, &job.name, &minute, &job.prompt, once.as_deref())
         .await?
     {
-        let reason:String=sqlx::query_scalar("SELECT CASE WHEN EXISTS(SELECT 1 FROM wake_inbox WHERE source_key=?) OR last_fired_minute=? THEN 'Occurrence already admitted'
-            WHEN claimed_minute IS NOT NULL AND claimed_minute<>? THEN 'Previous occurrence still owns this schedule: '||claimed_minute ELSE 'One-shot declaration changed or no longer exists' END FROM schedule_state WHERE name=?")
-            .bind(&key).bind(&minute).bind(&minute).bind(&job.name).fetch_one(&mut *tx).await?;
+        let reason =
+            jeeves_state::scheduler::admission_reason(&mut tx, &key, &minute, &job.name).await?;
         tx.rollback().await?;
         skipped(server, &job.name, at, &reason).await?;
         return Ok(());
@@ -119,11 +111,7 @@ pub(super) async fn recover(server: &Server) -> Result<()> {
 }
 
 async fn process(server: &Server, key: &str) -> Result<()> {
-    let frozen: String =
-        sqlx::query_scalar("SELECT input FROM trigger_executions WHERE wake_key=? AND kind='cron'")
-            .bind(key)
-            .fetch_one(&server.engine.pool)
-            .await?;
+    let frozen = jeeves_state::scheduler::cron_input(&server.engine.pool, key).await?;
     let Occurrence {
         job,
         at,
@@ -131,17 +119,29 @@ async fn process(server: &Server, key: &str) -> Result<()> {
         target,
     } = serde_json::from_str(&frozen)?;
     let minute = at.format("%Y-%m-%dT%H:%M").to_string();
-    triggers::drive(&server.engine.pool,key,async {
-        if let Err(reason) = server.home_capacity().await { return Ok(Product::Blocked(reason)); }
-        let cp=server.engine.checkpoints.get(key).await?.context("Missing cron checkpoint")?;
-        crate::resume::resume_turn(server,&EventSink::channel().0,cp,None).await;
-        let (reply,reason):(Option<String>,Option<String>)=sqlx::query_as("SELECT e.completed_reply,t.last_stop_reason FROM trigger_executions e JOIN agent_tasks t ON t.id=e.wake_key WHERE e.wake_key=?")
-            .bind(key).fetch_one(&server.engine.pool).await?;
+    triggers::drive(&server.engine.pool, key, async {
+        if let Err(reason) = server.home_capacity().await {
+            return Ok(Product::Blocked(reason));
+        }
+        let cp = server
+            .engine
+            .checkpoints
+            .get(key)
+            .await?
+            .context("Missing cron checkpoint")?;
+        crate::resume::resume_turn(server, &EventSink::channel().0, cp, None).await;
+        let (reply, reason) =
+            jeeves_state::scheduler::cron_result(&server.engine.pool, key).await?;
         Ok(match reply {
-            Some(body)=>Product::Body{body,tools:0},
-            None=>Product::Review(reason.unwrap_or_else(||"No completed run receipt; review the scheduled task".into())),
+            Some(body) => Product::Body { body, tools: 0 },
+            None => {
+                Product::Review(reason.unwrap_or_else(|| {
+                    "No completed run receipt; review the scheduled task".into()
+                }))
+            }
         })
-    }).await?;
+    })
+    .await?;
     let mut tx = server.engine.pool.begin_with("BEGIN IMMEDIATE").await?;
     let Some(result) = triggers::project_on(&mut tx, key).await? else {
         return Ok(());

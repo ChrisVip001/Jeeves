@@ -219,8 +219,13 @@ async fn store(
     run: &str,
     view: &TaskReviewView,
 ) -> anyhow::Result<()> {
-    sqlx::query("INSERT INTO task_reviews(task_id,run_id,review_json) VALUES(?,?,?) ON CONFLICT(task_id,run_id) DO NOTHING")
-        .bind(task).bind(run).bind(serde_json::to_string(view)?).execute(&server.engine.pool).await?;
+    jeeves_state::reviews::store(
+        &server.engine.pool,
+        task,
+        run,
+        &serde_json::to_string(view)?,
+    )
+    .await?;
     Ok(())
 }
 
@@ -229,12 +234,7 @@ pub(super) async fn load(
     task: &str,
     run: &str,
 ) -> anyhow::Result<Option<TaskReviewView>> {
-    let json: Option<String> =
-        sqlx::query_scalar("SELECT review_json FROM task_reviews WHERE task_id=? AND run_id=?")
-            .bind(task)
-            .bind(run)
-            .fetch_optional(&server.engine.pool)
-            .await?;
+    let json = jeeves_state::reviews::load(&server.engine.pool, task, run).await?;
     Ok(json.map(|value| serde_json::from_str(&value)).transpose()?)
 }
 
@@ -245,20 +245,12 @@ pub(super) async fn remember_base(server: &Server, task: &str, root: &Path) -> a
     })
     .await?
     .map_err(anyhow::Error::msg)?;
-    sqlx::query("INSERT INTO task_review_bases(task_id,base_commit) VALUES(?,?)")
-        .bind(task)
-        .bind(base)
-        .execute(&server.engine.pool)
-        .await?;
+    jeeves_state::reviews::remember_base(&server.engine.pool, task, &base).await?;
     Ok(())
 }
 
 pub(crate) async fn at_delivery(server: &Server, task: &TaskRow, run: &str) -> anyhow::Result<()> {
-    let base: Option<String> =
-        sqlx::query_scalar("SELECT base_commit FROM task_review_bases WHERE task_id=?")
-            .bind(&task.id)
-            .fetch_optional(&server.engine.pool)
-            .await?;
+    let base = jeeves_state::reviews::base(&server.engine.pool, &task.id).await?;
     let Some(base) = base else { return Ok(()) };
     let Some(root) = super::worktree::owned(&server.settings().home, Some(task)) else {
         return Ok(());

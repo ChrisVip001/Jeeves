@@ -57,15 +57,12 @@ pub(super) async fn record_skips(
         at += TimeDelta::minutes(1);
     }
     if !minutes.is_empty() {
-        sqlx::query(
-            "INSERT OR IGNORE INTO schedule_skips(name,minute,reason)
-            SELECT ?1,value,?2 FROM json_each(?3) WHERE NOT EXISTS(
-            SELECT 1 FROM wake_inbox WHERE source_key='schedule:'||?1||':'||value)",
+        jeeves_state::scheduler::skip_missed(
+            &server.engine.pool,
+            &job.name,
+            reason,
+            &serde_json::to_string(&minutes)?,
         )
-        .bind(&job.name)
-        .bind(reason)
-        .bind(serde_json::to_string(&minutes)?)
-        .execute(&server.engine.pool)
         .await?;
     }
     Ok(())

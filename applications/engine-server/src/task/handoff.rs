@@ -159,8 +159,9 @@ pub(crate) async fn load(
         .list(&task.id, 64)
         .await
         .map_err(failed)?;
-    let latest_edit_check: Option<String> = sqlx::query_scalar("SELECT detail FROM task_events WHERE task_id = ? AND kind = 'edit_check' ORDER BY seq DESC LIMIT 1")
-        .bind(&task.id).fetch_optional(&server.engine.pool).await.map_err(failed)?.flatten();
+    let latest_edit_check = jeeves_state::events::last_edit_check(&server.engine.pool, &task.id)
+        .await
+        .map_err(failed)?;
     let recent_events: Vec<Value> = events
         .into_iter()
         .take(16)
@@ -170,19 +171,16 @@ pub(crate) async fn load(
             })
         })
         .collect();
-    let assignment: Option<(String, String, String, String)> = sqlx::query_as(
-        "SELECT message_id,instruction,context,evidence_json FROM conversation_handoffs WHERE task_id=?",
-    )
-    .bind(&task.id)
-    .fetch_optional(&server.engine.pool)
-    .await
-    .map_err(failed)?;
+    let assignment = jeeves_state::interactions::handoff_for_task(&server.engine.pool, &task.id)
+        .await
+        .map_err(failed)?;
     let assignment = assignment.map(|(message,instruction,context,evidence)| -> Result<Value,ErrorObject> {
         let operations:Vec<String> = serde_json::from_str(&evidence).map_err(failed)?;
         Ok(json!({"messageId":message,"instruction":instruction,"quotedContext":context,"settledOperationRefs":operations}))
     }).transpose()?;
-    let amendments:Vec<(String,String)> = sqlx::query_as("SELECT message_id,instruction FROM task_amendments WHERE task_id=? AND run_id IS NULL ORDER BY rowid DESC LIMIT 16")
-        .bind(&task.id).fetch_all(&server.engine.pool).await.map_err(failed)?;
+    let amendments = jeeves_state::interactions::pending_amendments(&server.engine.pool, &task.id)
+        .await
+        .map_err(failed)?;
     let handoff = json!({
         "originalAssignment": assignment,
         "humanAmendmentsNewestFirst":amendments.into_iter().map(|(message,instruction)|json!({"messageId":message,"instruction":instruction})).collect::<Vec<_>>(),

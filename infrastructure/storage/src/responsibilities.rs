@@ -199,3 +199,11 @@ impl Responsibilities<'_> {
         Ok(row.map(|row| (row, changed)))
     }
 }
+
+/// The reviewed responsibility that admitted this task, when it came from a trigger.
+pub async fn predecessor_of(pool: &SqlitePool, task: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT responsibility_id FROM responsibility_predecessors WHERE task_id=?")
+        .bind(task)
+        .fetch_optional(pool)
+        .await
+}

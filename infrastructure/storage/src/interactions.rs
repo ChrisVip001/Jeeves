@@ -189,3 +189,80 @@ pub async fn started_tasks(
     sqlx::query_scalar("SELECT h.task_id FROM conversation_handoffs h JOIN interaction_receipts i ON i.session_id=h.session_id AND i.message_id=h.message_id WHERE i.session_id=? AND i.turn_id=? ORDER BY h.rowid")
         .bind(session).bind(turn).fetch_all(pool).await
 }
+
+/// The task a tool approval's turn was admitted for, when the human still owns it.
+pub async fn run_task_for_turn(
+    pool: &SqlitePool,
+    turn: &str,
+    session: &str,
+    task: Option<&str>,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT r.task_id FROM task_runs r JOIN agent_tasks t ON t.id=r.task_id WHERE r.turn_id=? AND t.session_id=? AND (? IS NULL OR t.id=?)")
+        .bind(turn).bind(session).bind(task).bind(task).fetch_optional(pool).await
+}
+
+/// Recent tasks this channel sender created, newest first.
+pub async fn tasks_from_source(
+    pool: &SqlitePool,
+    session: &str,
+    channel: &str,
+    chat_id: &str,
+    sender_id: &str,
+) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT t.id FROM agent_tasks t JOIN task_sources s ON s.task_id = t.id
+         WHERE t.session_id = ? AND s.channel = ? AND s.chat_id = ? AND s.sender_id = ?
+         ORDER BY t.created_at DESC, t.id DESC LIMIT 20",
+    )
+    .bind(session)
+    .bind(channel)
+    .bind(chat_id)
+    .bind(sender_id)
+    .fetch_all(pool)
+    .await
+}
+
+/// How many tasks in this session have the exact title the human quoted as a prerequisite.
+pub async fn count_matching_task(
+    pool: &SqlitePool,
+    session: &str,
+    title: &str,
+    source: Option<(&str, &str, &str)>,
+) -> sqlx::Result<i64> {
+    let (channel, chat, sender) = match source {
+        Some((channel, chat, sender)) => (Some(channel), Some(chat), Some(sender)),
+        None => (None, None, None),
+    };
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM agent_tasks t
+         WHERE t.session_id=? AND t.title=? AND (? IS NULL OR EXISTS(
+             SELECT 1 FROM task_sources s WHERE s.task_id=t.id AND s.channel=?
+                 AND s.chat_id=? AND s.sender_id=?))",
+    )
+    .bind(session)
+    .bind(title)
+    .bind(channel)
+    .bind(channel)
+    .bind(chat)
+    .bind(sender)
+    .fetch_one(pool)
+    .await
+}
+
+/// The original human assignment a task was admitted with.
+pub async fn handoff_for_task(
+    pool: &SqlitePool,
+    task: &str,
+) -> sqlx::Result<Option<(String, String, String, String)>> {
+    sqlx::query_as("SELECT message_id,instruction,context,evidence_json FROM conversation_handoffs WHERE task_id=?")
+        .bind(task).fetch_optional(pool).await
+}
+
+/// The newest human amendments that have not yet been bound to a run.
+pub async fn pending_amendments(
+    pool: &SqlitePool,
+    task: &str,
+) -> sqlx::Result<Vec<(String, String)>> {
+    sqlx::query_as("SELECT message_id,instruction FROM task_amendments WHERE task_id=? AND run_id IS NULL ORDER BY rowid DESC LIMIT 16")
+        .bind(task).fetch_all(pool).await
+}

@@ -191,16 +191,13 @@ async fn run(
         }
         Call::List => {
             let rows = if let Some(source) = &p.source {
-                let ids: Vec<String> = sqlx::query_scalar(
-                    "SELECT t.id FROM agent_tasks t JOIN task_sources s ON s.task_id = t.id
-                     WHERE t.session_id = ? AND s.channel = ? AND s.chat_id = ? AND s.sender_id = ?
-                     ORDER BY t.created_at DESC, t.id DESC LIMIT 20",
+                let ids = jeeves_state::interactions::tasks_from_source(
+                    &server.engine.pool,
+                    &p.session_id,
+                    &source.channel,
+                    &source.chat_id,
+                    &source.sender_id,
                 )
-                .bind(&p.session_id)
-                .bind(&source.channel)
-                .bind(&source.chat_id)
-                .bind(&source.sender_id)
-                .fetch_all(&server.engine.pool)
                 .await
                 .map_err(|error| error.to_string())?;
                 let mut rows = Vec::new();
@@ -408,19 +405,14 @@ async fn validate_dependencies(
         if item.instruction.contains(id) {
             continue;
         }
-        let matches: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM agent_tasks t
-             WHERE t.session_id=? AND t.title=? AND (? IS NULL OR EXISTS(
-                 SELECT 1 FROM task_sources s WHERE s.task_id=t.id AND s.channel=?
-                     AND s.chat_id=? AND s.sender_id=?))",
+        let matches = jeeves_state::interactions::count_matching_task(
+            &server.engine.pool,
+            &p.session_id,
+            &row.title,
+            p.source
+                .as_ref()
+                .map(|s| (s.channel.as_str(), s.chat_id.as_str(), s.sender_id.as_str())),
         )
-        .bind(&p.session_id)
-        .bind(&row.title)
-        .bind(p.source.as_ref().map(|s| &s.channel))
-        .bind(p.source.as_ref().map(|s| &s.channel))
-        .bind(p.source.as_ref().map(|s| &s.chat_id))
-        .bind(p.source.as_ref().map(|s| &s.sender_id))
-        .fetch_one(&server.engine.pool)
         .await
         .map_err(|error| error.to_string())?;
         if !item.instruction.contains(&row.title) || matches != 1 {
@@ -547,13 +539,9 @@ pub(super) async fn continue_task(
             crate::task::dispatch::kick(server.clone(), sink.clone());
         }
         jeeves_state::TaskStatus::Done => {
-            if sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS(SELECT 1 FROM research_evidence WHERE task_id=?)",
-            )
-            .bind(task_id)
-            .fetch_one(&server.engine.pool)
-            .await
-            .map_err(|e| e.to_string())?
+            if jeeves_state::research::has_evidence(&server.engine.pool, task_id)
+                .await
+                .map_err(|e| e.to_string())?
             {
                 return Err("Start a new research request to amend an accepted report".into());
             }

@@ -3,25 +3,8 @@ use anyhow::{Result, ensure};
 use jeeves_protocol::{ChannelNotice, ChannelNoticeAck, ChannelNoticeResponse};
 use sqlx::SqlitePool;
 
-#[derive(sqlx::FromRow)]
-struct Notice {
-    id: String,
-    chat_id: String,
-    message_id: String,
-    status: String,
-    title: String,
-    reason: Option<String>,
-}
-
 pub(crate) async fn claim(pool: &SqlitePool, account: &str) -> Result<ChannelNoticeResponse> {
-    let row: Option<Notice> = sqlx::query_as(
-        "UPDATE channel_notices SET claimed_at=datetime('now') WHERE rowid=(
-            SELECT n.rowid FROM channel_notices n JOIN task_sources s ON s.task_id=n.task_id
-            WHERE n.account_id=? AND n.claimed_at IS NULL AND s.channel='lark' AND s.account_id=n.account_id
-            AND s.chat_id=n.chat_id AND s.message_id=n.message_id ORDER BY n.rowid LIMIT 1)
-         RETURNING id,chat_id,message_id,status,title,reason",
-    ).bind(account).fetch_optional(pool).await?;
-    let notice = row.map(|n| {
+    let notice = jeeves_state::notices::claim(pool, account).await?.map(|n| {
         let label = match n.status.as_str() {
             "done" => "Done",
             "failed" => "Failed",
@@ -50,18 +33,7 @@ pub(crate) async fn ack(pool: &SqlitePool, p: ChannelNoticeAck) -> Result<bool> 
         !p.remote_id.trim().is_empty() && p.remote_id.len() <= 256,
         "Invalid notice message ID"
     );
-    Ok(sqlx::query(
-        "UPDATE channel_notices SET remote_id=? WHERE id=? AND account_id=?
-        AND claimed_at IS NOT NULL AND (remote_id IS NULL OR remote_id=?)",
-    )
-    .bind(&p.remote_id)
-    .bind(p.id)
-    .bind(p.account_id)
-    .bind(&p.remote_id)
-    .execute(pool)
-    .await?
-    .rows_affected()
-        == 1)
+    Ok(jeeves_state::notices::ack(pool, &p.id, &p.account_id, &p.remote_id).await?)
 }
 
 #[cfg(test)]

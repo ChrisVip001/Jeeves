@@ -122,3 +122,9 @@ impl Events {
 
 /// Most events one `since` call returns.
 pub const MAX_SINCE: i32 = 500;
+
+/// The most recent edit-check detail recorded for a task, when one ran.
+pub async fn last_edit_check(pool: &SqlitePool, task: &str) -> sqlx::Result<Option<String>> {
+    Ok(sqlx::query_scalar::<_, Option<String>>("SELECT detail FROM task_events WHERE task_id = ? AND kind = 'edit_check' ORDER BY seq DESC LIMIT 1")
+        .bind(task).fetch_optional(pool).await?.flatten())
+}
