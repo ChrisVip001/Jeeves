@@ -144,3 +144,28 @@ pub(crate) struct HostConfig {
     pub(crate) browser: Arc<hosts::browser::BrowserHost>,
     pub(crate) _execution_owner: Option<Arc<lock::DaemonLock>>,
 }
+
+impl HostConfig {
+    /// A snapshot of the current settings; concurrent writes only affect the next turn.
+    pub(crate) fn settings(&self) -> Settings {
+        self.settings
+            .read()
+            .expect("the settings lock should not be poisoned")
+            .clone()
+    }
+}
+
+impl SessionControls {
+    /// One write-section lock per session: lazily created and never removed, because removal
+    /// would race two turns into holding two different locks.
+    pub(crate) fn session_write_lock(&self, session_id: &str) -> Arc<AsyncMutex<()>> {
+        let mut locks = self
+            .session_locks
+            .lock()
+            .expect("the session_locks should not be poisoned");
+        locks
+            .entry(session_id.to_string())
+            .or_insert_with(|| Arc::new(AsyncMutex::new(())))
+            .clone()
+    }
+}

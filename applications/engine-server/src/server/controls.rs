@@ -15,15 +15,7 @@ impl Server {
     /// The session's write-section lock — created on first use, held forever.
     /// Two hash lookups are nothing next to what the lock actually protects.
     pub(crate) fn session_write_lock(&self, session_id: &str) -> Arc<AsyncMutex<()>> {
-        let mut locks = self
-            .sessions
-            .session_locks
-            .lock()
-            .expect("the session_locks should not be poisoned");
-        locks
-            .entry(session_id.to_string())
-            .or_insert_with(|| Arc::new(AsyncMutex::new(())))
-            .clone()
+        self.sessions.session_write_lock(session_id)
     }
 
     /// Dashboard read surface: the session's todo sheet. `None` = never written.

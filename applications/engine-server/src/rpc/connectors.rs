@@ -50,14 +50,17 @@ pub(super) async fn route(
         methods::CONNECTOR_OAUTH_START => {
             let p: jeeves_protocol::ConnectorOAuthStartParams = parse(params, method)?;
             respond(
-                server
-                    .start_connector_oauth(&p.id)
-                    .await
-                    .map_err(|message| ErrorObject {
-                        code: codes::INVALID_PARAMS,
-                        message,
-                        data: None,
-                    })?,
+                crate::connector_oauth::start_connector_oauth(
+                    &server.host,
+                    &server.sessions,
+                    &p.id,
+                )
+                .await
+                .map_err(|message| ErrorObject {
+                    code: codes::INVALID_PARAMS,
+                    message,
+                    data: None,
+                })?,
             )
         }
 

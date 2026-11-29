@@ -21,11 +21,7 @@ impl Server {
     /// A snapshot of the current settings. The copy you get can be used for any length of time —
     /// concurrent writes only affect the next turn.
     pub fn settings(&self) -> Settings {
-        self.host
-            .settings
-            .read()
-            .expect("the settings lock should not be poisoned")
-            .clone()
+        self.host.settings()
     }
 
     pub fn facts(&self) -> &Facts {
