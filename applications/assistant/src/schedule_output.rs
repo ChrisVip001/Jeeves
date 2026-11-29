@@ -87,7 +87,7 @@ async fn materialize(
     }
 }
 
-pub(crate) async fn deliver(rows: &ScheduleCompletions, home: &Path) {
+pub async fn deliver(rows: &ScheduleCompletions, home: &Path) {
     let pending = match rows.pending_outputs().await {
         Ok(rows) => rows,
         Err(error) => {

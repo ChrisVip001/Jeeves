@@ -54,7 +54,6 @@ mod resume_task;
 mod route;
 mod rpc_error;
 mod run_route;
-mod schedule_output;
 mod scheduler;
 mod server;
 mod stdio;
@@ -63,7 +62,13 @@ mod task;
 mod task_binding;
 mod trace;
 mod turn;
-mod wake;
+mod schedule_output {
+    pub(crate) use jeeves_assistant::schedule_output::deliver;
+}
+
+mod wake {
+    pub(crate) use jeeves_assistant::wake::{Wake, reconcile_unsettled_schedules};
+}
 
 #[cfg(test)]
 #[path = "resume_tests.rs"]

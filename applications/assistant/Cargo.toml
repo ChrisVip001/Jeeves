@@ -6,5 +6,19 @@ rust-version.workspace = true
 license.workspace = true
 description = "Human message routing, task delegation and context boundaries"
 
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+tokio.workspace = true
+jeeves-engine.workspace = true
+jeeves-engine-local.workspace = true
+jeeves-runtime.workspace = true
+jeeves-state.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

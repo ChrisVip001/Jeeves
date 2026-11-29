@@ -157,3 +157,6 @@ mod tests {
         );
     }
 }
+
+pub mod schedule_output;
+pub mod wake;

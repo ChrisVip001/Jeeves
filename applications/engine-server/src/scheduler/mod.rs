@@ -252,7 +252,7 @@ pub async fn run(server: Server) -> Result<()> {
         }
     }
 
-    crate::wake::reconcile_unsettled_schedules(&server).await;
+    crate::wake::reconcile_unsettled_schedules(&server.engine.pool).await;
     fire::recover(&server).await?;
     let startup = Utc::now();
     for job in initial.into_iter().filter(|job| job.run_at.is_none()) {

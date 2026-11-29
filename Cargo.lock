@@ -1415,6 +1415,18 @@ dependencies = [
 [[package]]
 name = "jeeves-assistant"
 version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "jeeves-engine",
+ "jeeves-engine-local",
+ "jeeves-runtime",
+ "jeeves-state",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "jeeves-capability"
