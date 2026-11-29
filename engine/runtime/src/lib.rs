@@ -21,6 +21,9 @@ pub mod runtime_engine;
 pub mod settlement;
 pub mod tools;
 pub mod triggers;
+pub mod turn_attachments;
+pub mod turn_capability;
+pub mod turn_title;
 pub mod waits;
 
 pub use jeeves_verification::verify::{CommandRunner, SourceCheckFn};

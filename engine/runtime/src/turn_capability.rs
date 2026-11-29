@@ -15,13 +15,13 @@ const VIDEO_EXTENSIONS: [&str; 8] = ["mp4", "mov", "webm", "mkv", "avi", "m4v", 
 
 /// Whether any attachment is an image. Used for the vision gate independently of the
 /// chosen capability line (a turn may carry both a video and an image).
-pub(crate) fn has_image(attachments: Option<&[TurnAttachment]>) -> bool {
+pub fn has_image(attachments: Option<&[TurnAttachment]>) -> bool {
     attachments.is_some_and(|items| items.iter().any(is_image_attachment))
 }
 
 /// The capability line this turn needs, derived from its attachments only.
 /// `language` when there is nothing special; video takes precedence over image.
-pub(crate) fn required_line(attachments: Option<&[TurnAttachment]>) -> &'static str {
+pub fn required_line(attachments: Option<&[TurnAttachment]>) -> &'static str {
     let Some(attachments) = attachments else {
         return "language";
     };
@@ -69,7 +69,7 @@ fn is_image_attachment(attachment: &TurnAttachment) -> bool {
 
 /// The refusal text for a BYOK/Local profile that cannot serve the required line (decision 7).
 /// Explicit and friendly; never suggests silently borrowing a platform line.
-pub(crate) fn refusal_for_missing_line(line: &str) -> Option<String> {
+pub fn refusal_for_missing_line(line: &str) -> Option<String> {
     match line {
         "multimodal" => Some(
             "你的模型看不了图。可以换一个支持图像的模型，或切换到平台提供的多模态模型。".into(),

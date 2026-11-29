@@ -139,7 +139,7 @@ impl InitialExecution<'_> {
         };
 
         let user_images = match resolve_attachments(
-            server,
+            server.settings().home,
             input.attachments,
             &resolved.provider_id,
             resolved.vision,

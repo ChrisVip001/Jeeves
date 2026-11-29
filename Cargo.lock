@@ -1760,6 +1760,7 @@ name = "jeeves-runtime"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "chrono",
  "jeeves-config",
  "jeeves-engine",
@@ -1771,6 +1772,7 @@ dependencies = [
  "jeeves-verification",
  "serde",
  "serde_json",
+ "sha2",
  "sqlx",
  "tempfile",
  "tokio",

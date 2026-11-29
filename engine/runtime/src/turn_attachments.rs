@@ -1,12 +1,26 @@
-use jeeves_protocol::{ErrorObject, TurnAttachment};
+use jeeves_protocol::{ErrorObject, TurnAttachment, codes};
 
-use crate::Server;
+fn invalid(message: impl ToString) -> ErrorObject {
+    ErrorObject {
+        code: codes::INVALID_PARAMS,
+        message: message.to_string(),
+        data: None,
+    }
+}
+
+fn internal(error: impl std::fmt::Display) -> ErrorObject {
+    ErrorObject {
+        code: codes::INTERNAL_ERROR,
+        message: error.to_string(),
+        data: None,
+    }
+}
 
 /// Media types we accept for attachments, by file extension — the extension wins over the
 /// client's hint (a renamed file is the user's problem; a wrong content-type is worse).
 /// Only images ride as content blocks: other files keep the "path mentioned in text" route,
 /// where the model can open them with read_file.
-pub(super) fn media_type_for_extension(ext: &str) -> Option<&'static str> {
+pub fn media_type_for_extension(ext: &str) -> Option<&'static str> {
     match ext.to_ascii_lowercase().as_str() {
         "png" => Some("image/png"),
         "jpg" | "jpeg" => Some("image/jpeg"),
@@ -18,12 +32,12 @@ pub(super) fn media_type_for_extension(ext: &str) -> Option<&'static str> {
 
 /// The hard cap per image (raw bytes). Mirrors the upload endpoint's 20 MiB; base64
 /// inflates by 4/3, so this is also the honest ceiling for what one request can carry.
-pub(super) const IMAGE_MAX_BYTES: usize = 20 * 1024 * 1024;
+pub const IMAGE_MAX_BYTES: usize = 20 * 1024 * 1024;
 
 /// Load staged media before handing working messages to the execution model.
 /// Filesystem reads and digest checks run outside the async executor.
-pub(super) async fn resolve_attachments(
-    server: &Server,
+pub async fn resolve_attachments(
+    home: std::path::PathBuf,
     attachments: Option<Vec<TurnAttachment>>,
     provider_id: &str,
     vision: bool,
@@ -35,17 +49,14 @@ pub(super) async fn resolve_attachments(
     if attachments.is_empty() {
         return Ok(Vec::new());
     }
-    if super::capability::has_image(Some(&attachments)) && !vision {
-        let reason = super::capability::refusal_for_missing_line("multimodal")
+    if super::turn_capability::has_image(Some(&attachments)) && !vision {
+        let reason = super::turn_capability::refusal_for_missing_line("multimodal")
             .unwrap_or_else(|| "你的模型看不了图。".to_string());
-        return Err(crate::rpc_error::invalid(format!(
-            "{reason}（当前配置 {provider_id}）"
-        )));
+        return Err(invalid(format!("{reason}（当前配置 {provider_id}）")));
     }
-    let home = server.settings().home;
     tokio::task::spawn_blocking(move || load_attachments(&home, &attachments, digests.as_deref()))
         .await
-        .map_err(crate::rpc_error::internal)?
+        .map_err(internal)?
 }
 
 fn load_attachments(
@@ -53,7 +64,7 @@ fn load_attachments(
     attachments: &[TurnAttachment],
     digests: Option<&[String]>,
 ) -> Result<Vec<jeeves_provider::ContentBlock>, ErrorObject> {
-    let bad = |message: String| crate::rpc_error::invalid(message);
+    let bad = |message: String| invalid(message);
     let home_real = home
         .canonicalize()
         .map_err(|e| bad(format!("The home directory is unavailable: {e}")))?;
@@ -64,7 +75,7 @@ fn load_attachments(
     for (index, attachment) in attachments.iter().enumerate() {
         let path = checked_path(&home_real, attachment).map_err(&bad)?;
         let expected = digests.map(|values| values[index].as_str());
-        if super::capability::required_line(Some(std::slice::from_ref(attachment)))
+        if super::turn_capability::required_line(Some(std::slice::from_ref(attachment)))
             == "video-understanding"
         {
             if let Some(expected) = expected
@@ -163,7 +174,7 @@ fn file_digest(path: &std::path::Path) -> Result<String, String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-pub(super) async fn attachment_digests(
+pub async fn attachment_digests(
     home: std::path::PathBuf,
     items: &[TurnAttachment],
 ) -> Result<Vec<String>, ErrorObject> {
@@ -178,6 +189,6 @@ pub(super) async fn attachment_digests(
             .collect::<Result<Vec<_>, String>>()
     })
     .await
-    .map_err(crate::rpc_error::internal)?
-    .map_err(crate::rpc_error::invalid)
+    .map_err(internal)?
+    .map_err(invalid)
 }

@@ -295,9 +295,10 @@ pub(crate) async fn finalize_turn(
                 run_id.as_deref(),
                 "title",
             );
-            let (server, session_id) = (server.clone(), session_id.clone());
+            let chat = server.engine.chat.clone();
+            let session_id = session_id.clone();
             tokio::spawn(
-                async move { super::title::name_session(&server, &titler, &session_id).await },
+                async move { super::title::name_session(&chat, &titler, &session_id).await },
             );
         }
         let resolved = super::meter::metered(

@@ -2073,14 +2073,14 @@ async fn an_unnamed_session_is_titled_once_after_its_first_exchange() {
         .await
         .expect("write the session");
     let resolved = server.resolved().expect("a model is configured");
-    crate::turn::title::name_session(&server, &resolved, "test").await;
+    crate::turn::title::name_session(&server.engine.chat, &resolved, "test").await;
     let row = server.engine.chat.session("test").await.unwrap().unwrap();
     assert_eq!(row.title, "Postgres pool exhaustion");
     let request = mock.received.lock().unwrap()[0].clone();
     assert_eq!(request.model, "test-small", "titles use the small model");
     assert!(request.tools.is_empty(), "the titler has no tools");
 
-    crate::turn::title::name_session(&server, &resolved, "test").await;
+    crate::turn::title::name_session(&server.engine.chat, &resolved, "test").await;
     assert_eq!(
         mock.received.lock().unwrap().len(),
         1,

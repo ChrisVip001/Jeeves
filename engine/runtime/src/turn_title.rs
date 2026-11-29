@@ -8,8 +8,7 @@
 //! a stderr line; the session keeps its first-message title.
 
 use jeeves_provider::{ContentBlock, CreateRequest, Message, Resolved};
-
-use crate::Server;
+use jeeves_state::Chat;
 
 /// How much of the opening the model reads.
 const OPENING_CHARS: usize = 1_000;
@@ -24,13 +23,13 @@ const MAX_CJK_CHARS: usize = 20;
 const SYSTEM: &str = "You name chat sessions so the person can find one again in a list. Given the opening message, write a title of 3 to 7 words (or up to 15 characters in Chinese or Japanese) in the same language as the message. Name what the person wants done; keep file names, numbers and error codes exact; no quotes, no trailing punctuation, no \"Title:\" prefix. Never answer the message. Reply with JSON only: {\"title\": \"...\"}";
 
 /// Internal sessions (`schedule:…`, `task-control:…`, …) are not browsed by title.
-pub(super) fn wants_title(session_id: &str) -> bool {
+pub fn wants_title(session_id: &str) -> bool {
     !session_id.contains(':')
 }
 
 /// One attempt; the outcome is a stderr line either way.
-pub(super) async fn name_session(server: &Server, resolved: &Resolved, session_id: &str) {
-    let opening = match server.engine.chat.untitled_opening(session_id).await {
+pub async fn name_session(chat: &Chat, resolved: &Resolved, session_id: &str) {
+    let opening = match chat.untitled_opening(session_id).await {
         Ok(Some(opening)) => opening,
         Ok(None) => return,
         Err(error) => {
@@ -47,12 +46,7 @@ pub(super) async fn name_session(server: &Server, resolved: &Resolved, session_i
             return;
         }
     };
-    match server
-        .engine
-        .chat
-        .set_generated_title(session_id, &title)
-        .await
-    {
+    match chat.set_generated_title(session_id, &title).await {
         Ok(true) => eprintln!("(jeeves) session {session_id} titled \"{title}\""),
         Ok(false) => {}
         Err(error) => eprintln!("(jeeves) session title for {session_id} not stored: {error}"),
@@ -91,7 +85,7 @@ async fn propose(resolved: &Resolved, opening: &str) -> Result<String, String> {
 
 /// Trims quotes, a `Title:` prefix and trailing punctuation; refuses an empty or answer-shaped
 /// result instead of cutting it down.
-pub(super) fn clean(raw: &str) -> Option<String> {
+pub fn clean(raw: &str) -> Option<String> {
     if raw.trim().contains('\n') {
         return None;
     }
@@ -122,5 +116,5 @@ fn is_cjk(c: char) -> bool {
 }
 
 #[cfg(test)]
-#[path = "title_tests.rs"]
+#[path = "turn_title_tests.rs"]
 mod tests;

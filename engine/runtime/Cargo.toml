@@ -13,6 +13,7 @@ doctest = false
 
 [dependencies]
 anyhow.workspace = true
+base64 = "0.22"
 chrono.workspace = true
 jeeves-config.workspace = true
 jeeves-engine.workspace = true
@@ -24,6 +25,7 @@ jeeves-tools.workspace = true
 jeeves-verification.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 

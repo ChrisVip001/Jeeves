@@ -37,15 +37,15 @@ mod prompt;
 
 pub(crate) use prompt::PromptParts;
 
+use attachments::resolve_attachments;
+pub(crate) use jeeves_runtime::turn_attachments as attachments;
+pub(crate) use jeeves_runtime::turn_capability as capability;
+pub(crate) use jeeves_runtime::turn_title as title;
 pub(crate) use prompt::build_system;
 pub(crate) use prompt::capability_note;
 pub(crate) use prompt::load_soul;
 pub(crate) use prompt::thin_soul_for;
-mod attachments;
-mod capability;
-use attachments::resolve_attachments;
 mod history;
-mod title;
 use history::FORCED_RETRY_TURNS;
 pub(crate) use history::HistoryStats;
 pub(crate) use history::Loaded;
