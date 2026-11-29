@@ -1,7 +1,13 @@
 use jeeves_protocol::{ErrorObject, ServerNotification, TaskUpdatedNotification, codes};
-use jeeves_state::{Artifacts, TaskRow, TaskStatus, Tasks, completions::Completions};
+use jeeves_state::{
+    Artifacts, Checkpoints, Runs, TaskRow, TaskStatus, Tasks, Usage, completions::Completions,
+};
+use jeeves_verification::verify::CommandRunner;
 use sqlx::sqlite::SqlitePool;
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::events::EventSink;
@@ -11,9 +17,28 @@ pub trait TaskHost {
     fn tasks(&self) -> &Tasks;
     fn artifacts(&self) -> &Artifacts;
     fn completions(&self) -> &Completions;
+    fn checkpoints(&self) -> &Checkpoints;
+    fn runs(&self) -> &Runs;
+    fn usage(&self) -> &Usage;
     fn home(&self) -> PathBuf;
     fn session_write_lock(&self, session_id: &str) -> Arc<AsyncMutex<()>>;
-    fn has_active_turn(&self, session_id: &str) -> bool;
+    fn active_turn_ids(&self, _session_id: &str) -> Vec<String> {
+        Vec::new()
+    }
+    fn has_active_turn(&self, session_id: &str) -> bool {
+        !self.active_turn_ids(session_id).is_empty()
+    }
+
+    fn verification_runner(
+        &self,
+        _session_id: &str,
+        _turn_id: &str,
+        _sink: &EventSink,
+        _turn_cwd: Option<&Path>,
+        _task: Option<&TaskRow>,
+    ) -> Option<Arc<dyn CommandRunner>> {
+        None
+    }
 }
 
 pub fn invalid(error: impl std::fmt::Display) -> ErrorObject {

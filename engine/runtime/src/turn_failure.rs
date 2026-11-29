@@ -1,22 +1,24 @@
 //! Error finalization preserves human controls and commits exact terminal identities together.
-use crate::{EventSink, Server};
+use crate::events::EventSink;
+use crate::task_host::{TaskHost, notify};
 use jeeves_state::{RunStatus, TaskStatus};
 
-async fn checkpoint(server: &Server, turn_id: &str, status: &str) {
-    if let Err(error) = server.engine.checkpoints.finish(turn_id, status).await {
+async fn checkpoint<H: TaskHost>(host: &H, turn_id: &str, status: &str) {
+    if let Err(error) = host.checkpoints().finish(turn_id, status).await {
         eprintln!("(jeeves) failed turn checkpoint could not be closed: {error}");
     }
 }
-async fn close_run(server: &Server, id: Option<&str>, status: RunStatus, reason: &str) {
+
+async fn close_run<H: TaskHost>(host: &H, id: Option<&str>, status: RunStatus, reason: &str) {
     if let Some(id) = id
-        && let Err(error) = server.engine.runs.close(id, status, Some(reason)).await
+        && let Err(error) = host.runs().close(id, status, Some(reason)).await
     {
         eprintln!("(jeeves) failed run could not be closed: {error}");
     }
 }
 
-pub(crate) async fn finish(
-    server: &Server,
+pub async fn finish<H: TaskHost>(
+    host: &H,
     sink: &EventSink,
     turn_id: &str,
     run_id: Option<&str>,
@@ -24,20 +26,20 @@ pub(crate) async fn finish(
     message: &str,
 ) {
     let Some(task_id) = task_id else {
-        checkpoint(server, turn_id, "abandoned").await;
-        close_run(server, run_id, RunStatus::Failed, message).await;
+        checkpoint(host, turn_id, "abandoned").await;
+        close_run(host, run_id, RunStatus::Failed, message).await;
         return;
     };
-    let control = server.session_write_lock(&format!("task-control:{task_id}"));
+    let control = host.session_write_lock(&format!("task-control:{task_id}"));
     let _control = control.lock().await;
-    let task = match server.engine.tasks.get(task_id).await {
+    let task = match host.tasks().get(task_id).await {
         Ok(Some(task)) => task,
         outcome => {
             eprintln!(
                 "(jeeves) task state unavailable during failure; retained for review: {outcome:?}"
             );
-            checkpoint(server, turn_id, "suspended").await;
-            close_run(server, run_id, RunStatus::Waiting, message).await;
+            checkpoint(host, turn_id, "suspended").await;
+            close_run(host, run_id, RunStatus::Waiting, message).await;
             return;
         }
     };
@@ -47,22 +49,19 @@ pub(crate) async fn finish(
         .is_some_and(|current| current != turn_id)
     {
         eprintln!("(jeeves) stale turn failure retained without changing the newer task execution");
-        checkpoint(server, turn_id, "abandoned").await;
-        close_run(server, run_id, RunStatus::Failed, message).await;
+        checkpoint(host, turn_id, "abandoned").await;
+        close_run(host, run_id, RunStatus::Failed, message).await;
         return;
     }
     let charged = async {
         if let Some(run) = run_id {
-            server
-                .engine
-                .usage
+            host.usage()
                 .charge_pending(None, Some(run))
                 .await
                 .map_err(|e| e.to_string())?;
         }
-        if let Some(row) = server
-            .engine
-            .checkpoints
+        if let Some(row) = host
+            .checkpoints()
             .get(turn_id)
             .await
             .map_err(|e| e.to_string())?
@@ -70,16 +69,15 @@ pub(crate) async fn finish(
             if row.run_id.as_deref() != run_id {
                 return Err("Failed checkpoint belongs to a different execution".to_string());
             }
-            let usage = crate::task::contract::checkpoint_usage(&row.usage_json)?;
-            crate::task::contract::charge_checkpoint(server, &row, usage).await?;
+            let usage = crate::contract::checkpoint_usage(&row.usage_json)?;
+            crate::contract::charge_checkpoint(host.pool(), &row, usage).await?;
         }
         Ok::<(), String>(())
     }
     .await;
     let charged = match charged {
-        Ok(()) => server
-            .engine
-            .usage
+        Ok(()) => host
+            .usage()
             .check_task_budget_evidence(task_id)
             .await
             .map_err(|e| e.to_string()),
@@ -106,9 +104,9 @@ pub(crate) async fn finish(
         _ => None,
     };
     if let Some((status, boundary)) = preserved {
-        checkpoint(server, turn_id, boundary).await;
+        checkpoint(host, turn_id, boundary).await;
         close_run(
-            server,
+            host,
             run_id,
             status,
             task.last_stop_reason
@@ -116,24 +114,19 @@ pub(crate) async fn finish(
                 .unwrap_or("Preserved existing task stop"),
         )
         .await;
-        crate::task::notify(sink, &task, task.last_stop_reason.as_deref());
+        notify(sink, &task, task.last_stop_reason.as_deref());
         return;
     }
     if accounting_failed {
-        if let Err(error) = server
-            .engine
-            .checkpoints
-            .review(turn_id, run_id, message)
-            .await
-        {
+        if let Err(error) = host.checkpoints().review(turn_id, run_id, message).await {
             eprintln!("(jeeves) failed accounting review could not be committed: {error}");
         }
     } else {
         if run_id.is_none() {
-            checkpoint(server, turn_id, "abandoned").await;
+            checkpoint(host, turn_id, "abandoned").await;
         }
-        if let Err(error) = jeeves_runtime::settlement::finish_receipt(
-            &server.engine.pool,
+        if let Err(error) = crate::settlement::finish_receipt(
+            host.pool(),
             task_id,
             TaskStatus::Failed,
             Some(message),
@@ -146,7 +139,7 @@ pub(crate) async fn finish(
             eprintln!("(jeeves) turn failure could not be committed: {error}");
         }
     }
-    if let Ok(Some(task)) = server.engine.tasks.get(task_id).await {
-        crate::task::notify(sink, &task, Some(message));
+    if let Ok(Some(task)) = host.tasks().get(task_id).await {
+        notify(sink, &task, Some(message));
     }
 }

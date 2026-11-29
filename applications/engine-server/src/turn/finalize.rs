@@ -1,40 +1,14 @@
-use super::{
-    HistoryStats, Settlement, TaskDecision, fold_tool_activity, settle_task, strip_echoed_footer,
-};
+use super::{FinishedTurn, Settlement, fold_tool_activity, settle_task, strip_echoed_footer};
 #[cfg(not(feature = "assistant"))]
 use crate::headless as interaction;
 #[cfg(feature = "assistant")]
 use crate::interaction;
 use crate::{EventSink, Server, narrow, trace};
 use chrono::Local;
-use jeeves_loop::LoopResult;
 use jeeves_protocol::{
     ConsolidationCompletedNotification, ErrorObject, ServerNotification, TokenUsage,
     ToolCallRecord, ToolStatus, TurnCompletedNotification, TurnMeta, codes,
 };
-use jeeves_provider::Resolved;
-
-/// Everything one finished turn leaves behind — shared by the fresh path and the resumed one,
-/// so "a resumed turn gets exactly the same accounting" holds by construction, not by copy-paste.
-pub(crate) struct FinishedTurn<'a> {
-    /// What history/compaction looked like — the trace writes the before/after in turns.
-    pub(crate) history: HistoryStats,
-    pub(crate) recovered: bool,
-    pub(crate) session_id: String,
-    pub(crate) turn_id: String,
-    pub(crate) user_message: &'a str,
-    pub(crate) resolved: &'a Resolved,
-    pub(crate) result: LoopResult,
-    pub(crate) route_reason: Option<String>,
-    pub(crate) retries: i32,
-    pub(crate) goal_status: Option<String>,
-    pub(crate) goal_rounds: i32,
-    pub(crate) started: std::time::Instant,
-    /// The run (task attempt) this turn is; `None` for a task-less turn.
-    pub(crate) run_id: Option<String>,
-    /// The verdict of this turn's rounds; `None` = nobody decided (a resumed turn).
-    pub(crate) decision: Option<TaskDecision>,
-}
 
 /// The shared tail of every turn: notifications, the checkpoint ledger's closing entry, the
 /// trace, the usage ledger, the write section (history append → consolidation) and

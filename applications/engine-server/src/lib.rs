@@ -188,6 +188,18 @@ impl jeeves_runtime::task_host::TaskHost for Server {
         &self.engine.completions
     }
 
+    fn checkpoints(&self) -> &jeeves_state::Checkpoints {
+        &self.engine.checkpoints
+    }
+
+    fn runs(&self) -> &jeeves_state::Runs {
+        &self.engine.runs
+    }
+
+    fn usage(&self) -> &jeeves_state::Usage {
+        &self.engine.usage
+    }
+
     fn home(&self) -> std::path::PathBuf {
         self.settings().home
     }
@@ -196,8 +208,76 @@ impl jeeves_runtime::task_host::TaskHost for Server {
         self.session_write_lock(session_id)
     }
 
-    fn has_active_turn(&self, session_id: &str) -> bool {
-        !self.active_turns(Some(session_id)).is_empty()
+    fn active_turn_ids(&self, session_id: &str) -> Vec<String> {
+        self.active_turns(Some(session_id))
+            .into_iter()
+            .map(|row| row.0)
+            .collect()
+    }
+
+    fn verification_runner(
+        &self,
+        session_id: &str,
+        turn_id: &str,
+        sink: &crate::EventSink,
+        turn_cwd: Option<&std::path::Path>,
+        task: Option<&jeeves_state::TaskRow>,
+    ) -> Option<Arc<dyn jeeves_verification::verify::CommandRunner>> {
+        task.filter(|task| task.acceptance_json != "[]")
+            .map(|task| {
+                self.check_runner(
+                    self.turn_tool_ctx(
+                        session_id,
+                        turn_cwd.map(std::path::Path::to_path_buf),
+                        self.session_approval(session_id, turn_id, sink),
+                    ),
+                    turn_cwd,
+                    jeeves_runtime::task_worktree::owned(&self.settings().home, Some(task)),
+                ) as Arc<dyn jeeves_verification::verify::CommandRunner>
+            })
+    }
+}
+
+impl jeeves_runtime::task_inputs::TaskInputHost for Server {
+    fn is_supported_connector_wait(&self, source: &str, event_key: &str) -> bool {
+        crate::connector_wait::kind(source, event_key).is_some()
+    }
+
+    fn task_view<'a>(
+        &'a self,
+        row: &'a jeeves_state::TaskRow,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = Result<jeeves_protocol::AgentTaskView, jeeves_protocol::ErrorObject>,
+                > + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(crate::task::view(self, row))
+    }
+}
+
+impl jeeves_runtime::turn_settlement::SettlementHost for Server {
+    fn take_suspending(&self, turn_id: &str) -> bool {
+        self.take_suspending(turn_id)
+    }
+
+    fn review_at_delivery<'a>(
+        &'a self,
+        task: &'a jeeves_state::TaskRow,
+        run: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send + 'a>> {
+        Box::pin(crate::task::review::at_delivery(self, task, run))
+    }
+
+    fn publish_state<'a>(
+        &'a self,
+        sink: &'a crate::EventSink,
+        row: &'a jeeves_state::TaskRow,
+        reason: Option<&'a str>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+        Box::pin(crate::task::publish_state(self, sink, row, reason))
     }
 }
 

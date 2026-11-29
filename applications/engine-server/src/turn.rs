@@ -7,20 +7,19 @@ pub(crate) mod initial;
 pub use entry::run_turn;
 pub(crate) use entry::{ConversationTurn, Origin, TurnOutcome, execute_turn};
 mod finalize;
-pub(crate) use finalize::FinishedTurn;
 pub(crate) use finalize::finalize_turn;
-mod settlement;
-use settlement::Settlement;
-use settlement::settle_task;
+pub(crate) use jeeves_runtime::turn_settlement as settlement;
+pub(crate) use jeeves_runtime::turn_state::FinishedTurn;
+use settlement::{Settlement, settle_task};
 mod lifecycle;
+pub(crate) use jeeves_runtime::turn_accounting as accounting;
+pub(crate) use jeeves_runtime::turn_chat_operations as operations;
 pub(crate) use lifecycle::TurnGuard;
 pub(crate) use lifecycle::checkpoint_outlet;
 pub(crate) use lifecycle::drain_queue;
 pub(crate) use lifecycle::fail_turn;
 pub(crate) use lifecycle::new_turn_id;
 use lifecycle::retry_outlet;
-mod accounting;
-pub(crate) use jeeves_runtime::settlement::TaskDecision;
 
 use context::PRELOOP_TIMEOUT;
 pub(crate) use context::TurnFrame;
@@ -61,8 +60,7 @@ pub(crate) use prompt::thin_soul_for;
 mod plan_tests;
 use jeeves_harness::planning::load_plan;
 
-pub(crate) mod failure;
-pub(crate) mod operations;
+pub(crate) use jeeves_runtime::turn_failure as failure;
 
 #[cfg(test)]
 mod tests;

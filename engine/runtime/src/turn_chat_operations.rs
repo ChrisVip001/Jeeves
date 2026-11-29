@@ -1,30 +1,36 @@
 //! Ordinary-chat uncertainty has a human exit path without replaying the old turn.
-use crate::{
-    Server,
-    task::operations::{invalid, operation_view, reconciled_messages},
-};
+use crate::task_host::TaskHost;
+use crate::task_operations::{operation_view, reconciled_messages};
+use crate::task_recovery;
 use jeeves_protocol::{
-    ErrorObject, TaskOperationsResponse, TurnOperationsParams, TurnReconcileParams,
+    ErrorObject, TaskOperationsResponse, TurnOperationsParams, TurnReconcileParams, codes,
 };
+
+fn invalid(error: impl std::fmt::Display) -> ErrorObject {
+    ErrorObject {
+        code: codes::INVALID_PARAMS,
+        message: format!("Operation reconciliation rejected: {error}"),
+        data: None,
+    }
+}
 use jeeves_provider::Message;
 use jeeves_state::operations::{OperationOwner, OperationSnapshot, Reconciliation, ToolOperations};
 
-pub(crate) async fn inspect(
-    server: &Server,
+pub async fn inspect<H: TaskHost>(
+    host: &H,
     params: &TurnOperationsParams,
 ) -> Result<TaskOperationsResponse, ErrorObject> {
-    let lock = server.session_write_lock(&format!("chat-operation-control:{}", params.session_id));
+    let lock = host.session_write_lock(&format!("chat-operation-control:{}", params.session_id));
     let _guard = lock.lock().await;
-    inspect_inner(server, params).await
+    inspect_inner(host, params).await
 }
-async fn inspect_inner(
-    server: &Server,
+async fn inspect_inner<H: TaskHost>(
+    host: &H,
     params: &TurnOperationsParams,
 ) -> Result<TaskOperationsResponse, ErrorObject> {
     if let Some(turn) = &params.turn_id {
-        let cp = server
-            .engine
-            .checkpoints
+        let cp = host
+            .checkpoints()
             .get(turn)
             .await
             .map_err(invalid)?
@@ -36,29 +42,27 @@ async fn inspect_inner(
             ));
         }
     }
-    let rows = server
-        .engine
-        .checkpoints
+    let rows = host
+        .checkpoints()
         .chat_boundaries(&params.session_id)
         .await
         .map_err(invalid)?;
-    let operations = ToolOperations::new(server.engine.pool.clone());
+    let operations = ToolOperations::new(host.pool().clone());
     let mut digests = std::collections::HashMap::new();
     for mut cp in rows
         .into_iter()
         .filter(|cp| params.turn_id.as_ref().is_none_or(|id| id == &cp.turn_id))
     {
-        if server.active_turns(Some(&params.session_id)).is_empty() {
+        if host.active_turn_ids(&params.session_id).is_empty() {
             let messages: Vec<Message> =
                 serde_json::from_str(&cp.messages_json).map_err(invalid)?;
-            let pending = crate::task::recovery::pending_tools(&messages)?;
+            let pending = task_recovery::pending_tools(&messages)?;
             if cp.status == "open" {
                 if pending.is_empty() {
                     continue;
                 }
-                if !server
-                    .engine
-                    .checkpoints
+                if !host
+                    .checkpoints()
                     .stop_chat_review(&cp)
                     .await
                     .map_err(invalid)?
@@ -119,18 +123,18 @@ async fn inspect_inner(
     })
 }
 
-pub(crate) async fn reconcile(
-    server: &Server,
+pub async fn reconcile<H: TaskHost>(
+    host: &H,
     params: TurnReconcileParams,
 ) -> Result<TaskOperationsResponse, ErrorObject> {
-    let lock = server.session_write_lock(&format!("chat-operation-control:{}", params.session_id));
+    let lock = host.session_write_lock(&format!("chat-operation-control:{}", params.session_id));
     let _guard = lock.lock().await;
-    if !server.active_turns(Some(&params.session_id)).is_empty() {
+    if !host.active_turn_ids(&params.session_id).is_empty() {
         return Err(invalid(
             "Wait for the current chat turn to finish before reconciling",
         ));
     }
-    let operations = ToolOperations::new(server.engine.pool.clone());
+    let operations = ToolOperations::new(host.pool().clone());
     let operation = operations
         .get(&params.operation_id)
         .await
@@ -142,9 +146,8 @@ pub(crate) async fn reconcile(
                 && row.session_id == params.session_id
         })
         .ok_or_else(|| invalid("Operation does not belong to this ordinary-chat turn"))?;
-    let cp = server
-        .engine
-        .checkpoints
+    let cp = host
+        .checkpoints()
         .get(&params.turn_id)
         .await
         .map_err(invalid)?
@@ -175,7 +178,7 @@ pub(crate) async fn reconcile(
         params.operation_id
     );
     inspect_inner(
-        server,
+        host,
         &TurnOperationsParams {
             session_id: params.session_id,
             turn_id: None,
@@ -184,23 +187,18 @@ pub(crate) async fn reconcile(
     .await
 }
 
-pub(crate) struct ChatContext {
+pub struct ChatContext {
     pub unresolved: bool,
     pub prompt: String,
 }
 /// Read-only assembly includes legacy checkpoints, so a new turn cannot bypass missing journal metadata.
-pub(crate) async fn context(server: &Server, session: &str) -> Result<ChatContext, ErrorObject> {
-    let checkpoints = server
-        .engine
-        .checkpoints
+pub async fn context<H: TaskHost>(host: &H, session: &str) -> Result<ChatContext, ErrorObject> {
+    let checkpoints = host
+        .checkpoints()
         .chat_boundaries(session)
         .await
         .map_err(invalid)?;
-    let active: std::collections::HashSet<_> = server
-        .active_turns(Some(session))
-        .into_iter()
-        .map(|row| row.0)
-        .collect();
+    let active: std::collections::HashSet<_> = host.active_turn_ids(session).into_iter().collect();
     let mut unresolved = false;
     let mut notes = Vec::new();
     for cp in checkpoints
@@ -210,7 +208,7 @@ pub(crate) async fn context(server: &Server, session: &str) -> Result<ChatContex
         match serde_json::from_str::<Vec<Message>>(&cp.messages_json)
             .map_err(invalid)
             .and_then(|messages| {
-                crate::task::recovery::pending_tools(&messages).map(|pending| pending.len())
+                task_recovery::pending_tools(&messages).map(|pending| pending.len())
             }) {
             Ok(0) => (),
             Ok(count) => {
@@ -223,7 +221,7 @@ pub(crate) async fn context(server: &Server, session: &str) -> Result<ChatContex
             }
         }
     }
-    let rows = ToolOperations::new(server.engine.pool.clone())
+    let rows = ToolOperations::new(host.pool().clone())
         .for_chat(session, None)
         .await
         .map_err(invalid)?;

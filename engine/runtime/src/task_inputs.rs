@@ -1,10 +1,23 @@
 //! Human-only input declarations and signals; events cannot create tasks or grant permissions.
-use crate::{EventSink, Server};
+use crate::events::EventSink;
+use crate::task_host::{TaskHost, notify};
 use jeeves_protocol::{
-    ErrorObject, TaskEnvelope, TaskInputView, TaskSignalParams, TaskSignalResponse, TaskWaitParams,
-    codes,
+    AgentTaskView, ErrorObject, TaskEnvelope, TaskInputView, TaskSignalParams, TaskSignalResponse,
+    TaskWaitParams, codes,
 };
-use jeeves_state::external_waits::{ExternalWaits, InputCondition, NewInputCondition};
+use jeeves_state::{
+    TaskRow,
+    external_waits::{ExternalWaits, InputCondition, NewInputCondition},
+};
+use std::{future::Future, pin::Pin};
+
+pub trait TaskInputHost: TaskHost {
+    fn is_supported_connector_wait(&self, source: &str, event_key: &str) -> bool;
+    fn task_view<'a>(
+        &'a self,
+        row: &'a TaskRow,
+    ) -> Pin<Box<dyn Future<Output = Result<AgentTaskView, ErrorObject>> + Send + 'a>>;
+}
 
 fn invalid(error: impl std::fmt::Display) -> ErrorObject {
     ErrorObject {
@@ -14,7 +27,7 @@ fn invalid(error: impl std::fmt::Display) -> ErrorObject {
     }
 }
 
-pub(crate) fn view(input: InputCondition) -> TaskInputView {
+pub fn view(input: InputCondition) -> TaskInputView {
     TaskInputView {
         condition_id: input.condition_id,
         source: input.source,
@@ -36,19 +49,19 @@ pub(crate) fn view(input: InputCondition) -> TaskInputView {
             .and_then(|body| serde_json::from_str(&body).ok()),
     }
 }
-pub(crate) async fn declare(
-    server: &Server,
+pub async fn declare<H: TaskInputHost>(
+    host: &H,
     sink: &EventSink,
     params: TaskWaitParams,
 ) -> Result<TaskEnvelope, ErrorObject> {
     if params.source.trim().starts_with("connector:")
-        && crate::connector_wait::kind(params.source.trim(), params.event_key.trim()).is_none()
+        && !host.is_supported_connector_wait(params.source.trim(), params.event_key.trim())
     {
         return Err(invalid(
             "supported connector waits: connector:email/new-unread and connector:calendar/upcoming-15m",
         ));
     }
-    let lock = server.session_write_lock(&format!("task-control:{}", params.task_id));
+    let lock = host.session_write_lock(&format!("task-control:{}", params.task_id));
     let _guard = lock.lock().await;
     let expires = params
         .expires_at
@@ -60,7 +73,7 @@ pub(crate) async fn declare(
         })
         .transpose()?;
     let id = format!("{}:input", params.task_id);
-    ExternalWaits::new(server.engine.pool.clone())
+    ExternalWaits::new(host.pool().clone())
         .define(NewInputCondition {
             condition_id: &id,
             task_id: &params.task_id,
@@ -71,24 +84,23 @@ pub(crate) async fn declare(
         })
         .await
         .map_err(invalid)?;
-    let task = server
-        .engine
-        .tasks
+    let task = host
+        .tasks()
         .get(&params.task_id)
         .await
         .map_err(invalid)?
         .ok_or_else(|| invalid("Task is unavailable"))?;
-    crate::task::notify(sink, &task, Some("External input condition declared"));
+    notify(sink, &task, Some("External input condition declared"));
     Ok(TaskEnvelope {
-        task: crate::task::view(server, &task).await?,
+        task: host.task_view(&task).await?,
     })
 }
-pub(crate) async fn signal(
-    server: &Server,
+pub async fn signal<H: TaskHost>(
+    host: &H,
     params: TaskSignalParams,
 ) -> Result<TaskSignalResponse, ErrorObject> {
-    let (task_id, fresh) = jeeves_runtime::input::signal(
-        &server.engine.pool,
+    let (task_id, fresh) = crate::input::signal(
+        host.pool(),
         &params.condition_id,
         &params.source,
         &params.event_key,
@@ -107,13 +119,13 @@ pub(crate) async fn signal(
 /// An inbound channel message. If a task is waiting for exactly this source and event key, the
 /// message becomes that task's input (once per `source_key`); otherwise nothing happens and the
 /// caller handles it as an ordinary message.
-pub(crate) async fn wake(
-    server: &Server,
+pub async fn wake<H: TaskHost>(
+    host: &H,
     params: jeeves_protocol::TaskWakeParams,
 ) -> Result<jeeves_protocol::TaskWakeResponse, ErrorObject> {
     use jeeves_protocol::TaskWakeResponse;
-    let result = jeeves_runtime::input::route(
-        &server.engine.pool,
+    let result = crate::input::route(
+        host.pool(),
         &params.source,
         &params.event_key,
         &params.source_key,

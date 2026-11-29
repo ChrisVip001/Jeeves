@@ -53,7 +53,7 @@ pub async fn allocate<H: TaskHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jeeves_state::{Artifacts, Tasks, completions::Completions};
+    use jeeves_state::{Artifacts, Checkpoints, Runs, Tasks, Usage, completions::Completions};
     use sqlx::sqlite::SqlitePool;
     use std::sync::Arc;
     use tokio::sync::Mutex as AsyncMutex;
@@ -80,16 +80,24 @@ mod tests {
             unreachable!()
         }
 
+        fn checkpoints(&self) -> &Checkpoints {
+            unreachable!()
+        }
+
+        fn runs(&self) -> &Runs {
+            unreachable!()
+        }
+
+        fn usage(&self) -> &Usage {
+            unreachable!()
+        }
+
         fn home(&self) -> PathBuf {
             self.home.clone()
         }
 
         fn session_write_lock(&self, _session_id: &str) -> Arc<AsyncMutex<()>> {
             unreachable!()
-        }
-
-        fn has_active_turn(&self, _session_id: &str) -> bool {
-            false
         }
     }
 

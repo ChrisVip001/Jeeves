@@ -3,13 +3,12 @@ use super::run_turn;
 use crate::headless as interaction;
 #[cfg(feature = "assistant")]
 use crate::interaction;
-use crate::{EventSink, Server, narrow};
+use crate::{EventSink, Server};
 use jeeves_protocol::{
-    RequestId, RetryNotification, ServerNotification, TurnCheckpointedNotification,
-    TurnStartParams, codes,
+    RequestId, ServerNotification, TurnCheckpointedNotification, TurnStartParams, codes,
 };
+pub(crate) use jeeves_runtime::turn_lifecycle::{new_turn_id, retry_outlet};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI32, Ordering};
 
 /// The checkpoint outlet, constructed once per turn (fresh or resumed): every tool-results
 /// boundary lands in state.db before execution advances. A failed save stops the turn;
@@ -180,34 +179,4 @@ pub(crate) async fn fail_turn(
     message: &str,
 ) {
     crate::turn::failure::finish(server, sink, turn_id, run_id, task_id, message).await;
-}
-
-pub(crate) fn new_turn_id() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("t{nanos}")
-}
-
-/// Forward provider retries through the same outlet as the running turn.
-pub(super) fn retry_outlet(
-    sink: &EventSink,
-    turn_id: &str,
-    retries: Arc<AtomicI32>,
-) -> jeeves_provider::retry::NoteSink {
-    {
-        let counter = retries;
-        let sink = sink.clone();
-        let turn_id = turn_id.to_string();
-        Arc::new(move |notice: jeeves_provider::retry::RetryNotice| {
-            counter.fetch_add(1, Ordering::Relaxed);
-            sink.notification(ServerNotification::Retry(RetryNotification {
-                turn_id: turn_id.clone(),
-                attempt: narrow(notice.attempt as i64),
-                reason: notice.reason.clone(),
-                delay_ms: narrow(notice.delay_ms as i64),
-            }));
-        })
-    }
 }

@@ -22,6 +22,7 @@ pub(crate) mod document;
 use crate::headless::document;
 pub(crate) use jeeves_runtime::task_files as files;
 pub(crate) mod git_checkpoint;
+pub(crate) use jeeves_runtime::task_inputs as inputs;
 pub(crate) use jeeves_runtime::task_integration as integration;
 pub(crate) use jeeves_runtime::task_notices as notices;
 pub(crate) use jeeves_runtime::task_operations as operations;
@@ -934,7 +935,6 @@ pub(crate) mod contract;
 pub(crate) mod dispatch;
 
 pub(crate) mod handoff;
-pub(crate) mod inputs;
 pub(crate) mod waits;
 
 #[cfg(test)]
