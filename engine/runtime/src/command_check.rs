@@ -2,8 +2,8 @@
 //! sandbox as `run_command`. Exec off, no sandbox, a refusal by the allow table or an unknown
 //! outcome all come back as `Skipped`, never as a pass. Output is kept in the task workspace.
 
-use crate::verification::verify::{CommandFut, CommandOutcome, CommandRunner};
-use jeeves_infra::tools::{ToolCtx, ToolRegistry, exec::ExecPolicy};
+use jeeves_tools::{ToolCtx, ToolRegistry, exec::ExecPolicy};
+use jeeves_verification::verify::{CommandFut, CommandOutcome, CommandRunner};
 use std::{path::PathBuf, sync::Arc};
 
 pub struct ExecRunner {
@@ -57,7 +57,7 @@ impl CommandRunner for ExecRunner {
             {
                 return CommandOutcome::Skipped(reason);
             }
-            let (code, text) = match jeeves_infra::tools::exec::execute_process(
+            let (code, text) = match jeeves_tools::exec::execute_process(
                 &command,
                 &policy,
                 &[cwd],
@@ -77,8 +77,7 @@ impl CommandRunner for ExecRunner {
             if let (Some(dir), CommandOutcome::Ran { .. }) = (log_dir, &outcome) {
                 let name = format!("check-{:016x}.log", fnv(&argv.join("\0")));
                 if let Some(root) = &policy.worktree
-                    && let Err(error) =
-                        jeeves_infra::tools::roots::check_worktree(root, &dir.join(&name))
+                    && let Err(error) = jeeves_tools::roots::check_worktree(root, &dir.join(&name))
                 {
                     eprintln!("(jeeves) check output was not kept: {error}");
                     return outcome;

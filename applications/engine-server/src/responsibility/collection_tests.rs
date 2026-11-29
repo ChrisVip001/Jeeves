@@ -1,8 +1,8 @@
 //! Compose a private weekly report from three read adapters using the reviewed records action.
 use super::*;
 use chrono::Duration;
-use jeeves_infra::tools::{Tool, ToolEffect};
 use jeeves_protocol::{ResponsibilityDecision, ResponsibilityReview};
+use jeeves_tools::{Tool, ToolEffect};
 use serde_json::{Value, json};
 use std::sync::{
     Arc,

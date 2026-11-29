@@ -4,7 +4,7 @@ mod approval;
 mod execution;
 
 use anyhow::{Context, Result, bail, ensure};
-use jeeves_infra::mcp::config::Config;
+use jeeves_mcp::config::Config;
 use jeeves_runtime::model::LocalProfile;
 use jeeves_runtime::{input, lifecycle, waits};
 use jeeves_state::{Tasks, operations::ToolOperations};
@@ -41,7 +41,7 @@ impl Model {
             server.manifest = server
                 .effective_manifest(home)
                 .map_err(anyhow::Error::msg)?
-                .map(jeeves_infra::mcp::manifest::ManifestSource::Inline);
+                .map(jeeves_mcp::manifest::ManifestSource::Inline);
             server.tool_switches.clear();
         }
         let tools = jeeves_state::ledger::digest_of(&serde_json::to_vec(&config)?);
@@ -115,21 +115,20 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
             let acceptance = jeeves_runtime::contract::acceptance_json(criteria.unwrap_or("[]"))
                 .map_err(anyhow::Error::msg)?;
             ensure!(!goal.trim().is_empty(), "Empty assignment");
-            pack = jeeves_runtime::capability_pack::select(
+            pack = jeeves_research_pack::capability_pack::select(
                 pack,
                 Some(goal),
                 evidence_reads.is_some(),
             )?;
-            let public = Some(jeeves_runtime::public_research::ID);
+            let public = Some(jeeves_research_pack::public_research::ID);
             let acceptance = if pack == public {
-                jeeves_runtime::public_research::acceptance(&acceptance)?
+                jeeves_research_pack::public_research::acceptance(&acceptance)?
             } else {
                 acceptance
             };
             let model = Model::open(home, profile)?;
             let registry = if evidence_reads.is_some() || pack == public {
-                let client =
-                    jeeves_infra::mcp::McpClient::connect_config(home, &model.config).await;
+                let client = jeeves_mcp::McpClient::connect_config(home, &model.config).await;
                 let registry =
                     execution::tool_registry(&client, &model.local.settings, pack == public, None);
                 client.close().await;

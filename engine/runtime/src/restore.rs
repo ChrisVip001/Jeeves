@@ -1,6 +1,6 @@
 //! Rebuild interrupted reads and proven local effects before deciding whether a run can proceed.
 use anyhow::{Context, Result};
-use jeeves_infra::provider::{ContentBlock, Message, Role};
+use jeeves_provider::{ContentBlock, Message, Role};
 use jeeves_state::{CheckpointRow, checkpoints::CheckpointWrite, operations::OperationSnapshot};
 use std::collections::BTreeMap;
 
@@ -46,7 +46,7 @@ async fn settle_known_calls(
     let pending = crate::recovery::pending_tools(messages).map_err(anyhow::Error::msg)?;
     let mut settled = Vec::new();
     for (id, (tool, input)) in pending {
-        let output = if jeeves_infra::tools::permissions::proven_read_call(tool, input) {
+        let output = if jeeves_tools::permissions::proven_read_call(tool, input) {
             jeeves_engine::evidence::ToolOutput::failure(INTERRUPTED_READ.into())
         } else if let Some(receipt) = evidence.get(id) {
             jeeves_engine::evidence::ToolOutput::success(receipt.clone())

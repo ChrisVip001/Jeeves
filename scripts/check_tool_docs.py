@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS_TESTS = ROOT / "infrastructure" / "platform" / "src" / "tools" / "tools_tests.rs"
+TOOLS_TESTS = ROOT / "infrastructure" / "tools" / "src" / "tools_tests.rs"
 APP_SERVER = ROOT / "applications" / "engine-server" / "src"
 DOCS = (
     ROOT / "docs" / "internals" / "04-tools.md",
@@ -53,7 +53,7 @@ MIN_GATED = 5
 # Gated tools are registered with `register_exclusive` (write / exec / subagent: they must run
 # exclusively), always-on ones still use `register` — both spellings have to be recognised.
 GATED_RE = re.compile(
-    r"tools\.register(?:_exclusive)?\(\s*jeeves_infra::tools::(?:[a-z_]+::)?([a-z_0-9]+)\s*\("
+    r"tools\.register(?:_exclusive)?\(\s*jeeves_tools::(?:[a-z_]+::)?([a-z_0-9]+)\s*\("
 )
 # The inventory heading, one per language: "## Inventory: N always on + M gated" and
 # "## 清单：N 个常驻 + M 个门控".

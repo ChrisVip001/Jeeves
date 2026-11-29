@@ -1,17 +1,17 @@
 //! Validate acceptance, budget and external waits before admitting or restoring model work.
-use crate::verification::verify::Acceptance;
 use jeeves_state::TaskRow;
+use jeeves_verification::verify::Acceptance;
 /// Validate the public acceptance contract before creating the standalone task.
 pub fn acceptance_json(json: &str) -> Result<String, String> {
-    crate::verification::verify::parse_checked(json)?;
+    jeeves_verification::verify::parse_checked(json)?;
     let value: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
     Ok(value.to_string())
 }
 
 pub fn validate(task: &TaskRow) -> Result<Vec<Acceptance>, String> {
-    let acceptance = crate::verification::verify::parse_checked(&task.acceptance_json)?;
+    let acceptance = jeeves_verification::verify::parse_checked(&task.acceptance_json)?;
     if task.evidence_only {
-        crate::evidence_scope::check_acceptance(&acceptance)?;
+        jeeves_verification::verify::check_evidence_only_acceptance(&acceptance)?;
     }
     if task.max_rounds < 1 {
         return Err("Task round limit must be greater than zero".into());
@@ -106,7 +106,7 @@ async fn validate_constraints(
 pub async fn charge_checkpoint(
     pool: &sqlx::SqlitePool,
     row: &jeeves_state::CheckpointRow,
-    usage: jeeves_infra::provider::Usage,
+    usage: jeeves_provider::Usage,
 ) -> Result<(), String> {
     let Some(run_id) = &row.run_id else {
         return Ok(());
@@ -148,7 +148,7 @@ pub async fn charge_checkpoint(
 }
 
 /// Legacy empty/partial objects mean zero omitted counters, not malformed counter values.
-pub fn checkpoint_usage(json: &str) -> Result<jeeves_infra::provider::Usage, String> {
+pub fn checkpoint_usage(json: &str) -> Result<jeeves_provider::Usage, String> {
     let fields: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(json).map_err(|error| format!("Invalid checkpoint usage: {error}"))?;
     let count = |name: &str| -> Result<i64, String> {
@@ -159,7 +159,7 @@ pub fn checkpoint_usage(json: &str) -> Result<jeeves_infra::provider::Usage, Str
             }),
         }
     };
-    Ok(jeeves_infra::provider::Usage {
+    Ok(jeeves_provider::Usage {
         incomplete: match fields.get("incomplete") {
             None => false,
             Some(value) => value
@@ -199,8 +199,8 @@ pub async fn active_limits(
     pool: &sqlx::SqlitePool,
     task_id: &str,
     run_id: &str,
-    resume: Option<&crate::agent_loop::Resume>,
-) -> Result<Option<crate::agent_loop::budget::RunLimits>, String> {
+    resume: Option<&jeeves_loop::Resume>,
+) -> Result<Option<jeeves_loop::budget::RunLimits>, String> {
     let task = jeeves_state::Tasks::new(pool.clone())
         .get(task_id)
         .await
@@ -222,7 +222,7 @@ pub async fn active_limits(
             .saturating_sub(spent.saturating_sub(credit).max(0))
             .max(0)
     };
-    Ok(Some(crate::agent_loop::budget::RunLimits {
+    Ok(Some(jeeves_loop::budget::RunLimits {
         tokens: budget.tokens.map(|cap| {
             remaining(
                 cap,

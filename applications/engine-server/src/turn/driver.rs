@@ -1,10 +1,10 @@
 //! Workbench ports for the shared general-task round driver.
 use super::{FullTurn, TurnFrame, checkpoint_outlet, fail_turn, full_turn};
 use crate::Server;
-use jeeves_infra::provider::Resolved;
+pub(crate) use jeeves_harness::driver::DrivenTask;
+use jeeves_harness::driver::{RoundHost, RoundLedger, RoundOutput, TaskRounds};
 use jeeves_protocol::ErrorObject;
-pub(crate) use jeeves_runtime::driver::DrivenTask;
-use jeeves_runtime::driver::{RoundHost, RoundLedger, RoundOutput, TaskRounds};
+use jeeves_provider::Resolved;
 use jeeves_state::TaskRow;
 
 pub(crate) struct DriveTask<'a> {
@@ -14,7 +14,7 @@ pub(crate) struct DriveTask<'a> {
     pub assignment: &'a str,
     pub run_id: Option<String>,
     pub frame: TurnFrame<'a>,
-    pub plan: Option<jeeves_runtime::agent::plan::Plan>,
+    pub plan: Option<jeeves_agent::plan::Plan>,
     pub round_no: i32,
     pub max_rounds: i32,
     pub started: std::time::Instant,
@@ -22,7 +22,7 @@ pub(crate) struct DriveTask<'a> {
 }
 
 impl RoundOutput for FullTurn {
-    fn result(&self) -> &jeeves_runtime::agent_loop::LoopResult {
+    fn result(&self) -> &jeeves_loop::LoopResult {
         &self.result
     }
     fn research(&self) -> Option<Result<(), &'static str>> {
@@ -68,10 +68,14 @@ impl RoundHost for DriveTask<'_> {
             }
         }
     }
-    fn commands(
-        &self,
-    ) -> Option<std::sync::Arc<dyn jeeves_runtime::verification::verify::CommandRunner>> {
+    fn commands(&self) -> Option<std::sync::Arc<dyn jeeves_verification::verify::CommandRunner>> {
         super::accounting::verification_runner(self.server, &self.frame, self.task.as_ref())
+    }
+    fn scope(&self) -> Option<&dyn jeeves_capability::EvidenceScopeService> {
+        Some(&jeeves_research_pack::ResearchScopeService)
+    }
+    fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn> {
+        Some(jeeves_research::check)
     }
     fn goal(&self, round: i32, status: &str, reason: &str) {
         super::history::notify_goal(
@@ -129,5 +133,5 @@ pub(crate) async fn drive_task(
         plan: host.plan.take(),
     };
     let (round, started, offset) = (host.round_no, host.started, host.wall_offset_ms);
-    jeeves_runtime::driver::drive(rounds, &mut host, full, round, started, offset).await
+    jeeves_harness::driver::drive(rounds, &mut host, full, round, started, offset).await
 }

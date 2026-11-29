@@ -93,11 +93,8 @@ pub(super) async fn run(name: &str, host: &Server, home: &Path) -> Result<Value>
                 .ok_or_else(|| anyhow::anyhow!("Fact ID missing"))?;
             let pool = jeeves_state::open(&home.join("state.db")).await?;
             let facts = jeeves_state::Facts::new(pool);
-            jeeves_infra::memory::mirror::mirror_facts(
-                &facts,
-                &jeeves_infra::memory::bundle::Bundle::new(home),
-            )
-            .await?;
+            jeeves_memory::mirror::mirror_facts(&facts, &jeeves_memory::bundle::Bundle::new(home))
+                .await?;
             rpc(
                 host,
                 "memory/setValidity",
@@ -165,9 +162,9 @@ mod tests {
                 false,
             ),
         ] {
-            let mock = Arc::new(jeeves_infra::provider::mock::Mock::new(vec![
-                jeeves_infra::provider::mock::Mock::text(r#"{"need":false}"#),
-                jeeves_infra::provider::mock::Mock::text(text),
+            let mock = Arc::new(jeeves_provider::mock::Mock::new(vec![
+                jeeves_provider::mock::Mock::text(r#"{"need":false}"#),
+                jeeves_provider::mock::Mock::text(text),
             ]));
             let resolved = Resolved {
                 client: mock.clone(),
@@ -175,7 +172,7 @@ mod tests {
                 small_model: "test".into(),
                 provider_id: "mock".into(),
                 vision: false,
-                context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
+                context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
             };
             let home = tempfile::tempdir()?;
             let host = server(home.path(), &Default::default(), &resolved, &[], 40_000).await?;

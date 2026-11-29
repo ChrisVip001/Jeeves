@@ -12,18 +12,21 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
-anyhow = { workspace = true }
-chrono = { workspace = true }
-jeeves-app-server = { workspace = true }
-jeeves-config = { workspace = true }
-jeeves-infra = { workspace = true }
-jeeves-protocol = { workspace = true }
-jeeves-state = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-# A fresh temporary home per case, so one state.db never flavours another.
-tempfile = { workspace = true }
-tokio = { workspace = true }
+anyhow.workspace = true
+chrono.workspace = true
+jeeves-app-server.workspace = true
+jeeves-config.workspace = true
+jeeves-protocol.workspace = true
+jeeves-provider.workspace = true
+jeeves-state.workspace = true
+jeeves-tools.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+jeeves-memory.workspace = true
 
 [lints]
 workspace = true

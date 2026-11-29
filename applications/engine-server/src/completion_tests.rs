@@ -1,7 +1,7 @@
 use crate::{EventSink, Server};
-use jeeves_infra::provider::{Resolved, mock::Mock};
-use jeeves_infra::tools::notify::{Notifier, NotifyEvent};
 use jeeves_protocol::{RequestId, TurnStartParams};
+use jeeves_provider::{Resolved, mock::Mock};
+use jeeves_tools::notify::{Notifier, NotifyEvent};
 use std::sync::{Arc, Mutex};
 
 struct Observer {
@@ -286,7 +286,7 @@ async fn a_crash_after_local_enqueue_reuses_the_same_queue_file_after_restart() 
         serde_json::json!({"slack":url}).to_string(),
     )
     .unwrap();
-    let notifier = jeeves_infra::tools::notify::load(home.path(), true).unwrap();
+    let notifier = jeeves_tools::notify::load(home.path(), true).unwrap();
     let target = notifier.delivery_target().unwrap();
     let tasks = jeeves_state::Tasks::new(pool.clone());
     tasks
@@ -320,7 +320,7 @@ async fn a_crash_after_local_enqueue_reuses_the_same_queue_file_after_restart() 
         .await
         .unwrap();
     let rows = jeeves_state::completions::Completions::new(reopened);
-    let restarted = jeeves_infra::tools::notify::load(home.path(), true).unwrap();
+    let restarted = jeeves_tools::notify::load(home.path(), true).unwrap();
     crate::completion_delivery::deliver(&rows, restarted.as_ref()).await;
     assert!(rows.pending().await.unwrap().is_empty());
     let dir = home.path().join("outbox/notifications").join(target);

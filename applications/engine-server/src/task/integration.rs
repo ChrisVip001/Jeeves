@@ -4,8 +4,8 @@ use super::git_checkpoint::{git, validate_root};
 use super::{invalid, reload, worktree};
 use crate::{Server, dispatch::internal};
 use jeeves_protocol::{ErrorObject, TaskGitCheckpointResponse, TaskIntegrateParams};
-use jeeves_runtime::verification::verify::{Acceptance, parse_checked};
 use jeeves_state::TaskStatus;
+use jeeves_verification::verify::{Acceptance, parse_checked};
 use std::path::Path;
 
 pub(super) async fn parent_root(server: &Server, id: &str) -> Result<String, ErrorObject> {

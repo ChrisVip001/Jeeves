@@ -1,7 +1,7 @@
 //! Dispatch only completion receipts committed with their task status.
 use crate::Server;
-use jeeves_infra::tools::notify::{Notifier, NotifyEvent};
 use jeeves_state::completions::Completions;
+use jeeves_tools::notify::{Notifier, NotifyEvent};
 use std::sync::Arc;
 
 pub(crate) fn approval_decisions(

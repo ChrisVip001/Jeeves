@@ -47,19 +47,19 @@ async fn backfill(settings: &jeeves_config::Settings) -> Result<()> {
 async fn rebuild(settings: &jeeves_config::Settings) -> Result<()> {
     let pool = jeeves_state::open(&settings.home.join("state.db")).await?;
     let facts = Facts::new(pool);
-    let bundle = jeeves_infra::memory::bundle::Bundle::new(&settings.home);
-    let restored = jeeves_infra::memory::mirror::reindex_from_pages(&facts, &bundle).await?;
+    let bundle = jeeves_memory::bundle::Bundle::new(&settings.home);
+    let restored = jeeves_memory::mirror::reindex_from_pages(&facts, &bundle).await?;
     if restored > 0 {
         println!("Restored {restored} facts from their pages (same ids as before)");
     }
-    let sync = jeeves_infra::memory::mirror::sync_edited_pages(&facts, &bundle).await?;
+    let sync = jeeves_memory::mirror::sync_edited_pages(&facts, &bundle).await?;
     if sync.changed() {
         println!(
             "Took your page edits first: {} facts changed, {} removed, {} added",
             sync.updated, sync.deleted, sync.added
         );
     }
-    let report = jeeves_infra::memory::mirror::mirror_facts(&facts, &bundle).await?;
+    let report = jeeves_memory::mirror::mirror_facts(&facts, &bundle).await?;
     println!(
         "Memory library: {} pages written, {} pages left alone (edited by hand), {} subjects have no facts left (pages kept)",
         report.written, report.skipped, report.orphaned

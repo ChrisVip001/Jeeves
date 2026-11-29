@@ -28,7 +28,7 @@ async fn go(
     tools.register(search_web_with_primary(Some(Arc::new(|_, _| {
         Box::pin(async { Ok(format!("Source 1: Timetable\n{LEADS}\nURL: {OLD}")) })
     }))));
-    let mut tool = jeeves_infra::tools::web::fetch_url();
+    let mut tool = jeeves_tools::web::fetch_url();
     let first_response = first.clone();
     let second_response = second.clone();
     tool.handler = Arc::new(move |ctx, args| {

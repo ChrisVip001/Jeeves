@@ -17,7 +17,7 @@ This crate is the single execution runtime per `state.db`, and it is where every
 | `ledger_writer.rs`, `memory_worker.rs`, `memory_center.rs` | ledger rows, background memory maintenance, the memory center window |
 | `resume.rs`, `scheduler/`, `lock.rs`, `resources.rs`, `trace.rs`, `agents_md.rs` | crash resume, scheduled jobs, runtime ownership, mutation gate, trace file, project conventions |
 
-The deterministic half lives in `engine/runtime/src/agent/`: `verify.rs` (acceptance checks), `observe.rs` (what a round did), `plan.rs`, `paths.rs` (the one containment rule shared by write tools and acceptance), plus the pure cron and schedule helpers. That crate holds no `Server` and calls no JSON-RPC, so fact judgments are testable alone.
+The deterministic half lives in `engine/agent/src/`: `verify.rs` (acceptance checks), `observe.rs` (what a round did), `plan.rs`, `paths.rs` (the one containment rule shared by write tools and acceptance), plus the pure cron and schedule helpers. That crate holds no `Server` and calls no JSON-RPC, so fact judgments are testable alone.
 
 ## Server and boot
 

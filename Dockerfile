@@ -16,12 +16,26 @@ WORKDIR /src
 # change does not rebuild every dependency.
 COPY Cargo.toml Cargo.lock ./
 COPY engine/kernel/Cargo.toml ./engine/kernel/
+COPY engine/loop/Cargo.toml ./engine/loop/
+COPY engine/agent/Cargo.toml ./engine/agent/
+COPY engine/verification/Cargo.toml ./engine/verification/
+COPY engine/capability/Cargo.toml ./engine/capability/
 COPY engine/runtime/Cargo.toml ./engine/runtime/
+COPY engine/harness/Cargo.toml ./engine/harness/
 COPY infrastructure/config/Cargo.toml ./infrastructure/config/
+COPY infrastructure/workspace/Cargo.toml ./infrastructure/workspace/
 COPY infrastructure/storage/Cargo.toml ./infrastructure/storage/
-COPY infrastructure/platform/Cargo.toml ./infrastructure/platform/
-COPY capabilities/Cargo.toml ./capabilities/
+COPY infrastructure/providers/Cargo.toml ./infrastructure/providers/
+COPY infrastructure/memory/Cargo.toml ./infrastructure/memory/
+COPY infrastructure/tools/Cargo.toml ./infrastructure/tools/
+COPY infrastructure/mcp/Cargo.toml ./infrastructure/mcp/
+COPY infrastructure/connectors/Cargo.toml ./infrastructure/connectors/
+COPY capabilities/research/Cargo.toml ./capabilities/research/
+COPY capabilities/research-pack/Cargo.toml ./capabilities/research-pack/
+COPY capabilities/document-pack/Cargo.toml ./capabilities/document-pack/
+COPY capabilities/records-pack/Cargo.toml ./capabilities/records-pack/
 COPY applications/assistant/Cargo.toml ./applications/assistant/
+COPY applications/ops/Cargo.toml ./applications/ops/
 COPY applications/engine-local/Cargo.toml ./applications/engine-local/
 COPY applications/engine-server/Cargo.toml ./applications/engine-server/
 COPY evaluation/runner/Cargo.toml ./evaluation/runner/
@@ -32,7 +46,7 @@ COPY protocol/settings/Cargo.toml ./protocol/settings/
 # Every library crate gets an empty lib.rs and the CLI an empty main. Our own stub crates
 # may fail to link against each other; `|| true` is fine because only the dependency
 # artefacts are wanted from this step.
-RUN for crate in engine/*/ infrastructure/*/ capabilities/ applications/*/ clients/cli/ evaluation/runner/ protocol/ protocol/noop-macros/ protocol/settings/; do mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
+RUN for crate in engine/*/ infrastructure/config/ infrastructure/workspace/ infrastructure/storage/ infrastructure/providers/ infrastructure/memory/ infrastructure/tools/ infrastructure/mcp/ infrastructure/connectors/ capabilities/*/ applications/*/ clients/cli/ evaluation/runner/ protocol/ protocol/noop-macros/ protocol/settings/; do mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
     && rm clients/cli/src/lib.rs \
     && echo 'fn main() {}' > clients/cli/src/main.rs \
     && cargo build --release --locked -p jeeves-cli || true

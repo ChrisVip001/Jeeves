@@ -1,5 +1,5 @@
 //! Unscoped mutations exclude all writers. Disjoint task worktrees may edit concurrently.
-use jeeves_infra::tools::resources::{Acquire, Lease, ResourceCoordinator, ResourceLease};
+use jeeves_tools::resources::{Acquire, Lease, ResourceCoordinator, ResourceLease};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -91,7 +91,7 @@ mod tests {
 
     #[tokio::test]
     async fn background_jobs_block_other_session_writes_until_settled() {
-        if !jeeves_infra::tools::exec::sandbox_available() {
+        if !jeeves_tools::exec::sandbox_available() {
             return;
         }
         let home = tempfile::tempdir().unwrap();

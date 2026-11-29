@@ -18,26 +18,40 @@ ROOT = Path(__file__).resolve().parent.parent
 # not agent behaviour or state. Everywhere else the engine stays platform-free.
 CFG_ALLOWLIST = {
     "infrastructure/config/src/models.rs",
-    "infrastructure/platform/src/connectors/feishu_oauth.rs",
+    "infrastructure/connectors/src/feishu_oauth.rs",
 }
 # Direct internal production edges. An addition is an architectural decision.
 PRODUCTION = {
-    "engine": (),
-    "settings": (),
     "protocol-noop-macros": (),
+    "settings": (),
     "protocol": ("protocol-noop-macros", "settings"),
-    "config": ("settings",),
-    "state": ("engine",),
-    "infra": ("config", "engine", "protocol", "state"),
-    "capabilities": ("engine", "infra", "state"),
-    "runtime": ("capabilities", "config", "engine", "infra", "protocol", "state"),
+    "engine": (),
+    "workspace": (),
     "assistant": (),
-    "engine-local": ("config", "engine", "infra", "runtime", "state"),
-    "app-server": ("assistant", "capabilities", "config", "engine", "engine-local", "infra", "protocol", "runtime", "state"),
-    "eval": ("app-server", "config", "infra", "protocol", "state"),
-    "cli": ("app-server", "config", "engine-local", "eval", "infra", "protocol", "state"),
+    "records-pack": (),
+    "config": ("settings",),
+    "state": ("engine", "workspace"),
+    "provider": ("config", "engine", "protocol"),
+    "memory": ("provider", "state"),
+    "agent": ("provider",),
+    "loop": ("engine", "provider", "workspace"),
+    "verification": ("protocol", "state", "workspace"),
+    "tools": ("engine", "memory", "protocol", "provider", "state", "workspace"),
+    "mcp": ("protocol", "state", "tools", "workspace"),
+    "connector": ("config", "state", "tools"),
+    "capability": ("engine", "tools", "verification", "state"),
+    "runtime": ("config", "engine", "loop", "protocol", "provider", "state", "tools", "verification"),
+    "harness": ("agent", "capability", "config", "engine", "loop", "protocol", "provider", "runtime", "state", "tools", "verification"),
+    "research": ("workspace",),
+    "document-pack": ("verification",),
+    "research-pack": ("capability", "engine", "protocol", "state", "tools", "verification"),
+    "ops": ("config", "connector", "mcp", "memory", "protocol"),
+    "engine-local": ("capability", "config", "engine", "harness", "loop", "mcp", "provider", "research", "research-pack", "runtime", "state", "tools"),
+    "app-server": ("agent", "assistant", "capability", "config", "connector", "document-pack", "engine", "engine-local", "harness", "loop", "mcp", "memory", "protocol", "provider", "records-pack", "research", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
+    "eval": ("app-server", "config", "protocol", "provider", "state", "tools"),
+    "cli": ("app-server", "config", "connector", "engine-local", "eval", "mcp", "memory", "ops", "protocol", "provider", "state", "tools", "workspace"),
 }
-TEST_ONLY: dict[str, tuple[str, ...]] = {}
+TEST_ONLY = {"loop": ("state", "tools"), "eval": ("memory",)}
 errors: list[str] = []
 
 
@@ -68,9 +82,12 @@ def check_crate_edges() -> None:
             if target not in members:
                 continue
             kind = dep["kind"] or "normal"
-            if kind in ("normal", "dev") and target in ("jeeves-assistant", "jeeves-app-server"):
+            if kind in ("normal", "dev") and target in ("jeeves-assistant", "jeeves-app-server", "jeeves-ops"):
                 if manifest.startswith(("engine/", "infrastructure/", "capabilities/", "applications/engine-local/")):
                     errors.append(f"{name} ({manifest}): Engine/Infrastructure/Capability/EngineLocal must never depend on {target}")
+            if kind in ("normal", "dev") and manifest.startswith("engine/"):
+                if target in ("jeeves-research", "jeeves-research-pack", "jeeves-document-pack", "jeeves-records-pack"):
+                    errors.append(f"{name} ({manifest}): Engine must never depend on capability pack {target}")
             allowed = set(PRODUCTION[crate]) if kind in ("normal", "dev") else set()
             if kind == "dev":
                 allowed.update(TEST_ONLY.get(crate, ()))
@@ -97,14 +114,14 @@ def check_minimal_engine() -> None:
 
 
 def check_round_storage() -> None:
-    runtime = ROOT / "engine/runtime/src"
-    for src in [runtime / "driver.rs", *(runtime / "driver").rglob("*.rs")]:
+    harness = ROOT / "engine/harness/src"
+    for src in [harness / "driver.rs", *(harness / "driver").rglob("*.rs")]:
         if re.search(r"\b(?:sqlx|jeeves_state)\s*::", src.read_text()):
             errors.append(f"{rel(src)}: access round storage through RoundLedger")
 
 
 def check_platform_cfg() -> None:
-    sources = [*ROOT.glob("engine/*/src/**/*.rs"), *ROOT.glob("infrastructure/*/src/**/*.rs"), *ROOT.glob("capabilities/src/**/*.rs"), *ROOT.glob("applications/*/src/**/*.rs"), *ROOT.glob("clients/cli/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
+    sources = [*ROOT.glob("engine/*/src/**/*.rs"), *ROOT.glob("infrastructure/*/src/**/*.rs"), *ROOT.glob("capabilities/*/src/**/*.rs"), *ROOT.glob("applications/*/src/**/*.rs"), *ROOT.glob("clients/cli/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
     for src in sorted(sources):
         path = rel(src)
         if path in CFG_ALLOWLIST:

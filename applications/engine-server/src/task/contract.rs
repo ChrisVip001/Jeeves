@@ -1,14 +1,14 @@
 //! Validate durable constraints before any planning, retrieval, or execution model call.
 use crate::{EventSink, Server};
 use jeeves_protocol::{ErrorObject, codes};
-use jeeves_runtime::verification::verify::Acceptance;
 use jeeves_state::TaskRow;
+use jeeves_verification::verify::Acceptance;
 
 pub(crate) use jeeves_runtime::contract::{checkpoint_usage, validate};
 pub(crate) async fn charge_checkpoint(
     server: &Server,
     row: &jeeves_state::CheckpointRow,
-    usage: jeeves_infra::provider::Usage,
+    usage: jeeves_provider::Usage,
 ) -> Result<(), String> {
     jeeves_runtime::contract::charge_checkpoint(&server.pool, row, usage).await
 }

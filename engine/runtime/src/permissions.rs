@@ -1,11 +1,11 @@
 //! Session policy is human-controlled, durable, and checked at each tool boundary.
 
-use jeeves_infra::tools::{
+use jeeves_protocol::{PermissionMode, SessionPermissionSetParams};
+use jeeves_tools::{
     ToolCtx,
     approval::{ApprovalOutcome, ApprovalRequest},
     permissions::{Authorization, AuthorizationFuture, ExecutionPolicy, proven_read_call, redact},
 };
-use jeeves_protocol::{PermissionMode, SessionPermissionSetParams};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -142,15 +142,15 @@ impl ExecutionPolicy for Policies {
         &self,
         ctx: ToolCtx,
         name: String,
-        effect: jeeves_infra::tools::ToolEffect,
+        effect: jeeves_tools::ToolEffect,
         args: serde_json::Value,
     ) -> AuthorizationFuture {
         let policy = self.snapshot(&ctx.session_id);
         let operations = jeeves_state::operations::ToolOperations::new(self.pool.clone());
         let intake = self.intake.as_ref().filter(|i| i.session == ctx.session_id);
         let handoff = intake.is_some_and(|i| i.handoff == name);
-        let owner_review = intake.is_some_and(|i| i.review == name)
-            && effect == jeeves_infra::tools::ToolEffect::Draft;
+        let owner_review =
+            intake.is_some_and(|i| i.review == name) && effect == jeeves_tools::ToolEffect::Draft;
         Box::pin(async move {
             let policy = policy?;
             let read = effect.is_read()
@@ -161,7 +161,7 @@ impl ExecutionPolicy for Policies {
             if policy.is_some_and(|(mode, _)| mode == PermissionMode::ReadOnly) && !read {
                 return Err(format!("Read-only session refuses {name}"));
             }
-            if effect == jeeves_infra::tools::ToolEffect::Send
+            if effect == jeeves_tools::ToolEffect::Send
                 && let Some(run) = &ctx.task_run_id
                 && let Some(receipt) = operations
                     .confirmed_send(run, &name, &args)
@@ -189,7 +189,7 @@ impl ExecutionPolicy for Policies {
             if mode == PermissionMode::Standard
                 && !read
                 && !owner_review
-                && effect != jeeves_infra::tools::ToolEffect::Send
+                && effect != jeeves_tools::ToolEffect::Send
             {
                 let broker = ctx
                     .approval
@@ -232,11 +232,11 @@ impl ExecutionPolicy for Policies {
 pub struct SessionBroker {
     pub policies: Arc<Policies>,
     pub session: String,
-    pub interactive: Option<Arc<dyn jeeves_infra::tools::approval::ApprovalBroker>>,
-    pub legacy: Option<Arc<dyn jeeves_infra::tools::approval::ApprovalBroker>>,
+    pub interactive: Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>>,
+    pub legacy: Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>>,
 }
-impl jeeves_infra::tools::approval::ApprovalBroker for SessionBroker {
-    fn request(&self, request: ApprovalRequest) -> jeeves_infra::tools::approval::ApprovalFut {
+impl jeeves_tools::approval::ApprovalBroker for SessionBroker {
+    fn request(&self, request: ApprovalRequest) -> jeeves_tools::approval::ApprovalFut {
         match self.policies.snapshot(&self.session) {
             Ok(Some((PermissionMode::ReadOnly, _))) | Err(_) => {
                 Box::pin(async { ApprovalOutcome::Withdrawn })

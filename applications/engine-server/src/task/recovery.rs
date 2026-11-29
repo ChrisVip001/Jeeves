@@ -1,7 +1,7 @@
 //! Admission uses exact task/run lineage even after attention clears the live heartbeat.
 use crate::Server;
-use jeeves_infra::provider::Message;
 use jeeves_protocol::{ErrorObject, codes};
+use jeeves_provider::Message;
 use jeeves_state::{CheckpointRow, TaskRow};
 use std::collections::BTreeMap;
 

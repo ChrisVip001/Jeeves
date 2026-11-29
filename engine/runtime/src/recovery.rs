@@ -1,5 +1,5 @@
 //! Correlate interrupted proposals and immutable human evidence with their exact model call.
-use jeeves_infra::provider::{ContentBlock, Message, Role};
+use jeeves_provider::{ContentBlock, Message, Role};
 use std::collections::BTreeMap;
 /// Pair call IDs chronologically; completed calls from earlier rounds are not uncertainty.
 pub fn pending_tools(

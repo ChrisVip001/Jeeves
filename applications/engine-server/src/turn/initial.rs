@@ -5,10 +5,10 @@ use super::{
 };
 use crate::Server;
 use chrono::Local;
-use jeeves_infra::provider::Resolved;
 use jeeves_protocol::{ErrorObject, ServerNotification, TurnAttachment, TurnStartedNotification};
-use jeeves_runtime::verification::verify::Acceptance;
+use jeeves_provider::Resolved;
 use jeeves_state::TaskRow;
+use jeeves_verification::verify::Acceptance;
 use serde::{Deserialize, Serialize};
 use std::sync::{
     Arc,
@@ -228,13 +228,13 @@ impl InitialExecution<'_> {
                 },
             ));
         }
-        let message = jeeves_runtime::planning::with_plan(assignment.to_owned(), plan.as_ref());
+        let message = jeeves_harness::planning::with_plan(assignment.to_owned(), plan.as_ref());
 
         let retries = Arc::new(AtomicI32::new(0));
         let retry_sink = retry_outlet(sink, turn_id, retries.clone());
 
         let dispatched: Result<_, jeeves_protocol::ErrorObject> =
-            jeeves_infra::provider::retry::with_note_sink(retry_sink, async {
+            jeeves_provider::retry::with_note_sink(retry_sink, async {
                 full_turn(
                     server,
                     &resolved,
@@ -320,7 +320,7 @@ pub(crate) async fn restore(
     server: &Server,
     row: &jeeves_state::CheckpointRow,
     encoded: &str,
-    amendments: &[jeeves_infra::provider::Message],
+    amendments: &[jeeves_provider::Message],
     worktree: Option<&std::path::Path>,
 ) -> anyhow::Result<(StartInput, Option<std::path::PathBuf>)> {
     use anyhow::{Context, ensure};
@@ -332,11 +332,11 @@ pub(crate) async fn restore(
             && row.iterations == 0
             && amendments
                 .iter()
-                .all(|message| message.role == jeeves_infra::provider::Role::User
-                    && message.content.iter().all(|block| matches!(
-                        block,
-                        jeeves_infra::provider::ContentBlock::Text { .. }
-                    ))),
+                .all(|message| message.role == jeeves_provider::Role::User
+                    && message
+                        .content
+                        .iter()
+                        .all(|block| matches!(block, jeeves_provider::ContentBlock::Text { .. }))),
         "Admission checkpoint contains strategy work; review its evidence"
     );
     let (operations, unknown): (bool,bool) = sqlx::query_as(
@@ -367,7 +367,7 @@ pub(crate) async fn restore(
     let cwd =
         super::resolve_turn_cwd(&input.cwd).map_err(|error| anyhow::anyhow!(error.message))?;
     if let Some(root) = worktree {
-        jeeves_infra::tools::roots::check_worktree(root, cwd.as_deref().unwrap_or(root))
+        jeeves_tools::roots::check_worktree(root, cwd.as_deref().unwrap_or(root))
             .map_err(anyhow::Error::msg)?;
     }
     Ok((input, cwd))

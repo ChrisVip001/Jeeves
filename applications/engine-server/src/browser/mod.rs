@@ -6,8 +6,8 @@ mod emergency;
 mod process;
 mod store;
 use anyhow::{Result, anyhow, ensure};
-use jeeves_infra::tools::browser::BrowserToolCall;
 use jeeves_protocol::{BrowserWorkerCommand, BrowserWorkerResponse, BrowserWorkerState};
+use jeeves_tools::browser::BrowserToolCall;
 use process::Worker;
 use sqlx::SqlitePool;
 use std::{
@@ -309,13 +309,13 @@ impl BrowserHost {
             }
         }
     }
-    async fn bound_task(&self, ctx: &jeeves_infra::tools::ToolCtx) -> Result<String> {
+    async fn bound_task(&self, ctx: &jeeves_tools::ToolCtx) -> Result<String> {
         crate::task_binding::bound_active_task(&self.pool, ctx, "Browser").await
     }
     async fn request_tool(
         &self,
-        ctx: jeeves_infra::tools::ToolCtx,
-        call: jeeves_infra::tools::browser::BrowserToolCall,
+        ctx: jeeves_tools::ToolCtx,
+        call: jeeves_tools::browser::BrowserToolCall,
     ) -> Result<String> {
         let task = self.bound_task(&ctx).await?;
         let session = self.session(&task)?;
@@ -379,16 +379,16 @@ impl BrowserHost {
         }
     }
 }
-impl jeeves_infra::tools::browser::BrowserHost for BrowserHost {
-    fn observe(self: Arc<Self>, ctx: jeeves_infra::tools::ToolCtx) -> jeeves_infra::tools::BoxFut {
+impl jeeves_tools::browser::BrowserHost for BrowserHost {
+    fn observe(self: Arc<Self>, ctx: jeeves_tools::ToolCtx) -> jeeves_tools::BoxFut {
         let host = self.clone();
         Box::pin(async move { host.request_tool(ctx, BrowserToolCall::Observe).await })
     }
     fn act(
         self: Arc<Self>,
-        ctx: jeeves_infra::tools::ToolCtx,
+        ctx: jeeves_tools::ToolCtx,
         input: serde_json::Value,
-    ) -> jeeves_infra::tools::BoxFut {
+    ) -> jeeves_tools::BoxFut {
         let host = self.clone();
         Box::pin(async move {
             host.request_tool(ctx, BrowserToolCall::Act(serde_json::from_value(input)?))
@@ -397,9 +397,9 @@ impl jeeves_infra::tools::browser::BrowserHost for BrowserHost {
     }
     fn batch(
         self: Arc<Self>,
-        ctx: jeeves_infra::tools::ToolCtx,
+        ctx: jeeves_tools::ToolCtx,
         input: serde_json::Value,
-    ) -> jeeves_infra::tools::BoxFut {
+    ) -> jeeves_tools::BoxFut {
         let host = self.clone();
         Box::pin(async move {
             let steps = serde_json::from_value::<Vec<jeeves_protocol::BrowserActInput>>(

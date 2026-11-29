@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::input_wake_tests::rpc;
-use jeeves_infra::provider::mock::Mock;
-use jeeves_infra::tools::web::{fetch_url_with_primary, search_web_with_primary};
+use jeeves_provider::mock::Mock;
+use jeeves_tools::web::{fetch_url_with_primary, search_web_with_primary};
 use serde_json::Value;
 
 const ASK: &str = "查一下大桥坍塌后，巴尔的摩港在 2024 年 7 至 8 月是否恢复到 2023 年同期水平。分别核实航道、进港船只、港务局码头集装箱吞吐量。";
@@ -67,7 +67,7 @@ fn install(
     let log = Arc::new(Mutex::new(vec![]));
     let recorded = log.clone();
     let ranking = ranking.to_vec();
-    let adapter: jeeves_infra::tools::Handler = Arc::new(move |_, args| {
+    let adapter: jeeves_tools::Handler = Arc::new(move |_, args| {
         let recorded = recorded.clone();
         let input = args["query"]
             .as_str()
@@ -193,7 +193,7 @@ async fn main_chat_replays_rank_swap_and_missing_throughput_under_same_cap() {
                 .iter()
                 .flat_map(|m| &m.content)
                 .find_map(|block| match block {
-                    jeeves_infra::provider::ContentBlock::ToolResult {
+                    jeeves_provider::ContentBlock::ToolResult {
                         tool_use_id,
                         content,
                     } if tool_use_id == "search" => Some(content),

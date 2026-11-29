@@ -6,12 +6,12 @@ use super::{
     load_history, load_soul, retrieve_memory, thin_soul_for,
 };
 use crate::Server;
-use jeeves_infra::provider::{Resolved, TextSink};
+use jeeves_loop::{LoopEvent, LoopResult};
 use jeeves_protocol::{
     ErrorObject, ServerNotification, TextDeltaNotification, ToolCompletedNotification,
     ToolDeltaNotification, ToolStartedNotification, ToolStatus, codes,
 };
-use jeeves_runtime::agent_loop::{LoopEvent, LoopResult};
+use jeeves_provider::{Resolved, TextSink};
 
 /// The output of one full loop.
 pub(crate) struct FullTurn {
@@ -25,9 +25,9 @@ pub(crate) async fn full_turn(
     server: &Server,
     resolved: &Resolved,
     message: &str,
-    user_images: Vec<jeeves_infra::provider::ContentBlock>,
+    user_images: Vec<jeeves_provider::ContentBlock>,
     frame: TurnFrame<'_>,
-    inner: Option<jeeves_runtime::agent_loop::Observer>,
+    inner: Option<jeeves_loop::Observer>,
 ) -> Result<FullTurn, ErrorObject> {
     let TurnFrame {
         session_id,
@@ -100,7 +100,7 @@ pub(crate) async fn full_turn(
     let current_tools =
         crate::connector_settings::apply(&settings.home, &server.mcp.apply(&server.tools));
     let evidence_only = match &run {
-        Some(r) => jeeves_runtime::evidence_scope::resolve(
+        Some(r) => jeeves_research_pack::evidence_scope::resolve(
             &server.pool,
             &r.id,
             &settings.home,
@@ -114,7 +114,7 @@ pub(crate) async fn full_turn(
     let channel_chat = turn_id.starts_with(jeeves_protocol::CHANNEL_TURN_PREFIX);
     let chat_pack =
         if run.is_none() && !channel_chat && session_id == crate::interaction::MAIN_SESSION {
-            jeeves_runtime::capability_pack::chat(&settings.home, message)
+            jeeves_research_pack::capability_pack::chat(&settings.home, message)
                 .map_err(crate::rpc_error::invalid)?
         } else {
             None
@@ -140,10 +140,10 @@ pub(crate) async fn full_turn(
         retrieve_memory(server, message, &settings, &frame).await
     };
 
-    let mut skill_loader = jeeves_infra::memory::skills::SkillLoader::new(if shared {
+    let mut skill_loader = jeeves_memory::skills::SkillLoader::new(if shared {
         Vec::new()
     } else {
-        jeeves_infra::memory::skills::SkillLoader::dirs_for(&settings.home)
+        jeeves_memory::skills::SkillLoader::dirs_for(&settings.home)
     });
     let skill_hits = skill_loader.hits_capped(message, settings.skill_body_tokens.max(1) as usize);
     let skills = skill_hits.section;
@@ -184,7 +184,7 @@ pub(crate) async fn full_turn(
     let mut turn_tools = crate::enabled_tools(&current_tools, &settings)
         .session_view_with(server.activation_set(session_id));
     if channel_chat {
-        turn_tools = jeeves_infra::tools::ToolRegistry::new();
+        turn_tools = jeeves_tools::ToolRegistry::new();
     } else if scoped_task {
         for name in turn_tools
             .names()
@@ -231,15 +231,15 @@ pub(crate) async fn full_turn(
                     turn_id.into(),
                     message.into(),
                 ),
-                jeeves_infra::tools::ToolEffect::Draft,
+                jeeves_tools::ToolEffect::Draft,
             );
         }
         turn_tools.register_exclusive(tool);
     }
-    let reserve = jeeves_infra::provider::tokens::estimate_text(&soul)
-        + jeeves_infra::provider::tokens::estimate_text(&memory_context)
-        + jeeves_infra::provider::tokens::estimate_text(&skills)
-        + jeeves_infra::provider::tokens::estimate_tools(&turn_tools.schemas())
+    let reserve = jeeves_provider::tokens::estimate_text(&soul)
+        + jeeves_provider::tokens::estimate_text(&memory_context)
+        + jeeves_provider::tokens::estimate_text(&skills)
+        + jeeves_provider::tokens::estimate_tools(&turn_tools.schemas())
         + SUMMARY_RESERVE_TOKENS;
     let factor = server.chat.context_factor(session_id).await.unwrap_or(None);
     let history_budget = budget_tokens(resolved, &settings, factor).saturating_sub(reserve);
@@ -286,9 +286,9 @@ pub(crate) async fn full_turn(
     let memory_index = if shared {
         String::new()
     } else {
-        jeeves_infra::memory::mirror::recall_catalog(
+        jeeves_memory::mirror::recall_catalog(
             &server.facts,
-            &jeeves_infra::memory::bundle::Bundle::new(&settings.home),
+            &jeeves_memory::bundle::Bundle::new(&settings.home),
         )
         .await
         .unwrap_or_else(|error| {
@@ -334,7 +334,7 @@ pub(crate) async fn full_turn(
     } else {
         capability_note(&settings, tools_available)
     };
-    let search_policy = jeeves_capabilities::research_pack::lookup::select(
+    let search_policy = jeeves_research_pack::lookup::select(
         main_chat
             && !shared
             && !chat_operations.unresolved
@@ -373,31 +373,31 @@ pub(crate) async fn full_turn(
         vec![
             (
                 "soul",
-                jeeves_infra::provider::tokens::estimate_text(&prompt.stable),
+                jeeves_provider::tokens::estimate_text(&prompt.stable),
             ),
             (
                 "memory",
-                jeeves_infra::provider::tokens::estimate_text(&memory_context)
-                    + jeeves_infra::provider::tokens::estimate_text(&memory_index),
+                jeeves_provider::tokens::estimate_text(&memory_context)
+                    + jeeves_provider::tokens::estimate_text(&memory_index),
             ),
             (
                 "skills",
-                jeeves_infra::provider::tokens::estimate_text(&skill_index)
-                    + jeeves_infra::provider::tokens::estimate_text(&skills),
+                jeeves_provider::tokens::estimate_text(&skill_index)
+                    + jeeves_provider::tokens::estimate_text(&skills),
             ),
             (
                 "tools",
-                jeeves_infra::provider::tokens::estimate_tools(&turn_tools.schemas()),
+                jeeves_provider::tokens::estimate_tools(&turn_tools.schemas()),
             ),
             (
                 "history",
-                jeeves_infra::provider::tokens::estimate_messages(&history),
+                jeeves_provider::tokens::estimate_messages(&history),
             ),
             (
                 "summary",
                 summary
                     .as_deref()
-                    .map(jeeves_infra::provider::tokens::estimate_text)
+                    .map(jeeves_provider::tokens::estimate_text)
                     .unwrap_or(0),
             ),
         ],
@@ -450,7 +450,7 @@ pub(crate) async fn full_turn(
     )));
     ctx.activate = Some(turn_tools.activator());
 
-    let tool_started: jeeves_runtime::agent_loop::Observer = {
+    let tool_started: jeeves_loop::Observer = {
         let sink = sink.clone();
         let turn_id = turn_id.to_string();
         Arc::new(move |event| match event {
@@ -499,9 +499,9 @@ pub(crate) async fn full_turn(
             _ => {}
         })
     };
-    let observer: Option<jeeves_runtime::agent_loop::Observer> = match inner {
+    let observer: Option<jeeves_loop::Observer> = match inner {
         Some(inner) => {
-            let combined: jeeves_runtime::agent_loop::Observer = Arc::new(move |event| {
+            let combined: jeeves_loop::Observer = Arc::new(move |event| {
                 tool_started(event.clone());
                 inner(event);
             });
@@ -516,7 +516,7 @@ pub(crate) async fn full_turn(
             .catalog
             .output_ceiling(&resolved.provider_id, &resolved.model, settings.max_tokens);
     let output = loop {
-        let round = jeeves_runtime::Round {
+        let round = jeeves_harness::Round {
             task_store: Some(server.pool.clone()),
             system_prefix: Some(prompt.stable.clone()),
             system: prompt.tail.clone(),
@@ -532,10 +532,13 @@ pub(crate) async fn full_turn(
             steering: steering.clone(),
             resume: resume.clone(),
         };
-        let reasoning = jeeves_runtime::Reasoning {
+        let reasoning = jeeves_harness::Reasoning {
             preflight: preflight.take(),
             answer: search_policy.answer.as_deref(),
-            chat_pack: chat_pack.as_ref(),
+            chat_pack: chat_pack
+                .as_ref()
+                .map(|p| p as &dyn jeeves_capability::ChatProcedure),
+            scope: Some(&jeeves_research_pack::ResearchScopeService),
         };
         let attempt = round
             .execute(

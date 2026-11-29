@@ -1,5 +1,5 @@
 use crate::{EventSink, Server};
-use jeeves_infra::provider::{ContentBlock, Message, Resolved, Role, mock::Mock};
+use jeeves_provider::{ContentBlock, Message, Resolved, Role, mock::Mock};
 use serde_json::json;
 use std::sync::Arc;
 

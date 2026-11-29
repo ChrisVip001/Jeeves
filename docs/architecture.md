@@ -99,36 +99,35 @@ worker, the ledger writer and the memory-center read surface. HTTP handlers live
 The arrows show direct production dependencies within the workspace. Names omit the common `jeeves-` prefix. The architecture check reads locked Cargo metadata and checks renamed, optional, platform-specific, build and test edges.
 
 ```text
-engine, evidence, schedule, workspace, protocol-noop-macros → ∅
-state      → engine, evidence, workspace
-react-runtime → config, engine, evidence, loop, protocol, provider, research-pack, state, tools
-engine-local → config, engine
-engine-local [react] → loop, mcp, provider, react-runtime, state, tools
-protocol   → protocol-noop-macros, settings
-config     → settings
-settings   → ∅
-provider   → config, protocol
-memory     → provider, state
-agent      → provider
-research   → workspace
+engine, settings, workspace, protocol-noop-macros, assistant, records-pack → ∅
+protocol     → protocol-noop-macros, settings
+config       → settings
+state        → engine, workspace
+provider     → config, engine, protocol
+memory       → provider, state
+agent        → provider
+loop         → engine, provider, workspace
+verification → protocol, state, workspace
+tools        → engine, memory, protocol, provider, state, workspace
+mcp          → protocol, state, tools, workspace
+connector    → config, state, tools
+capability   → engine, tools, verification, state
+runtime      → config, engine, loop, protocol, provider, state, tools, verification
+harness      → agent, capability, config, engine, loop, protocol, provider, runtime, state, tools, verification
+research     → workspace
 document-pack → verification
-assistant, records-pack → ∅
-research-pack → evidence, state, tools
-verification → protocol, research, state, workspace
-tools      → evidence, memory, protocol, provider, schedule, state, tool-port, workspace
-loop       → engine, evidence, provider, tool-port, workspace
-tool-port  → evidence, provider
-mcp        → protocol, state, tools, workspace
-connector  → config, state, tools
-app-server → agent, assistant, config, connector, document-pack, engine, engine-local, evidence, loop, mcp, memory, protocol, provider, react-runtime, research, records-pack, research-pack, schedule, state, tools, verification, workspace
-ops        → config, connector, mcp, memory, protocol
-eval       → app-server, config, protocol, provider, state, tools
-cli        → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
+research-pack → capability, engine, protocol, state, tools, verification
+ops          → config, connector, mcp, memory, protocol
+engine-local → config, engine
+engine-local [react] → capability, harness, loop, mcp, provider, research, research-pack, runtime, state, tools
+app-server   → agent, assistant, capability, config, connector, document-pack, engine, engine-local, harness, loop, mcp, memory, protocol, provider, records-pack, research, research-pack, runtime, state, tools, verification, workspace
+eval         → app-server, config, protocol, provider, state, tools
+cli          → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
 
 Schema 39 pins a task run to its executor at admission. Both workbench strategies commit the same task, run and start event with their own checkpoint. Startup selects work from one SQLite snapshot. Chat and RPC decisions resolve the executor from the run. The tool gateway for general ReAct work and the reviewed delivery driver both pass through Engine dispatch admission and observation confirmation. General work stores individual tool observations. Reviewed deliveries retain the approved bytes and receiver readback. Both commit task completion, the run event and the owner receipt together before waking dependants.
 
-The standalone Engine and workbench call `jeeves-runtime::Round::execute` for general ReAct tasks. Its lifecycle commands admit the task and original checkpoint atomically, check ownership on recovery, and bind human evidence to the stopped operation and checkpoint digest. Its settlement command records the terminal run, task and delivery receipt. The same crate binds model metering, session policy and tool execution. [Lifecycle commands](../engine/runtime/src/lifecycle.rs) · [Settlement](../engine/runtime/src/settlement.rs) The standalone command supplies the local identity, configured MCP connections and approval input. The workbench supplies its session, approval cards, device integrations and task events. [Standalone general tool tasks](operations.md#standalone-general-tool-tasks)
+The standalone Engine and workbench call `jeeves-harness::Round::execute` for general ReAct tasks. Its lifecycle commands admit the task and original checkpoint atomically, check ownership on recovery, and bind human evidence to the stopped operation and checkpoint digest. Its settlement command records the terminal run, task and delivery receipt. The same runtime/harness split binds model metering, session policy and tool execution. [Lifecycle commands](../engine/runtime/src/lifecycle.rs) · [Settlement](../engine/runtime/src/settlement.rs) The standalone command supplies the local identity, configured MCP connections and approval input. The workbench supplies its session, approval cards, device integrations and task events. [Standalone general tool tasks](operations.md#standalone-general-tool-tasks)
 
 Tests additionally allow `loop → state, tools` and `eval → memory`. `engine` owns live execution slots, per-session exclusion and the operation, review, reconciliation and settlement rules for standalone document runs. `engine-local` supplies the strategies, SQLite checkpoints and separate receiving inbox. It builds and runs independently. For a workbench single-upload Markdown assignment, app-server binds the conversation handoff and Engine checkpoint in one task transaction. The host supplies the workbench approval and result views. The Engine drives the run using the same receiver as its standalone command. Scheduled private and Feishu text reminders use the same Engine copy strategy and occurrence journal. Feishu research reports use single-attempt generation in the same Engine. The journal commits the verified excerpts and model reservation before the request, then commits the proposal and its report body together. Each receiver supplies its approval policy and evidence of delivery. The Feishu adapter persists the send attempt before POST and reads the remote message by ID. [Standalone document execution](operations.md#standalone-document-execution) [Dependency rules](../scripts/check_architecture.py)
 
@@ -136,9 +135,9 @@ The reasoning loop receives a turn-scoped operation gateway with tool schemas, r
 
 The document pack selects a single-file contract and verifies the proposed bytes before human review. The host independently reads and checks the received workspace file.
 
-The public research pack owns question parsing, observed page bodies, citation validation and report rendering. The shared ReAct adapter opens its registered procedure for both hosts. Quick replies use an in-memory session. Durable reports keep evidence per Run, with an explicit parent link for a requested continuation of incomplete work. The loop exposes observation and output controls to its caller. [Registered procedure](../engine/runtime/src/public_research.rs) · [Run evidence schema](../infrastructure/storage/migrations/0001_init.sql)
+The public research pack owns question parsing, observed page bodies, citation validation and report rendering. The shared ReAct adapter opens its registered procedure for both hosts. Quick replies use an in-memory session. Durable reports keep evidence per Run, with an explicit parent link for a requested continuation of incomplete work. The loop exposes observation and output controls to its caller. [Registered procedure](../capabilities/research-pack/src/public_research.rs) · [Run evidence schema](../infrastructure/storage/migrations/0001_init.sql)
 
-For registered research procedures, the shared ReAct adapter resolves a versioned declaration, binds its digest at admission, and projects only its owner-authorized source calls. The shared task driver checks mapped evidence against Run operations before final delivery. Topic-specific rules and source mappings live in the installed declaration. [Pack registration](../engine/runtime/src/capability_pack.rs) · [Evidence verification](../engine/runtime/src/evidence_scope.rs)
+For registered research procedures, the shared ReAct adapter resolves a versioned declaration, binds its digest at admission, and projects only its owner-authorized source calls. The shared task driver checks mapped evidence against Run operations before final delivery. Topic-specific rules and source mappings live in the installed declaration. [Pack registration](../capabilities/research-pack/src/capability_pack.rs) · [Evidence verification](../capabilities/research-pack/src/evidence_scope.rs)
 
 Dependencies point one way and never cycle. `jeeves-eval` drives the core through the same
 public API (`Server`, `run_turn`, `install_provider`) as every client: whatever an eval can
@@ -170,7 +169,7 @@ user message
 
 The full notification set is in [protocol.md](protocol.md#turnstart-notification-sequence).
 
-Both hosts use the [shared round driver](../engine/runtime/src/driver.rs) to measure the result, decide on correction or self-check, and judge a human goal condition. A [single transaction](../engine/runtime/src/round_ledger.rs) binds the check evidence to the next round, its feedback, the self-check marker and consecutive stalls. A restart resumes from that boundary. The workbench supplies an authorized command runner when applicable.
+Both hosts use the [shared round driver](../engine/harness/src/driver.rs) to measure the result, decide on correction or self-check, and judge a human goal condition. A [single transaction](../engine/harness/src/round_ledger.rs) binds the check evidence to the next round, its feedback, the self-check marker and consecutive stalls. A restart resumes from that boundary. The workbench supplies an authorized command runner when applicable.
 
 Consecutive acceptance and goal rounds carry the original human assignment alongside the latest feedback. The checkpoint stores the assignment separately from the current model transcript so recovery can continue the correct round and preserve the user’s request in history.
 

@@ -1,0 +1,19 @@
+[package]
+name = "jeeves-research"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Verified research excerpts over workspace files"
+
+[dependencies]
+chrono.workspace = true
+jeeves-workspace.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

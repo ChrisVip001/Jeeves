@@ -1,8 +1,6 @@
 use crate::{EventSink, Frame, Server};
-use jeeves_infra::provider::{
-    CreateRequest, CreateResponse, Provider, ProviderError, Resolved, TextSink,
-};
 use jeeves_protocol::{JsonRpcMessage, JsonRpcRequest, RequestId, TurnStartParams};
+use jeeves_provider::{CreateRequest, CreateResponse, Provider, ProviderError, Resolved, TextSink};
 use serde_json::{Value, json};
 use std::{
     future::Future,
@@ -36,13 +34,9 @@ impl Provider for BlockingModel {
             if text.contains("private-task-marker") {
                 self.entered.notify_one();
                 self.release.notified().await;
-                Ok(jeeves_infra::provider::mock::Mock::text(
-                    "Task output produced.",
-                ))
+                Ok(jeeves_provider::mock::Mock::text("Task output produced."))
             } else {
-                Ok(jeeves_infra::provider::mock::Mock::text(
-                    "I am here with you.",
-                ))
+                Ok(jeeves_provider::mock::Mock::text("I am here with you."))
             }
         })
     }
@@ -95,8 +89,8 @@ async fn wait_finished(server: &Server, id: &str) {
 
 #[tokio::test]
 async fn a_task_delivers_past_chat_step_limits_without_a_follow_up() {
-    use jeeves_infra::provider::ContentBlock;
-    use jeeves_infra::provider::mock::Mock;
+    use jeeves_provider::ContentBlock;
+    use jeeves_provider::mock::Mock;
     use jeeves_state::TaskStatus;
 
     const SOURCES: usize = 57;
@@ -342,8 +336,8 @@ async fn recovery_waits_for_a_live_channel_and_never_resubmits_claimed_work() {
         },
     )
     .await;
-    let mock = Arc::new(jeeves_infra::provider::mock::Mock::new(vec![
-        jeeves_infra::provider::mock::Mock::text("Produced."),
+    let mock = Arc::new(jeeves_provider::mock::Mock::new(vec![
+        jeeves_provider::mock::Mock::text("Produced."),
     ]));
     server.install_provider(Resolved {
         client: mock.clone(),
@@ -413,8 +407,8 @@ async fn a_queued_pause_survives_until_explicit_resume() {
         },
     )
     .await;
-    let model = Arc::new(jeeves_infra::provider::mock::Mock::new(vec![
-        jeeves_infra::provider::mock::Mock::text("Produced."),
+    let model = Arc::new(jeeves_provider::mock::Mock::new(vec![
+        jeeves_provider::mock::Mock::text("Produced."),
     ]));
     server.install_provider(Resolved {
         client: model.clone(),
@@ -468,7 +462,7 @@ async fn unavailable_task_ledger_stops_before_any_model_request() {
         },
     )
     .await;
-    let mock = Arc::new(jeeves_infra::provider::mock::Mock::new(vec![]));
+    let mock = Arc::new(jeeves_provider::mock::Mock::new(vec![]));
     server.install_provider(Resolved {
         client: mock.clone(),
         model: "test".into(),
@@ -512,7 +506,7 @@ async fn human_control_wins_while_recovery_waits_for_the_worker() {
             },
         )
         .await;
-        let mock = Arc::new(jeeves_infra::provider::mock::Mock::new(vec![]));
+        let mock = Arc::new(jeeves_provider::mock::Mock::new(vec![]));
         server.install_provider(Resolved {
             client: mock.clone(),
             model: "test".into(),
@@ -636,9 +630,9 @@ async fn boot_with_workers(workers: i32, replies: usize) -> (tempfile::TempDir, 
         },
     )
     .await;
-    let model = Arc::new(jeeves_infra::provider::mock::Mock::new(
+    let model = Arc::new(jeeves_provider::mock::Mock::new(
         (0..replies)
-            .map(|_| jeeves_infra::provider::mock::Mock::text("Produced."))
+            .map(|_| jeeves_provider::mock::Mock::text("Produced."))
             .collect(),
     ));
     server.install_provider(Resolved {

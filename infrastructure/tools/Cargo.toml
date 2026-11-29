@@ -1,0 +1,35 @@
+[package]
+name = "jeeves-tools"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What Jeeves can do: the model reads the schema, Rust does the work."
+
+[lib]
+name = "jeeves_tools"
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+anyhow.workspace = true
+base64 = "0.22"
+chrono.workspace = true
+jeeves-engine.workspace = true
+jeeves-memory.workspace = true
+jeeves-protocol.workspace = true
+jeeves-provider.workspace = true
+jeeves-state.workspace = true
+jeeves-workspace.workspace = true
+jsonschema.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

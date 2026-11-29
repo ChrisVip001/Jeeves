@@ -5,12 +5,26 @@ members = [
     "protocol/noop-macros",
     "protocol/settings",
     "engine/kernel",
+    "engine/loop",
+    "engine/agent",
+    "engine/verification",
+    "engine/capability",
     "engine/runtime",
+    "engine/harness",
     "infrastructure/config",
+    "infrastructure/workspace",
     "infrastructure/storage",
-    "infrastructure/platform",
-    "capabilities",
+    "infrastructure/providers",
+    "infrastructure/memory",
+    "infrastructure/tools",
+    "infrastructure/mcp",
+    "infrastructure/connectors",
+    "capabilities/research",
+    "capabilities/research-pack",
+    "capabilities/document-pack",
+    "capabilities/records-pack",
     "applications/assistant",
+    "applications/ops",
     "applications/engine-local",
     "applications/engine-server",
     "evaluation/runner",
@@ -65,12 +79,26 @@ jeeves-protocol-noop-macros = { path = "protocol/noop-macros" }
 jeeves-settings = { path = "protocol/settings" }
 jeeves-protocol = { path = "protocol" }
 jeeves-engine = { path = "engine/kernel" }
+jeeves-loop = { path = "engine/loop" }
+jeeves-agent = { path = "engine/agent" }
+jeeves-verification = { path = "engine/verification" }
+jeeves-capability = { path = "engine/capability" }
 jeeves-runtime = { path = "engine/runtime" }
+jeeves-harness = { path = "engine/harness" }
 jeeves-config = { path = "infrastructure/config" }
+jeeves-workspace = { path = "infrastructure/workspace" }
 jeeves-state = { path = "infrastructure/storage" }
-jeeves-infra = { path = "infrastructure/platform" }
-jeeves-capabilities = { path = "capabilities" }
+jeeves-provider = { path = "infrastructure/providers" }
+jeeves-memory = { path = "infrastructure/memory" }
+jeeves-tools = { path = "infrastructure/tools" }
+jeeves-mcp = { path = "infrastructure/mcp" }
+jeeves-connector = { path = "infrastructure/connectors" }
+jeeves-research = { path = "capabilities/research" }
+jeeves-research-pack = { path = "capabilities/research-pack" }
+jeeves-document-pack = { path = "capabilities/document-pack" }
+jeeves-records-pack = { path = "capabilities/records-pack" }
 jeeves-assistant = { path = "applications/assistant" }
+jeeves-ops = { path = "applications/ops" }
 jeeves-engine-local = { path = "applications/engine-local" }
 jeeves-app-server = { path = "applications/engine-server" }
 jeeves-eval = { path = "evaluation/runner" }

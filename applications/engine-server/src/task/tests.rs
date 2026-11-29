@@ -9,12 +9,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jeeves_config::Settings;
-use jeeves_infra::provider::mock::Mock;
-use jeeves_infra::provider::{Message, Resolved, Role};
 use jeeves_protocol::{
     JsonRpcMessage, JsonRpcRequest, RequestId, ServerNotification, TaskEnvelope, TurnStartParams,
     codes,
 };
+use jeeves_provider::mock::Mock;
+use jeeves_provider::{Message, Resolved, Role};
 use serde_json::json;
 use tokio::sync::mpsc;
 
@@ -43,7 +43,7 @@ async fn boot_with(mock: Option<Arc<Mock>>, plan_enabled: bool) -> (Server, Path
     .await;
     if let Some(mock) = mock {
         server.set_resolved(Some(Resolved {
-            context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
+            context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
             vision: false,
             provider_id: "mock".to_string(),
             client: mock,
@@ -345,7 +345,7 @@ async fn suspending_keeps_the_checkpoint_and_resuming_continues_it() {
         Message::user_text("watch the server for me for three days"),
         Message {
             role: Role::Assistant,
-            content: vec![jeeves_infra::provider::ContentBlock::Text {
+            content: vec![jeeves_provider::ContentBlock::Text {
                 text: "note it down first".to_string(),
             }],
         },
@@ -1342,7 +1342,7 @@ async fn observation_write_failures_stop_before_continuation_and_keep_known_spen
         .fetch_one(&server.pool)
         .await
         .unwrap();
-        let observation = jeeves_runtime::measurement::observe_round(
+        let observation = jeeves_harness::measurement::observe_round(
             &server.pool,
             &turn_id,
             &round_id,
@@ -1356,7 +1356,7 @@ async fn observation_write_failures_stop_before_continuation_and_keep_known_spen
             .await
             .unwrap();
         let run = server.runs.for_turn(&turn_id).await.unwrap().unwrap();
-        let recorder = jeeves_runtime::verification::observe::Recorder {
+        let recorder = jeeves_verification::observe::Recorder {
             steps: &server.steps,
             artifacts: &server.artifacts,
             events: &server.events,
@@ -1387,7 +1387,7 @@ async fn failed_model_round_charges_checkpoint_once_and_retains_accounting_fault
                 "write_file",
                 json!({"path":"report.md","content":"Completed before provider failure."}),
             )),
-            Err(jeeves_infra::provider::ProviderError::Api(
+            Err(jeeves_provider::ProviderError::Api(
                 "Injected provider failure".into(),
             )),
         ]));

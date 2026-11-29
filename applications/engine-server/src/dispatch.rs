@@ -340,18 +340,18 @@ async fn dispatch(
                 .source
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| "user".to_string());
-            let bundle = jeeves_infra::memory::bundle::Bundle::new(&server.settings().home);
-            let change = jeeves_infra::memory::store::Change::Remember {
+            let bundle = jeeves_memory::bundle::Bundle::new(&server.settings().home);
+            let change = jeeves_memory::store::Change::Remember {
                 subject: &p.subject,
                 content: &p.content,
                 source: &source,
                 kind: "fact",
             };
-            let row = match jeeves_infra::memory::store::apply(&server.facts, &bundle, change)
+            let row = match jeeves_memory::store::apply(&server.facts, &bundle, change)
                 .await
                 .map_err(internal)?
             {
-                jeeves_infra::memory::store::Outcome::Remembered { row, .. } => row,
+                jeeves_memory::store::Outcome::Remembered { row, .. } => row,
                 _ => unreachable!("Remember answers Remembered"),
             };
             respond(MemoryRememberResponse { fact: to_fact(row) })
@@ -359,15 +359,15 @@ async fn dispatch(
 
         methods::MEMORY_FORGET => {
             let p: MemoryForgetParams = parse(params, method)?;
-            let bundle = jeeves_infra::memory::bundle::Bundle::new(&server.settings().home);
-            let change = jeeves_infra::memory::store::Change::ForgetSubject {
+            let bundle = jeeves_memory::bundle::Bundle::new(&server.settings().home);
+            let change = jeeves_memory::store::Change::ForgetSubject {
                 subject: &p.subject,
             };
-            let removed = match jeeves_infra::memory::store::apply(&server.facts, &bundle, change)
+            let removed = match jeeves_memory::store::apply(&server.facts, &bundle, change)
                 .await
                 .map_err(internal)?
             {
-                jeeves_infra::memory::store::Outcome::Forgot(removed) => removed,
+                jeeves_memory::store::Outcome::Forgot(removed) => removed,
                 _ => unreachable!("ForgetSubject answers Forgot"),
             };
             respond(MemoryForgetResponse {
@@ -604,7 +604,7 @@ async fn dispatch(
                 data: None,
             })?)
         }
-        methods::CONNECTOR_CATALOG => respond(jeeves_infra::mcp::manifest::catalog()),
+        methods::CONNECTOR_CATALOG => respond(jeeves_mcp::manifest::catalog()),
         methods::RESPONSIBILITY_PREPARE => respond(crate::responsibility::prepare(
             parse(params, method)?,
             chrono::Utc::now(),

@@ -8,7 +8,7 @@
 //! Needs a real key. Without one the whole judge skips with an honest note — it scores, it doesn't block release.
 
 use anyhow::Result;
-use jeeves_infra::provider::{CreateRequest, Message, Provider};
+use jeeves_provider::{CreateRequest, Message, Provider};
 
 use crate::scenario::JudgeScenario;
 

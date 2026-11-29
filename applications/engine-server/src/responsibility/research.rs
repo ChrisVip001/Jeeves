@@ -71,12 +71,7 @@ pub(super) async fn evidence(
         .and_then(|task| task.cwd)
         .context("Research task or its workspace is unavailable")?;
     tokio::task::spawn_blocking(move || {
-        jeeves_capabilities::research::verified_summary(
-            &PathBuf::from(root),
-            &sources,
-            at,
-            lookback_days,
-        )
+        jeeves_research::verified_summary(&PathBuf::from(root), &sources, at, lookback_days)
     })
     .await?
     .map_err(anyhow::Error::msg)

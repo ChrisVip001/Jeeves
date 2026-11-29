@@ -13,8 +13,8 @@
 use std::path::Path;
 
 use anyhow::Result;
-use jeeves_infra::mcp::oauth;
-use jeeves_infra::mcp::server::MemoryServer;
+use jeeves_mcp::oauth;
+use jeeves_mcp::server::MemoryServer;
 
 pub async fn run(home: &Path, args: &[String]) -> Result<()> {
     let config_path = home.join("mcp.json");

@@ -1,5 +1,5 @@
-use crate::workspace::FileMeasurement;
 use crate::{NewTask, Tasks, verification::Verifications};
+use jeeves_workspace::FileMeasurement;
 
 #[tokio::test]
 async fn receipts_bind_versions_roll_back_with_checks_and_follow_reverted_content() {

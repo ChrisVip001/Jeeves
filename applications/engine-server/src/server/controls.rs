@@ -1,8 +1,8 @@
 use crate::{ActiveTurn, EventSink, FollowUp, Server, approval};
 use anyhow::Result;
-use jeeves_infra::tools::approval::RememberTarget;
+use jeeves_loop::{Interrupt, Steering};
 use jeeves_protocol::{RememberScope, SettingsPatch};
-use jeeves_runtime::agent_loop::{Interrupt, Steering};
+use jeeves_tools::approval::RememberTarget;
 use std::sync::{Arc, Mutex};
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -48,7 +48,7 @@ impl Server {
         &self,
         turn_id: &str,
         sink: &EventSink,
-    ) -> Option<Arc<dyn jeeves_infra::tools::approval::ApprovalBroker>> {
+    ) -> Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>> {
         let settings = self.settings();
         if settings.approval != "on-request" {
             return None;
@@ -60,7 +60,7 @@ impl Server {
         &self,
         turn_id: &str,
         sink: &EventSink,
-    ) -> Option<Arc<dyn jeeves_infra::tools::approval::ApprovalBroker>> {
+    ) -> Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>> {
         let settings = self.settings();
         Some(Arc::new(approval::Bridge {
             pending: self.approvals.clone(),

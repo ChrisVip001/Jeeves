@@ -1,0 +1,30 @@
+[package]
+name = "jeeves-memory"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Two agents that manage memory: the retrieval gate (should it look?) and consolidation (what to keep)."
+
+[lib]
+name = "jeeves_memory"
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+jeeves-provider.workspace = true
+jeeves-state.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+sqlx.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

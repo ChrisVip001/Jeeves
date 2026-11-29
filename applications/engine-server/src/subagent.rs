@@ -22,9 +22,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 use jeeves_config::Settings;
-use jeeves_infra::provider::Resolved;
-use jeeves_infra::tools::{BoxFut, ToolRegistry, subagent::SubagentRunner};
+use jeeves_provider::Resolved;
 use jeeves_state::{Chat, Episodes, Facts};
+use jeeves_tools::{BoxFut, ToolRegistry, subagent::SubagentRunner};
 use serde_json::Value;
 
 /// Per-loop cost budget for a subagent.
@@ -43,7 +43,7 @@ pub(crate) struct Delegated {
     /// Settings and model handles shared with `Server` (read at runtime; see module docs).
     pub(crate) settings: Arc<RwLock<Settings>>,
     pub(crate) resolved: Arc<RwLock<Option<Resolved>>>,
-    pub(crate) catalog: Arc<jeeves_infra::provider::catalog::Catalog>,
+    pub(crate) catalog: Arc<jeeves_provider::catalog::Catalog>,
 }
 
 /// What gets fed to the subagent this time.
@@ -51,7 +51,7 @@ struct Prompt {
     /// The stable half, passed through to the loop untouched so the cache boundary holds.
     system_prefix: Option<String>,
     system: String,
-    history: Vec<jeeves_infra::provider::Message>,
+    history: Vec<jeeves_provider::Message>,
     user_message: String,
 }
 
@@ -60,20 +60,20 @@ struct Prompt {
 async fn run_child(
     resolved: &Resolved,
     tools: &ToolRegistry,
-    ctx: jeeves_infra::tools::ToolCtx,
+    ctx: jeeves_tools::ToolCtx,
     prompt: Prompt,
-    budget: jeeves_runtime::agent_loop::budget::ToolResultBudget,
+    budget: jeeves_loop::budget::ToolResultBudget,
     context_window: u32,
     output_ceiling: i32,
-) -> anyhow::Result<jeeves_runtime::agent_loop::LoopResult> {
-    let prompt_overhead = jeeves_infra::provider::tokens::estimate_text(&prompt.system)
+) -> anyhow::Result<jeeves_loop::LoopResult> {
+    let prompt_overhead = jeeves_provider::tokens::estimate_text(&prompt.system)
         + prompt
             .system_prefix
             .as_deref()
-            .map(jeeves_infra::provider::tokens::estimate_text)
+            .map(jeeves_provider::tokens::estimate_text)
             .unwrap_or(0)
-        + jeeves_infra::provider::tokens::estimate_tools(&tools.schemas());
-    jeeves_runtime::agent_loop::run(jeeves_runtime::agent_loop::Turn {
+        + jeeves_provider::tokens::estimate_tools(&tools.schemas());
+    jeeves_loop::run(jeeves_loop::Turn {
         system_prefix: prompt.system_prefix,
         client: resolved.client.as_ref(),
         model: &resolved.model,
@@ -105,13 +105,13 @@ async fn run_child(
 
 /// Squeeze the subagent's conclusion into a "schema-valid JSON string".
 fn coerce_structured(reply: &str, schema: &Value) -> Result<String, String> {
-    let Some(json) = jeeves_infra::provider::extract_json(reply) else {
+    let Some(json) = jeeves_provider::extract_json(reply) else {
         return Err("no JSON object found in the reply".to_string());
     };
     let Ok(value) = serde_json::from_str::<Value>(&json) else {
         return Err("that JSON does not parse".to_string());
     };
-    jeeves_infra::tools::validate_value(schema, &value)?;
+    jeeves_tools::validate_value(schema, &value)?;
     serde_json::to_string(&value).map_err(|e| e.to_string())
 }
 
@@ -120,7 +120,7 @@ impl SubagentRunner for Delegated {
         &self,
         task: String,
         result_schema: Option<serde_json::Value>,
-        parent: jeeves_infra::tools::ToolCtx,
+        parent: jeeves_tools::ToolCtx,
         readonly: bool,
     ) -> BoxFut {
         let tools = self.tools.clone();
@@ -152,7 +152,7 @@ impl SubagentRunner for Delegated {
             let tools = crate::connector_settings::apply(&home, &mcp.apply(&tools));
 
             let child_tools = crate::enabled_tools(&tools, &settings)
-                .without(jeeves_infra::tools::subagent::NAME)
+                .without(jeeves_tools::subagent::NAME)
                 .without("todo_write");
             let child_tools = if readonly {
                 child_tools.readonly()

@@ -3,8 +3,8 @@
 //! A turn snapshots its table when it starts, so a rebuild never changes a turn in flight.
 //! Rebuilds are announced on stderr with the tools added and removed; they are never silent.
 
-use jeeves_infra::mcp::McpClient;
-use jeeves_infra::tools::ToolRegistry;
+use jeeves_mcp::McpClient;
+use jeeves_tools::ToolRegistry;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -23,9 +23,9 @@ pub(crate) fn fingerprint(home: &Path) -> String {
         .iter()
         .map(|path| {
             let mut contents = std::fs::read_to_string(path).unwrap_or_default();
-            if let Ok(config) = jeeves_infra::mcp::config::Config::parse(&contents) {
+            if let Ok(config) = jeeves_mcp::config::Config::parse(&contents) {
                 for spec in config.servers {
-                    if let Some(file @ jeeves_infra::mcp::manifest::ManifestSource::File(_)) =
+                    if let Some(file @ jeeves_mcp::manifest::ManifestSource::File(_)) =
                         spec.manifest
                     {
                         let current = file.load(path.parent().unwrap_or(home));
@@ -44,7 +44,7 @@ pub(crate) fn fingerprint(home: &Path) -> String {
 
 pub(crate) fn config_paths(home: &Path) -> Vec<std::path::PathBuf> {
     let extra = std::env::var_os("JEEVES_MCP_CONFIG");
-    jeeves_infra::mcp::config::config_paths_for(home, extra.as_deref())
+    jeeves_mcp::config::config_paths_for(home, extra.as_deref())
 }
 
 /// `(added, removed)` between two name lists, each sorted.
@@ -247,7 +247,7 @@ for line in sys.stdin:
         let live = McpLive::new(McpClient::connect_home(home).await, home, &mut base);
         assert!(base.get("demo_ping").is_some());
         for enabled in [false, true] {
-            jeeves_infra::mcp::config::edit(home, |cfg| {
+            jeeves_mcp::config::edit(home, |cfg| {
                 cfg.servers[0].tool_switches.insert("ping".into(), enabled);
                 Ok(())
             })
@@ -255,10 +255,7 @@ for line in sys.stdin:
             live.refresh(home).await.unwrap();
             let table = live.apply(&base);
             assert_eq!(table.get("demo_ping").is_some(), enabled);
-            assert_eq!(
-                table.effect("demo_ping"),
-                jeeves_infra::tools::ToolEffect::Write
-            );
+            assert_eq!(table.effect("demo_ping"), jeeves_tools::ToolEffect::Write);
         }
         live.close().await;
     }
@@ -275,7 +272,7 @@ for line in sys.stdin:
         std::fs::write(&sidecar, r#"{"category":"other","tools":{"ping":{}}}"#).unwrap();
         let mut base = ToolRegistry::new();
         let live = McpLive::new(McpClient::connect_home(home).await, home, &mut base);
-        use jeeves_infra::tools::ToolEffect;
+        use jeeves_tools::ToolEffect;
         assert_eq!(base.effect("fake_ping"), ToolEffect::Write);
         assert!(base.get("fake_ping").is_some());
         std::fs::write(

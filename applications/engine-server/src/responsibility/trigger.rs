@@ -16,7 +16,7 @@ fn utc(value: i64) -> Result<DateTime<Utc>> {
     DateTime::from_timestamp_millis(value).context("Time is out of range")
 }
 
-pub(super) use jeeves_capabilities::records_pack::slug;
+pub(super) use jeeves_records_pack::slug;
 
 pub(super) fn validate(trigger: &Trigger, now: DateTime<Utc>, expiry: i64) -> Result<()> {
     match trigger {

@@ -1,7 +1,7 @@
 //! Human-owned configuration for native connectors.
 pub(crate) mod publish;
 
-use jeeves_infra::connectors::config::{self, ConnectorConfig, MailSecurity, MailServer};
+use jeeves_connector::config::{self, ConnectorConfig, MailSecurity, MailServer};
 use jeeves_protocol::{
     CalendarConnectorSettings, ConnectorSettingsResponse, ConnectorSettingsSaveParams,
     EmailConnectorSettings, MailConnectorSecurity, MailConnectorServer,
@@ -10,14 +10,14 @@ use serde_json::{Value, json};
 use std::{io::Write, path::Path};
 
 pub(crate) fn register_native(
-    registry: &mut jeeves_infra::tools::ToolRegistry,
+    registry: &mut jeeves_tools::ToolRegistry,
     id: &str,
-    tool: jeeves_infra::tools::Tool,
+    tool: jeeves_tools::Tool,
 ) {
-    let effect = jeeves_infra::mcp::manifest::builtin(id).tools[&tool.name].effect;
+    let effect = jeeves_mcp::manifest::builtin(id).tools[&tool.name].effect;
     registry.bind_connector(
         tool.name.clone(),
-        jeeves_infra::tools::evidence::Origin {
+        jeeves_tools::evidence::Origin {
             contract: id.into(),
             version: String::new(),
             artifact: None,
@@ -33,10 +33,7 @@ pub(crate) fn register_native(
 
 /// Rebuild the built-in connector portion of a tool snapshot from the complete validated
 /// configuration. Old snapshots are untouched; invalid config disables all of these tools.
-pub(crate) fn apply(
-    home: &Path,
-    base: &jeeves_infra::tools::ToolRegistry,
-) -> jeeves_infra::tools::ToolRegistry {
+pub(crate) fn apply(home: &Path, base: &jeeves_tools::ToolRegistry) -> jeeves_tools::ToolRegistry {
     let mut tools = base.clone();
     for name in ["calendar_list", "email_read", "email_send", "feishu_send"] {
         tools = tools.without(name);
@@ -47,29 +44,25 @@ pub(crate) fn apply(
                 register_native(
                     &mut tools,
                     "calendar",
-                    jeeves_infra::connectors::calendar::calendar_list_tool(c),
+                    jeeves_connector::calendar::calendar_list_tool(c),
                 );
             }
             if let Some(e) = config.email {
                 register_native(
                     &mut tools,
                     "email",
-                    jeeves_infra::connectors::email::email_read_tool(e.clone()),
+                    jeeves_connector::email::email_read_tool(e.clone()),
                 );
                 if !e.allow_recipients.is_empty() {
                     register_native(
                         &mut tools,
                         "email",
-                        jeeves_infra::connectors::email::email_send_tool(e),
+                        jeeves_connector::email::email_send_tool(e),
                     );
                 }
             }
             if let Some(f) = config.feishu.filter(|f| !f.allow_recipients.is_empty()) {
-                register_native(
-                    &mut tools,
-                    "feishu",
-                    jeeves_infra::connectors::feishu_send_tool(f),
-                );
+                register_native(&mut tools, "feishu", jeeves_connector::feishu_send_tool(f));
             }
         }
         Err(_) => eprintln!(
@@ -271,7 +264,7 @@ mod tests {
     #[test]
     fn new_turn_observes_connector_changes_and_held_table_is_unchanged() {
         let dir = tempfile::tempdir().unwrap();
-        let base = jeeves_infra::tools::ToolRegistry::new();
+        let base = jeeves_tools::ToolRegistry::new();
         let held = apply(dir.path(), &base);
         save(
             dir.path(),

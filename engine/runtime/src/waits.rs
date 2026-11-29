@@ -1,6 +1,6 @@
 //! Durable human controls and wake decisions for an admitted general task.
 use anyhow::{Context, Result, ensure};
-use jeeves_infra::provider::Message;
+use jeeves_provider::Message;
 use jeeves_state::{
     CheckpointRow, Checkpoints, TaskRow, TaskStatus, Tasks,
     external_waits::{ExternalWaits, INPUT_WAIT_REASON, InputCondition, InputWait},

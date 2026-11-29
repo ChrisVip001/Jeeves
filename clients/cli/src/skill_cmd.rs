@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use jeeves_infra::memory::install as installer;
-use jeeves_infra::memory::skills;
+use jeeves_memory::install as installer;
+use jeeves_memory::skills;
 
 pub async fn run(home: &Path, args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
@@ -168,7 +168,7 @@ fn dirs_home() -> Result<PathBuf> {
 
 /// Update per index: parse index → fetch each entry → validate → compare versions
 /// → backup + atomic replace. Fetching, validating and replacing live in
-/// `jeeves_infra::memory::install`; this only finds the index and wires up the network.
+/// `jeeves_memory::install`; this only finds the index and wires up the network.
 async fn update(home: &Path, index_arg: Option<&str>) -> Result<()> {
     let default_index = home.join("skills").join("index.json");
     let source = index_arg

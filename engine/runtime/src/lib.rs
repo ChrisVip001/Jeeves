@@ -1,33 +1,19 @@
-//! Execution runtime: ReAct/Workflow harnesses, planning agent, turn loop, and verification.
-pub mod agent;
-pub mod agent_loop;
+//! Deterministic runtime control: lifecycle, checkpoints, recovery, permissions, and metering.
 pub mod checkpoint;
+pub mod command_check;
+pub mod contract;
+pub mod input;
+pub mod lifecycle;
 pub mod meter;
 pub mod model;
 pub mod permissions;
-mod round;
-mod round_ledger;
-pub mod tools;
-pub mod verification;
-pub use crate::verification::verify::CommandRunner;
-pub use round::{Reasoning, Round, RoundResult, budget_tokens};
-pub mod capability_pack;
-pub mod command_check;
-pub mod contract;
-pub mod driver;
-pub mod evidence_scope;
-pub mod harness;
-pub mod input;
-pub mod judge;
-pub mod lifecycle;
-pub mod measurement;
-pub mod planning;
-mod progress;
-pub mod public_research;
 pub mod recovery;
 pub mod restore;
 pub mod revisions;
 pub mod runtime_engine;
 pub mod settlement;
+pub mod tools;
 pub mod triggers;
 pub mod waits;
+
+pub use jeeves_verification::verify::{CommandRunner, SourceCheckFn};

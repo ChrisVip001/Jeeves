@@ -112,10 +112,8 @@ impl Server {
             .read()
             .expect("the settings lock should not be poisoned")
             .clone();
-        let catalog = Arc::new(jeeves_infra::provider::catalog::Catalog::load(
-            &snapshot.home,
-        ));
-        let resolved = match jeeves_infra::provider::resolve_with(&snapshot, &catalog) {
+        let catalog = Arc::new(jeeves_provider::catalog::Catalog::load(&snapshot.home));
+        let resolved = match jeeves_provider::resolve_with(&snapshot, &catalog) {
             Ok(resolved) => Some(resolved),
             Err(reason) => {
                 eprintln!("(jeeves) no model configured yet, turn/* unavailable — {reason}");
@@ -123,10 +121,10 @@ impl Server {
             }
         };
         let resolved = Arc::new(RwLock::new(resolved));
-        jeeves_infra::memory::skills::seed_default_skills(&snapshot.home);
+        jeeves_memory::skills::seed_default_skills(&snapshot.home);
         {
-            let mut loader = jeeves_infra::memory::skills::SkillLoader::new(
-                jeeves_infra::memory::skills::SkillLoader::dirs_for(&snapshot.home),
+            let mut loader = jeeves_memory::skills::SkillLoader::new(
+                jeeves_memory::skills::SkillLoader::dirs_for(&snapshot.home),
             );
             for (skill, missing) in loader.dangling_dependencies() {
                 eprintln!(
@@ -147,7 +145,7 @@ impl Server {
             );
         }
 
-        let notifier = jeeves_infra::tools::notify::load(&snapshot.home, snapshot.notify_enabled);
+        let notifier = jeeves_tools::notify::load(&snapshot.home, snapshot.notify_enabled);
         let approval_log = jeeves_state::Approvals::new(pool.clone());
         let grants = jeeves_state::Grants::new(pool.clone());
         match jeeves_state::responsibility_runs::recover(&pool).await {
@@ -231,11 +229,11 @@ impl Server {
         let usage = jeeves_state::Usage::new(pool.clone());
         let checkpoints = jeeves_state::Checkpoints::new(pool.clone());
 
-        let todo = Arc::new(jeeves_infra::tools::todo::TodoBoard::new());
-        tools.register(jeeves_infra::tools::todo::todo_write(todo.clone()));
+        let todo = Arc::new(jeeves_tools::todo::TodoBoard::new());
+        tools.register(jeeves_tools::todo::todo_write(todo.clone()));
 
         {
-            tools.register_exclusive(jeeves_infra::tools::subagent::delegate_task(Arc::new(
+            tools.register_exclusive(jeeves_tools::subagent::delegate_task(Arc::new(
                 subagent::Delegated {
                     tools: Arc::new(tools.clone()),
                     mcp: mcp.clone(),

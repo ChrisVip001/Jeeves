@@ -1,6 +1,6 @@
 //! Bind a model tool call to the live task run that owns it.
 use anyhow::{Result, anyhow};
-use jeeves_infra::tools::ToolCtx;
+use jeeves_tools::ToolCtx;
 use sqlx::SqlitePool;
 
 /// Resolve the task for a model tool's run id. The SQL is the single definition of "active"

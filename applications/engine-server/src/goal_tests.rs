@@ -6,15 +6,15 @@
 use std::sync::Arc;
 
 use jeeves_config::Settings;
-use jeeves_infra::provider::Resolved;
-use jeeves_infra::provider::mock::Mock;
 use jeeves_protocol::{RequestId, ServerNotification, TurnStartParams};
+use jeeves_provider::Resolved;
+use jeeves_provider::mock::Mock;
 
 use crate::{EventSink, Server};
 
 fn resolved_with(mock: Arc<Mock>) -> Resolved {
     Resolved {
-        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
         vision: false,
         provider_id: "mock".to_string(),
         client: mock,
@@ -81,7 +81,7 @@ async fn a_self_contradicting_judgement_counts_as_not_done() {
         r#"{"ok": true, "impossible": true, "reason": "cannot say"}"#,
     )]));
     let resolved = resolved_with(mock);
-    let judgement = jeeves_runtime::judge::judge(&resolved, "goal", "conversation")
+    let judgement = jeeves_harness::judge::judge(&resolved, "goal", "conversation")
         .await
         .expect("it was judged");
     assert!(!judgement.ok && !judgement.impossible, "{judgement:?}");
@@ -95,7 +95,7 @@ async fn a_self_contradicting_judgement_counts_as_not_done() {
 async fn a_judge_that_does_not_answer_json_is_an_error() {
     let mock = Arc::new(Mock::new(vec![Mock::text("I think that is about enough")]));
     let resolved = resolved_with(mock);
-    let outcome = jeeves_runtime::judge::judge(&resolved, "goal", "conversation").await;
+    let outcome = jeeves_harness::judge::judge(&resolved, "goal", "conversation").await;
     assert!(outcome.is_err(), "no JSON means an error: {outcome:?}");
 }
 
@@ -187,7 +187,7 @@ async fn the_loop_continues_until_the_judge_is_satisfied() {
                 message
                     .content
                     .iter()
-                    .any(|block| matches!(block, jeeves_infra::provider::ContentBlock::Text { text } if text.contains("two tests are still red")))
+                    .any(|block| matches!(block, jeeves_provider::ContentBlock::Text { text } if text.contains("two tests are still red")))
             })),
         "a continuation has to feed the reason back"
     );
@@ -255,7 +255,7 @@ async fn running_out_of_rounds_is_reported_honestly() {
 #[tokio::test]
 async fn a_truncated_answer_cannot_complete_a_goal_or_reach_the_judge() {
     let mut partial = Mock::text("The report begins...");
-    partial.stop_reason = jeeves_infra::provider::StopReason::MaxTokens;
+    partial.stop_reason = jeeves_provider::StopReason::MaxTokens;
     let mock = Arc::new(Mock::new(vec![partial.clone(), partial.clone(), partial]));
     let (server, _home) = server(mock.clone(), 2).await;
     let task = server
@@ -293,7 +293,7 @@ async fn an_uncertain_effect_suspends_the_goal_before_any_model_retry() {
     ]));
     let (mut server, _home) = server(mock.clone(), 2).await;
     let mut tools = (*server.tools).clone();
-    tools.register_exclusive(jeeves_infra::tools::Tool {
+    tools.register_exclusive(jeeves_tools::Tool {
         name: "unknown_effect".into(),
         description: "test remote uncertainty".into(),
         input_schema: serde_json::json!({"type":"object"}),
@@ -336,7 +336,7 @@ async fn an_uncertain_effect_suspends_the_goal_before_any_model_retry() {
     assert_eq!(run.status, "waiting");
     let checkpoint = server.checkpoints.get(&run.id).await.unwrap().unwrap();
     assert_eq!(checkpoint.status, "suspended");
-    let messages: Vec<jeeves_infra::provider::Message> =
+    let messages: Vec<jeeves_provider::Message> =
         serde_json::from_str(&checkpoint.messages_json).unwrap();
     assert!(
         messages
@@ -344,6 +344,6 @@ async fn an_uncertain_effect_suspends_the_goal_before_any_model_retry() {
             .unwrap()
             .content
             .iter()
-            .any(|block| matches!(block, jeeves_infra::provider::ContentBlock::ToolUse { .. }))
+            .any(|block| matches!(block, jeeves_provider::ContentBlock::ToolUse { .. }))
     );
 }

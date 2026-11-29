@@ -6,8 +6,8 @@
 //! always wins. In `fixed` mode (the default, also when the routes file is absent) this whole module is transparent.
 
 use jeeves_config::routes::{RouteFile, RouteMode, TIERS, load_routes};
-use jeeves_infra::provider::{Resolved, tokens};
 use jeeves_protocol::{ErrorObject, codes};
+use jeeves_provider::{Resolved, tokens};
 
 use crate::Server;
 
@@ -87,7 +87,7 @@ pub(crate) fn profile_for_tier(
 /// The L1 classifier (the same cheap-model pattern as gate/judge): no tools, reads only the message,
 /// replies with one word. Any failure returns None (the caller keeps the L0 conclusion).
 async fn classify_tier(cheap: &Resolved, message: &str) -> Option<String> {
-    use jeeves_infra::provider::{ContentBlock, CreateRequest, Message};
+    use jeeves_provider::{ContentBlock, CreateRequest, Message};
 
     const MAX_TOKENS: i32 = 256;
     let system = "Decide whether this user message needs deep reasoning (multi-step arithmetic, long chains of derivation, complex planning, code architecture design). Everyday Q&A, tool calls and rewriting all count as chat.\nReply with one word: reasoning or chat. Nothing else.";
@@ -366,7 +366,7 @@ impl Server {
                 .expect("the secrets lock should not be poisoned");
             jeeves_config::models::apply_profile(&profile, &home, &mut *store, &mut settings);
         }
-        let resolved = jeeves_infra::provider::resolve_with(&settings, &self.catalog)
+        let resolved = jeeves_provider::resolve_with(&settings, &self.catalog)
             .map_err(|why| format!("'{profile_id}' could not be resolved: {why}"))?;
         self.route_cache
             .lock()

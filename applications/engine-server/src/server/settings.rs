@@ -1,8 +1,8 @@
 use crate::Server;
 use anyhow::Result;
 use jeeves_config::Settings;
-use jeeves_infra::provider::Resolved;
 use jeeves_protocol::{SettingsPatch, SettingsView};
+use jeeves_provider::Resolved;
 use jeeves_state::{Chat, Episodes, Facts};
 use sqlx::sqlite::SqlitePool;
 use std::sync::Arc;
@@ -14,7 +14,7 @@ impl Server {
     }
 
     /// The notifier (M3a). Used by the scheduler for job-completion delivery; None when unconfigured.
-    pub fn notifier(&self) -> Option<Arc<dyn jeeves_infra::tools::notify::Notifier>> {
+    pub fn notifier(&self) -> Option<Arc<dyn jeeves_tools::notify::Notifier>> {
         self.notifier.clone()
     }
 
@@ -43,7 +43,7 @@ impl Server {
     ///
     /// Shared with the turn's tool view (`session_view_with`) so `find_tools` in one turn and
     /// `schemas()` in the next read the same cell.
-    pub(crate) fn activation_set(&self, session_id: &str) -> jeeves_infra::tools::ActivationSet {
+    pub(crate) fn activation_set(&self, session_id: &str) -> jeeves_tools::ActivationSet {
         let mut sets = match self.activations.lock() {
             Ok(sets) => sets,
             Err(poisoned) => poisoned.into_inner(),
@@ -77,7 +77,7 @@ impl Server {
     }
 
     /// Inject a provider resolution. The injection point for eval and tests: the normal path goes
-    /// through `jeeves_infra::provider::resolve` (env vars supply the key); eval needs a scripted model to
+    /// through `jeeves_provider::resolve` (env vars supply the key); eval needs a scripted model to
     /// pin harness behavior offline and deterministically — that is when one is plugged in from outside.
     pub fn install_provider(&self, resolved: Resolved) {
         self.set_resolved(Some(resolved));
@@ -113,7 +113,7 @@ impl Server {
         let mut settings = self.settings();
         jeeves_config::apply_patch(&saved, &mut settings);
 
-        let resolved = match jeeves_infra::provider::resolve_with(&settings, &self.catalog) {
+        let resolved = match jeeves_provider::resolve_with(&settings, &self.catalog) {
             Ok(resolved) => Some(resolved),
             Err(reason) => {
                 eprintln!(

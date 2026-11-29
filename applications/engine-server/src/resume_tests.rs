@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jeeves_config::Settings;
-use jeeves_infra::provider::mock::Mock;
-use jeeves_infra::provider::{ContentBlock, Message, Resolved, Role};
 use jeeves_protocol::ServerNotification;
+use jeeves_provider::mock::Mock;
+use jeeves_provider::{ContentBlock, Message, Resolved, Role};
 use serde_json::json;
 use tokio::sync::mpsc;
 
@@ -30,7 +30,7 @@ async fn server_with_path(mock: Option<Arc<Mock>>) -> (Server, std::path::PathBu
     let server = Server::boot(pool, settings).await;
     if let Some(mock) = mock {
         server.set_resolved(Some(Resolved {
-            context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
+            context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
             vision: false,
             provider_id: "mock".to_string(),
             client: mock,
@@ -584,10 +584,10 @@ async fn recovered_goal_uses_the_shared_driver_until_satisfied() {
         )
         .await
         .unwrap();
-    jeeves_runtime::planning::record(
+    jeeves_harness::planning::record(
         &server.steps,
         "resume-goal",
-        &jeeves_runtime::agent::plan::Plan {
+        &jeeves_agent::plan::Plan {
             version: 2,
             steps: vec!["Use the restored evidence ledger".into()],
         },

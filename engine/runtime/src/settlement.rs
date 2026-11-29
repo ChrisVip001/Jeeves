@@ -23,7 +23,7 @@ pub struct Outcome<'a> {
     pub turn_id: &'a str,
     pub session_id: &'a str,
     pub run_id: Option<&'a str>,
-    pub result: &'a crate::agent_loop::LoopResult,
+    pub result: &'a jeeves_loop::LoopResult,
     pub goal_status: Option<&'a str>,
     pub goal_rounds: i32,
     pub decision: Option<TaskDecision>,
@@ -97,7 +97,7 @@ pub async fn settle(
         )
     } else if result.interrupted {
         ("abandoned", Some("interrupted by user"))
-    } else if result.stop_reason == jeeves_infra::provider::StopReason::UncertainEffect {
+    } else if result.stop_reason == jeeves_provider::StopReason::UncertainEffect {
         (
             "suspended",
             Some("Tool outcome unknown; reconcile before continuing"),
@@ -329,7 +329,7 @@ pub async fn finish_receipt(
     let summary = reply
         .map(str::trim)
         .filter(|text| !text.is_empty())
-        .map(|text| jeeves_infra::provider::truncate_chars(text, 1200));
+        .map(|text| jeeves_provider::truncate_chars(text, 1200));
     let commit=async {
         let mut tx=pool.begin_with("BEGIN IMMEDIATE").await?;
         let stale: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM trigger_executions WHERE wake_key=? AND kind='cron' AND (phase!='executing' OR lease_until<=unixepoch()))")

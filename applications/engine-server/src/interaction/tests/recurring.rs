@@ -1,9 +1,9 @@
 use super::*;
 use crate::responsibility;
 use chrono::{DateTime, Utc};
-use jeeves_infra::provider::mock::Mock;
-use jeeves_infra::tools::{Tool, ToolEffect};
 use jeeves_protocol::ResponsibilityDecision;
+use jeeves_provider::mock::Mock;
+use jeeves_tools::{Tool, ToolEffect};
 use tokio::sync::{Barrier, Notify};
 
 #[tokio::test]

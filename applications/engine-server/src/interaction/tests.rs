@@ -10,9 +10,7 @@ mod scope;
 mod web_lookup;
 use super::*;
 use crate::{Frame, Server};
-use jeeves_infra::provider::{
-    CreateRequest, CreateResponse, Provider, ProviderError, Resolved, TextSink,
-};
+use jeeves_provider::{CreateRequest, CreateResponse, Provider, ProviderError, Resolved, TextSink};
 use serde_json::json;
 use std::{
     future::Future,
@@ -43,7 +41,7 @@ impl Provider for Model {
             let has_result = r.messages.iter().any(|m| {
                 m.content
                     .iter()
-                    .any(|b| matches!(b, jeeves_infra::provider::ContentBlock::ToolResult { .. }))
+                    .any(|b| matches!(b, jeeves_provider::ContentBlock::ToolResult { .. }))
             });
             if !has_result {
                 let message = asked(&r);
@@ -54,14 +52,14 @@ impl Provider for Model {
             if is_main && !has_result {
                 let message = asked(&r);
                 if message == lookup::QUERY {
-                    return Ok(jeeves_infra::provider::mock::Mock::tool_use(
+                    return Ok(jeeves_provider::mock::Mock::tool_use(
                         "list",
                         "task",
                         json!({"action":"list"}),
                     ));
                 }
                 if let Some(task_id) = message.strip_prefix("补上来源 #") {
-                    use jeeves_infra::provider::mock::Mock;
+                    use jeeves_provider::mock::Mock;
                     let mut calls = Mock::tool_use(
                         "wrong-target",
                         "task",
@@ -91,7 +89,7 @@ impl Provider for Model {
                 } else if message == "整理下周例会议题" {
                     Some(json!([{"title":"下周例会议题","instruction":message}]))
                 } else if message == mail::INSTRUCTION {
-                    return Ok(jeeves_infra::provider::mock::Mock::tool_use(
+                    return Ok(jeeves_provider::mock::Mock::tool_use(
                         "draft",
                         "email_send",
                         json!({"to":["lin@example.test"],"subject":"会议","body":"周一见。"}),
@@ -102,35 +100,31 @@ impl Provider for Model {
                     None
                 };
                 if let Some(items) = items {
-                    return Ok(jeeves_infra::provider::mock::Mock::tool_use(
+                    return Ok(jeeves_provider::mock::Mock::tool_use(
                         "hand-off",
                         "task",
                         json!({"action":"create","items":items}),
                     ));
                 }
-                return Ok(jeeves_infra::provider::mock::Mock::text(
-                    "可以继续在主会话交流。",
-                ));
+                return Ok(jeeves_provider::mock::Mock::text("可以继续在主会话交流。"));
             }
             if r.messages.iter().any(|m| {
                 m.content
                     .iter()
-                    .any(|b| matches!(b, jeeves_infra::provider::ContentBlock::ToolResult { .. }))
+                    .any(|b| matches!(b, jeeves_provider::ContentBlock::ToolResult { .. }))
             }) {
-                return Ok(jeeves_infra::provider::mock::Mock::text("文件已生成。"));
+                return Ok(jeeves_provider::mock::Mock::text("文件已生成。"));
             }
             let text = asked(&r);
             if text.contains("生成alpha") || text.contains("生成beta") || text.contains("补充alpha")
             {
-                return Ok(jeeves_infra::provider::mock::Mock::tool_use(
+                return Ok(jeeves_provider::mock::Mock::tool_use(
                     "write-report",
                     "write_file",
                     json!({"path":"report.txt","content":text}),
                 ));
             }
-            Ok(jeeves_infra::provider::mock::Mock::text(
-                "可以继续在主会话交流。",
-            ))
+            Ok(jeeves_provider::mock::Mock::text("可以继续在主会话交流。"))
         })
     }
     fn stream(&self, r: CreateRequest, _sink: TextSink) -> Reply<'_> {

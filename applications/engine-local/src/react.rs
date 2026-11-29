@@ -1,7 +1,7 @@
 //! One provider decision consumes the committed source observation and proposes one action.
 use anyhow::{Context, Result, bail, ensure};
 use jeeves_engine::workflow::{Action, Decision, Model, ModelDecision, Usage};
-use jeeves_infra::provider::{
+use jeeves_provider::{
     ContentBlock, CreateRequest, Message, Resolved, Role, StopReason, ToolSchema,
 };
 use jeeves_runtime::model::LocalProfile;
@@ -17,7 +17,7 @@ impl React {
     /// Attach host accounting to the resolved route before the first decision.
     pub fn wrap_provider(
         mut self,
-        wrap: impl FnOnce(&Resolved) -> std::sync::Arc<dyn jeeves_infra::provider::Provider>,
+        wrap: impl FnOnce(&Resolved) -> std::sync::Arc<dyn jeeves_provider::Provider>,
     ) -> Self {
         self.resolved.client = wrap(&self.resolved);
         self

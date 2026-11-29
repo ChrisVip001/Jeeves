@@ -1,7 +1,7 @@
 //! A task restores the model route that received its input, with only still-authorized backups.
 use crate::Server;
 use anyhow::{Context, Result, ensure};
-use jeeves_infra::provider::Resolved;
+use jeeves_provider::Resolved;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]

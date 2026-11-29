@@ -52,7 +52,7 @@ jeeves engine read inventory-01
 
 工作台在 `task/create` 指定 `capabilityPack`，独立命令在 `general start` 指定 `--capability-pack ID`。用 `evidenceReads` 或 `--evidence-reads` 显式授权全部映射调用，多给的授权不进入能力包的工具视图。升级时安装新版声明并切换 `active`，保留仍准许旧任务使用的版本；删除对应版本即撤回。恢复时核对交办版本的摘要、规则、映射及来源凭据。交付前再核对原版本仍注册、原 Run 的每个映射调用都有成功读取结果。缺少读取记录或原版本无法核实时，任务停下来等待核对。
 
-内置的 `public-research` 从交办者取得网页授权。需要定制时，把[随程序发布的注册文件](../capabilities/public-research.json)复制到能力包目录，保持 `sources` 为空。每个版本可用 `maxQuoteChars` 将引文长度上限设为 4 至 1000 个字符，默认 1000。新引文与恢复的引文均受此限制。长期任务保留原始问题、授权、工具身份和版本摘要。交付前适配器从完整读取回执重新生成报告，并对照保存的正文核对引文。缺少原授权的历史任务保留供查阅，继续取证需要重新交办。[研究指令](guide.zh.md#13-公开研究)
+内置的 `public-research` 从交办者取得网页授权。需要定制时，把[随程序发布的注册文件](../capabilities/research-pack/public-research.json)复制到能力包目录，保持 `sources` 为空。每个版本可用 `maxQuoteChars` 将引文长度上限设为 4 至 1000 个字符，默认 1000。新引文与恢复的引文均受此限制。长期任务保留原始问题、授权、工具身份和版本摘要。交付前适配器从完整读取回执重新生成报告，并对照保存的正文核对引文。缺少原授权的历史任务保留供查阅，继续取证需要重新交办。[研究指令](guide.zh.md#13-公开研究)
 
 ```sh
 jeeves engine general start note-01 PROFILE '用已配置的投递工具向测试收件箱提交一条库存通知'

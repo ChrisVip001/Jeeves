@@ -1,6 +1,6 @@
 //! Ledger writer tests for entry order and spill files.
 
-use jeeves_infra::provider::{ContentBlock, Message, Role};
+use jeeves_provider::{ContentBlock, Message, Role};
 
 use crate::ledger_writer::{LedgerSink, entries_for_turn};
 

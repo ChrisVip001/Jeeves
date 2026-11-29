@@ -102,10 +102,10 @@ mod image_meta_tests;
 mod subagent_tests;
 
 use jeeves_config::Settings;
-use jeeves_infra::provider::Resolved;
-use jeeves_infra::tools::ToolRegistry;
-use jeeves_runtime::agent_loop::{Interrupt, Steering};
+use jeeves_loop::{Interrupt, Steering};
+use jeeves_provider::Resolved;
 use jeeves_state::{Chat, Episodes, Facts};
+use jeeves_tools::ToolRegistry;
 use sqlx::sqlite::SqlitePool;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -177,7 +177,7 @@ pub struct Server {
     /// tool-results boundary — the fresh process resumes instead of replaying finished tools.
     pub(crate) checkpoints: jeeves_state::Checkpoints,
     /// Notifier (M3a): a side path; None when unconfigured.
-    pub(crate) notifier: Option<Arc<dyn jeeves_infra::tools::notify::Notifier>>,
+    pub(crate) notifier: Option<Arc<dyn jeeves_tools::notify::Notifier>>,
     /// Approval audit ledger (M3b): who asked, and how it turned out.
     pub(crate) approval_log: jeeves_state::Approvals,
     pub(crate) settings: Arc<RwLock<Settings>>,
@@ -204,9 +204,9 @@ pub struct Server {
     pub(crate) mcp: Arc<server::mcp_live::McpLive>,
     /// Session -> todo list (see todo.rs in jeeves-tools). Injected into the system prompt every turn,
     /// so it does not depend on history and compaction cannot wash it away.
-    pub(crate) todo: Arc<jeeves_infra::tools::todo::TodoBoard>,
+    pub(crate) todo: Arc<jeeves_tools::todo::TodoBoard>,
     /// Background job table (switched on/off together with `JEEVES_EXEC`).
-    pub(crate) jobs: Option<Arc<dyn jeeves_infra::tools::jobs::JobRegistry>>,
+    pub(crate) jobs: Option<Arc<dyn jeeves_tools::jobs::JobRegistry>>,
     /// Long tasks (migration 0014, rebuilt in 0017): identity, status, acceptance, budget,
     /// spent. Human-only switches live in task.rs; the goal loop is the engine that drives rounds.
     pub(crate) tasks: jeeves_state::Tasks,
@@ -235,7 +235,7 @@ pub struct Server {
     pub(crate) route_cache: Arc<std::sync::Mutex<std::collections::HashMap<String, Resolved>>>,
     /// The merged model catalog (built-in table + `<home>/models-catalog.json`), loaded
     /// once at boot. `model/save` validates against it; `model/list` shows it.
-    pub(crate) catalog: Arc<jeeves_infra::provider::catalog::Catalog>,
+    pub(crate) catalog: Arc<jeeves_provider::catalog::Catalog>,
     /// One **write-section lock** per session: the serialisation point for a turn's
     /// write sections (history append / consolidation / compaction). Model-call
     /// sections never hold it — that would stall the session and keep interrupt out.
@@ -256,7 +256,7 @@ pub struct Server {
     /// result is read in the next, so a fresh set every turn would make the model rediscover
     /// the same tool on every message. In memory on purpose — a restarted server asks the
     /// model to search again, which is honest and cheap; a stale table on disk is neither.
-    pub(crate) activations: Arc<Mutex<HashMap<String, jeeves_infra::tools::ActivationSet>>>,
+    pub(crate) activations: Arc<Mutex<HashMap<String, jeeves_tools::ActivationSet>>>,
     /// Capability cards, cached in memory for 60 seconds each.
     pub(crate) capabilities: capability::Cards,
     /// Action grants and durable pending approvals (migration 0003).

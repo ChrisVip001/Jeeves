@@ -1,5 +1,5 @@
 use super::*;
-use jeeves_infra::provider::mock::Mock;
+use jeeves_provider::mock::Mock;
 use std::path::Path;
 
 const REQUEST: &str =

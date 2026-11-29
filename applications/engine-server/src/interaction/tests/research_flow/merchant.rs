@@ -139,7 +139,7 @@ async fn deep(server: &Server, date: &str, timeout: Duration) -> (String, usize)
             .fetch_one(&server.pool)
             .await
             .unwrap();
-    let (reply, complete) = jeeves_capabilities::research_pack::render_saved(&raw).unwrap();
+    let (reply, complete) = jeeves_research_pack::render_saved(&raw).unwrap();
     assert!(!complete);
     assert_unresolved(&reply);
     (reply, observations)
@@ -203,10 +203,10 @@ async fn live_merchant_catalog_stays_unresolved_in_both_research_modes() {
 fn install_live_model_pages(server: &mut Server) -> Arc<Mutex<Vec<String>>> {
     let reads = Arc::new(Mutex::new(Vec::new()));
     let trace = reads.clone();
-    let handler: jeeves_infra::tools::Handler = Arc::new(move |_, args| {
+    let handler: jeeves_tools::Handler = Arc::new(move |_, args| {
         let trace = trace.clone();
         Box::pin(async move {
-            let url = jeeves_infra::tools::require_str(&args, "url")?;
+            let url = jeeves_tools::require_str(&args, "url")?;
             let body = match url.as_str() {
                 PRODUCT => {
                     "RÅSKOG 拉斯克\n货号205.867.88\n手推车，白色，35x45x77 厘米\n网站标价 ¥179.00"
@@ -218,7 +218,7 @@ fn install_live_model_pages(server: &mut Server) -> Arc<Mutex<Vec<String>>> {
             Ok(body.into())
         })
     });
-    let search: jeeves_infra::tools::Handler = Arc::new(|_, _| {
+    let search: jeeves_tools::Handler = Arc::new(|_, _| {
         Box::pin(async {
             Ok(format!(
                 "Source 1: 宜家白色 RÅSKOG 商品详情\nURL: {PRODUCT}\nSource 2: 宜家深圳商场\nURL: {STORE}"
@@ -321,7 +321,7 @@ async fn deepseek_merchant_deep_reads_required_sources() {
             .fetch_one(&server.pool)
             .await
             .unwrap();
-    let (reply, complete) = jeeves_capabilities::research_pack::render_saved(&raw).unwrap();
+    let (reply, complete) = jeeves_research_pack::render_saved(&raw).unwrap();
     let accounting = provider.accounting();
     let opened = reads.lock().unwrap().clone();
     eprintln!("Merchant real-model deep-required {accounting} reads={opened:?}");

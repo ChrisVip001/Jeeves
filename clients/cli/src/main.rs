@@ -169,7 +169,7 @@ async fn main() -> Result<()> {
         Some("runtime") => {
             let mut settings = jeeves_config::Settings::from_env();
             settings.home = home();
-            jeeves_infra::ops::serve(settings).await
+            jeeves_ops::serve(settings).await
         }
         Some("--help" | "-h") => {
             print!("{USAGE}");

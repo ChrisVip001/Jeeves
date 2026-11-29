@@ -59,7 +59,7 @@ pub(crate) use history::strip_echoed_footer;
 #[cfg(test)]
 #[path = "turn/plan_tests.rs"]
 mod plan_tests;
-use jeeves_runtime::planning::load_plan;
+use jeeves_harness::planning::load_plan;
 
 pub(crate) mod failure;
 pub(crate) mod operations;

@@ -33,7 +33,7 @@ use jeeves_protocol::{
 use jeeves_state::{TaskRow, TaskStatus, dispatch::TaskDispatch};
 
 use crate::{EventSink, Server, dispatch::internal, narrow, rpc_error::invalid};
-use jeeves_runtime::verification::verify::Acceptance;
+use jeeves_verification::verify::Acceptance;
 
 fn stored<T: serde::de::DeserializeOwned>(field: &str, json: &str) -> Result<T, ErrorObject> {
     serde_json::from_str(json)
@@ -275,7 +275,7 @@ pub(crate) async fn create_with_handoff(
             "a task takes either a confirmed goal or a drafted one, not both",
         ));
     }
-    let pack = jeeves_runtime::capability_pack::select(
+    let pack = jeeves_research_pack::capability_pack::select(
         params.capability_pack.as_deref(),
         handoff
             .filter(|_| params.capability_pack.is_some())
@@ -287,7 +287,7 @@ pub(crate) async fn create_with_handoff(
     let (edit_checks, final_checks) = split_checks(&params.code_checks)?;
     let mut acceptance = params.acceptance.clone();
     acceptance.extend(final_checks);
-    jeeves_runtime::capability_pack::require_checks(pack, &mut acceptance);
+    jeeves_research_pack::capability_pack::require_checks(pack, &mut acceptance);
     let acceptance_json = normalise_acceptance(&acceptance)?;
     let budget_json = normalise_budget(params.budget.as_ref())?;
     let id = workspace::task_id();
@@ -355,7 +355,7 @@ pub(crate) async fn create_with_handoff(
         .map_err(internal)?;
     let pack_home = server.settings().home;
     if let Some(registry) = &evidence_registry {
-        jeeves_runtime::evidence_scope::save(
+        jeeves_research_pack::evidence_scope::save(
             &mut tx,
             &id,
             handoff.map_or(title, |h| h.instruction),

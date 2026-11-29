@@ -1,0 +1,33 @@
+[package]
+name = "jeeves-provider"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Model access: several providers, one dialect, no framework."
+
+[lib]
+name = "jeeves_provider"
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+bytes.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+jeeves-config.workspace = true
+jeeves-engine.workspace = true
+jeeves-protocol.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tiktoken-rs.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -9,19 +9,33 @@ description = "Standalone Engine host for approved document delivery and general
 [features]
 default = ["react"]
 react = [
+    "dep:jeeves-capability",
+    "dep:jeeves-harness",
+    "dep:jeeves-loop",
+    "dep:jeeves-mcp",
+    "dep:jeeves-provider",
+    "dep:jeeves-research",
+    "dep:jeeves-research-pack",
     "dep:jeeves-runtime",
-    "dep:jeeves-infra",
     "dep:jeeves-state",
+    "dep:jeeves-tools",
     "dep:serde",
 ]
 
 [dependencies]
 anyhow.workspace = true
+jeeves-capability = { workspace = true, optional = true }
 jeeves-config.workspace = true
 jeeves-engine.workspace = true
-jeeves-infra = { workspace = true, optional = true }
+jeeves-harness = { workspace = true, optional = true }
+jeeves-loop = { workspace = true, optional = true }
+jeeves-mcp = { workspace = true, optional = true }
+jeeves-provider = { workspace = true, optional = true }
+jeeves-research = { workspace = true, optional = true }
+jeeves-research-pack = { workspace = true, optional = true }
 jeeves-runtime = { workspace = true, optional = true }
 jeeves-state = { workspace = true, optional = true }
+jeeves-tools = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json.workspace = true
 sqlx.workspace = true

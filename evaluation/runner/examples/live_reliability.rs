@@ -1,10 +1,8 @@
 //! Explicitly invoked, budgeted live smoke evaluation. No real user history is copied.
 use anyhow::{Result, ensure};
 use jeeves_app_server::{EventSink, Frame, Server};
-use jeeves_infra::provider::{
-    CreateRequest, CreateResponse, Provider, ProviderError, Resolved, TextSink,
-};
 use jeeves_protocol::{RequestId, ServerNotification, TurnStartParams};
+use jeeves_provider::{CreateRequest, CreateResponse, Provider, ProviderError, Resolved, TextSink};
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
@@ -310,7 +308,7 @@ async fn main() -> Result<()> {
         &mut jeeves_config::models::SecretStore::auto(),
         &mut settings,
     );
-    let catalog = jeeves_infra::provider::catalog::Catalog::load(&source);
+    let catalog = jeeves_provider::catalog::Catalog::load(&source);
     let endpoint = settings.base_url.as_deref().or_else(|| {
         catalog
             .lookup("deepseek")
@@ -323,7 +321,7 @@ async fn main() -> Result<()> {
         ),
         "cannot apply official rates to a custom endpoint"
     );
-    let mut resolved = jeeves_infra::provider::resolve(&settings)
+    let mut resolved = jeeves_provider::resolve(&settings)
         .map_err(|_| anyhow::anyhow!("configured profile credential or endpoint is unavailable"))?;
     let limited = Arc::new(Limited {
         inner: resolved.client.clone(),
@@ -441,7 +439,7 @@ mod tests {
     fn setup(budget: f64) -> (Limited, CreateRequest) {
         (
             Limited {
-                inner: Arc::new(jeeves_infra::provider::mock::Mock::new(vec![])),
+                inner: Arc::new(jeeves_provider::mock::Mock::new(vec![])),
                 account: Default::default(),
                 budget,
                 model: "test".into(),

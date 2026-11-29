@@ -55,7 +55,7 @@ pub(super) async fn conversation(
     p: &InteractionStartParams,
     id: RequestId,
     sink: &EventSink,
-    interaction_tool: Option<&jeeves_infra::tools::Tool>,
+    interaction_tool: Option<&jeeves_tools::Tool>,
     tier: Option<String>,
     use_inline_task: bool,
 ) -> Result<(), ErrorObject> {

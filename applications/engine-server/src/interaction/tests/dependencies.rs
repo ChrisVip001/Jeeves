@@ -1,6 +1,6 @@
 use super::*;
-use jeeves_infra::provider::mock::Mock;
 use jeeves_protocol::TaskStartParams;
+use jeeves_provider::mock::Mock;
 use jeeves_state::{TaskStatus, dispatch::TaskDispatch};
 
 #[tokio::test]

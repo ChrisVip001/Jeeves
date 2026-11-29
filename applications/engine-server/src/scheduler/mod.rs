@@ -92,7 +92,7 @@ pub struct Job {
 pub async fn load_jobs(home: &Path, pool: &sqlx::SqlitePool) -> Vec<Job> {
     let mut jobs = Vec::new();
 
-    for skill in jeeves_infra::memory::skills::loaded_skills(home) {
+    for skill in jeeves_memory::skills::loaded_skills(home) {
         if let Some(cron) = skill.schedule {
             jobs.push(Job {
                 name: skill.name.clone(),
@@ -231,7 +231,7 @@ pub async fn run(server: Server) -> Result<()> {
     let schedules = jeeves_state::Schedules::new(server.state_pool());
     let mut fired: HashMap<String, String> = HashMap::new();
 
-    match jeeves_infra::tools::schedules::import_legacy_file(&home, &server.state_pool()).await {
+    match jeeves_tools::schedules::import_legacy_file(&home, &server.state_pool()).await {
         Ok(0) => {}
         Ok(count) => eprintln!(
             "(jeeves) imported {count} job(s) from schedules.json into the state database; the file is now schedules.json.migrated"

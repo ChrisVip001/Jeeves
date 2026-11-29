@@ -1,5 +1,5 @@
 use crate::{EventSink, Server};
-use jeeves_infra::provider::Message;
+use jeeves_provider::Message;
 use jeeves_state::CheckpointRow;
 use std::collections::BTreeMap;
 

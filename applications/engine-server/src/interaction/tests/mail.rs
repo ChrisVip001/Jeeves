@@ -1,5 +1,5 @@
 use super::*;
-use jeeves_infra::provider::mock::Mock;
+use jeeves_provider::mock::Mock;
 use std::{fs, path::Path};
 
 pub(super) const INSTRUCTION: &str =

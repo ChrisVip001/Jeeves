@@ -1,0 +1,36 @@
+[package]
+name = "jeeves-harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Intelligent execution strategies, planning, round driver, and goal judge"
+
+[lib]
+name = "jeeves_harness"
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+anyhow.workspace = true
+jeeves-agent.workspace = true
+jeeves-capability.workspace = true
+jeeves-config.workspace = true
+jeeves-engine.workspace = true
+jeeves-loop.workspace = true
+jeeves-protocol.workspace = true
+jeeves-provider.workspace = true
+jeeves-runtime.workspace = true
+jeeves-state.workspace = true
+jeeves-tools.workspace = true
+jeeves-verification.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

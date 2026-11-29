@@ -1,6 +1,6 @@
 //! Assembly tests for one turn — this layer answers exactly one question: **how did this turn run**.
 //!
-//! The model is a scripted fake (`jeeves_infra::provider::mock`); "what the model said on which call" is fully
+//! The model is a scripted fake (`jeeves_provider::mock`); "what the model said on which call" is fully
 //! controllable, so every branch of a turn can be pinned. After a run, two things are checked:
 //!
 //!   1. which notifications the client received;
@@ -9,11 +9,11 @@
 use std::sync::Arc;
 
 use jeeves_config::Settings;
-use jeeves_infra::provider::mock::Mock;
-use jeeves_infra::provider::{CreateRequest, Resolved};
 use jeeves_protocol::{
     ErrorObject, JsonRpcMessage, JsonRpcRequest, RequestId, ServerNotification, TurnStartParams,
 };
+use jeeves_provider::mock::Mock;
+use jeeves_provider::{CreateRequest, Resolved};
 use serde_json::json;
 use tokio::sync::mpsc;
 
@@ -38,7 +38,7 @@ async fn server(mock: Arc<Mock>) -> Server {
 
     let server = Server::boot(pool, settings).await;
     server.set_resolved(Some(Resolved {
-        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
         vision: false,
         provider_id: "mock".to_string(),
         client: mock,
@@ -82,11 +82,9 @@ async fn a_model_request_fits_its_output_into_the_remaining_context() {
     assert_eq!(requests.len(), 2);
     assert!(requests[1].max_tokens < requests[0].max_tokens);
     for request in requests.iter() {
-        let input = jeeves_infra::provider::tokens::estimate_messages(&request.messages)
-            + jeeves_infra::provider::tokens::estimate_text(
-                &request.system_text().unwrap_or_default(),
-            )
-            + jeeves_infra::provider::tokens::estimate_tools(&request.tools);
+        let input = jeeves_provider::tokens::estimate_messages(&request.messages)
+            + jeeves_provider::tokens::estimate_text(&request.system_text().unwrap_or_default())
+            + jeeves_provider::tokens::estimate_tools(&request.tools);
         assert!(request.max_tokens > 0);
         assert!((request.max_tokens as usize) + input < 8_192);
     }
@@ -132,9 +130,9 @@ async fn delegated_model_requests_use_the_same_output_policy() {
         })
         .expect("the child model was called");
     assert!(child.max_tokens > 2048);
-    let input = jeeves_infra::provider::tokens::estimate_messages(&child.messages)
-        + jeeves_infra::provider::tokens::estimate_text(&child.system_text().unwrap_or_default())
-        + jeeves_infra::provider::tokens::estimate_tools(&child.tools);
+    let input = jeeves_provider::tokens::estimate_messages(&child.messages)
+        + jeeves_provider::tokens::estimate_text(&child.system_text().unwrap_or_default())
+        + jeeves_provider::tokens::estimate_tools(&child.tools);
     assert!((child.max_tokens as usize) + input < 8192);
 }
 
@@ -213,7 +211,7 @@ async fn memory_index_failure_does_not_block_the_turn() {
         .unwrap();
     assert!(server.facts.search(message, 4).await.is_err());
     assert!(
-        jeeves_infra::memory::retrieve_context(&server.facts, &server.episodes, message, 4)
+        jeeves_memory::retrieve_context(&server.facts, &server.episodes, message, 4)
             .await
             .unwrap()
             .contains("fixture memory lookup episode"),
@@ -224,7 +222,7 @@ async fn memory_index_failure_does_not_block_the_turn() {
         .await
         .unwrap();
     assert!(
-        jeeves_infra::memory::retrieve_context(&server.facts, &server.episodes, message, 4)
+        jeeves_memory::retrieve_context(&server.facts, &server.episodes, message, 4)
             .await
             .is_err()
     );
@@ -268,10 +266,9 @@ async fn a_failed_episode_lookup_keeps_available_facts() {
         .execute(&server.pool)
         .await
         .unwrap();
-    let text =
-        jeeves_infra::memory::retrieve_context(&server.facts, &server.episodes, "fixture", 4)
-            .await
-            .unwrap();
+    let text = jeeves_memory::retrieve_context(&server.facts, &server.episodes, "fixture", 4)
+        .await
+        .unwrap();
     assert!(text.contains("fixture recall"));
 }
 
@@ -612,7 +609,7 @@ async fn model_list_reports_the_provider_catalog() {
     match response {
         JsonRpcMessage::Response(resp) => {
             let data = resp.result["data"].as_array().expect("the data array");
-            assert_eq!(data.len(), jeeves_infra::provider::PROVIDERS.len());
+            assert_eq!(data.len(), jeeves_provider::PROVIDERS.len());
             assert_eq!(data[0]["provider"], "anthropic");
             assert_eq!(data[0]["flagship"], "claude-sonnet-5-5");
         }
@@ -781,7 +778,7 @@ async fn precompaction_prepares_the_summary_once() {
 #[tokio::test]
 async fn a_plain_provider_error_is_not_retried() {
     let mock = Arc::new(Mock::with_outcomes(vec![Err(
-        jeeves_infra::provider::ProviderError::Api("boom".to_string()),
+        jeeves_provider::ProviderError::Api("boom".to_string()),
     )]));
     let server = server(mock.clone()).await;
     let (tx, _rx) = mpsc::unbounded_channel();
@@ -1008,7 +1005,7 @@ async fn run_with_attachments(
     let _ = dir.keep();
     let server = Server::boot(pool, settings).await;
     server.set_resolved(Some(Resolved {
-        context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
         vision,
         provider_id: "mock".to_string(),
         client: mock.clone(),
@@ -1082,10 +1079,10 @@ async fn an_attachment_reaches_the_provider_as_an_image_block() {
         .requests
         .iter()
         .flat_map(|r| r.messages.iter())
-        .filter(|m| matches!(m.role, jeeves_infra::provider::Role::User))
+        .filter(|m| matches!(m.role, jeeves_provider::Role::User))
         .flat_map(|m| m.content.iter())
         .find_map(|b| match b {
-            jeeves_infra::provider::ContentBlock::Image { media_type, data } => {
+            jeeves_provider::ContentBlock::Image { media_type, data } => {
                 Some((media_type.as_str(), data.as_str()))
             }
             _ => None,
@@ -1107,7 +1104,7 @@ async fn an_attachment_reaches_the_provider_as_an_image_block() {
         .requests
         .iter()
         .flat_map(|r| r.messages.iter())
-        .filter(|m| matches!(m.role, jeeves_infra::provider::Role::User))
+        .filter(|m| matches!(m.role, jeeves_provider::Role::User))
         .any(|m| m.text().contains("what is in this image?"));
     assert!(
         with_text,
@@ -1783,7 +1780,7 @@ fn the_prompt_says_what_the_machine_cannot_do() {
 
 #[tokio::test]
 async fn a_stop_does_not_wait_for_a_slow_preloop_step() {
-    let cancel = jeeves_runtime::agent_loop::Interrupt::new();
+    let cancel = jeeves_loop::Interrupt::new();
     let trigger = cancel.clone();
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -2114,10 +2111,10 @@ async fn a_video_attachment_is_a_path_in_the_message_not_a_fake_image() {
         .requests
         .iter()
         .flat_map(|r| r.messages.iter())
-        .filter(|m| matches!(m.role, jeeves_infra::provider::Role::User))
+        .filter(|m| matches!(m.role, jeeves_provider::Role::User))
         .flat_map(|m| m.content.iter())
         .filter_map(|b| match b {
-            jeeves_infra::provider::ContentBlock::Text { text } => Some(text.clone()),
+            jeeves_provider::ContentBlock::Text { text } => Some(text.clone()),
             _ => None,
         })
         .collect();
@@ -2132,7 +2129,7 @@ async fn a_video_attachment_is_a_path_in_the_message_not_a_fake_image() {
         .iter()
         .flat_map(|r| r.messages.iter())
         .flat_map(|m| m.content.iter())
-        .filter(|b| matches!(b, jeeves_infra::provider::ContentBlock::Image { .. }))
+        .filter(|b| matches!(b, jeeves_provider::ContentBlock::Image { .. }))
         .collect();
     assert!(images.is_empty(), "a .mp4 must never become an Image block");
 }

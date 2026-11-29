@@ -147,7 +147,7 @@ fn views_carry_the_key_pointer_but_never_the_secret() {
 
 #[test]
 fn provider_validation_accepts_builtin_and_custom_catalog_ids() {
-    let catalog = jeeves_infra::provider::catalog::Catalog::built_in();
+    let catalog = jeeves_provider::catalog::Catalog::built_in();
     let known = catalog
         .ids()
         .first()
@@ -168,7 +168,7 @@ fn provider_validation_accepts_builtin_and_custom_catalog_ids() {
         r#"[{"id":"mybox","wire":"openai","model":"qwen3:8b","base_url":"http://127.0.0.1:9/v1"}]"#,
     )
     .expect("write the catalog file");
-    let extended = jeeves_infra::provider::catalog::Catalog::load(dir.path());
+    let extended = jeeves_provider::catalog::Catalog::load(dir.path());
     assert!(provider_entry(&extended, "mybox").is_ok());
 }
 
@@ -299,7 +299,7 @@ async fn an_unknown_provider_is_refused_with_the_list() {
         .unwrap_err();
     assert!(err.contains("unknown provider"), "{err}");
     assert!(
-        err.contains(jeeves_infra::provider::PROVIDERS[0].id),
+        err.contains(jeeves_provider::PROVIDERS[0].id),
         "the error should list what is available: {err}"
     );
     assert!(

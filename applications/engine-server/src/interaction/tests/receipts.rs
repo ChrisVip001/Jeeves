@@ -25,7 +25,7 @@ async fn deterministic_owner_answer_replays_without_a_model() {
     let broker = server
         .approval_bridge_forced("approve-turn", &sink)
         .unwrap();
-    let waiting = broker.request(jeeves_infra::tools::approval::ApprovalRequest {
+    let waiting = broker.request(jeeves_tools::approval::ApprovalRequest {
         tool: "write_file".into(),
         args_preview: "report.txt".into(),
         reason: "Review this write".into(),
@@ -41,7 +41,7 @@ async fn deterministic_owner_answer_replays_without_a_model() {
     let first = send(&server, &command, "owner-reply", None).await.unwrap();
     assert_eq!(
         waiting.await,
-        jeeves_infra::tools::approval::ApprovalOutcome::Approved
+        jeeves_tools::approval::ApprovalOutcome::Approved
     );
     let replay = send(&server, &command, "owner-reply", None).await.unwrap();
     assert_eq!(

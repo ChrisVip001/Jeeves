@@ -1,15 +1,15 @@
 use super::{Binding, Model, approval::Console};
 use anyhow::{Context, Result, ensure};
-use jeeves_infra::provider::{Message, Resolved};
-use jeeves_infra::tools::ToolRegistry;
-use jeeves_runtime::agent_loop::{CheckpointSink, Resume};
-use jeeves_runtime::driver::{RoundHost, RoundLedger, TaskRounds};
+use jeeves_harness::driver::{RoundHost, RoundLedger, TaskRounds};
+use jeeves_harness::{Reasoning, Round};
+use jeeves_loop::{CheckpointSink, Resume};
+use jeeves_provider::{Message, Resolved};
 use jeeves_runtime::{
-    Reasoning, Round,
     permissions::{Policies, SessionBroker},
     tools::{Injections, tool_ctx},
 };
 use jeeves_state::{Chat, Checkpoints, Episodes, Facts, TaskStatus, Tasks};
+use jeeves_tools::ToolRegistry;
 use sqlx::SqlitePool;
 use std::{
     path::Path,
@@ -129,10 +129,10 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
         policies.snapshot(id).map_err(anyhow::Error::msg)?.is_some(),
         "Missing durable session policy"
     );
-    let public = jeeves_runtime::evidence_scope::uses_public(pool, id).await?;
-    let client = jeeves_infra::mcp::McpClient::connect_config(home, &model.config).await;
+    let public = jeeves_research_pack::evidence_scope::uses_public(pool, id).await?;
+    let client = jeeves_mcp::McpClient::connect_config(home, &model.config).await;
     let run = cp.run_id.as_deref().context("Missing run")?;
-    if let Err(error) = jeeves_runtime::evidence_scope::resolve(
+    if let Err(error) = jeeves_research_pack::evidence_scope::resolve(
         pool,
         run,
         home,
@@ -141,7 +141,7 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
     .await
     {
         client.close().await;
-        if error.is::<jeeves_runtime::evidence_scope::ReviewRequired>() {
+        if error.is::<jeeves_research_pack::evidence_scope::ReviewRequired>() {
             return Ok(());
         }
         return Err(error);
@@ -151,7 +151,7 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
         && task
             .last_stop_reason
             .as_deref()
-            .is_some_and(|s| s.starts_with(jeeves_runtime::evidence_scope::REVIEW))
+            .is_some_and(|s| s.starts_with(jeeves_research_pack::evidence_scope::REVIEW))
     {
         client.close().await;
         return Ok(());
@@ -187,7 +187,7 @@ async fn execute(
     messages: Vec<Message>,
     model: jeeves_runtime::model::LocalProfile,
     policies: Arc<Policies>,
-    client: &jeeves_infra::mcp::McpClient,
+    client: &jeeves_mcp::McpClient,
 ) -> Result<()> {
     let home = &model.settings.home;
     let turn = cp.turn_id.as_str();
@@ -214,7 +214,7 @@ async fn execute(
     let mut registry = tool_registry(
         client,
         &model.settings,
-        jeeves_runtime::evidence_scope::uses_public(pool, id).await?,
+        jeeves_research_pack::evidence_scope::uses_public(pool, id).await?,
         exec_policy.as_ref(),
     );
     registry.set_execution_policy(policies.clone());
@@ -293,11 +293,11 @@ async fn execute(
     let checks = jeeves_runtime::contract::validate(&task).map_err(anyhow::Error::msg)?;
     let steps = jeeves_state::Steps::new(pool.clone());
     let plan = if resume.is_some() {
-        jeeves_runtime::planning::restore(&steps, id)
+        jeeves_harness::planning::restore(&steps, id)
             .await
             .map_err(anyhow::Error::msg)?
     } else {
-        jeeves_runtime::planning::load_plan(
+        jeeves_harness::planning::load_plan(
             &steps,
             model.settings.plan_enabled,
             &planner,
@@ -306,11 +306,11 @@ async fn execute(
         )
         .await
     };
-    let message = jeeves_runtime::planning::with_plan(cp.user_message.clone(), plan.as_ref());
+    let message = jeeves_harness::planning::with_plan(cp.user_message.clone(), plan.as_ref());
     let first = host.execute(round_no, &message, resume).await?;
     let judge =
         jeeves_runtime::meter::metered(pool, &model.resolved, id, turn, Some(run), "evaluation");
-    let outcome = jeeves_runtime::driver::drive(
+    let outcome = jeeves_harness::driver::drive(
         TaskRounds {
             home,
             ledger: RoundLedger::new(pool, Some(&task), Some(run), id, turn),
@@ -358,7 +358,7 @@ struct LocalRounds<'a> {
     model: &'a jeeves_runtime::model::LocalProfile,
     client: &'a Resolved,
     registry: &'a ToolRegistry,
-    ctx: jeeves_infra::tools::ToolCtx,
+    ctx: jeeves_tools::ToolCtx,
     commands: Option<Arc<dyn jeeves_runtime::CommandRunner>>,
 }
 
@@ -368,7 +368,7 @@ impl LocalRounds<'_> {
         number: i32,
         message: &str,
         resume: Option<Resume>,
-    ) -> Result<jeeves_runtime::RoundResult> {
+    ) -> Result<jeeves_harness::RoundResult> {
         let session = self.id.to_owned();
         let run = self.run.to_owned();
         let turn = self.turn.to_owned();
@@ -420,13 +420,16 @@ impl LocalRounds<'_> {
                 self.ctx.clone(),
                 &self.model.settings,
                 self.model.ceiling,
-                Reasoning::default(),
+                Reasoning {
+                    scope: Some(&jeeves_research_pack::ResearchScopeService),
+                    ..Default::default()
+                },
             )
             .await
     }
 }
 impl RoundHost for LocalRounds<'_> {
-    type Output = jeeves_runtime::RoundResult;
+    type Output = jeeves_harness::RoundResult;
     type Error = anyhow::Error;
     async fn next(&mut self, number: i32, message: &str) -> Result<Self::Output> {
         self.execute(number, message, None).await
@@ -434,29 +437,35 @@ impl RoundHost for LocalRounds<'_> {
     fn commands(&self) -> Option<Arc<dyn jeeves_runtime::CommandRunner>> {
         self.commands.clone()
     }
+    fn scope(&self) -> Option<&dyn jeeves_capability::EvidenceScopeService> {
+        Some(&jeeves_research_pack::ResearchScopeService)
+    }
+    fn source_check(&self) -> Option<jeeves_runtime::SourceCheckFn> {
+        Some(jeeves_research::check)
+    }
     fn goal(&self, round: i32, status: &str, reason: &str) {
         eprintln!("(jeeves) goal round {round}: {status}: {reason}");
     }
 }
 
 pub(super) fn tool_registry(
-    client: &jeeves_infra::mcp::McpClient,
+    client: &jeeves_mcp::McpClient,
     settings: &jeeves_config::Settings,
     public: bool,
-    exec: Option<&jeeves_infra::tools::exec::ExecPolicy>,
+    exec: Option<&jeeves_tools::exec::ExecPolicy>,
 ) -> ToolRegistry {
     let mut registry = ToolRegistry::new();
     if public {
-        registry.register(jeeves_infra::tools::web::fetch_url());
-        if jeeves_infra::tools::web::search_ready() {
-            registry.register(jeeves_infra::tools::web::search_web());
+        registry.register(jeeves_tools::web::fetch_url());
+        if jeeves_tools::web::search_ready() {
+            registry.register(jeeves_tools::web::search_web());
         }
     }
-    registry.register(jeeves_infra::tools::fs::read_file());
-    registry.register(jeeves_infra::tools::search::glob_tool());
-    registry.register(jeeves_infra::tools::search::grep_tool());
+    registry.register(jeeves_tools::fs::read_file());
+    registry.register(jeeves_tools::search::glob_tool());
+    registry.register(jeeves_tools::search::grep_tool());
     if let Some(policy) = exec {
-        registry.register_exclusive(jeeves_infra::tools::exec::run_command(policy.clone()));
+        registry.register_exclusive(jeeves_tools::exec::run_command(policy.clone()));
     }
     if settings.write_enabled {
         jeeves_runtime::tools::register_file_writes(

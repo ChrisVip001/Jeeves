@@ -83,7 +83,7 @@ impl Server {
         session: &str,
         turn: &str,
         sink: &EventSink,
-    ) -> Option<Arc<dyn jeeves_infra::tools::approval::ApprovalBroker>> {
+    ) -> Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>> {
         Some(Arc::new(SessionBroker {
             policies: self.permissions.clone(),
             session: session.into(),

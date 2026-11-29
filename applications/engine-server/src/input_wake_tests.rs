@@ -1,8 +1,6 @@
 use crate::{EventSink, Frame, Server};
-use jeeves_infra::provider::{
-    CreateRequest, CreateResponse, Provider, ProviderError, Resolved, TextSink,
-};
 use jeeves_protocol::{JsonRpcMessage, JsonRpcRequest, RequestId, TurnStartParams};
+use jeeves_provider::{CreateRequest, CreateResponse, Provider, ProviderError, Resolved, TextSink};
 use serde_json::{Value, json};
 use std::{
     future::Future,
@@ -33,16 +31,16 @@ impl Provider for InputModel {
             let write = self.write_artifact.load(std::sync::atomic::Ordering::Relaxed)
                 && system.contains(r#""data":{"value":42}"#)
                 && !request.messages.iter().any(|message| message.content.iter().any(|block|
-                    matches!(block, jeeves_infra::provider::ContentBlock::ToolResult { tool_use_id, .. } if tool_use_id == "meeting-artifact")));
+                    matches!(block, jeeves_provider::ContentBlock::ToolResult { tool_use_id, .. } if tool_use_id == "meeting-artifact")));
             self.requests.lock().unwrap().push(request);
             if write {
-                Ok(jeeves_infra::provider::mock::Mock::tool_use(
+                Ok(jeeves_provider::mock::Mock::tool_use(
                     "meeting-artifact",
                     "write_file",
                     json!({"path":"meeting.md","content":"Approved meeting figures: 42"}),
                 ))
             } else {
-                Ok(jeeves_infra::provider::mock::Mock::text(reply))
+                Ok(jeeves_provider::mock::Mock::text(reply))
             }
         })
     }
@@ -289,10 +287,10 @@ async fn a_received_input_survives_restart_and_resumes_the_original_draft() {
         .await
         .unwrap();
     let messages = serde_json::to_string(&vec![
-        jeeves_infra::provider::Message::user_text("Prepare the report"),
-        jeeves_infra::provider::Message {
-            role: jeeves_infra::provider::Role::Assistant,
-            content: vec![jeeves_infra::provider::ContentBlock::Text {
+        jeeves_provider::Message::user_text("Prepare the report"),
+        jeeves_provider::Message {
+            role: jeeves_provider::Role::Assistant,
+            content: vec![jeeves_provider::ContentBlock::Text {
                 text: "Private draft: waiting for the figures.".into(),
             }],
         },

@@ -1,8 +1,8 @@
-use jeeves_infra::provider::Resolved;
 use jeeves_protocol::{
     ConsolidationCompletedNotification, ErrorObject, JSONRPC_VERSION, JsonRpcMessage,
     JsonRpcResponse, RequestId, ServerNotification, TurnStartParams, TurnStartResponse, codes,
 };
+use jeeves_provider::Resolved;
 use std::sync::Arc;
 
 use super::{TurnFrame, TurnGuard, checkpoint_outlet, new_turn_id, resolve_turn_cwd, session_cwd};
@@ -16,7 +16,7 @@ pub(crate) struct ConversationTurn<'a> {
 
 pub(crate) enum Origin<'a> {
     Direct,
-    Conversation(ConversationTurn<'a>, Option<&'a jeeves_infra::tools::Tool>),
+    Conversation(ConversationTurn<'a>, Option<&'a jeeves_tools::Tool>),
     Task(&'a jeeves_state::dispatch::DispatchRow, &'a str),
 }
 
@@ -165,12 +165,13 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
     let worktree = crate::task::worktree::owned(&server.settings().home, task.as_ref());
     let requested = resolve_turn_cwd(&params.cwd)?;
     if let Some(root) = &worktree {
-        jeeves_infra::tools::roots::check_worktree(root, requested.as_deref().unwrap_or(root))
-            .map_err(|message| ErrorObject {
+        jeeves_tools::roots::check_worktree(root, requested.as_deref().unwrap_or(root)).map_err(
+            |message| ErrorObject {
                 code: codes::INVALID_PARAMS,
                 message,
                 data: None,
-            })?;
+            },
+        )?;
     }
     let tier = route::clean_tier(params.tier.as_deref())?
         .or_else(|| task.as_ref().and_then(|task| task.tier.clone()));
@@ -239,7 +240,7 @@ message: "The model is not configured yet: no API key. Open Settings → Models 
         interrupt: Some(interrupt),
         worktree,
         turn_cwd,
-        tool_limits: Arc::new(jeeves_infra::tools::web::TurnLimits::from_env()),
+        tool_limits: Arc::new(jeeves_tools::web::TurnLimits::from_env()),
         steering: (!channel).then_some(steering),
         resume: None,
         checkpoint: Some(checkpoint),

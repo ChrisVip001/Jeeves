@@ -7,7 +7,7 @@ impl crate::Server {
     /// The runner for one verification. `None` policy when exec is off.
     pub(crate) fn check_runner(
         &self,
-        ctx: jeeves_infra::tools::ToolCtx,
+        ctx: jeeves_tools::ToolCtx,
         root: Option<&std::path::Path>,
         worktree: Option<PathBuf>,
     ) -> std::sync::Arc<ExecRunner> {

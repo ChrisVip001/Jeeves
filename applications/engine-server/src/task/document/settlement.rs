@@ -1,14 +1,14 @@
 use super::*;
 use jeeves_engine::workflow::Receipt;
-use jeeves_runtime::verification::verify::Verifier;
 use jeeves_state::verification::Verifications;
 use jeeves_state::{TaskStatus, Tasks};
+use jeeves_verification::verify::Verifier;
 
 pub(super) fn check_proposal(task: &TaskRow, run: &Run) -> Result<()> {
     let op = run.prepared()?;
-    let checks = jeeves_runtime::verification::verify::parse_checked(&task.acceptance_json)
+    let checks = jeeves_verification::verify::parse_checked(&task.acceptance_json)
         .map_err(anyhow::Error::msg)?;
-    super::contract::Contract::select(&checks)
+    jeeves_document_pack::Contract::select(&checks)
         .context("Unsupported document acceptance")?
         .verify(&op.destination, &op.body)
 }
@@ -36,15 +36,16 @@ pub(super) async fn finish(
         steps: server.steps.clone(),
         receipts: jeeves_state::Receipts::new(server.pool.clone()),
         commands: None,
+        source_check: Some(jeeves_research::check),
     };
     let checks = verifier
         .run(
-            &jeeves_runtime::verification::verify::parse_checked(&task.acceptance_json)
+            &jeeves_verification::verify::parse_checked(&task.acceptance_json)
                 .map_err(anyhow::Error::msg)?,
         )
         .await;
     ensure!(
-        jeeves_runtime::verification::verify::all_passed(&checks),
+        jeeves_verification::verify::all_passed(&checks),
         "Received document did not meet acceptance"
     );
     let views: Vec<_> = checks.iter().map(|c| c.view()).collect();

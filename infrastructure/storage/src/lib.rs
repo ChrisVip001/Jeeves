@@ -58,7 +58,6 @@ pub mod usage;
 pub mod verification;
 pub mod waits;
 pub mod wake_inbox;
-pub mod workspace;
 
 pub use approvals::{ApprovalLogRow, Approvals};
 pub use artifacts::{ArtifactRow, Artifacts};

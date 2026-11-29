@@ -1,12 +1,12 @@
 use crate::{EventSink, Frame, Server};
-use jeeves_infra::provider::{Message, Resolved, mock::Mock};
 use jeeves_protocol::{JsonRpcMessage, JsonRpcRequest, RequestId, TurnStartParams};
+use jeeves_provider::{Message, Resolved, mock::Mock};
 use serde_json::json;
 use std::sync::Arc;
 
 async fn fixture(
     unknown: bool,
-    replies: Vec<jeeves_infra::provider::CreateResponse>,
+    replies: Vec<jeeves_provider::CreateResponse>,
 ) -> (tempfile::TempDir, Server, Arc<Mock>) {
     let home = tempfile::tempdir().unwrap();
     let pool = jeeves_state::open(&home.path().join("state.db"))
@@ -53,8 +53,8 @@ async fn fixture(
     let mut messages = vec![Message::user_text("authorized work")];
     if unknown {
         messages.push(Message {
-            role: jeeves_infra::provider::Role::Assistant,
-            content: vec![jeeves_infra::provider::ContentBlock::ToolUse {
+            role: jeeves_provider::Role::Assistant,
+            content: vec![jeeves_provider::ContentBlock::ToolUse {
                 id: "unknown-call".into(),
                 name: "write_file".into(),
                 input: json!({"path":"result.txt","content":"commit"}),
@@ -484,7 +484,7 @@ async fn human_continue_waits_for_the_previous_actor_before_reusing_its_turn() {
 
 #[test]
 fn call_ids_are_paired_chronologically_across_completed_rounds() {
-    use jeeves_infra::provider::{ContentBlock, Role};
+    use jeeves_provider::{ContentBlock, Role};
     let call = |value| Message {
         role: Role::Assistant,
         content: vec![ContentBlock::ToolUse {

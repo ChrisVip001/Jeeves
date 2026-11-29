@@ -226,7 +226,7 @@ mod tests {
 
     #[tokio::test]
     async fn draft_survives_runtime_reopen_and_does_not_publish_early() -> Result<()> {
-        use jeeves_infra::provider::mock::Mock;
+        use jeeves_provider::mock::Mock;
         let home = tempfile::tempdir()?;
         let sources = json!(Vec::from_fn(
             6,
@@ -251,7 +251,7 @@ mod tests {
             model: "test".into(),
             small_model: "test".into(),
             provider_id: "mock".into(),
-            context_window: jeeves_infra::provider::DEFAULT_CONTEXT_WINDOW,
+            context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
             vision: false,
         };
         let result = run(

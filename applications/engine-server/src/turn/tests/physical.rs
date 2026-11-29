@@ -1,7 +1,7 @@
 //! Socket-level accounting across actual provider selection, partial usage and restarts.
 use super::{completion, scripted_http};
 use crate::turn::meter::{Grouped, for_owner};
-use jeeves_infra::provider::{
+use jeeves_provider::{
     CreateRequest, Message, Provider,
     fallback::{Fallback, Target},
 };
@@ -19,7 +19,7 @@ fn request() -> CreateRequest {
 }
 
 fn target(pool: &sqlx::SqlitePool, base: String, task: Option<&str>) -> Target {
-    let resolved = jeeves_infra::provider::resolve(&jeeves_config::Settings {
+    let resolved = jeeves_provider::resolve(&jeeves_config::Settings {
         provider: "openai".into(),
         api_key: Some("fixture".into()),
         base_url: Some(base),

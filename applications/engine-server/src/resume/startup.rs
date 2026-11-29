@@ -25,7 +25,7 @@ pub async fn reconcile(server: &Server, sink: &EventSink) {
     let clocks = jeeves_state::schedule_completions::ScheduleCompletions::new(server.pool.clone());
     for row in work.turns {
         if let Err(reason) =
-            jeeves_runtime::measurement::restore_observation(&server.pool, &row).await
+            jeeves_harness::measurement::restore_observation(&server.pool, &row).await
         {
             crate::task::contract::stop_recovery(server, sink, &row, &reason).await;
             continue;

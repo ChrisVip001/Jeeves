@@ -375,7 +375,7 @@ async fn stop_notice(server: &Server, id: &str, status: &str) {
                 return;
             }
         }
-        notifier.notify(jeeves_infra::tools::notify::NotifyEvent::ScheduleRan {
+        notifier.notify(jeeves_tools::notify::NotifyEvent::ScheduleRan {
             name: format!("responsibility:{id}"),
             status: status.into(),
             preview: "Future wakes stopped".into(),
