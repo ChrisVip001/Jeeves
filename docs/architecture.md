@@ -129,6 +129,8 @@ cli          → app-server, config, connector, engine-local, eval, mcp, memory,
 
 Capability cards and their probes live in `jeeves-mcp`; the workbench passes only a `CapabilityHost` slice, so probes never see the full server or its stores. Model-routing policy, profile administration and run-route fingerprints live in `jeeves-provider` behind `RoutingHost` and `ModelAdminHost`; the host supplies a narrow slice of settings, profiles, catalog, secrets and route cache. Workbench schedule, approval and usage views live in `jeeves-assistant::admin`. The background memory worker and memory-center views live in `jeeves-memory`; host ports supply only model metering, an opaque ownership guard and live state. Native connector settings, MCP tool switches and OAuth target resolution live in `jeeves-mcp` behind host slices that expose only configuration paths and live connection handles.
 
+The full workbench host — RPC routes, main-chat interaction, task lifecycle, adapters and assembly — lives in `jeeves-assistant::workbench`. `jeeves-app-server` now supplies stdio framing, the process-ownership lock facade and stable re-exports for existing clients.
+
 The assistant product domain lives in `jeeves-assistant`: recurring work, the resident
 scheduler with frozen schedule output, completion delivery, message routing and their
 unit tests. `jeeves-app-server` mounts it through the `AssistantExtension` contract with

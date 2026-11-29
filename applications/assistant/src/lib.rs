@@ -175,3 +175,10 @@ mod tests {
 
 pub mod schedule_output;
 pub mod wake;
+pub mod workbench;
+
+pub use workbench::narrow;
+pub use workbench::{
+    ActiveTurn, BuiltinTools, EventSink, FollowUp, Frame, Server, acknowledge_schedule,
+    attach_scheduler, builtin_tools, enabled_tools, main_session, open, run_turn, submit_main,
+};
