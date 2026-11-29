@@ -318,3 +318,16 @@ impl Runs {
         .await?)
     }
 }
+
+pub async fn load_binding(pool: &SqlitePool, run: &str) -> sqlx::Result<Option<Option<String>>> {
+    sqlx::query_scalar("SELECT binding FROM run_model_routes WHERE run_id=?")
+        .bind(run)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn store_binding(pool: &SqlitePool, run: &str, binding: &str) -> sqlx::Result<bool> {
+    Ok(sqlx::query("INSERT INTO run_model_routes(run_id,binding) VALUES(?,?)
+        ON CONFLICT(run_id) DO UPDATE SET binding=excluded.binding WHERE run_model_routes.binding=excluded.binding")
+        .bind(run).bind(binding).execute(pool).await?.rows_affected() == 1)
+}

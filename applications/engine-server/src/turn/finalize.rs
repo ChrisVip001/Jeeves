@@ -174,13 +174,9 @@ pub(crate) async fn finalize_turn(
         );
     }
     let browser_task = if let Some(task) = &carried_task {
-        sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM browser_sessions WHERE task_id=?)",
-        )
-        .bind(&task.id)
-        .fetch_one(&server.engine.pool)
-        .await
-        .unwrap_or(true)
+        jeeves_state::browser::exists_for_task(&server.engine.pool, &task.id)
+            .await
+            .unwrap_or(true)
     } else {
         false
     };

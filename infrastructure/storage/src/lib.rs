@@ -22,6 +22,7 @@ pub mod chat;
 pub mod checkpoints;
 pub mod completions;
 pub mod conformance;
+pub mod control_leases;
 pub mod db;
 pub mod deliveries;
 pub mod desktop;

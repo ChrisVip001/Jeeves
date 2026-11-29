@@ -348,10 +348,12 @@ pub(crate) async fn restore(
                         .all(|block| matches!(block, jeeves_provider::ContentBlock::Text { .. }))),
         "Admission checkpoint contains strategy work; review its evidence"
     );
-    let (operations, unknown): (bool,bool) = sqlx::query_as(
-        "SELECT EXISTS(SELECT 1 FROM tool_operations WHERE turn_id=?),
-                EXISTS(SELECT 1 FROM model_requests WHERE run_id=? AND (termination='in_flight' OR (termination='interrupted' AND retry_authorized_at IS NULL)))"
-    ).bind(&row.turn_id).bind(&row.run_id).fetch_one(&server.engine.pool).await?;
+    let (operations, unknown) = jeeves_state::checkpoints::admission_state(
+        &server.engine.pool,
+        &row.turn_id,
+        row.run_id.as_deref(),
+    )
+    .await?;
     ensure!(
         !operations,
         "An admitted task already has recorded operations; reconcile them before continuing"

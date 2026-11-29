@@ -78,11 +78,7 @@ impl Binding {
 
 pub(crate) async fn load(server: &Server, run: Option<&str>) -> Result<Option<Binding>> {
     let Some(run) = run else { return Ok(None) };
-    let row: Option<Option<String>> =
-        sqlx::query_scalar("SELECT binding FROM run_model_routes WHERE run_id=?")
-            .bind(run)
-            .fetch_optional(&server.engine.pool)
-            .await?;
+    let row = jeeves_state::runs::load_binding(&server.engine.pool, run).await?;
     row.map(|body| {
         let body=body.context("This older task has no model route record. Explicitly resume to authorize the current route.")?;
         serde_json::from_str(&body).context("Unsupported or damaged model route binding")
@@ -128,13 +124,8 @@ pub(crate) async fn pin(
         backups,
     };
     let bytes = serde_json::to_string(&snapshot)?;
-    let changed=sqlx::query("INSERT INTO run_model_routes(run_id,binding) VALUES(?,?)
-        ON CONFLICT(run_id) DO UPDATE SET binding=excluded.binding WHERE run_model_routes.binding=excluded.binding")
-        .bind(run).bind(bytes).execute(&server.engine.pool).await?;
-    ensure!(
-        changed.rows_affected() == 1,
-        "Task model route changed during admission"
-    );
+    let changed = jeeves_state::runs::store_binding(&server.engine.pool, run, &bytes).await?;
+    ensure!(changed, "Task model route changed during admission");
     Ok(())
 }
 

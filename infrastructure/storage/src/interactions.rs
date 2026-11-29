@@ -266,3 +266,15 @@ pub async fn pending_amendments(
     sqlx::query_as("SELECT message_id,instruction FROM task_amendments WHERE task_id=? AND run_id IS NULL ORDER BY rowid DESC LIMIT 16")
         .bind(task).fetch_all(pool).await
 }
+
+pub async fn delegating_turn(
+    pool: &SqlitePool,
+    session: &str,
+    run: Option<&str>,
+    invocation: Option<&str>,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT c.turn_id FROM turn_checkpoints c JOIN tool_operations o ON o.turn_id=c.turn_id AND o.round_id=c.round_id
+         WHERE c.session_id=? AND o.run_id IS ? AND o.status='intent' AND o.tool='delegate_task'
+         AND ?=o.round_id||':'||o.execution_key")
+        .bind(session).bind(run).bind(invocation).fetch_optional(pool).await
+}

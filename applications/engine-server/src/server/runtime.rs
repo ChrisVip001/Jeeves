@@ -63,12 +63,7 @@ impl Server {
         execution_owner: Option<Arc<lock::DaemonLock>>,
         configure: impl FnOnce(&mut Self),
     ) -> Self {
-        if let Err(error) = sqlx::query(
-            "UPDATE model_requests SET termination='interrupted' WHERE termination='in_flight'",
-        )
-        .execute(&pool)
-        .await
-        {
+        if let Err(error) = jeeves_state::db::interrupt_in_flight_requests(&pool).await {
             eprintln!("(jeeves) interrupted model requests could not be closed: {error}");
         }
         let secrets = models::new_secrets();

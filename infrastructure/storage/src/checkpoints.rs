@@ -375,3 +375,14 @@ impl Checkpoints {
         .await?)
     }
 }
+
+/// Whether an admitted task already recorded operations or an unreconciled model request.
+pub async fn admission_state(
+    pool: &SqlitePool,
+    turn: &str,
+    run: Option<&str>,
+) -> sqlx::Result<(bool, bool)> {
+    sqlx::query_as("SELECT EXISTS(SELECT 1 FROM tool_operations WHERE turn_id=?),
+                EXISTS(SELECT 1 FROM model_requests WHERE run_id=? AND (termination='in_flight' OR (termination='interrupted' AND retry_authorized_at IS NULL)))")
+        .bind(turn).bind(run).fetch_one(pool).await
+}

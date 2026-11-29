@@ -16,12 +16,6 @@ pub(crate) async fn bound_active_task(
         .task_run_id
         .as_deref()
         .ok_or_else(|| anyhow!("{tool_label} tools require an independent task execution"))?;
-    let task: Option<String> = sqlx::query_scalar(
-        "SELECT r.task_id FROM task_runs r JOIN agent_tasks t ON t.id=r.task_id WHERE r.id=? AND r.session_id=? AND t.status='running'",
-    )
-    .bind(run)
-    .bind(&ctx.session_id)
-    .fetch_optional(pool)
-    .await?;
+    let task = jeeves_state::tasks::active_task_for_run(pool, run, &ctx.session_id).await?;
     task.ok_or_else(|| anyhow!("{tool_label} execution no longer belongs to an active task"))
 }

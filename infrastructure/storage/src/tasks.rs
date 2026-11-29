@@ -634,3 +634,12 @@ pub async fn record_integration(
     .rows_affected()
         != 0)
 }
+
+pub async fn active_task_for_run(
+    pool: &SqlitePool,
+    run: &str,
+    session: &str,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT r.task_id FROM task_runs r JOIN agent_tasks t ON t.id=r.task_id WHERE r.id=? AND r.session_id=? AND t.status='running'")
+        .bind(run).bind(session).fetch_optional(pool).await
+}

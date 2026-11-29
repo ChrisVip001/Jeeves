@@ -242,3 +242,10 @@ pub async fn insert_download(
         .bind(id).bind(name).bind(body).bind(session).bind(task).bind(generation)
         .execute(pool).await?.rows_affected() == 1)
 }
+
+pub async fn exists_for_task(pool: &SqlitePool, task: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM browser_sessions WHERE task_id=?)")
+        .bind(task)
+        .fetch_one(pool)
+        .await
+}

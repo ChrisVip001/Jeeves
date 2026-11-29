@@ -202,11 +202,13 @@ impl SubagentRunner for Delegated {
                     .unwrap_or(0),
                 SUBAGENT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
             );
-            let owner_turn: Option<String> = sqlx::query_scalar(
-                "SELECT c.turn_id FROM turn_checkpoints c JOIN tool_operations o ON o.turn_id=c.turn_id AND o.round_id=c.round_id
-                 WHERE c.session_id=? AND o.run_id IS ? AND o.status='intent' AND o.tool='delegate_task'
-                 AND ?=o.round_id||':'||o.execution_key"
-            ).bind(&parent.session_id).bind(&parent.task_run_id).bind(&parent.invocation_id).fetch_optional(&chat.pool()).await?;
+            let owner_turn = jeeves_state::interactions::delegating_turn(
+                &chat.pool(),
+                &parent.session_id,
+                parent.task_run_id.as_deref(),
+                parent.invocation_id.as_deref(),
+            )
+            .await?;
             anyhow::ensure!(
                 parent.task_run_id.is_none() || owner_turn.is_some(),
                 "Missing parent execution for delegated request"

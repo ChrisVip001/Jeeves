@@ -69,3 +69,13 @@ pub async fn schema_version(pool: &SqlitePool) -> Result<i64> {
 pub fn known_schema_version() -> i64 {
     MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0)
 }
+
+/// A restarted Runtime must not inherit in-flight model attempts; they become interrupted for review.
+pub async fn interrupt_in_flight_requests(pool: &SqlitePool) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE model_requests SET termination='interrupted' WHERE termination='in_flight'",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}

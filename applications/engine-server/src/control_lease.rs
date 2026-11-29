@@ -27,42 +27,24 @@ pub(crate) async fn upsert(
     status: &str,
     reason: Option<&str>,
 ) -> Result<()> {
-    sqlx::query(
-        "INSERT INTO control_leases(lease_id,task_id,owner_session_id,device,epoch,status,reason,updated_at)
-         VALUES(?,?,?,?,?,?,?,datetime('now'))
-         ON CONFLICT(lease_id) DO UPDATE SET
-           task_id=excluded.task_id,
-           owner_session_id=excluded.owner_session_id,
-           device=excluded.device,
-           epoch=excluded.epoch,
-           status=excluded.status,
-           reason=excluded.reason,
-           updated_at=datetime('now')
-         WHERE control_leases.epoch < excluded.epoch
-            OR control_leases.status <> excluded.status
-            OR control_leases.reason IS NOT excluded.reason",
+    jeeves_state::control_leases::upsert(
+        pool,
+        &jeeves_state::control_leases::Lease {
+            lease_id,
+            task,
+            owner,
+            device,
+            epoch,
+            status,
+            reason,
+        },
     )
-    .bind(lease_id)
-    .bind(task)
-    .bind(owner)
-    .bind(device)
-    .bind(epoch)
-    .bind(status)
-    .bind(reason)
-    .execute(pool)
     .await?;
     Ok(())
 }
 
 pub(crate) async fn revoke_task(pool: &SqlitePool, task: &str, reason: &str) -> Result<()> {
-    sqlx::query(
-        "UPDATE control_leases SET epoch=epoch+1,status='revoked',reason=?,updated_at=datetime('now')
-         WHERE task_id=? AND status<>'revoked'",
-    )
-    .bind(reason)
-    .bind(task)
-    .execute(pool)
-    .await?;
+    jeeves_state::control_leases::revoke_task(pool, task, reason).await?;
     Ok(())
 }
 
