@@ -12,7 +12,7 @@ pub(super) struct Preview {
 }
 impl Server {
     pub(super) async fn screen_profile(&self) -> Result<Option<String>> {
-        Ok(jeeves_state::desktop::model_profile(&self.engine.pool).await?)
+        jeeves_state::desktop::model_profile(&self.engine.pool).await
     }
     fn screen_settings(&self, id: &str) -> Result<ModelProfile> {
         models::find(&self.host.models.read().expect("models lock"), id)
