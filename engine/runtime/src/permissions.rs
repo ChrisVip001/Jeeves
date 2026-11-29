@@ -1,9 +1,9 @@
 //! Session policy is human-controlled, durable, and checked at each tool boundary.
 
-use jeeves_protocol::{PermissionMode, SessionPermissionSetParams};
+use jeeves_protocol::{PermissionMode, SessionPermissionResponse, SessionPermissionSetParams};
 use jeeves_tools::{
     ToolCtx,
-    approval::{ApprovalOutcome, ApprovalRequest},
+    approval::{ApprovalBroker, ApprovalOutcome, ApprovalRequest},
     permissions::{Authorization, AuthorizationFuture, ExecutionPolicy, proven_read_call, redact},
 };
 use std::{
@@ -99,6 +99,59 @@ impl Policies {
             .as_ref()
             .ok_or_else(|| "Permission state unavailable; restart after fixing storage".to_string())
             .map(|rows| rows.get(&session_id).copied())
+    }
+    pub fn note(&self, session: &str) -> &'static str {
+        match self.snapshot(session) {
+            Ok(Some((PermissionMode::ReadOnly, _))) => {
+                "\nHuman session policy: read-only. Work in this session or its tasks is read-only. The delegate_task subagent tool is unavailable."
+            }
+            Ok(Some((PermissionMode::Standard, _))) => {
+                "\nHuman session policy: standard. Effects require explicit per-operation human approval. The delegate_task subagent tool is unavailable. Approval is not task completion."
+            }
+            Ok(Some((PermissionMode::FullAccess, _))) => {
+                "\nHuman session policy: full access within enabled capabilities, allowed roots and sandbox constraints. Do not infer broader authority."
+            }
+            _ => "",
+        }
+    }
+    pub async fn view(
+        &self,
+        chat: &jeeves_state::Chat,
+        session: &str,
+        exec_enabled: bool,
+        write_enabled: bool,
+        delegate_enabled: bool,
+    ) -> Result<SessionPermissionResponse, String> {
+        if chat
+            .session(session)
+            .await
+            .map_err(|error| error.to_string())?
+            .is_none()
+        {
+            return Err("Session not found".into());
+        }
+        let policy = self.snapshot(session)?;
+        Ok(SessionPermissionResponse {
+            session_id: session.into(),
+            mode: policy.map(|(mode, _)| mode),
+            revision: policy.map_or(0, |(_, revision)| revision),
+            exec_enabled,
+            write_enabled,
+            delegate_enabled,
+        })
+    }
+    pub fn broker(
+        self: &Arc<Self>,
+        session: &str,
+        interactive: Option<Arc<dyn ApprovalBroker>>,
+        legacy: Option<Arc<dyn ApprovalBroker>>,
+    ) -> Arc<dyn ApprovalBroker> {
+        Arc::new(SessionBroker {
+            policies: self.clone(),
+            session: session.into(),
+            interactive,
+            legacy,
+        })
     }
     pub async fn update(&self, params: &SessionPermissionSetParams) -> Result<(), String> {
         let _guard = self.updates.lock().await;
