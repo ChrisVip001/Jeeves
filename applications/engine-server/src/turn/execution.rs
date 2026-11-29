@@ -230,7 +230,7 @@ pub(crate) async fn full_turn(
             turn_tools = turn_tools.without("schedule_job").without("recurring_work");
             turn_tools.register_exclusive_with_effect(
                 crate::responsibility::reviews::tool(
-                    server.clone(),
+                    Box::new(server.clone()),
                     turn_id.into(),
                     message.into(),
                 ),

@@ -3,7 +3,8 @@ use super::{
     action,
     admission::{self, Claim, Route},
 };
-use crate::{EventSink, Server, narrow};
+use crate::error::narrow;
+use crate::host::{AssistantHost, EventOutlet};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 use jeeves_protocol::{
@@ -13,23 +14,24 @@ use jeeves_runtime::triggers::{self, Product};
 use jeeves_state::responsibility_runs::{self as store, Work};
 use std::time::Duration;
 
-pub(crate) async fn reports(server: &Server, id: &str) -> Result<ResponsibilityReportsResponse> {
-    let rows = store::list(&server.engine.pool, id).await?;
-    let pending = server.sessions.approvals.lock().expect("approvals lock");
+pub async fn reports(
+    server: &dyn AssistantHost,
+    id: &str,
+) -> Result<ResponsibilityReportsResponse> {
+    let rows = store::list(server.pool(), id).await?;
+    let pending = server.pending_approvals();
     let reports = rows
         .into_iter()
         .map(|r| {
-            let approval = pending.get(&r.wake_key).and_then(|waiting| {
-                waiting.values().find_map(|entry| {
-                    let remaining = entry.remaining();
-                    if remaining.is_zero() {
-                        return None;
-                    }
-                    let mut request = entry.request.clone();
-                    request.expires_in_ms = narrow(remaining.as_millis() as i64);
-                    Some(request)
-                })
-            });
+            let approval = pending
+                .iter()
+                .find(|snapshot| snapshot.turn_id == r.wake_key)
+                .map(|snapshot| {
+                    let mut request = snapshot.request.clone();
+                    request.expires_in_ms =
+                        narrow(snapshot.remaining.as_millis().min(i64::MAX as u128) as i64);
+                    request
+                });
             WeeklyReportView {
                 wake_key: r.wake_key,
                 status: r.status,
@@ -44,14 +46,14 @@ pub(crate) async fn reports(server: &Server, id: &str) -> Result<ResponsibilityR
     Ok(ResponsibilityReportsResponse { reports })
 }
 
-pub(crate) async fn run(
-    server: Server,
-    sink: EventSink,
+pub async fn run(
+    server: Box<dyn AssistantHost>,
+    sink: Box<dyn EventOutlet>,
     mut stop: tokio::sync::watch::Receiver<bool>,
 ) -> Result<()> {
     while !*stop.borrow() {
         let now = Utc::now().timestamp_millis();
-        match store::recover_before(&server.engine.pool, Some(now)).await {
+        match store::recover_before(server.pool(), Some(now)).await {
             Ok(keys) => {
                 for key in keys {
                     eprintln!("(jeeves) expired responsibility lease {key}; review required");
@@ -59,7 +61,7 @@ pub(crate) async fn run(
             }
             Err(error) => eprintln!("(jeeves) responsibility lease recovery failed: {error}"),
         }
-        match next_work(&server, &sink, now).await {
+        match next_work(server.as_ref(), sink.as_ref(), now).await {
             Ok(true) => continue,
             Ok(false) => {}
             Err(error) => eprintln!("(jeeves) responsibility worker: {error}"),
@@ -72,38 +74,39 @@ pub(crate) async fn run(
     Ok(())
 }
 
-async fn next_work(server: &Server, sink: &EventSink, now: i64) -> Result<bool> {
-    if let Some(key) = super::periodic::unfinished(&server.engine.pool).await? {
+async fn next_work(server: &dyn AssistantHost, sink: &dyn EventOutlet, now: i64) -> Result<bool> {
+    if let Some(key) = super::periodic::unfinished(server.pool()).await? {
         super::periodic::process(server, sink, &key).await?;
         return Ok(true);
     }
-    if let Some(key) = triggers::pending(&server.engine.pool, "action")
-        .await?
-        .first()
-    {
+    if let Some(key) = triggers::pending(server.pool(), "action").await?.first() {
         action_run(server, sink, key).await?;
         return Ok(true);
     }
-    let Some(work) = admission::take(&server.engine.pool, now).await? else {
+    let Some(work) = admission::take(server.pool(), now).await? else {
         return Ok(false);
     };
     process(server, sink, &work).await?;
     Ok(true)
 }
 
-pub(crate) async fn process(server: &Server, sink: &EventSink, claim: &Claim) -> Result<()> {
+pub async fn process(
+    server: &dyn AssistantHost,
+    sink: &dyn EventOutlet,
+    claim: &Claim,
+) -> Result<()> {
     let work = &claim.work;
     match &claim.route {
         Route::Engine => super::periodic::process(server, sink, &work.wake_key).await,
         Route::Action => action_run(server, sink, &work.wake_key).await,
         Route::Invalid(reason) => {
-            Ok(store::finish(&server.engine.pool, &work.wake_key, "review", reason, 0).await?)
+            Ok(store::finish(server.pool(), &work.wake_key, "review", reason, 0).await?)
         }
     }
 }
 
-async fn action_run(server: &Server, sink: &EventSink, key: &str) -> Result<()> {
-    let frozen = jeeves_state::scheduler::action_input(&server.engine.pool, key).await?;
+async fn action_run(server: &dyn AssistantHost, sink: &dyn EventOutlet, key: &str) -> Result<()> {
+    let frozen = jeeves_state::scheduler::action_input(server.pool(), key).await?;
     let work: Work = serde_json::from_str(&frozen)?;
     let plan: ResponsibilityPlan = serde_json::from_str(&work.plan_json)?;
     let budget: BudgetView = serde_json::from_str(&work.budget_json)?;
@@ -112,8 +115,8 @@ async fn action_run(server: &Server, sink: &EventSink, key: &str) -> Result<()> 
             work.expires_ms.min(start.saturating_add(i64::from(wall)))
         })
     };
-    triggers::drive(&server.engine.pool, key, async {
-        let start = jeeves_state::scheduler::started_ms(&server.engine.pool, key).await?;
+    triggers::drive(server.pool(), key, async {
+        let start = jeeves_state::scheduler::started_ms(server.pool(), key).await?;
         let remaining = deadline(start)
             .saturating_sub(Utc::now().timestamp_millis())
             .max(0) as u64;
@@ -127,7 +130,7 @@ async fn action_run(server: &Server, sink: &EventSink, key: &str) -> Result<()> 
         )?
     })
     .await?;
-    let mut tx = server.engine.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = server.pool().begin_with("BEGIN IMMEDIATE").await?;
     let Some(result) = triggers::project_on(&mut tx, key).await? else {
         return Ok(());
     };
@@ -162,7 +165,7 @@ async fn action_run(server: &Server, sink: &EventSink, key: &str) -> Result<()> 
 }
 
 async fn prepare_output(
-    server: &Server,
+    server: &dyn AssistantHost,
     work: &Work,
     plan: &ResponsibilityPlan,
     budget: &BudgetView,
@@ -194,16 +197,11 @@ async fn prepare_output(
         None => work.created_at.parse()?,
     };
     ensure!(
-        store::active(
-            &server.engine.pool,
-            &work.wake_key,
-            Utc::now().timestamp_millis()
-        )
-        .await?,
+        store::active(server.pool(), &work.wake_key, Utc::now().timestamp_millis()).await?,
         "Responsibility changed or lost its lease before execution"
     );
     if adapter.initial_tools > 0 {
-        store::record_tools(&server.engine.pool, &work.wake_key, adapter.initial_tools).await?;
+        store::record_tools(server.pool(), &work.wake_key, adapter.initial_tools).await?;
     }
     let result = (adapter.run)(
         action::Input {
@@ -222,7 +220,7 @@ async fn prepare_output(
             tools: result.tools_used,
         },
         None => {
-            store::record_tools(&server.engine.pool, &work.wake_key, result.tools_used).await?;
+            store::record_tools(server.pool(), &work.wake_key, result.tools_used).await?;
             Product::Skipped("No matching records".into())
         }
     })

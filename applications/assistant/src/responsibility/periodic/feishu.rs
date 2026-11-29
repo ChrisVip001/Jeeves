@@ -1,6 +1,6 @@
 //! A dispatched Feishu message is reconciled by remote ID. An ambiguous POST is never replayed.
 use super::{Outcome, PeriodicJob, Receiver};
-use crate::{EventSink, Server};
+use crate::host::{AssistantHost, EventOutlet};
 use anyhow::{Context, Result, ensure};
 use jeeves_connector::{
     config::{self, FeishuConfig},
@@ -10,8 +10,8 @@ use jeeves_engine::workflow::{Inbox, Operation, Phase, Receipt, Run, digest};
 use std::path::PathBuf;
 
 struct FeishuInbox<'a> {
-    server: &'a Server,
-    sink: &'a EventSink,
+    server: &'a dyn AssistantHost,
+    sink: &'a dyn EventOutlet,
     home: PathBuf,
     key: &'a str,
     to: &'a str,
@@ -29,9 +29,9 @@ fn identity(conf: &FeishuConfig) -> Result<String> {
     ]))
 }
 
-pub(super) async fn deliver(
-    server: &Server,
-    sink: &EventSink,
+pub async fn deliver(
+    server: &dyn AssistantHost,
+    sink: &dyn EventOutlet,
     job: &mut PeriodicJob<'_>,
     to: &str,
 ) -> Result<Outcome> {
@@ -103,7 +103,7 @@ impl Receiver for FeishuInbox<'_> {
         let op = run.prepared()?;
         let config = self.writable(op)?;
         let authorized =
-            jeeves_state::scheduler::feishu_authorized(&self.server.engine.pool, self.key).await?;
+            jeeves_state::scheduler::feishu_authorized(self.server.pool(), self.key).await?;
         ensure!(
             authorized,
             "Periodic delivery is no longer active or exceeds its tool budget"
@@ -129,19 +129,9 @@ impl Receiver for FeishuInbox<'_> {
         )
         .await;
         if answer.is_err() {
-            let waiting = self
-                .server
-                .sessions
-                .approvals
-                .lock()
-                .expect("approvals lock")
-                .remove(self.key);
-            for id in waiting.into_iter().flat_map(|w| w.into_keys()) {
-                self.server
-                    .engine
-                    .grants
-                    .pending_remove(self.key, &id)
-                    .await?;
+            let waiting = self.server.clear_pending_approval(self.key);
+            for id in waiting {
+                self.server.grants().pending_remove(self.key, &id).await?;
             }
         }
         Ok((answer.is_ok_and(|a| a.approved()), expires))
@@ -157,13 +147,13 @@ impl Inbox for FeishuInbox<'_> {
             self.server.settings().approval == "on-request",
             "Feishu approval policy changed"
         );
-        let mut tx = self.server.engine.pool.begin().await?;
+        let mut tx = self.server.pool().begin().await?;
         let started = jeeves_state::scheduler::claim_feishu_send(&mut tx, self.key).await?;
         ensure!(started, "Dispatch no longer authorized");
         jeeves_state::scheduler::bump_tools(&mut tx, self.key).await?;
         tx.commit().await?;
         let id = feishu::send_message(&config, &token, self.to, &op.body).await?;
-        let mut tx = self.server.engine.pool.begin().await?;
+        let mut tx = self.server.pool().begin().await?;
         jeeves_state::scheduler::record_feishu_message(&mut tx, self.key, &id).await?;
         jeeves_state::scheduler::claim_feishu_receipt(&mut tx, self.key, &format!("feishu:{id}"))
             .await?;
@@ -173,7 +163,7 @@ impl Inbox for FeishuInbox<'_> {
 
     async fn receipt(&self, op: &Operation) -> Result<Option<Receipt>> {
         let (started, id) =
-            jeeves_state::scheduler::feishu_send_state(&self.server.engine.pool, self.key).await?;
+            jeeves_state::scheduler::feishu_send_state(self.server.pool(), self.key).await?;
         if !started {
             return Ok(None);
         }
@@ -183,7 +173,7 @@ impl Inbox for FeishuInbox<'_> {
         let verified = feishu::verify_text(&config, &token, &id, self.to, &op.body).await?;
         let reference = format!("feishu:{id}");
         jeeves_state::scheduler::set_feishu_receipt(
-            &self.server.engine.pool,
+            self.server.pool(),
             self.key,
             &reference,
             if verified { "confirmed" } else { "failed" },

@@ -60,7 +60,8 @@ pub async fn run_stdio(server: Server) -> Result<()> {
     let weekly_sink = EventSink::new(tx.clone());
     let weekly = tokio::spawn(async move {
         if let Err(error) =
-            crate::responsibility::worker::run(weekly_host, weekly_sink, drain).await
+            crate::responsibility::worker::run(Box::new(weekly_host), Box::new(weekly_sink), drain)
+                .await
         {
             eprintln!("(jeeves) responsibility worker stopped: {error}");
         }

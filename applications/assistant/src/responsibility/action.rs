@@ -1,5 +1,5 @@
 //! Registry of executable, versioned recurring actions and their review projection.
-use super::{Server, digest, trigger};
+use super::{AssistantHost, digest, trigger};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 use jeeves_protocol::{
@@ -12,24 +12,24 @@ use std::{future::Future, pin::Pin, time::Duration};
 
 type OutputFuture<'a> = Pin<Box<dyn Future<Output = Result<Output>> + Send + 'a>>;
 type Describe = fn(&Value) -> Result<Vec<String>>;
-type Check = fn(&Server, &Value) -> Result<()>;
+type Check = fn(&dyn AssistantHost, &Value) -> Result<()>;
 type FieldMap = std::collections::BTreeMap<String, super::events::Field>;
-type CheckSource = fn(&Server, &Value, Option<&FieldMap>) -> Result<()>;
+type CheckSource = fn(&dyn AssistantHost, &Value, Option<&FieldMap>) -> Result<()>;
 
-pub(super) struct Input<'a> {
-    pub server: &'a Server,
+pub struct Input<'a> {
+    pub server: &'a dyn AssistantHost,
     pub at: DateTime<Utc>,
     pub wake_key: &'a str,
     pub event: Option<&'a str>,
     pub budget: &'a BudgetView,
 }
 
-pub(super) struct Output {
+pub struct Output {
     pub body: Option<String>,
     pub tools_used: i32,
 }
 
-pub(super) struct Adapter {
+pub struct Adapter {
     pub kind: &'static str,
     pub label: &'static str,
     pub uses_model: bool,
@@ -65,7 +65,7 @@ fn decode<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T> {
     Ok(serde_json::from_value(value.clone())?)
 }
 
-pub(super) fn instruction(value: &Value) -> Result<String> {
+pub fn instruction(value: &Value) -> Result<String> {
     let Reminder { text } = decode(value)?;
     ensure!(
         !text.trim().is_empty() && text.len() <= 4096,
@@ -195,7 +195,7 @@ fn adapters() -> &'static [Adapter] {
     ]
 }
 
-pub(super) fn find(action: &ResponsibilityAction) -> Result<&'static Adapter> {
+pub fn find(action: &ResponsibilityAction) -> Result<&'static Adapter> {
     adapters()
         .iter()
         .find(|adapter| adapter.kind == action.kind && action.version == 1)
@@ -207,7 +207,7 @@ pub(super) fn find(action: &ResponsibilityAction) -> Result<&'static Adapter> {
         })
 }
 
-pub(super) fn catalog() -> Value {
+pub fn catalog() -> Value {
     Value::Array(
         adapters()
             .iter()
@@ -221,7 +221,7 @@ pub(super) fn catalog() -> Value {
     )
 }
 
-pub(super) fn validate(plan: &ResponsibilityPlan, budget: &BudgetView) -> Result<()> {
+pub fn validate(plan: &ResponsibilityPlan, budget: &BudgetView) -> Result<()> {
     let adapter = find(&plan.action)?;
     ensure!(
         plan.action.config.to_string().len() <= 16_384,
@@ -238,7 +238,7 @@ pub(super) fn validate(plan: &ResponsibilityPlan, budget: &BudgetView) -> Result
     Ok(())
 }
 
-pub(super) fn preflight(server: &Server, plan: &ResponsibilityPlan) -> Result<()> {
+pub fn preflight(server: &dyn AssistantHost, plan: &ResponsibilityPlan) -> Result<()> {
     let fields = super::events::preflight(server, &plan.trigger)?;
     let adapter = find(&plan.action)?;
     if let Some(check_source) = adapter.check_source {
@@ -247,7 +247,7 @@ pub(super) fn preflight(server: &Server, plan: &ResponsibilityPlan) -> Result<()
     (adapter.preflight)(server, &plan.action.config)
 }
 
-pub(super) fn presentation(plan: &ResponsibilityPlan) -> ResponsibilityPresentation {
+pub fn presentation(plan: &ResponsibilityPlan) -> ResponsibilityPresentation {
     let (action, details, uses_model, blocked) = match find(&plan.action)
         .and_then(|adapter| Ok((adapter, (adapter.describe)(&plan.action.config)?)))
     {
@@ -275,8 +275,8 @@ pub(super) fn presentation(plan: &ResponsibilityPlan) -> ResponsibilityPresentat
     }
 }
 
-pub(super) async fn sample(
-    server: &Server,
+pub async fn sample(
+    server: &dyn AssistantHost,
     plan: &ResponsibilityPlan,
     at: DateTime<Utc>,
 ) -> Result<String> {
@@ -318,7 +318,7 @@ pub(super) async fn sample(
     Ok(preview.body.unwrap_or_else(|| "No matching records".into()))
 }
 
-pub(super) fn digest_plan(
+pub fn digest_plan(
     cron: &str,
     sources: &[String],
     options: ResponsibilityDigest,

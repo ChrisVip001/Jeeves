@@ -1,26 +1,80 @@
 //! Narrow capabilities the product layer may use from a JSON-RPC host.
 use jeeves_config::Settings;
-use jeeves_protocol::{JsonRpcMessage, ServerNotification};
-use jeeves_state::completions::Completions;
-use jeeves_tools::notify::Notifier;
+use jeeves_protocol::{
+    AgentTaskView, ApprovalRequestedNotification, ErrorObject, JsonRpcMessage, ServerNotification,
+};
+use jeeves_provider::{Resolved, catalog::Catalog};
+use jeeves_runtime::permissions::Policies;
+use jeeves_state::{Artifacts, Episodes, Facts, Steps, Tasks, completions::Completions};
+use jeeves_tools::{ToolCtx, ToolRegistry, approval::ApprovalBroker, notify::Notifier};
 use sqlx::sqlite::SqlitePool;
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::Mutex as AsyncMutex;
 
 /// The response and notification outlet, without the transport that carries the frames.
-pub trait EventOutlet: Clone + Send + Sync + 'static {
+pub trait EventOutlet: Send + Sync + 'static {
     fn notification(&self, notification: ServerNotification);
     fn response(&self, response: JsonRpcMessage);
+    fn as_any(&self) -> &dyn std::any::Any;
+    fn clone_box(&self) -> Box<dyn EventOutlet>;
+}
+
+impl Clone for Box<dyn EventOutlet> {
+    fn clone(&self) -> Self {
+        self.clone_box()
+    }
+}
+
+/// A live approval question the product layer may display or settle.
+#[derive(Clone)]
+pub struct PendingApprovalSnapshot {
+    pub turn_id: String,
+    pub request: ApprovalRequestedNotification,
+    pub remaining: Duration,
 }
 
 /// The host slice owned by `applications/engine-server`, never by `engine/*`.
-pub trait AssistantHost: Clone + Send + Sync + 'static {
+pub trait AssistantHost: Send + Sync + 'static {
+    fn clone_host(&self) -> Box<dyn AssistantHost>;
     fn pool(&self) -> &SqlitePool;
+    fn tasks(&self) -> &Tasks;
+    fn steps(&self) -> &Steps;
+    fn events(&self) -> &jeeves_state::Events;
+    fn artifacts(&self) -> &Artifacts;
+    fn facts(&self) -> &Facts;
+    fn episodes(&self) -> &Episodes;
+    fn grants(&self) -> &jeeves_state::Grants;
     fn completions(&self) -> &Arc<Completions>;
     fn completion_lock(&self) -> &Arc<AsyncMutex<()>>;
+    fn catalog(&self) -> &Arc<Catalog>;
+    fn policies(&self) -> &Arc<Policies>;
+    fn tools(&self) -> &Arc<ToolRegistry>;
     fn settings(&self) -> Settings;
+    fn resolved(&self) -> Option<Resolved>;
     fn notifier(&self) -> Option<Arc<dyn Notifier>>;
+
+    fn session_write_lock(&self, key: &str) -> Arc<AsyncMutex<()>>;
+    fn tool_ctx(
+        &self,
+        session_id: &str,
+        cwd: Option<PathBuf>,
+        approval: Option<Arc<dyn ApprovalBroker>>,
+    ) -> ToolCtx;
+    fn responsibility_tools(&self, home: &Path) -> ToolRegistry;
+    fn approval_bridge(
+        &self,
+        turn_id: &str,
+        sink: &dyn EventOutlet,
+    ) -> Option<Arc<dyn ApprovalBroker>>;
+    fn pending_approvals(&self) -> Vec<PendingApprovalSnapshot>;
+    fn clear_pending_approval(&self, key: &str) -> Vec<String>;
+    fn task_view<'a>(
+        &'a self,
+        task: &'a jeeves_state::TaskRow,
+    ) -> Pin<Box<dyn Future<Output = Result<AgentTaskView, ErrorObject>> + Send + 'a>>;
     fn flush_completion_notices(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
 }

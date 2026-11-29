@@ -66,7 +66,7 @@ fn config(value: &Value) -> Result<Conditions> {
     Ok(config)
 }
 
-pub(super) const ADAPTER: Adapter = Adapter {
+pub const ADAPTER: Adapter = Adapter {
     kind: "records.evaluate",
     label: "Check conditions on source records",
     uses_model: false,

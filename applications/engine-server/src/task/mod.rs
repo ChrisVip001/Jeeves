@@ -201,26 +201,7 @@ pub(crate) fn normalise_acceptance(views: &[AcceptanceView]) -> Result<String, E
 }
 
 /// Same for the budget: a zero or negative cap is a typo, not an intention.
-pub(crate) fn normalise_budget(budget: Option<&BudgetView>) -> Result<String, ErrorObject> {
-    let Some(budget) = budget else {
-        return Ok("{}".to_string());
-    };
-    for (name, value) in [
-        ("wallMs", budget.wall_ms),
-        ("tokens", budget.tokens),
-        ("tools", budget.tools),
-    ] {
-        if let Some(value) = value
-            && value <= 0
-        {
-            return Err(invalid(format!(
-                "budget {name} must be greater than 0 (got {value})"
-            )));
-        }
-    }
-    serde_json::to_string(budget)
-        .map_err(|e| invalid(format!("the budget could not be written as JSON: {e}")))
-}
+pub(crate) use jeeves_assistant::error::normalise_budget;
 
 pub(crate) async fn create(
     server: &Server,

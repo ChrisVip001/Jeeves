@@ -27,7 +27,7 @@ PRODUCTION = {
     "protocol": ("protocol-noop-macros", "settings"),
     "engine": (),
     "workspace": (),
-    "assistant": ("config", "engine", "engine-local", "protocol", "runtime", "state", "tools"),
+    "assistant": ("config", "connector", "engine", "engine-local", "memory", "protocol", "provider", "records-pack", "research", "runtime", "state", "tools"),
     "records-pack": (),
     "config": ("settings",),
     "state": ("engine", "workspace"),

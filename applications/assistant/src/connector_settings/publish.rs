@@ -3,7 +3,7 @@ use anyhow::{Context, Result, ensure};
 use jeeves_protocol::ResponsibilityDelivery;
 use std::path::Path;
 
-pub(crate) struct Outbound {
+pub struct Outbound {
     pub id: &'static str,
     pub label: &'static str,
     ready: fn(&Path) -> Result<bool>,
@@ -19,9 +19,7 @@ const CONNECTORS: &[Outbound] = &[Outbound {
     },
 }];
 
-pub(crate) fn resolve(
-    delivery: &ResponsibilityDelivery,
-) -> Result<Option<(&'static Outbound, &str)>> {
+pub fn resolve(delivery: &ResponsibilityDelivery) -> Result<Option<(&'static Outbound, &str)>> {
     let (id, recipient) = match delivery {
         ResponsibilityDelivery::Connector {
             connector,
@@ -41,7 +39,7 @@ pub(crate) fn resolve(
     Ok(Some((connector, recipient)))
 }
 
-pub(crate) fn enabled(home: &Path) -> Vec<serde_json::Value> {
+pub fn enabled(home: &Path) -> Vec<serde_json::Value> {
     CONNECTORS.iter().filter(|adapter|(adapter.ready)(home).unwrap_or(false)).map(|adapter|
         serde_json::json!({"kind":"connector","connector":adapter.id,"label":adapter.label,"reviewRequired":true})
     ).collect()

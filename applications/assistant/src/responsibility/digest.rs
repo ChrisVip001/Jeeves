@@ -1,5 +1,5 @@
 //! Read selected evidence into a private digest at the occurrence's local calendar date.
-use crate::Server;
+use crate::host::AssistantHost;
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Datelike, Days, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -56,13 +56,13 @@ struct Inbox {
 
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Source {
-    pub(super) label: String,
+pub struct Source {
+    pub label: String,
     #[serde(flatten)]
-    pub(super) fetch: super::fetch::Fetch,
+    pub fetch: super::fetch::Fetch,
 }
 
-pub(super) fn validate(sources: &[String], options: &ResponsibilityDigest) -> Result<()> {
+pub fn validate(sources: &[String], options: &ResponsibilityDigest) -> Result<()> {
     let _: Tz = options.time_zone.parse()?;
     let mut seen = std::collections::HashSet::new();
     ensure!(
@@ -76,7 +76,7 @@ pub(super) fn validate(sources: &[String], options: &ResponsibilityDigest) -> Re
     Ok(())
 }
 
-pub(super) fn validate_generic(sources: &[Source], options: &ResponsibilityDigest) -> Result<()> {
+pub fn validate_generic(sources: &[Source], options: &ResponsibilityDigest) -> Result<()> {
     let _: Tz = options.time_zone.parse()?;
     ensure!(
         (1..=8).contains(&sources.len()),
@@ -91,12 +91,9 @@ pub(super) fn validate_generic(sources: &[Source], options: &ResponsibilityDiges
     Ok(())
 }
 
-pub(super) fn preflight(server: &Server, sources: &[String]) -> Result<()> {
+pub fn preflight(server: &dyn AssistantHost, sources: &[String]) -> Result<()> {
     let settings = server.settings();
-    let tools = crate::enabled_tools(
-        &crate::connector_settings::apply(&settings.home, &server.host.tools),
-        &settings,
-    );
+    let tools = server.responsibility_tools(&settings.home);
     for source in sources {
         let name = match source.as_str() {
             "calendar" => "calendar_list",
@@ -111,7 +108,7 @@ pub(super) fn preflight(server: &Server, sources: &[String]) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn preflight_generic(server: &Server, sources: &[Source]) -> Result<()> {
+pub fn preflight_generic(server: &dyn AssistantHost, sources: &[Source]) -> Result<()> {
     for source in sources {
         super::fetch::validate(server, &source.fetch)?;
     }
@@ -119,15 +116,12 @@ pub(super) fn preflight_generic(server: &Server, sources: &[Source]) -> Result<(
 }
 
 async fn read<T: serde::de::DeserializeOwned>(
-    server: &Server,
+    server: &dyn AssistantHost,
     name: &str,
     args: serde_json::Value,
 ) -> Result<T> {
     let settings = server.settings();
-    let tools = crate::enabled_tools(
-        &crate::connector_settings::apply(&settings.home, &server.host.tools),
-        &settings,
-    );
+    let tools = server.responsibility_tools(&settings.home);
     ensure!(
         tools.effect(name).is_read(),
         "Read source {name} is unavailable"
@@ -143,8 +137,8 @@ async fn read<T: serde::de::DeserializeOwned>(
     Ok(serde_json::from_str(&result.text)?)
 }
 
-pub(crate) async fn render(
-    server: &Server,
+pub async fn render(
+    server: &dyn AssistantHost,
     options: &ResponsibilityDigest,
     sources: &[String],
     at: DateTime<Utc>,
@@ -176,7 +170,7 @@ pub(crate) async fn render(
                 (format!("日历 / Calendar · {start} – {end} ({zone})"), items)
             }
             "openTasks" => {
-                let rows = server.engine.tasks.list_active().await?;
+                let rows = server.tasks().list_active().await?;
                 let mut items = rows
                     .iter()
                     .take(20)
@@ -216,8 +210,8 @@ pub(crate) async fn render(
     Ok(sections.join("\n\n"))
 }
 
-pub(super) async fn render_generic(
-    server: &Server,
+pub async fn render_generic(
+    server: &dyn AssistantHost,
     options: &ResponsibilityDigest,
     sources: &[Source],
     wake_key: &str,
@@ -264,4 +258,4 @@ fn record_items(record: &Value) -> Vec<String> {
     vec![render(record)]
 }
 
-pub(crate) use jeeves_records_pack::plain;
+pub use jeeves_records_pack::plain;

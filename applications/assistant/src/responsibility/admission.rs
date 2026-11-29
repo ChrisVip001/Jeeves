@@ -8,12 +8,12 @@ use jeeves_protocol::{
 use jeeves_state::responsibility_runs::{self, Work};
 use sqlx::SqlitePool;
 
-pub(crate) struct Claim {
+pub struct Claim {
     pub work: Work,
-    pub(super) route: Route,
+    pub route: Route,
 }
 
-pub(super) enum Route {
+pub enum Route {
     Engine,
     Action,
     Invalid(String),
@@ -65,7 +65,7 @@ fn binding(plan: &ResponsibilityPlan) -> Option<Binding<'_>> {
     })
 }
 
-pub(super) fn is_generated_report(plan: &ResponsibilityPlan) -> bool {
+pub fn is_generated_report(plan: &ResponsibilityPlan) -> bool {
     binding(plan).is_some_and(|route| matches!(route.input, Input::Research))
 }
 
@@ -99,7 +99,7 @@ fn freeze<'a>(work: &Work, plan: &'a ResponsibilityPlan, now: i64) -> Result<Opt
     }))
 }
 
-pub(crate) async fn take(pool: &SqlitePool, now: i64) -> Result<Option<Claim>> {
+pub async fn take(pool: &SqlitePool, now: i64) -> Result<Option<Claim>> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let Some(work) = responsibility_runs::take_on(&mut tx, now).await? else {
         tx.commit().await?;
@@ -135,7 +135,7 @@ pub(crate) async fn take(pool: &SqlitePool, now: i64) -> Result<Option<Claim>> {
     Ok(Some(Claim { work, route }))
 }
 
-pub(super) async fn bind_action(conn: &mut sqlx::SqliteConnection, work: &Work) -> Result<()> {
+pub async fn bind_action(conn: &mut sqlx::SqliteConnection, work: &Work) -> Result<()> {
     jeeves_runtime::triggers::bind(
         conn,
         &work.wake_key,
@@ -145,7 +145,7 @@ pub(super) async fn bind_action(conn: &mut sqlx::SqliteConnection, work: &Work) 
     .await
 }
 
-pub(super) async fn stage_output(
+pub async fn stage_output(
     conn: &mut sqlx::SqliteConnection,
     key: &str,
     delivery: &Delivery,

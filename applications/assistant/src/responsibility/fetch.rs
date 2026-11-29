@@ -1,15 +1,15 @@
 //! Call one approved read-only tool with fixed arguments and return its result as text.
 use super::{
-    Server,
+    AssistantHost,
     action::{Adapter, Output},
     trigger,
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
-pub(super) use jeeves_records_pack::Fetch;
+pub use jeeves_records_pack::Fetch;
 
-pub(super) fn config(value: &Value) -> Result<Fetch> {
+pub fn config(value: &Value) -> Result<Fetch> {
     let config: Fetch = serde_json::from_value(value.clone())?;
     ensure!(trigger::slug(&config.tool), "Choose a valid tool name");
     ensure!(config.args.is_object(), "Tool arguments must be an object");
@@ -20,7 +20,7 @@ pub(super) fn config(value: &Value) -> Result<Fetch> {
     Ok(config)
 }
 
-pub(super) fn validate(server: &Server, source: &Fetch) -> Result<()> {
+pub fn validate(server: &dyn AssistantHost, source: &Fetch) -> Result<()> {
     let tools = registry(server);
     ensure!(
         tools.effect(&source.tool).is_read(),
@@ -34,7 +34,7 @@ pub(super) fn validate(server: &Server, source: &Fetch) -> Result<()> {
         .map_err(|error| anyhow::anyhow!("Tool arguments are invalid: {error}"))
 }
 
-pub(super) async fn read(server: &Server, wake_key: &str, source: &Fetch) -> Result<Value> {
+pub async fn read(server: &dyn AssistantHost, wake_key: &str, source: &Fetch) -> Result<Value> {
     let tools = registry(server);
     ensure!(
         tools.effect(&source.tool).is_read(),
@@ -58,15 +58,12 @@ pub(super) async fn read(server: &Server, wake_key: &str, source: &Fetch) -> Res
         .with_context(|| format!("Source {} is not structured", source.tool))
 }
 
-fn registry(server: &Server) -> jeeves_tools::ToolRegistry {
+fn registry(server: &dyn AssistantHost) -> jeeves_tools::ToolRegistry {
     let settings = server.settings();
-    crate::enabled_tools(
-        &crate::connector_settings::apply(&settings.home, &server.host.tools),
-        &settings,
-    )
+    server.responsibility_tools(&settings.home)
 }
 
-pub(super) fn catalog(server: &Server) -> Value {
+pub fn catalog(server: &dyn AssistantHost) -> Value {
     let tools = registry(server);
     Value::Array(
         tools
@@ -95,7 +92,7 @@ fn preview(record: &Value) -> Result<String> {
     Ok(text)
 }
 
-pub(super) const ADAPTER: Adapter = Adapter {
+pub const ADAPTER: Adapter = Adapter {
     kind: "fetch",
     label: "Read from an approved source",
     uses_model: false,

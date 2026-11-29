@@ -181,9 +181,7 @@ mod recovery_usage_tests;
 #[cfg(test)]
 mod memory_recovery_tests;
 
-pub(crate) fn narrow(value: i64) -> i32 {
-    value.clamp(0, i32::MAX as i64) as i32
-}
+pub(crate) use jeeves_assistant::error::narrow;
 
 #[cfg(test)]
 mod pending_approval_tests;

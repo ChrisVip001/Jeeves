@@ -415,7 +415,11 @@ async fn chat_tool_only_proposes_and_each_human_decision_is_bound_to_a_review() 
     let server = boot(&home, Default::default()).await;
     let now = Utc::now();
     let ctx = server.tool_ctx("jeeves-main", None, None);
-    let create = reviews::tool(server.clone(), "turn-a".into(), "只看未完成事项".into());
+    let create = reviews::tool(
+        Box::new(server.clone()),
+        "turn-a".into(),
+        "只看未完成事项".into(),
+    );
     let plan = |expression: &str| {
         json!({
             "trigger":{"kind":"cron","expression":expression,"timeZone":"Asia/Shanghai"},
@@ -443,7 +447,7 @@ async fn chat_tool_only_proposes_and_each_human_decision_is_bound_to_a_review() 
         ("turn-c", "pause", 2),
     ] {
         if rev > 0 {
-            let tool = reviews::tool(server.clone(), turn.into(), "用户的新要求".into());
+            let tool = reviews::tool(Box::new(server.clone()), turn.into(), "用户的新要求".into());
             let mut request = json!({"action":action,"id":"my-items","expectedRevision":rev});
             if rev == 1 {
                 request["fields"] = json!({"plan":plan("0 11 * * *")});

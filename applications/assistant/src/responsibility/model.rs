@@ -1,6 +1,6 @@
 //! Resolve the approved instructions once and meter a bounded model-only draft.
 use super::{
-    Server,
+    AssistantHost,
     action::{Adapter, Output},
 };
 use anyhow::{Context, Result, ensure};
@@ -47,14 +47,14 @@ fn config(value: &Value) -> Result<Config> {
     Ok(config)
 }
 
-fn available(server: &Server, name: &str) -> Result<jeeves_memory::skills::LoadedSkill> {
+fn available(server: &dyn AssistantHost, name: &str) -> Result<jeeves_memory::skills::LoadedSkill> {
     jeeves_memory::skills::loaded_skills(&server.settings().home)
         .into_iter()
         .find(|skill| skill.allow_model_invocation && skill.name == name)
         .with_context(|| format!("Skill {name} is not available to this responsibility"))
 }
 
-pub(super) fn catalog(server: &Server) -> Value {
+pub fn catalog(server: &dyn AssistantHost) -> Value {
     Value::Array(
         jeeves_memory::skills::loaded_skills(&server.settings().home)
             .into_iter()
@@ -65,8 +65,8 @@ pub(super) fn catalog(server: &Server) -> Value {
     )
 }
 
-pub(super) fn pin(
-    server: &Server,
+pub fn pin(
+    server: &dyn AssistantHost,
     action: &mut ResponsibilityAction,
     previous: Option<&ResponsibilityAction>,
 ) -> Result<()> {
@@ -102,8 +102,8 @@ pub(super) fn pin(
     Ok(())
 }
 
-pub(super) async fn quota(server: &Server) -> Result<()> {
-    let requests = jeeves_state::scheduler::responsibility_requests(&server.engine.pool).await?;
+pub async fn quota(server: &dyn AssistantHost) -> Result<()> {
+    let requests = jeeves_state::scheduler::responsibility_requests(server.pool()).await?;
     ensure!(
         requests < 24,
         "This workspace reached its daily recurring model request limit"
@@ -111,7 +111,7 @@ pub(super) async fn quota(server: &Server) -> Result<()> {
     Ok(())
 }
 
-pub(super) const ADAPTER: Adapter = Adapter {
+pub const ADAPTER: Adapter = Adapter {
     kind: "model",
     label: "Generate a private draft with the model",
     uses_model: true,
@@ -160,8 +160,8 @@ pub(super) const ADAPTER: Adapter = Adapter {
                 "Model input exceeds the token budget"
             );
             let resolved = input.server.resolved().context("Model is unavailable")?;
-            let metered = crate::turn::meter::metered(
-                &input.server.engine.pool,
+            let metered = jeeves_runtime::meter::metered(
+                input.server.pool(),
                 &resolved,
                 crate::MAIN_SESSION,
                 input.wake_key,

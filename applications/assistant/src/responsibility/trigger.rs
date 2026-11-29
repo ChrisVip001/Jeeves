@@ -1,5 +1,5 @@
 //! Normalize owner-approved times and admit one durable occurrence per slot.
-use super::Server;
+use super::AssistantHost;
 use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, LocalResult, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -17,9 +17,9 @@ fn utc(value: i64) -> Result<DateTime<Utc>> {
     DateTime::from_timestamp_millis(value).context("Time is out of range")
 }
 
-pub(super) use jeeves_records_pack::slug;
+pub use jeeves_records_pack::slug;
 
-pub(super) fn validate(trigger: &Trigger, now: DateTime<Utc>, expiry: i64) -> Result<()> {
+pub fn validate(trigger: &Trigger, now: DateTime<Utc>, expiry: i64) -> Result<()> {
     match trigger {
         Trigger::After { delay_seconds } => {
             ensure!(*delay_seconds > 0, "Delay must be positive");
@@ -68,7 +68,7 @@ pub(super) fn validate(trigger: &Trigger, now: DateTime<Utc>, expiry: i64) -> Re
     Ok(())
 }
 
-pub(super) fn anchor(trigger: &mut Trigger, now: DateTime<Utc>) -> Result<()> {
+pub fn anchor(trigger: &mut Trigger, now: DateTime<Utc>) -> Result<()> {
     match trigger {
         Trigger::After { delay_seconds } => {
             ensure!(*delay_seconds > 0, "Delay must be positive");
@@ -108,14 +108,14 @@ fn next_cron(expression: &str, zone: Tz, after: DateTime<Utc>) -> Result<Option<
     bail!("Could not find the next local slot")
 }
 
-pub(super) fn initial_cron_minute(trigger: &Trigger, now: DateTime<Utc>) -> Result<Option<i64>> {
+pub fn initial_cron_minute(trigger: &Trigger, now: DateTime<Utc>) -> Result<Option<i64>> {
     first(
         trigger,
         utc(now.timestamp_millis().div_euclid(60_000) * 60_000 - 1)?,
     )
 }
 
-pub(super) fn first(trigger: &Trigger, now: DateTime<Utc>) -> Result<Option<i64>> {
+pub fn first(trigger: &Trigger, now: DateTime<Utc>) -> Result<Option<i64>> {
     let ms = now.timestamp_millis();
     match trigger {
         Trigger::At { at } => Ok(Some(instant(at)?)),
@@ -192,7 +192,7 @@ fn slot(
     Ok((selected, next))
 }
 
-pub(super) fn describe(trigger: &Trigger) -> String {
+pub fn describe(trigger: &Trigger) -> String {
     match trigger {
         Trigger::At { at } => at.clone(),
         Trigger::After { delay_seconds } => format!("After confirmation + {delay_seconds} s"),
@@ -227,7 +227,7 @@ pub(super) fn describe(trigger: &Trigger) -> String {
     }
 }
 
-pub(super) fn local_zone() -> Result<Tz> {
+pub fn local_zone() -> Result<Tz> {
     Ok(match jeeves_config::time_zone_override() {
         Some(zone) => zone.parse()?,
         None => iana_time_zone::get_timezone()?.parse()?,
@@ -275,14 +275,14 @@ fn initialize_clock(
 }
 
 async fn hold(
-    server: &Server,
+    server: &dyn AssistantHost,
     id: &str,
     revision: i32,
     due: i64,
     error: anyhow::Error,
 ) -> sqlx::Result<()> {
     let reason = format!("Review the stored schedule before resuming: {error}");
-    if jeeves_state::responsibilities::Responsibilities(&server.engine.pool)
+    if jeeves_state::responsibilities::Responsibilities(server.pool())
         .hold_clock(id, revision, due, &reason)
         .await?
     {
@@ -291,18 +291,19 @@ async fn hold(
     Ok(())
 }
 
-async fn initialize_imported_clock(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
-    let clocks = jeeves_state::responsibilities::imported_clocks(
-        &server.engine.pool,
-        now.timestamp_millis(),
-    )
-    .await?;
+async fn initialize_imported_clock(
+    server: &dyn AssistantHost,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    let clocks =
+        jeeves_state::responsibilities::imported_clocks(server.pool(), now.timestamp_millis())
+            .await?;
     for clock in clocks {
         match initialize_clock(&clock, now) {
             Ok((plan, zone, due)) => {
                 let declaration = plan.is_none().then(|| zone.to_string());
                 let changed = jeeves_state::responsibilities::initialize_clock(
-                    &server.engine.pool,
+                    server.pool(),
                     &clock.id,
                     clock.revision,
                     due,
@@ -323,10 +324,10 @@ async fn initialize_imported_clock(server: &Server, now: DateTime<Utc>) -> Resul
     Ok(())
 }
 
-pub(super) async fn tick(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
+pub async fn tick(server: &dyn AssistantHost, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
     initialize_imported_clock(server, now).await?;
     let ms = now.timestamp_millis();
-    let rows = jeeves_state::responsibilities::due_clocks(&server.engine.pool, ms).await?;
+    let rows = jeeves_state::responsibilities::due_clocks(server.pool(), ms).await?;
     for (id, revision, due, json, enabled) in rows {
         let selected = serde_json::from_str(&json)
             .map_err(anyhow::Error::from)
@@ -348,7 +349,7 @@ pub(super) async fn tick(server: &Server, now: DateTime<Utc>) -> Result<(), sqlx
             now: ms,
             recent,
         };
-        if claim::admit(&server.engine.pool, claim).await? {
+        if claim::admit(server.pool(), claim).await? {
             if recent {
                 eprintln!("(jeeves) responsibility {id} admitted slot {selected}");
             } else {

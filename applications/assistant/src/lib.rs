@@ -1,8 +1,11 @@
 //! Product routing of one human message. The host supplies activated capability commands and executes the result.
 pub mod completion_delivery;
+pub mod connector_settings;
 pub mod delegation;
+pub mod error;
 pub mod extension;
 pub mod host;
+pub mod responsibility;
 
 pub const MAIN_SESSION: &str = "jeeves-main";
 

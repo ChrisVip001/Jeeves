@@ -1,5 +1,5 @@
 //! Accept authenticated source observations into the same wake inbox as timer slots.
-use super::{ErrorObject, Server, internal, invalid, trigger};
+use super::{AssistantHost, ErrorObject, internal, invalid, trigger};
 use chrono::{DateTime, Utc};
 use jeeves_protocol::{ResponsibilityEvent, ResponsibilityEventReceipt, ResponsibilityTrigger};
 use serde::Deserialize;
@@ -21,9 +21,9 @@ struct Source {
     event_field_examples: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
-pub(super) use jeeves_records_pack::Field;
+pub use jeeves_records_pack::Field;
 
-fn sources(server: &Server) -> anyhow::Result<Vec<Source>> {
+fn sources(server: &dyn AssistantHost) -> anyhow::Result<Vec<Source>> {
     let file = server.settings().home.join("webhooks.json");
     let hooks: Hooks = match std::fs::read_to_string(file) {
         Ok(json) => serde_json::from_str(&json)?,
@@ -37,7 +37,7 @@ fn sources(server: &Server) -> anyhow::Result<Vec<Source>> {
         .collect())
 }
 
-pub(super) fn catalog(server: &Server) -> serde_json::Value {
+pub fn catalog(server: &dyn AssistantHost) -> serde_json::Value {
     match sources(server) {
         Ok(sources) => serde_json::Value::Array(
             sources
@@ -49,7 +49,7 @@ pub(super) fn catalog(server: &Server) -> serde_json::Value {
     }
 }
 
-fn source(server: &Server, source: &str, event_type: &str) -> anyhow::Result<Source> {
+fn source(server: &dyn AssistantHost, source: &str, event_type: &str) -> anyhow::Result<Source> {
     sources(server)?
         .into_iter()
         .find(|entry| entry.name == source && entry.event_type.as_deref() == Some(event_type))
@@ -58,8 +58,8 @@ fn source(server: &Server, source: &str, event_type: &str) -> anyhow::Result<Sou
         })
 }
 
-pub(super) fn preflight(
-    server: &Server,
+pub fn preflight(
+    server: &dyn AssistantHost,
     trigger: &ResponsibilityTrigger,
 ) -> anyhow::Result<Option<std::collections::BTreeMap<String, Field>>> {
     if let ResponsibilityTrigger::Event {
@@ -72,8 +72,8 @@ pub(super) fn preflight(
     Ok(None)
 }
 
-pub(super) async fn sample(
-    server: &Server,
+pub async fn sample(
+    server: &dyn AssistantHost,
     trigger: &ResponsibilityTrigger,
 ) -> anyhow::Result<Option<String>> {
     let ResponsibilityTrigger::Event { source, event_type } = trigger else {
@@ -84,14 +84,14 @@ pub(super) async fn sample(
         .map(|(fields, _)| fields))
 }
 
-pub(super) async fn latest(
-    server: &Server,
+pub async fn latest(
+    server: &dyn AssistantHost,
     source: &str,
     event_type: &str,
     max_age_seconds: u32,
 ) -> anyhow::Result<Option<(String, Option<String>)>> {
     Ok(jeeves_state::responsibility_events::latest_sample(
-        &server.engine.pool,
+        server.pool(),
         source,
         event_type,
         Utc::now().timestamp_millis() - i64::from(max_age_seconds) * 1000,
@@ -110,8 +110,8 @@ fn field_matches(field: Field, v: &serde_json::Value) -> bool {
     }
 }
 
-pub(crate) async fn admit(
-    server: &Server,
+pub async fn admit(
+    server: &dyn AssistantHost,
     input: ResponsibilityEvent,
     now: DateTime<Utc>,
 ) -> Result<ResponsibilityEventReceipt, ErrorObject> {
@@ -152,8 +152,7 @@ pub(crate) async fn admit(
     }
     let fingerprint = super::sha256_hex(&format!("{occurred}:{body}"));
     let mut tx = server
-        .engine
-        .pool
+        .pool()
         .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(internal)?;

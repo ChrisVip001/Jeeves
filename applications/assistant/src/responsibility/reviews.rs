@@ -16,7 +16,7 @@ struct Change {
     expected_revision: Option<i32>,
 }
 
-pub(crate) fn tool(server: Server, turn: String, message: String) -> Tool {
+pub fn tool(server: Box<dyn AssistantHost>, turn: String, message: String) -> Tool {
     Tool {
         name:"recurring_work".into(),
         description:format!("Propose an owner's recurring responsibility. Local time {}. 
@@ -39,9 +39,9 @@ pub(crate) fn tool(server: Server, turn: String, message: String) -> Tool {
             }}
         }}),
         handler:Arc::new(move |_ctx,args|{
-            let (server,turn,message)=(server.clone(),turn.clone(),message.clone());
+            let (server,turn,message)=(server.clone_host(),turn.clone(),message.clone());
             Box::pin(async move {
-                let result=propose(&server,&turn,&message,serde_json::from_value(args)?).await.map_err(|e|anyhow::anyhow!(e.message))?;
+                let result=propose(server.as_ref(),&turn,&message,serde_json::from_value(args)?).await.map_err(|e|anyhow::anyhow!(e.message))?;
                 Ok(serde_json::to_string(&result)?)
             })
         }),
@@ -49,7 +49,7 @@ pub(crate) fn tool(server: Server, turn: String, message: String) -> Tool {
 }
 
 async fn propose(
-    server: &Server,
+    server: &dyn AssistantHost,
     turn: &str,
     message: &str,
     c: Change,
@@ -145,8 +145,7 @@ async fn propose(
         contract,
     };
     let mut tx = server
-        .engine
-        .pool
+        .pool()
         .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(internal)?;
@@ -174,8 +173,8 @@ async fn propose(
     serde_json::to_value(review).map_err(internal)
 }
 
-pub(crate) async fn list(server: &Server) -> Result<Vec<ResponsibilityReview>, ErrorObject> {
-    let rows = jeeves_state::responsibilities::pending_reviews(&server.engine.pool)
+pub async fn list(server: &dyn AssistantHost) -> Result<Vec<ResponsibilityReview>, ErrorObject> {
+    let rows = jeeves_state::responsibilities::pending_reviews(server.pool())
         .await
         .map_err(internal)?;
     rows.into_iter()
@@ -193,14 +192,13 @@ pub(crate) async fn list(server: &Server) -> Result<Vec<ResponsibilityReview>, E
         .collect()
 }
 
-pub(crate) async fn decide(
-    server: &Server,
+pub async fn decide(
+    server: &dyn AssistantHost,
     decision: ResponsibilityDecision,
 ) -> Result<bool, ErrorObject> {
     let now = Utc::now();
     let mut tx = server
-        .engine
-        .pool
+        .pool()
         .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(internal)?;
@@ -261,7 +259,7 @@ pub(crate) async fn decide(
     Ok(true)
 }
 
-fn catalog(server: &Server) -> Value {
+fn catalog(server: &dyn AssistantHost) -> Value {
     let mut deliveries = vec![json!({"kind":"chat"}), json!({"kind":"draft"})];
     deliveries.extend(crate::connector_settings::publish::enabled(
         &server.settings().home,
@@ -283,7 +281,7 @@ fn catalog(server: &Server) -> Value {
 }
 
 fn preview(
-    server: &Server,
+    server: &dyn AssistantHost,
     plan: &jeeves_protocol::ResponsibilityPlan,
 ) -> jeeves_protocol::ResponsibilityPresentation {
     let mut card = action::presentation(plan);

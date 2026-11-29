@@ -5,7 +5,7 @@ use super::{
 };
 use anyhow::ensure;
 use jeeves_records_pack::collection;
-pub(super) const ADAPTER: Adapter = Adapter {
+pub const ADAPTER: Adapter = Adapter {
     kind: "records.collect",
     label: "Combine filtered records from approved reads",
     uses_model: false,
@@ -29,7 +29,7 @@ pub(super) const ADAPTER: Adapter = Adapter {
             );
             if !input.wake_key.is_empty() {
                 jeeves_state::responsibility_runs::record_tools(
-                    &input.server.engine.pool,
+                    input.server.pool(),
                     input.wake_key,
                     tools_used,
                 )

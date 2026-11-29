@@ -11,7 +11,7 @@ use std::sync::{
 
 async fn review(server: &Server, id: &str, payload: Value) -> ResponsibilityReview {
     let tool = reviews::tool(
-        server.clone(),
+        Box::new(server.clone()),
         id.into(),
         "Weekly private habitat census".into(),
     );

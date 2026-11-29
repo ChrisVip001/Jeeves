@@ -13,7 +13,7 @@ struct Research {
     lookback_days: u32,
 }
 
-pub(super) const ADAPTER: Adapter = Adapter {
+pub const ADAPTER: Adapter = Adapter {
     kind: "verifiedSummary",
     label: "Verified source summary",
     uses_model: false,
@@ -54,8 +54,8 @@ pub(super) const ADAPTER: Adapter = Adapter {
     },
 };
 
-pub(super) async fn evidence(
-    server: &crate::Server,
+pub async fn evidence(
+    server: &dyn crate::host::AssistantHost,
     value: &serde_json::Value,
     at: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<String> {
@@ -65,8 +65,7 @@ pub(super) async fn evidence(
         lookback_days,
     } = serde_json::from_value(value.clone())?;
     let root = server
-        .engine
-        .tasks
+        .tasks()
         .get(&task_id)
         .await?
         .and_then(|task| task.cwd)

@@ -1,5 +1,5 @@
 //! One Engine checkpoint per scheduled delivery, with receiver-specific authority and evidence.
-use crate::{EventSink, Server};
+use crate::host::{AssistantHost, EventOutlet};
 use anyhow::{Context, Result, ensure};
 use jeeves_engine::workflow::{Assignment, Driver, Inbox, Journal, Phase, Run, Strategy};
 use jeeves_engine_local::{LocalInbox, copy_document};
@@ -40,21 +40,21 @@ impl Journal for Checkpoint<'_> {
     }
 }
 
-pub(super) async fn unfinished(pool: &SqlitePool) -> Result<Option<String>> {
+pub async fn unfinished(pool: &SqlitePool) -> Result<Option<String>> {
     jeeves_state::scheduler::unfinished(pool).await
 }
 
-pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Result<()> {
+pub async fn process(server: &dyn AssistantHost, sink: &dyn EventOutlet, key: &str) -> Result<()> {
     let lock = server.session_write_lock(&format!("periodic:{key}"));
     let _owner = lock.lock().await;
-    let pending = jeeves_state::scheduler::is_preparing(&server.engine.pool, key).await?;
+    let pending = jeeves_state::scheduler::is_preparing(server.pool(), key).await?;
     if !pending {
         return Ok(());
     }
     let started = std::time::Instant::now();
-    let row = jeeves_state::scheduler::periodic_row(&server.engine.pool, key).await?;
+    let row = jeeves_state::scheduler::periodic_row(server.pool(), key).await?;
     let journal = Checkpoint {
-        pool: &server.engine.pool,
+        pool: server.pool(),
         key,
     };
     let result = async {
@@ -80,7 +80,7 @@ pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Res
     }
     .await;
     let (status, mut detail) = result.unwrap_or_else(|error| ("review", format!("{error:#}")));
-    let mut tx = server.engine.pool.begin().await?;
+    let mut tx = server.pool().begin().await?;
     if status == "review"
         && let Some(to) = row.recipient
     {
@@ -113,7 +113,7 @@ pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Res
         key,
         status,
         &detail,
-        crate::narrow(started.elapsed().as_millis() as i64),
+        crate::error::narrow(started.elapsed().as_millis() as i64),
     )
     .await?;
     tx.commit().await?;
@@ -122,7 +122,7 @@ pub(super) async fn process(server: &Server, sink: &EventSink, key: &str) -> Res
 }
 
 struct PeriodicJob<'a> {
-    server: &'a Server,
+    server: &'a dyn AssistantHost,
     research: bool,
     journal: Checkpoint<'a>,
     input: &'a str,

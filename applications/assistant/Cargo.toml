@@ -9,11 +9,22 @@ description = "Human message routing, task delegation and context boundaries"
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
+chrono-tz = "=0.10.4"
+futures-util.workspace = true
+iana-time-zone = "0.1"
+reqwest.workspace = true
+ring = "0.17"
+serde.workspace = true
 tokio.workspace = true
 jeeves-config.workspace = true
+jeeves-connector.workspace = true
 jeeves-engine.workspace = true
 jeeves-engine-local.workspace = true
+jeeves-memory.workspace = true
 jeeves-protocol.workspace = true
+jeeves-provider.workspace = true
+jeeves-records-pack.workspace = true
+jeeves-research.workspace = true
 jeeves-runtime.workspace = true
 jeeves-state.workspace = true
 jeeves-tools.workspace = true

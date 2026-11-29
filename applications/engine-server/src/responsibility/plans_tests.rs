@@ -24,7 +24,7 @@ async fn a_plan_stays_in_review_until_a_human_activates_it() {
     let home = tempfile::tempdir().unwrap();
     let server = test_server(&home).await;
     let tool = reviews::tool(
-        server.clone(),
+        Box::new(server.clone()),
         "review-one".into(),
         "Remind me in 30 minutes".into(),
     );
@@ -96,7 +96,7 @@ async fn a_private_morning_digest_stays_in_the_duty_history() {
         .await
         .unwrap();
     let proposal = reviews::tool(
-        server.clone(),
+        Box::new(server.clone()),
         "morning-review".into(),
         "每天早上八点把未完成事项整理成私密草稿。".into(),
     );
@@ -261,7 +261,7 @@ async fn scheduled_records_check_the_latest_signed_observation() {
     )
     .unwrap();
     let tool = reviews::tool(
-        server.clone(),
+        Box::new(server.clone()),
         "review-snapshot".into(),
         "Check the latest observation every minute and tell me when it is below 1800".into(),
     );
@@ -340,7 +340,7 @@ async fn scheduled_records_check_the_latest_signed_observation() {
             .unwrap();
             revised["action"]["config"]["all"][0]["value"] = json!(170000);
             let proposal = reviews::tool(
-                server.clone(),
+                Box::new(server.clone()),
                 "new-limit".into(),
                 "Lower the limit to 1700".into(),
             );
