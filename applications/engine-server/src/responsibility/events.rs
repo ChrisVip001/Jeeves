@@ -90,9 +90,13 @@ pub(super) async fn latest(
     event_type: &str,
     max_age_seconds: u32,
 ) -> anyhow::Result<Option<(String, Option<String>)>> {
-    Ok(sqlx::query_as("SELECT fields,event_id FROM responsibility_event_samples WHERE source=? AND event_type=? AND sampled_ms>?")
-        .bind(source).bind(event_type).bind(Utc::now().timestamp_millis()-i64::from(max_age_seconds)*1000)
-        .fetch_optional(&server.engine.pool).await?)
+    Ok(jeeves_state::responsibility_events::latest_sample(
+        &server.engine.pool,
+        source,
+        event_type,
+        Utc::now().timestamp_millis() - i64::from(max_age_seconds) * 1000,
+    )
+    .await?)
 }
 
 fn field_matches(field: Field, v: &serde_json::Value) -> bool {
@@ -153,17 +157,28 @@ pub(crate) async fn admit(
         .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(internal)?;
-    let existing: Option<(String,String)> = sqlx::query_as(
-        "SELECT cursor,fingerprint FROM responsibility_event_positions WHERE source=? AND event_type=? AND event_id=?",
-    ).bind(&input.source).bind(&input.event_type).bind(&input.event_id).fetch_optional(&mut *tx).await.map_err(internal)?;
+    let existing = jeeves_state::responsibility_events::existing_position(
+        &mut tx,
+        &input.source,
+        &input.event_type,
+        &input.event_id,
+    )
+    .await
+    .map_err(internal)?;
     if let Some((cursor, previous)) = existing {
         if previous != fingerprint || cursor != input.cursor {
             return Err(invalid(
                 "Event identity reused with different content or cursor",
             ));
         }
-        sqlx::query("UPDATE responsibility_event_positions SET duplicates=duplicates+1 WHERE source=? AND event_type=? AND event_id=?")
-            .bind(&input.source).bind(&input.event_type).bind(&input.event_id).execute(&mut *tx).await.map_err(internal)?;
+        jeeves_state::responsibility_events::bump_duplicate(
+            &mut tx,
+            &input.source,
+            &input.event_type,
+            &input.event_id,
+        )
+        .await
+        .map_err(internal)?;
         tx.commit().await.map_err(internal)?;
         eprintln!("(jeeves) duplicate event on {} skipped", input.source);
         return Ok(ResponsibilityEventReceipt {
@@ -171,46 +186,56 @@ pub(crate) async fn admit(
             duplicate: true,
         });
     }
-    let cursor: Option<String> = sqlx::query_scalar(
-        "SELECT cursor FROM responsibility_event_cursors WHERE source=? AND event_type=?",
-    )
-    .bind(&input.source)
-    .bind(&input.event_type)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(internal)?;
+    let cursor =
+        jeeves_state::responsibility_events::cursor(&mut tx, &input.source, &input.event_type)
+            .await
+            .map_err(internal)?;
     if cursor != input.previous_cursor {
         return Err(invalid(
             "Event cursor has changed; replay from the last acknowledged cursor",
         ));
     }
-    sqlx::query("INSERT INTO responsibility_event_positions(source,event_type,event_id,cursor,fingerprint) VALUES(?,?,?,?,?)")
-        .bind(&input.source).bind(&input.event_type).bind(&input.event_id).bind(&input.cursor).bind(fingerprint)
-        .execute(&mut *tx).await.map_err(internal)?;
-    sqlx::query(
-        "INSERT INTO responsibility_event_cursors(source,event_type,cursor) VALUES(?,?,?)
-        ON CONFLICT(source,event_type) DO UPDATE SET cursor=excluded.cursor",
+    jeeves_state::responsibility_events::insert_position(
+        &mut tx,
+        &input.source,
+        &input.event_type,
+        &input.event_id,
+        &input.cursor,
+        &fingerprint,
     )
-    .bind(&input.source)
-    .bind(&input.event_type)
-    .bind(&input.cursor)
-    .execute(&mut *tx)
+    .await
+    .map_err(internal)?;
+    jeeves_state::responsibility_events::advance_cursor(
+        &mut tx,
+        &input.source,
+        &input.event_type,
+        &input.cursor,
+    )
     .await
     .map_err(internal)?;
     if ms - occurred <= 900_000 {
-        sqlx::query("INSERT INTO responsibility_event_samples(source,event_type,fields,sampled_ms,event_id) VALUES(?,?,?,?,?)
-             ON CONFLICT(source,event_type) DO UPDATE SET fields=excluded.fields,sampled_ms=excluded.sampled_ms,event_id=excluded.event_id
-             WHERE excluded.sampled_ms>=responsibility_event_samples.sampled_ms")
-            .bind(&input.source).bind(&input.event_type).bind(&body).bind(occurred).bind(&input.event_id)
-            .execute(&mut *tx).await.map_err(internal)?;
+        jeeves_state::responsibility_events::sample(
+            &mut tx,
+            &input.source,
+            &input.event_type,
+            &body,
+            occurred,
+            &input.event_id,
+        )
+        .await
+        .map_err(internal)?;
     }
-    let queued: i64 = sqlx::query_scalar("SELECT count(*) FROM wake_inbox WHERE state='pending' AND target_task LIKE 'responsibility:%'")
-        .fetch_one(&mut *tx).await.map_err(internal)?;
-    let rows: Vec<(String,i32,i64)> = sqlx::query_as(
-        "SELECT id,revision,enabled_ms FROM responsibilities
-        WHERE status='active' AND expires_ms>? AND json_extract(plan_json,'$.trigger.kind')='event'
-        AND json_extract(plan_json,'$.trigger.source')=? AND json_extract(plan_json,'$.trigger.eventType')=?",
-    ).bind(ms).bind(&input.source).bind(&input.event_type).fetch_all(&mut *tx).await.map_err(internal)?;
+    let queued = jeeves_state::responsibility_events::pending_wakes(&mut tx)
+        .await
+        .map_err(internal)?;
+    let rows = jeeves_state::responsibility_events::subscribers(
+        &mut tx,
+        ms,
+        &input.source,
+        &input.event_type,
+    )
+    .await
+    .map_err(internal)?;
     let subscribers = rows.len();
     let mut admitted = 0;
     for (id, revision, enabled_at) in rows {
@@ -243,10 +268,9 @@ pub(crate) async fn admit(
         .map_err(internal)?
             && skip.is_none()
         {
-            let work=sqlx::query_as::<_,jeeves_state::responsibility_runs::Work>(
-                "SELECT w.source_key AS wake_key,r.id AS responsibility_id,r.plan_json,w.event_json,w.due_ms,r.budget_json,r.expires_ms,w.created_at
-                 FROM wake_inbox w JOIN responsibilities r ON w.target_task='responsibility:'||r.id WHERE w.source_key=?")
-                .bind(&key).fetch_one(&mut *tx).await.map_err(internal)?;
+            let work = jeeves_state::responsibility_events::work_for_key(&mut tx, &key)
+                .await
+                .map_err(internal)?;
             super::admission::bind_action(&mut tx, &work)
                 .await
                 .map_err(internal)?;
@@ -260,8 +284,15 @@ pub(crate) async fn admit(
     } else {
         "Admitted; see the per-occurrence report"
     };
-    sqlx::query("UPDATE responsibility_event_positions SET disposition=? WHERE source=? AND event_type=? AND event_id=?")
-        .bind(disposition).bind(&input.source).bind(&input.event_type).bind(&input.event_id).execute(&mut *tx).await.map_err(internal)?;
+    jeeves_state::responsibility_events::set_disposition(
+        &mut tx,
+        disposition,
+        &input.source,
+        &input.event_type,
+        &input.event_id,
+    )
+    .await
+    .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
     eprintln!(
         "(jeeves) event on {} settled; {admitted} responsibilities queued",

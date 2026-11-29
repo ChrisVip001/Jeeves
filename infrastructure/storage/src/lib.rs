@@ -49,6 +49,7 @@ pub mod receipts;
 pub mod research;
 pub mod responsibilities;
 pub mod responsibility_clock;
+pub mod responsibility_events;
 pub mod responsibility_runs;
 pub mod reviews;
 pub mod runs;
