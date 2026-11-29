@@ -99,12 +99,10 @@ pub async fn load(pool: &sqlx::SqlitePool, task: &str) -> sqlx::Result<Option<(i
 }
 
 pub async fn is_active(pool: &sqlx::SqlitePool, task: &str) -> sqlx::Result<bool> {
-    Ok(
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM active_document_runs WHERE task_id=?)")
-            .bind(task)
-            .fetch_one(pool)
-            .await?,
-    )
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM active_document_runs WHERE task_id=?)")
+        .bind(task)
+        .fetch_one(pool)
+        .await
 }
 
 pub async fn hold_attention(
