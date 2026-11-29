@@ -7,7 +7,8 @@ use jeeves_tools::ToolRegistry;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use crate::{Server, jobs, lock};
+use crate::{Server, lock};
+use jeeves_runtime::jobs::{self, ExecutionOwner};
 
 impl Server {
     /// The environment handed to handlers when executing tools. **Constructed in exactly one place**
@@ -188,7 +189,7 @@ pub(crate) async fn builtin_tools(
         let ledger = jeeves_state::Jobs::new(pool.clone());
         let jobs_impl = jobs::Jobs::new(policy, settings.home.clone(), ledger)
             .with_notifier(notifier.clone())
-            .with_execution_owner(execution_owner);
+            .with_execution_owner(execution_owner.map(|owner| owner as ExecutionOwner));
         jobs_impl.reconcile().await;
         let jobs: Arc<dyn jeeves_tools::jobs::JobRegistry> = Arc::new(jobs_impl);
         tools.register(jeeves_tools::jobs::job(Some(jobs.clone())));

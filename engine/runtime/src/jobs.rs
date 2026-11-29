@@ -1,7 +1,7 @@
-//! The host implementation of background jobs: process + bounded ring + completion persistence.
+//! The runtime implementation of background jobs: process + bounded ring + completion persistence.
 //!
 //! The tool layer only knows the `JobRegistry` trait (see `jeeves-tools/src/jobs.rs`); the real thing
-//! lives here — the same injection discipline as subagent and approval: dependencies flow only from app-server toward tools.
+//! lives here — the same injection discipline as subagent and approval: dependencies flow only from hosts toward tools.
 //!
 //! * **The same gate as the foreground**: starting a job first passes `pass_gate` (done by
 //!   `run_command`'s handler), using the same `ExecPolicy` — background is not a side door around approval.
@@ -32,6 +32,10 @@ use tokio::sync::oneshot;
 const RING_BYTES: usize = 64 * 1024;
 /// Longest wait for `wait=true`: shorter than a tool call should take; if the wait fails, say honestly it is still running.
 const WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// An opaque handle kept alive for the lifetime of checked background execution.
+pub type ExecutionOwner = Arc<dyn Send + Sync>;
+
 struct Status {
     running: bool,
     exit_code: Option<i32>,
@@ -48,7 +52,7 @@ struct Job {
 
 /// The in-process job table. **The ledger is in state.db** (see module header); memory holds only the live part.
 pub struct Jobs {
-    execution_owner: Option<Arc<crate::lock::DaemonLock>>,
+    execution_owner: Option<ExecutionOwner>,
     policy: ExecPolicy,
     home: std::path::PathBuf,
     jobs: Arc<Mutex<HashMap<JobId, Job>>>,
@@ -77,10 +81,7 @@ impl Jobs {
     }
 
     /// Live job handles and their settlement tasks retain checked-runtime ownership.
-    pub(crate) fn with_execution_owner(
-        mut self,
-        owner: Option<Arc<crate::lock::DaemonLock>>,
-    ) -> Self {
+    pub fn with_execution_owner(mut self, owner: Option<ExecutionOwner>) -> Self {
         self.execution_owner = owner;
         self
     }

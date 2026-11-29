@@ -3,6 +3,10 @@ pub mod checkpoint;
 pub mod command_check;
 pub mod contract;
 pub mod input;
+mod job_delivery;
+pub mod jobs;
+#[cfg(test)]
+mod jobs_tests;
 pub mod lifecycle;
 pub mod meter;
 pub mod model;

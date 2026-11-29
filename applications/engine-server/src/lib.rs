@@ -46,8 +46,6 @@ mod rpc;
 pub use headless::{MAIN_SESSION, main_session};
 #[cfg(feature = "assistant")]
 pub use interaction::{MAIN_SESSION, main_session, submit_main};
-mod job_delivery;
-mod jobs;
 mod ledger_writer;
 /// Guardian lock: only one app-server per home (`jeeves_app_server::lock`).
 pub mod lock;
@@ -96,10 +94,6 @@ mod approval_tests;
 #[cfg(test)]
 #[path = "todo_tests.rs"]
 mod todo_tests;
-
-#[cfg(test)]
-#[path = "jobs_tests.rs"]
-mod jobs_tests;
 
 #[cfg(test)]
 #[path = "lock_tests.rs"]
