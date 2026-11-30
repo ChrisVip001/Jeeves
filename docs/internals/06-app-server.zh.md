@@ -2,20 +2,19 @@
 
 [English](06-app-server.md) | 简体中文
 
-这个 crate 是每个 `state.db` 的唯一执行 Runtime，前面各层都在这里装配成一轮对话。客户端（CLI、dashboard、聊天网关、桌面端）说 [01-protocol-and-config](01-protocol-and-config.zh.md) 里的协议；方法与通知表见 [../protocol.zh.md](../protocol.zh.md)，环境变量见 [../configuration.zh.md](../configuration.zh.md)。
+`jeeves-app-server` 是每个 `state.db` 的薄 JSON-RPC 宿主：负责 stdio 分帧、`state.db` 建议锁和按域路由。`Server` 类型与轮的装配在 `jeeves-engine-host`（`applications/engine-host/src/workbench_types.rs`）；可选的产品行为（主对话、周期职责、调度器）在 `assistant` feature（默认开）下的 `jeeves-assistant`。客户端（CLI、dashboard、聊天网关、桌面端）说 [01-protocol-and-config](01-protocol-and-config.zh.md) 里的协议；方法与通知表见 [../protocol.zh.md](../protocol.zh.md)，环境变量见 [../configuration.zh.md](../configuration.zh.md)。
 
 ## 目录布局
 
-| 路径（`applications/engine-server/src/`） | 负责 |
+| 路径 | 负责 |
 |---|---|
-| `lib.rs`、`server/` | `Server`（共享句柄）、启动（`runtime.rs`）、工具装配（`tools.rs`）、轮表/容量上限/跟进队列（`controls.rs`）、事件出口（`events.rs`） |
-| `stdio.rs`、`rpc/` | 传输与按域划分的方法路由 |
-| `turn/` | 一轮的生命周期：`entry.rs`（准备）、`execution.rs`（一次 loop）、`driver.rs`（任务回合）、`finalize.rs`、`settlement.rs`、`prompt.rs`、`history.rs` |
-| `task/`、`interaction/` | 任务账本开关、派发 worker、等待、工作区；主对话及其 `task` 工具 |
-| `approval.rs`、`permissions.rs`、`pending_approvals.rs` | 批准代理、会话策略、实时待批快照 |
-| `subagent.rs`、`jobs.rs`、`goal.rs` | 子代理执行器、后台作业宿主、目标裁判 |
-| `ledger_writer.rs`、`memory_worker.rs`、`memory_center.rs` | 账本行、后台记忆整理、记忆中心窗口 |
-| `resume.rs`、`scheduler/`、`lock.rs`、`resources.rs`、`trace.rs`、`agents_md.rs` | 崩溃续跑、定时任务、运行时所有权、变更闸门、trace 文件、项目约定 |
+| `applications/engine-server/src/` | `lib.rs`（重导出与可选助理接线）、`lock.rs`（`state.db` 所有权锁）、`stdio.rs`（NDJSON 分帧）、`rpc/`（按域的薄解析—调用—响应路由） |
+| `applications/engine-host/src/workbench_types.rs` | `Server` 及其 `EngineHandles` / `SessionControls` / `HostConfig` 切片（`server/context.rs`）；启动（`server/runtime.rs`）、工具装配与事件出口 |
+| `engine/harness/src/` | 轮入口、执行与回合驱动；子代理循环；检查点对账与恢复 |
+| `engine/runtime/src/` | 后台作业与有界输出环、权限、批准桥、账本写入、项目约定发现、等待、任务服务、恢复时长 |
+| `applications/assistant/src/` | 主对话、文档交付、实时待批、周期职责与调度器（`assistant` feature，默认开） |
+| `infrastructure/memory/src/worker.rs` | 后台记忆 worker 与记忆中心视图 |
+| `infrastructure/connectors/src/`、`infrastructure/mcp/src/` | 连接器设置、MCP 工具开关与 OAuth 目标解析 |
 
 确定性的一半在 `engine/verification/src/` 与 `engine/harness/src/`：`verify.rs`（验收检查）、`observe.rs`（一轮做了什么）、`plan.rs`、`paths.rs`（写工具与验收共用的唯一包含规则），以及纯函数的 cron / schedule。那个 crate 不持有 `Server`、不碰 JSON-RPC，事实判断可以单独测试。
 

@@ -1,0 +1,6 @@
+# Keep agent code searches focused on source code and English contracts.
+docs/**/*.zh.md
+docs/design/
+docs/internals/
+docs/planning/
+examples/

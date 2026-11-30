@@ -132,7 +132,7 @@ drop is `apply(Change::Delete)` plus `Facts::confirm(keptBy)`. An unusable answe
 
 ## 5.6 Memory worker
 
-`jeeves-app-server/src/memory_worker.rs`: one `MemoryWorker` per process, woken by `wake()` after a turn
+`infrastructure/memory/src/worker.rs`: one `MemoryWorker` per process, woken by `wake()` after a turn
 and by a 60 s heartbeat. `run_once`:
 
 1. If a model is resolved, `consolidate_if_due` with `consolidate_every` (`JEEVES_CONSOLIDATE_EVERY`, default 6);

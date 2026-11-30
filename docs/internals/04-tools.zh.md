@@ -96,7 +96,7 @@
 
 ## 授权
 
-`ExecutionPolicy` 由 `jeeves-app-server/src/permissions.rs` 实现；每个会话有一个 `PermissionMode`
+`ExecutionPolicy` 由 `engine/runtime/src/permissions.rs` 实现；每个会话有一个 `PermissionMode`
 （`readOnly` / `standard` / `fullAccess`），按会话连同版本号存储。
 
 - 私人主对话按当前会话策略调用已启用的工具。飞书交互仍使用来源限定的工具表。
@@ -184,7 +184,7 @@ MCP 工具和未知工具永远不算已证明只读。
 ## 后台任务
 
 `run_command` 带 `background=true` 时过同样的门，然后 `JobRegistry::spawn_guarded` 启动任务并返回 id。
-注册表（`jeeves-app-server/src/jobs.rs`，以状态库为底）为每个任务保留 64 KiB 的输出环。
+注册表（`engine/runtime/src/jobs.rs`，以状态库为底）为每个任务保留 64 KiB 的输出环。
 
 `job` 工具：`action=output`（`id`、`cursor`、`wait`）、`action=list`、`action=kill`（`id`）。读取从绝对 `cursor` 继续；环溢出时回复会说明丢了多少字节；`wait=true` 最多等 20 秒，然后报告任务仍在运行。
 只有启动任务的会话能读取、列出或停止它；其他会话看到的是没有这个任务。输出会擦除保险库里的值。
@@ -234,7 +234,7 @@ HTML 由本模块自己的转换器转成文本。正文经 `report::as_external
 ## 子代理
 
 `delegate_task` 接收 `task` 或 `tasks`（最多 4 个，两者同时给出时以 `tasks` 为准）和 `result_schema`。
-执行器（`jeeves-app-server/src/subagent.rs`）给子代理的是父轮当前已启用的表，去掉 `delegate_task` 与 `todo_write`；没有审批通道（需要审批的一律拒绝），
+执行器（`engine/harness/src/subagent.rs`）给子代理的是父轮当前已启用的表，去掉 `delegate_task` 与 `todo_write`；没有审批通道（需要审批的一律拒绝），
 没有记忆，也没有项目指令。带 schema 的结果会校验并重试一次，仍不符则退回文字。输出经 `report::as_report` 包装，其中会转义形似指令的片段。
 批量（`tasks`）并发运行子代理，且各自应用 `readonly()`，因为父轮的屏障无法给四个独立循环排序；单个任务保留完整的表。
 结果按请求顺序返回；某个子代理失败不会让整批失败。

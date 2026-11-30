@@ -33,8 +33,6 @@ control-plane.json
 control-plane.json.tmp
 !.env.example
 .commitmsg
-desktop/src-tauri/target/
-desktop/src-tauri/gen/
 
 # Screenshots and snapshots from browser validation (tool artifacts, not source)
 .playwright-cli/
@@ -69,13 +67,14 @@ CLAUDE.md
 /output/playwright/
 
 # Desktop UI build artifacts and packaged sidecars.
-desktop/src-tauri/binaries/
-desktop/src-tauri/browser-runtime/
-desktop/src-tauri/browser-runtime.old/
-desktop/src-tauri/jeeves-browser-*/
+clients/desktop/src-tauri/binaries/
+clients/desktop/src-tauri/browser-runtime/
+clients/desktop/src-tauri/browser-runtime.old/
+clients/desktop/src-tauri/jeeves-browser-*/
+clients/desktop/src-tauri/target/
+clients/desktop/src-tauri/gen/
 .claude/worktrees/
 
 # AOCI agent host integration (machine-bound; do not commit)
-.codex/config.toml
-.codex/config.toml.backup.*
+.codex/
 .ruff_cache/

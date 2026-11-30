@@ -283,11 +283,12 @@ contracts and reopens the same database across restarts.
 
 ## 7. Presentation and voice
 
-The [visual design system](DESIGN.md) owns colour tokens, typography, spacing, components and
-layout. The [voice and reporting guide](voice.zh.md) owns how every line of copy is written, the
-report card structure and the baseline persona. Both are reference manuals for a different
-audience than this design; they are not repeated here. For a task rail, card or confirmation
-change, read those two guides before editing a component or a prompt.
+Colour tokens, typography, spacing, components and layout are fixed in the shared cockpit
+stylesheet (`clients/web/src/ui/theme.css`); the 黛青 palette is the shipped choice. The
+[voice and reporting guide](voice.zh.md) owns how every line of copy is written, the report card
+structure and the baseline persona. It is a reference manual for a different audience than this
+design and is not repeated here. For a task rail, card or confirmation change, follow the
+stylesheet and read that guide before editing a component or a prompt.
 
 Task ownership, routing and live approvals are specified in the
 [main interaction protocol](../protocol.md#main-human-interaction).

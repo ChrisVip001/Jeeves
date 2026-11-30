@@ -102,7 +102,7 @@ table and the session-approved commands are shared cells, so an approval or a `c
 
 ## Authorization
 
-`ExecutionPolicy` is implemented in `jeeves-app-server/src/permissions.rs`; each session has a `PermissionMode`
+`ExecutionPolicy` is implemented in `engine/runtime/src/permissions.rs`; each session has a `PermissionMode`
 (`readOnly` / `standard` / `fullAccess`), stored per session with a revision.
 
 - The private main conversation uses enabled tools under its session policy. Channel conversations retain their source-scoped tool table.
@@ -198,7 +198,7 @@ The same stub logic serves the in-turn tool-result budget ([configuration.md](..
 ## Background jobs
 
 `run_command` with `background=true` passes the same gates, then `JobRegistry::spawn_guarded` starts the job and returns an id.
-The registry (`jeeves-app-server/src/jobs.rs`, backed by the state database) keeps a 64 KiB ring of output per job.
+The registry (`engine/runtime/src/jobs.rs`, backed by the state database) keeps a 64 KiB ring of output per job.
 
 The `job` tool: `action=output` (`id`, `cursor`, `wait`), `action=list`, `action=kill` (`id`). Reads continue from an absolute `cursor`; when the ring
 overflowed the reply says how many bytes were dropped; `wait=true` waits at most 20 s and then reports the job as still running.
@@ -251,7 +251,7 @@ The list is kept per session by the server and injected into the system prompt e
 ## Subagents
 
 `delegate_task` takes `task` or `tasks` (up to 4, `tasks` wins) and `result_schema`.
-The runner (`jeeves-app-server/src/subagent.rs`) gives the child the parent's current enabled table minus `delegate_task` and `todo_write`, no approval channel (anything needing approval is denied),
+The runner (`engine/harness/src/subagent.rs`) gives the child the parent's current enabled table minus `delegate_task` and `todo_write`, no approval channel (anything needing approval is denied),
 no memory and no project instructions. A schema result is validated and retried once, then falls back to prose. Output is wrapped by `report::as_report`, which escapes instruction-shaped fragments.
 A batch (`tasks`) runs the children concurrently, each with `readonly()` applied, because the parent's barrier cannot order four independent loops; a single task keeps the full table.
 Results come back in the order asked; one failed child does not fail the batch.

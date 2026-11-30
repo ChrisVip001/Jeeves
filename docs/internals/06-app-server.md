@@ -2,20 +2,19 @@
 
 English | [简体中文](06-app-server.zh.md)
 
-This crate is the single execution runtime per `state.db`, and it is where every earlier layer is assembled into a turn. Clients (CLI, dashboard, chat gateway, desktop) speak the protocol of [01-protocol-and-config](01-protocol-and-config.md); the method and notification tables live in [../protocol.md](../protocol.md), the variables in [../configuration.md](../configuration.md).
+`jeeves-app-server` is the thin JSON-RPC host for one `state.db`: it owns stdio framing, the advisory state lock and per-domain routes. The `Server` type and turn assembly live in `jeeves-engine-host` (`applications/engine-host/src/workbench_types.rs`); optional product behavior (main conversation, responsibility, scheduler) lives in `jeeves-assistant` behind the `assistant` feature. Clients (CLI, dashboard, chat gateway, desktop) speak the protocol of [01-protocol-and-config](01-protocol-and-config.md); method and notification tables live in [../protocol.md](../protocol.md), variables in [../configuration.md](../configuration.md).
 
 ## Layout
 
-| Path (`applications/engine-server/src/`) | Owns |
+| Path | Owns |
 |---|---|
-| `lib.rs`, `server/` | `Server` (shared handles), boot (`runtime.rs`), tool assembly (`tools.rs`), turn table, capacity caps and follow-up queue (`controls.rs`), event sink (`events.rs`) |
-| `stdio.rs`, `rpc/` | transport and the per-domain method routes |
-| `turn/` | the turn lifecycle: `entry.rs` (prepare), `execution.rs` (one loop pass), `driver.rs` (task rounds), `finalize.rs`, `settlement.rs`, `prompt.rs`, `history.rs` |
-| `task/`, `interaction/` | task ledger switches, dispatch worker, waits, workspaces; the main conversation and its `task` tool |
-| `approval.rs`, `permissions.rs`, `pending_approvals.rs` | approval broker, session policies, live pending snapshot |
-| `subagent.rs`, `jobs.rs`, `goal.rs` | subagent executor, background job host, goal judge |
-| `ledger_writer.rs`, `memory_worker.rs`, `memory_center.rs` | ledger rows, background memory maintenance, the memory center window |
-| `resume.rs`, `scheduler/`, `lock.rs`, `resources.rs`, `trace.rs`, `agents_md.rs` | crash resume, scheduled jobs, runtime ownership, mutation gate, trace file, project conventions |
+| `applications/engine-server/src/` | `lib.rs` (re-exports and optional assistant wiring), `lock.rs` (advisory `state.db` ownership), `stdio.rs` (NDJSON framing), `rpc/` (thin per-domain parse–call–respond routes) |
+| `applications/engine-host/src/workbench_types.rs` | `Server` and its `EngineHandles` / `SessionControls` / `HostConfig` slices (`server/context.rs`); boot (`server/runtime.rs`), tool assembly and the event sink |
+| `engine/harness/src/` | turn entry, execution and round driver; subagent loop; checkpoint reconciliation and recovery |
+| `engine/runtime/src/` | jobs and bounded output ring, permissions, approval bridge, ledger writer, project-instruction discovery, waits, task service, resume timing |
+| `applications/assistant/src/` | main conversation, document delivery, pending approvals, recurring responsibilities and the scheduler (`assistant` feature, default on) |
+| `infrastructure/memory/src/worker.rs` | background memory worker and memory-center views |
+| `infrastructure/connectors/src/`, `infrastructure/mcp/src/` | connector settings, MCP tool switches and OAuth target resolution |
 
 The deterministic half lives in `engine/verification/src/` and `engine/harness/src/`: `verify.rs` (acceptance checks), `observe.rs` (what a round did), `plan.rs`, `paths.rs` (the one containment rule shared by write tools and acceptance), plus the pure cron and schedule helpers. That crate holds no `Server` and calls no JSON-RPC, so fact judgments are testable alone.
 

@@ -115,7 +115,7 @@
 
 ## 5.6 记忆 worker
 
-`jeeves-app-server/src/memory_worker.rs`：每进程一个 `MemoryWorker`，回合结束后由 `wake()` 唤醒，另有 60 秒心跳。
+`infrastructure/memory/src/worker.rs`：每进程一个 `MemoryWorker`，回合结束后由 `wake()` 唤醒，另有 60 秒心跳。
 `run_once`：
 
 1. 若已解析出模型，用 `consolidate_every`（`JEEVES_CONSOLIDATE_EVERY`，默认 6）调用 `consolidate_if_due`；
