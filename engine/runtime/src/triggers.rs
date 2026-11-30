@@ -13,32 +13,19 @@ pub enum Product {
 }
 
 pub async fn bind(conn: &mut SqliteConnection, key: &str, kind: &str, input: &str) -> Result<()> {
-    let changed=sqlx::query("INSERT INTO trigger_executions(wake_key,kind,input) VALUES(?,?,?)
-        ON CONFLICT(wake_key) DO UPDATE SET input=excluded.input WHERE kind=excluded.kind AND input=excluded.input")
-        .bind(key).bind(kind).bind(input).execute(conn).await?;
-    ensure!(
-        changed.rows_affected() == 1,
-        "Occurrence already bound to a different assignment"
-    );
-    Ok(())
+    jeeves_state::triggers::bind(conn, key, kind, input).await
 }
 
 pub async fn pending(pool: &SqlitePool, kind: &str) -> Result<Vec<String>> {
-    Ok(sqlx::query_scalar("SELECT e.wake_key FROM trigger_executions e WHERE kind=? AND
-        (phase IN ('ready','prepared') OR (phase IN ('leased','executing') AND lease_until<=unixepoch()))
-        AND (kind='cron' OR EXISTS(SELECT 1 FROM responsibility_runs r WHERE r.wake_key=e.wake_key AND r.status='preparing'))
-        ORDER BY e.rowid LIMIT 64").bind(kind).fetch_all(pool).await?)
+    jeeves_state::triggers::pending(pool, kind).await
 }
 
 async fn claim(pool: &SqlitePool, key: &str) -> Result<Option<i64>> {
-    Ok(sqlx::query_scalar("UPDATE trigger_executions SET phase='leased',generation=generation+1,lease_until=unixepoch()+30
-        WHERE wake_key=? AND (phase='ready' OR (phase='leased' AND lease_until<=unixepoch())) RETURNING generation")
-        .bind(key).fetch_optional(pool).await?)
+    jeeves_state::triggers::claim(pool, key).await
 }
 
 async fn start(pool: &SqlitePool, key: &str, generation: i64) -> Result<bool> {
-    Ok(sqlx::query("UPDATE trigger_executions SET phase='executing',started_ms=CAST(unixepoch('subsec')*1000 AS INTEGER) WHERE wake_key=? AND generation=? AND phase='leased' AND lease_until>unixepoch()")
-        .bind(key).bind(generation).execute(pool).await?.rows_affected()==1)
+    jeeves_state::triggers::start(pool, key, generation).await
 }
 
 /// An expired dispatched attempt is never retried. Known full cron replies survive settlement loss.
@@ -56,37 +43,33 @@ pub async fn drive(
             tokio::select! {
                 result=&mut execute=>break result.unwrap_or_else(|error|Product::Review(format!("{error:#}"))),
                 ()=tokio::time::sleep(std::time::Duration::from_secs(8))=>{
-                    let renewed=sqlx::query("UPDATE trigger_executions SET lease_until=unixepoch()+30 WHERE wake_key=? AND generation=? AND phase='executing' AND lease_until>unixepoch()
-                        AND (kind='cron' OR EXISTS(SELECT 1 FROM wake_inbox w JOIN responsibilities r ON w.target_task='responsibility:'||r.id
-                            WHERE w.source_key=trigger_executions.wake_key AND w.state='pending' AND r.status='active' AND r.revision=w.responsibility_revision AND r.expires_ms>unixepoch('subsec')*1000
-                            AND started_ms>(unixepoch('subsec')-90)*1000))")
-                        .bind(key).bind(generation).execute(pool).await?;
-                    ensure!(renewed.rows_affected()==1,"Trigger lease expired, authorization changed or preparation stalled; stopped before delivery");
+                    let renewed=jeeves_state::triggers::renew(pool,key,generation).await?;
+                    ensure!(renewed,"Trigger lease expired, authorization changed or preparation stalled; stopped before delivery");
                 }
             }
         };
-        let changed=sqlx::query("UPDATE trigger_executions SET phase='prepared',result=? WHERE wake_key=? AND generation=? AND phase='executing' AND lease_until>unixepoch()")
-            .bind(serde_json::to_string(&result)?).bind(key).bind(generation).execute(pool).await?;
-        ensure!(
-            changed.rows_affected() == 1,
-            "Expired trigger worker cannot commit its result"
-        );
+        let changed = jeeves_state::triggers::prepare(
+            pool,
+            key,
+            generation,
+            &serde_json::to_string(&result)?,
+        )
+        .await?;
+        ensure!(changed, "Expired trigger worker cannot commit its result");
     } else {
         let review = Product::Review(
             "Execution interrupted after dispatch; verify the outcome before any further action"
                 .into(),
         );
-        sqlx::query("UPDATE trigger_executions SET phase='prepared',result=CASE WHEN completed_reply IS NULL THEN ? ELSE json_object('Body',json_object('body',completed_reply,'tools',0)) END
-            WHERE wake_key=? AND phase='executing' AND lease_until<=unixepoch()")
-            .bind(serde_json::to_string(&review)?).bind(key).execute(pool).await?;
+        jeeves_state::triggers::interrupt_expired(pool, key, &serde_json::to_string(&review)?)
+            .await?;
     }
     Ok(())
 }
 
 /// Consume the prepared result in the same transaction as its receiver handoff or skip receipt.
 pub async fn project_on(conn: &mut SqliteConnection, key: &str) -> Result<Option<Product>> {
-    let result:Option<String>=sqlx::query_scalar("UPDATE trigger_executions SET phase='settled' WHERE wake_key=? AND phase='prepared' RETURNING result")
-        .bind(key).fetch_optional(conn).await?;
+    let result = jeeves_state::triggers::take_prepared_on(conn, key).await?;
     Ok(result.map(|s| serde_json::from_str(&s)).transpose()?)
 }
 
