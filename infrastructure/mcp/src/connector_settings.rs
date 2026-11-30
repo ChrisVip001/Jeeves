@@ -91,11 +91,7 @@ pub fn register_configured(tools: &mut jeeves_tools::ToolRegistry, home: &Path) 
                     } else {
                         "draft mode (writes to outbox only, never sends)"
                     };
-                    register_native(
-                        tools,
-                        "feishu",
-                        jeeves_connector::feishu_send_tool(feishu),
-                    );
+                    register_native(tools, "feishu", jeeves_connector::feishu_send_tool(feishu));
                     eprintln!("(jeeves) connector feishu enabled: feishu_send — {mode}");
                 }
             }

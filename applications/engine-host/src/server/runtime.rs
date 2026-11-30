@@ -354,7 +354,11 @@ impl Server {
             },
         };
         configure(&mut server);
-        let settled = server.host.extension.recover_on_boot(&server.engine.pool).await;
+        let settled = server
+            .host
+            .extension
+            .recover_on_boot(&server.engine.pool)
+            .await;
         if !settled.is_empty() {
             server
                 .sessions

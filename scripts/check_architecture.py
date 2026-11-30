@@ -182,6 +182,17 @@ def check_host_product_boundary() -> None:
                 )
 
 
+def check_host_exports() -> None:
+    """engine-host lists its public surface; a glob re-export would make every module public API."""
+    lib = ROOT / "applications/engine-host/src/lib.rs"
+    for lineno, line in enumerate(lib.read_text(encoding="utf-8").splitlines(), 1):
+        if re.search(r"pub use [\w:]+::\*\s*;", line):
+            errors.append(
+                f"{rel(lib)}:{lineno}: glob re-export. List each public name in `workbench` "
+                "so the host's API stays a decision, not an accident."
+            )
+
+
 def check_platform_cfg() -> None:
     sources = [*ROOT.glob("engine/*/src/**/*.rs"), *ROOT.glob("infrastructure/*/src/**/*.rs"), *ROOT.glob("capabilities/*/src/**/*.rs"), *ROOT.glob("applications/*/src/**/*.rs"), *ROOT.glob("clients/cli/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
     for src in sorted(sources):
@@ -243,6 +254,7 @@ def main() -> None:
     check_minimal_engine()
     check_round_storage()
     check_host_product_boundary()
+    check_host_exports()
     check_platform_cfg()
     check_ts_edges()
     check_desktop_imports()
