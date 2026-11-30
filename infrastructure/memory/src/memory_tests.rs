@@ -443,7 +443,7 @@ async fn a_failed_consolidation_releases_its_claim() {
 fn the_bundled_video_skill_parses_and_carries_the_discipline() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../skills/video-transcription/SKILL.md"
+        "/../../examples/skills/video-transcription/SKILL.md"
     );
     let text =
         std::fs::read_to_string(path).expect("the skill file shipped with the repo should exist");

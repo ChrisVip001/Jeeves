@@ -105,7 +105,7 @@ The library is plain text under `<home>/memory`: edit a page by hand and `jeeves
 
 A skill is procedural memory: one `SKILL.md` describing **how** to do a class of task, loaded when a relevant message appears. A new home gets two starter skills once: `summarize-document` and `tidy-folder`. They are plain files in `<home>/skills/`; edit or delete them and they stay that way.
 
-The repository's `skills/` folder carries optional extras, loaded with `export JEEVES_SKILL_DIRS="$PWD/skills"`. Among them, `dashboard-verification` is the check list for changing the dashboard: it keeps a function map of what to prove, the commands that prove it, and the evidence to keep. Use it before calling a dashboard change done.
+The repository's `examples/skills/` folder carries optional extras, loaded with `export JEEVES_SKILL_DIRS="$PWD/examples/skills"`. Among them, `dashboard-verification` is the check list for changing the dashboard: it keeps a function map of what to prove, the commands that prove it, and the evidence to keep. Use it before calling a dashboard change done.
 
 ```markdown
 ---

@@ -105,7 +105,7 @@ Jeeves 保存语义事实、带日期的情景和技能，完整回合使用本�
 
 技能是过程记忆：一个 `SKILL.md`，描述一类任务**怎么做**，相关消息出现时自动加载。新 home 第一次启动会得到两个起步技能：`summarize-document`、`tidy-folder`。它们就是 `<home>/skills/` 里的普通文件；改了、删了就保持那样。
 
-仓库的 `skills/` 目录放着可选技能，用 `export JEEVES_SKILL_DIRS="$PWD/skills"` 加载。其中 `dashboard-verification` 是改驾驶舱时的验收清单：它记下要证明哪些功能、用什么命令证明、以及要留什么证据。改完驾驶舱、宣布完成之前先过一遍。
+仓库的 `examples/skills/` 目录放着可选技能，用 `export JEEVES_SKILL_DIRS="$PWD/examples/skills"` 加载。其中 `dashboard-verification` 是改驾驶舱时的验收清单：它记下要证明哪些功能、用什么命令证明、以及要留什么证据。改完驾驶舱、宣布完成之前先过一遍。
 
 ```markdown
 ---
