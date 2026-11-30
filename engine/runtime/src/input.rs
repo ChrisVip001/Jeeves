@@ -74,13 +74,7 @@ pub async fn route(
     data: &serde_json::Value,
 ) -> anyhow::Result<Option<(String, bool)>> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let condition: Option<String> = sqlx::query_scalar(
-        "SELECT COALESCE((SELECT condition_id FROM task_input_events WHERE source=?1 AND event_id=?2),
-            (SELECT c.condition_id FROM task_input_conditions c JOIN agent_tasks t ON t.id=c.task_id
-             WHERE c.source=?1 AND c.event_key=?3 AND c.event_id IS NULL
-               AND t.status IN ('pending','running','suspended','needs_attention')
-             ORDER BY c.created_at,c.condition_id LIMIT 1))",
-    ).bind(source).bind(event).bind(key).fetch_one(&mut *tx).await?;
+    let condition = ExternalWaits::condition_for_event_on(&mut tx, source, event, key).await?;
     let result = match condition {
         Some(id) => Some(
             ExternalWaits::signal_on(

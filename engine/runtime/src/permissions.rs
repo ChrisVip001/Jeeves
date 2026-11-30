@@ -47,8 +47,7 @@ impl Policies {
                 None
             }
         };
-        let owners = sqlx::query_as::<_, (String, String)>("SELECT d.session_id,t.session_id FROM task_dispatch d JOIN agent_tasks t ON t.id=d.task_id WHERE t.session_id IS NOT NULL")
-            .fetch_all(&pool).await;
+        let owners = jeeves_state::dispatch::TaskDispatch::session_owners(&pool).await;
         let (rows, owners) = match owners {
             Ok(owners) => (rows, owners.into_iter().collect()),
             Err(error) => {

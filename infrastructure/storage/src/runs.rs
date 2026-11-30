@@ -138,6 +138,21 @@ impl Runs {
 
     /// Restore the same interrupted attempt without erasing its counters.
     /// A terminal attempt cannot be reopened by a stale checkpoint.
+    /// The task's most recent run with its checkpoint messages and whether a strategy turn is live.
+    pub async fn latest_with_checkpoint_on(
+        conn: &mut sqlx::SqliteConnection,
+        task_id: &str,
+    ) -> Result<Option<(String, Option<String>, bool)>> {
+        Ok(sqlx::query_as(
+            "SELECT r.id,c.messages_json,(r.executor='react' AND r.turn_id IS NOT NULL AND r.status IN ('running','waiting','suspended'))
+         FROM task_runs r LEFT JOIN turn_checkpoints c ON c.run_id=r.id AND c.turn_id=coalesce(r.turn_id,r.id)
+         WHERE r.task_id=? ORDER BY r.started_at DESC,r.rowid DESC LIMIT 1",
+        )
+        .bind(task_id)
+        .fetch_optional(conn)
+        .await?)
+    }
+
     pub async fn reopen(&self, id: &str) -> Result<bool> {
         Ok(sqlx::query(
             "UPDATE task_runs SET status = 'running', ended_at = NULL, stop_reason = NULL

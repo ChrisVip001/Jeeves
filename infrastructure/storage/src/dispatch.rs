@@ -39,6 +39,15 @@ pub struct TaskDispatch {
     pool: SqlitePool,
 }
 impl TaskDispatch {
+    /// (dispatch session, owning task session) for every dispatched task that has a session.
+    pub async fn session_owners(pool: &SqlitePool) -> sqlx::Result<Vec<(String, String)>> {
+        sqlx::query_as(
+            "SELECT d.session_id,t.session_id FROM task_dispatch d JOIN agent_tasks t ON t.id=d.task_id WHERE t.session_id IS NOT NULL",
+        )
+        .fetch_all(pool)
+        .await
+    }
+
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
     }

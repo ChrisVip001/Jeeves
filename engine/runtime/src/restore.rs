@@ -136,17 +136,10 @@ pub async fn expire_stale(pool: &sqlx::SqlitePool, row: &CheckpointRow) -> Resul
             }
         }
     }
-    let changed = sqlx::query(
-        "UPDATE turn_checkpoints SET status='abandoned',updated_at=datetime('now')
-        WHERE turn_id=? AND status='open' AND run_id IS ? AND updated_at=? AND messages_json=?",
-    )
-    .bind(&row.turn_id)
-    .bind(&row.run_id)
-    .bind(&row.updated_at)
-    .bind(&row.messages_json)
-    .execute(pool)
-    .await?;
-    if changed.rows_affected() == 0 {
+    let changed = jeeves_state::Checkpoints::new(pool.clone())
+        .abandon_if_unchanged(row)
+        .await?;
+    if !changed {
         eprintln!(
             "(jeeves) skipped stale recovery snapshot for {}; its checkpoint changed",
             row.turn_id

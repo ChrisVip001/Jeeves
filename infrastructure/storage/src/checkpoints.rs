@@ -273,6 +273,22 @@ impl Checkpoints {
         Ok(changed.rows_affected() == 1)
     }
 
+    /// Abandon an open checkpoint only if it still matches the snapshot recovery read.
+    /// Returns false when the checkpoint changed in the meantime.
+    pub async fn abandon_if_unchanged(&self, row: &CheckpointRow) -> Result<bool> {
+        let changed = sqlx::query(
+            "UPDATE turn_checkpoints SET status='abandoned',updated_at=datetime('now')
+        WHERE turn_id=? AND status='open' AND run_id IS ? AND updated_at=? AND messages_json=?",
+        )
+        .bind(&row.turn_id)
+        .bind(&row.run_id)
+        .bind(&row.updated_at)
+        .bind(&row.messages_json)
+        .execute(&self.pool)
+        .await?;
+        Ok(changed.rows_affected() > 0)
+    }
+
     /// Turn reached an end: `status` is `done` (finished normally) or `abandoned`
     /// (the human interrupted — the checkpoint stays for the ledger, never auto-resumed).
     pub async fn finish(&self, turn_id: &str, status: &str) -> Result<()> {

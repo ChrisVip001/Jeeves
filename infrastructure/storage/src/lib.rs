@@ -14,6 +14,7 @@
 //!   * `fts`       turn human input into a safe FTS5 query string
 
 pub mod admission;
+pub mod amendments;
 pub mod approval_push;
 pub mod approvals;
 pub mod artifacts;

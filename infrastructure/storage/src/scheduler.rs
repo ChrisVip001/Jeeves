@@ -2,6 +2,35 @@
 use anyhow::Result;
 use sqlx::{SqliteConnection, SqlitePool};
 
+/// Whether the cron worker that owns `run_id` lost its lease or left the executing phase.
+pub async fn cron_worker_expired(
+    conn: &mut SqliteConnection,
+    run_id: Option<&str>,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM trigger_executions WHERE wake_key=? AND kind='cron' AND (phase!='executing' OR lease_until<=unixepoch()))",
+    )
+    .bind(run_id)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Keep the reply of a finished cron task so a replayed occurrence can return it.
+pub async fn record_cron_reply(
+    conn: &mut SqliteConnection,
+    run_id: Option<&str>,
+    reply: &str,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE trigger_executions SET completed_reply=? WHERE wake_key=? AND kind='cron' AND phase='executing' AND completed_reply IS NULL",
+    )
+    .bind(reply)
+    .bind(run_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 pub async fn skip(pool: &SqlitePool, name: &str, minute: &str, reason: &str) -> Result<()> {
     sqlx::query(
         "INSERT INTO schedule_skips(name,minute,reason) VALUES(?,?,?) ON CONFLICT DO NOTHING",

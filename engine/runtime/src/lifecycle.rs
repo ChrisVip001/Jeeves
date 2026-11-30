@@ -92,11 +92,8 @@ pub async fn admit_on(
     assignment: &str,
     input: &str,
 ) -> Result<()> {
-    let previous: Option<(String, Option<String>, bool)> = sqlx::query_as(
-        "SELECT r.id,c.messages_json,(r.executor='react' AND r.turn_id IS NOT NULL AND r.status IN ('running','waiting','suspended'))
-         FROM task_runs r LEFT JOIN turn_checkpoints c ON c.run_id=r.id AND c.turn_id=coalesce(r.turn_id,r.id)
-         WHERE r.task_id=? ORDER BY r.started_at DESC,r.rowid DESC LIMIT 1",
-    ).bind(command.task_id).fetch_optional(&mut *conn).await?;
+    let previous =
+        jeeves_state::Runs::latest_with_checkpoint_on(&mut *conn, command.task_id).await?;
     if let Some((run, messages, active)) = previous {
         jeeves_state::operations::require_settled(conn, &run).await?;
         if let Some(json) = messages {

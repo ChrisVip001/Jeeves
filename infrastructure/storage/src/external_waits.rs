@@ -161,6 +161,28 @@ impl ExternalWaits {
         Ok(fresh)
     }
 
+    /// The input condition an external event satisfies: an already-recorded delivery of the same
+    /// event wins, otherwise the oldest open task waiting on this source and key.
+    pub async fn condition_for_event_on(
+        conn: &mut sqlx::SqliteConnection,
+        source: &str,
+        event_id: &str,
+        event_key: &str,
+    ) -> sqlx::Result<Option<String>> {
+        sqlx::query_scalar(
+            "SELECT COALESCE((SELECT condition_id FROM task_input_events WHERE source=?1 AND event_id=?2),
+            (SELECT c.condition_id FROM task_input_conditions c JOIN agent_tasks t ON t.id=c.task_id
+             WHERE c.source=?1 AND c.event_key=?3 AND c.event_id IS NULL
+               AND t.status IN ('pending','running','suspended','needs_attention')
+             ORDER BY c.created_at,c.condition_id LIMIT 1))",
+        )
+        .bind(source)
+        .bind(event_id)
+        .bind(event_key)
+        .fetch_one(conn)
+        .await
+    }
+
     pub async fn signal_on(
         conn: &mut sqlx::SqliteConnection,
         condition_id: &str,
