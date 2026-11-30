@@ -1463,3 +1463,30 @@ async fn a_generated_title_lands_only_on_an_unnamed_session_after_its_first_repl
         "a title that arrives after the second turn is dropped"
     );
 }
+
+#[tokio::test]
+async fn migration_0002_rewrites_a_stored_feishu_delivery_into_a_connector_delivery() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = crate::open(&dir.path().join("legacy.db")).await.unwrap();
+    let rewrite = include_str!("../migrations/0002_delivery_connector.sql");
+    sqlx::query(
+        "INSERT INTO responsibilities(id,purpose,sources_json,cron,expires_ms,budget_json,enabled_ms,plan_json)
+         VALUES('r','p','[]','0 8 * * *',1,'{}',0,?)",
+    )
+    .bind(r#"{"trigger":{"kind":"cron"},"delivery":{"kind":"feishu","recipient":"alice"}}"#)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(rewrite).execute(&pool).await.unwrap();
+    let delivery: String =
+        sqlx::query_scalar("SELECT json_extract(plan_json,'$.delivery') FROM responsibilities")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&delivery).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({"kind":"connector","connector":"feishu","recipient":"alice"})
+    );
+    pool.close().await;
+}

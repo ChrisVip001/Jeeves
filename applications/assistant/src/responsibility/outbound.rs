@@ -25,7 +25,6 @@ pub fn resolve(delivery: &ResponsibilityDelivery) -> Result<Option<(&'static Out
             connector,
             recipient,
         } => (connector.as_str(), recipient.as_str()),
-        ResponsibilityDelivery::Feishu { recipient } => ("feishu", recipient.as_str()),
         _ => return Ok(None),
     };
     ensure!(

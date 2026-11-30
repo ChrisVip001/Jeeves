@@ -32,7 +32,6 @@ struct Binding<'a> {
 
 fn destination(delivery: &Delivery) -> Option<(&'static str, Option<&str>)> {
     Some(match delivery {
-        Delivery::Feishu { recipient } => ("feishu", Some(recipient.as_str())),
         Delivery::Connector {
             connector,
             recipient,
@@ -181,14 +180,13 @@ mod tests {
             for delivery in [
                 json!({"kind":"chat"}),
                 json!({"kind":"draft"}),
-                json!({"kind":"feishu","recipient":"alice"}),
                 json!({"kind":"connector","connector":"feishu","recipient":"alice"}),
                 json!({"kind":"connector","connector":"unknown","recipient":"alice"}),
             ] {
                 let clock = trigger["kind"] != "event";
                 let recurring = trigger["kind"] == "cron" || trigger["kind"] == "every";
                 let supported = delivery["connector"] != "unknown";
-                let feishu = delivery["kind"] == "feishu" || delivery["connector"] == "feishu";
+                let feishu = delivery["connector"] == "feishu";
                 for (kind, expected) in [
                     ("reminder", clock && supported),
                     ("verifiedSummary", recurring && feishu),

@@ -5387,25 +5387,6 @@
             "recipient"
           ],
           "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "enum": [
-                "feishu"
-              ],
-              "type": "string"
-            },
-            "recipient": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "recipient"
-          ],
-          "type": "object"
         }
       ]
     },

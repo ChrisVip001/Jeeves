@@ -3,5 +3,4 @@
 export type ResponsibilityDelivery =
   | { kind: "chat" }
   | { kind: "draft" }
-  | { kind: "connector"; connector: string; recipient: string }
-  | { kind: "feishu"; recipient: string };
+  | { kind: "connector"; connector: string; recipient: string };

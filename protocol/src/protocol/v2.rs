@@ -561,9 +561,6 @@ pub enum ResponsibilityDelivery {
         connector: String,
         recipient: String,
     },
-    Feishu {
-        recipient: String,
-    },
 }
 
 /// A signed connector event. The transport supplies the authenticated source and event type.
