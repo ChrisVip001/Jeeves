@@ -52,7 +52,7 @@ pub trait RoundHost: Send {
     fn commands(&self) -> Option<Arc<dyn CommandRunner>> {
         None
     }
-    fn scope(&self) -> Option<&dyn jeeves_capability::EvidenceScopeService> {
+    fn scope(&self) -> Option<&dyn jeeves_verification::capability::EvidenceScopeService> {
         None
     }
     fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn> {

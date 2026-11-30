@@ -4,7 +4,10 @@ mod chrome;
 pub mod downloads;
 mod emergency;
 mod process;
+mod rpc;
 pub mod store;
+#[cfg(test)]
+mod tests;
 use anyhow::{Result, anyhow, ensure};
 use jeeves_protocol::{BrowserWorkerCommand, BrowserWorkerResponse, BrowserWorkerState};
 use jeeves_tools::browser::BrowserToolCall;

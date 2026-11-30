@@ -3,6 +3,7 @@ pub mod driver;
 pub mod harness;
 pub mod judge;
 pub mod measurement;
+pub mod plan;
 pub mod planning;
 mod progress;
 pub mod resume;

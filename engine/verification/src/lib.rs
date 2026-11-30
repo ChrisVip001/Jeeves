@@ -1,4 +1,5 @@
 //! Deterministic acceptance and observations derived from workspace evidence and settled operations.
+pub mod capability;
 pub mod observe;
 pub mod verify;
 

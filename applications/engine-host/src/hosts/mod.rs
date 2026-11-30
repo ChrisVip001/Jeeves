@@ -3,3 +3,4 @@
 pub mod approval_push;
 pub mod browser;
 pub mod desktop;
+pub mod devices;

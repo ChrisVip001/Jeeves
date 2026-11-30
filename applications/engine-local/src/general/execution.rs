@@ -437,7 +437,7 @@ impl RoundHost for LocalRounds<'_> {
     fn commands(&self) -> Option<Arc<dyn jeeves_runtime::CommandRunner>> {
         self.commands.clone()
     }
-    fn scope(&self) -> Option<&dyn jeeves_capability::EvidenceScopeService> {
+    fn scope(&self) -> Option<&dyn jeeves_verification::capability::EvidenceScopeService> {
         Some(&jeeves_research_pack::ResearchScopeService)
     }
     fn source_check(&self) -> Option<jeeves_runtime::SourceCheckFn> {

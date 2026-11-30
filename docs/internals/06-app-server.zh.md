@@ -17,7 +17,7 @@
 | `ledger_writer.rs`、`memory_worker.rs`、`memory_center.rs` | 账本行、后台记忆整理、记忆中心窗口 |
 | `resume.rs`、`scheduler/`、`lock.rs`、`resources.rs`、`trace.rs`、`agents_md.rs` | 崩溃续跑、定时任务、运行时所有权、变更闸门、trace 文件、项目约定 |
 
-确定性的一半在 `engine/agent/src/`：`verify.rs`（验收检查）、`observe.rs`（一轮做了什么）、`plan.rs`、`paths.rs`（写工具与验收共用的唯一包含规则），以及纯函数的 cron / schedule。那个 crate 不持有 `Server`、不碰 JSON-RPC，事实判断可以单独测试。
+确定性的一半在 `engine/verification/src/` 与 `engine/harness/src/`：`verify.rs`（验收检查）、`observe.rs`（一轮做了什么）、`plan.rs`、`paths.rs`（写工具与验收共用的唯一包含规则），以及纯函数的 cron / schedule。那个 crate 不持有 `Server`、不碰 JSON-RPC，事实判断可以单独测试。
 
 ## Server 与启动
 

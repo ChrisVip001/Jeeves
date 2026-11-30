@@ -304,4 +304,95 @@ impl AssistantExtension<Server> for DefaultAssistant {
     ) -> BoxFuture<'a, Result<ApprovalRespondResponse, ErrorObject>> {
         Box::pin(pending_approvals::answer(server, sink, params))
     }
+
+    fn resolve_evidence_scope<'a>(
+        &'a self,
+        server: &'a Server,
+        run_id: &'a str,
+        home: &'a std::path::Path,
+        tools: &'a ToolRegistry,
+    ) -> BoxFuture<'a, Result<bool, ErrorObject>> {
+        Box::pin(async move {
+            jeeves_research_pack::evidence_scope::resolve(&server.engine.pool, run_id, home, tools)
+                .await
+                .map(|review| review.is_some())
+                .map_err(internal)
+        })
+    }
+
+    fn chat_pack(
+        &self,
+        home: &std::path::Path,
+        message: &str,
+    ) -> Option<std::sync::Arc<dyn jeeves_verification::capability::ChatProcedure>> {
+        jeeves_research_pack::capability_pack::chat(home, message)
+            .ok()
+            .flatten()
+            .map(|pack| {
+                std::sync::Arc::new(pack)
+                    as std::sync::Arc<dyn jeeves_verification::capability::ChatProcedure>
+            })
+    }
+
+    fn research_scope(&self) -> Option<&dyn jeeves_verification::capability::EvidenceScopeService> {
+        Some(&jeeves_research_pack::ResearchScopeService)
+    }
+
+    fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn> {
+        Some(jeeves_research::check)
+    }
+
+    fn research_lookup(
+        &self,
+        enabled: bool,
+        message: &str,
+        date: chrono::NaiveDate,
+        tools: &ToolRegistry,
+    ) -> jeeves_harness::turn_execution::ResearchLookup {
+        let policy = jeeves_research_pack::lookup::select(enabled, message, date, tools);
+        jeeves_harness::turn_execution::ResearchLookup {
+            preflight: policy.preflight,
+            prompt: policy.prompt.to_string(),
+            answer: policy.answer,
+        }
+    }
+
+    fn prepare_task_pack(
+        &self,
+        requested: Option<&str>,
+        owner_command: Option<&str>,
+        has_reads: bool,
+        acceptance: &mut Vec<jeeves_protocol::AcceptanceView>,
+    ) -> Result<Option<String>, ErrorObject> {
+        let pack =
+            jeeves_research_pack::capability_pack::select(requested, owner_command, has_reads)
+                .map_err(|e| invalid(e.to_string()))?;
+        jeeves_research_pack::capability_pack::require_checks(pack, acceptance);
+        Ok(pack.map(str::to_string))
+    }
+
+    fn save_task_evidence_scope<'a>(
+        &'a self,
+        conn: &'a mut sqlx::SqliteConnection,
+        task_id: &'a str,
+        instruction: &'a str,
+        evidence_reads: Option<&'a jeeves_protocol::EvidenceReads>,
+        acceptance_json: &'a str,
+        pack: Option<(&'a std::path::Path, &'a str)>,
+        registry: &'a ToolRegistry,
+    ) -> BoxFuture<'a, Result<(), ErrorObject>> {
+        Box::pin(async move {
+            jeeves_research_pack::evidence_scope::save(
+                conn,
+                task_id,
+                instruction,
+                evidence_reads,
+                acceptance_json,
+                pack,
+                registry,
+            )
+            .await
+            .map_err(|e| invalid(e.to_string()))
+        })
+    }
 }

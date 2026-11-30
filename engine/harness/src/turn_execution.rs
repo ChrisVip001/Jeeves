@@ -47,8 +47,8 @@ pub trait TurnExecutionHost: TurnHost {
         &self,
         home: &std::path::Path,
         message: &str,
-    ) -> Option<Arc<dyn jeeves_capability::ChatProcedure>>;
-    fn research_scope(&self) -> Option<&dyn jeeves_capability::EvidenceScopeService>;
+    ) -> Option<Arc<dyn jeeves_verification::capability::ChatProcedure>>;
+    fn research_scope(&self) -> Option<&dyn jeeves_verification::capability::EvidenceScopeService>;
     fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn>;
     fn research_lookup(
         &self,

@@ -1,9 +1,12 @@
 //! A push wakes the cockpit. Only its authenticated operator can view or answer the live question;
 //! that review RPC lives with device pairing in `super::devices`.
 mod delivery;
+mod rpc;
 mod subscription;
 pub mod wire;
 pub use delivery::notify;
+#[cfg(test)]
+mod tests;
 
 use crate::{error::internal, secrets::Secrets};
 use jeeves_protocol::{ApprovalNoticeParams, ApprovalRequestedNotification, ErrorObject};

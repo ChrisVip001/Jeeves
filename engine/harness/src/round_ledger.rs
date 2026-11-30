@@ -60,7 +60,7 @@ impl<'a> RoundLedger<'a> {
 
     pub(crate) async fn verify_delivery(
         &self,
-        scope: Option<&dyn jeeves_capability::EvidenceScopeService>,
+        scope: Option<&dyn jeeves_verification::capability::EvidenceScopeService>,
         home: &std::path::Path,
         reply: &str,
     ) -> anyhow::Result<()> {

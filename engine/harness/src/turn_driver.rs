@@ -14,7 +14,7 @@ pub struct DriveTask<'a, H: TurnExecutionHost> {
     pub assignment: &'a str,
     pub run_id: Option<String>,
     pub frame: jeeves_runtime::turn_context::TurnFrame<'a>,
-    pub plan: Option<jeeves_agent::plan::Plan>,
+    pub plan: Option<crate::plan::Plan>,
     pub round_no: i32,
     pub max_rounds: i32,
     pub started: std::time::Instant,
@@ -71,7 +71,7 @@ impl<H: TurnExecutionHost> RoundHost for DriveTask<'_, H> {
         )
     }
 
-    fn scope(&self) -> Option<&dyn jeeves_capability::EvidenceScopeService> {
+    fn scope(&self) -> Option<&dyn jeeves_verification::capability::EvidenceScopeService> {
         self.host.research_scope()
     }
 

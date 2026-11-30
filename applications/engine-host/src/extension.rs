@@ -1,6 +1,6 @@
 //! The contract the JSON-RPC host mounts at boot.
 use crate::host::AssistantHost;
-use crate::workbench::{EventSink, Server, headless};
+use crate::{EventSink, Server, headless};
 use jeeves_protocol::{
     ApprovalPendingResponse, ApprovalRespondParams, ApprovalRespondResponse, ErrorObject,
     ReceiptApproval, RequestId, SessionNewResponse, TurnStartParams, TurnStartedNotification,
@@ -172,6 +172,70 @@ pub trait AssistantExtension<H: AssistantHost>: Send + Sync {
         params: &'a ApprovalRespondParams,
     ) -> BoxFuture<'a, Result<ApprovalRespondResponse, ErrorObject>> {
         Box::pin(headless::approvals_answer(server, sink, params))
+    }
+
+    fn resolve_evidence_scope<'a>(
+        &'a self,
+        _server: &'a Server,
+        _run_id: &'a str,
+        _home: &'a std::path::Path,
+        _tools: &'a ToolRegistry,
+    ) -> BoxFuture<'a, Result<bool, ErrorObject>> {
+        Box::pin(async { Ok(false) })
+    }
+
+    fn chat_pack(
+        &self,
+        _home: &std::path::Path,
+        _message: &str,
+    ) -> Option<std::sync::Arc<dyn jeeves_verification::capability::ChatProcedure>> {
+        None
+    }
+
+    fn research_scope(&self) -> Option<&dyn jeeves_verification::capability::EvidenceScopeService> {
+        None
+    }
+
+    fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn> {
+        None
+    }
+
+    fn research_lookup(
+        &self,
+        _enabled: bool,
+        _message: &str,
+        _date: chrono::NaiveDate,
+        _tools: &ToolRegistry,
+    ) -> jeeves_harness::turn_execution::ResearchLookup {
+        jeeves_harness::turn_execution::ResearchLookup {
+            preflight: None,
+            prompt: String::new(),
+            answer: None,
+        }
+    }
+
+    fn prepare_task_pack(
+        &self,
+        _requested: Option<&str>,
+        _owner_command: Option<&str>,
+        _has_reads: bool,
+        _acceptance: &mut Vec<jeeves_protocol::AcceptanceView>,
+    ) -> Result<Option<String>, ErrorObject> {
+        Ok(None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn save_task_evidence_scope<'a>(
+        &'a self,
+        _conn: &'a mut sqlx::SqliteConnection,
+        _task_id: &'a str,
+        _instruction: &'a str,
+        _evidence_reads: Option<&'a jeeves_protocol::EvidenceReads>,
+        _acceptance_json: &'a str,
+        _pack: Option<(&'a std::path::Path, &'a str)>,
+        _registry: &'a ToolRegistry,
+    ) -> BoxFuture<'a, Result<(), ErrorObject>> {
+        Box::pin(async { Ok(()) })
     }
 }
 

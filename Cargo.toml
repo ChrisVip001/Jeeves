@@ -6,9 +6,7 @@ members = [
     "protocol/settings",
     "engine/kernel",
     "engine/loop",
-    "engine/agent",
     "engine/verification",
-    "engine/capability",
     "engine/runtime",
     "engine/harness",
     "infrastructure/config",
@@ -81,9 +79,7 @@ jeeves-settings = { path = "protocol/settings" }
 jeeves-protocol = { path = "protocol" }
 jeeves-engine = { path = "engine/kernel" }
 jeeves-loop = { path = "engine/loop" }
-jeeves-agent = { path = "engine/agent" }
 jeeves-verification = { path = "engine/verification" }
-jeeves-capability = { path = "engine/capability" }
 jeeves-runtime = { path = "engine/runtime" }
 jeeves-harness = { path = "engine/harness" }
 jeeves-config = { path = "infrastructure/config" }

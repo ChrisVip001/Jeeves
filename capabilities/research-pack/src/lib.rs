@@ -462,7 +462,7 @@ struct BoundResearchHandle {
     session: Session,
 }
 
-impl jeeves_capability::BoundSession for BoundResearchHandle {
+impl jeeves_verification::capability::BoundSession for BoundResearchHandle {
     fn rules(&self) -> &str {
         &self.rules
     }
@@ -471,7 +471,7 @@ impl jeeves_capability::BoundSession for BoundResearchHandle {
         self.session.restrict(registry)
     }
 
-    fn render(&self) -> jeeves_capability::BoxFuture<'_, (String, bool)> {
+    fn render(&self) -> jeeves_verification::capability::BoxFuture<'_, (String, bool)> {
         Box::pin(self.session.render())
     }
 
@@ -480,16 +480,20 @@ impl jeeves_capability::BoundSession for BoundResearchHandle {
     }
 }
 
-impl jeeves_capability::ChatProcedure for public_research::Procedure {
+impl jeeves_verification::capability::ChatProcedure for public_research::Procedure {
     fn open(
         &self,
-    ) -> jeeves_capability::BoxFuture<'_, Result<Box<dyn jeeves_capability::BoundSession>>> {
+    ) -> jeeves_verification::capability::BoxFuture<
+        '_,
+        Result<Box<dyn jeeves_verification::capability::BoundSession>>,
+    > {
         Box::pin(async move {
             let session = public_research::Procedure::open(self, None).await?;
             Ok(Box::new(BoundResearchHandle {
                 rules: self.rules.clone(),
                 session,
-            }) as Box<dyn jeeves_capability::BoundSession>)
+            })
+                as Box<dyn jeeves_verification::capability::BoundSession>)
         })
     }
 }
@@ -497,7 +501,7 @@ impl jeeves_capability::ChatProcedure for public_research::Procedure {
 /// Pluggable research scope and delivery verifier registered with Engine Harness/Runtime.
 pub struct ResearchScopeService;
 
-impl jeeves_capability::EvidenceScopeService for ResearchScopeService {
+impl jeeves_verification::capability::EvidenceScopeService for ResearchScopeService {
     fn review_prefix(&self) -> &'static str {
         evidence_scope::REVIEW
     }
@@ -510,7 +514,10 @@ impl jeeves_capability::EvidenceScopeService for ResearchScopeService {
         registry: &'a ToolRegistry,
         _is_resume: bool,
         current_message: &'a str,
-    ) -> jeeves_capability::BoxFuture<'a, Result<Option<jeeves_capability::ScopeProjection>>> {
+    ) -> jeeves_verification::capability::BoxFuture<
+        'a,
+        Result<Option<jeeves_verification::capability::ScopeProjection>>,
+    > {
         Box::pin(async move {
             let Some(scope) = evidence_scope::resolve(pool, run, home, registry).await? else {
                 return Ok(None);
@@ -536,7 +543,7 @@ impl jeeves_capability::EvidenceScopeService for ResearchScopeService {
                     )
                 });
                 let rules = bound.rules.clone();
-                return Ok(Some(jeeves_capability::ScopeProjection {
+                return Ok(Some(jeeves_verification::capability::ScopeProjection {
                     session: Some(Box::new(BoundResearchHandle {
                         rules: rules.clone(),
                         session,
@@ -557,7 +564,7 @@ impl jeeves_capability::EvidenceScopeService for ResearchScopeService {
                 system.push('\n');
                 system.push_str(&rules);
             }
-            Ok(Some(jeeves_capability::ScopeProjection {
+            Ok(Some(jeeves_verification::capability::ScopeProjection {
                 session: None,
                 registry: Some(bound_registry),
                 system_override: Some(system),
@@ -574,7 +581,7 @@ impl jeeves_capability::EvidenceScopeService for ResearchScopeService {
         run: &'a str,
         home: &'a std::path::Path,
         reply: &'a str,
-    ) -> jeeves_capability::BoxFuture<'a, Result<()>> {
+    ) -> jeeves_verification::capability::BoxFuture<'a, Result<()>> {
         Box::pin(evidence_scope::verify_delivery(
             pool, task, run, home, reply,
         ))

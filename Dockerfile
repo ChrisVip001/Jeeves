@@ -17,9 +17,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY engine/kernel/Cargo.toml ./engine/kernel/
 COPY engine/loop/Cargo.toml ./engine/loop/
-COPY engine/agent/Cargo.toml ./engine/agent/
 COPY engine/verification/Cargo.toml ./engine/verification/
-COPY engine/capability/Cargo.toml ./engine/capability/
 COPY engine/runtime/Cargo.toml ./engine/runtime/
 COPY engine/harness/Cargo.toml ./engine/harness/
 COPY infrastructure/config/Cargo.toml ./infrastructure/config/

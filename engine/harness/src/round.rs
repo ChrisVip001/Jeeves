@@ -32,8 +32,8 @@ pub struct Round {
 pub struct Reasoning<'a> {
     pub preflight: Option<WebPreflight>,
     pub answer: Option<AnswerGate<'a>>,
-    pub chat_pack: Option<&'a dyn jeeves_capability::ChatProcedure>,
-    pub scope: Option<&'a dyn jeeves_capability::EvidenceScopeService>,
+    pub chat_pack: Option<&'a dyn jeeves_verification::capability::ChatProcedure>,
+    pub scope: Option<&'a dyn jeeves_verification::capability::EvidenceScopeService>,
 }
 
 pub struct RoundResult {
@@ -84,7 +84,7 @@ impl Round {
             }
             None => None,
         };
-        let mut projection: Option<Box<dyn jeeves_capability::BoundSession>> = None;
+        let mut projection: Option<Box<dyn jeeves_verification::capability::BoundSession>> = None;
         let mut bound_registry = None;
         if let Some(scope) = scope {
             self.system_prefix = None;

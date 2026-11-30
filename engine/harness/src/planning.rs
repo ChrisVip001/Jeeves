@@ -1,6 +1,6 @@
 //! Persisted execution-plan loading and bounded revision.
 
-pub use jeeves_agent::plan::Plan;
+pub use crate::plan::Plan;
 use jeeves_provider::Resolved;
 use jeeves_state::{Steps, TaskRow};
 
@@ -18,7 +18,7 @@ pub async fn load_plan(
     resolved: &Resolved,
     task: Option<&TaskRow>,
     acceptance: &[jeeves_verification::verify::Acceptance],
-) -> Option<jeeves_agent::plan::Plan> {
+) -> Option<crate::plan::Plan> {
     let mut plan = None;
     if let Some(row) = task {
         match restore(steps, &row.id).await {
@@ -26,7 +26,7 @@ pub async fn load_plan(
                 plan = saved;
                 if plan.is_none() && enabled {
                     let labels: Vec<String> = acceptance.iter().map(|item| item.label()).collect();
-                    match jeeves_agent::plan::make(
+                    match crate::plan::make(
                         resolved,
                         &row.title,
                         row.goal_condition.as_deref(),
@@ -62,14 +62,14 @@ pub(crate) async fn revise_plan(
     enabled: bool,
     resolved: &Resolved,
     acceptance: &[jeeves_verification::verify::Acceptance],
-    mut plan: Option<jeeves_agent::plan::Plan>,
+    mut plan: Option<crate::plan::Plan>,
     reason: &str,
-) -> Option<jeeves_agent::plan::Plan> {
+) -> Option<crate::plan::Plan> {
     let task = ledger.task;
     let task_id = task.map(|row| row.id.as_str());
     if let (Some(id), Some(current)) = (task_id, plan.as_ref())
         && enabled
-        && current.version < jeeves_agent::plan::MAX_VERSIONS
+        && current.version < crate::plan::MAX_VERSIONS
     {
         let labels: Vec<String> = acceptance.iter().map(|item| item.label()).collect();
         let title = task
@@ -77,7 +77,7 @@ pub(crate) async fn revise_plan(
             .map(|row| row.title.as_str())
             .unwrap_or("this task");
         let goal = task.as_ref().and_then(|row| row.goal_condition.as_deref());
-        match jeeves_agent::plan::make(
+        match crate::plan::make(
             resolved,
             title,
             goal,

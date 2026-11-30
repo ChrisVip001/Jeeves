@@ -16,8 +16,8 @@ READ = re.compile(r"env::var(?:_os|s)?\(\s*(\"[A-Z_]+\"|[a-z_.()]+)?")
 
 # file -> what it reads and why that is the host's, not a tenant's.
 HOST = {
-    "applications/engine-host/src/workbench/server/mcp_live.rs": "MCP hot rebuild: JEEVES_MCP_CONFIG operator-level extra config paths, same as jeeves-mcp",
-    "applications/engine-host/src/workbench/server/search_mcp.rs": "JEEVES_SEARCH_MCP: operator switch",
+    "applications/engine-host/src/server/mcp_live.rs": "MCP hot rebuild: JEEVES_MCP_CONFIG operator-level extra config paths, same as jeeves-mcp",
+    "applications/engine-host/src/server/search_mcp.rs": "JEEVES_SEARCH_MCP: operator switch",
     "applications/assistant/src/interaction/tests/research_replay/live.rs": "opt-in test fixture uses a dedicated DeepSeek credential from the test process",
     "applications/engine-host/src/hosts/browser/process.rs": "inherits the host environment for the browser child",
     "infrastructure/mcp/src/lib.rs": "JEEVES_MCP_CONFIG bundled packs; ${VAR} credentials by name",

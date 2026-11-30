@@ -24,26 +24,13 @@ chrono = { workspace = true, features = ["serde"] }
 chrono-tz = "=0.10.4"
 futures-util.workspace = true
 iana-time-zone = "0.1"
-jeeves-agent.workspace = true
 jeeves-engine-host.workspace = true
 jeeves-assistant = { workspace = true, optional = true }
-jeeves-capability.workspace = true
 jeeves-config.workspace = true
-jeeves-connector.workspace = true
-jeeves-engine.workspace = true
-jeeves-harness.workspace = true
-jeeves-loop.workspace = true
 jeeves-mcp.workspace = true
 jeeves-memory.workspace = true
 jeeves-protocol.workspace = true
-jeeves-provider.workspace = true
-jeeves-research.workspace = true
-jeeves-research-pack.workspace = true
-jeeves-runtime.workspace = true
 jeeves-state.workspace = true
-jeeves-tools.workspace = true
-jeeves-verification.workspace = true
-jeeves-workspace.workspace = true
 reqwest.workspace = true
 ring = "0.17"
 serde.workspace = true
