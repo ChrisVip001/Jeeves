@@ -164,7 +164,7 @@ MCP 工具和未知工具永远不算已证明只读。
    `halt `、`:(){`、`chmod -r 777 /`、`chmod 777 /`、`chown -r /`、`> /dev/disk`、`> /dev/sd`、`diskutil erase`、
    `launchctl unload`、`systemctl disable`、`rm -rf /*`、`rm -rf ~`、`rm -rf $home`、`eval $(`、`history -c`；
    另有 `pipes_into_a_shell`：`curl`/`wget` 段通过管道接到 `sh bash zsh dash python python3 perl ruby`。
-2. **白名单**（`JEEVES_EXEC_ALLOW`，最多 64 条规则）：`*` 放行一切，结尾的 `*` 为前缀匹配，其余为整条命令相等。本会话批准过的命令按精确匹配。空表什么都不放行。
+2. **白名单**（`JEEVES_EXEC_ALLOW`，最多 64 条规则）：`*` 放行一切，结尾的 `*` 为前缀匹配，前缀必须在词边界结束（`ls *` 不覆盖 `lsof`），而且只覆盖普通参数：剩余部分含有 `;`、`&`、`|`、反引号、`$`、`<`、`>`、`(`、`)` 或换行时不匹配，其余为整条命令相等。本会话批准过的命令按精确匹配。空表什么都不放行。
    不匹配时，`JEEVES_APPROVAL=never`（默认）拒绝并在消息中列出当前规则，`on-request` 则询问（`JEEVES_APPROVAL_TIMEOUT`，默认 120 秒）。没有代理时拒绝信息会说明没人可问；回答“否”则说明是用户拒绝的，除非用户再次要求，否则不要再申请。
 3. **沙箱**：实测而非假定。macOS 需要 `/usr/bin/sandbox-exec`；Linux 需要 `bwrap` 且探测运行 `bwrap … /bin/true` 成功（装了但被 AppArmor 挡住的 `bwrap` 不算）。没有可用沙箱就拒绝运行。
 

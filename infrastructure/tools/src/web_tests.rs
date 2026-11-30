@@ -2,7 +2,9 @@
 //! (only `allow_private=true` may reach 127.0.0.1; the tool itself always passes SSRF checks),
 //! never the real internet — CI cannot depend on the outside world.
 
-use super::web::{check_url, fetch_url, html_to_text, is_disallowed_ip, read_page};
+use super::web::{
+    PublicOnlyResolver, check_url, fetch_url, html_to_text, is_disallowed_ip, read_page,
+};
 use crate::{ToolCtx, ToolRegistry};
 use serde_json::json;
 
@@ -49,11 +51,29 @@ fn disallowed_ips_cover_loopback_private_and_metadata() {
         "::1",
         "fe80::1",
         "fd00::1",
+        "::ffff:127.0.0.1",
+        "::ffff:169.254.169.254",
+        "::ffff:10.0.0.1",
+        "100.64.0.1",
+        "100.127.255.254",
+        "198.18.0.1",
+        "198.19.255.254",
+        "240.0.0.1",
+        "224.0.0.1",
+        "ff02::1",
     ] {
         let ip: std::net::IpAddr = bad.parse().unwrap();
         assert!(is_disallowed_ip(ip), "{bad} should be refused");
     }
-    for good in ["8.8.8.8", "1.1.1.1", "2606:4700::1111"] {
+    for good in [
+        "8.8.8.8",
+        "1.1.1.1",
+        "2606:4700::1111",
+        "::ffff:8.8.8.8",
+        "100.63.255.255",
+        "100.128.0.1",
+        "198.20.0.1",
+    ] {
         let ip: std::net::IpAddr = good.parse().unwrap();
         assert!(!is_disallowed_ip(ip), "{good} should be allowed");
     }
@@ -715,4 +735,17 @@ async fn a_json_feed_can_include_html_descriptions_without_losing_the_record_fie
         .unwrap();
     assert!(page.complete);
     assert!(page.text.contains(body), "{}", page.text);
+}
+
+#[tokio::test]
+async fn the_connecting_resolver_refuses_internal_addresses() {
+    use reqwest::dns::Resolve;
+    let name: reqwest::dns::Name = "localhost".parse().unwrap();
+    let Err(error) = PublicOnlyResolver.resolve(name).await else {
+        panic!("localhost must not resolve for a model-driven fetch");
+    };
+    assert!(
+        error.to_string().contains("internal or reserved address"),
+        "{error}"
+    );
 }

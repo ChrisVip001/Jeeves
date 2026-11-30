@@ -137,7 +137,7 @@ impl Declaration {
         );
         let limit = self.max_quote_chars.unwrap_or(crate::MAX_QUOTE);
         ensure!(
-            (4..=crate::MAX_QUOTE).contains(&limit),
+            (crate::MIN_QUOTE..=crate::MAX_QUOTE).contains(&limit),
             "Invalid citation length limit"
         );
         Ok((self.rules, limit))

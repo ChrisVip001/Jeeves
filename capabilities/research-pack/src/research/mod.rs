@@ -42,7 +42,16 @@ fn numbers(text: &str) -> Vec<String> {
 
 /// Check `claims_path` against the snapshots under `root`. `Ok` is the evidence line; `Err` names
 /// the first claim that is not supported.
-pub fn check(root: &Path, claims_path: &Path) -> Result<String, String> {
+///
+/// `fetched` holds the digests of the page texts the host itself returned from `fetch_url` for
+/// this task. `sources/` sits in the model-writable workspace, so a snapshot only counts when the
+/// digest of its bytes on disk is one of them: a page the model wrote itself, or a real snapshot
+/// it edited, supports nothing.
+pub fn check(
+    root: &Path,
+    claims_path: &Path,
+    fetched: &std::collections::HashSet<String>,
+) -> Result<String, String> {
     let raw = std::fs::read_to_string(claims_path)
         .map_err(|e| format!("Could not read claims file: {e}"))?;
     let claims: Vec<Claim> =
@@ -66,6 +75,13 @@ pub fn check(root: &Path, claims_path: &Path) -> Result<String, String> {
         if claim.quote.trim().is_empty() {
             return Err(format!("claim {id} has no quote"));
         }
+        if !crate::quote_is_well_formed(&claim.quote) {
+            return Err(format!(
+                "claim {id}: the quote must be {}..={} characters with no surrounding whitespace",
+                crate::MIN_QUOTE,
+                crate::MAX_QUOTE
+            ));
+        }
         if claim.source_refs.is_empty() {
             return Err(format!("claim {id} cites no source"));
         }
@@ -80,6 +96,11 @@ pub fn check(root: &Path, claims_path: &Path) -> Result<String, String> {
                 .map_err(|e| format!("claim {id}: snapshot path refused ({e})"))?;
             let body = std::fs::read_to_string(&body_path)
                 .map_err(|e| format!("claim {id}: could not read the snapshot of {url}: {e}"))?;
+            if !fetched.contains(&jeeves_state::ledger::digest_of(body.as_bytes())) {
+                return Err(format!(
+                    "claim {id}: the snapshot of {url} does not match any page this task fetched"
+                ));
+            }
             if body.contains(&claim.quote) {
                 supported = true;
             }
@@ -123,7 +144,9 @@ mod tests {
 
     fn run(dir: &tempfile::TempDir) -> Result<String, String> {
         let root = dir.path().canonicalize().unwrap();
-        check(&root, &root.join("claims.json"))
+        let body = std::fs::read(root.join("sources/a.txt")).unwrap();
+        let fetched = std::iter::once(jeeves_state::ledger::digest_of(&body)).collect();
+        check(&root, &root.join("claims.json"), &fetched)
     }
 
     const OK: &str = r#"[{"claimId":"c1","text":"Revenue rose 12.5% in 2025","sourceRefs":["https://x.test/a"],"quote":"revenue grew 12.5% during 2025"}]"#;
@@ -167,15 +190,54 @@ mod tests {
         let dir = world("[]", "x");
         assert!(run(&dir).unwrap_err().contains("no claims"));
         let dir = world(
-            r#"[{"claimId":"c","text":"t","sourceRefs":[],"quote":"x"}]"#,
-            "x",
+            r#"[{"claimId":"c","text":"t","sourceRefs":[],"quote":"some words"}]"#,
+            "some words",
         );
         assert!(run(&dir).unwrap_err().contains("cites no source"));
         let dir = world(
-            r#"[{"claimId":"c","text":"t","sourceRefs":["https://other"],"quote":"x"}]"#,
-            "x",
+            r#"[{"claimId":"c","text":"t","sourceRefs":["https://other"],"quote":"some words"}]"#,
+            "some words",
         );
         assert!(run(&dir).unwrap_err().contains("no saved snapshot"));
+    }
+
+    #[test]
+    fn a_snapshot_the_host_never_fetched_supports_nothing() {
+        let dir = world(
+            OK,
+            "Last year revenue grew 12.5% during 2025, said the report.",
+        );
+        let root = dir.path().canonicalize().unwrap();
+        let err = check(&root, &root.join("claims.json"), &Default::default()).unwrap_err();
+        assert!(
+            err.contains("does not match any page this task fetched"),
+            "{err}"
+        );
+        let real = std::iter::once(jeeves_state::ledger::digest_of(b"Revenue was flat.")).collect();
+        let err = check(&root, &root.join("claims.json"), &real).unwrap_err();
+        assert!(
+            err.contains("does not match any page this task fetched"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_quote_too_short_to_identify_a_passage_fails() {
+        for quote in ["the", ",", " revenue grew 12.5% during 2025"] {
+            let claims = format!(
+                r#"[{{"claimId":"c1","text":"Revenue grew","sourceRefs":["https://x.test/a"],"quote":{}}}]"#,
+                serde_json::to_string(quote).unwrap()
+            );
+            let dir = world(
+                &claims,
+                "Last year the revenue grew 12.5% during 2025, said the report.",
+            );
+            let err = run(&dir).expect_err(quote);
+            assert!(
+                err.contains("c1") && err.contains("quote"),
+                "{quote:?}: {err}"
+            );
+        }
     }
 }
 

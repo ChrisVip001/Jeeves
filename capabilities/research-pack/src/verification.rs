@@ -134,8 +134,7 @@ impl Observation {
 
     pub(super) fn matches_quote(&self, quote: &str) -> bool {
         self.valid_receipt()
-            && (4..=MAX_QUOTE).contains(&quote.chars().count())
-            && quote.trim() == quote
+            && quote_is_well_formed(quote)
             && self.text.contains(quote)
             && self.digest == jeeves_state::ledger::digest_of(self.text.as_bytes())
     }

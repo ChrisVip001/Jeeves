@@ -77,6 +77,16 @@ pub async fn grants_and_bindings(
         .await
 }
 
+/// Digests of every page text `fetch_url` returned to this task, across all of its runs.
+pub async fn fetched_page_digests(pool: &SqlitePool, task: &str) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT output_digest FROM tool_operations WHERE task_id=? AND tool='fetch_url' AND status='succeeded' AND output_digest IS NOT NULL",
+    )
+    .bind(task)
+    .fetch_all(pool)
+    .await
+}
+
 /// (tool, input digest) of every read that succeeded with a recorded output in this run.
 pub async fn observed_reads(pool: &SqlitePool, run: &str) -> sqlx::Result<Vec<(String, String)>> {
     sqlx::query_as(

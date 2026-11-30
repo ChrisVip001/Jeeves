@@ -271,8 +271,14 @@ impl CheckResult {
     }
 }
 
-/// Callback inspecting claims against cited source excerpts under a workspace root.
-pub type SourceCheckFn = fn(&std::path::Path, &std::path::Path) -> Result<String, String>;
+/// Callback inspecting claims against cited source excerpts under a workspace root. The set
+/// holds the digests of the page texts the host fetched for the task; only snapshots whose bytes
+/// match one of them may support a claim.
+pub type SourceCheckFn = fn(
+    &std::path::Path,
+    &std::path::Path,
+    &std::collections::HashSet<String>,
+) -> Result<String, String>;
 
 /// Everything a check needs to look at the world. Constructed once per round.
 #[derive(Clone)]
@@ -324,7 +330,7 @@ impl Verifier {
                     (false, "No host research result was supplied".into(), None)
                 }
                 Acceptance::SourceSupports { claims_path } => {
-                    let (passed, detail) = self.source_supports(claims_path);
+                    let (passed, detail) = self.source_supports(claims_path).await;
                     (passed, detail, None)
                 }
             };
@@ -451,7 +457,7 @@ impl Verifier {
         }
     }
 
-    fn source_supports(&self, claims_path: &str) -> (bool, String) {
+    async fn source_supports(&self, claims_path: &str) -> (bool, String) {
         let full = match self.locate(claims_path) {
             Ok(full) => full,
             Err(why) => return (false, why),
@@ -465,7 +471,16 @@ impl Verifier {
                 "skipped: source verification hook not configured".into(),
             );
         };
-        match check(root, &full) {
+        let fetched = match jeeves_state::task_evidence::fetched_page_digests(
+            &self.steps.pool(),
+            &self.task_id,
+        )
+        .await
+        {
+            Ok(digests) => digests.into_iter().collect(),
+            Err(e) => return (false, format!("fetch records could not be read: {e}")),
+        };
+        match check(root, &full, &fetched) {
             Ok(evidence) => (true, evidence),
             Err(why) => (false, why),
         }

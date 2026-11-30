@@ -347,7 +347,7 @@ and the context keeps the head and tail — **complete lines only** — plus
 | `JEEVES_EXEC` | `0` | enable the `run_command` tool (off = the model never sees it). A switch saved with `config/write` overrides the variable and applies from the next request |
 | `JEEVES_WRITE` | `0` (`1` in the dashboard) | enable the `write_file` / `edit` / `apply_patch` tools (off = the model never sees them). Writable boundary: **only** this turn's chosen working directory plus `JEEVES_EXEC_WRITABLE_ROOTS`; with no folder chosen nothing can be written |
 | `JEEVES_DELEGATE` | `0` | enable the `delegate_task` tool (a subagent gets its own context; it cannot delegate again). Also a Settings switch, same override rule |
-| `JEEVES_EXEC_ALLOW` | — | allowlist, comma separated, trailing `*` wildcards (`cargo test,git status,ls *`). Empty = deny everything |
+| `JEEVES_EXEC_ALLOW` | — | allowlist, comma separated, trailing `*` wildcards (`cargo test,git status,ls *`); a `*` rule covers plain arguments only, never `;`, `&&`, pipes, redirects or `$(...)`. Empty = deny everything |
 | `JEEVES_EXEC_TIMEOUT` | `30` | per-command timeout in seconds |
 | `JEEVES_APPROVAL` | `never` (`on-request` in the dashboard) | what to do when the allowlist does not match: `never` = refuse, `on-request` = ask (no answer = refusal). Never applies to the deny list or the sandbox |
 | `JEEVES_WEB_PUSH_CONTACT` | unset | VAPID contact URI (operator mailto or HTTPS URL). Enables enrollment for [task approval notifications](protocol.md#task-approval-notifications). |

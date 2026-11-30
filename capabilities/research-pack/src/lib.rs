@@ -28,6 +28,8 @@ const MAX_TOTAL_QUESTIONS: usize = 16;
 const MAX_OBSERVATIONS: usize = 16;
 const MAX_DISPLAY: usize = 16_000;
 pub const MAX_QUOTE: usize = 1_000;
+/// Shortest quote that can identify a passage; `the` or a comma is in almost every page.
+pub const MIN_QUOTE: usize = 4;
 const DEEP_WEB_ATTEMPTS: u32 = 20;
 
 pub const INCOMPLETE: &str =
@@ -86,6 +88,12 @@ pub fn command(message: &str, prefix: &str) -> Option<Result<Request>> {
             required_sources,
         })
     })())
+}
+
+/// The one rule every citation path applies to a quote before looking for it in a source:
+/// between [`MIN_QUOTE`] and [`MAX_QUOTE`] characters, with no leading or trailing whitespace.
+pub fn quote_is_well_formed(quote: &str) -> bool {
+    (MIN_QUOTE..=MAX_QUOTE).contains(&quote.chars().count()) && quote.trim() == quote
 }
 
 fn default_quote_limit() -> usize {

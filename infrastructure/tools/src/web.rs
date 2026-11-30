@@ -900,21 +900,43 @@ const FETCH_MAX_REDIRECTS: usize = 5;
 
 /// These ranges may not be fetched. IPv6 ULA (fc00::/7) and link-local (fe80::/10) are
 /// bit-tested — `is_unique_local` / `is_unicast_link_local` aren't stable yet; no feature gate.
+///
+/// An IPv6 address that carries an IPv4 one (`::ffff:a.b.c.d`, or the NAT64 prefix
+/// `64:ff9b::/96`) is judged by that IPv4 address: the OS connects `::ffff:127.0.0.1` to
+/// loopback, so it must be refused exactly like `127.0.0.1`. Shared address space
+/// (100.64.0.0/10, carrier NAT and many cloud metadata relays), benchmarking (198.18.0.0/15),
+/// "this network" (0.0.0.0/8), reserved (240.0.0.0/4) and multicast addresses are refused too.
 pub(crate) fn is_disallowed_ip(ip: std::net::IpAddr) -> bool {
     match ip {
         std::net::IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
             v4.is_loopback()
                 || v4.is_private()
                 || v4.is_link_local()
                 || v4.is_unspecified()
                 || v4.is_broadcast()
                 || v4.is_documentation()
+                || v4.is_multicast()
+                || (a == 100 && (b & 0xc0) == 64)
+                || (a == 198 && (b & 0xfe) == 18)
+                || a == 0
+                || a >= 240
         }
         std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_disallowed_ip(v4.into());
+            }
+            let s = v6.segments();
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                let [a, b] = s[6].to_be_bytes();
+                let [c, d] = s[7].to_be_bytes();
+                return is_disallowed_ip(std::net::Ipv4Addr::new(a, b, c, d).into());
+            }
             v6.is_loopback()
                 || v6.is_unspecified()
-                || (v6.segments()[0] & 0xfe00) == 0xfc00
-                || (v6.segments()[0] & 0xffc0) == 0xfe80
+                || v6.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80
         }
     }
 }
@@ -956,6 +978,32 @@ pub(crate) async fn check_url(url: &reqwest::Url, allow_private: bool) -> Result
         );
     }
     Ok(())
+}
+
+/// The resolver the fetch client connects with. [`check_url`] resolves the host once to give
+/// the model a clear refusal, but a host whose DNS answer changes between that lookup and the
+/// connect (DNS rebinding) would slip past it; this resolver applies the same
+/// [`is_disallowed_ip`] rule to the very addresses the connection uses. Through a configured
+/// HTTP proxy the proxy resolves the target, so only the [`check_url`] lookup applies there.
+pub(crate) struct PublicOnlyResolver;
+
+impl reqwest::dns::Resolve for PublicOnlyResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let addrs: Vec<std::net::SocketAddr> =
+                tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
+            if let Some(bad) = addrs.iter().find(|addr| is_disallowed_ip(addr.ip())) {
+                return Err(format!(
+                    "{host} resolves to an internal or reserved address {}",
+                    bad.ip()
+                )
+                .into());
+            }
+            let addrs: reqwest::dns::Addrs = Box::new(addrs.into_iter());
+            Ok(addrs)
+        })
+    }
 }
 
 fn dns_error(url: &reqwest::Url, error: &std::io::Error) -> anyhow::Error {
@@ -1358,11 +1406,14 @@ pub(crate) async fn read_page(
         .map_err(|e| anyhow::anyhow!("Could not parse the URL ({url_text}): {e}"))?;
     check_url(&url, allow_private).await?;
 
-    let client = reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .user_agent(UA)
         .timeout(TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?;
+        .redirect(reqwest::redirect::Policy::none());
+    if !allow_private {
+        builder = builder.dns_resolver(Arc::new(PublicOnlyResolver));
+    }
+    let client = builder.build()?;
 
     let mut download_capped = false;
     for _hop in 0..=FETCH_MAX_REDIRECTS {

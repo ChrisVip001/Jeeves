@@ -313,7 +313,7 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 | `JEEVES_EXEC` | `0` | 开启 `run_command` 工具（关着 = 模型看不见它）。通过 `config/write` 保存的开关优先于环境变量，下一次请求起生效 |
 | `JEEVES_WRITE` | `0`（驾驶舱默认 `1`） | 开启 `write_file` / `edit` / `apply_patch` 工具（关着 = 模型看不见它们）。可写范围**只有**本轮选的工作目录与 `JEEVES_EXEC_WRITABLE_ROOTS`；没选目录一处也写不了 |
 | `JEEVES_DELEGATE` | `0` | 开启 `delegate_task` 工具（子代理有自己的上下文，且不能再派生）。设置页也有开关，优先级规则同上 |
-| `JEEVES_EXEC_ALLOW` | — | 放行表，逗号分隔，支持末尾 `*` 通配（`cargo test,git status,ls *`）。空 = 全部拒绝 |
+| `JEEVES_EXEC_ALLOW` | — | 放行表，逗号分隔，支持末尾 `*` 通配（`cargo test,git status,ls *`）；`*` 规则只覆盖普通参数，不覆盖 `;`、`&&`、管道、重定向或 `$(...)`。空 = 全部拒绝 |
 | `JEEVES_EXEC_TIMEOUT` | `30` | 单条命令的超时（秒） |
 | `JEEVES_APPROVAL` | `never`（驾驶舱默认 `on-request`） | 放行表没匹配上时怎么办：`never` = 拒绝，`on-request` = 问一句（没人答 = 拒绝）。对硬拒名单与沙箱无效 |
 | `JEEVES_WEB_PUSH_CONTACT` | 未设置 | 操作者的 mailto 或 HTTPS 联系地址，用于 VAPID 身份声明。设置后可注册[任务审批通知](protocol.zh.md#任务审批通知)。 |

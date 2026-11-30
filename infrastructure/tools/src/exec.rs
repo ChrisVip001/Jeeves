@@ -237,17 +237,35 @@ pub fn vet(command: &str, policy: &ExecPolicy) -> Gate {
     Gate::Allow
 }
 
+/// Characters that let one command line run, redirect or substitute another command.
+/// A `*` rule only stands for plain arguments, so a command containing any of these never
+/// matches it; only an exact rule (or a lone `*`) can allow such a line.
+const SHELL_CONTROL: &[char] = &[';', '&', '|', '`', '$', '<', '>', '(', ')', '\n', '\r'];
+
 /// Allow-rule matching: exact string equality, or prefix match when the rule ends in `*`;
 /// a lone `*` means "allow everything" (it still can't pass the hard-deny list).
+///
+/// A prefix that ends in a letter or digit must end at a word boundary, so `ls *` allows
+/// `ls -la` but not `lsof`; and the arguments after the prefix may not contain
+/// [`SHELL_CONTROL`] characters, so `ls *` does not allow `ls; cat ~/.ssh/id_ed25519`.
 fn matches_rule(rule: &str, command: &str) -> bool {
     let rule = rule.trim();
     if rule == "*" {
         return true;
     }
-    match rule.strip_suffix('*') {
-        Some(prefix) => command.starts_with(prefix.trim_end_matches(' ')),
-        None => command.trim() == rule,
+    let Some(prefix) = rule.strip_suffix('*') else {
+        return command.trim() == rule;
+    };
+    let prefix = prefix.trim_end_matches(' ');
+    let command = command.trim();
+    let Some(rest) = command.strip_prefix(prefix) else {
+        return false;
+    };
+    let needs_boundary = prefix.ends_with(|c: char| c.is_alphanumeric());
+    if needs_boundary && !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return false;
     }
+    !rest.contains(SHELL_CONTROL)
 }
 
 /// Is the sandbox usable right now?
@@ -507,6 +525,9 @@ exit "$status"
     if let Some(cwd) = writable.first() {
         command_builder.current_dir(cwd);
     }
+    command_builder
+        .env_clear()
+        .envs(inherited_env(std::env::vars()));
     if let Some(root) = isolated {
         command_builder.env("TMPDIR", root);
     }
@@ -521,6 +542,46 @@ exit "$status"
         .kill_on_drop(true)
         .spawn()
         .map_err(|e| format!("The command would not start: {e}"))
+}
+
+/// Host variables a sandboxed command may see. Everything else in the Runtime's environment
+/// (provider API keys, `JEEVES_OPS_TOKEN`, cloud credentials) stays out of the child: the
+/// sandbox can read the whole disk, so the environment is the one place a key must not be.
+/// Vault secrets the user granted still arrive as `JEEVES_SECRET_*`, set after this filter.
+const INHERITED_ENV: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TERM",
+    "TZ",
+    "LANG",
+    "TMPDIR",
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "RUSTUP_TOOLCHAIN",
+    "GOPATH",
+    "GOROOT",
+    "GOCACHE",
+    "GOMODCACHE",
+    "NVM_DIR",
+    "PYENV_ROOT",
+    "VIRTUAL_ENV",
+    "JAVA_HOME",
+];
+
+/// Keep only [`INHERITED_ENV`] names and the locale (`LC_*`) and XDG (`XDG_*`) families.
+pub(crate) fn inherited_env(
+    vars: impl IntoIterator<Item = (String, String)>,
+) -> Vec<(String, String)> {
+    vars.into_iter()
+        .filter(|(name, _)| {
+            INHERITED_ENV.contains(&name.as_str())
+                || name.starts_with("LC_")
+                || name.starts_with("XDG_")
+        })
+        .collect()
 }
 
 /// Read stdout in chunks, pushing deltas as they arrive and collecting the full text.

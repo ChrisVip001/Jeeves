@@ -178,7 +178,7 @@ Parameters: `command`, `cwd`, `background`. `vet()` returns `Allow`, `Deny(reaso
    `halt `, `:(){`, `chmod -r 777 /`, `chmod 777 /`, `chown -r /`, `> /dev/disk`, `> /dev/sd`, `diskutil erase`,
    `launchctl unload`, `systemctl disable`, `rm -rf /*`, `rm -rf ~`, `rm -rf $home`, `eval $(`, `history -c`; plus
    `pipes_into_a_shell`: a `curl`/`wget` segment piped into `sh bash zsh dash python python3 perl ruby`.
-2. **Allow table** (`JEEVES_EXEC_ALLOW`, at most 64 rules): `*` allows everything, a trailing `*` is a prefix match, anything else is whole-command equality. Commands approved "for this session" match exactly. An empty table
+2. **Allow table** (`JEEVES_EXEC_ALLOW`, at most 64 rules): `*` allows everything, a trailing `*` is a prefix match that ends at a word boundary (`ls *` does not cover `lsof`) and only covers plain arguments: if the rest contains `;`, `&`, `|`, a backtick, `$`, `<`, `>`, `(`, `)` or a newline, the rule does not match, anything else is whole-command equality. Commands approved "for this session" match exactly. An empty table
    allows nothing. On no match, `JEEVES_APPROVAL=never` (default) denies with the current rules in the message, and `on-request` asks (`JEEVES_APPROVAL_TIMEOUT`, default 120 s). Without a broker the refusal says nobody can be asked; a "no" says the user denied it and not to ask again unless the user asks again.
 3. **Sandbox**: measured, not assumed. macOS needs `/usr/bin/sandbox-exec`; Linux needs `bwrap` and a successful probe run of `bwrap … /bin/true` (so an installed but AppArmor-blocked `bwrap` does not count). With no usable sandbox the command is refused.
 
