@@ -239,6 +239,40 @@ impl Checkpoints {
         Ok(())
     }
 
+    /// Start the next round of an open task checkpoint inside the caller's transaction.
+    /// Returns whether the previous round still owned the checkpoint and the task still ran this turn.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn begin_next_round_on(
+        conn: &mut sqlx::SqliteConnection,
+        turn_id: &str,
+        run_id: &str,
+        session_id: &str,
+        task_id: &str,
+        previous_round: &str,
+        next_round_no: i32,
+        next_round_id: &str,
+        messages_json: &str,
+    ) -> Result<bool> {
+        let changed = sqlx::query(
+            "UPDATE turn_checkpoints SET round_no=?,round_id=?,messages_json=?,iterations=0,
+        operation_step=0,step_seq=0,usage_json='{}',start_input_json=NULL,updated_at=datetime('now')
+        WHERE turn_id=? AND run_id=? AND session_id=? AND status='open' AND round_id=?
+        AND EXISTS(SELECT 1 FROM agent_tasks WHERE id=? AND current_turn_id=? AND status='running')",
+        )
+        .bind(next_round_no)
+        .bind(next_round_id)
+        .bind(messages_json)
+        .bind(turn_id)
+        .bind(run_id)
+        .bind(session_id)
+        .bind(previous_round)
+        .bind(task_id)
+        .bind(turn_id)
+        .execute(conn)
+        .await?;
+        Ok(changed.rows_affected() == 1)
+    }
+
     /// Turn reached an end: `status` is `done` (finished normally) or `abandoned`
     /// (the human interrupted — the checkpoint stays for the ledger, never auto-resumed).
     pub async fn finish(&self, turn_id: &str, status: &str) -> Result<()> {

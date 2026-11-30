@@ -9,14 +9,10 @@ pub async fn observe_round(
     round_id: &str,
     cwd: Option<&std::path::Path>,
 ) -> Result<jeeves_verification::observe::Observation, String> {
-    let rows: Vec<jeeves_state::operations::OperationRow> = sqlx::query_as(
-        "SELECT * FROM tool_operations WHERE turn_id=? AND round_id=? ORDER BY rowid",
-    )
-    .bind(turn_id)
-    .bind(round_id)
-    .fetch_all(pool)
-    .await
-    .map_err(|e| e.to_string())?;
+    let rows = jeeves_state::operations::ToolOperations::new(pool.clone())
+        .for_round(turn_id, round_id)
+        .await
+        .map_err(|e| e.to_string())?;
     let calls = rows
         .into_iter()
         .zip(1..)

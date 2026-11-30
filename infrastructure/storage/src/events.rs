@@ -108,6 +108,30 @@ impl Events {
         Ok((rows, next))
     }
 
+    /// The newest detail recorded for a run under one event kind.
+    pub async fn latest_detail(&self, run_id: &str, kind: &str) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT detail FROM task_events WHERE run_id=? AND kind=? ORDER BY seq DESC LIMIT 1",
+        )
+        .bind(run_id)
+        .bind(kind)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// Whether a run has recorded at least one event of this kind.
+    pub async fn has_kind(&self, run_id: &str, kind: &str) -> Result<bool> {
+        Ok(
+            sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM task_events WHERE run_id=? AND kind=?)",
+            )
+            .bind(run_id)
+            .bind(kind)
+            .fetch_one(&self.pool)
+            .await?,
+        )
+    }
+
     /// The newest event id, optionally for one task: the cursor a "knock" carries. 0 when empty.
     pub async fn latest_cursor(&self, task_id: Option<&str>) -> Result<i64> {
         let id: Option<i64> =

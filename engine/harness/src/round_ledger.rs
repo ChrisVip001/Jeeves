@@ -135,22 +135,11 @@ impl<'a> RoundLedger<'a> {
         let Some(run) = self.run_id else {
             return Ok(Progress::default());
         };
-        let saved: Option<String> = sqlx::query_scalar(
-            "SELECT detail FROM task_events WHERE run_id=? AND kind='round_continuation' ORDER BY seq DESC LIMIT 1",
-        )
-        .bind(run)
-        .fetch_optional(self.pool)
-        .await?;
-        if let Some(json) = saved {
+        let events = Events::new(self.pool.clone());
+        if let Some(json) = events.latest_detail(run, "round_continuation").await? {
             return Ok(serde_json::from_str(&json)?);
         }
-        let self_checked = round > 1
-            && sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM task_events WHERE run_id=? AND kind='self_check')",
-            )
-            .bind(run)
-            .fetch_one(self.pool)
-            .await?;
+        let self_checked = round > 1 && events.has_kind(run, "self_check").await?;
         Ok(Progress::restored(self_checked))
     }
 
@@ -197,27 +186,19 @@ impl<'a> RoundLedger<'a> {
         jeeves_state::operations::require_settled(&mut tx, run).await?;
         let messages = serde_json::to_string(&[jeeves_provider::Message::user_text(message)])?;
         let seed = jeeves_state::ledger::digest_of(previous.as_bytes());
-        let changed = sqlx::query(
-            "UPDATE turn_checkpoints SET round_no=?,round_id=?,messages_json=?,iterations=0,
-        operation_step=0,step_seq=0,usage_json='{}',start_input_json=NULL,updated_at=datetime('now')
-        WHERE turn_id=? AND run_id=? AND session_id=? AND status='open' AND round_id=?
-        AND EXISTS(SELECT 1 FROM agent_tasks WHERE id=? AND current_turn_id=? AND status='running')",
+        let owned = jeeves_state::Checkpoints::begin_next_round_on(
+            &mut tx,
+            self.turn,
+            run,
+            self.session,
+            &task.id,
+            previous,
+            next,
+            &format!("continuation-{seed}"),
+            &messages,
         )
-        .bind(next)
-        .bind(format!("continuation-{seed}"))
-        .bind(messages)
-        .bind(self.turn)
-        .bind(run)
-        .bind(self.session)
-        .bind(previous)
-        .bind(&task.id)
-        .bind(self.turn)
-        .execute(&mut *tx)
         .await?;
-        anyhow::ensure!(
-            changed.rows_affected() == 1,
-            "The prior round no longer owns this checkpoint"
-        );
+        anyhow::ensure!(owned, "The prior round no longer owns this checkpoint");
         Events::append_on(
             &mut tx,
             &task.id,

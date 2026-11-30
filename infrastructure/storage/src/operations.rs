@@ -113,6 +113,17 @@ impl ToolOperations {
                 .await?,
         )
     }
+    /// Every operation a turn recorded in one round, in execution order.
+    pub async fn for_round(&self, turn_id: &str, round_id: &str) -> Result<Vec<OperationRow>> {
+        Ok(sqlx::query_as(
+            "SELECT * FROM tool_operations WHERE turn_id=? AND round_id=? ORDER BY rowid",
+        )
+        .bind(turn_id)
+        .bind(round_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Session inspection excludes task-owned operations and ordinary successful calls.
     pub async fn for_chat(&self, session: &str, turn: Option<&str>) -> Result<Vec<OperationRow>> {
         Ok(sqlx::query_as(&format!("SELECT o.* FROM tool_operations o JOIN turn_checkpoints c ON c.turn_id=o.turn_id WHERE o.task_id IS NULL AND o.run_id IS NULL AND o.session_id=? AND {CHAT_OWNER} AND c.status IN ('suspended','abandoned') AND (? IS NULL OR o.turn_id=?) ORDER BY o.rowid"))
