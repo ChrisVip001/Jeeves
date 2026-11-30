@@ -197,7 +197,7 @@ def check_sql_baseline() -> None:
     """Raw SQL belongs in jeeves-state. Outside it the count may only go down.
 
     `scripts/sql_baseline.json` lists the non-test files that still call `sqlx::query` and how
-    many times. A file may drop below its number (lower it in the same change) but never rise,
+    many times, counting only code before the first `#[cfg(test)]`. A file may drop below its number (lower it in the same change) but never rise,
     and a file missing from the list may not start.
     """
     baseline = json.loads((ROOT / "scripts/sql_baseline.json").read_text(encoding="utf-8"))
@@ -209,7 +209,8 @@ def check_sql_baseline() -> None:
                 continue
             if src.name.endswith(("tests.rs", "_test.rs")) or "/tests/" in path:
                 continue
-            found = len(re.findall(r"sqlx::query", src.read_text(encoding="utf-8")))
+            production = src.read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+            found = len(re.findall(r"sqlx::query", production))
             allowed = baseline.get(path, 0)
             if found > allowed:
                 errors.append(
