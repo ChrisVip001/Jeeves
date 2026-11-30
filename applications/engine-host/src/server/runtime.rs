@@ -487,7 +487,7 @@ impl Server {
                     );
                     crate::task::waits::arm(
                         self.clone(),
-                        sink.clone(),
+                        Box::new(sink.clone()),
                         crate::wake::Wake::Jobs(wait),
                     );
                 }
@@ -508,7 +508,7 @@ impl Server {
                     );
                     crate::task::waits::arm(
                         self.clone(),
-                        sink.clone(),
+                        Box::new(sink.clone()),
                         crate::wake::Wake::Input(wait),
                     );
                 }

@@ -1,12 +1,13 @@
 //! Settings, model profiles, routing tiers, usage and the model catalog.
 use super::*;
+use jeeves_engine_host::host::EventOutlet;
 
 pub(super) async fn route(
     server: &Server,
     method: &str,
     params: Option<&Value>,
     _request_id: &RequestId,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
         methods::CONFIG_READ => {
@@ -54,7 +55,7 @@ pub(super) async fn route(
                 Ok(response) => {
                     jeeves_engine_host::workbench::task::dispatch::kick(
                         server.clone(),
-                        sink.clone(),
+                        sink.clone_box(),
                     );
                     respond(response)
                 }

@@ -1,6 +1,7 @@
 use crate::headless as interaction;
-use crate::{EventSink, Server, rpc_error::invalid};
+use crate::{Server, rpc_error::invalid};
 use jeeves_protocol::{ErrorObject, SessionPermissionResponse, SessionPermissionSetParams};
+use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::permissions::Intake;
 pub use jeeves_runtime::permissions::Policies;
 use std::sync::Arc;
@@ -72,7 +73,7 @@ impl Server {
         &self,
         session: &str,
         turn: &str,
-        sink: &EventSink,
+        sink: &dyn EventOutlet,
     ) -> Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>> {
         Some(self.host.permissions.broker(
             session,

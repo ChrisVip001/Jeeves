@@ -2,6 +2,7 @@
 use super::*;
 #[cfg(feature = "assistant")]
 use jeeves_assistant::pending_approvals;
+use jeeves_engine_host::host::EventOutlet;
 #[cfg(not(feature = "assistant"))]
 use jeeves_engine_host::workbench::headless as pending_approvals;
 
@@ -10,7 +11,7 @@ pub(super) async fn route(
     method: &str,
     params: Option<&Value>,
     _request_id: &RequestId,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
         methods::APPROVAL_NOTICE => respond(

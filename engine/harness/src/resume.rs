@@ -5,9 +5,9 @@ use crate::turn_finalize::finalize_turn;
 use crate::turn_initial::{InitialExecution, restore};
 use crate::turn_lifecycle::{TurnGuard, checkpoint_outlet, fail_turn};
 use jeeves_protocol::{ServerNotification, TurnResumedNotification, TurnStartedNotification};
+use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::turn_context::TurnFrame;
 use jeeves_runtime::{
-    events::EventSink,
     resume_timing::{age_minutes, humanize},
     turn_host::LiveTurn,
     turn_host::ResumeHost,
@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 pub fn schedule_resume<H: ResumeHost + TurnExecutionHost>(
     host: &H,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     row: CheckpointRow,
 ) {
     host.schedule_resume(sink, row);
@@ -26,7 +26,7 @@ pub fn schedule_resume<H: ResumeHost + TurnExecutionHost>(
 
 pub async fn resume_turn<H: ResumeHost + TurnExecutionHost + Clone>(
     host: &H,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     row: CheckpointRow,
     waiting: Option<jeeves_runtime::waits::Wake>,
 ) -> bool {
@@ -492,7 +492,10 @@ pub async fn resume_turn<H: ResumeHost + TurnExecutionHost + Clone>(
     true
 }
 
-pub async fn reconcile<H: ResumeHost + TurnExecutionHost + Clone>(host: &H, sink: &EventSink) {
+pub async fn reconcile<H: ResumeHost + TurnExecutionHost + Clone>(
+    host: &H,
+    sink: &dyn EventOutlet,
+) {
     if let Err(error) = host.usage().charge_pending(None, None).await {
         eprintln!("(jeeves) cannot recover reported model usage; recovery stopped: {error}");
         return;
@@ -582,9 +585,9 @@ pub async fn reconcile<H: ResumeHost + TurnExecutionHost + Clone>(host: &H, sink
             row.turn_id, row.iterations
         );
         let host = host.clone();
-        let sink = sink.clone();
+        let sink = sink.clone_box();
         tokio::spawn(async move {
-            resume_turn(&host, &sink, row, None).await;
+            resume_turn(&host, sink.as_ref(), row, None).await;
         });
     }
 }

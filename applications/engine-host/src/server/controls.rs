@@ -1,8 +1,9 @@
-use crate::{EventSink, FollowUp, Server, approval};
+use crate::{FollowUp, Server, approval};
 use anyhow::Result;
 use jeeves_loop::Steering;
 use jeeves_protocol::{RememberScope, SettingsPatch};
 use jeeves_runtime::approval::{ApprovalPush, ApprovalSink};
+use jeeves_runtime::events::EventOutlet;
 use jeeves_tools::approval::RememberTarget;
 use std::sync::{Arc, Mutex};
 use tokio::sync::Mutex as AsyncMutex;
@@ -50,7 +51,7 @@ impl Server {
     pub fn approval_bridge(
         &self,
         turn_id: &str,
-        sink: &EventSink,
+        sink: &dyn EventOutlet,
     ) -> Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>> {
         let settings = self.settings();
         if settings.approval != "on-request" {
@@ -62,7 +63,7 @@ impl Server {
     pub fn approval_bridge_forced(
         &self,
         turn_id: &str,
-        sink: &EventSink,
+        sink: &dyn EventOutlet,
     ) -> Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>> {
         let settings = self.settings();
         Some(Arc::new(approval::Bridge {
@@ -70,7 +71,7 @@ impl Server {
             push: settings.web_push_contact.as_ref().map(|_| {
                 Arc::new(RuntimeApprovalPush(self.sessions.push.clone())) as Arc<dyn ApprovalPush>
             }),
-            sink: Arc::new(sink.clone()) as Arc<dyn ApprovalSink>,
+            sink: Arc::new(sink.clone_box()) as Arc<dyn ApprovalSink>,
             turn_id: turn_id.to_string(),
             timeout_secs: settings.approval_timeout_secs,
             notify: self.host.notifier.clone(),

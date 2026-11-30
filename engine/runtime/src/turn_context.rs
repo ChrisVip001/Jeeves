@@ -1,4 +1,4 @@
-use crate::events::EventSink;
+use crate::events::EventOutlet;
 use jeeves_config::Settings;
 use jeeves_loop::Steering;
 use jeeves_protocol::{ErrorObject, codes};
@@ -21,7 +21,7 @@ pub trait TurnStores {
 pub struct TurnFrame<'a> {
     pub session_id: &'a str,
     pub turn_id: &'a str,
-    pub sink: &'a EventSink,
+    pub sink: &'a dyn EventOutlet,
     pub interaction_tool: Option<&'a jeeves_tools::Tool>,
     pub interrupt: Option<Arc<jeeves_loop::Interrupt>>,
     pub worktree: Option<std::path::PathBuf>,

@@ -12,9 +12,7 @@ use jeeves_protocol::{
 use jeeves_provider::{Resolved, TextSink};
 use jeeves_runtime::{
     context_budget::budget_tokens,
-    context_usage,
-    events::EventSink,
-    meter,
+    context_usage, meter,
     task_host::narrow,
     turn_context::{PRELOOP_TIMEOUT, TurnFrame, interruptible, retrieve_memory},
     turn_history::{
@@ -440,7 +438,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
     );
     host.set_context_usage(session_id, usage);
 
-    let delta_sink: EventSink = sink.clone();
+    let delta_sink = sink.clone_box();
     let delta_turn_id = turn_id.to_string();
     let on_text: TextSink = Arc::new(move |delta: &str| {
         delta_sink.notification(ServerNotification::TextDelta(TextDeltaNotification {
@@ -480,7 +478,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
     ctx.activate = Some(turn_tools.activator());
 
     let tool_started: jeeves_loop::Observer = {
-        let sink = sink.clone();
+        let sink = sink.clone_box();
         let turn_id = turn_id.to_string();
         Arc::new(move |event| match event {
             LoopEvent::ToolStart {

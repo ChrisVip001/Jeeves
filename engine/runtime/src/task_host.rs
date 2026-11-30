@@ -1,3 +1,4 @@
+use crate::events::EventOutlet;
 use jeeves_protocol::{ErrorObject, ServerNotification, TaskUpdatedNotification, codes};
 use jeeves_state::{
     Artifacts, Checkpoints, Events, Runs, Steps, TaskRow, TaskStatus, Tasks, Usage,
@@ -14,7 +15,6 @@ use std::{
 };
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::events::EventSink;
 use crate::turn_host::{BoxFuture, TurnHost};
 use jeeves_protocol::{InteractionSource, TaskInputView};
 use jeeves_state::dispatch::DispatchRow;
@@ -53,7 +53,7 @@ pub trait TaskHost {
         &self,
         _session_id: &str,
         _turn_id: &str,
-        _sink: &EventSink,
+        _sink: &dyn EventOutlet,
         _turn_cwd: Option<&Path>,
         _task: Option<&TaskRow>,
     ) -> Option<Arc<dyn CommandRunner>> {
@@ -81,7 +81,7 @@ pub fn narrow(value: i64) -> i32 {
     value.clamp(0, i32::MAX as i64) as i32
 }
 
-pub fn notify(sink: &EventSink, row: &TaskRow, reason: Option<&str>) {
+pub fn notify(sink: &dyn EventOutlet, row: &TaskRow, reason: Option<&str>) {
     sink.notification(ServerNotification::TaskUpdated(TaskUpdatedNotification {
         task_id: row.id.clone(),
         session_id: row.session_id.clone(),

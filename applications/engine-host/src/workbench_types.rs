@@ -1,6 +1,7 @@
 //! `jeeves-engine-host` — the JSON-RPC server host, the process where Jeeves's engine lives.
 use crate::server::{EngineHandles, HostConfig, SessionControls};
 use jeeves_loop::{Interrupt, Steering};
+use jeeves_runtime::events::EventOutlet;
 use std::sync::{Arc, Mutex};
 
 pub use crate::headless::acknowledge_schedule;
@@ -129,7 +130,7 @@ impl jeeves_runtime::task_host::TaskHost for Server {
         &self,
         session_id: &str,
         turn_id: &str,
-        sink: &crate::EventSink,
+        sink: &dyn EventOutlet,
         turn_cwd: Option<&std::path::Path>,
         task: Option<&jeeves_state::TaskRow>,
     ) -> Option<Arc<dyn jeeves_verification::verify::CommandRunner>> {
@@ -183,7 +184,7 @@ impl jeeves_runtime::turn_settlement::SettlementHost for Server {
 
     fn publish_state<'a>(
         &'a self,
-        sink: &'a crate::EventSink,
+        sink: &'a dyn EventOutlet,
         row: &'a jeeves_state::TaskRow,
         reason: Option<&'a str>,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {

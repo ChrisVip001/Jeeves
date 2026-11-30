@@ -2,12 +2,13 @@
 use jeeves_protocol::{
     RequestId, ServerNotification, TurnCheckpointedNotification, TurnStartParams, codes,
 };
+use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::{events::EventSink, turn_host::TurnHost};
 use std::sync::Arc;
 
 pub fn checkpoint_outlet<H: TurnHost>(
     host: &H,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     turn_id: &str,
     session_id: &str,
     user_message: &str,
@@ -19,7 +20,7 @@ pub fn checkpoint_outlet<H: TurnHost>(
         session_id.to_string(),
         user_message.to_string(),
     );
-    let (sink, turn_id) = (sink.clone(), turn_id.to_string());
+    let (sink, turn_id) = (sink.clone_box(), turn_id.to_string());
     let run = run_id.map(str::to_string);
     let host = host.clone_host();
     Arc::new(move |cp: jeeves_loop::Checkpoint| {
@@ -146,7 +147,7 @@ pub fn spawn_queued_turn(host: Box<dyn TurnHost>, row: jeeves_state::QueuedMessa
 
 pub async fn fail_turn<H: TurnHost>(
     host: &H,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     turn_id: &str,
     run_id: Option<&str>,
     task_id: Option<&str>,

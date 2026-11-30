@@ -1,4 +1,5 @@
 use crate::context_budget::budget_tokens;
+use crate::events::EventOutlet;
 use crate::turn_context::{PRELOOP_TIMEOUT, TurnStores};
 use jeeves_protocol::{GoalRoundNotification, ServerNotification};
 use jeeves_provider::{ContentBlock, Message, Resolved, Role};
@@ -29,7 +30,7 @@ pub fn is_context_overflow(error: &anyhow::Error) -> bool {
 
 /// Emit one goal-loop notification (`GoalRound` is the only answer to "why another round ran").
 pub fn notify_goal(
-    sink: &crate::events::EventSink,
+    sink: &dyn EventOutlet,
     turn_id: &str,
     round: i32,
     max_rounds: i32,

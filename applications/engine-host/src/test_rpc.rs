@@ -9,6 +9,7 @@ use jeeves_protocol::{
     SessionSummary, SessionViewParams, TaskActionParams, TaskCreateParams, TaskEventsParams,
     TaskGetParams, TaskListParams, TurnStartParams, codes, methods,
 };
+use jeeves_runtime::events::EventOutlet;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -85,7 +86,7 @@ async fn route(
     method: &str,
     params: Option<&Value>,
     request_id: &RequestId,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
 ) -> Result<Outcome, ErrorObject> {
     match method {
         methods::MODEL_LIST => {

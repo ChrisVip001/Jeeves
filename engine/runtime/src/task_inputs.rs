@@ -1,5 +1,5 @@
 //! Human-only input declarations and signals; events cannot create tasks or grant permissions.
-use crate::events::EventSink;
+use crate::events::EventOutlet;
 use crate::task_host::{TaskHost, notify};
 use jeeves_protocol::{
     AgentTaskView, ErrorObject, TaskEnvelope, TaskInputView, TaskSignalParams, TaskSignalResponse,
@@ -51,7 +51,7 @@ pub fn view(input: InputCondition) -> TaskInputView {
 }
 pub async fn declare<H: TaskInputHost>(
     host: &H,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     params: TaskWaitParams,
 ) -> Result<TaskEnvelope, ErrorObject> {
     if params.source.trim().starts_with("connector:")

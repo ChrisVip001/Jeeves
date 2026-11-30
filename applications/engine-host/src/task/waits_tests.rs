@@ -329,10 +329,14 @@ async fn competing_wake_workers_continue_the_task_only_once() {
     let (sink, _receiver) = EventSink::channel();
     arm(
         server.clone(),
-        sink.clone(),
+        Box::new(sink.clone()),
         crate::wake::Wake::Jobs(wait.clone()),
     );
-    arm(server.clone(), sink, crate::wake::Wake::Jobs(wait));
+    arm(
+        server.clone(),
+        Box::new(sink),
+        crate::wake::Wake::Jobs(wait),
+    );
     jeeves_state::Jobs::new(server.engine.pool.clone())
         .record_finished("job", "completed", Some(0))
         .await

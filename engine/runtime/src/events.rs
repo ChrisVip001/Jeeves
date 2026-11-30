@@ -1,11 +1,9 @@
 use jeeves_protocol::{JsonRpcMessage, ServerNotification};
-use std::any::Any;
 use tokio::sync::mpsc;
 
 pub trait EventOutlet: Send + Sync + 'static {
     fn notification(&self, notification: ServerNotification);
     fn response(&self, response: JsonRpcMessage);
-    fn as_any(&self) -> &dyn Any;
     fn clone_box(&self) -> Box<dyn EventOutlet>;
 }
 
@@ -57,6 +55,12 @@ impl crate::approval::ApprovalSink for EventSink {
     }
 }
 
+impl crate::approval::ApprovalSink for Box<dyn EventOutlet> {
+    fn notification(&self, notification: ServerNotification) {
+        EventOutlet::notification(self.as_ref(), notification);
+    }
+}
+
 impl EventOutlet for EventSink {
     fn notification(&self, notification: ServerNotification) {
         EventSink::notification(self, notification);
@@ -64,10 +68,6 @@ impl EventOutlet for EventSink {
 
     fn response(&self, response: JsonRpcMessage) {
         EventSink::response(self, response);
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
     }
 
     fn clone_box(&self) -> Box<dyn EventOutlet> {

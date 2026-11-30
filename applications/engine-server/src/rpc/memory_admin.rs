@@ -1,5 +1,6 @@
 //! Human memory edits: validity, provenance, remember and forget.
 use super::*;
+use jeeves_engine_host::host::EventOutlet;
 use jeeves_engine_host::workbench::narrow;
 
 pub(super) async fn route(
@@ -7,7 +8,7 @@ pub(super) async fn route(
     method: &str,
     params: Option<&Value>,
     _request_id: &RequestId,
-    _sink: &EventSink,
+    _sink: &dyn EventOutlet,
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
         methods::MEMORY_VALIDITY => {

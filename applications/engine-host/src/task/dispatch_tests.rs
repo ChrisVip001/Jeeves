@@ -360,7 +360,7 @@ async fn recovery_waits_for_a_live_channel_and_never_resubmits_claimed_work() {
         jeeves_state::TaskStatus::Pending
     );
     let (sink, mut events) = EventSink::channel();
-    super::dispatch::kick(server.clone(), sink);
+    super::dispatch::kick(server.clone(), Box::new(sink));
     wait_finished(&server, "pending-task").await;
     let mut started = false;
     while let Ok(frame) = events.try_recv() {

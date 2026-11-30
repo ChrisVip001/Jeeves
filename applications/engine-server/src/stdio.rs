@@ -42,7 +42,7 @@ pub async fn run_stdio(server: Server) -> Result<()> {
         let sink = EventSink::new(tx.clone());
         tokio::spawn(async move {
             crate::resume::reconcile(&server, &sink).await;
-            crate::task::dispatch::kick(server, sink);
+            crate::task::dispatch::kick(server, Box::new(sink));
         });
     }
 

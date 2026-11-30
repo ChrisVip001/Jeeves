@@ -1,6 +1,9 @@
 //! Workers for human-authorized tasks; the worker loop lives in `crate::task_dispatch`.
-use crate::{EventSink, Server};
+#[cfg(test)]
+use crate::EventSink;
+use crate::Server;
 use jeeves_protocol::ErrorObject;
+use jeeves_runtime::events::EventOutlet;
 use jeeves_state::dispatch::TaskDispatch;
 
 #[cfg(test)]
@@ -13,8 +16,8 @@ pub async fn sweep(server: &Server, sink: &EventSink) {
     crate::task_dispatch::sweep(server, sink).await
 }
 
-pub fn kick(server: Server, sink: EventSink) {
-    crate::task_dispatch::kick(Box::new(server), Box::new(sink))
+pub fn kick(server: Server, sink: Box<dyn EventOutlet>) {
+    crate::task_dispatch::kick(Box::new(server), sink)
 }
 
 /// Progress is measured context, never authorization or an instruction to change a task.

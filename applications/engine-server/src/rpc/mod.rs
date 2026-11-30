@@ -3,6 +3,7 @@
 //! Each domain under `rpc/` is a thin route file: parse `*Params` → call the owning module → wrap
 //! into `*Response`. A route never holds business state; the turn is the one path that sends its own
 //! response, because its notification ordering belongs to the turn.
+use jeeves_engine_host::host::EventOutlet;
 mod approvals;
 mod config;
 mod connectors;
@@ -58,7 +59,7 @@ async fn dispatch(
     method: &str,
     params: Option<&Value>,
     request_id: &RequestId,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
 ) -> Result<Outcome, ErrorObject> {
     macro_rules! routes {
         ($($domain:ident),* $(,)?) => {

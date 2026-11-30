@@ -1,5 +1,5 @@
 //! Human reconciliation records evidence without executing tools or authorizing continuation.
-use crate::events::EventSink;
+use crate::events::EventOutlet;
 use crate::task_host::{TaskHost, notify};
 use crate::task_recovery;
 use jeeves_protocol::{
@@ -102,7 +102,7 @@ pub fn reconciled_messages(
 
 pub async fn reconcile<H: TaskHost>(
     host: &H,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     params: TaskReconcileParams,
 ) -> Result<TaskOperationsResponse, ErrorObject> {
     let lock = host.session_write_lock(&format!("task-control:{}", params.task_id));

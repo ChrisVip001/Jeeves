@@ -1,12 +1,13 @@
 //! The memory surface: search, lists, validity, provenance, remember and forget.
 use super::*;
+use jeeves_engine_host::host::EventOutlet;
 
 pub(super) async fn route(
     server: &Server,
     method: &str,
     params: Option<&Value>,
     _request_id: &RequestId,
-    _sink: &EventSink,
+    _sink: &dyn EventOutlet,
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
         methods::MEMORY_SEARCH => {

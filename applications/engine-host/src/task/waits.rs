@@ -1,7 +1,8 @@
 //! Provide the workbench timer, connector ports and execution slot to an Engine wait.
-use crate::{EventSink, Server};
+use crate::Server;
+use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::waits::Wake;
 
-pub fn arm(server: Server, sink: EventSink, wait: Wake) {
-    crate::task_waits::arm(Box::new(server), Box::new(sink), wait);
+pub fn arm(server: Server, sink: Box<dyn EventOutlet>, wait: Wake) {
+    crate::task_waits::arm(Box::new(server), sink, wait);
 }

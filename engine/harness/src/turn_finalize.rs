@@ -6,8 +6,8 @@ use jeeves_protocol::{
     ConsolidationCompletedNotification, ErrorObject, ServerNotification, TokenUsage,
     ToolCallRecord, ToolStatus, TurnCompletedNotification, TurnMeta, codes,
 };
+use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::{
-    events::EventSink,
     ledger_writer,
     settlement::Settlement,
     task_host::narrow,
@@ -19,7 +19,7 @@ use jeeves_runtime::{
 
 pub async fn finalize_turn<H: TurnExecutionHost>(
     host: &H,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     mut turn: FinishedTurn<'_>,
 ) -> Result<TurnOutcome, ErrorObject> {
     let settings = host.settings();

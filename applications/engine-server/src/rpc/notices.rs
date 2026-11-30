@@ -1,12 +1,13 @@
 //! Best-effort channel notices claimed by a channel adapter.
 use super::*;
+use jeeves_engine_host::host::EventOutlet;
 
 pub(super) async fn route(
     server: &Server,
     method: &str,
     params: Option<&Value>,
     _request_id: &RequestId,
-    _sink: &EventSink,
+    _sink: &dyn EventOutlet,
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
         methods::CHANNEL_NOTICE_CLAIM => {

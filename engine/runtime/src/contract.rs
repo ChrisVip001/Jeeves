@@ -1,12 +1,13 @@
 //! Validate acceptance, budget and external waits before admitting or restoring model work.
-use crate::{events::EventSink, task_host::TaskHost};
+use crate::events::EventOutlet;
+use crate::task_host::TaskHost;
 use jeeves_protocol::{ErrorObject, codes};
 use jeeves_state::TaskRow;
 use jeeves_verification::verify::Acceptance;
 
 pub async fn admit<H: TaskHost>(
     host: &H,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     task: &TaskRow,
 ) -> Result<Vec<Acceptance>, ErrorObject> {
     match preflight(host.pool(), task).await {
@@ -27,7 +28,7 @@ pub async fn admit<H: TaskHost>(
 
 pub async fn stop_recovery<H: TaskHost>(
     host: &H,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     row: &jeeves_state::CheckpointRow,
     reason: &str,
 ) {

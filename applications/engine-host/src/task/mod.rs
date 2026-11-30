@@ -39,9 +39,10 @@ use jeeves_protocol::{
     ErrorObject, ServerNotification, TaskActionParams, TaskCreateParams, TaskEnvelope,
     TaskUpdatedNotification,
 };
+use jeeves_runtime::events::EventOutlet;
 use jeeves_state::{TaskRow, TaskStatus, dispatch::TaskDispatch};
 
-use crate::{EventSink, Server, rpc_error::internal, rpc_error::invalid};
+use crate::{Server, rpc_error::internal, rpc_error::invalid};
 
 pub use jeeves_runtime::task_service::{
     artifacts, events, get, list, normalise_acceptance, reload, runs, split_checks, view, view_of,
@@ -272,7 +273,7 @@ pub async fn create_with_handoff(
 /// Explicit human authorization for one durable initial execution.
 pub async fn start(
     server: &Server,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     params: jeeves_protocol::TaskStartParams,
 ) -> Result<TaskEnvelope, ErrorObject> {
     start_with_origin(server, sink, params, None).await
@@ -280,7 +281,7 @@ pub async fn start(
 
 pub async fn start_with_origin(
     server: &Server,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     params: jeeves_protocol::TaskStartParams,
     origin_message_id: Option<&str>,
 ) -> Result<TaskEnvelope, ErrorObject> {
@@ -311,7 +312,7 @@ pub async fn start_with_origin(
         "queued for independent execution"
     };
     notify(sink, &row, Some(reason));
-    crate::task::dispatch::kick(server.clone(), sink.clone());
+    crate::task::dispatch::kick(server.clone(), sink.clone_box());
     Ok(TaskEnvelope { task: task? })
 }
 
@@ -320,7 +321,7 @@ pub async fn start_with_origin(
 /// exits this is — a human pause, not a stop.
 pub async fn suspend(
     server: &Server,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     params: TaskActionParams,
 ) -> Result<TaskEnvelope, ErrorObject> {
     let row = reload(server, &params.task_id).await?;
@@ -353,7 +354,7 @@ pub async fn suspend(
 /// for the next human message to drive it.
 pub async fn resume(
     server: &Server,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     params: TaskActionParams,
 ) -> Result<TaskEnvelope, ErrorObject> {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -391,7 +392,7 @@ pub async fn resume(
 
 async fn resume_ready(
     server: &Server,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     params: TaskActionParams,
 ) -> Result<TaskEnvelope, ErrorObject> {
     let row = reload(server, &params.task_id).await?;
@@ -419,7 +420,7 @@ async fn resume_ready(
         .await
         .map_err(invalid)?
     {
-        crate::task::waits::arm(server.clone(), sink.clone(), wait);
+        crate::task::waits::arm(server.clone(), sink.clone_box(), wait);
         return Ok(TaskEnvelope {
             task: view(server, &reload(server, &row.id).await?).await?,
         });
@@ -445,7 +446,7 @@ async fn resume_ready(
     if unstarted {
         let row = reload(server, &row.id).await?;
         notify(sink, &row, Some("queued task resumed by the user"));
-        crate::task::dispatch::kick(server.clone(), sink.clone());
+        crate::task::dispatch::kick(server.clone(), sink.clone_box());
         return Ok(TaskEnvelope {
             task: view(server, &row).await?,
         });
@@ -475,7 +476,7 @@ async fn resume_ready(
     }
     let row = reload(server, &row.id).await?;
     notify(sink, &row, Some("resumed by the user"));
-    crate::task::dispatch::kick(server.clone(), sink.clone());
+    crate::task::dispatch::kick(server.clone(), sink.clone_box());
     if let Some(checkpoint) = checkpoint {
         crate::resume::schedule_resume(server, sink, checkpoint);
     }
@@ -488,7 +489,7 @@ async fn resume_ready(
 /// `abandoned` — a cancelled task must never auto-continue on the next boot.
 pub async fn cancel(
     server: &Server,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     params: TaskActionParams,
 ) -> Result<TaskEnvelope, ErrorObject> {
     let row = reload(server, &params.task_id).await?;
@@ -573,7 +574,7 @@ mod waits_tests;
 /// the model can write a draft but can never answer for the person.
 pub async fn confirm_goal(
     server: &Server,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     params: jeeves_protocol::TaskGoalConfirmParams,
 ) -> Result<TaskEnvelope, ErrorObject> {
     let control = server.session_write_lock(&format!("task-control:{}", params.task_id));

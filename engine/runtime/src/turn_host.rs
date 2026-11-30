@@ -2,8 +2,8 @@
 //!
 //! Engine crates never receive a concrete host. Product-specific seams — model routing,
 //! approvals, interaction receipts and task notifications — cross this trait.
+use crate::events::EventOutlet;
 
-use crate::events::EventSink;
 use crate::task_host::TaskHost;
 use crate::turn_context::TurnStores;
 use crate::turn_settlement::SettlementHost;
@@ -66,7 +66,7 @@ pub trait TurnHost: TaskHost + SettlementHost + TurnStores + Send + Sync + 'stat
         &self,
         session_id: &str,
         turn_id: &str,
-        sink: &EventSink,
+        sink: &dyn EventOutlet,
     ) -> Option<Arc<dyn ApprovalBroker>>;
     fn tool_ctx(
         &self,
@@ -135,7 +135,7 @@ pub trait TurnHost: TaskHost + SettlementHost + TurnStores + Send + Sync + 'stat
 
     fn receipt_started<'a>(
         &'a self,
-        sink: &'a EventSink,
+        sink: &'a dyn EventOutlet,
         notification: TurnStartedNotification,
     ) -> BoxFuture<'a, Result<(), ErrorObject>>;
     fn started_tasks<'a>(
@@ -149,7 +149,7 @@ pub trait TurnHost: TaskHost + SettlementHost + TurnStores + Send + Sync + 'stat
         run_id: &'a str,
         digest: &'a str,
     ) -> BoxFuture<'a, Result<(), String>>;
-    fn arm_wait(&self, sink: &EventSink, wake: crate::waits::Wake);
+    fn arm_wait(&self, sink: &dyn EventOutlet, wake: crate::waits::Wake);
     fn trace(&self, value: serde_json::Value);
     fn completion_flush<'a>(&'a self) -> BoxFuture<'a, ()>;
 
@@ -172,13 +172,13 @@ pub trait TurnHost: TaskHost + SettlementHost + TurnStores + Send + Sync + 'stat
         &'a self,
         params: TurnStartParams,
         id: RequestId,
-        sink: &'a EventSink,
+        sink: &'a dyn EventOutlet,
     ) -> BoxFuture<'a, Result<(), ErrorObject>>;
     fn submit_main<'a>(
         &'a self,
         params: TurnStartParams,
         id: RequestId,
-        sink: &'a EventSink,
+        sink: &'a dyn EventOutlet,
     ) -> BoxFuture<'a, Result<(), ErrorObject>>;
     fn queue_complete<'a>(&'a self, id: i64) -> BoxFuture<'a, Result<(), String>>;
     fn queue_release<'a>(&'a self, id: i64) -> BoxFuture<'a, Result<(), String>>;
@@ -196,6 +196,6 @@ pub trait ResumeHost: TurnHost {
         row: &'a CheckpointRow,
     ) -> BoxFuture<'a, anyhow::Result<BTreeMap<String, String>>>;
     fn browser_hold<'a>(&'a self, task_id: &'a str) -> BoxFuture<'a, anyhow::Result<bool>>;
-    fn document_kick(&self, sink: &EventSink, id: &str);
-    fn schedule_resume(&self, sink: &EventSink, row: CheckpointRow);
+    fn document_kick(&self, sink: &dyn EventOutlet, id: &str);
+    fn schedule_resume(&self, sink: &dyn EventOutlet, row: CheckpointRow);
 }

@@ -2,13 +2,14 @@
 use super::*;
 use jeeves_assistant::DefaultAssistant;
 use jeeves_engine_host::extension::BackgroundExtension;
+use jeeves_engine_host::host::EventOutlet;
 
 pub(super) async fn route(
     server: &Server,
     method: &str,
     params: Option<&Value>,
     _request_id: &RequestId,
-    _sink: &EventSink,
+    _sink: &dyn EventOutlet,
 ) -> Result<Option<Outcome>, ErrorObject> {
     if let Some(result) = DefaultAssistant
         .responsibility(server, method, params)

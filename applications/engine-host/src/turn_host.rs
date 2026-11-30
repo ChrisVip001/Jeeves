@@ -1,10 +1,11 @@
-use crate::{EventSink, Server};
+use crate::Server;
 use jeeves_config::Settings;
 use jeeves_harness::turn_execution::{ResearchLookup, TurnExecutionHost};
 use jeeves_protocol::{
     ContextUsage, ErrorObject, RequestId, TurnStartParams, TurnStartedNotification,
 };
 use jeeves_provider::{Resolved, catalog::Catalog};
+use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::{
     task_host::TaskServiceHost,
     turn_host::{BoxFuture, LiveTurn, ResumeHost, TurnHost},
@@ -109,7 +110,7 @@ impl TurnHost for Server {
         &self,
         session_id: &str,
         turn_id: &str,
-        sink: &EventSink,
+        sink: &dyn EventOutlet,
     ) -> Option<Arc<dyn ApprovalBroker>> {
         self.session_approval(session_id, turn_id, sink)
     }
@@ -255,7 +256,7 @@ impl TurnHost for Server {
 
     fn receipt_started<'a>(
         &'a self,
-        sink: &'a EventSink,
+        sink: &'a dyn EventOutlet,
         notification: TurnStartedNotification,
     ) -> BoxFuture<'a, Result<(), ErrorObject>> {
         self.host
@@ -286,8 +287,8 @@ impl TurnHost for Server {
         })
     }
 
-    fn arm_wait(&self, sink: &EventSink, wake: jeeves_runtime::waits::Wake) {
-        crate::task::waits::arm(self.clone(), sink.clone(), wake);
+    fn arm_wait(&self, sink: &dyn EventOutlet, wake: jeeves_runtime::waits::Wake) {
+        crate::task::waits::arm(self.clone(), sink.clone_box(), wake);
     }
 
     fn trace(&self, value: serde_json::Value) {
@@ -337,7 +338,7 @@ impl TurnHost for Server {
         &'a self,
         params: TurnStartParams,
         id: RequestId,
-        sink: &'a EventSink,
+        sink: &'a dyn EventOutlet,
     ) -> BoxFuture<'a, Result<(), ErrorObject>> {
         Box::pin(crate::turn::run_turn(self, params, id, sink))
     }
@@ -346,7 +347,7 @@ impl TurnHost for Server {
         &'a self,
         params: TurnStartParams,
         id: RequestId,
-        sink: &'a EventSink,
+        sink: &'a dyn EventOutlet,
     ) -> BoxFuture<'a, Result<(), ErrorObject>> {
         self.host.extension.submit_main(self, params, id, sink)
     }
@@ -459,11 +460,11 @@ impl ResumeHost for Server {
         Box::pin(crate::hosts::browser::is_held(&self.engine.pool, task_id))
     }
 
-    fn document_kick(&self, sink: &EventSink, id: &str) {
+    fn document_kick(&self, sink: &dyn EventOutlet, id: &str) {
         self.host.extension.document_kick(self, sink, id);
     }
 
-    fn schedule_resume(&self, sink: &EventSink, row: CheckpointRow) {
+    fn schedule_resume(&self, sink: &dyn EventOutlet, row: CheckpointRow) {
         crate::resume::schedule_resume(self, sink, row);
     }
 }

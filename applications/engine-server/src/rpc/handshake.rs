@@ -1,5 +1,6 @@
 //! The handshake: one method negotiates the protocol version and optional features.
 use super::*;
+use jeeves_engine_host::host::EventOutlet;
 
 pub(crate) const SUPPORTED_FEATURES: &[&str] = &[
     "streaming",
@@ -22,7 +23,7 @@ pub(super) async fn route(
     method: &str,
     params: Option<&Value>,
     _request_id: &RequestId,
-    _sink: &EventSink,
+    _sink: &dyn EventOutlet,
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
         methods::SESSION_CAPABILITIES => {

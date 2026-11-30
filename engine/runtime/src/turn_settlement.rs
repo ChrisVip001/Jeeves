@@ -1,4 +1,4 @@
-use crate::events::EventSink;
+use crate::events::EventOutlet;
 use crate::task_host::{TaskHost, internal};
 use crate::turn_state::FinishedTurn;
 use jeeves_protocol::{ErrorObject, ServerNotification, TurnSuspendedNotification};
@@ -17,7 +17,7 @@ pub trait SettlementHost: TaskHost {
     ) -> Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + 'a>>;
     fn publish_state<'a>(
         &'a self,
-        sink: &'a EventSink,
+        sink: &'a dyn EventOutlet,
         row: &'a TaskRow,
         reason: Option<&'a str>,
     ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
@@ -25,7 +25,7 @@ pub trait SettlementHost: TaskHost {
 
 pub async fn settle_task<H: SettlementHost + Sync>(
     host: &H,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     t: &mut FinishedTurn<'_>,
 ) -> Result<Settlement, ErrorObject> {
     let task = host.tasks().by_turn(&t.turn_id).await.map_err(internal)?;

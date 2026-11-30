@@ -7,8 +7,8 @@ use jeeves_protocol::{
     JsonRpcResponse, RequestId, ServerNotification, TurnStartParams, TurnStartResponse, codes,
 };
 use jeeves_provider::Resolved;
+use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::{
-    events::EventSink,
     turn_context::{TurnFrame, resolve_turn_cwd, session_cwd},
     turn_lifecycle::new_turn_id,
 };
@@ -34,7 +34,7 @@ pub async fn run_turn<H: TurnExecutionHost>(
     host: &H,
     params: TurnStartParams,
     id: RequestId,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
 ) -> Result<(), ErrorObject> {
     let outcome = execute_turn(host, params, sink, Origin::Direct).await?;
     sink.response(JsonRpcMessage::Response(JsonRpcResponse {
@@ -51,7 +51,7 @@ pub async fn run_turn<H: TurnExecutionHost>(
 pub async fn execute_turn<H: TurnExecutionHost>(
     host: &H,
     params: TurnStartParams,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     origin: Origin<'_>,
 ) -> Result<TurnOutcome, ErrorObject> {
     let started = std::time::Instant::now();

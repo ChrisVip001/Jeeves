@@ -180,7 +180,6 @@ impl AssistantHost for Server {
         turn_id: &str,
         sink: &dyn EventOutlet,
     ) -> Option<Arc<dyn ApprovalBroker>> {
-        let sink = sink.as_any().downcast_ref::<EventSink>()?;
         self.approval_bridge_forced(turn_id, sink)
     }
 
@@ -208,10 +207,6 @@ impl AssistantHost for Server {
         row: &'a jeeves_state::dispatch::DispatchRow,
         owner: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<(), ErrorObject>> + Send + 'a>> {
-        let sink = sink
-            .as_any()
-            .downcast_ref::<EventSink>()
-            .expect("task turns require the Runtime event sink");
         Box::pin(async move {
             crate::turn::execute_turn(self, params, sink, crate::turn::Origin::Task(row, owner))
                 .await
@@ -220,10 +215,6 @@ impl AssistantHost for Server {
     }
 
     fn schedule_resume(&self, sink: &dyn EventOutlet, row: jeeves_state::CheckpointRow) {
-        let sink = sink
-            .as_any()
-            .downcast_ref::<EventSink>()
-            .expect("task resume requires the Runtime event sink");
         crate::resume::schedule_resume(self, sink, row);
     }
 
@@ -297,7 +288,6 @@ impl AssistantHost for Server {
         sink: &'a dyn EventOutlet,
         params: TaskActionParams,
     ) -> Pin<Box<dyn Future<Output = Result<TaskEnvelope, ErrorObject>> + Send + 'a>> {
-        let sink = runtime_sink(sink).expect("task control requires the Runtime event sink");
         Box::pin(crate::task::cancel(self, sink, params))
     }
 
@@ -366,7 +356,6 @@ impl AssistantHost for Server {
         turn: jeeves_harness::turn_entry::ConversationTurn<'a>,
         interaction_tool: Option<&'a jeeves_tools::Tool>,
     ) -> Pin<Box<dyn Future<Output = Result<String, ErrorObject>> + Send + 'a>> {
-        let sink = runtime_sink(sink).expect("conversation turns require the Runtime event sink");
         Box::pin(async move {
             crate::turn::execute_turn(
                 self,
@@ -385,12 +374,6 @@ impl AssistantHost for Server {
         id: jeeves_protocol::RequestId,
         sink: &'a dyn EventOutlet,
     ) -> Pin<Box<dyn Future<Output = Result<(), ErrorObject>> + Send + 'a>> {
-        let sink = runtime_sink(sink).expect("direct turns require the Runtime event sink");
         Box::pin(crate::turn::run_turn(self, params, id, sink))
     }
-}
-
-/// The Runtime's own sink behind a product-facing outlet; turns and task control need it.
-fn runtime_sink(sink: &dyn EventOutlet) -> Option<&EventSink> {
-    sink.as_any().downcast_ref::<EventSink>()
 }

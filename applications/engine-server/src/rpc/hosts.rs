@@ -1,12 +1,13 @@
 //! Edge hosts under `jeeves_engine_host::workbench::hosts`: devices, the Mac window, executors and the task browser.
 use super::*;
+use jeeves_engine_host::host::EventOutlet;
 
 pub(super) async fn route(
     server: &Server,
     method: &str,
     params: Option<&Value>,
     _request_id: &RequestId,
-    _sink: &EventSink,
+    _sink: &dyn EventOutlet,
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
         methods::DEVICE_PAIR => respond(

@@ -1,5 +1,5 @@
 //! Error finalization preserves human controls and commits exact terminal identities together.
-use crate::events::EventSink;
+use crate::events::EventOutlet;
 use crate::task_host::{TaskHost, notify};
 use jeeves_state::{RunStatus, TaskStatus};
 
@@ -19,7 +19,7 @@ async fn close_run<H: TaskHost>(host: &H, id: Option<&str>, status: RunStatus, r
 
 pub async fn finish<H: TaskHost>(
     host: &H,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     turn_id: &str,
     run_id: Option<&str>,
     task_id: Option<&str>,

@@ -1,4 +1,4 @@
-use crate::events::EventSink;
+use crate::events::EventOutlet;
 use crate::task_host::narrow;
 use jeeves_protocol::{RetryNotification, ServerNotification};
 use std::sync::{
@@ -15,12 +15,12 @@ pub fn new_turn_id() -> String {
 }
 
 pub fn retry_outlet(
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     turn_id: &str,
     retries: Arc<AtomicI32>,
 ) -> jeeves_provider::retry::NoteSink {
     let counter = retries;
-    let sink = sink.clone();
+    let sink = sink.clone_box();
     let turn_id = turn_id.to_string();
     Arc::new(move |notice: jeeves_provider::retry::RetryNotice| {
         counter.fetch_add(1, Ordering::Relaxed);
