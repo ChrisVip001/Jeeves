@@ -6,7 +6,6 @@
   "applications/engine-local/src/store.rs": 12,
   "capabilities/research-pack/src/evidence_scope.rs": 6,
   "engine/runtime/src/meter.rs": 5,
-  "engine/runtime/src/runtime_engine.rs": 14,
   "infrastructure/connectors/src/channels/lark_inbox.rs": 11,
   "infrastructure/tools/src/code_map.rs": 3
 }

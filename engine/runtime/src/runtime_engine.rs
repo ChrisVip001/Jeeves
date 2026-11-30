@@ -82,23 +82,15 @@ impl RuntimeEngine {
         instance: Option<&AgentInstance>,
     ) -> Result<()> {
         let packs = serde_json::to_string(&def.capability_packs)?;
-        sqlx::query(
-            "INSERT INTO agent_definitions (id, name, strategy, capability_packs_json, policy_profile, system_prompt)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(id) DO UPDATE SET
-                 name = excluded.name,
-                 strategy = excluded.strategy,
-                 capability_packs_json = excluded.capability_packs_json,
-                 policy_profile = excluded.policy_profile,
-                 system_prompt = excluded.system_prompt",
+        jeeves_state::engine_store::upsert_definition(
+            &self.pool,
+            &def.id,
+            &def.name,
+            def.strategy.as_str(),
+            &packs,
+            &def.policy_profile,
+            &def.system_prompt,
         )
-        .bind(&def.id)
-        .bind(&def.name)
-        .bind(def.strategy.as_str())
-        .bind(&packs)
-        .bind(&def.policy_profile)
-        .bind(&def.system_prompt)
-        .execute(&self.pool)
         .await?;
 
         if let Some(inst) = instance {
@@ -107,21 +99,14 @@ impl RuntimeEngine {
                 jeeves_engine::domain::AgentInstanceStatus::Paused => "paused",
                 jeeves_engine::domain::AgentInstanceStatus::Retired => "retired",
             };
-            sqlx::query(
-                "INSERT INTO agent_instances (id, definition_id, tenant_id, workspace_root, status)
-                 VALUES (?, ?, ?, ?, ?)
-                 ON CONFLICT(id) DO UPDATE SET
-                     definition_id = excluded.definition_id,
-                     tenant_id = excluded.tenant_id,
-                     workspace_root = excluded.workspace_root,
-                     status = excluded.status",
+            jeeves_state::engine_store::upsert_instance(
+                &self.pool,
+                &inst.id,
+                &inst.definition_id,
+                &inst.tenant_id,
+                inst.workspace_root.as_deref(),
+                status,
             )
-            .bind(&inst.id)
-            .bind(&inst.definition_id)
-            .bind(&inst.tenant_id)
-            .bind(&inst.workspace_root)
-            .bind(status)
-            .execute(&self.pool)
             .await?;
         }
         Ok(())
@@ -146,13 +131,12 @@ impl RuntimeEngine {
             })
             .await?;
         if task.agent_definition_id.is_some() || task.agent_instance_id.is_some() {
-            sqlx::query(
-                "UPDATE agent_tasks SET agent_definition_id = ?, agent_instance_id = ? WHERE id = ?",
+            jeeves_state::engine_store::link_task_agent(
+                &self.pool,
+                &task.id,
+                task.agent_definition_id.as_deref(),
+                task.agent_instance_id.as_deref(),
             )
-            .bind(&task.agent_definition_id)
-            .bind(&task.agent_instance_id)
-            .bind(&task.id)
-            .execute(&self.pool)
             .await?;
         }
         Ok(())
@@ -194,12 +178,8 @@ impl RuntimeEngine {
             !self.draining.load(Ordering::Acquire),
             "runtime is draining; refusing new execution admission"
         );
-        let unresolved_intents: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM tool_operations WHERE run_id = ? AND status = 'intent'",
-        )
-        .bind(run_id)
-        .fetch_one(&self.pool)
-        .await?;
+        let unresolved_intents =
+            jeeves_state::engine_store::unresolved_intents(&self.pool, run_id).await?;
         ensure!(
             unresolved_intents == 0,
             "run '{run_id}' has unresolved operation intents; reconcile before resuming"
@@ -226,11 +206,7 @@ impl RuntimeEngine {
             )
             .await?;
         }
-        sqlx::query("UPDATE agent_tasks SET status = 'running', current_turn_id = ?, updated_at = datetime('now') WHERE id = ?")
-            .bind(run_id)
-            .bind(task_id)
-            .execute(&self.pool)
-            .await?;
+        jeeves_state::engine_store::task_running(&self.pool, task_id, run_id).await?;
 
         let mut checkpoint = self.load_checkpoint(run_id).await?;
         let mut observations = Vec::new();
@@ -304,10 +280,7 @@ impl RuntimeEngine {
                     self.save_checkpoint(run_id, &wait_cp, "suspended").await?;
                     runs.close(run_id, RunStatus::Waiting, Some(&reason))
                         .await?;
-                    sqlx::query("UPDATE agent_tasks SET status = 'suspended', suspend_reason = ?, updated_at = datetime('now') WHERE id = ?")
-                        .bind(&reason)
-                        .bind(task_id)
-                        .execute(&self.pool)
+                    jeeves_state::engine_store::task_suspended(&self.pool, task_id, &reason)
                         .await?;
                     return Ok(RunOutcome::AwaitingApproval {
                         run_id: run_id.to_string(),
@@ -355,11 +328,10 @@ impl RuntimeEngine {
                             self.save_checkpoint(run_id, &done_cp, "suspended").await?;
                             runs.close(run_id, RunStatus::Completed, Some(&reason))
                                 .await?;
-                            sqlx::query("UPDATE agent_tasks SET status = 'needs_attention', last_stop_reason = ?, updated_at = datetime('now') WHERE id = ?")
-                                .bind(&reason)
-                                .bind(task_id)
-                                .execute(&self.pool)
-                                .await?;
+                            jeeves_state::engine_store::task_needs_attention(
+                                &self.pool, task_id, &reason,
+                            )
+                            .await?;
                             return Ok(RunOutcome::NeedsAttention {
                                 run_id: run_id.to_string(),
                                 reason,
@@ -369,11 +341,7 @@ impl RuntimeEngine {
                     self.save_checkpoint(run_id, &done_cp, "done").await?;
                     runs.close(run_id, RunStatus::Completed, Some(&summary))
                         .await?;
-                    sqlx::query("UPDATE agent_tasks SET status = 'done', last_stop_reason = ?, finished_at = datetime('now'), updated_at = datetime('now') WHERE id = ?")
-                        .bind(&summary)
-                        .bind(task_id)
-                        .execute(&self.pool)
-                        .await?;
+                    jeeves_state::engine_store::task_done(&self.pool, task_id, &summary).await?;
                     return Ok(RunOutcome::Completed {
                         run_id: run_id.to_string(),
                         summary,
@@ -384,10 +352,7 @@ impl RuntimeEngine {
                 StrategyDecision::NeedsAttention { reason } => {
                     runs.close(run_id, RunStatus::Completed, Some(&reason))
                         .await?;
-                    sqlx::query("UPDATE agent_tasks SET status = 'needs_attention', last_stop_reason = ?, updated_at = datetime('now') WHERE id = ?")
-                        .bind(&reason)
-                        .bind(task_id)
-                        .execute(&self.pool)
+                    jeeves_state::engine_store::task_needs_attention(&self.pool, task_id, &reason)
                         .await?;
                     return Ok(RunOutcome::NeedsAttention {
                         run_id: run_id.to_string(),
@@ -396,11 +361,7 @@ impl RuntimeEngine {
                 }
                 StrategyDecision::Fail { reason } => {
                     runs.close(run_id, RunStatus::Failed, Some(&reason)).await?;
-                    sqlx::query("UPDATE agent_tasks SET status = 'failed', last_stop_reason = ?, finished_at = datetime('now'), updated_at = datetime('now') WHERE id = ?")
-                        .bind(&reason)
-                        .bind(task_id)
-                        .execute(&self.pool)
-                        .await?;
+                    jeeves_state::engine_store::task_failed(&self.pool, task_id, &reason).await?;
                     return Ok(RunOutcome::Failed {
                         run_id: run_id.to_string(),
                         reason,
@@ -416,13 +377,7 @@ impl RuntimeEngine {
     }
 
     async fn load_checkpoint(&self, run_id: &str) -> Result<Option<CheckpointEnvelope>> {
-        let raw: Option<String> = sqlx::query_scalar(
-            "SELECT messages_json FROM turn_checkpoints WHERE turn_id = ? AND run_id = ?",
-        )
-        .bind(run_id)
-        .bind(run_id)
-        .fetch_optional(&self.pool)
-        .await?;
+        let raw = jeeves_state::engine_store::load_envelope(&self.pool, run_id).await?;
         raw.map(|text| serde_json::from_str(&text).map_err(Into::into))
             .transpose()
     }
@@ -434,23 +389,14 @@ impl RuntimeEngine {
         status: &str,
     ) -> Result<()> {
         let json = serde_json::to_string(envelope)?;
-        sqlx::query(
-            "INSERT INTO turn_checkpoints (turn_id, session_id, user_message, messages_json, iterations, status, run_id, step_seq, updated_at)
-             VALUES (?, 'engine', '', ?, ?, ?, ?, ?, datetime('now'))
-             ON CONFLICT(turn_id) DO UPDATE SET
-                 messages_json = excluded.messages_json,
-                 iterations = excluded.iterations,
-                 status = excluded.status,
-                 step_seq = excluded.step_seq,
-                 updated_at = datetime('now')",
+        jeeves_state::engine_store::save_envelope(
+            &self.pool,
+            run_id,
+            &json,
+            envelope.revision as i32,
+            status,
+            envelope.step_seq as i32,
         )
-        .bind(run_id)
-        .bind(json)
-        .bind(envelope.revision as i32)
-        .bind(status)
-        .bind(run_id)
-        .bind(envelope.step_seq as i32)
-        .execute(&self.pool)
         .await?;
         Ok(())
     }
@@ -462,40 +408,31 @@ impl RuntimeEngine {
         session_id: &str,
         op: &Operation,
     ) -> Result<()> {
-        sqlx::query(
-            "INSERT INTO tool_operations
-                (id, task_id, run_id, turn_id, session_id, round_id, execution_key, tool_use_id, tool, input_json, input_digest, origin, status)
-             VALUES (?, ?, ?, ?, ?, 'r1', ?, ?, ?, ?, ?, 'checkpoint', 'intent')
-             ON CONFLICT(id) DO NOTHING",
+        jeeves_state::engine_store::record_intent(
+            &self.pool,
+            &jeeves_state::engine_store::OperationIntent {
+                id: &op.id,
+                task_id,
+                run_id,
+                session_id,
+                execution_key: &op.execution_key,
+                tool: &op.tool,
+                input_json: &op.input.to_string(),
+                input_digest: &op.input_digest,
+            },
         )
-        .bind(&op.id)
-        .bind(task_id)
-        .bind(run_id)
-        .bind(run_id)
-        .bind(session_id)
-        .bind(&op.execution_key)
-        .bind(&op.execution_key)
-        .bind(&op.tool)
-        .bind(op.input.to_string())
-        .bind(&op.input_digest)
-        .execute(&self.pool)
         .await?;
         Ok(())
     }
 
     async fn settle_operation(&self, op: &Operation, obs: &Observation) -> Result<()> {
-        let status = if obs.success { "succeeded" } else { "failed" };
-        sqlx::query(
-            "UPDATE tool_operations
-             SET status = ?, output_digest = ?, output_preview = ?, evidence = ?, settled_at = datetime('now')
-             WHERE id = ? AND status = 'intent'",
+        jeeves_state::engine_store::settle_intent(
+            &self.pool,
+            &op.id,
+            obs.success,
+            obs.output_digest.as_deref(),
+            &obs.summary,
         )
-        .bind(status)
-        .bind(&obs.output_digest)
-        .bind(&obs.summary)
-        .bind(&obs.summary)
-        .bind(&op.id)
-        .execute(&self.pool)
         .await?;
         Ok(())
     }

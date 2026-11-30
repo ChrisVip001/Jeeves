@@ -30,6 +30,7 @@ pub mod desktop;
 pub mod devices;
 pub mod dispatch;
 pub mod edit_checks;
+pub mod engine_store;
 pub mod episodes;
 pub mod events;
 pub mod executor;
