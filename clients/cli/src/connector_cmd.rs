@@ -6,18 +6,19 @@
 //! the obvious reason: the person typing the command **is** the approval.
 //!
 //!   jeeves connector list
+//!   jeeves connector <id> login      (connectors that support browser sign-in)
 //!   jeeves connector feishu --to ou_xxx --text text [--dry-run]
 
 use std::path::Path;
 
 use anyhow::{Result, bail};
-use jeeves_connector::{config, feishu, feishu_oauth};
+use jeeves_connector::{authorizer, config, feishu, feishu_oauth};
 
 pub async fn run(home: &Path, args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
         Some("list") | None => list(home),
+        Some(id) if args.get(1).is_some_and(|a| a == "login") => login(home, id).await,
         Some("feishu") => match args.get(1).map(String::as_str) {
-            Some("login") => feishu_login(home).await,
             Some("logout") => feishu_logout(home),
             Some("status") => feishu_status(home),
             _ => feishu_send(home, &args[1..]).await,
@@ -90,22 +91,38 @@ async fn calendar_test(home: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `jeeves connector feishu login` — browser round trip, token to `<home>/connector-auth/`.
-async fn feishu_login(home: &Path) -> Result<()> {
-    let config = config::load(home)?;
-    let Some(feishu_config) = config.feishu else {
-        bail!(
-            "No feishu connector configured: write {} first",
-            home.join("connectors.json").display()
-        );
+/// `jeeves connector <id> login` — browser authorization for any connector that registers an
+/// `Authorizer`. Credentials land under `<home>/connector-auth/`.
+async fn login(home: &Path, id: &str) -> Result<()> {
+    let Some(authorizer) = authorizer::authorizer(id) else {
+        bail!("Connector {id} does not support browser sign-in");
     };
-    let expires_at = feishu_oauth::login(&feishu_config, home).await?;
+    let sign_in = authorizer.prepare(home).map_err(anyhow::Error::msg)?;
+    let ready = |url: &str| {
+        eprintln!(
+            "(jeeves) finish the authorisation in the browser. If it does not open, paste this address:\n{url}"
+        );
+        open_browser(url);
+    };
+    if !sign_in.run(home, &ready).await {
+        bail!("Authorization did not complete; check the configuration and try again");
+    }
     println!(
-        "Signed in as the Feishu user identity; the token expires at {} (file {}).\n         Set feishu.as to \"user\" in connectors.json to send as this identity.",
-        feishu_oauth::expiry_text(expires_at),
-        home.join("connector-auth/feishu.json").display()
+        "Authorization completed; credentials are stored under {}.",
+        home.join("connector-auth").display()
     );
     Ok(())
+}
+
+fn open_browser(url: &str) {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(program).arg(url).spawn();
 }
 
 fn feishu_logout(home: &Path) -> Result<()> {
