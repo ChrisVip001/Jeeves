@@ -7,15 +7,16 @@ pub(super) use jeeves_protocol::{
     MemoryListEpisodesParams, MemoryListEpisodesResponse, MemoryListParams, MemoryListResponse,
     MemoryRememberParams, MemoryRememberResponse, MemorySearchParams, MemorySearchResponse,
     MessageRole, ModelInfo, ModelListParams, ModelListResponse, ModelProfilesParams,
-    ModelRemoveParams, ModelRoutesSaveParams, ModelSaveParams, ScheduleListParams,
-    ScheduleRemoveParams, ScheduleSaveParams, ServerNotification, SessionCapabilitiesParams,
-    SessionCapabilitiesResponse, SessionGetParams, SessionGetResponse, SessionListParams,
-    SessionListResponse, SessionMessagesParams, SessionMessagesResponse, SessionUpdateParams,
-    SessionUpdateResponse, SessionViewParams, TaskActionParams, TaskCreateParams, TaskGetParams,
-    TurnFollowUpParams, TurnFollowUpResponse, TurnInterruptParams, TurnInterruptResponse,
-    TurnListParams, TurnListResponse, TurnStartParams, TurnSteerParams, TurnSteerResponse,
-    TurnSteeredNotification, TurnView, UsageSummaryParams, codes, methods,
+    ModelRemoveParams, ModelRoutesSaveParams, ModelSaveParams, ServerNotification,
+    SessionCapabilitiesParams, SessionCapabilitiesResponse, SessionGetParams, SessionGetResponse,
+    SessionListParams, SessionListResponse, SessionMessagesParams, SessionMessagesResponse,
+    SessionUpdateParams, SessionUpdateResponse, SessionViewParams, TaskActionParams,
+    TaskCreateParams, TaskGetParams, TurnFollowUpParams, TurnFollowUpResponse, TurnInterruptParams,
+    TurnInterruptResponse, TurnListParams, TurnListResponse, TurnStartParams, TurnSteerParams,
+    TurnSteerResponse, TurnSteeredNotification, TurnView, UsageSummaryParams, codes, methods,
 };
+#[cfg(feature = "assistant")]
+pub(super) use jeeves_protocol::{ScheduleListParams, ScheduleRemoveParams, ScheduleSaveParams};
 use serde::de::DeserializeOwned;
 pub(super) use serde_json::Value;
 

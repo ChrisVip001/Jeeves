@@ -1,9 +1,9 @@
 use crate::workbench::{EventSink, Server};
 use jeeves_protocol::{
-    ApprovalPendingParams, ApprovalPendingResponse, ApprovalRespondParams, ApprovalRespondResponse,
-    BudgetView, ErrorObject, InteractionStartParams, JsonRpcMessage, PermissionMode,
-    ReceiptApproval, RequestId, ServerNotification, SessionNewResponse, SessionPermissionResponse,
-    SessionPermissionSetParams, TurnStartParams, TurnStartedNotification, codes,
+    ApprovalPendingResponse, ApprovalRespondParams, ApprovalRespondResponse, BudgetView,
+    ErrorObject, InteractionStartParams, PermissionMode, ReceiptApproval, RequestId,
+    ServerNotification, SessionNewResponse, SessionPermissionSetParams, TurnStartParams,
+    TurnStartedNotification, codes,
 };
 use serde_json::Value;
 
@@ -57,6 +57,10 @@ pub fn internal(error: impl std::fmt::Display) -> ErrorObject {
         message: error.to_string(),
         data: None,
     }
+}
+
+pub async fn acknowledge_schedule(_server: &Server, _name: &str) -> anyhow::Result<()> {
+    anyhow::bail!("Schedule acknowledgement requires the assistant extension")
 }
 
 pub fn narrow(value: i64) -> i32 {

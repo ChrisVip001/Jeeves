@@ -16,9 +16,12 @@ pub use rpc::handle;
 
 pub use jeeves_assistant::workbench::{
     capability, connector_settings, connector_tools, connector_wait, hosts, memory_center, models,
-    pending_approvals, responsibility, resume, rpc_error, task, turn,
+    resume, rpc_error, task, turn,
 };
+#[cfg(feature = "assistant")]
+pub use jeeves_assistant::workbench::{pending_approvals, responsibility};
 
+#[cfg(feature = "assistant")]
 pub(crate) use jeeves_assistant::workbench::mcp_renewal;
 pub use stdio::run_stdio;
 

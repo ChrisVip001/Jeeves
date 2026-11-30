@@ -162,17 +162,17 @@ impl TurnHost for Server {
     fn register_chat_tools(
         &self,
         tools: &mut ToolRegistry,
-        turn_id: &str,
-        message: &str,
+        _turn_id: &str,
+        _message: &str,
         main_chat: bool,
-        channel_chat: bool,
+        _channel_chat: bool,
         interaction_tool: Option<&Tool>,
     ) {
         if !main_chat || interaction_tool.is_none() {
             return;
         }
         #[cfg(feature = "assistant")]
-        if !channel_chat {
+        if !_channel_chat {
             *tools = tools
                 .clone()
                 .without("schedule_job")
@@ -180,8 +180,8 @@ impl TurnHost for Server {
             tools.register_exclusive_with_effect(
                 crate::workbench::responsibility::reviews::tool(
                     Box::new(self.clone()),
-                    turn_id.to_string(),
-                    message.to_string(),
+                    _turn_id.to_string(),
+                    _message.to_string(),
                 ),
                 jeeves_tools::ToolEffect::Draft,
             );

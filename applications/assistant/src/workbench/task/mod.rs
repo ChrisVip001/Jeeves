@@ -75,6 +75,8 @@ pub fn notify(sink: &EventSink, row: &TaskRow, reason: Option<&str>) {
 /// Same for the budget: a zero or negative cap is a typo, not an intention.
 #[cfg(feature = "assistant")]
 pub use crate::error::normalise_budget;
+#[cfg(not(feature = "assistant"))]
+pub use crate::workbench::headless::normalise_budget;
 
 pub async fn create(
     server: &Server,

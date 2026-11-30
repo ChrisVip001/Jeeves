@@ -15,7 +15,6 @@
 //! It can start even without a configured key: memory and session methods work as usual, only `turn/*`
 //! reports PROVIDER_ERROR, telling the caller where to get a key.
 
-#[cfg(feature = "assistant")]
 pub mod assistant_host;
 pub mod capability;
 pub mod command_check;
@@ -41,7 +40,7 @@ pub mod hosts;
 pub mod interaction;
 pub mod lock;
 #[cfg(not(feature = "assistant"))]
-pub use self::headless::{MAIN_SESSION, main_session};
+pub use self::headless::{MAIN_SESSION, main_session, submit_main};
 #[cfg(feature = "assistant")]
 pub use self::interaction::{MAIN_SESSION, main_session, submit_main};
 pub mod mcp_renewal;
@@ -98,6 +97,8 @@ use self::server::{EngineHandles, HostConfig, SessionControls};
 use jeeves_loop::{Interrupt, Steering};
 use std::sync::{Arc, Mutex};
 
+#[cfg(not(feature = "assistant"))]
+pub use self::headless::acknowledge_schedule;
 #[cfg(feature = "assistant")]
 pub use self::scheduler::acknowledge as acknowledge_schedule;
 pub use jeeves_runtime::{approval, ledger_writer};
