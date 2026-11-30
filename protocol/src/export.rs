@@ -291,6 +291,7 @@ macro_rules! protocol_types {
             ToolEffect,
             ConnectorCategory,
             ConnectorToolRule,
+            ConnectorAuth,
             ConnectorManifest,
             ConnectorSetup,
             ConnectorToolsSetParams,

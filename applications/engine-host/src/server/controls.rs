@@ -452,7 +452,10 @@ impl Server {
         if let Some(waiting) = approvals.get_mut(turn_id) {
             let sends: Vec<_> = waiting
                 .iter()
-                .filter(|(_, w)| matches!(w.request.tool.as_str(), "email_send" | "feishu_send"))
+                .filter(|(_, w)| {
+                    jeeves_mcp::manifest::builtin_tool_effect(&w.request.tool)
+                        == Some(jeeves_protocol::ToolEffect::Send)
+                })
                 .map(|(id, _)| id.clone())
                 .collect();
             for id in sends {

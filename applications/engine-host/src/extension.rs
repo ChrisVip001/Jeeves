@@ -24,6 +24,16 @@ pub trait AssistantExtension<H: AssistantHost>: Send + Sync {
 
     fn attach_scheduler(&self, _host: Box<dyn AssistantHost>) {}
 
+    /// Settle product state a previous process left half-finished. Runs once at boot, after the
+    /// extension is mounted and before task restore. Returns the turn ids whose pending approval
+    /// questions it deleted, so the host drops them from the restored set.
+    fn recover_on_boot<'a>(
+        &'a self,
+        _pool: &'a sqlx::sqlite::SqlitePool,
+    ) -> BoxFuture<'a, Vec<String>> {
+        Box::pin(async { Vec::new() })
+    }
+
     fn responsibility<'a>(
         &'a self,
         _host: &'a H,

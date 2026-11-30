@@ -15,6 +15,7 @@ pub mod digest;
 pub mod events;
 pub mod fetch;
 pub mod model;
+pub mod outbound;
 pub mod periodic;
 pub mod records;
 pub mod research;

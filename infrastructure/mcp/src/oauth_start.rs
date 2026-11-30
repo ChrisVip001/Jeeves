@@ -12,6 +12,34 @@ pub enum Target {
     },
 }
 
+impl Target {
+    /// Whether a successful sign-in changes what the MCP connections can see.
+    pub fn refreshes_mcp(&self) -> bool {
+        matches!(self, Self::Mcp { .. })
+    }
+
+    /// Run this target's browser authorization. `ready` receives the HTTPS authorization URL
+    /// once the provider has prepared it. Returns whether credentials were stored.
+    pub async fn sign_in(self, home: &Path, ready: &(dyn Fn(&str) + Send + Sync)) -> bool {
+        match self {
+            Self::Feishu(config) => jeeves_connector::feishu_oauth::login_with(&config, home, ready)
+                .await
+                .is_ok(),
+            Self::Mcp { home, name, url } => {
+                let Ok(client) = reqwest::Client::builder()
+                    .timeout(std::time::Duration::from_secs(15))
+                    .build()
+                else {
+                    return false;
+                };
+                crate::oauth::sign_in(&client, &home, &name, &url, ready)
+                    .await
+                    .is_ok()
+            }
+        }
+    }
+}
+
 pub fn https_url(value: &str) -> bool {
     reqwest::Url::parse(value).is_ok_and(|u| {
         u.scheme() == "https"
@@ -26,6 +54,13 @@ pub fn target(
     id: &str,
     config_paths: impl IntoIterator<Item = PathBuf>,
 ) -> Result<Target, String> {
+    if let Some(connector) = id.strip_prefix("connector:") {
+        let oauth = crate::manifest::builtin_auth(connector)
+            == Some(jeeves_protocol::ConnectorAuth::Oauth);
+        if !oauth {
+            return Err("this connector does not support OAuth initiation".into());
+        }
+    }
     if id == "connector:feishu" {
         let f = jeeves_connector::config::load(home)
             .map_err(|_| "invalid connector configuration")?

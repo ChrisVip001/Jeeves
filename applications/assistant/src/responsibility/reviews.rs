@@ -261,7 +261,7 @@ pub async fn decide(
 
 fn catalog(server: &dyn AssistantHost) -> Value {
     let mut deliveries = vec![json!({"kind":"chat"}), json!({"kind":"draft"})];
-    deliveries.extend(crate::connector_settings::publish::enabled(
+    deliveries.extend(crate::responsibility::outbound::enabled(
         &server.settings().home,
     ));
     json!({

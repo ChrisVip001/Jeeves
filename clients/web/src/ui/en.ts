@@ -422,7 +422,7 @@ export const UI_EN: Record<string, string> = {
   "核对该能力的安全策略，再重新检查连接。没有合适的授权时保持关闭。": "Review the security policy for this capability, then check again. Leave it disabled if the appropriate authorization is absent.",
   "在 Jeeves 所在设备的终端运行 jeeves mcp login <连接器名>，在浏览器完成授权后重新检查。此处不会显示授权令牌。": "On the Jeeves device, run jeeves mcp login <connector-name>, authorize in your browser and check again. Tokens are not displayed here.",
   "在 MCP 连接器中核对认证方式与凭据来源，保存后重新检查。": "Check the authentication method and credential source in MCP connectors. Save, then check again.",
-  "在 Jeeves 所在设备的终端运行 jeeves connector feishu login，在浏览器完成授权后重新检查。": "On the Jeeves device, run jeeves connector feishu login, authorize in your browser and check again.",
+  "在连接卡片上选择授权，在浏览器完成授权后重新检查。": "Choose Authorize on the connection card, finish authorization in the browser, then check the connection again.",
   "在 Jeeves 所在设备检查 connectors.json 中的连接配置与凭据来源。修改配置后需重启 Jeeves，再检查连接。": "Review connection configuration and credential sources in connectors.json on the Jeeves device. Restart Jeeves after changes, then check again.",
   本地连接器: "Local connectors",
   "保存后下次运行生效，不影响正在运行的任务。": "Saved changes take effect on the next run, without interrupting the current one.",

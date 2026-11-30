@@ -1,4 +1,4 @@
-//! Optional outbound connector adapters. The caller supplies the final execution fence.
+//! Optional outbound connector adapters for responsibility delivery. The caller supplies the final execution fence.
 use anyhow::{Context, Result, ensure};
 use jeeves_protocol::ResponsibilityDelivery;
 use std::path::Path;

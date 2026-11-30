@@ -50,6 +50,7 @@
       "endpoint": null,
       "manifest": {
         "category": "other",
+        "auth": "oauth",
         "tools": {
           "feishu_send": {
             "effect": "send",

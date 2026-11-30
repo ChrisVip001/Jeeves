@@ -56,6 +56,28 @@ impl AssistantExtension<Server> for DefaultAssistant {
         Box::pin(completion_delivery::flush(host))
     }
 
+    fn recover_on_boot<'a>(
+        &'a self,
+        pool: &'a sqlx::sqlite::SqlitePool,
+    ) -> BoxFuture<'a, Vec<String>> {
+        Box::pin(async move {
+            match jeeves_state::responsibility_runs::recover(pool).await {
+                Ok(keys) => {
+                    for key in &keys {
+                        eprintln!("(jeeves) responsibility {key} interrupted; review delivery");
+                    }
+                    keys
+                }
+                Err(error) => {
+                    eprintln!(
+                        "(jeeves) responsibility recovery incomplete; prior claims retained: {error}"
+                    );
+                    Vec::new()
+                }
+            }
+        })
+    }
+
     fn attach_scheduler(&self, host: Box<dyn AssistantHost>) {
         scheduler::attach_scheduler(host);
     }

@@ -256,6 +256,7 @@ export type * from "./CapabilityState";
 export type * from "./ToolEffect";
 export type * from "./ConnectorCategory";
 export type * from "./ConnectorToolRule";
+export type * from "./ConnectorAuth";
 export type * from "./ConnectorManifest";
 export type * from "./ConnectorSetup";
 export type * from "./ConnectorToolsSetParams";

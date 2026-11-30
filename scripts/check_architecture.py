@@ -167,6 +167,21 @@ def check_round_storage() -> None:
             errors.append(f"{rel(src)}: access round storage through RoundLedger")
 
 
+def check_host_product_boundary() -> None:
+    """The workbench host must not own assistant product state; mount it via AssistantExtension."""
+    pattern = re.compile(r"responsibility_runs|periodic_runs|jeeves_state::responsibility|(?i:feishu)")
+    host = ROOT / "applications/engine-host/src"
+    for src in sorted(host.rglob("*.rs")):
+        if src.name.endswith("tests.rs") or "tests" in src.parts:
+            continue
+        for lineno, line in enumerate(src.read_text(encoding="utf-8").splitlines(), 1):
+            if pattern.search(line):
+                errors.append(
+                    f"{rel(src)}:{lineno}: engine-host touches assistant product storage. "
+                    "Move it to applications/assistant and mount it through AssistantExtension."
+                )
+
+
 def check_platform_cfg() -> None:
     sources = [*ROOT.glob("engine/*/src/**/*.rs"), *ROOT.glob("infrastructure/*/src/**/*.rs"), *ROOT.glob("capabilities/*/src/**/*.rs"), *ROOT.glob("applications/*/src/**/*.rs"), *ROOT.glob("clients/cli/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
     for src in sorted(sources):
@@ -227,6 +242,7 @@ def main() -> None:
     sync_graph_docs(packages, write="--write" in sys.argv[1:])
     check_minimal_engine()
     check_round_storage()
+    check_host_product_boundary()
     check_platform_cfg()
     check_ts_edges()
     check_desktop_imports()

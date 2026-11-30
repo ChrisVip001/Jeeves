@@ -2289,6 +2289,26 @@
       "title": "ConfigWriteResponse",
       "type": "object"
     },
+    "ConnectorAuth": {
+      "description": "How access to a connector is granted.",
+      "oneOf": [
+        {
+          "description": "Credentials come from local configuration or the secret store.",
+          "enum": [
+            "config"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A person authorizes in the browser; the runtime stores and renews the tokens.",
+          "enum": [
+            "oauth"
+          ],
+          "type": "string"
+        }
+      ],
+      "title": "ConnectorAuth"
+    },
     "ConnectorCatalogEntry": {
       "additionalProperties": false,
       "properties": {
@@ -2356,6 +2376,17 @@
     "ConnectorManifest": {
       "additionalProperties": false,
       "properties": {
+        "auth": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ConnectorAuth"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How a person grants access. Absent means credentials come from local configuration."
+        },
         "category": {
           "$ref": "#/definitions/ConnectorCategory"
         },

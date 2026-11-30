@@ -3682,10 +3682,25 @@ pub struct ConnectorToolRule {
 #[ts(rename_all = "camelCase", export_to = "v2/")]
 pub struct ConnectorManifest {
     pub category: ConnectorCategory,
+    /// How a person grants access. Absent means credentials come from local configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub auth: Option<ConnectorAuth>,
     #[serde(default)]
     pub tools: std::collections::BTreeMap<String, ConnectorToolRule>,
     #[serde(default)]
     pub verbs: std::collections::BTreeMap<String, String>,
+}
+
+/// How access to a connector is granted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub enum ConnectorAuth {
+    /// Credentials come from local configuration or the secret store.
+    Config,
+    /// A person authorizes in the browser; the runtime stores and renews the tokens.
+    Oauth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]

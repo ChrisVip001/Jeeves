@@ -234,7 +234,7 @@ pub fn validate(plan: &ResponsibilityPlan, budget: &BudgetView) -> Result<()> {
             "Choose a model budget between 128 and 16384 tokens"
         );
     }
-    crate::connector_settings::publish::resolve(&plan.delivery)?;
+    crate::responsibility::outbound::resolve(&plan.delivery)?;
     Ok(())
 }
 
@@ -259,7 +259,7 @@ pub fn presentation(plan: &ResponsibilityPlan) -> ResponsibilityPresentation {
             Some(error.to_string()),
         ),
     };
-    let delivery = match crate::connector_settings::publish::resolve(&plan.delivery) {
+    let delivery = match crate::responsibility::outbound::resolve(&plan.delivery) {
         Ok(Some((adapter, target))) => format!("{} (approval required): {target}", adapter.label),
         Ok(None) if matches!(plan.delivery, ResponsibilityDelivery::Chat) => "Main chat".into(),
         Ok(None) => "Private draft".into(),

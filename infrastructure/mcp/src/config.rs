@@ -111,6 +111,7 @@ impl ServerSpec {
         for (name, enabled) in &self.tool_switches {
             let m = manifest.get_or_insert_with(|| ConnectorManifest {
                 category: ConnectorCategory::Other,
+                auth: None,
                 verbs: Default::default(),
                 tools: Default::default(),
             });

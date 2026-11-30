@@ -108,6 +108,26 @@ pub fn builtin(id: &str) -> &'static ConnectorManifest {
         .manifest
 }
 
+/// How a bundled native connector says access is granted, if the id names one.
+pub fn builtin_auth(id: &str) -> Option<jeeves_protocol::ConnectorAuth> {
+    catalog()
+        .entries
+        .iter()
+        .find(|entry| entry.id == id && entry.setup == jeeves_protocol::ConnectorSetup::Builtin)
+        .and_then(|entry| entry.manifest.auth)
+}
+
+/// The effect a bundled native connector declares for a tool, if the name belongs to one.
+/// Hosts use this instead of naming connector tools themselves.
+pub fn builtin_tool_effect(tool: &str) -> Option<ToolEffect> {
+    catalog()
+        .entries
+        .iter()
+        .filter(|entry| entry.setup == jeeves_protocol::ConnectorSetup::Builtin)
+        .find_map(|entry| entry.manifest.tools.get(tool))
+        .map(|rule| rule.effect)
+}
+
 pub(crate) async fn approve(
     ctx: &jeeves_tools::ToolCtx,
     server: &str,
@@ -192,5 +212,22 @@ mod tests {
         let spec: ConnectorManifest =
             serde_json::from_value(json!({"category":"tasks","tools":{"x":{}}})).unwrap();
         assert_eq!(spec.tools["x"].effect, ToolEffect::Write);
+    }
+
+    #[test]
+    fn bundled_connector_tools_report_their_declared_effect() {
+        assert_eq!(builtin_tool_effect("email_send"), Some(ToolEffect::Send));
+        assert_eq!(builtin_tool_effect("feishu_send"), Some(ToolEffect::Send));
+        assert_eq!(builtin_tool_effect("email_read"), Some(ToolEffect::Read));
+        assert_eq!(builtin_tool_effect("run_command"), None);
+    }
+
+    #[test]
+    fn only_feishu_declares_browser_authorization_among_native_connectors() {
+        use jeeves_protocol::ConnectorAuth;
+        assert_eq!(builtin_auth("feishu"), Some(ConnectorAuth::Oauth));
+        assert_eq!(builtin_auth("email"), None);
+        assert_eq!(builtin_auth("calendar"), None);
+        assert_eq!(builtin_auth("notion"), None);
     }
 }

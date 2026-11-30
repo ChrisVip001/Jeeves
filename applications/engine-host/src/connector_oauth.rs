@@ -1,6 +1,6 @@
 //! Host wiring for a human-facing connector OAuth start.
 
-use jeeves_mcp::oauth_start::{self, Target};
+use jeeves_mcp::oauth_start;
 use jeeves_protocol::ConnectorOAuthStartResponse;
 use std::{
     sync::{Arc, Mutex},
@@ -27,7 +27,7 @@ pub async fn start_connector_oauth(
     let mcp = host.mcp.clone();
     let task = tokio::spawn(async move {
         let _guard = guard;
-        let refresh_mcp = matches!(&target, Target::Mcp { .. });
+        let refresh_mcp = target.refreshes_mcp();
         let ready = |url: &str| {
             if let Some(tx) = callback.lock().expect("OAuth ready slot lock").take() {
                 let _ = tx.send(if oauth_start::https_url(url) {
@@ -37,20 +37,7 @@ pub async fn start_connector_oauth(
                 });
             }
         };
-        let result = match target {
-            Target::Feishu(f) => jeeves_connector::feishu_oauth::login_with(&f, &home, &ready)
-                .await
-                .is_ok(),
-            Target::Mcp { home, name, url } => match reqwest::Client::builder()
-                .timeout(Duration::from_secs(15))
-                .build()
-            {
-                Ok(client) => jeeves_mcp::oauth::sign_in(&client, &home, &name, &url, &ready)
-                    .await
-                    .is_ok(),
-                Err(_) => false,
-            },
-        };
+        let result = target.sign_in(&home, &ready).await;
         if let Some(tx) = pending.lock().expect("OAuth ready slot lock").take() {
             let _ = tx.send(Err(
                 "could not prepare authorization; check configuration and callback port".into(),

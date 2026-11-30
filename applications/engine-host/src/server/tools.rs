@@ -206,76 +206,7 @@ pub async fn builtin_tools(
             "(jeeves) file tools enabled: write_file / edit / apply_patch (coding tasks write only their worktree; ordinary turns use their working directory + extra roots; with no directory picked nothing can be written; on-request mode asks outside previously approved directories)"
         );
     }
-    match jeeves_connector::config::load(&settings.home) {
-        Ok(config) => {
-            if let Some(calendar) = config.calendar.clone() {
-                crate::connector_settings::register_native(
-                    &mut tools,
-                    "calendar",
-                    jeeves_connector::calendar::calendar_list_tool(calendar),
-                );
-                eprintln!("(jeeves) connector calendar enabled: calendar_list — read-only");
-            }
-            if let Some(email) = config.email.clone() {
-                crate::connector_settings::register_native(
-                    &mut tools,
-                    "email",
-                    jeeves_connector::email::email_read_tool(email.clone()),
-                );
-                if email.allow_recipients.is_empty() {
-                    eprintln!(
-                        "(jeeves) connector email is configured but its allowlist is empty — email_read is enabled; email_send was not registered"
-                    );
-                } else {
-                    crate::connector_settings::register_native(
-                        &mut tools,
-                        "email",
-                        jeeves_connector::email::email_send_tool(email.clone()),
-                    );
-                    eprintln!(
-                        "(jeeves) connector email enabled: email_read + email_send — {}",
-                        if email.live {
-                            "live (each recipient and content is approved separately)"
-                        } else {
-                            "draft mode (writes to outbox only, never sends)"
-                        }
-                    );
-                }
-            }
-            if let Some(feishu) = config.feishu.clone() {
-                if feishu.identity() == Ok("user") {
-                    jeeves_connector::feishu_oauth::spawn_renewer(
-                        feishu.clone(),
-                        settings.home.clone(),
-                    );
-                    eprintln!(
-                        "(jeeves) Feishu sends as the user: the user token renews itself in the background"
-                    );
-                }
-                if feishu.allow_recipients.is_empty() {
-                    eprintln!(
-                        "(jeeves) connector feishu is configured but its allowlist is empty (nobody can receive) — feishu_send was not registered; fill in allow_recipients in {}",
-                        settings.home.join("connectors.json").display()
-                    );
-                } else {
-                    let mode = if feishu.live {
-                        "live (every send asks a person first)"
-                    } else {
-                        "draft mode (writes to outbox only, never sends)"
-                    };
-                    crate::connector_settings::register_native(
-                        &mut tools,
-                        "feishu",
-                        jeeves_connector::feishu_send_tool(feishu),
-                    );
-                    eprintln!("(jeeves) connector feishu enabled: feishu_send — {mode}");
-                }
-            }
-        }
-        Err(e) => eprintln!(
-            "(jeeves) the connector configuration has a problem; no connectors registered: {e}"
-        ),
-    }
+    jeeves_mcp::connector_settings::register_configured(&mut tools, &settings.home);
     jeeves_tools::exec::prune_spill(&settings.home, 7);
 
     let mcp = jeeves_mcp::McpClient::connect_home(&settings.home).await;

@@ -80,10 +80,13 @@ function editableConnector(card: CapabilityCard) {
   if (card.id === "connector:calendar") return "calendar";
   return null;
 }
+function needsBrowserSignIn(card: CapabilityCard) {
+  return card.kind === "connector" && card.manifest?.auth === "oauth"
+    && (card.state === "expired" || card.detail?.startsWith("no user sign-in:") === true);
+}
 function oauthAction(card: CapabilityCard) {
   if (!["unauthorized", "expired", "missingScope"].includes(card.state)) return false;
-  return (card.kind === "mcp" && card.secretPointer === "file")
-    || (card.id === "connector:feishu" && (card.state === "expired" || card.detail?.startsWith("no user sign-in:")));
+  return (card.kind === "mcp" && card.secretPointer === "file") || needsBrowserSignIn(card);
 }
 function isProbe(card: CapabilityCard) {
   return ["ready", "offline", "unknown"].includes(card.state);
@@ -108,7 +111,7 @@ function instruction(card: CapabilityCard) {
     if (card.state === "expired" || card.secretPointer === "file") return t("在 Jeeves 所在设备的终端运行 jeeves mcp login <连接器名>，在浏览器完成授权后重新检查。此处不会显示授权令牌。");
     return t("在 MCP 连接器中核对认证方式与凭据来源，保存后重新检查。");
   }
-  if (card.id === "connector:feishu" && (card.state === "expired" || card.detail?.startsWith("no user sign-in:"))) return t("在 Jeeves 所在设备的终端运行 jeeves connector feishu login，在浏览器完成授权后重新检查。");
+  if (needsBrowserSignIn(card)) return t("在连接卡片上选择授权，在浏览器完成授权后重新检查。");
   if (card.kind === "connector") return t("在 Jeeves 所在设备检查 connectors.json 中的连接配置与凭据来源。修改配置后需重启 Jeeves，再检查连接。");
   return t("在对应服务中完成授权，再重新检查连接。");
 }

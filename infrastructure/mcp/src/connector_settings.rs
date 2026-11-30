@@ -30,6 +30,82 @@ pub fn register_native(
     }
 }
 
+/// Register the configured native connectors at boot, logging what is enabled and why a
+/// connector is missing. Also starts the Feishu user-token renewer when it sends as the user.
+/// `apply` is the silent, per-turn rebuild of the same set.
+pub fn register_configured(tools: &mut jeeves_tools::ToolRegistry, home: &Path) {
+    match jeeves_connector::config::load(home) {
+        Ok(config) => {
+            if let Some(calendar) = config.calendar.clone() {
+                register_native(
+                    tools,
+                    "calendar",
+                    jeeves_connector::calendar::calendar_list_tool(calendar),
+                );
+                eprintln!("(jeeves) connector calendar enabled: calendar_list — read-only");
+            }
+            if let Some(email) = config.email.clone() {
+                register_native(
+                    tools,
+                    "email",
+                    jeeves_connector::email::email_read_tool(email.clone()),
+                );
+                if email.allow_recipients.is_empty() {
+                    eprintln!(
+                        "(jeeves) connector email is configured but its allowlist is empty — email_read is enabled; email_send was not registered"
+                    );
+                } else {
+                    register_native(
+                        tools,
+                        "email",
+                        jeeves_connector::email::email_send_tool(email.clone()),
+                    );
+                    eprintln!(
+                        "(jeeves) connector email enabled: email_read + email_send — {}",
+                        if email.live {
+                            "live (each recipient and content is approved separately)"
+                        } else {
+                            "draft mode (writes to outbox only, never sends)"
+                        }
+                    );
+                }
+            }
+            if let Some(feishu) = config.feishu.clone() {
+                if feishu.identity() == Ok("user") {
+                    jeeves_connector::feishu_oauth::spawn_renewer(
+                        feishu.clone(),
+                        home.to_path_buf(),
+                    );
+                    eprintln!(
+                        "(jeeves) Feishu sends as the user: the user token renews itself in the background"
+                    );
+                }
+                if feishu.allow_recipients.is_empty() {
+                    eprintln!(
+                        "(jeeves) connector feishu is configured but its allowlist is empty (nobody can receive) — feishu_send was not registered; fill in allow_recipients in {}",
+                        home.join("connectors.json").display()
+                    );
+                } else {
+                    let mode = if feishu.live {
+                        "live (every send asks a person first)"
+                    } else {
+                        "draft mode (writes to outbox only, never sends)"
+                    };
+                    register_native(
+                        tools,
+                        "feishu",
+                        jeeves_connector::feishu_send_tool(feishu),
+                    );
+                    eprintln!("(jeeves) connector feishu enabled: feishu_send — {mode}");
+                }
+            }
+        }
+        Err(e) => eprintln!(
+            "(jeeves) the connector configuration has a problem; no connectors registered: {e}"
+        ),
+    }
+}
+
 /// Rebuild the built-in connector portion of a tool snapshot from the complete validated
 /// configuration. Old snapshots are untouched; invalid config disables all of these tools.
 pub fn apply(home: &Path, base: &jeeves_tools::ToolRegistry) -> jeeves_tools::ToolRegistry {
