@@ -382,7 +382,7 @@ straight from the file header.
   → `infrastructure/connectors/src/{calendar,email}.rs`
 * **Gap** — The Lark gateway has never been pointed at the real platform; it is tested against
   fakes only. Voice gateways do not exist.
-  → `infrastructure/connectors/src/channels/`
+  → `applications/channels/src/`
 
 ## Operations
 

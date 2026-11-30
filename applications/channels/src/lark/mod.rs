@@ -2,16 +2,16 @@
 pub mod api;
 pub mod ws;
 
-use crate::channels::approvals::{
+use crate::approvals::{
     NOT_ALLOWED, answer_line, approval_action_of, approval_card, approval_reply_text,
 };
-use crate::channels::bridge::{JeevesBridge, explain};
-use crate::channels::channel::{
+use crate::bridge::{JeevesBridge, explain};
+use crate::channel::{
     ChannelCapabilities, ChannelProbe, ChannelTarget, OutboundMessage, ProbeState, SendReceipt,
 };
-use crate::channels::lark::api::{LarkHttp, LarkMention};
-use crate::channels::lark_inbox::LarkInbox;
-use crate::channels::shared::{Allowlist, ApprovalReply, parse_approval_reply, split_message};
+use crate::lark::api::{LarkHttp, LarkMention};
+use crate::lark_inbox::LarkInbox;
+use crate::shared::{Allowlist, ApprovalReply, parse_approval_reply, split_message};
 use anyhow::{Result, bail};
 use jeeves_protocol::{ApprovalRequestedNotification, InteractionSource, TaskWakeParams};
 use serde_json::{Value, json};

@@ -172,7 +172,7 @@ unknown value is normalised to `fact`.
 
 ## Clients
 
-* TypeScript: `infrastructure/connectors/src/channels/runtime_client.rs` (`StdioTransport` + `JeevesClient`;
+* TypeScript: `applications/channels/src/runtime_client.rs` (`StdioTransport` + `JeevesClient`;
   notifications dispatch on the `type` discriminant).
 * The terminal REPL drives the same method surface in-process; the dashboard reaches it
   over HTTP (routes in `jeeves-ops/src/lib.rs`).

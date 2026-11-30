@@ -6,10 +6,10 @@
 //! "Never silent": every start, exit and refusal is a stderr line and part of the status.
 
 use anyhow::{Context, Result, bail};
+use jeeves_channels::lark::LarkOptions;
+use jeeves_channels::launchers::run_lark;
+use jeeves_channels::runtime_client::HttpRuntimeClient;
 use jeeves_config::models::SecretStore;
-use jeeves_connector::channels::lark::LarkOptions;
-use jeeves_connector::channels::launchers::run_lark;
-use jeeves_connector::channels::runtime_client::HttpRuntimeClient;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};

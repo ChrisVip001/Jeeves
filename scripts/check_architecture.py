@@ -43,7 +43,8 @@ PRODUCTION = {
     "harness": ("config", "engine", "loop", "memory", "protocol", "provider", "runtime", "state", "tools", "verification"),
     "packs": ("verification",),
     "research-pack": ("engine", "protocol", "state", "tools", "verification", "workspace"),
-    "ops": ("config", "connector", "mcp", "memory", "protocol"),
+    "ops": ("channels", "config", "connector", "mcp", "memory", "protocol"),
+    "channels": ("config", "protocol"),
     "engine-local": ("config", "engine", "harness", "loop", "mcp", "provider", "research-pack", "runtime", "state", "tools", "verification"),
     "app-server": ("assistant", "config", "engine-host", "mcp", "memory", "protocol", "state"),
     "eval": ("app-server", "config", "protocol", "provider", "state", "tools"),
@@ -222,7 +223,7 @@ def check_host_exports() -> None:
 # Files that own a database other than state.db, so their SQL cannot live in jeeves-state.
 SQL_PRIVATE_DB = {
     "applications/engine-local/src/store.rs": "standalone Engine runs.sqlite and receiver inbox",
-    "infrastructure/connectors/src/channels/lark_inbox.rs": "Lark channel's own inbox database",
+    "applications/channels/src/lark_inbox.rs": "Lark channel's own inbox database",
     "infrastructure/tools/src/code_map.rs": "throwaway in-memory FTS index, no persistent state",
 }
 

@@ -260,7 +260,7 @@
   （不同于幂等的飞书 token 请求），所以 SMTP 结果未知时只报告，不重放。
   → `infrastructure/connectors/src/{calendar,email}.rs`
 * **未做** — Lark 网关从未对接过真实平台，只对假服务测试过。语音网关不存在。
-  → `infrastructure/connectors/src/channels/`
+  → `applications/channels/src/`
 
 ## 运维
 

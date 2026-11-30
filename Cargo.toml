@@ -23,6 +23,7 @@ members = [
     "applications/engine-host",
     "applications/assistant",
     "applications/ops",
+    "applications/channels",
     "applications/engine-local",
     "applications/engine-server",
     "evaluation/runner",
@@ -89,6 +90,7 @@ jeeves-memory = { path = "infrastructure/memory" }
 jeeves-tools = { path = "infrastructure/tools" }
 jeeves-mcp = { path = "infrastructure/mcp" }
 jeeves-connector = { path = "infrastructure/connectors" }
+jeeves-channels = { path = "applications/channels" }
 jeeves-device-hosts = { path = "infrastructure/device-hosts" }
 jeeves-packs = { path = "capabilities/packs" }
 jeeves-research-pack = { path = "capabilities/research-pack" }

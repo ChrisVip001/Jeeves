@@ -6,7 +6,7 @@
 （[01-protocol-and-config](01-protocol-and-config.zh.md)）。外壳只负责渲染、传输和原生能力，
 不重新实现智能体行为（[architecture](../architecture.zh.md)）。
 
-目录：`clients/cli/`、`applications/ops/src/`、`clients/web/`、`platform/gateway/`、`infrastructure/connectors/src/channels/`、`integrations/browser/`、
+目录：`clients/cli/`、`applications/ops/src/`、`clients/web/`、`platform/gateway/`、`applications/channels/src/`、`integrations/browser/`、
 `clients/desktop/src-tauri/`，以及 `Dockerfile`。
 
 ## 7.1 `jeeves` 二进制
@@ -106,7 +106,7 @@ hook 通过 `sh` 运行，Windows 凭据库无法读回密钥。
 
 ## 7.5 `@jeeves/client`
 
-Node Runtime 客户端位于 `infrastructure/connectors/src/channels/`。`protocol.ts` 转出
+Node Runtime 客户端位于 `applications/channels/src/`。`protocol.ts` 转出
 `protocol/schema/typescript/v2/` 生成的类型。客户端与 Web 工作台共用 `protocol/typescript/` 下的
 SSE 解析器和事项事件游标。
 
@@ -171,7 +171,7 @@ Vue 和 Vite 将工作台及账号页面构建到 `clients/web/dist/`。Go 网�
 
 - 设置存于 `<home>/gateways.json`（`enabled`、`appId`、`allow`、`dispatchers`、`domain`）；应用密钥存入密钥库，账户名
   `gateway:lark:app-secret`，API 从不读回。`allow` 和 `dispatchers` 中的 id 必须以 `ou_` 开头。
-- `start` 启动 `node infrastructure/connectors/src/channels/launchers.rs`（可用 `JEEVES_GATEWAY_BIN` 覆盖），传入 Lark 变量和指向本 Runtime 的
+- `start` 启动 `node applications/channels/src/launchers.rs`（可用 `JEEVES_GATEWAY_BIN` 覆盖），传入 Lark 变量和指向本 Runtime 的
   `JEEVES_GATEWAY_URL`，设置了令牌时还传 `JEEVES_OPS_TOKEN`。网关通过 `POST /api/gateway/rpc` 和 `/api/notifications` 附着。
 - **认领流程**：`allow` 为空时进程以 `LARK_CLAIM=1` 运行，不回答任何人；第一个发消息的人以 `claim candidate: <open_id>`
   写到 stderr，由 Runtime 捕获。带该 id 调用 `POST /api/connections/lark/claim` 会把它写成唯一的允许名单条目并重启网关；

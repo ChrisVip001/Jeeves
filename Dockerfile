@@ -34,6 +34,7 @@ COPY capabilities/research-pack/Cargo.toml ./capabilities/research-pack/
 COPY applications/engine-host/Cargo.toml ./applications/engine-host/
 COPY applications/assistant/Cargo.toml ./applications/assistant/
 COPY applications/ops/Cargo.toml ./applications/ops/
+COPY applications/channels/Cargo.toml ./applications/channels/
 COPY applications/engine-local/Cargo.toml ./applications/engine-local/
 COPY applications/engine-server/Cargo.toml ./applications/engine-server/
 COPY evaluation/runner/Cargo.toml ./evaluation/runner/

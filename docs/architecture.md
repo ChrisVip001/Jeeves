@@ -80,7 +80,7 @@ Cargo, Go and npm use their workspace or module manifests at the repository root
 | [engine/](../engine) · [infrastructure/](../infrastructure) · [capabilities/](../capabilities) · [applications/](../applications) | Rust execution engine, persistent state, capability packs, workbench host (`engine-host`), assistant product (`assistant`), JSON-RPC host (`engine-server`), private HTTP API (`ops`), CLI and eval runner. |
 | [protocol/](../protocol) | Rust wire types, checked-in JSON Schema and TypeScript bindings, plus shared TypeScript event transport helpers. |
 | [clients/web/](../clients/web) · [clients/desktop/](../clients/desktop) | Browser and iOS PWA workbench, plus the Tauri Mac device app and source-development shell. |
-| [infrastructure/connectors/src/channels/](../infrastructure/connectors/src/channels) | Feishu and Telegram adapters and their Node Runtime client in `runtime-client/`. |
+| [applications/channels/src/](../applications/channels/src) | `jeeves-channels`: Feishu and Telegram adapters and the Runtime RPC client they drive (`runtime_client.rs`). |
 | [integrations/browser/](../integrations/browser) | Task browser worker launched and supervised by the Runtime. |
 
 Inside `applications/engine-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` re-exporting the advisory state lock from `jeeves_state::lock`. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in engine or infrastructure crates; routes parse protocol params, call those modules and wrap the response without holding business state. Non-test Rust source under `applications/engine-server/src/` is 1,725 lines. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
@@ -98,6 +98,7 @@ workspace            → ∅
 config               → settings
 protocol             → protocol-noop-macros, settings
 state                → engine, workspace
+channels             → config, protocol
 provider             → config, engine, protocol
 loop                 → engine, provider, workspace
 memory               → config, protocol, provider, state
@@ -110,7 +111,7 @@ packs                → verification
 research-pack        → engine, protocol, state, tools, verification, workspace
 runtime              → config, engine, loop, memory, protocol, provider, state, tools, verification, workspace
 harness              → config, engine, loop, memory, protocol, provider, runtime, state, tools, verification
-ops                  → config, connector, mcp, memory, protocol
+ops                  → channels, config, connector, mcp, memory, protocol
 engine-host          → config, connector, device-hosts, engine, harness, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
 engine-local         → config, engine, harness (optional), loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
 assistant            → config, connector, engine, engine-host, engine-local, harness, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace

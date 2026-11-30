@@ -1,6 +1,6 @@
 //! Platform-agnostic bridge connecting channel adapters to the Jeeves Runtime.
-use crate::channels::approvals::{ApprovalAnswer, ApprovalOrigin};
-use crate::channels::runtime_client::{RpcCallError, RuntimeClient};
+use crate::approvals::{ApprovalAnswer, ApprovalOrigin};
+use crate::runtime_client::{RpcCallError, RuntimeClient};
 use anyhow::Result;
 use jeeves_protocol::{
     ApprovalPendingResponse, ApprovalRequestedNotification, ApprovalRespondParams,
@@ -96,7 +96,7 @@ impl JeevesBridge {
 
         let msg_id = request_id
             .map(str::to_string)
-            .unwrap_or_else(|| format!("msg-{}", crate::channels::shared::pairing_code(12)));
+            .unwrap_or_else(|| format!("msg-{}", crate::shared::pairing_code(12)));
         let mut rx = self.client.subscribe();
         let mut params = json!({
             "sessionId": MAIN_SESSION,

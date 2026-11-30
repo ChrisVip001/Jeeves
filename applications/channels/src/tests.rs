@@ -1,19 +1,19 @@
 //! Unit tests for the Rust channel gateways, protocol codec, inbox, approvals and bridge.
-use crate::channels::approvals::{
+use crate::approvals::{
     ApprovalAction, ApprovalAnswer, answer_line, approval_action_of, approval_card,
 };
-use crate::channels::bridge::{JeevesBridge, MAIN_SESSION};
-use crate::channels::lark::api::service_id_of;
-use crate::channels::lark::strip_mention_keys;
-use crate::channels::lark::ws::{build_ack, build_ping, ping_interval_of};
-use crate::channels::lark_inbox::LarkInbox;
-use crate::channels::lark_proto::{
+use crate::bridge::{JeevesBridge, MAIN_SESSION};
+use crate::lark::api::service_id_of;
+use crate::lark::strip_mention_keys;
+use crate::lark::ws::{build_ack, build_ping, ping_interval_of};
+use crate::lark_inbox::LarkInbox;
+use crate::lark_proto::{
     LarkFrame, LarkFrameHeader, METHOD_CONTROL, METHOD_DATA, decode_frame, encode_frame,
     header_value,
 };
-use crate::channels::reports::{ChannelNotice, ReportDeps, TaskReporter};
-use crate::channels::runtime_client::{BoxFuture, RpcCallError, RuntimeClient};
-use crate::channels::shared::{
+use crate::reports::{ChannelNotice, ReportDeps, TaskReporter};
+use crate::runtime_client::{BoxFuture, RpcCallError, RuntimeClient};
+use crate::shared::{
     Allowlist, ApprovalPromptInput, ApprovalPromptKind, ApprovalReply, Dedupe, approval_prompt,
     pairing_code, parse_approval_reply, source_key, split_message,
 };

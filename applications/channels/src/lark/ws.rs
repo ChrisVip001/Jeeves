@@ -1,7 +1,7 @@
 //! Lark WebSocket connection loop, heartbeat, watchdog, fragment admission and ACK.
-use crate::channels::lark::LarkAdapter;
-use crate::channels::lark::api::{DEFAULT_PING_MS, MIN_PING_MS};
-use crate::channels::lark_proto::{
+use crate::lark::LarkAdapter;
+use crate::lark::api::{DEFAULT_PING_MS, MIN_PING_MS};
+use crate::lark_proto::{
     LarkFrame, LarkFrameHeader, METHOD_CONTROL, METHOD_DATA, decode_frame, encode_frame,
     header_value,
 };

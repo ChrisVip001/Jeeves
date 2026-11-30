@@ -1,10 +1,10 @@
 //! Telegram Bot API long-polling adapter with inline-keyboard approval prompts.
-use crate::channels::approvals::ApprovalAnswer;
-use crate::channels::bridge::{JeevesBridge, explain};
-use crate::channels::channel::{
+use crate::approvals::ApprovalAnswer;
+use crate::bridge::{JeevesBridge, explain};
+use crate::channel::{
     ChannelCapabilities, ChannelProbe, ChannelTarget, OutboundMessage, ProbeState, SendReceipt,
 };
-use crate::channels::shared::{
+use crate::shared::{
     Allowlist, ApprovalPromptInput, Dedupe, approval_prompt, source_key, split_message,
 };
 use anyhow::{Result, bail};

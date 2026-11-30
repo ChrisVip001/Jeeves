@@ -17,6 +17,7 @@ axum.workspace = true
 chrono.workspace = true
 futures-util.workspace = true
 getrandom = "0.3"
+jeeves-channels.workspace = true
 jeeves-config.workspace = true
 jeeves-connector.workspace = true
 jeeves-mcp.workspace = true

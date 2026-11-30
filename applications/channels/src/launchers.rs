@@ -1,11 +1,11 @@
 //! High-level gateway runners for Lark and Telegram (used in-process by `jeeves-ops` or by `jeeves gateway`).
-use crate::channels::approvals::{ApprovalOrigin, ApprovalRelay, BoxFuture, RelayDeps};
-use crate::channels::bridge::JeevesBridge;
-use crate::channels::lark::{LarkAdapter, LarkOptions};
-use crate::channels::lark_inbox::LarkInbox;
-use crate::channels::reports::{ChannelNotice, ReportDeps, TaskReporter};
-use crate::channels::runtime_client::{HttpRuntimeClient, RuntimeClient, StdioRuntimeClient};
-use crate::channels::telegram::{TelegramAdapter, TelegramOptions};
+use crate::approvals::{ApprovalOrigin, ApprovalRelay, BoxFuture, RelayDeps};
+use crate::bridge::JeevesBridge;
+use crate::lark::{LarkAdapter, LarkOptions};
+use crate::lark_inbox::LarkInbox;
+use crate::reports::{ChannelNotice, ReportDeps, TaskReporter};
+use crate::runtime_client::{HttpRuntimeClient, RuntimeClient, StdioRuntimeClient};
+use crate::telegram::{TelegramAdapter, TelegramOptions};
 use anyhow::Result;
 use jeeves_protocol::{ApprovalRequestedNotification, InteractionSource};
 use serde_json::Value;
