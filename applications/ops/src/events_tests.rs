@@ -162,3 +162,27 @@ fn task_pings_distill_the_checkpoint_lifecycle() {
     let ping = EventPing::of(&suspended).expect("a suspension is one ping");
     assert_eq!(ping.kind, "task_suspended");
 }
+
+#[tokio::test]
+async fn a_subscriber_that_falls_behind_is_told_to_resync() {
+    let (app, _fake) = fake();
+    let (tx, mut rx) = tokio::sync::broadcast::channel(1);
+    for turn in ["t-1", "t-2", "t-3"] {
+        tx.send(ServerNotification::TurnStarted(TurnStartedNotification {
+            turn_id: turn.to_string(),
+            session_id: "default".to_string(),
+            user_message: "hello".to_string(),
+            ts: "2026-11-05T00:00:00.000Z".to_string(),
+        }))
+        .unwrap();
+    }
+    let ping = super::api::next_ping(&mut rx, &app).await.expect("a ping");
+    assert_eq!(
+        ping.kind, "lagged",
+        "missed notifications must not pass silently"
+    );
+    let next = super::api::next_ping(&mut rx, &app)
+        .await
+        .expect("the newest notification still arrives");
+    assert_eq!(next.turn_id.as_deref(), Some("t-3"));
+}

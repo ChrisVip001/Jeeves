@@ -71,6 +71,8 @@ pub struct AppServer {
     stdin: AsyncMutex<Option<Box<dyn AsyncWrite + Unpin + Send>>>,
     shared: Arc<Shared>,
     next_id: AtomicI32,
+    /// Deadline for requests [`deadline`] bounds; tests shorten it.
+    request_timeout: std::time::Duration,
 }
 
 impl AppServer {
@@ -135,6 +137,7 @@ impl AppServer {
             stdin: AsyncMutex::new(Some(Box::new(writer))),
             shared,
             next_id: AtomicI32::new(1),
+            request_timeout: REQUEST_TIMEOUT,
         }
     }
 
@@ -244,10 +247,32 @@ impl AppServer {
             )));
         }
 
-        match rx.await {
+        let answer = match deadline(method, self.request_timeout) {
+            Some(limit) => match tokio::time::timeout(limit, rx).await {
+                Ok(answer) => answer,
+                Err(_) => {
+                    eprintln!(
+                        "(jeeves) {method} got no answer from the app-server within {}s",
+                        limit.as_secs()
+                    );
+                    return Err(transport(&format!(
+                        "{method} got no answer within {}s",
+                        limit.as_secs()
+                    )));
+                }
+            },
+            None => rx.await,
+        };
+        match answer {
             Ok(result) => result,
             Err(_) => Err(transport("the app-server went away before answering")),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_request_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.request_timeout = timeout;
+        self
     }
 
     /// Same as `call`, but deserializes the answer into a concrete type.
@@ -385,6 +410,35 @@ fn internal(message: String) -> ErrorObject {
         message,
         data: None,
     }
+}
+
+/// How long a bounded request may wait for its answer before the caller gets an error.
+const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Methods whose answer waits for a turn, a model or a person, so no fixed deadline fits.
+const UNBOUNDED: &[&str] = &[
+    jeeves_protocol::methods::TURN_START,
+    jeeves_protocol::methods::TURN_FOLLOW_UP,
+    jeeves_protocol::methods::INTERACTION_START,
+    jeeves_protocol::methods::TASK_START,
+    jeeves_protocol::methods::TASK_WAIT,
+    jeeves_protocol::methods::TASK_INTEGRATE,
+    jeeves_protocol::methods::SESSION_COMPACT,
+    jeeves_protocol::methods::RESPONSIBILITY_SAMPLE,
+    jeeves_protocol::methods::RESPONSIBILITY_PREPARE,
+    jeeves_protocol::methods::CAPABILITY_PROBE,
+    jeeves_protocol::methods::CONNECTOR_OAUTH_START,
+    jeeves_protocol::methods::DESKTOP_ACT,
+    jeeves_protocol::methods::DESKTOP_OBSERVE,
+    jeeves_protocol::methods::BROWSER_START,
+    jeeves_protocol::methods::BROWSER_CONTROL,
+    jeeves_protocol::methods::EXECUTOR_CONTROL,
+];
+
+/// The deadline for one request: `None` for methods in [`UNBOUNDED`]. A child that hangs
+/// otherwise holds every HTTP handler waiting on it forever.
+fn deadline(method: &str, timeout: std::time::Duration) -> Option<std::time::Duration> {
+    (!UNBOUNDED.contains(&method)).then_some(timeout)
 }
 
 fn transport(what: &str) -> ErrorObject {

@@ -269,7 +269,7 @@ nothing", which is the default.
 |---|---|---|
 | `JEEVES_HOME` | `./.jeeves` | state directory: state.db, SOUL.md, skills/, traces/, outbox/, mcp.json, settings.json |
 | `JEEVES_PROVIDER` | `anthropic` | provider: anthropic / openai / deepseek / gemini / kimi / glm / minimax / xai / openrouter / opencode_zen / opencode_go / ollama. **Only** the fallback when no profile is configured (that is how local models start zero-config); models and keys live in `<home>/models.json` |
-| `JEEVES_LLM_TIMEOUT` | `120` | per-call model timeout in seconds |
+| `JEEVES_LLM_TIMEOUT` | `120` | seconds a model call may go silent (connecting, or between streamed chunks); a reply that keeps streaming is never cut off. Connecting is capped at 30 |
 | `JEEVES_LLM_RETRIES` | `2` | retries on 429/5xx/network hiccups — exponential backoff (500ms, capped at 8s per wait, 30s total), **announced every time**, never a different provider; `0` disables |
 | `JEEVES_THINKING_BUDGET` | `0` | Anthropic Messages thinking for the main model. `0` uses the model default. A value from 1024 to below the request output allowance sets a manual budget on supported models or enables adaptive thinking on Claude 5.5 and MiniMax M3 models. Thinking counts as output. |
 | `JEEVES_GOAL_MAX_ROUNDS` | `5` | how many rounds a goal may continue for; on overrun the status is `round-limit` and the miss is reported honestly |

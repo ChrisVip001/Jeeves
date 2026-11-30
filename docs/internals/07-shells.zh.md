@@ -84,7 +84,7 @@ hook 通过 `sh` 运行，Windows 凭据库无法读回密钥。
 | 能力 | `/api/skills`（+ `install`、`remove`、`stats`）、`/api/mcp`（+ `save`、`remove`）、`/api/schedules/jobs`、`/api/schedules/save\|remove`、`/api/vault`（+ `remove`） |
 | 记忆中心 | `GET /api/ledger/turns`、`/api/ledger/turn`、`/api/memory/index`、`/api/memory/page`、`/api/context`、`POST /api/compact`、`POST /api/memory/remember` |
 | 文件 | `POST /api/upload`（单个 octet-stream，20 MB）、`GET /api/fs`、`POST /api/fs/mkdir`、`GET/POST /api/fs/recents` |
-| 同步 | `GET /api/events`（ping 的 SSE：kind、turn id、session id）、`GET /api/notifications`（完整通知 SSE） |
+| 同步 | `GET /api/events`（ping 的 SSE：kind、turn id、session id；落后的订阅者会收到 `lagged` ping，提示它重新拉取）、`GET /api/notifications`（完整通知 SSE） |
 | 连接 | `GET/POST /api/connections/lark`、`POST /api/connections/lark/claim`、`POST /api/gateway/rpc` |
 
 `/api/interaction` 先订阅再发送 `interaction/start`，所以不会丢失最早的通知。SSE 只有服务器到浏览器一个方向；发送消息是普通 POST。
@@ -125,7 +125,7 @@ Vue 和 Vite 将工作台及账号页面构建到 `clients/web/dist/`。Go 网�
 |---|---|
 | `main.ts`、`WebControls.vue`、`workspace.ts` | 挂载 Vue 控件并运行页面控制器 |
 | `api.ts`、`hosted.ts` | 工作区请求携带网关会话 Cookie，会话失效后返回登录页。流式响应使用共用 SSE 解析器。 |
-| `sync.ts` | 保持 `/api/events` 打开，把 500 ms 内的 ping 合并为一次刷新，永远重连；15 秒轮询（`POLL_MS`）作为后备 |
+| `sync.ts` | 保持 `/api/events` 打开，把 500 ms 内的 ping 合并为一次刷新，永远重连，重连间隔从 3 秒起翻倍、上限 60 秒；15 秒轮询（`POLL_MS`）作为后备，它和 5 秒的任务轮询一样在标签页隐藏时暂停，重新显示时补一次（`poll.ts`） |
 | `render.ts`、`timeline.ts`、`tasks.ts` | 不拼 HTML 字符串，直接构建 DOM |
 | `markdown.ts` | 手写的 Markdown 渲染器，为模型回复构建 DOM 节点；不用第三方解析器 |
 | `ui/` | 共享组件：`SetupWizard`、`SettingsPanel`、`TaskCenter`、`BrowserPanel`、`WorkspacePicker`、`AttachmentPicker`，以及组合式函数 `useTasks`、`useBrowsers` |

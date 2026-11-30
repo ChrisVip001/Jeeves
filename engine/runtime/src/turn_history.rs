@@ -101,10 +101,10 @@ pub async fn load_history(
     let ceiling = history_turns.max(0) as usize;
     let window = match window_override {
         Some(forced) => forced,
-        None => ceiling.min(jeeves_memory::compaction::turns_that_fit(
-            &pairs,
+        None => jeeves_memory::compaction::turns_that_fit(
+            &pairs[pairs.len().saturating_sub(ceiling)..],
             token_budget,
-        )),
+        ),
     };
 
     let (summary, compacted) = jeeves_memory::compaction::refresh_with_status(

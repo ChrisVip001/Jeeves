@@ -228,3 +228,61 @@ async fn anthropic_keeps_a_call_with_broken_arguments_for_the_model_to_fix() {
     let why = crate::malformed_tool_input(input).expect("the call is marked malformed");
     assert!(why.contains("not valid JSON"), "{why}");
 }
+
+fn spawn_slow_sse_server(events: Vec<String>, gap: std::time::Duration) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind the port");
+    let addr = listener.local_addr().expect("the address").to_string();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().expect("accept the connection");
+        let mut buf = [0u8; 4096];
+        let _ = socket.read(&mut buf);
+        let length: usize = events.iter().map(String::len).sum();
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+        );
+        let _ = socket.write_all(head.as_bytes());
+        for event in events {
+            let _ = socket.write_all(event.as_bytes());
+            let _ = socket.flush();
+            std::thread::sleep(gap);
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn a_stream_longer_than_the_timeout_survives_while_it_keeps_sending() {
+    let events: Vec<String> = anthropic_sse_body()
+        .split_inclusive("\n\n")
+        .map(str::to_string)
+        .collect();
+    let base = spawn_slow_sse_server(events, std::time::Duration::from_millis(400));
+    let client = crate::anthropic::Client::new(
+        "test-key",
+        Some(&base),
+        std::time::Duration::from_secs(1),
+        0,
+    );
+    let (_, on_text) = collect_deltas();
+    let response = client
+        .stream(fixture_request(), on_text)
+        .await
+        .expect("a stream that never goes quiet for a whole timeout must not be cut off");
+    assert_eq!(response.text(), "hello, world");
+}
+
+#[tokio::test]
+async fn a_stream_that_goes_quiet_for_the_whole_timeout_fails() {
+    let events = vec![anthropic_sse_body()[..40].to_string()];
+    let base = spawn_slow_sse_server(events, std::time::Duration::from_secs(5));
+    let client = crate::anthropic::Client::new(
+        "test-key",
+        Some(&base),
+        std::time::Duration::from_secs(1),
+        0,
+    );
+    let (_, on_text) = collect_deltas();
+    let started = std::time::Instant::now();
+    assert!(client.stream(fixture_request(), on_text).await.is_err());
+    assert!(started.elapsed() < std::time::Duration::from_secs(4));
+}

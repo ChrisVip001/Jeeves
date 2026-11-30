@@ -1041,3 +1041,66 @@ async fn a_malformed_stream_is_not_retried() {
     assert!(result.is_err());
     assert_eq!(attempts.load(std::sync::atomic::Ordering::Relaxed), 1);
 }
+
+#[test]
+fn the_token_cache_matches_the_estimate_and_encodes_only_new_messages() {
+    let mut history = vec![crate::Message::user_text("Survey the repository.")];
+    for round in 0..5 {
+        history.push(crate::Message {
+            role: crate::Role::Assistant,
+            content: vec![crate::ContentBlock::ToolUse {
+                id: format!("t{round}"),
+                name: "read_file".into(),
+                input: serde_json::json!({"path": format!("src/{round}.rs")}),
+                extra: None,
+            }],
+        });
+        history.push(crate::Message {
+            role: crate::Role::User,
+            content: vec![crate::ContentBlock::ToolResult {
+                tool_use_id: format!("t{round}"),
+                content: format!("contents of module {round} 模块内容"),
+            }],
+        });
+    }
+    let mut cache = crate::tokens::TokenCache::default();
+    assert_eq!(
+        cache.messages(&history),
+        crate::tokens::estimate_messages(&history)
+    );
+    let first = cache.encoded();
+    history.push(crate::Message::user_text("one more instruction"));
+    assert_eq!(
+        cache.messages(&history),
+        crate::tokens::estimate_messages(&history)
+    );
+    assert_eq!(
+        cache.encoded(),
+        first + 1,
+        "only the appended message is encoded"
+    );
+
+    if let crate::ContentBlock::ToolResult { content, .. } = &mut history[2].content[0] {
+        *content = "[trimmed]".into();
+    }
+    assert_eq!(
+        cache.messages(&history),
+        crate::tokens::estimate_messages(&history),
+        "an edited message is re-estimated, not served stale"
+    );
+}
+
+#[test]
+fn the_token_cache_recomputes_tools_when_the_set_changes() {
+    let tool = |name: &str| crate::ToolSchema {
+        name: name.into(),
+        description: "Reads a file from the workspace".into(),
+        input_schema: serde_json::json!({"type": "object"}),
+    };
+    let mut cache = crate::tokens::TokenCache::default();
+    let one = vec![tool("read_file")];
+    let two = vec![tool("read_file"), tool("write_file")];
+    assert_eq!(cache.tools(&one), crate::tokens::estimate_tools(&one));
+    assert_eq!(cache.tools(&two), crate::tokens::estimate_tools(&two));
+    assert_eq!(cache.tools(&[]), 0);
+}

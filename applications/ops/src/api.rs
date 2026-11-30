@@ -118,9 +118,9 @@ fn outcome(ok: bool, message: String) -> Response {
 #[cfg(test)]
 use files::{create_subdir, list_dirs, safe_extension};
 #[cfg(test)]
-pub(crate) use stream::EventPing;
-#[cfg(test)]
 use stream::belongs;
+#[cfg(test)]
+pub(crate) use stream::{EventPing, next_ping};
 #[cfg(test)]
 #[path = "api_tests.rs"]
 mod api_tests;

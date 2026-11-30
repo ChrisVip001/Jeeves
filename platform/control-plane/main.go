@@ -79,7 +79,7 @@ func configure(ctx context.Context) (*plane, error) {
 	}
 	p := &plane{registry: registry{db, box}, gatewayKey: auth, quota: quota, desktopKey: cloudkit.MAC([]byte(key), "jeeves-desktop-v1"),
 		probe:     &http.Client{Timeout: 3 * time.Second, CheckRedirect: cloudkit.RejectRedirect},
-		modelHTTP: &http.Client{CheckRedirect: cloudkit.RejectRedirect}}
+		modelHTTP: &http.Client{CheckRedirect: cloudkit.RejectRedirect, Transport: modelTransport()}}
 	if fixed := os.Getenv("CP_TEST_RUNTIME_URL"); dev && fixed != "" {
 		u, err := cloudkit.Origin(fixed)
 		p.fixedTenant = os.Getenv("CP_TEST_TENANT")

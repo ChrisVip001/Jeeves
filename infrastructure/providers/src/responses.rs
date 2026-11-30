@@ -19,7 +19,8 @@ pub struct Client {
 impl Client {
     pub fn new(api_key: &str, base_url: Option<&str>, timeout: Duration, max_retries: u32) -> Self {
         let http = reqwest::Client::builder()
-            .timeout(timeout)
+            .connect_timeout(crate::connect_timeout(timeout))
+            .read_timeout(timeout)
             .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none())
             .build()

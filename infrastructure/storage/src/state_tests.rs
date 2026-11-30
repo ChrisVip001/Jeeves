@@ -1490,3 +1490,27 @@ async fn migration_0002_rewrites_a_stored_feishu_delivery_into_a_connector_deliv
     );
     pool.close().await;
 }
+
+#[tokio::test]
+async fn run_and_turn_lookups_use_an_index() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let pool = crate::open(&dir.path().join("state.db")).await?;
+    for query in [
+        "SELECT COUNT(*) FROM tool_operations WHERE run_id = 'r' AND status = 'intent'",
+        "SELECT id FROM tool_operations WHERE run_id = 'r' AND tool = 'fetch_url'",
+        "SELECT id FROM agent_tasks WHERE current_turn_id = 't'",
+    ] {
+        let plan: Vec<(i64, i64, i64, String)> =
+            sqlx::query_as(&format!("EXPLAIN QUERY PLAN {query}"))
+                .fetch_all(&pool)
+                .await?;
+        let detail: Vec<&str> = plan.iter().map(|row| row.3.as_str()).collect();
+        assert!(
+            detail
+                .iter()
+                .any(|d| d.contains("USING") && d.contains("INDEX")),
+            "{query} scans the whole table: {detail:?}"
+        );
+    }
+    Ok(())
+}

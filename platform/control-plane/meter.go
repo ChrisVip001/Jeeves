@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -168,8 +169,10 @@ func (p *plane) model(w http.ResponseWriter, r *http.Request) {
 	}()
 	link := *p.provider
 	link.Path = "/v1/messages"
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), modelCallCeiling)
 	defer cancel()
+	idle := time.AfterFunc(modelIdleTimeout, cancel)
+	defer idle.Stop()
 	req, err := http.NewRequestWithContext(ctx, "POST", link.String(), bytes.NewReader(body))
 	if err != nil {
 		actual = 0
@@ -189,6 +192,7 @@ func (p *plane) model(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer result.Body.Close()
+	idle.Reset(modelIdleTimeout)
 	content := result.Header.Get("Content-Type")
 	w.Header().Set("Content-Type", content)
 	w.Header().Set("Cache-Control", "no-store")
@@ -203,6 +207,7 @@ func (p *plane) model(w http.ResponseWriter, r *http.Request) {
 		reader := bufio.NewReaderSize(result.Body, 64<<10)
 		for {
 			line, readErr := reader.ReadSlice('\n')
+			idle.Reset(modelIdleTimeout)
 			if len(line) > 0 {
 				if _, err := w.Write(line); err != nil {
 					return
@@ -267,4 +272,20 @@ func (u *usage) feed(data []byte) bool {
 	}
 	u.completed = u.completed || frame.Type == "message_stop"
 	return true
+}
+
+// A streamed reply is bounded by how long it may go silent, not by how long it runs: a long
+// answer that keeps sending is not cut off (and then re-billed by the Runtime's retry). The
+// ceiling only stops a stream that trickles forever.
+const (
+	modelIdleTimeout = 2 * time.Minute
+	modelCallCeiling = 30 * time.Minute
+)
+
+func modelTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	transport.TLSHandshakeTimeout = 10 * time.Second
+	transport.ResponseHeaderTimeout = modelIdleTimeout
+	return transport
 }

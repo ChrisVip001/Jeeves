@@ -23,6 +23,7 @@ import type {
   ApprovalRequestedNotification,
   SessionPermissionResponse,
 } from "./protocol";
+import { whileVisible } from "./poll.ts";
 export const webTasks = useTasks({
   browser: {
     list: (sessionId) =>
@@ -171,15 +172,15 @@ export function connectTasks(): () => void {
   void refreshExecutor();
   void catchUpTaskEvents();
   syncPermission();
-  const poll = setInterval(() => {
+  const stopPolling = whileVisible(5000, () => {
     syncPermission();
     void refreshExecutor();
     void webTasks.refresh();
     void catchUpTaskEvents();
-  }, 5000);
+  });
   return () => {
     abort.abort();
-    clearInterval(poll);
+    stopPolling();
     clearTimeout(retry);
     wake?.();
   };

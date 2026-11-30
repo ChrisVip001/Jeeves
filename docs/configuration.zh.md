@@ -236,7 +236,7 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 |---|---|---|
 | `JEEVES_HOME` | `./.jeeves` | 状态目录：state.db、SOUL.md、skills/、traces/、outbox/、mcp.json、settings.json |
 | `JEEVES_PROVIDER` | `anthropic` | 模型厂商：anthropic / openai / deepseek / gemini / kimi / glm / minimax / xai / openrouter / opencode_zen / opencode_go / ollama。**只**是一套都没配时的兜底（本地模型靠它零配置起步）；真正的模型与密钥在 `<home>/models.json` |
-| `JEEVES_LLM_TIMEOUT` | `120` | 单次模型调用超时（秒） |
+| `JEEVES_LLM_TIMEOUT` | `120` | 模型调用允许无响应的秒数（连接阶段，或两段流式数据之间）；持续输出的回复不会被截断。连接阶段最多 30 秒 |
 | `JEEVES_LLM_RETRIES` | `2` | 429/5xx/网络抖动时重试几次 —— 指数退避（500ms 起、单次上限 8s、总预算 30s），**每次必发通知**，绝不换厂商；`0` 关闭 |
 | `JEEVES_THINKING_BUDGET` | `0` | 为 Anthropic Messages 主模型设置思考方式。`0` 使用模型默认值。当预算至少为 1024 且低于本次请求的输出额度时，支持手动思考的模型使用设定的预算，Claude 5.5 和 MiniMax M3 系列使用自适应思考。思考计入输出。 |
 | `JEEVES_GOAL_MAX_ROUNDS` | `5` | 一个目标最多自动续几轮。超了就置 `round-limit` 并如实说明没完成 —— 不伪装完成、也不清掉目标 |

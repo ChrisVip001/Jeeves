@@ -168,3 +168,24 @@ async fn existing_memory_can_be_projected_without_a_model() {
     );
     assert_eq!(pending.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn a_hand_edit_after_a_quiet_tick_is_still_taken() {
+    let (deps, home, resolved) = fixtures("worker_quiet_then_edit").await;
+    *resolved.write().unwrap() = None;
+    let (fact, _) = deps
+        .facts
+        .add("alex", "prefers tea", "user", "user")
+        .await
+        .unwrap();
+    let mut last = Default::default();
+    let pending = std::sync::atomic::AtomicI32::new(0);
+    super::run_once(&deps, &pending, &mut last).await.unwrap();
+    super::run_once(&deps, &pending, &mut last).await.unwrap();
+    let page = home.join("memory/alex.md");
+    let text = std::fs::read_to_string(&page).unwrap();
+    std::fs::write(&page, text.replace("prefers tea", "prefers green tea")).unwrap();
+    super::run_once(&deps, &pending, &mut last).await.unwrap();
+    let row = deps.facts.get(fact.id).await.unwrap().unwrap();
+    assert_eq!(row.content, "prefers green tea");
+}

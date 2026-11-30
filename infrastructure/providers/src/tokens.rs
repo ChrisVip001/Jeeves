@@ -11,6 +11,9 @@
 //!
 //! The vocabulary is compiled into the binary (`cl100k_base_singleton`); no network, no files.
 
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use crate::{ContentBlock, Message, ToolSchema};
 
 /// Fixed overhead per message (role, separators, etc.). A rough guess, not exact.
@@ -72,6 +75,79 @@ fn estimate_message(message: &Message) -> usize {
                 ContentBlock::Image { data, .. } => (data.len() * 3 / 4 / 256).clamp(200, 8_000),
             })
             .sum::<usize>()
+}
+
+/// Per-turn memo of message and tool estimates, keyed by content.
+///
+/// A loop iteration re-estimates the whole history while only its tail is new; encoding
+/// dominates that cost, and hashing a message is far cheaper than encoding it. Keys are
+/// content fingerprints, so trimmed, compacted or edited messages miss and are re-encoded.
+#[derive(Default)]
+pub struct TokenCache {
+    messages: HashMap<u64, usize>,
+    tools: Option<(u64, usize)>,
+    encoded: usize,
+}
+
+impl TokenCache {
+    /// Same value as [`estimate_messages`].
+    pub fn messages(&mut self, messages: &[Message]) -> usize {
+        messages
+            .iter()
+            .map(|message| {
+                let key = fingerprint(message);
+                *self.messages.entry(key).or_insert_with(|| {
+                    self.encoded += 1;
+                    estimate_message(message)
+                })
+            })
+            .sum()
+    }
+
+    /// Same value as [`estimate_tools`].
+    pub fn tools(&mut self, tools: &[ToolSchema]) -> usize {
+        let mut hasher = DefaultHasher::new();
+        for tool in tools {
+            tool.name.hash(&mut hasher);
+            tool.description.hash(&mut hasher);
+            tool.input_schema.to_string().hash(&mut hasher);
+        }
+        let key = hasher.finish();
+        match self.tools {
+            Some((cached, size)) if cached == key => size,
+            _ => {
+                let size = estimate_tools(tools);
+                self.tools = Some((key, size));
+                size
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn encoded(&self) -> usize {
+        self.encoded
+    }
+}
+
+fn fingerprint(message: &Message) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (message.role as u8).hash(&mut hasher);
+    for block in &message.content {
+        match block {
+            ContentBlock::ContinuationRoute { route } => (0u8, route).hash(&mut hasher),
+            ContentBlock::OpenAiReasoning { text } => (1u8, text).hash(&mut hasher),
+            ContentBlock::ResponseItem { item } => (2u8, item.to_string()).hash(&mut hasher),
+            ContentBlock::Thinking { thinking, .. } => (3u8, thinking).hash(&mut hasher),
+            ContentBlock::RedactedThinking { data } => (4u8, data.len()).hash(&mut hasher),
+            ContentBlock::Text { text } => (5u8, text).hash(&mut hasher),
+            ContentBlock::ToolUse { name, input, .. } => {
+                (6u8, name, input.to_string()).hash(&mut hasher)
+            }
+            ContentBlock::ToolResult { content, .. } => (7u8, content).hash(&mut hasher),
+            ContentBlock::Image { data, .. } => (8u8, data.len()).hash(&mut hasher),
+        }
+    }
+    hasher.finish()
 }
 
 use tiktoken_rs::cl100k_base_singleton;

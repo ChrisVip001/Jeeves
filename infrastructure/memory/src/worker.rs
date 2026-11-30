@@ -59,7 +59,7 @@ impl MemoryWorker {
         });
 
         let handle = tokio::spawn(async move {
-            let mut last_projection = None;
+            let mut last_tick = LastTick::default();
             loop {
                 tokio::select! {
                     _ = wake.notified() => {}
@@ -68,7 +68,7 @@ impl MemoryWorker {
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
-                if let Err(error) = run_once(&deps, &pending, &mut last_projection).await {
+                if let Err(error) = run_once(&deps, &pending, &mut last_tick).await {
                     eprintln!(
                         "(jeeves) memory work failed; persistent state retained for retry or restart: {error:#}"
                     );
@@ -125,11 +125,7 @@ impl Drop for MemoryWorker {
     }
 }
 
-async fn run_once(
-    deps: &Deps,
-    pending: &AtomicI32,
-    last_projection: &mut Option<String>,
-) -> anyhow::Result<()> {
+async fn run_once(deps: &Deps, pending: &AtomicI32, last: &mut LastTick) -> anyhow::Result<()> {
     let turn_id = deps.meter.new_turn_id();
     let resolved = {
         let guard = deps
@@ -182,6 +178,11 @@ async fn run_once(
     {
         eprintln!("(jeeves) memory tidy failed (facts and pages are intact): {error:#}");
     }
+    let pages = page_fingerprint(&bundle).await?;
+    let projection = projection_digest(deps).await?;
+    if last.pages.as_ref() == Some(&pages) && last.projection.as_ref() == Some(&projection) {
+        return Ok(());
+    }
     match crate::mirror::reindex_from_pages(&deps.facts, &bundle).await {
         Ok(0) => {}
         Ok(restored) => {
@@ -203,7 +204,8 @@ async fn run_once(
     }
 
     let projection = projection_digest(deps).await?;
-    if last_projection.as_deref() == Some(projection.as_str()) {
+    if last.projection.as_deref() == Some(projection.as_str()) {
+        last.pages = Some(page_fingerprint(&bundle).await?);
         return Ok(());
     }
     let mut projection_ok = true;
@@ -230,9 +232,53 @@ async fn run_once(
         }
     }
     if projection_ok {
-        *last_projection = Some(projection);
+        last.projection = Some(projection);
+        last.pages = Some(page_fingerprint(&bundle).await?);
     }
     Ok(())
+}
+
+/// What the previous heartbeat left behind. When neither the page files nor the facts changed
+/// since then, restoring from pages, syncing hand edits and mirroring are all no-ops, so an idle
+/// tick stops after two cheap reads instead of parsing every page against the database.
+#[derive(Default)]
+pub(crate) struct LastTick {
+    pages: Option<String>,
+    projection: Option<String>,
+}
+
+/// Name, size and modification time of every file in the memory directory, off the async
+/// threads. Any hand edit, added or removed page changes it.
+async fn page_fingerprint(bundle: &crate::bundle::Bundle) -> anyhow::Result<String> {
+    let root = bundle.root().to_path_buf();
+    tokio::task::spawn_blocking(move || -> anyhow::Result<String> {
+        let mut entries = Vec::new();
+        match std::fs::read_dir(&root) {
+            Ok(dir) => {
+                for entry in dir {
+                    let entry = entry?;
+                    let meta = entry.metadata()?;
+                    let modified = meta
+                        .modified()?
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_nanos();
+                    entries.push((
+                        entry.file_name().to_string_lossy().into_owned(),
+                        meta.len(),
+                        modified,
+                    ));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        entries.sort();
+        Ok(jeeves_state::ledger::digest_of(&serde_json::to_vec(
+            &entries,
+        )?))
+    })
+    .await?
 }
 
 async fn projection_digest(deps: &Deps) -> anyhow::Result<String> {

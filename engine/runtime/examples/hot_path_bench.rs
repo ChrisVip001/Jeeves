@@ -90,8 +90,9 @@ fn ms(duration: Duration) -> f64 {
 }
 
 /// The CPU work `run_inner` repeats each iteration before the model call:
-/// two history clones, a full-history token estimate and a tool-schema estimate.
-fn loop_iteration(rounds: usize) -> (f64, f64, f64, f64) {
+/// two history clones, a full-history token estimate and a tool-schema estimate. The last
+/// column is the same estimate through `TokenCache` with one new round since the last call.
+fn loop_iteration(rounds: usize) -> (f64, f64, f64, f64, f64) {
     let messages = history(rounds);
     let tools = schemas();
     let clones = median(15, || {
@@ -110,7 +111,19 @@ fn loop_iteration(rounds: usize) -> (f64, f64, f64, f64) {
             &messages[messages.len() - 2..],
         ));
     });
-    (ms(clones), ms(estimate), ms(tool_estimate), ms(tail))
+    let mut cache = jeeves_provider::tokens::TokenCache::default();
+    cache.messages(&messages[..messages.len() - 2]);
+    cache.tools(&tools);
+    let cached = median(15, || {
+        std::hint::black_box(cache.messages(&messages) + cache.tools(&tools));
+    });
+    (
+        ms(clones),
+        ms(estimate),
+        ms(tool_estimate),
+        ms(tail),
+        ms(cached),
+    )
 }
 
 async fn checkpoint_write(pool: &sqlx::SqlitePool, rounds: usize, turn: &str) -> (f64, f64, usize) {
@@ -222,17 +235,23 @@ async fn main() {
 
     println!("== Per-iteration CPU before each model call (median ms)");
     println!(
-        "{:>6} {:>10} {:>12} {:>12} {:>12} {:>12}",
-        "rounds", "history", "2x clone", "full estimate", "tool estimate", "tail estimate"
+        "{:>6} {:>10} {:>12} {:>12} {:>12} {:>12} {:>14}",
+        "rounds",
+        "history",
+        "2x clone",
+        "full estimate",
+        "tool estimate",
+        "tail estimate",
+        "cached estimate"
     );
     let mut per_round = Vec::new();
     for rounds in [10, 25, 50, 100] {
-        let (clones, estimate, tools, tail) = loop_iteration(rounds);
+        let (clones, estimate, tools, tail, cached) = loop_iteration(rounds);
         let bytes = serde_json::to_string(&history(rounds))
             .expect("serialize")
             .len();
         println!(
-            "{rounds:>6} {:>8}KB {clones:>12.3} {estimate:>12.3} {tools:>12.3} {tail:>12.3}",
+            "{rounds:>6} {:>8}KB {clones:>12.3} {estimate:>12.3} {tools:>12.3} {tail:>12.3} {cached:>14.3}",
             bytes / 1024
         );
         per_round.push((rounds, clones + estimate + tools, tail));

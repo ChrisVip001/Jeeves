@@ -504,6 +504,13 @@ async fn run_inner(
     };
     let mut tool_calls: Vec<ToolOutcome> = Vec::new();
     let mut last_estimate = 0usize;
+    let mut token_cache = jeeves_provider::tokens::TokenCache::default();
+    let system_tokens = jeeves_provider::tokens::estimate_text(&turn.system)
+        + turn
+            .system_prefix
+            .as_deref()
+            .map(jeeves_provider::tokens::estimate_text)
+            .unwrap_or(0);
     let mut last_observed = 0usize;
     let mut sent_len = 0usize;
     let mut guard = StallGuard::new();
@@ -595,7 +602,7 @@ async fn run_inner(
             jeeves_provider::tokens::estimate_messages(revision_message.as_slice());
         if let Some(compacted) = context_budget
             .map(|budget| budget.saturating_sub(revision_tokens))
-            .filter(|limit| jeeves_provider::tokens::estimate_messages(&request_messages) > *limit)
+            .filter(|limit| token_cache.messages(&request_messages) > *limit)
             .and_then(|limit| projection::compact(&request_messages, active_from, limit))
         {
             if !compaction_reported {
@@ -607,22 +614,14 @@ async fn run_inner(
             request_messages = compacted;
             projected = true;
         }
-        let system_tokens = jeeves_provider::tokens::estimate_text(&turn.system)
-            + turn
-                .system_prefix
-                .as_deref()
-                .map(jeeves_provider::tokens::estimate_text)
-                .unwrap_or(0);
         let mut schemas = turn.operations.gateway.schemas();
         let next_input = if projected {
-            jeeves_provider::tokens::estimate_messages(&request_messages)
+            token_cache.messages(&request_messages)
                 + revision_tokens
                 + system_tokens
-                + jeeves_provider::tokens::estimate_tools(&schemas)
+                + token_cache.tools(&schemas)
         } else {
-            let appended = jeeves_provider::tokens::estimate_messages(
-                messages.get(sent_len..).unwrap_or_default(),
-            );
+            let appended = token_cache.messages(messages.get(sent_len..).unwrap_or_default());
             budget::next_input_tokens(last_observed, appended, last_estimate)
         };
         let out_of_tokens = budget::should_wrap_up(turn.token_budget, spent, next_input);
@@ -657,9 +656,8 @@ async fn run_inner(
                     }],
                 });
             }
-            last_estimate = jeeves_provider::tokens::estimate_messages(&model_messages)
-                + system_tokens
-                + jeeves_provider::tokens::estimate_tools(&schemas);
+            last_estimate =
+                token_cache.messages(&model_messages) + system_tokens + token_cache.tools(&schemas);
             let fitted = budget::fit_output(turn.max_tokens, turn.context_window, last_estimate);
             let max_tokens = token_ceiling.map_or(fitted, |cap| {
                 let remaining = cap.saturating_sub(spent).saturating_sub(last_estimate);
@@ -679,13 +677,13 @@ async fn run_inner(
                 Some(Err(error))
                     if error.is_context_overflow() && (iterations > 0 || turn.resume.is_some()) =>
                 {
-                    let budget = jeeves_provider::tokens::estimate_messages(&request_messages) / 2;
+                    let current = token_cache.messages(&request_messages);
+                    let budget = current / 2;
                     let compacted = (!recovered_overflow)
                         .then(|| projection::compact(&messages, active_from, budget))
                         .flatten()
                         .filter(|projection| {
-                            jeeves_provider::tokens::estimate_messages(projection)
-                                < jeeves_provider::tokens::estimate_messages(&request_messages)
+                            jeeves_provider::tokens::estimate_messages(projection) < current
                         });
                     let Some(compacted) = compacted else {
                         break None;

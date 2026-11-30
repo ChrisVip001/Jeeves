@@ -1,5 +1,6 @@
 
 import { followEvents, type EventPing } from "./api";
+import { reconnectDelay } from "./poll.ts";
 
 export interface SyncHandlers {
   /** Coalesced activity: pull /api/data (and the open session) again. */
@@ -30,12 +31,17 @@ export function startSync(handlers: SyncHandlers): void {
   };
 
   void (async () => {
+    let failures = 0;
     for (;;) {
+      failures += 1;
       try {
-        for await (const ping of followEvents()) knock(ping);
+        for await (const ping of followEvents()) {
+          failures = 0;
+          knock(ping);
+        }
       } catch {
       }
-      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await new Promise((resolve) => setTimeout(resolve, reconnectDelay(failures)));
     }
   })();
 }

@@ -90,7 +90,7 @@ app-server are passed back verbatim as the protocol's `ErrorObject`.
 | Capabilities | `/api/skills` (+ `install`, `remove`, `stats`), `/api/mcp` (+ `save`, `remove`), `/api/schedules/jobs`, `/api/schedules/save\|remove`, `/api/vault` (+ `remove`) |
 | Memory center | `GET /api/ledger/turns`, `/api/ledger/turn`, `/api/memory/index`, `/api/memory/page`, `/api/context`, `POST /api/compact`, `POST /api/memory/remember` |
 | Files | `POST /api/upload` (single octet-stream, 20 MB), `GET /api/fs`, `POST /api/fs/mkdir`, `GET/POST /api/fs/recents` |
-| Sync | `GET /api/events` (SSE of pings: kind, turn id, session id), `GET /api/notifications` (full notification SSE) |
+| Sync | `GET /api/events` (SSE of pings: kind, turn id, session id; a `lagged` ping tells a subscriber that fell behind to re-pull), `GET /api/notifications` (full notification SSE) |
 | Connections | `GET/POST /api/connections/lark`, `POST /api/connections/lark/claim`, `POST /api/gateway/rpc` |
 
 `/api/interaction` subscribes before sending `interaction/start`, so no early notification is lost. SSE is one-way server to browser; sending a
@@ -137,7 +137,7 @@ Vue and Vite build the workbench and account pages into `clients/web/dist/`. The
 |---|---|
 | `main.ts`, `WebControls.vue`, `workspace.ts` | Mount the Vue controls and run the page controller |
 | `api.ts`, `hosted.ts` | Typed workspace requests use the gateway session cookie. Expired sessions return to sign-in. Streams use the shared SSE parser. |
-| `sync.ts` | Holds `/api/events` open, coalesces pings within 500 ms into one refresh, reconnects forever; a 15 s poll (`POLL_MS`) backs it up |
+| `sync.ts` | Holds `/api/events` open, coalesces pings within 500 ms into one refresh, reconnects forever with a backoff from 3 s doubling to 60 s; a 15 s poll (`POLL_MS`) backs it up and, like the 5 s task poll, pauses while the tab is hidden and catches up once when it is shown (`poll.ts`) |
 | `render.ts`, `timeline.ts`, `tasks.ts` | DOM construction without HTML strings |
 | `markdown.ts` | Hand-written Markdown renderer that builds DOM nodes for model replies; no third-party parser |
 | `ui/` | Shared components: `SetupWizard`, `SettingsPanel`, `TaskCenter`, `BrowserPanel`, `WorkspacePicker`, `AttachmentPicker`, with composables `useTasks` and `useBrowsers` |

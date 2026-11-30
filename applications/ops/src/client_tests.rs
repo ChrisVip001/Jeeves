@@ -226,3 +226,28 @@ async fn a_departed_server_wakes_the_pending_requests() {
     assert_eq!(error.code, codes::INTERNAL_ERROR);
     assert!(error.message.contains("app-server"), "{}", error.message);
 }
+
+#[tokio::test]
+async fn a_request_the_app_server_never_answers_fails_after_its_deadline() {
+    let (app, mut fake) = fake();
+    let app = Arc::new(app.with_request_timeout(std::time::Duration::from_millis(100)));
+    let quick = spawn_call(&app, "session/list");
+    let _ = fake.next_request().await;
+    let error = tokio::time::timeout(std::time::Duration::from_secs(2), quick)
+        .await
+        .expect("a bounded request must not hang")
+        .unwrap()
+        .expect_err("no answer is an error");
+    assert!(error.message.contains("session/list"), "{}", error.message);
+    assert!(app.pending().is_empty(), "the timed-out entry is released");
+
+    let turn = spawn_call(&app, "turn/start");
+    let request = fake.next_request().await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(
+        !turn.is_finished(),
+        "a turn is not cut off by the request deadline"
+    );
+    fake.respond(&request["id"], json!({"finished":true})).await;
+    assert_eq!(turn.await.unwrap().unwrap()["finished"], true);
+}

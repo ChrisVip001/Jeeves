@@ -116,6 +116,38 @@ async fn latest_cursor(app: &AppServer) -> Option<i32> {
     Some(page.latest_cursor)
 }
 
+/// The next ping for one subscriber. A subscriber that fell behind the broadcast buffer
+/// gets a `lagged` ping, so its view pulls fresh state instead of silently missing changes.
+pub(crate) async fn next_ping(
+    rx: &mut tokio::sync::broadcast::Receiver<ServerNotification>,
+    app: &AppServer,
+) -> Option<EventPing> {
+    loop {
+        match rx.recv().await {
+            Ok(notification) => {
+                if let Some(mut ping) = EventPing::of(&notification) {
+                    if ping.kind.starts_with("task") {
+                        ping.cursor = latest_cursor(app).await;
+                    }
+                    return Some(ping);
+                }
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
+                eprintln!(
+                    "(jeeves) an /api/events subscriber fell {missed} notifications behind; telling it to resync"
+                );
+                return Some(EventPing {
+                    kind: "lagged",
+                    turn_id: None,
+                    session_id: None,
+                    cursor: None,
+                });
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+        }
+    }
+}
+
 /// `GET /api/events` — one SSE channel of pings for this session's app-server.
 ///
 /// Every open view (another tab, the desktop shell) holds one, so a turn started in one view
@@ -124,20 +156,8 @@ pub async fn events(Extension(app): Extension<Arc<AppServer>>) -> Response {
     let stopping = app.stopping();
     let rx = app.subscribe();
     let stream = futures_util::stream::unfold((rx, app), |(mut rx, app)| async move {
-        loop {
-            match rx.recv().await {
-                Ok(notification) => {
-                    if let Some(mut ping) = EventPing::of(&notification) {
-                        if ping.kind.starts_with("task") {
-                            ping.cursor = latest_cursor(&app).await;
-                        }
-                        return Some((ping, (rx, app)));
-                    }
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
-            }
-        }
+        let ping = next_ping(&mut rx, &app).await?;
+        Some((ping, (rx, app)))
     })
     .map(|ping| {
         Ok::<_, std::convert::Infallible>(

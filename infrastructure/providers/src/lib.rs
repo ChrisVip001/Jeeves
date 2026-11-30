@@ -236,6 +236,13 @@ impl CreateResponse {
 
 /// Keep at most `max` characters of `text`, appending `…` when something was cut. Counts
 /// characters, not bytes, so a Chinese character is never split.
+/// `JEEVES_LLM_TIMEOUT` bounds how long a model call may go **silent**, not how long it may
+/// run: a streamed reply that keeps sending tokens is never cut off, so a long answer is not
+/// truncated and then re-billed by a retry. Connecting gets the same bound, capped at 30 s.
+pub(crate) fn connect_timeout(timeout: Duration) -> Duration {
+    timeout.min(Duration::from_secs(30))
+}
+
 pub fn truncate_chars(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         text.to_string()
@@ -683,7 +690,8 @@ fn resolve_transport(
 
     let builder = reqwest::Client::builder()
         .retry(reqwest::retry::never())
-        .timeout(timeout)
+        .connect_timeout(crate::connect_timeout(timeout))
+        .read_timeout(timeout)
         .redirect(reqwest::redirect::Policy::none());
     let max_retries = if single_destination {
         0

@@ -43,6 +43,7 @@ import { queuedTasks } from "./task-queued";
 import { taskOperationForm, chatOperationForm } from "./task-operation";
 import { taskInputForm } from "./task-input";
 import { startSync } from "./sync";
+import { whileVisible } from "./poll.ts";
 import { catchUpTaskEvents } from "./tasks";
 import {
   compactSession,
@@ -904,13 +905,13 @@ export async function boot(mountControls: () => void): Promise<void> {
 
 
   refreshOnReturn();
-  setInterval(() => {
+  whileVisible(POLL_MS, () => {
     if (!busy) {
       void refresh();
       void syncTurns();
       void appendTaskNotices();
     }
-  }, POLL_MS);
+  });
 
   startSync({
     onActivity: (ping) => {
