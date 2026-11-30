@@ -182,6 +182,31 @@ def check_host_product_boundary() -> None:
                 )
 
 
+def check_assistant_host_seam() -> None:
+    """The assistant reaches the host only through AssistantHost and EventOutlet, never Server."""
+    pattern = re.compile(r"\b(?:Server|EventSink)\b")
+    product = ROOT / "applications/assistant/src"
+    for src in sorted(product.rglob("*.rs")):
+        if src.name.endswith("tests.rs") or "tests" in src.parts:
+            continue
+        depth, skipping, opened = 0, False, False
+        for lineno, line in enumerate(src.read_text(encoding="utf-8").splitlines(), 1):
+            if skipping:
+                depth += line.count("{") - line.count("}")
+                opened = opened or "{" in line
+                if (opened and depth <= 0) or (not opened and line.rstrip().endswith(";")):
+                    skipping = False
+                continue
+            if line.strip() == "#[cfg(test)]":
+                depth, skipping, opened = 0, True, False
+                continue
+            if pattern.search(line):
+                errors.append(
+                    f"{rel(src)}:{lineno}: the assistant names the concrete host. "
+                    "Take `&dyn AssistantHost` / `&dyn EventOutlet` instead."
+                )
+
+
 def check_host_exports() -> None:
     """engine-host lists its public surface; a glob re-export would make every module public API."""
     lib = ROOT / "applications/engine-host/src/lib.rs"
@@ -295,6 +320,7 @@ def main() -> None:
     check_minimal_engine()
     check_round_storage()
     check_host_product_boundary()
+    check_assistant_host_seam()
     check_host_exports()
     check_sql_baseline()
     check_platform_cfg()

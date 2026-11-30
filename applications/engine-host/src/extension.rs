@@ -1,6 +1,6 @@
 //! The contract the JSON-RPC host mounts at boot.
-use crate::host::AssistantHost;
-use crate::{EventSink, Server, headless};
+use crate::headless;
+use crate::host::{AssistantHost, EventOutlet};
 use jeeves_protocol::{
     ApprovalPendingResponse, ApprovalRespondParams, ApprovalRespondResponse, ErrorObject,
     ReceiptApproval, RequestId, SessionNewResponse, TurnStartParams, TurnStartedNotification,
@@ -15,10 +15,11 @@ use tokio::task::JoinHandle;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-pub trait AssistantExtension<H: AssistantHost>: Send + Sync {
-    fn start_completion_delivery(&self, _host: &H) {}
+/// Boot recovery and the background workers the product layer runs beside the host.
+pub trait BackgroundExtension: Send + Sync {
+    fn start_completion_delivery(&self, _host: &dyn AssistantHost) {}
 
-    fn flush_completions<'a>(&'a self, _host: &'a H) -> BoxFuture<'a, ()> {
+    fn flush_completions<'a>(&'a self, _host: &'a dyn AssistantHost) -> BoxFuture<'a, ()> {
         Box::pin(async {})
     }
 
@@ -36,7 +37,7 @@ pub trait AssistantExtension<H: AssistantHost>: Send + Sync {
 
     fn responsibility<'a>(
         &'a self,
-        _host: &'a H,
+        _host: &'a dyn AssistantHost,
         _method: &'a str,
         _params: Option<&'a Value>,
     ) -> BoxFuture<'a, Result<Option<Value>, ErrorObject>> {
@@ -46,57 +47,24 @@ pub trait AssistantExtension<H: AssistantHost>: Send + Sync {
     fn responsibility_worker(
         &self,
         _host: Box<dyn AssistantHost>,
-        _sink: Box<dyn crate::host::EventOutlet>,
+        _sink: Box<dyn EventOutlet>,
         _drain: watch::Receiver<bool>,
     ) -> JoinHandle<anyhow::Result<()>> {
         tokio::spawn(async { Ok(()) })
     }
+}
 
+/// The main conversation: its session, turn entry, receipts and approval questions.
+pub trait ConversationExtension: Send + Sync {
     fn prepare_main_chat_tools(
         &self,
-        _server: &Server,
+        _server: &dyn AssistantHost,
         _tools: &mut ToolRegistry,
         _turn_id: &str,
         _message: &str,
         _channel_chat: bool,
     ) {
     }
-
-    fn document_owns<'a>(
-        &'a self,
-        _server: &'a Server,
-        _id: &'a str,
-    ) -> BoxFuture<'a, anyhow::Result<bool>> {
-        Box::pin(async { Ok(false) })
-    }
-
-    fn document_resume<'a>(
-        &'a self,
-        _server: &'a Server,
-        _sink: &'a EventSink,
-        _row: &'a TaskRow,
-    ) -> BoxFuture<'a, anyhow::Result<()>> {
-        Box::pin(async { Ok(()) })
-    }
-
-    fn document_cancel<'a>(
-        &'a self,
-        _server: &'a Server,
-        _sink: &'a EventSink,
-        _row: &'a TaskRow,
-    ) -> BoxFuture<'a, anyhow::Result<()>> {
-        Box::pin(async { Ok(()) })
-    }
-
-    fn document_activate_goal<'a>(
-        &'a self,
-        _server: &'a Server,
-        _row: &'a TaskRow,
-    ) -> BoxFuture<'a, anyhow::Result<bool>> {
-        Box::pin(async { Ok(false) })
-    }
-
-    fn document_kick(&self, _server: &Server, _sink: &EventSink, _id: &str) {}
 
     fn main_session_id(&self) -> &'static str {
         headless::MAIN_SESSION
@@ -112,7 +80,7 @@ pub trait AssistantExtension<H: AssistantHost>: Send + Sync {
 
     fn handoff_committed_result<'a>(
         &'a self,
-        _server: &'a Server,
+        _server: &'a dyn AssistantHost,
         _row: &'a CheckpointRow,
         _id: &'a str,
         _input: Value,
@@ -122,8 +90,8 @@ pub trait AssistantExtension<H: AssistantHost>: Send + Sync {
 
     fn interaction_started<'a>(
         &'a self,
-        server: &'a Server,
-        sink: &'a EventSink,
+        server: &'a dyn AssistantHost,
+        sink: &'a dyn EventOutlet,
         notification: TurnStartedNotification,
     ) -> BoxFuture<'a, Result<(), ErrorObject>> {
         Box::pin(headless::started(server, sink, notification))
@@ -131,7 +99,7 @@ pub trait AssistantExtension<H: AssistantHost>: Send + Sync {
 
     fn interaction_started_tasks<'a>(
         &'a self,
-        _server: &'a Server,
+        _server: &'a dyn AssistantHost,
         _session_id: &'a str,
         _turn_id: &'a str,
     ) -> BoxFuture<'a, Result<Vec<String>, ErrorObject>> {
@@ -140,10 +108,10 @@ pub trait AssistantExtension<H: AssistantHost>: Send + Sync {
 
     fn submit_main<'a>(
         &'a self,
-        server: &'a Server,
+        server: &'a dyn AssistantHost,
         params: TurnStartParams,
         id: RequestId,
-        sink: &'a EventSink,
+        sink: &'a dyn EventOutlet,
     ) -> BoxFuture<'a, Result<(), ErrorObject>> {
         Box::pin(headless::submit_main(server, params, id, sink))
     }
@@ -157,8 +125,8 @@ pub trait AssistantExtension<H: AssistantHost>: Send + Sync {
 
     fn main_session<'a>(
         &'a self,
-        server: &'a Server,
-        sink: &'a EventSink,
+        server: &'a dyn AssistantHost,
+        sink: &'a dyn EventOutlet,
     ) -> BoxFuture<'a, Result<SessionNewResponse, ErrorObject>> {
         Box::pin(headless::main_session(server, sink))
     }
@@ -169,7 +137,7 @@ pub trait AssistantExtension<H: AssistantHost>: Send + Sync {
 
     fn approvals_list<'a>(
         &'a self,
-        server: &'a Server,
+        server: &'a dyn AssistantHost,
         session: &'a str,
     ) -> BoxFuture<'a, Result<ApprovalPendingResponse, ErrorObject>> {
         Box::pin(headless::approvals_list(server, session))
@@ -177,16 +145,58 @@ pub trait AssistantExtension<H: AssistantHost>: Send + Sync {
 
     fn approvals_answer<'a>(
         &'a self,
-        server: &'a Server,
-        sink: &'a EventSink,
+        server: &'a dyn AssistantHost,
+        sink: &'a dyn EventOutlet,
         params: &'a ApprovalRespondParams,
     ) -> BoxFuture<'a, Result<ApprovalRespondResponse, ErrorObject>> {
         Box::pin(headless::approvals_answer(server, sink, params))
     }
+}
 
+/// Document-delivery tasks the product layer owns end to end.
+pub trait DocumentExtension: Send + Sync {
+    fn document_owns<'a>(
+        &'a self,
+        _server: &'a dyn AssistantHost,
+        _id: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(async { Ok(false) })
+    }
+
+    fn document_resume<'a>(
+        &'a self,
+        _server: &'a dyn AssistantHost,
+        _sink: &'a dyn EventOutlet,
+        _row: &'a TaskRow,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn document_cancel<'a>(
+        &'a self,
+        _server: &'a dyn AssistantHost,
+        _sink: &'a dyn EventOutlet,
+        _row: &'a TaskRow,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn document_activate_goal<'a>(
+        &'a self,
+        _server: &'a dyn AssistantHost,
+        _row: &'a TaskRow,
+    ) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(async { Ok(false) })
+    }
+
+    fn document_kick(&self, _server: &dyn AssistantHost, _sink: &dyn EventOutlet, _id: &str) {}
+}
+
+/// Research packs, evidence scopes and source checks.
+pub trait EvidenceExtension: Send + Sync {
     fn resolve_evidence_scope<'a>(
         &'a self,
-        _server: &'a Server,
+        _server: &'a dyn AssistantHost,
         _run_id: &'a str,
         _home: &'a std::path::Path,
         _tools: &'a ToolRegistry,
@@ -249,6 +259,20 @@ pub trait AssistantExtension<H: AssistantHost>: Send + Sync {
     }
 }
 
+/// Everything the JSON-RPC host mounts at boot; implement the four parts to get it.
+pub trait AssistantExtension:
+    BackgroundExtension + ConversationExtension + DocumentExtension + EvidenceExtension
+{
+}
+
+impl<T> AssistantExtension for T where
+    T: BackgroundExtension + ConversationExtension + DocumentExtension + EvidenceExtension
+{
+}
+
 pub struct NoopAssistant;
 
-impl AssistantExtension<Server> for NoopAssistant {}
+impl BackgroundExtension for NoopAssistant {}
+impl ConversationExtension for NoopAssistant {}
+impl DocumentExtension for NoopAssistant {}
+impl EvidenceExtension for NoopAssistant {}

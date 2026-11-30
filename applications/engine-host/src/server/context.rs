@@ -132,7 +132,7 @@ pub struct HostConfig {
     /// keeps only these handles and never lends itself to them.
     pub browser: Arc<hosts::browser::BrowserHost>,
     pub _execution_owner: Option<Arc<lock::DaemonLock>>,
-    pub extension: Arc<dyn crate::extension::AssistantExtension<crate::Server>>,
+    pub extension: Arc<dyn crate::extension::AssistantExtension>,
 }
 
 impl HostConfig {

@@ -5,7 +5,7 @@ mod settlement;
 pub use approval::{answer, pending};
 pub(super) use controls::{activate_goal, cancel, resume};
 
-use crate::workbench::{EventSink, Server};
+use crate::host::{AssistantHost, EventOutlet};
 use anyhow::{Context, Result, ensure};
 use jeeves_engine::workflow::{Assignment, Driver, Journal, Phase, Run, Strategy};
 use jeeves_engine_local::{LocalInbox, React};
@@ -31,7 +31,7 @@ pub struct Input {
 }
 
 pub async fn prepare(
-    server: &Server,
+    server: &dyn AssistantHost,
     request: &InteractionStartParams,
     sources: Option<Sources>,
     checks: &[AcceptanceView],
@@ -235,26 +235,32 @@ async fn load(pool: &SqlitePool, id: &str) -> Result<Run> {
     Ok(run)
 }
 
-pub async fn owns(server: &Server, id: &str) -> Result<bool> {
-    Ok(jeeves_state::workbench::is_active(&server.engine.pool, id).await?)
+pub async fn owns(server: &dyn AssistantHost, id: &str) -> Result<bool> {
+    Ok(jeeves_state::workbench::is_active(server.pool(), id).await?)
 }
 
-pub fn kick(server: &Server, sink: &EventSink, id: &str) {
-    let (server, sink, id) = (server.clone(), sink.clone(), id.to_owned());
+pub fn kick(server: &dyn AssistantHost, sink: &dyn EventOutlet, id: &str) {
+    let (server, sink, id) = (server.clone_host(), sink.clone_box(), id.to_owned());
     tokio::spawn(async move {
+        let (server, sink) = (server.as_ref(), sink.as_ref());
         let lock = server.session_write_lock(&format!("document-worker:{id}"));
         let _worker = lock.lock().await;
-        if let Err(error) = drive(&server, &sink, &id).await {
+        if let Err(error) = drive(server, sink, &id).await {
             eprintln!("(jeeves) document {id} stopped: {error}");
-            let _ = attention(&server, &sink, &id, &error.to_string())
+            let _ = attention(server, sink, &id, &error.to_string())
                 .await
                 .inspect_err(|e| eprintln!("(jeeves) document status: {e}"));
         }
     });
 }
 
-async fn attention(server: &Server, sink: &EventSink, id: &str, reason: &str) -> Result<()> {
-    let mut tx = server.engine.pool.begin().await?;
+async fn attention(
+    server: &dyn AssistantHost,
+    sink: &dyn EventOutlet,
+    id: &str,
+    reason: &str,
+) -> Result<()> {
+    let mut tx = server.pool().begin().await?;
     let held = jeeves_state::workbench::hold_attention(&mut tx, id, reason).await?;
     if held {
         jeeves_state::workbench::hold_run(&mut tx, id, reason).await?;
@@ -263,35 +269,30 @@ async fn attention(server: &Server, sink: &EventSink, id: &str, reason: &str) ->
     changed(server, sink, id).await
 }
 
-async fn changed(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
-    if let Some(task) = server.engine.tasks.get(id).await? {
-        crate::workbench::task::publish_state(
-            server,
-            sink,
-            &task,
-            task.last_stop_reason.as_deref(),
-        )
-        .await;
+async fn changed(server: &dyn AssistantHost, sink: &dyn EventOutlet, id: &str) -> Result<()> {
+    if let Some(task) = server.tasks().get(id).await? {
+        server
+            .publish_task_state(sink, &task, task.last_stop_reason.as_deref())
+            .await;
     }
     Ok(())
 }
 
-async fn drive(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
+async fn drive(server: &dyn AssistantHost, sink: &dyn EventOutlet, id: &str) -> Result<()> {
     let control = server.session_write_lock(&format!("task-control:{id}"));
     let held = control.lock().await;
     if !owns(server, id).await? {
         return Ok(());
     }
     let task = server
-        .engine
-        .tasks
+        .tasks()
         .get(id)
         .await?
         .context("missing document task")?;
     if task.status != jeeves_state::TaskStatus::Running {
         return Ok(());
     }
-    let mut run = load(&server.engine.pool, id).await?;
+    let mut run = load(server.pool(), id).await?;
     let home = server.home();
     let inbox = LocalInbox::open(&home.join("engine"), false).await?;
     ensure!(
@@ -299,7 +300,7 @@ async fn drive(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
         "Document receiver identity changed"
     );
     let journal = Checkpoints {
-        pool: &server.engine.pool,
+        pool: server.pool(),
         decision: None,
     };
     if run.phase == Phase::Approved {
@@ -314,19 +315,15 @@ async fn drive(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
     {
         drop(held);
         let turn = run.execution_id.clone();
-        let (interrupt, _) = server
+        let durable = server
             .reserve_durable_turn(&turn, &turn)
             .await
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
-        let slot = crate::workbench::turn::TurnGuard {
-            host: server,
-            turn_id: turn.clone(),
-            session_id: turn.clone(),
-        };
+            .map_err(anyhow::Error::msg)?;
+        let (interrupt, slot) = (durable.interrupt, durable.slot);
         server.home_capacity().await.map_err(anyhow::Error::msg)?;
         let model = React::open(&home, profile)?.wrap_provider(|route| {
             crate::workbench::turn::meter::for_owner(
-                &server.engine.pool,
+                server.pool(),
                 route,
                 crate::interaction::MAIN_SESSION,
                 &turn,
@@ -355,8 +352,7 @@ async fn drive(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
         held
     };
     if !server
-        .engine
-        .tasks
+        .tasks()
         .get(id)
         .await?
         .is_some_and(|t| t.status == jeeves_state::TaskStatus::Running)

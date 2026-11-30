@@ -4,14 +4,14 @@ use jeeves_protocol::{
 };
 
 pub(super) async fn request(
-    server: &Server,
+    server: &dyn AssistantHost,
     run: &Run,
 ) -> Result<Option<(ApprovalRequestedNotification, i32)>> {
     if run.phase != Phase::AwaitingApproval || !server.settings().write_enabled {
         return Ok(None);
     }
     let row = jeeves_state::workbench::approval_row(
-        &server.engine.pool,
+        server.pool(),
         &run.assignment.id,
         &run.execution_id,
         run.revision,
@@ -49,12 +49,12 @@ pub(super) async fn request(
     )))
 }
 
-pub async fn pending(server: &Server, owner: &str) -> Result<Vec<PendingApprovalView>> {
-    let snapshots = jeeves_state::workbench::awaiting_snapshots(&server.engine.pool, owner).await?;
+pub async fn pending(server: &dyn AssistantHost, owner: &str) -> Result<Vec<PendingApprovalView>> {
+    let snapshots = jeeves_state::workbench::awaiting_snapshots(server.pool(), owner).await?;
     let mut views = Vec::new();
     for json in snapshots {
         let run: Run = serde_json::from_str(&json)?;
-        let Some(task) = server.engine.tasks.get(&run.assignment.id).await? else {
+        let Some(task) = server.tasks().get(&run.assignment.id).await? else {
             continue;
         };
         if settlement::check_proposal(&task, &run).is_ok()
@@ -65,7 +65,8 @@ pub async fn pending(server: &Server, owner: &str) -> Result<Vec<PendingApproval
                 owner_session_id: owner.into(),
                 restored: false,
                 task: Some(
-                    crate::workbench::task::view(server, &task)
+                    server
+                        .task_view(&task)
                         .await
                         .map_err(|e| anyhow::anyhow!(e.message))?,
                 ),
@@ -77,8 +78,8 @@ pub async fn pending(server: &Server, owner: &str) -> Result<Vec<PendingApproval
 }
 
 pub async fn answer(
-    server: &Server,
-    sink: &EventSink,
+    server: &dyn AssistantHost,
+    sink: &dyn EventOutlet,
     id: &str,
     p: &ApprovalRespondParams,
     actor: &str,
@@ -93,17 +94,17 @@ pub async fn answer(
     if !owns(server, id).await? {
         return Ok(false);
     }
-    let mut run = load(&server.engine.pool, id).await?;
+    let mut run = load(server.pool(), id).await?;
     let Some((expected, policy)) = request(server, &run).await? else {
         return Ok(false);
     };
     if expected.request_id != p.request_id || Some(expected.version) != p.version {
         return Ok(false);
     }
-    let task = server.engine.tasks.get(id).await?.context("missing task")?;
+    let task = server.tasks().get(id).await?.context("missing task")?;
     settlement::check_proposal(&task, &run)?;
     let journal = Checkpoints {
-        pool: &server.engine.pool,
+        pool: server.pool(),
         decision: Some((policy, &expected.request_id)),
     };
     let token = run.prepared()?.digest();

@@ -1,11 +1,11 @@
 //! Explicit human answers from the owner chat. Models have no approval tool.
 use super::internal;
-use crate::workbench::Server;
+use crate::host::{AssistantHost, EventOutlet};
 use jeeves_protocol::{ErrorObject, InteractionStartParams, RememberScope};
 
 pub(super) async fn answer(
-    server: &Server,
-    sink: &crate::workbench::EventSink,
+    server: &dyn AssistantHost,
+    sink: &dyn EventOutlet,
     p: &InteractionStartParams,
     answer: crate::Approval<'_>,
 ) -> Result<String, ErrorObject> {
@@ -22,7 +22,7 @@ pub(super) async fn answer(
     let target = if let Some(entry) = request {
         let turn = entry.request.turn_id;
         let task = jeeves_state::interactions::run_task_for_turn(
-            &server.engine.pool,
+            server.pool(),
             &turn,
             &p.session_id,
             p.task_id.as_deref(),

@@ -9,7 +9,7 @@ mod research_replay;
 mod scope;
 mod web_lookup;
 use super::*;
-use crate::workbench::{Frame, Server};
+use crate::workbench::{EventSink, Frame, Server};
 use jeeves_provider::{CreateRequest, CreateResponse, Provider, ProviderError, Resolved, TextSink};
 use serde_json::json;
 use std::{

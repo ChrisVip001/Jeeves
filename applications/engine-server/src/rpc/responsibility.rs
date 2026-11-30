@@ -1,6 +1,7 @@
 //! Reviewed recurring responsibilities and the legacy schedule jobs.
 use super::*;
-use jeeves_assistant::{AssistantExtension, DefaultAssistant};
+use jeeves_assistant::DefaultAssistant;
+use jeeves_engine_host::extension::BackgroundExtension;
 
 pub(super) async fn route(
     server: &Server,

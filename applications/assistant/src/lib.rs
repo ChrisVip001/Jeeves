@@ -12,10 +12,7 @@ pub mod scheduler_rpc;
 pub mod task_document;
 
 pub use extension::DefaultAssistant;
-pub use jeeves_engine_host::{
-    AssistantExtension, AssistantHost, admin, connector_settings, connector_wait, control_lease,
-    error, host, hosts, secrets, task_binding, task_dispatch, task_waits, wake, workbench,
-};
+pub use jeeves_engine_host::{error, host, workbench};
 
 #[cfg(test)]
 pub mod completion_tests;
@@ -136,15 +133,15 @@ impl<'a> Intake<'a> {
 pub use interaction::{main_session, submit_main};
 pub use workbench::narrow;
 pub use workbench::{
-    ActiveTurn, BuiltinTools, EventSink, FollowUp, Frame, Server, acknowledge_schedule,
-    attach_scheduler, builtin_tools, enabled_tools, open, run_turn,
+    ActiveTurn, BuiltinTools, FollowUp, acknowledge_schedule, attach_scheduler, builtin_tools,
+    enabled_tools, open,
 };
 
 #[cfg(test)]
 pub(crate) async fn boot_assistant(
     pool: sqlx::SqlitePool,
     settings: jeeves_config::Settings,
-) -> Server {
+) -> workbench::Server {
     boot_assistant_fixture(pool, settings, |_| {}).await
 }
 
@@ -152,9 +149,9 @@ pub(crate) async fn boot_assistant(
 pub(crate) async fn boot_assistant_fixture(
     pool: sqlx::SqlitePool,
     settings: jeeves_config::Settings,
-    configure: impl FnOnce(&mut Server),
-) -> Server {
-    Server::boot_fixture(pool, settings, |server| {
+    configure: impl FnOnce(&mut workbench::Server),
+) -> workbench::Server {
+    workbench::Server::boot_fixture(pool, settings, |server| {
         server.host.extension = std::sync::Arc::new(DefaultAssistant);
         configure(server);
     })

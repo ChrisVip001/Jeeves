@@ -2,7 +2,7 @@
 use crate::completion_delivery;
 use crate::delegation;
 use crate::error::{internal, invalid};
-use crate::host::AssistantHost;
+use crate::host::{AssistantHost, EventOutlet};
 use crate::interaction;
 use crate::pending_approvals;
 use crate::responsibility;
@@ -10,8 +10,9 @@ use crate::responsibility_rpc;
 use crate::scheduler;
 use crate::task_document;
 use chrono::Utc;
-use jeeves_engine_host::extension::{AssistantExtension, BoxFuture};
-use jeeves_engine_host::workbench::{EventSink, Server};
+use jeeves_engine_host::extension::{
+    BackgroundExtension, BoxFuture, ConversationExtension, DocumentExtension, EvidenceExtension,
+};
 use jeeves_protocol::{
     ApprovalPendingResponse, ApprovalRespondParams, ApprovalRespondResponse, ErrorObject,
     ReceiptApproval, RequestId, ResponsibilityAmendParams, ResponsibilityContract,
@@ -42,8 +43,8 @@ fn value<T: Serialize>(result: T) -> Result<Option<Value>, ErrorObject> {
     serde_json::to_value(result).map(Some).map_err(internal)
 }
 
-impl AssistantExtension<Server> for DefaultAssistant {
-    fn start_completion_delivery(&self, host: &Server) {
+impl BackgroundExtension for DefaultAssistant {
+    fn start_completion_delivery(&self, host: &dyn AssistantHost) {
         completion_delivery::start(
             host.completions(),
             host.notifier().as_ref(),
@@ -52,7 +53,7 @@ impl AssistantExtension<Server> for DefaultAssistant {
         );
     }
 
-    fn flush_completions<'a>(&'a self, host: &'a Server) -> BoxFuture<'a, ()> {
+    fn flush_completions<'a>(&'a self, host: &'a dyn AssistantHost) -> BoxFuture<'a, ()> {
         Box::pin(completion_delivery::flush(host))
     }
 
@@ -84,7 +85,7 @@ impl AssistantExtension<Server> for DefaultAssistant {
 
     fn responsibility<'a>(
         &'a self,
-        host: &'a Server,
+        host: &'a dyn AssistantHost,
         method: &'a str,
         params: Option<&'a Value>,
     ) -> BoxFuture<'a, Result<Option<Value>, ErrorObject>> {
@@ -169,15 +170,17 @@ impl AssistantExtension<Server> for DefaultAssistant {
     fn responsibility_worker(
         &self,
         host: Box<dyn AssistantHost>,
-        sink: Box<dyn crate::host::EventOutlet>,
+        sink: Box<dyn EventOutlet>,
         drain: watch::Receiver<bool>,
     ) -> JoinHandle<anyhow::Result<()>> {
         tokio::spawn(async move { responsibility::worker::run(host, sink, drain).await })
     }
+}
 
+impl ConversationExtension for DefaultAssistant {
     fn prepare_main_chat_tools(
         &self,
-        server: &Server,
+        server: &dyn AssistantHost,
         tools: &mut ToolRegistry,
         turn_id: &str,
         message: &str,
@@ -190,51 +193,13 @@ impl AssistantExtension<Server> for DefaultAssistant {
                 .without("recurring_work");
             tools.register_exclusive_with_effect(
                 responsibility_rpc::reviews::tool(
-                    Box::new(server.clone()),
+                    server.clone_host(),
                     turn_id.to_string(),
                     message.to_string(),
                 ),
                 jeeves_tools::ToolEffect::Draft,
             );
         }
-    }
-
-    fn document_owns<'a>(
-        &'a self,
-        server: &'a Server,
-        id: &'a str,
-    ) -> BoxFuture<'a, anyhow::Result<bool>> {
-        Box::pin(task_document::owns(server, id))
-    }
-
-    fn document_resume<'a>(
-        &'a self,
-        server: &'a Server,
-        sink: &'a EventSink,
-        row: &'a TaskRow,
-    ) -> BoxFuture<'a, anyhow::Result<()>> {
-        Box::pin(task_document::resume(server, sink, row))
-    }
-
-    fn document_cancel<'a>(
-        &'a self,
-        server: &'a Server,
-        sink: &'a EventSink,
-        row: &'a TaskRow,
-    ) -> BoxFuture<'a, anyhow::Result<()>> {
-        Box::pin(task_document::cancel(server, sink, row))
-    }
-
-    fn document_activate_goal<'a>(
-        &'a self,
-        server: &'a Server,
-        row: &'a TaskRow,
-    ) -> BoxFuture<'a, anyhow::Result<bool>> {
-        Box::pin(task_document::activate_goal(server, row))
-    }
-
-    fn document_kick(&self, server: &Server, sink: &EventSink, id: &str) {
-        task_document::kick(server, sink, id);
     }
 
     fn main_session_id(&self) -> &'static str {
@@ -251,7 +216,7 @@ impl AssistantExtension<Server> for DefaultAssistant {
 
     fn handoff_committed_result<'a>(
         &'a self,
-        server: &'a Server,
+        server: &'a dyn AssistantHost,
         row: &'a CheckpointRow,
         id: &'a str,
         input: Value,
@@ -263,8 +228,8 @@ impl AssistantExtension<Server> for DefaultAssistant {
 
     fn interaction_started<'a>(
         &'a self,
-        server: &'a Server,
-        sink: &'a EventSink,
+        server: &'a dyn AssistantHost,
+        sink: &'a dyn EventOutlet,
         notification: TurnStartedNotification,
     ) -> BoxFuture<'a, Result<(), ErrorObject>> {
         Box::pin(interaction::receipt::started(server, sink, notification))
@@ -272,7 +237,7 @@ impl AssistantExtension<Server> for DefaultAssistant {
 
     fn interaction_started_tasks<'a>(
         &'a self,
-        server: &'a Server,
+        server: &'a dyn AssistantHost,
         session_id: &'a str,
         turn_id: &'a str,
     ) -> BoxFuture<'a, Result<Vec<String>, ErrorObject>> {
@@ -283,10 +248,10 @@ impl AssistantExtension<Server> for DefaultAssistant {
 
     fn submit_main<'a>(
         &'a self,
-        server: &'a Server,
+        server: &'a dyn AssistantHost,
         params: TurnStartParams,
         id: RequestId,
-        sink: &'a EventSink,
+        sink: &'a dyn EventOutlet,
     ) -> BoxFuture<'a, Result<(), ErrorObject>> {
         Box::pin(interaction::submit_main(server, params, id, sink))
     }
@@ -300,8 +265,8 @@ impl AssistantExtension<Server> for DefaultAssistant {
 
     fn main_session<'a>(
         &'a self,
-        server: &'a Server,
-        sink: &'a EventSink,
+        server: &'a dyn AssistantHost,
+        sink: &'a dyn EventOutlet,
     ) -> BoxFuture<'a, Result<SessionNewResponse, ErrorObject>> {
         Box::pin(interaction::main_session(server, sink))
     }
@@ -312,7 +277,7 @@ impl AssistantExtension<Server> for DefaultAssistant {
 
     fn approvals_list<'a>(
         &'a self,
-        server: &'a Server,
+        server: &'a dyn AssistantHost,
         session: &'a str,
     ) -> BoxFuture<'a, Result<ApprovalPendingResponse, ErrorObject>> {
         Box::pin(pending_approvals::list(server, session))
@@ -320,22 +285,64 @@ impl AssistantExtension<Server> for DefaultAssistant {
 
     fn approvals_answer<'a>(
         &'a self,
-        server: &'a Server,
-        sink: &'a EventSink,
+        server: &'a dyn AssistantHost,
+        sink: &'a dyn EventOutlet,
         params: &'a ApprovalRespondParams,
     ) -> BoxFuture<'a, Result<ApprovalRespondResponse, ErrorObject>> {
         Box::pin(pending_approvals::answer(server, sink, params))
     }
+}
 
+impl DocumentExtension for DefaultAssistant {
+    fn document_owns<'a>(
+        &'a self,
+        server: &'a dyn AssistantHost,
+        id: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(task_document::owns(server, id))
+    }
+
+    fn document_resume<'a>(
+        &'a self,
+        server: &'a dyn AssistantHost,
+        sink: &'a dyn EventOutlet,
+        row: &'a TaskRow,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(task_document::resume(server, sink, row))
+    }
+
+    fn document_cancel<'a>(
+        &'a self,
+        server: &'a dyn AssistantHost,
+        sink: &'a dyn EventOutlet,
+        row: &'a TaskRow,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(task_document::cancel(server, sink, row))
+    }
+
+    fn document_activate_goal<'a>(
+        &'a self,
+        server: &'a dyn AssistantHost,
+        row: &'a TaskRow,
+    ) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(task_document::activate_goal(server, row))
+    }
+
+    fn document_kick(&self, server: &dyn AssistantHost, sink: &dyn EventOutlet, id: &str) {
+        task_document::kick(server, sink, id);
+    }
+}
+
+impl EvidenceExtension for DefaultAssistant {
     fn resolve_evidence_scope<'a>(
         &'a self,
-        server: &'a Server,
+        server: &'a dyn AssistantHost,
         run_id: &'a str,
         home: &'a std::path::Path,
         tools: &'a ToolRegistry,
     ) -> BoxFuture<'a, Result<bool, ErrorObject>> {
         Box::pin(async move {
-            jeeves_research_pack::evidence_scope::resolve(&server.engine.pool, run_id, home, tools)
+            jeeves_research_pack::evidence_scope::resolve(server.pool(), run_id, home, tools)
                 .await
                 .map(|review| review.is_some())
                 .map_err(internal)

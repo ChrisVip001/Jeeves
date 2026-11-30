@@ -1,11 +1,14 @@
 //! A live snapshot, never reconstructed from approval audit history.
-use crate::workbench::{Server, narrow, rpc_error::invalid};
+use crate::host::{AssistantHost, EventOutlet};
+use crate::workbench::{narrow, rpc_error::invalid};
 use jeeves_protocol::{ApprovalPendingResponse, ErrorObject, PendingApprovalView};
 
-pub async fn list(server: &Server, session: &str) -> Result<ApprovalPendingResponse, ErrorObject> {
+pub async fn list(
+    server: &dyn AssistantHost,
+    session: &str,
+) -> Result<ApprovalPendingResponse, ErrorObject> {
     if server
-        .engine
-        .chat
+        .chat()
         .session(session)
         .await
         .map_err(invalid)?
@@ -13,24 +16,23 @@ pub async fn list(server: &Server, session: &str) -> Result<ApprovalPendingRespo
     {
         return Err(invalid("Conversation no longer exists"));
     }
-    let owner = server.host.permissions.owner(session).map_err(invalid)?;
+    let owner = server.policies().owner(session).map_err(invalid)?;
     let mut owned = Vec::new();
     for (turn, execution, _) in server.active_turns(None) {
-        if server.host.permissions.owner(&execution).map_err(invalid)? == owner {
+        if server.policies().owner(&execution).map_err(invalid)? == owner {
             owned.push((turn, execution));
         }
     }
-    let requests = server.sessions.approvals.requests_for(&owned);
+    let requests = server.approval_requests_for(&owned);
     let mut approvals = Vec::new();
     for (execution, request) in requests {
         let task = match server
-            .engine
-            .tasks
+            .tasks()
             .by_turn(&request.turn_id)
             .await
             .map_err(invalid)?
         {
-            Some(task) => match crate::workbench::task::view(server, &task).await {
+            Some(task) => match server.task_view(&task).await {
                 Ok(view) => Some(view),
                 Err(error) => {
                     eprintln!(
@@ -50,16 +52,11 @@ pub async fn list(server: &Server, session: &str) -> Result<ApprovalPendingRespo
             request,
         });
     }
-    let leftovers = server.sessions.approvals.restored_rows();
+    let leftovers = server.restored_approvals();
     let now = chrono::Utc::now().timestamp();
     for row in leftovers {
         if row.expires_at <= now
-            || server
-                .host
-                .permissions
-                .owner(&row.session_id)
-                .map_err(invalid)?
-                != owner
+            || server.policies().owner(&row.session_id).map_err(invalid)? != owner
         {
             continue;
         }
@@ -95,8 +92,8 @@ pub async fn list(server: &Server, session: &str) -> Result<ApprovalPendingRespo
 
 /// All owner decisions use the same executor selection and durable acknowledgement.
 pub async fn answer(
-    server: &Server,
-    sink: &crate::workbench::EventSink,
+    server: &dyn AssistantHost,
+    sink: &dyn EventOutlet,
     p: &jeeves_protocol::ApprovalRespondParams,
 ) -> Result<jeeves_protocol::ApprovalRespondResponse, ErrorObject> {
     let actor = p
@@ -106,8 +103,7 @@ pub async fn answer(
         .filter(|v| !v.is_empty())
         .unwrap_or(crate::workbench::server::controls::OWNER);
     let run = server
-        .engine
-        .runs
+        .runs()
         .for_turn(&p.turn_id)
         .await
         .map_err(crate::workbench::rpc_error::internal)?;
@@ -119,14 +115,14 @@ pub async fn answer(
             .map_err(invalid)?
     } else {
         server
-            .answer_approval_checked(
-                &p.turn_id,
-                &p.request_id,
-                p.approved,
-                p.remember,
-                p.version,
+            .answer_approval(crate::host::ApprovalAnswer {
+                turn_id: &p.turn_id,
+                request_id: &p.request_id,
+                approved: p.approved,
+                remember: p.remember,
+                version: p.version,
                 actor,
-            )
+            })
             .await
             .map_err(invalid)?
     };
@@ -134,8 +130,7 @@ pub async fn answer(
         None
     } else {
         server
-            .engine
-            .approval_log
+            .approval_log()
             .decided(&p.turn_id, &p.request_id)
             .await
             .map_err(crate::workbench::rpc_error::internal)?

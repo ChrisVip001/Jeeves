@@ -41,7 +41,7 @@ impl Server {
     pub async fn set_permission(
         &self,
         params: SessionPermissionSetParams,
-        sink: &EventSink,
+        sink: &dyn crate::host::EventOutlet,
     ) -> Result<SessionPermissionResponse, ErrorObject> {
         self.host
             .permissions

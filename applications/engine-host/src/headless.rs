@@ -1,4 +1,4 @@
-use crate::{EventSink, Server};
+use crate::host::{AssistantHost, EventOutlet};
 use jeeves_protocol::{
     ApprovalPendingResponse, ApprovalRespondParams, ApprovalRespondResponse, BudgetView,
     ErrorObject, InteractionStartParams, PermissionMode, ReceiptApproval, RequestId,
@@ -15,28 +15,28 @@ pub mod task_tool {
 }
 
 pub mod document {
-    pub async fn owns(_server: &crate::Server, _id: &str) -> anyhow::Result<bool> {
+    pub async fn owns(_server: &dyn crate::host::AssistantHost, _id: &str) -> anyhow::Result<bool> {
         Ok(false)
     }
 
     pub async fn resume(
-        _server: &crate::Server,
-        _sink: &crate::EventSink,
+        _server: &dyn crate::host::AssistantHost,
+        _sink: &dyn crate::host::EventOutlet,
         _task: &jeeves_state::TaskRow,
     ) -> anyhow::Result<()> {
         anyhow::bail!("Document delivery requires the assistant extension")
     }
 
     pub async fn cancel(
-        _server: &crate::Server,
-        _sink: &crate::EventSink,
+        _server: &dyn crate::host::AssistantHost,
+        _sink: &dyn crate::host::EventOutlet,
         _task: &jeeves_state::TaskRow,
     ) -> anyhow::Result<()> {
         anyhow::bail!("Document delivery requires the assistant extension")
     }
 
     pub async fn activate_goal(
-        _server: &crate::Server,
+        _server: &dyn crate::host::AssistantHost,
         _task: &jeeves_state::TaskRow,
     ) -> anyhow::Result<bool> {
         Ok(false)
@@ -59,7 +59,7 @@ pub fn internal(error: impl std::fmt::Display) -> ErrorObject {
     }
 }
 
-pub async fn acknowledge_schedule(_server: &Server, _name: &str) -> anyhow::Result<()> {
+pub async fn acknowledge_schedule(_server: &dyn AssistantHost, _name: &str) -> anyhow::Result<()> {
     anyhow::bail!("Schedule acknowledgement requires the assistant extension")
 }
 
@@ -138,21 +138,19 @@ pub fn require_main(session: Option<&str>) -> Result<&'static str, ErrorObject> 
 }
 
 pub async fn main_session(
-    server: &Server,
-    sink: &EventSink,
+    server: &dyn AssistantHost,
+    sink: &dyn EventOutlet,
 ) -> Result<SessionNewResponse, ErrorObject> {
     let lock = server.session_write_lock("main-session-init");
     let _guard = lock.lock().await;
     let existed = server
-        .engine
-        .chat
+        .chat()
         .session(MAIN_SESSION)
         .await
         .map_err(invalid)?
         .is_some();
     server
-        .engine
-        .chat
+        .chat()
         .create_session(MAIN_SESSION, Some("Jeeves"), None)
         .await
         .map_err(invalid)?;
@@ -177,7 +175,7 @@ pub async fn main_session(
 pub use approvals_answer as answer;
 pub use approvals_list as list;
 pub async fn approvals_list(
-    _server: &Server,
+    _server: &dyn AssistantHost,
     _session: &str,
 ) -> Result<ApprovalPendingResponse, ErrorObject> {
     Ok(ApprovalPendingResponse {
@@ -186,16 +184,16 @@ pub async fn approvals_list(
 }
 
 pub async fn approvals_answer(
-    _server: &Server,
-    _sink: &EventSink,
+    _server: &dyn AssistantHost,
+    _sink: &dyn EventOutlet,
     _params: &ApprovalRespondParams,
 ) -> Result<ApprovalRespondResponse, ErrorObject> {
     Err(invalid("Approval routing requires the assistant extension"))
 }
 
 pub async fn started(
-    _server: &Server,
-    sink: &EventSink,
+    _server: &dyn AssistantHost,
+    sink: &dyn EventOutlet,
     started: TurnStartedNotification,
 ) -> Result<(), ErrorObject> {
     sink.notification(ServerNotification::TurnStarted(started));
@@ -203,7 +201,7 @@ pub async fn started(
 }
 
 pub async fn started_tasks(
-    _server: &Server,
+    _server: &dyn AssistantHost,
     _session: &str,
     _turn: &str,
 ) -> Result<Vec<String>, ErrorObject> {
@@ -211,7 +209,7 @@ pub async fn started_tasks(
 }
 
 pub async fn committed_result(
-    _server: &Server,
+    _server: &dyn AssistantHost,
     _row: &jeeves_state::CheckpointRow,
     _call: &str,
     _input: &Value,
@@ -220,21 +218,21 @@ pub async fn committed_result(
 }
 
 pub async fn turn_start(
-    server: &Server,
+    server: &dyn AssistantHost,
     params: TurnStartParams,
     id: RequestId,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
 ) -> Result<(), ErrorObject> {
-    crate::turn::run_turn(server, params, id, sink).await
+    server.run_direct_turn(params, id, sink).await
 }
 
 pub use interaction_start as start;
 pub use turn_start as submit_main;
 pub async fn interaction_start(
-    _server: &Server,
+    _server: &dyn AssistantHost,
     _params: InteractionStartParams,
     _id: RequestId,
-    _sink: &EventSink,
+    _sink: &dyn EventOutlet,
 ) -> Result<(), ErrorObject> {
     Err(invalid(
         "Main-chat interaction requires the assistant extension",

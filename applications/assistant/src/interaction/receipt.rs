@@ -2,20 +2,20 @@ use super::*;
 use serde_json::{Value, json};
 
 pub async fn replay(
-    server: &Server,
+    server: &dyn AssistantHost,
     (session, key): (&str, &str),
     input: &str,
     id: RequestId,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
 ) -> Result<(), ErrorObject> {
-    let receipt = jeeves_state::interactions::get(&server.engine.pool, session, key)
+    let receipt = jeeves_state::interactions::get(server.pool(), session, key)
         .await
         .map_err(internal)?;
     if receipt.input_json != input {
         return Err(invalid("Message identity was reused with different input"));
     }
     if receipt.state == "claimed" {
-        let rows = jeeves_state::interactions::claimed_tasks(&server.engine.pool, session, key)
+        let rows = jeeves_state::interactions::claimed_tasks(server.pool(), session, key)
             .await
             .map_err(internal)?;
         if !rows.is_empty() {
@@ -52,10 +52,10 @@ pub async fn replay(
 
 /// Existing engine notifications remain live; the response follows durable receipt commit.
 pub(super) async fn conversation(
-    server: &Server,
+    server: &dyn AssistantHost,
     p: &InteractionStartParams,
     id: RequestId,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     interaction_tool: Option<&jeeves_tools::Tool>,
     tier: Option<String>,
     use_inline_task: bool,
@@ -69,32 +69,30 @@ pub(super) async fn conversation(
         attachments: p.attachments.clone(),
         ..Default::default()
     };
-    let outcome = crate::workbench::turn::execute_turn(
-        server,
-        params,
-        sink,
-        crate::workbench::turn::Origin::Conversation(
-            crate::workbench::turn::ConversationTurn {
+    let turn_id = server
+        .execute_conversation_turn(
+            params,
+            sink,
+            jeeves_harness::turn_entry::ConversationTurn {
                 message_id: &p.message_id,
                 channel: p.source.is_some(),
                 use_inline_task: use_inline_task && p.source.is_none(),
             },
             interaction_tool,
-        ),
-    )
-    .await?;
-    respond(sink, id, json!({"turnId":outcome.turn_id}));
+        )
+        .await?;
+    respond(sink, id, json!({"turnId":turn_id}));
     Ok(())
 }
 
 pub async fn started(
-    server: &Server,
-    sink: &EventSink,
+    server: &dyn AssistantHost,
+    sink: &dyn EventOutlet,
     started: TurnStartedNotification,
 ) -> Result<(), ErrorObject> {
     let event = ServerNotification::TurnStarted(started.clone());
     jeeves_state::interactions::record_start(
-        &server.engine.pool,
+        server.pool(),
         &started.session_id,
         &started.turn_id,
         &serde_json::to_string(&event).map_err(internal)?,
@@ -106,20 +104,20 @@ pub async fn started(
 }
 
 pub async fn started_tasks(
-    server: &Server,
+    server: &dyn AssistantHost,
     session: &str,
     turn: &str,
 ) -> Result<Vec<String>, ErrorObject> {
-    jeeves_state::interactions::started_tasks(&server.engine.pool, session, turn)
+    jeeves_state::interactions::started_tasks(server.pool(), session, turn)
         .await
         .map_err(internal)
 }
 
 pub(super) async fn acknowledge(
-    server: &Server,
+    server: &dyn AssistantHost,
     p: &InteractionStartParams,
     id: RequestId,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     reply: String,
     started: Instant,
 ) -> Result<(), ErrorObject> {
@@ -158,7 +156,7 @@ pub(super) async fn acknowledge(
     ];
     let result = json!({"turnId":turn_id});
     jeeves_state::interactions::record_exchange(
-        &server.engine.pool,
+        server.pool(),
         jeeves_state::chat::Exchange {
             user: &p.message,
             steers: &[],
@@ -194,8 +192,7 @@ pub(super) async fn acknowledge(
         &reply,
     );
     if let Err(error) = server
-        .engine
-        .ledger
+        .ledger()
         .append(&p.session_id, &turn_id, &entries, &p.message)
         .await
     {
@@ -208,7 +205,7 @@ pub(super) async fn acknowledge(
     respond(sink, id, result);
     Ok(())
 }
-fn respond(sink: &EventSink, id: RequestId, result: Value) {
+fn respond(sink: &dyn EventOutlet, id: RequestId, result: Value) {
     sink.response(JsonRpcMessage::Response(JsonRpcResponse {
         jsonrpc: JSONRPC_VERSION.into(),
         id,

@@ -6,28 +6,26 @@ pub mod task_tool;
 #[cfg(test)]
 mod tests;
 pub use crate::MAIN_SESSION;
+use crate::host::{AssistantHost, EventOutlet};
 pub(super) use crate::workbench::rpc_error::{internal, invalid};
-use crate::workbench::{EventSink, Server};
 use crate::{CapabilityMode, Intake, Route};
 use jeeves_protocol::*;
 use std::time::Instant;
 
 pub async fn main_session(
-    server: &Server,
-    sink: &EventSink,
+    server: &dyn AssistantHost,
+    sink: &dyn EventOutlet,
 ) -> Result<SessionNewResponse, ErrorObject> {
     let lock = server.session_write_lock("main-session-init");
     let _guard = lock.lock().await;
     let existed = server
-        .engine
-        .chat
+        .chat()
         .session(MAIN_SESSION)
         .await
         .map_err(internal)?
         .is_some();
     server
-        .engine
-        .chat
+        .chat()
         .create_session(MAIN_SESSION, Some("Jeeves"), None)
         .await
         .map_err(internal)?;
@@ -50,10 +48,10 @@ pub async fn main_session(
 }
 
 pub async fn start(
-    server: &Server,
+    server: &dyn AssistantHost,
     p: InteractionStartParams,
     id: RequestId,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
 ) -> Result<(), ErrorObject> {
     start_with_tier(server, p, id, sink, None, false).await
 }
@@ -66,10 +64,10 @@ struct TieredInteraction<'a> {
 }
 
 async fn start_with_tier(
-    server: &Server,
+    server: &dyn AssistantHost,
     p: InteractionStartParams,
     id: RequestId,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     tier: Option<String>,
     use_inline_task: bool,
 ) -> Result<(), ErrorObject> {
@@ -102,7 +100,7 @@ async fn start_with_tier(
     let lock = server.session_write_lock(&format!("interaction:{}", p.session_id));
     let _guard = lock.lock().await;
     if !jeeves_state::interactions::claim(
-        &server.engine.pool,
+        server.pool(),
         &p.session_id,
         &p.message_id,
         &interaction_turn_id(&p.message_id, p.source.is_some()),
@@ -116,7 +114,7 @@ async fn start_with_tier(
     let result = execute(server, &p, id, sink, tier, use_inline_task).await;
     if let Err(error) = &result
         && let Err(failure) = jeeves_state::interactions::fail(
-            &server.engine.pool,
+            server.pool(),
             &p.session_id,
             &p.message_id,
             &error.message,
@@ -135,10 +133,10 @@ pub fn require_main(session: Option<&str>) -> Result<&'static str, ErrorObject> 
 }
 
 pub async fn submit_main(
-    server: &Server,
+    server: &dyn AssistantHost,
     params: TurnStartParams,
     id: RequestId,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
 ) -> Result<(), ErrorObject> {
     require_main(params.session_id.as_deref())?;
     let message_id = params
@@ -172,10 +170,10 @@ pub async fn submit_main(
 /// One human message. An explicit `task_id` is a direct follow-up to that task; anything else is an
 /// ordinary turn of the main conversation, which may call the `task` tool to hand work off.
 async fn execute(
-    server: &Server,
+    server: &dyn AssistantHost,
     p: &InteractionStartParams,
     id: RequestId,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     tier: Option<String>,
     use_inline_task: bool,
 ) -> Result<(), ErrorObject> {
@@ -203,7 +201,7 @@ async fn execute(
     let reply = match route {
         Route::Approval(answer) => decision::answer(server, sink, p, answer).await?,
         Route::PrivateDraft(text) => jeeves_state::mail_actions::draft_for_interaction(
-            &server.engine.pool,
+            server.pool(),
             &p.session_id,
             p.task_id.as_deref(),
             Some(&p.message_id),
@@ -224,7 +222,7 @@ async fn execute(
                 .await
                 .map_err(invalid)?;
             let replacement =
-                jeeves_state::responsibilities::predecessor_of(&server.engine.pool, task_id)
+                jeeves_state::responsibilities::predecessor_of(server.pool(), task_id)
                     .await
                     .map_err(internal)?;
             if let Some(replacement) = replacement {
@@ -250,8 +248,8 @@ async fn execute(
                     "(jeeves) a message from outside the dispatchers gets a conversation without the task tool"
                 );
             }
-            let tool =
-                may_delegate.then(|| task_tool::build(server.clone(), p.clone(), sink.clone()));
+            let tool = may_delegate
+                .then(|| task_tool::build(server.clone_host(), p.clone(), sink.clone_box()));
             return receipt::conversation(
                 server,
                 p,

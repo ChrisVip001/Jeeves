@@ -44,7 +44,10 @@ pub mod wake {
 mod workbench_types;
 
 pub use crate::error::narrow;
-pub use extension::{AssistantExtension, NoopAssistant};
+pub use extension::{
+    AssistantExtension, BackgroundExtension, ConversationExtension, DocumentExtension,
+    EvidenceExtension, NoopAssistant,
+};
 pub use headless::{MAIN_SESSION, main_session, submit_main};
 pub use host::AssistantHost;
 pub use workbench_types::{

@@ -1,4 +1,5 @@
 //! One commit binds the original request, source and executable work before any worker is woken.
+use crate::host::AssistantHost;
 use jeeves_protocol::InteractionStartParams;
 use sqlx::SqliteConnection;
 
@@ -87,13 +88,13 @@ pub(super) async fn operation_id(
 
 /// The database commit proves local dispatch even if the process lost the tool reply.
 pub async fn committed_result(
-    server: &crate::workbench::Server,
+    server: &dyn AssistantHost,
     row: &jeeves_state::CheckpointRow,
     call: &str,
     input: &serde_json::Value,
 ) -> anyhow::Result<Option<String>> {
     let op = jeeves_state::interactions::intent_operation(
-        &server.engine.pool,
+        server.pool(),
         &row.turn_id,
         row.round_id.as_deref(),
         call,
@@ -107,8 +108,8 @@ pub async fn committed_result(
             let Some(items) = input["items"].as_array() else {
                 return Ok(None);
             };
-            let rows = jeeves_state::interactions::handoffs_for_operation(&server.engine.pool, &op)
-                .await?;
+            let rows =
+                jeeves_state::interactions::handoffs_for_operation(server.pool(), &op).await?;
             let complete = !rows.is_empty()
                 && items.len() == rows.len()
                 && items.iter().zip(&rows).all(|(item, (_, instruction))| {
@@ -120,11 +121,9 @@ pub async fn committed_result(
             let ids: Vec<_> = rows.into_iter().map(|(id, _)| id).collect();
             Ok(Some(format!("Committed task handoff: {}", ids.join(", "))))
         }
-        Some("amend_price") => Ok(jeeves_state::interactions::amendment_for_operation(
-            &server.engine.pool,
-            &op,
-        )
-        .await?),
+        Some("amend_price") => {
+            Ok(jeeves_state::interactions::amendment_for_operation(server.pool(), &op).await?)
+        }
         _ => Ok(None),
     }
 }

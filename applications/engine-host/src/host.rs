@@ -1,6 +1,9 @@
 //! Narrow capabilities the product layer may use from a JSON-RPC host.
 use jeeves_config::Settings;
-use jeeves_protocol::{AgentTaskView, ApprovalRequestedNotification, ErrorObject, TurnStartParams};
+use jeeves_protocol::{
+    AgentTaskView, ApprovalRequestedNotification, ErrorObject, SessionPermissionResponse,
+    SessionPermissionSetParams, TaskActionParams, TaskCreateParams, TaskEnvelope, TurnStartParams,
+};
 use jeeves_provider::{Resolved, catalog::Catalog};
 pub use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::permissions::Policies;
@@ -94,4 +97,94 @@ pub trait AssistantHost: Send + Sync + 'static {
         task: &'a jeeves_state::TaskRow,
     ) -> Pin<Box<dyn Future<Output = Result<AgentTaskView, ErrorObject>> + Send + 'a>>;
     fn flush_completion_notices(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
+
+    fn runs(&self) -> &jeeves_state::Runs;
+    fn approval_log(&self) -> &jeeves_state::Approvals;
+    /// `(turn_id, session_id, started_at)` of running turns, oldest first.
+    fn active_turns(&self, session: Option<&str>) -> Vec<(String, String, String)>;
+    /// `false` = no such live turn.
+    fn interrupt_turn(&self, turn_id: &str) -> bool;
+    /// Refuse the turn's waiting `send` approvals: the instruction they acted on was revised.
+    fn withdraw_superseded_sends(&self, turn_id: &str);
+    /// The live approval questions of these turns, each paired with the label given for its turn.
+    fn approval_requests_for(
+        &self,
+        turns: &[(String, String)],
+    ) -> Vec<(String, ApprovalRequestedNotification)>;
+    /// Questions that outlived a restart and still wait for an answer.
+    fn restored_approvals(&self) -> Vec<jeeves_state::grants::PendingRow>;
+    /// Answer a live or restored question; `Err` when the answered version is stale.
+    fn answer_approval<'a>(
+        &'a self,
+        answer: ApprovalAnswer<'a>,
+    ) -> Pin<Box<dyn Future<Output = Result<bool, String>> + Send + 'a>>;
+    /// Tell clients the task changed, and wake dependents of a finished task.
+    fn publish_task_state<'a>(
+        &'a self,
+        sink: &'a dyn EventOutlet,
+        row: &'a jeeves_state::TaskRow,
+        reason: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+    fn cancel_task<'a>(
+        &'a self,
+        sink: &'a dyn EventOutlet,
+        params: TaskActionParams,
+    ) -> Pin<Box<dyn Future<Output = Result<TaskEnvelope, ErrorObject>> + Send + 'a>>;
+    fn create_task<'a>(
+        &'a self,
+        params: TaskCreateParams,
+        handoff: Option<&'a dyn crate::task::HandoffCommit>,
+    ) -> Pin<Box<dyn Future<Output = Result<TaskEnvelope, ErrorObject>> + Send + 'a>>;
+    /// Wake the task workers: a queued task may now be runnable.
+    fn kick_dispatch(&self, sink: &dyn EventOutlet);
+    fn chat(&self) -> &jeeves_state::Chat;
+    fn ledger(&self) -> &jeeves_state::Ledger;
+    fn permission_view<'a>(
+        &'a self,
+        session: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<SessionPermissionResponse, ErrorObject>> + Send + 'a>>;
+    fn set_permission<'a>(
+        &'a self,
+        params: SessionPermissionSetParams,
+        sink: &'a dyn EventOutlet,
+    ) -> Pin<Box<dyn Future<Output = Result<SessionPermissionResponse, ErrorObject>> + Send + 'a>>;
+    /// Wait for an execution slot for durable work, keeping its claim while waiting. The slot is
+    /// held until [`DurableTurn::slot`] is dropped; dropping it also drains the session's queue.
+    fn reserve_durable_turn<'a>(
+        &'a self,
+        turn_id: &'a str,
+        session_id: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<DurableTurn<'a>, String>> + Send + 'a>>;
+    /// Run one direct turn and answer the request `id` on `sink` when it settles.
+    fn run_direct_turn<'a>(
+        &'a self,
+        params: TurnStartParams,
+        id: jeeves_protocol::RequestId,
+        sink: &'a dyn EventOutlet,
+    ) -> Pin<Box<dyn Future<Output = Result<(), ErrorObject>> + Send + 'a>>;
+    /// Run one conversational turn to its first strategy boundary; returns the turn id.
+    fn execute_conversation_turn<'a>(
+        &'a self,
+        params: TurnStartParams,
+        sink: &'a dyn EventOutlet,
+        turn: jeeves_harness::turn_entry::ConversationTurn<'a>,
+        interaction_tool: Option<&'a jeeves_tools::Tool>,
+    ) -> Pin<Box<dyn Future<Output = Result<String, ErrorObject>> + Send + 'a>>;
+}
+
+/// A reserved execution slot: the turn's cancellation token, and the guard that frees the slot.
+pub struct DurableTurn<'a> {
+    pub interrupt: Arc<jeeves_loop::Interrupt>,
+    pub slot: Box<dyn Send + 'a>,
+}
+
+/// One answer to an approval question, as the owner or a channel identity gave it.
+pub struct ApprovalAnswer<'a> {
+    pub turn_id: &'a str,
+    pub request_id: &'a str,
+    pub approved: bool,
+    pub remember: jeeves_protocol::RememberScope,
+    /// The question version the answerer saw; `None` skips the staleness check.
+    pub version: Option<i32>,
+    pub actor: &'a str,
 }

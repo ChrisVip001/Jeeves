@@ -5,7 +5,7 @@
 //! conversation does not come here. The tool exists only for the human interaction that owns it,
 //! and it cannot invent work: every instruction must be a verbatim span of the human's current message.
 use crate::delegation::{available_spans, task_input};
-use crate::workbench::{EventSink, Server};
+use crate::host::{AssistantHost, EventOutlet};
 use jeeves_protocol::{AcceptanceView, InteractionStartParams, TaskActionParams, TaskCreateParams};
 use jeeves_tools::Tool;
 use serde::Deserialize;
@@ -110,7 +110,11 @@ fn acceptance_schema() -> Value {
 }
 
 /// Build the tool for one interaction. It captures the message it may quote from.
-pub(super) fn build(server: Server, p: InteractionStartParams, sink: EventSink) -> Tool {
+pub(super) fn build(
+    server: Box<dyn AssistantHost>,
+    p: InteractionStartParams,
+    sink: Box<dyn EventOutlet>,
+) -> Tool {
     let spans: Arc<Mutex<Vec<(usize, usize)>>> = Arc::default();
     Tool {
         name: NAME.into(),
@@ -141,16 +145,17 @@ pub(super) fn build(server: Server, p: InteractionStartParams, sink: EventSink) 
             "required": ["action"]
         }),
         handler: Arc::new(move |ctx, args: Value| {
-            let (server, p, sink, spans) = (server.clone(), p.clone(), sink.clone(), spans.clone());
+            let (server, p, sink, spans) =
+                (server.clone_host(), p.clone(), sink.clone(), spans.clone());
             Box::pin(async move {
                 let call: Call = match serde_json::from_value(args) {
                     Ok(call) => call,
                     Err(e) => anyhow::bail!("invalid task call ({e})"),
                 };
                 run(
-                    &server,
+                    server.as_ref(),
                     &p,
-                    &sink,
+                    sink.as_ref(),
                     &spans,
                     call,
                     ctx.invocation_id.as_deref(),
@@ -163,9 +168,9 @@ pub(super) fn build(server: Server, p: InteractionStartParams, sink: EventSink) 
 }
 
 async fn run(
-    server: &Server,
+    server: &dyn AssistantHost,
     p: &InteractionStartParams,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     spans: &Mutex<Vec<(usize, usize)>>,
     call: Call,
     invocation: Option<&str>,
@@ -178,7 +183,7 @@ async fn run(
             let fresh =
                 available_spans(&p.message, [&*p.message], &spans.lock().expect("span lock"))?;
             let reply = jeeves_state::mail_actions::draft_for_interaction(
-                &server.engine.pool,
+                server.pool(),
                 &p.session_id,
                 p.task_id.as_deref(),
                 Some(&p.message_id),
@@ -192,7 +197,7 @@ async fn run(
         Call::List => {
             let rows = if let Some(source) = &p.source {
                 let ids = jeeves_state::interactions::tasks_from_source(
-                    &server.engine.pool,
+                    server.pool(),
                     &p.session_id,
                     &source.channel,
                     &source.chat_id,
@@ -209,8 +214,7 @@ async fn run(
                 rows
             } else {
                 server
-                    .engine
-                    .tasks
+                    .tasks()
                     .list_for_session(&p.session_id, 20)
                     .await
                     .map_err(|e| e.to_string())?
@@ -285,25 +289,25 @@ async fn run(
         }
         Call::Cancel { task_id } => {
             let row = owned_task(server, p, &task_id).await?;
-            crate::workbench::task::cancel(
-                server,
-                sink,
-                TaskActionParams {
-                    task_id: row.id.clone(),
-                    reason: Some("cancelled from the main conversation".into()),
-                },
-            )
-            .await
-            .map_err(|e| e.message)?;
+            server
+                .cancel_task(
+                    sink,
+                    TaskActionParams {
+                        task_id: row.id.clone(),
+                        reason: Some("cancelled from the main conversation".into()),
+                    },
+                )
+                .await
+                .map_err(|e| e.message)?;
             Ok(format!("Cancelled \"{}\".", row.title))
         }
     }
 }
 
 pub(super) async fn start_capability(
-    server: &Server,
+    server: &dyn AssistantHost,
     p: &InteractionStartParams,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     cmd: jeeves_research_pack::capability_pack::TaskCommand,
 ) -> Result<String, String> {
     let item = Item {
@@ -330,9 +334,9 @@ pub(super) async fn start_capability(
 }
 
 async fn start_one(
-    server: &Server,
+    server: &dyn AssistantHost,
     p: &InteractionStartParams,
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     context: &str,
     item: &Item,
     acceptance: Vec<AcceptanceView>,
@@ -355,35 +359,35 @@ async fn start_one(
         context,
         message: task_input(context, &p.message, &item.instruction),
     };
-    let task = crate::workbench::task::create_with_handoff(
-        server,
-        TaskCreateParams {
-            capability_pack: pack.map(str::to_owned),
-            evidence_reads: None,
-            depends_on_task_ids: (!item.after_task_ids.is_empty())
-                .then(|| item.after_task_ids.clone()),
-            session_id: Some(p.session_id.clone()),
-            title: item.title.clone(),
-            goal_condition: None,
-            goal_draft: item.goal_draft.clone(),
-            max_rounds: None,
-            tier: None,
-            acceptance,
-            budget: None,
-            cwd: p.cwd.clone(),
-            repo: None,
-            parent_task_id: None,
-            code_checks: vec![],
-        },
-        Some(&packet),
-    )
-    .await
-    .map_err(|e| e.message)?
-    .task;
+    let task = server
+        .create_task(
+            TaskCreateParams {
+                capability_pack: pack.map(str::to_owned),
+                evidence_reads: None,
+                depends_on_task_ids: (!item.after_task_ids.is_empty())
+                    .then(|| item.after_task_ids.clone()),
+                session_id: Some(p.session_id.clone()),
+                title: item.title.clone(),
+                goal_condition: None,
+                goal_draft: item.goal_draft.clone(),
+                max_rounds: None,
+                tier: None,
+                acceptance,
+                budget: None,
+                cwd: p.cwd.clone(),
+                repo: None,
+                parent_task_id: None,
+                code_checks: vec![],
+            },
+            Some(&packet),
+        )
+        .await
+        .map_err(|e| e.message)?
+        .task;
     if packet.document.is_some() {
         crate::task_document::kick(server, sink, &task.id);
     } else {
-        crate::workbench::task::dispatch::kick(server.clone(), sink.clone());
+        server.kick_dispatch(sink);
     }
     let mut line = format!("• {} ({}): queued", item.title, task.id);
     if let Some(waiting) = task.waiting_for_task_ids {
@@ -396,7 +400,7 @@ async fn start_one(
 }
 
 async fn validate_dependencies(
-    server: &Server,
+    server: &dyn AssistantHost,
     p: &InteractionStartParams,
     item: &Item,
 ) -> Result<(), String> {
@@ -406,7 +410,7 @@ async fn validate_dependencies(
             continue;
         }
         let matches = jeeves_state::interactions::count_matching_task(
-            &server.engine.pool,
+            server.pool(),
             &p.session_id,
             &row.title,
             p.source
@@ -424,13 +428,12 @@ async fn validate_dependencies(
 
 /// The ids of the tasks a `task` call queued, read back from its own `• title (id): queued` lines.
 pub(super) async fn owned_task(
-    server: &Server,
+    server: &dyn AssistantHost,
     p: &InteractionStartParams,
     task_id: &str,
 ) -> Result<jeeves_state::TaskRow, String> {
     let task = server
-        .engine
-        .tasks
+        .tasks()
         .get(task_id)
         .await
         .map_err(|e| e.to_string())?
@@ -439,7 +442,7 @@ pub(super) async fn owned_task(
         return Err("task belongs to another conversation".into());
     }
     if let Some(source) = &p.source {
-        let origin = jeeves_state::task_sources::get(&server.engine.pool, task_id)
+        let origin = jeeves_state::task_sources::get(server.pool(), task_id)
             .await
             .map_err(|error| error.to_string())?;
         if !origin.is_some_and(|origin| {
@@ -455,12 +458,12 @@ pub(super) async fn owned_task(
 }
 
 pub(super) async fn continue_task(
-    server: &Server,
+    server: &dyn AssistantHost,
     p: &InteractionStartParams,
     task_id: &str,
     text: &str,
     acceptance: &[AcceptanceView],
-    sink: &EventSink,
+    sink: &dyn EventOutlet,
     on_accepted: impl FnOnce(),
 ) -> Result<jeeves_state::TaskRow, String> {
     let lock = server.session_write_lock(&format!("task-control:{task_id}"));
@@ -473,7 +476,7 @@ pub(super) async fn continue_task(
         return Err("This document is bound to its approved source and objective; use the task controls or add a follow-up after delivery".into());
     }
     let has_attachments = p.attachments.as_ref().is_some_and(|a| !a.is_empty());
-    let queue = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone());
+    let queue = jeeves_state::dispatch::TaskDispatch::new(server.pool().clone());
     if !acceptance.is_empty() && task.status != jeeves_state::TaskStatus::Done {
         return Err("new acceptance checks apply only to a finished task; wait for this run to end, then pass the follow-up with its checks".into());
     }
@@ -489,14 +492,13 @@ pub(super) async fn continue_task(
                 .as_deref()
                 .ok_or("Task has no active turn")?;
             let run = server
-                .engine
-                .runs
+                .runs()
                 .for_turn(turn)
                 .await
                 .map_err(|e| e.to_string())?
                 .ok_or("Task has no active run")?;
             let recorded = jeeves_runtime::revisions::record(
-                &server.engine.pool,
+                server.pool(),
                 task_id,
                 &run.id,
                 &p.message_id,
@@ -536,10 +538,10 @@ pub(super) async fn continue_task(
                 )
                 .await
                 .map_err(|e| e.to_string())?;
-            crate::workbench::task::dispatch::kick(server.clone(), sink.clone());
+            server.kick_dispatch(sink);
         }
         jeeves_state::TaskStatus::Done => {
-            if jeeves_state::research::has_evidence(&server.engine.pool, task_id)
+            if jeeves_state::research::has_evidence(server.pool(), task_id)
                 .await
                 .map_err(|e| e.to_string())?
             {
@@ -554,7 +556,7 @@ pub(super) async fn continue_task(
                 .continue_finished(task_id, text, &attachments, &p.message_id, &checks)
                 .await
                 .map_err(|e| e.to_string())?;
-            crate::workbench::task::dispatch::kick(server.clone(), sink.clone());
+            server.kick_dispatch(sink);
         }
         _ => return Err(
             "this task needs review; use its resume or reconciliation controls before continuing"
@@ -563,8 +565,7 @@ pub(super) async fn continue_task(
     }
     on_accepted();
     let fresh = server
-        .engine
-        .tasks
+        .tasks()
         .get(task_id)
         .await
         .map_err(|e| e.to_string())?
@@ -575,10 +576,9 @@ pub(super) async fn continue_task(
 
 /// A bounded source snapshot lets "implement that plan" retain its human context.
 /// Worker transcripts never enter this packet; only the main conversation is read.
-async fn task_context(server: &Server, session: &str) -> Result<String, String> {
+async fn task_context(server: &dyn AssistantHost, session: &str) -> Result<String, String> {
     let history = server
-        .engine
-        .chat
+        .chat()
         .session_history(session)
         .await
         .map_err(|e| e.to_string())?;

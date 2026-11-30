@@ -47,12 +47,17 @@ pub use jeeves_runtime::task_service::{
     artifacts, events, get, list, normalise_acceptance, reload, runs, split_checks, view, view_of,
 };
 
-pub async fn publish_state(server: &Server, sink: &EventSink, row: &TaskRow, reason: Option<&str>) {
+pub async fn publish_state(
+    server: &Server,
+    sink: &dyn crate::host::EventOutlet,
+    row: &TaskRow,
+    reason: Option<&str>,
+) {
     notify(sink, row, reason);
     if row.status == TaskStatus::Done {
         let queue = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone());
         match queue.has_ready_dependents(&row.id).await {
-            Ok(true) => crate::task::dispatch::kick(server.clone(), sink.clone()),
+            Ok(true) => crate::task_dispatch::kick(Box::new(server.clone()), sink.clone_box()),
             Ok(false) => (),
             Err(error) => {
                 eprintln!("(jeeves) task {}: dependent lookup failed: {error}", row.id)
@@ -61,7 +66,7 @@ pub async fn publish_state(server: &Server, sink: &EventSink, row: &TaskRow, rea
     }
 }
 
-pub fn notify(sink: &EventSink, row: &TaskRow, reason: Option<&str>) {
+pub fn notify(sink: &dyn crate::host::EventOutlet, row: &TaskRow, reason: Option<&str>) {
     sink.notification(ServerNotification::TaskUpdated(TaskUpdatedNotification {
         task_id: row.id.clone(),
         session_id: row.session_id.clone(),

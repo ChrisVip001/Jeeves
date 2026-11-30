@@ -14,7 +14,7 @@ pub(super) fn check_proposal(task: &TaskRow, run: &Run) -> Result<()> {
 }
 
 pub(super) async fn finish(
-    server: &Server,
+    server: &dyn AssistantHost,
     task: &TaskRow,
     run: &Run,
     inbox: &LocalInbox,
@@ -33,8 +33,8 @@ pub(super) async fn finish(
         run_id: run.execution_id.clone(),
         task_id: task.id.clone(),
         root: task.cwd.as_ref().map(Into::into),
-        steps: server.engine.steps.clone(),
-        receipts: jeeves_state::Receipts::new(server.engine.pool.clone()),
+        steps: server.steps().clone(),
+        receipts: jeeves_state::Receipts::new(server.pool().clone()),
         commands: None,
         source_check: Some(jeeves_research_pack::research::check),
     };
@@ -57,7 +57,7 @@ pub(super) async fn finish(
                 .all(|f| f.sha256 == jeeves_state::ledger::digest_of(body.as_bytes())),
         "Workspace changed during verification"
     );
-    Verifications::new(server.engine.pool.clone())
+    Verifications::new(server.pool().clone())
         .record(
             &task.id,
             &run.execution_id,
@@ -68,8 +68,7 @@ pub(super) async fn finish(
         )
         .await?;
     server
-        .engine
-        .artifacts
+        .artifacts()
         .add_with_text(
             &task.id,
             Some(&run.execution_id),
@@ -88,7 +87,7 @@ pub(super) async fn finish(
     .await
 }
 
-pub(super) async fn deny(server: &Server, task: &TaskRow, run: &Run) -> Result<()> {
+pub(super) async fn deny(server: &dyn AssistantHost, task: &TaskRow, run: &Run) -> Result<()> {
     close(
         server,
         task,
@@ -100,13 +99,13 @@ pub(super) async fn deny(server: &Server, task: &TaskRow, run: &Run) -> Result<(
 }
 
 pub(super) async fn close(
-    server: &Server,
+    server: &dyn AssistantHost,
     task: &TaskRow,
     run: &Run,
     status: TaskStatus,
     summary: &str,
 ) -> Result<()> {
-    let mut tx = server.engine.pool.begin().await?;
+    let mut tx = server.pool().begin().await?;
     ensure!(
         jeeves_state::workbench::close_document(&mut tx, &task.id, run.revision).await?,
         "Document already closed"
