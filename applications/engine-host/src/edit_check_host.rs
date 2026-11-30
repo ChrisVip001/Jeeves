@@ -60,7 +60,7 @@ impl EditChecks for HostEditChecks {
             let runner = server.check_runner(
                 ctx,
                 None,
-                crate::task::worktree::owned(&server.settings().home, Some(&task)),
+                crate::task::worktree::owned(&server.home(), Some(&task)),
             );
             let mut lines = Vec::new();
             for check in checks {

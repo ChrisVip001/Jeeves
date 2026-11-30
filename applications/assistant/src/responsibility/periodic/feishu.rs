@@ -35,7 +35,7 @@ pub async fn deliver(
     job: &mut PeriodicJob<'_>,
     to: &str,
 ) -> Result<Outcome> {
-    let home = server.settings().home;
+    let home = server.home();
     let channel = if let Some(run) = &job.checkpoint {
         run.assignment.inbox.clone()
     } else {

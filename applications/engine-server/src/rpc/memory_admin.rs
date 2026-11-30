@@ -68,7 +68,7 @@ pub(super) async fn route(
                 .source
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| "user".to_string());
-            let bundle = jeeves_memory::bundle::Bundle::new(&server.settings().home);
+            let bundle = jeeves_memory::bundle::Bundle::new(&server.home());
             let change = jeeves_memory::store::Change::Remember {
                 subject: &p.subject,
                 content: &p.content,
@@ -86,7 +86,7 @@ pub(super) async fn route(
         }
         methods::MEMORY_FORGET => {
             let p: MemoryForgetParams = parse(params, method)?;
-            let bundle = jeeves_memory::bundle::Bundle::new(&server.settings().home);
+            let bundle = jeeves_memory::bundle::Bundle::new(&server.home());
             let change = jeeves_memory::store::Change::ForgetSubject {
                 subject: &p.subject,
             };

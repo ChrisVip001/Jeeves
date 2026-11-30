@@ -24,7 +24,7 @@ struct Source {
 pub use jeeves_packs::records::Field;
 
 fn sources(server: &dyn AssistantHost) -> anyhow::Result<Vec<Source>> {
-    let file = server.settings().home.join("webhooks.json");
+    let file = server.home().join("webhooks.json");
     let hooks: Hooks = match std::fs::read_to_string(file) {
         Ok(json) => serde_json::from_str(&json)?,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Hooks::default(),

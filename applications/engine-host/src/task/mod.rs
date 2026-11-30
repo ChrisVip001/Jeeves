@@ -180,7 +180,7 @@ pub async fn create_with_handoff(
     let cwd_path = match (repo, cwd.filter(|_| implicit_repo.is_none())) {
         (Some(_), Some(_)) => return Err(invalid("give either a repo or a cwd, not both")),
         (Some(repo), None) => {
-            Some(worktree::ensure(server.settings().home, id.clone(), repo.to_string()).await?)
+            Some(worktree::ensure(server.home(), id.clone(), repo.to_string()).await?)
         }
         (None, Some(path)) => Some(path),
         (None, None) => Some(workspace::allocate(server, &id, title).await?),
@@ -215,7 +215,7 @@ pub async fn create_with_handoff(
     jeeves_state::Tasks::insert(&mut tx, task, parent)
         .await
         .map_err(internal)?;
-    let pack_home = server.settings().home;
+    let pack_home = server.home();
     if let Some(registry) = &evidence_registry {
         server
             .host
@@ -241,10 +241,7 @@ pub async fn create_with_handoff(
     }
     tx.commit().await.map_err(internal)?;
     if let Some(path) = &cwd_path {
-        jeeves_config::workspaces::record_workspace(
-            &server.settings().home,
-            &path.display().to_string(),
-        );
+        jeeves_config::workspaces::record_workspace(&server.home(), &path.display().to_string());
     }
 
     if repo.is_some() {

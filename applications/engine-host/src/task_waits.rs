@@ -21,7 +21,7 @@ pub fn arm(host: Box<dyn AssistantHost>, sink: Box<dyn EventOutlet>, wait: Wake)
                     continue;
                 }
             };
-            let coding = task_worktree::owned(&host.settings().home, Some(&task)).is_some();
+            let coding = task_worktree::owned(&host.home(), Some(&task)).is_some();
             match wait.poll(host.pool(), coding).await {
                 Ok(Poll::Inactive) => return,
                 Ok(Poll::Reviewed(reason)) => {

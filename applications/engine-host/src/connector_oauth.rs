@@ -13,7 +13,7 @@ pub async fn start_connector_oauth(
     sessions: &crate::server::SessionControls,
     id: &str,
 ) -> Result<ConnectorOAuthStartResponse, String> {
-    let home = host.settings().home;
+    let home = host.home();
     let paths = crate::server::mcp_live::config_paths(&home);
     let target = oauth_start::target(&home, id, paths)?;
     let lock = sessions.session_write_lock("connector-oauth");

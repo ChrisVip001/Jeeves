@@ -11,7 +11,7 @@ pub use jeeves_runtime::context_usage::usage_of;
 
 impl MemoryCenterHost for crate::Server {
     fn home(&self) -> std::path::PathBuf {
-        self.settings().home
+        self.home()
     }
 
     fn ledger(&self) -> &jeeves_state::Ledger {

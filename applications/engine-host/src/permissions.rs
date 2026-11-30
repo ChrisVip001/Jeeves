@@ -58,10 +58,8 @@ impl Server {
                     .owner(session)
                     .is_ok_and(|owner| owner == params.session_id)
             });
-        if let Ok(mut pending) = self.sessions.approvals.lock() {
-            for (turn_id, _, _) in turns {
-                pending.remove(&turn_id);
-            }
+        for (turn_id, _, _) in turns {
+            self.sessions.approvals.drop_turn(&turn_id);
         }
 
         let view = self.permission_view(&params.session_id).await?;

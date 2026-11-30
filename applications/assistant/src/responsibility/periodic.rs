@@ -145,7 +145,7 @@ type Outcome = (&'static str, String);
 
 impl PeriodicJob<'_> {
     async fn private(&mut self) -> Result<Outcome> {
-        let dir = self.server.settings().home.join("engine");
+        let dir = self.server.home().join("engine");
         if self.checkpoint.is_none() {
             jeeves_engine_local::prepare_directory(&dir)?;
         }

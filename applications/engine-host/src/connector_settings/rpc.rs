@@ -5,7 +5,7 @@ pub use jeeves_mcp::connector_settings::{apply, register_native};
 pub fn connector_settings(
     host: &crate::server::HostConfig,
 ) -> Result<jeeves_protocol::ConnectorSettingsResponse, String> {
-    jeeves_mcp::connector_settings::settings(&host.settings().home)
+    jeeves_mcp::connector_settings::settings(&host.home())
 }
 
 pub async fn save_connector_settings(
@@ -15,7 +15,7 @@ pub async fn save_connector_settings(
 ) -> Result<jeeves_protocol::ConnectorSettingsResponse, String> {
     let lock = sessions.session_write_lock("connector-settings");
     let _guard = lock.lock().await;
-    let result = jeeves_mcp::connector_settings::save(&host.settings().home, params)?;
+    let result = jeeves_mcp::connector_settings::save(&host.home(), params)?;
     host.capabilities.invalidate();
     eprintln!("(jeeves) connector settings saved; effective in the next turn");
     Ok(result)

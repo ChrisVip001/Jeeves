@@ -23,7 +23,7 @@ pub(super) async fn finish(
     let op = run.prepared()?;
     let body = inbox.read_delivered(op, receipt).await?;
     let path = crate::workbench::task::files::materialize(
-        &server.settings().home,
+        &server.home(),
         task,
         &op.destination,
         &body,

@@ -78,6 +78,10 @@ impl AssistantHost for Server {
         self.settings()
     }
 
+    fn home(&self) -> std::path::PathBuf {
+        Server::home(self)
+    }
+
     fn resolved(&self) -> Option<Resolved> {
         self.resolved()
     }
@@ -176,41 +180,20 @@ impl AssistantHost for Server {
     }
 
     fn pending_approvals(&self) -> Vec<PendingApprovalSnapshot> {
-        let pending = self
-            .sessions
+        self.sessions
             .approvals
-            .lock()
-            .expect("the approvals lock should not be poisoned");
-        let mut snapshots = Vec::new();
-        for waiting in pending.values() {
-            for entry in waiting.values() {
-                let remaining = entry.remaining();
-                if remaining.is_zero() {
-                    continue;
-                }
-                let mut request = entry.request.clone();
-                request.expires_in_ms =
-                    crate::narrow(remaining.as_millis().min(i64::MAX as u128) as i64);
-                snapshots.push(PendingApprovalSnapshot {
-                    turn_id: entry.request.turn_id.clone(),
-                    request,
-                    remaining,
-                });
-            }
-        }
-        snapshots
+            .snapshots()
+            .into_iter()
+            .map(|(request, remaining)| PendingApprovalSnapshot {
+                turn_id: request.turn_id.clone(),
+                request,
+                remaining,
+            })
+            .collect()
     }
 
     fn clear_pending_approval(&self, key: &str) -> Vec<String> {
-        let mut pending = self
-            .sessions
-            .approvals
-            .lock()
-            .expect("the approvals lock should not be poisoned");
-        pending
-            .remove(key)
-            .map(|waiting| waiting.into_keys().collect())
-            .unwrap_or_default()
+        self.sessions.approvals.drop_turn(key)
     }
 
     fn execute_task_turn<'a>(

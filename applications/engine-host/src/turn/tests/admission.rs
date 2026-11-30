@@ -106,10 +106,10 @@ async fn routing_is_charged_to_the_same_run_as_execution() {
 #[tokio::test]
 async fn reserving_a_slot_rejects_excess_work_and_colliding_turn_ids() {
     let server = server(Arc::new(Mock::new(vec![]))).await;
-    server.host.settings.write().unwrap().max_concurrent_turns = 1;
+    server.host.settings.update(|s| s.max_concurrent_turns = 1);
     server.begin_turn("first", "a").unwrap();
     assert!(server.begin_turn("second", "b").is_err());
-    server.host.settings.write().unwrap().max_concurrent_turns = 0;
+    server.host.settings.update(|s| s.max_concurrent_turns = 0);
     assert!(server.begin_turn("first", "b").is_err());
     assert_eq!(server.active_turns(Some("a")).len(), 1);
 }
@@ -243,7 +243,7 @@ async fn replaced_attachment_never_reaches_the_model_after_restart() {
 #[tokio::test]
 async fn pending_recovery_obtains_the_slot_freed_by_the_active_turn() {
     let (server, _, _) = task_with_auto_route().await;
-    server.host.settings.write().unwrap().max_concurrent_turns = 1;
+    server.host.settings.update(|s| s.max_concurrent_turns = 1);
     for holder_session in ["other", "fixture"] {
         server.begin_turn("holder", holder_session).unwrap();
         let reservation = server.reserve_durable_turn("recovered", "fixture");

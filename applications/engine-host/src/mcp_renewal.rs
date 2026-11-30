@@ -6,7 +6,7 @@ use std::{
 };
 
 pub async fn run(server: crate::Server) {
-    let home = server.settings().home;
+    let home = server.home();
     let mut failures = HashMap::new();
     loop {
         let mut current = HashMap::new();

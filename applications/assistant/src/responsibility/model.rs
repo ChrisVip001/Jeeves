@@ -48,7 +48,7 @@ fn config(value: &Value) -> Result<Config> {
 }
 
 fn available(server: &dyn AssistantHost, name: &str) -> Result<jeeves_memory::skills::LoadedSkill> {
-    jeeves_memory::skills::loaded_skills(&server.settings().home)
+    jeeves_memory::skills::loaded_skills(&server.home())
         .into_iter()
         .find(|skill| skill.allow_model_invocation && skill.name == name)
         .with_context(|| format!("Skill {name} is not available to this responsibility"))
@@ -56,7 +56,7 @@ fn available(server: &dyn AssistantHost, name: &str) -> Result<jeeves_memory::sk
 
 pub fn catalog(server: &dyn AssistantHost) -> Value {
     Value::Array(
-        jeeves_memory::skills::loaded_skills(&server.settings().home)
+        jeeves_memory::skills::loaded_skills(&server.home())
             .into_iter()
             .filter(|skill| skill.allow_model_invocation)
             .take(30)

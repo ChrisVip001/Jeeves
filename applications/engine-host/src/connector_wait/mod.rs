@@ -48,7 +48,7 @@ pub async fn poll<H: AssistantHost + ?Sized>(
     let Ok(_permit) = POLLS.try_acquire() else {
         return Ok(false);
     };
-    let home = host.settings().home;
+    let home = host.home();
     let config = jeeves_connector::config::load(&home)?;
     let data = match kind {
         ConnectorWait::Email => {

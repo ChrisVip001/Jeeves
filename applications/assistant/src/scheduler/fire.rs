@@ -200,7 +200,7 @@ async fn process(server: &dyn AssistantHost, key: &str) -> Result<()> {
         .output_delivered(&job.name, &minute)
         .await?;
     append_run_log(
-        &server.settings().home,
+        &server.home(),
         &run_log_line(
             &job.name,
             &minute,

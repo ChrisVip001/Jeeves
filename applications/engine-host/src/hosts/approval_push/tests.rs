@@ -335,7 +335,7 @@ async fn paired_phone_receives_an_encrypted_task_notice_and_reviews_once() {
             .lock()
             .unwrap()
             .get(
-                &server.host.boot_settings.home,
+                &server.host.settings.boot().home,
                 &subscription::slot(epoch, 1)
             )
             .is_none()

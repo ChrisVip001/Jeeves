@@ -9,7 +9,7 @@ use jeeves_provider::Resolved;
 use jeeves_state::{Chat, Episodes, Facts};
 use jeeves_tools::ToolRegistry;
 use sqlx::sqlite::SqlitePool;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
 use tokio::sync::Mutex as AsyncMutex;
@@ -76,7 +76,7 @@ impl Server {
             chat: self.engine.chat.clone(),
             facts: self.engine.facts.clone(),
             episodes: self.engine.episodes.clone(),
-            settings: self.host.settings.clone(),
+            settings: self.host.settings.shared(),
             resolved: self.host.resolved.clone(),
             meter: memory_worker::runtime_meter(self.engine.pool.clone()),
             owner: self
@@ -124,7 +124,7 @@ impl Server {
         if let Err(error) = crate::hosts::browser::downloads::recover(&pool, &settings.home).await {
             eprintln!("(jeeves) browser artifact recovery failed: {error}");
         }
-        let boot_settings = Arc::new(settings.clone());
+        let boot_settings = settings.clone();
         let file = match jeeves_config::models::read_models(&settings.home) {
             Ok(mut file) => {
                 if let Err(e) = jeeves_config::models::recover_change(
@@ -157,11 +157,13 @@ impl Server {
             );
         }
         let route_cache = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
-        let settings = Arc::new(RwLock::new(settings));
-        let snapshot = settings
-            .read()
-            .expect("the settings lock should not be poisoned")
-            .clone();
+        let capacity_changed = tokio::sync::watch::channel(()).0;
+        let settings = super::settings_store::SettingsStore::new(
+            settings,
+            boot_settings,
+            capacity_changed.clone(),
+        );
+        let snapshot = settings.snapshot();
         let catalog = Arc::new(jeeves_provider::catalog::Catalog::load(&snapshot.home));
         let resolved = match jeeves_provider::resolve_with(&snapshot, &catalog) {
             Ok(resolved) => Some(resolved),
@@ -279,21 +281,20 @@ impl Server {
                 facts: facts.clone(),
                 episodes: episodes.clone(),
                 chat: chat.clone(),
-                settings: settings.clone(),
+                settings: settings.shared(),
                 resolved: resolved.clone(),
                 catalog: catalog.clone(),
             })));
         }
 
-        let approvals = Arc::new(Mutex::new(HashMap::new()));
+        let approvals = super::approvals::ApprovalDesk::new(grants.clone(), restored_approvals);
         let push = Arc::new(crate::hosts::approval_push::PushHost::new(
             pool.clone(),
-            boot_settings.home.clone(),
-            boot_settings.web_push_contact.clone(),
+            settings.boot().home.clone(),
+            settings.boot().web_push_contact.clone(),
             secrets.clone(),
-            approvals.clone(),
+            approvals.live_table(),
         ));
-        let capacity_changed = tokio::sync::watch::channel(()).0;
         let mut server = Self {
             engine: EngineHandles {
                 facts,
@@ -315,23 +316,17 @@ impl Server {
                 grants,
             },
             sessions: SessionControls {
-                turns: Default::default(),
-                capacity_changed: capacity_changed.clone(),
+                turns: super::turns::TurnRegistry::new(capacity_changed.clone()),
                 approvals,
                 push,
                 todo,
-                suspending: Arc::new(Mutex::new(HashSet::new())),
                 session_locks: Arc::new(Mutex::new(HashMap::new())),
                 context_usage: Arc::new(Mutex::new(HashMap::new())),
                 activations: Arc::new(Mutex::new(HashMap::new())),
-                restored_approvals: Arc::new(Mutex::new(restored_approvals)),
-                resume_yes: Default::default(),
                 drain_epoch: Arc::new(std::sync::atomic::AtomicI32::new(0)),
                 draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             },
             host: HostConfig {
-                boot_settings,
-                capacity_changed,
                 browser,
                 permissions,
                 memory_worker: None,
@@ -360,12 +355,7 @@ impl Server {
             .recover_on_boot(&server.engine.pool)
             .await;
         if !settled.is_empty() {
-            server
-                .sessions
-                .restored_approvals
-                .lock()
-                .expect("the restored approvals lock should not be poisoned")
-                .retain(|row| !settled.contains(&row.turn_id));
+            server.sessions.approvals.forget_restored(&settled);
         }
         server.restore_tasks().await;
         server.host.extension.start_completion_delivery(&server);

@@ -64,7 +64,7 @@ pub async fn prepare(
     let [upload] = attachments.as_slice() else {
         return Ok(None);
     };
-    let home = server.settings().home;
+    let home = server.home();
     let Some(relative) = Path::new(upload).strip_prefix(home.join("uploads")).ok() else {
         return Ok(None);
     };
@@ -292,7 +292,7 @@ async fn drive(server: &Server, sink: &EventSink, id: &str) -> Result<()> {
         return Ok(());
     }
     let mut run = load(&server.engine.pool, id).await?;
-    let home = server.settings().home;
+    let home = server.home();
     let inbox = LocalInbox::open(&home.join("engine"), false).await?;
     ensure!(
         run.assignment.inbox == inbox.id,

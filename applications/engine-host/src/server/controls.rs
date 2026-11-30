@@ -1,6 +1,6 @@
-use crate::{ActiveTurn, EventSink, FollowUp, Server, approval};
+use crate::{EventSink, FollowUp, Server, approval};
 use anyhow::Result;
-use jeeves_loop::{Interrupt, Steering};
+use jeeves_loop::Steering;
 use jeeves_protocol::{RememberScope, SettingsPatch};
 use jeeves_runtime::approval::{ApprovalPush, ApprovalSink};
 use jeeves_tools::approval::RememberTarget;
@@ -10,7 +10,7 @@ use tokio::sync::Mutex as AsyncMutex;
 /// The actor recorded when the Runtime's own human answers (no channel identity given).
 pub const OWNER: &str = "owner";
 
-type LiveTurn = (Arc<Interrupt>, Arc<Mutex<Steering>>);
+use super::turns::LiveTurn;
 
 struct RuntimeApprovalPush(Arc<crate::hosts::approval_push::PushHost>);
 
@@ -66,7 +66,7 @@ impl Server {
     ) -> Option<Arc<dyn jeeves_tools::approval::ApprovalBroker>> {
         let settings = self.settings();
         Some(Arc::new(approval::Bridge {
-            pending: self.sessions.approvals.clone(),
+            pending: self.sessions.approvals.live_table(),
             push: settings.web_push_contact.as_ref().map(|_| {
                 Arc::new(RuntimeApprovalPush(self.sessions.push.clone())) as Arc<dyn ApprovalPush>
             }),
@@ -81,12 +81,10 @@ impl Server {
             session_id: self
                 .sessions
                 .turns
-                .lock()
-                .ok()
-                .and_then(|turns| turns.get(turn_id).map(|t| t.session_id.clone()))
+                .session_of(turn_id)
                 .unwrap_or_else(|| turn_id.to_string()),
-            restored: self.sessions.restored_approvals.clone(),
-            resume_yes: self.sessions.resume_yes.clone(),
+            restored: self.sessions.approvals.restored_table(),
+            resume_yes: self.sessions.approvals.resume_table(),
         }))
     }
 
@@ -117,73 +115,15 @@ impl Server {
         version: Option<i32>,
         actor: &str,
     ) -> Result<bool, String> {
+        let desk = &self.sessions.approvals;
         if let Some(sent) = version {
-            let current = {
-                let table = self
-                    .sessions
-                    .approvals
-                    .lock()
-                    .expect("the approvals lock should not be poisoned");
-                table
-                    .get(turn_id)
-                    .and_then(|per_turn| per_turn.get(request_id))
-                    .map(|w| w.request.version)
-            };
-            let current = current.or_else(|| {
-                self.sessions
-                    .restored_approvals
-                    .lock()
-                    .ok()?
-                    .iter()
-                    .find(|r| r.turn_id == turn_id && r.request_id == request_id)
-                    .map(|r| r.version as i32)
-            });
-            if let Some(current) = current.filter(|current| *current != sent) {
-                return Err(format!(
-                    "Error: this approval is now at version {current}, not {sent}; reload the pending list and answer the current question"
-                ));
-            }
+            desk.check_version(turn_id, request_id, sent)?;
         }
-        let leftover = {
-            let mut rows = self
-                .sessions
-                .restored_approvals
-                .lock()
-                .expect("the restored approvals lock should not be poisoned");
-            rows.iter()
-                .position(|r| r.turn_id == turn_id && r.request_id == request_id)
-                .map(|at| rows.remove(at))
-        };
-        if let Some(row) = leftover {
-            match self
-                .engine
-                .grants
-                .decide_restored(&row, approved, actor)
-                .await
-            {
-                Ok(true) => {}
-                Ok(false) => return Ok(false),
-                Err(error) => {
-                    self.sessions
-                        .restored_approvals
-                        .lock()
-                        .expect("restored approvals")
-                        .push(row);
-                    return Err(error.to_string());
-                }
-            }
-            if approved {
-                self.sessions
-                    .resume_yes
-                    .lock()
-                    .expect("the resume yes lock should not be poisoned")
-                    .insert(crate::approval::yes_key(
-                        &row.turn_id,
-                        &row.tool,
-                        &row.args_preview,
-                    ));
-            }
-            return Ok(true);
+        if let Some(answered) = desk
+            .answer_restored(turn_id, request_id, approved, actor)
+            .await
+        {
+            return answered;
         }
         Ok(self.answer_approval_as(turn_id, request_id, approved, remember, actor))
     }
@@ -197,19 +137,9 @@ impl Server {
         remember: RememberScope,
         actor: &str,
     ) -> bool {
-        let waiting = self
-            .sessions
-            .approvals
-            .lock()
-            .expect("the approvals lock should not be poisoned")
-            .get_mut(turn_id)
-            .and_then(|per_turn| per_turn.remove(request_id));
-        let Some(waiting) = waiting else {
+        let Some(waiting) = self.sessions.approvals.take_live(turn_id, request_id) else {
             return false;
         };
-        if waiting.remaining().is_zero() {
-            return false;
-        }
         if approved {
             self.remember(waiting.remember.as_ref(), remember);
         }
@@ -305,8 +235,6 @@ impl Server {
         }
     }
 
-    /// Claim a session for one turn, handing out its cancellation token and steering channel.
-    ///
     /// **One driver per session.** Two turns on one session would interleave their write
     /// sections and each would see half the other's history — before 0.16 nothing stopped it.
     /// `Err` carries the turn that holds the session: the only part of the answer the caller
@@ -326,23 +254,8 @@ impl Server {
         let cap = self
             .host
             .settings
-            .read()
-            .expect("settings lock")
-            .max_concurrent_turns
-            .max(0) as usize;
-        let interrupt = Interrupt::new();
-        let steering = Steering::new();
-        self.sessions.turns.lock().expect("turns lock").reserve(
-            turn_id,
-            session_id,
-            cap,
-            ActiveTurn {
-                interrupt: interrupt.clone(),
-                started_at: chrono::Local::now().to_rfc3339(),
-                steering: steering.clone(),
-            },
-        )?;
-        Ok((interrupt, steering))
+            .read(|s| s.max_concurrent_turns.max(0) as usize);
+        self.sessions.turns.reserve(turn_id, session_id, cap)
     }
 
     /// Durable work keeps its existing claim while waiting for an execution slot.
@@ -351,7 +264,7 @@ impl Server {
         turn: &str,
         session: &str,
     ) -> Result<LiveTurn, jeeves_engine::AdmissionError> {
-        let mut changes = self.sessions.capacity_changed.subscribe();
+        let mut changes = self.sessions.turns.subscribe();
         loop {
             match self.begin_turn(turn, session) {
                 Err(jeeves_engine::AdmissionError::SessionBusy(holder)) if holder != turn => {
@@ -371,51 +284,13 @@ impl Server {
     /// refused; reads, exports and cleanup keep working, so the owner can always make room.
     pub async fn home_capacity(&self) -> Result<(), String> {
         let settings = self.settings();
-        if settings.home_max_mb <= 0 {
-            return Ok(());
-        }
-        let cap = settings.home_max_mb as u64;
-        let home = settings.home.clone();
-        let used = tokio::task::spawn_blocking(move || Self::dir_bytes(&home))
-            .await
-            .unwrap_or(0);
-        if used >= cap * 1024 * 1024 {
-            return Err(format!(
-                "the home directory uses {} MB (limit {cap} MB, JEEVES_HOME_MAX_MB); free some space before starting a new turn",
-                used / (1024 * 1024)
-            ));
-        }
-        Ok(())
-    }
-
-    /// Total bytes of the regular files under `path`; symlinks are not followed, unreadable entries count as 0.
-    fn dir_bytes(path: &std::path::Path) -> u64 {
-        let Ok(entries) = std::fs::read_dir(path) else {
-            return 0;
-        };
-        let mut total = 0;
-        for entry in entries.flatten() {
-            let Ok(meta) = entry.metadata() else {
-                continue;
-            };
-            total += if meta.is_dir() {
-                Self::dir_bytes(&entry.path())
-            } else {
-                meta.len()
-            };
-        }
-        total
+        super::quota::check(settings.home, settings.home_max_mb).await
     }
 
     /// The steering channel of a running turn — what `turn/start` hands to the loop and what the
     /// transcript reads afterwards (a message accepted just before the end must still be logged).
     pub fn steering_of(&self, turn_id: &str) -> Option<Arc<Mutex<Steering>>> {
-        self.sessions
-            .turns
-            .lock()
-            .expect("the turns lock should not be poisoned")
-            .get(turn_id)
-            .map(|turn| turn.state.steering.clone())
+        self.sessions.turns.steering_of(turn_id)
     }
 
     /// Add one sentence to the turn running in this session.
@@ -425,45 +300,13 @@ impl Server {
     /// many additions it has accepted, this one included.
     #[allow(clippy::result_unit_err)]
     pub fn steer(&self, session_id: &str, message: &str) -> Result<(String, i32), ()> {
-        let turns = self
-            .sessions
-            .turns
-            .lock()
-            .expect("the turns lock should not be poisoned");
-        let Some((turn_id, turn)) = turns.iter().find(|(_, turn)| turn.session_id == session_id)
-        else {
-            return Err(());
-        };
-        if turn_id.starts_with(jeeves_protocol::CHANNEL_TURN_PREFIX) {
-            return Err(());
-        }
-        let mut steering = turn
-            .state
-            .steering
-            .lock()
-            .expect("the steering lock should not be poisoned");
-        steering.push(message);
-        self.withdraw_superseded_sends(turn_id);
-        Ok((turn_id.clone(), steering.all().len() as i32))
+        let (turn_id, count) = self.sessions.turns.steer(session_id, message).ok_or(())?;
+        self.withdraw_superseded_sends(&turn_id);
+        Ok((turn_id, count))
     }
 
     pub fn withdraw_superseded_sends(&self, turn_id: &str) {
-        let mut approvals = self.sessions.approvals.lock().expect("approvals lock");
-        if let Some(waiting) = approvals.get_mut(turn_id) {
-            let sends: Vec<_> = waiting
-                .iter()
-                .filter(|(_, w)| {
-                    jeeves_mcp::manifest::builtin_tool_effect(&w.request.tool)
-                        == Some(jeeves_protocol::ToolEffect::Send)
-                })
-                .map(|(id, _)| id.clone())
-                .collect();
-            for id in sends {
-                if let Some(request) = waiting.remove(&id) {
-                    let _ = request.tx.send((false, "task revision".into()));
-                }
-            }
-        }
+        self.sessions.approvals.withdraw_sends(turn_id);
     }
 
     /// Queue a message to run **after** the turn in flight (0.16 follow-up).
@@ -484,46 +327,13 @@ impl Server {
     /// The turns running right now (optionally for one session), oldest first — a list that
     /// reshuffles between two polls reads as "something changed" when nothing did.
     pub fn active_turns(&self, session: Option<&str>) -> Vec<(String, String, String)> {
-        let turns = self
-            .sessions
-            .turns
-            .lock()
-            .expect("the turns lock should not be poisoned");
-        let mut rows: Vec<(String, String, String)> = turns
-            .iter()
-            .filter(|(_, turn)| session.is_none_or(|id| turn.session_id == id))
-            .map(|(id, turn)| {
-                (
-                    id.clone(),
-                    turn.session_id.clone(),
-                    turn.state.started_at.clone(),
-                )
-            })
-            .collect();
-        rows.sort_by(|a, b| a.2.cmp(&b.2));
-        rows
+        self.sessions.turns.active(session)
     }
 
     /// Remove a turn. Once finished, there is nothing left to interrupt.
     pub fn finish_turn(&self, turn_id: &str) {
-        let mut turns = self
-            .sessions
-            .turns
-            .lock()
-            .expect("the turns lock should not be poisoned");
-        self.sessions
-            .suspending
-            .lock()
-            .expect("the suspending lock should not be poisoned")
-            .remove(turn_id);
-        turns.release(turn_id);
-        drop(turns);
-        self.sessions.capacity_changed.send_replace(());
-        self.sessions
-            .approvals
-            .lock()
-            .expect("the approvals lock should not be poisoned")
-            .remove(turn_id);
+        self.sessions.turns.release(turn_id);
+        self.sessions.approvals.drop_turn(turn_id);
     }
 
     /// A human pressed pause on the turn a task carries: mark it **and** interrupt it, in one
@@ -531,49 +341,18 @@ impl Server {
     /// the *next* turn (a resume!) think it was paused, and finalize would keep it suspended.
     /// Returns false = no live turn (the task was idle; nothing to interrupt).
     pub fn suspend_turn(&self, turn_id: &str) -> bool {
-        let turns = self
-            .sessions
-            .turns
-            .lock()
-            .expect("the turns lock should not be poisoned");
-        let Some(turn) = turns.get(turn_id) else {
-            return false;
-        };
-        self.sessions
-            .suspending
-            .lock()
-            .expect("the suspending lock should not be poisoned")
-            .insert(turn_id.to_string());
-        turn.state.interrupt.cancel();
-        true
+        self.sessions.turns.suspend(turn_id)
     }
 
     /// Was this turn paused rather than stopped? Consumes the flag: one verdict per turn.
     pub fn take_suspending(&self, turn_id: &str) -> bool {
-        self.sessions
-            .suspending
-            .lock()
-            .expect("the suspending lock should not be poisoned")
-            .remove(turn_id)
+        self.sessions.turns.take_suspending(turn_id)
     }
 
     /// Interrupt a running turn. Returns false = not found (already finished).
     /// Exposed for eval: the interrupt scenario needs to flip the token mid-stream.
     pub fn interrupt_turn(&self, turn_id: &str) -> bool {
-        let found = self
-            .sessions
-            .turns
-            .lock()
-            .expect("the turns lock should not be poisoned")
-            .get(turn_id)
-            .map(|turn| turn.state.interrupt.clone());
-        match found {
-            Some(interrupt) => {
-                interrupt.cancel();
-                true
-            }
-            None => false,
-        }
+        self.sessions.turns.interrupt(turn_id)
     }
 
     pub async fn idle_snapshot(&self) -> Result<jeeves_protocol::IdleSnapshotView> {
@@ -648,12 +427,7 @@ impl Server {
         let active = self.engine.tasks.active(session_id).await.ok().flatten();
         match (trimmed, active) {
             (Some(condition), None) => {
-                let max_rounds = self
-                    .host
-                    .settings
-                    .read()
-                    .expect("the settings lock should not be poisoned")
-                    .goal_max_rounds;
+                let max_rounds = self.host.settings.read(|s| s.goal_max_rounds);
                 let id = format!("task{}", chrono::Local::now().timestamp_millis());
                 if let Err(e) = self
                     .engine

@@ -6,7 +6,7 @@ pub use jeeves_mcp::capability::Cards;
 
 impl CapabilityHost for crate::server::HostConfig {
     fn home(&self) -> std::path::PathBuf {
-        self.settings().home
+        self.home()
     }
 
     fn models_snapshot(&self) -> jeeves_config::models::ModelsFile {

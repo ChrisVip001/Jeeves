@@ -102,11 +102,10 @@ async fn delegated_model_requests_use_the_same_output_policy() {
         Mock::text("The review is complete."),
     ]));
     let server = server(mock.clone()).await;
-    {
-        let mut settings = server.host.settings.write().unwrap();
+    server.host.settings.update(|settings| {
         settings.delegate_enabled = true;
         settings.context_window = Some(8192);
-    }
+    });
     let (sink, _) = EventSink::channel();
     crate::turn::run_turn(
         &server,
@@ -749,7 +748,7 @@ async fn precompaction_prepares_the_summary_once() {
         "a summary of the earlier conversation.",
     ))]));
     let server = server(mock.clone()).await;
-    server.host.settings.write().unwrap().compact_threshold = 0.4;
+    server.host.settings.update(|s| s.compact_threshold = 0.4);
     let long = "word ".repeat(600);
     for i in 0..12 {
         server

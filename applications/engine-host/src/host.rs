@@ -42,6 +42,8 @@ pub trait AssistantHost: Send + Sync + 'static {
     fn policies(&self) -> &Arc<Policies>;
     fn tools(&self) -> &Arc<ToolRegistry>;
     fn settings(&self) -> Settings;
+    /// The home directory, without copying the rest of the settings.
+    fn home(&self) -> std::path::PathBuf;
     fn resolved(&self) -> Option<Resolved>;
     fn notifier(&self) -> Option<Arc<dyn Notifier>>;
 

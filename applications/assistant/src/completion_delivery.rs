@@ -48,7 +48,7 @@ pub fn start(
 
 pub async fn flush<H: AssistantHost + ?Sized>(host: &H) {
     let _guard = host.completion_lock().lock().await;
-    crate::schedule_output::deliver(&host.completions().schedules(), &host.settings().home).await;
+    crate::schedule_output::deliver(&host.completions().schedules(), &host.home()).await;
     if let Some(notifier) = host.notifier() {
         deliver(host.completions(), notifier.as_ref()).await;
     }

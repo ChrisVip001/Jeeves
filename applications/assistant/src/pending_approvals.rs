@@ -20,23 +20,7 @@ pub async fn list(server: &Server, session: &str) -> Result<ApprovalPendingRespo
             owned.push((turn, execution));
         }
     }
-    let mut requests = Vec::new();
-    {
-        let pending = server
-            .sessions
-            .approvals
-            .lock()
-            .map_err(|_| invalid("Pending approvals unavailable"))?;
-        for (turn, execution) in owned {
-            if let Some(waiting) = pending.get(&turn) {
-                for entry in waiting.values() {
-                    if let Some(request) = entry.snapshot() {
-                        requests.push((execution.clone(), request));
-                    }
-                }
-            }
-        }
-    }
+    let requests = server.sessions.approvals.requests_for(&owned);
     let mut approvals = Vec::new();
     for (execution, request) in requests {
         let task = match server
@@ -66,12 +50,7 @@ pub async fn list(server: &Server, session: &str) -> Result<ApprovalPendingRespo
             request,
         });
     }
-    let leftovers: Vec<_> = server
-        .sessions
-        .restored_approvals
-        .lock()
-        .map_err(|_| invalid("Pending approvals unavailable"))?
-        .clone();
+    let leftovers = server.sessions.approvals.restored_rows();
     let now = chrono::Utc::now().timestamp();
     for row in leftovers {
         if row.expires_at <= now

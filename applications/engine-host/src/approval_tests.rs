@@ -208,30 +208,24 @@ fn ask(
     target: RememberTarget,
 ) -> oneshot::Receiver<(bool, String)> {
     let (tx, rx) = oneshot::channel();
-    server
-        .sessions
-        .approvals
-        .lock()
-        .expect("the approvals lock should not be poisoned")
-        .entry(turn_id.to_string())
-        .or_default()
-        .insert(
-            request_id.to_string(),
-            crate::approval::Waiting::new(
-                tx,
-                Some(target),
-                jeeves_protocol::ApprovalRequestedNotification {
-                    turn_id: turn_id.into(),
-                    request_id: request_id.into(),
-                    tool: "test".into(),
-                    args_preview: String::new(),
-                    reason: String::new(),
-                    expires_in_ms: 120000,
-                    version: 1,
-                },
-                std::time::Duration::from_secs(120),
-            ),
-        );
+    server.sessions.approvals.insert(
+        turn_id,
+        request_id,
+        crate::approval::Waiting::new(
+            tx,
+            Some(target),
+            jeeves_protocol::ApprovalRequestedNotification {
+                turn_id: turn_id.into(),
+                request_id: request_id.into(),
+                tool: "test".into(),
+                args_preview: String::new(),
+                reason: String::new(),
+                expires_in_ms: 120000,
+                version: 1,
+            },
+            std::time::Duration::from_secs(120),
+        ),
+    );
     rx
 }
 

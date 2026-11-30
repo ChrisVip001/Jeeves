@@ -28,7 +28,10 @@ mod worker {
         fs::write(&script, include_bytes!("../tests/fixtures/window.py")).unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
         fs::write(home.path().join("mode"), "allow").unwrap();
-        server.host.settings.write().unwrap().desktop_helper = Some(script);
+        server
+            .host
+            .settings
+            .update(|s| s.desktop_helper = Some(script));
         sqlx::query("UPDATE agent_tasks SET status='pending' WHERE id='input-task'")
             .execute(&server.engine.pool)
             .await

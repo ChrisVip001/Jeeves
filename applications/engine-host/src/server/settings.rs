@@ -59,8 +59,14 @@ impl Server {
             .clone()
     }
 
+    /// Replace the live settings; waiting turns re-check the concurrency cap.
     pub fn set_settings(&self, settings: Settings) {
-        super::context::set_settings(&self.host, &self.sessions, settings);
+        self.host.settings.replace(settings);
+    }
+
+    /// The home directory, without copying the rest of the settings.
+    pub fn home(&self) -> std::path::PathBuf {
+        self.host.home()
     }
 
     pub fn set_resolved(&self, resolved: Option<Resolved>) {
@@ -100,7 +106,7 @@ impl Server {
         validate_patch(patch)?;
 
         let _profiles = self.host.models.write().expect("models lock");
-        let home = self.settings().home;
+        let home = self.home();
         let mut saved = jeeves_config::read_patch(&home)
             .map_err(|e| format!("could not read settings.json: {e}"))?;
         saved.merge_newer(patch);

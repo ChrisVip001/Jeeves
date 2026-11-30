@@ -261,9 +261,7 @@ pub async fn decide(
 
 fn catalog(server: &dyn AssistantHost) -> Value {
     let mut deliveries = vec![json!({"kind":"chat"}), json!({"kind":"draft"})];
-    deliveries.extend(crate::responsibility::outbound::enabled(
-        &server.settings().home,
-    ));
+    deliveries.extend(crate::responsibility::outbound::enabled(&server.home()));
     json!({
         "triggers":[
             {"kind":"at","at":"ISO date-time with offset"},

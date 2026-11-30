@@ -227,7 +227,7 @@ pub fn last_missed(job: &Job, from: NaiveDateTime, to: NaiveDateTime) -> Option<
 /// Resident loop: every 20 seconds, check whether anything should fire. Skill
 /// changes are rescanned each tick — effectively hot reload.
 pub async fn run(server: Box<dyn AssistantHost>) -> Result<()> {
-    let home = server.settings().home.clone();
+    let home = server.home();
     let schedules = jeeves_state::Schedules::new(server.pool().clone());
     let mut fired: HashMap<String, String> = HashMap::new();
 
@@ -400,7 +400,7 @@ pub async fn acknowledge(server: &dyn AssistantHost, name: &str) -> Result<()> {
     match rows.acknowledge(name).await? {
         Some(minute) => {
             append_run_log(
-                &server.settings().home,
+                &server.home(),
                 &run_log_line(
                     name,
                     &minute,

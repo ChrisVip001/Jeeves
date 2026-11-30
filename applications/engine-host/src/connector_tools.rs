@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 impl ConnectorToolHost for crate::server::HostConfig {
     fn home(&self) -> PathBuf {
-        self.settings().home
+        self.home()
     }
 
     fn config_paths(&self, home: &Path) -> Vec<PathBuf> {

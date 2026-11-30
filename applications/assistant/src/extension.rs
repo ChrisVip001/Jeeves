@@ -48,7 +48,7 @@ impl AssistantExtension<Server> for DefaultAssistant {
             host.completions(),
             host.notifier().as_ref(),
             host.completion_lock(),
-            host.settings().home,
+            host.home(),
         );
     }
 

@@ -19,11 +19,11 @@ pub fn new_models(file: cfg::ModelsFile) -> Models {
 
 impl ModelAdminHost for crate::server::HostConfig {
     fn boot_settings(&self) -> &jeeves_config::Settings {
-        &self.boot_settings
+        self.settings.boot()
     }
 
     fn set_settings(&self, settings: jeeves_config::Settings) {
-        self.set_settings_only(settings);
+        self.settings.replace(settings);
     }
 
     fn set_resolved(&self, resolved: Option<jeeves_provider::Resolved>) {
@@ -46,7 +46,7 @@ pub async fn schedule_list(
     engine: &crate::server::EngineHandles,
     host: &crate::server::HostConfig,
 ) -> jeeves_protocol::ScheduleListResponse {
-    crate::admin::schedule_list(&engine.pool, &host.settings().home).await
+    crate::admin::schedule_list(&engine.pool, &host.home()).await
 }
 
 pub async fn schedule_save(
@@ -54,7 +54,7 @@ pub async fn schedule_save(
     host: &crate::server::HostConfig,
     p: jeeves_protocol::ScheduleSaveParams,
 ) -> Result<jeeves_protocol::ScheduleChangeResponse, String> {
-    crate::admin::schedule_save(&engine.pool, &host.settings().home, p).await
+    crate::admin::schedule_save(&engine.pool, &host.home(), p).await
 }
 
 pub async fn schedule_remove(
@@ -62,7 +62,7 @@ pub async fn schedule_remove(
     host: &crate::server::HostConfig,
     p: jeeves_protocol::ScheduleRemoveParams,
 ) -> Result<jeeves_protocol::ScheduleChangeResponse, String> {
-    crate::admin::schedule_remove(&engine.pool, &host.settings().home, p).await
+    crate::admin::schedule_remove(&engine.pool, &host.home(), p).await
 }
 
 pub async fn approval_log(

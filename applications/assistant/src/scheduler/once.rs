@@ -121,7 +121,7 @@ async fn drop_missed(
             job.name
         );
         append_run_log(
-            &server.settings().home,
+            &server.home(),
             &run_log_line(&job.name, when, "missed", why, 0, false),
         );
     }

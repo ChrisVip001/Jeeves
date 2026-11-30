@@ -211,7 +211,7 @@ impl TurnHost for Server {
     }
 
     fn record_workspace(&self, path: &Path) {
-        let home = self.settings().home;
+        let home = self.home();
         jeeves_config::workspaces::record_workspace(&home, &path.display().to_string());
     }
 
@@ -291,7 +291,7 @@ impl TurnHost for Server {
     }
 
     fn trace(&self, value: serde_json::Value) {
-        crate::trace::record_turn(&self.settings().home, &value);
+        crate::trace::record_turn(&self.home(), &value);
     }
 
     fn completion_flush<'a>(&'a self) -> BoxFuture<'a, ()> {

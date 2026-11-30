@@ -111,7 +111,7 @@ impl jeeves_runtime::task_host::TaskHost for Server {
     }
 
     fn home(&self) -> std::path::PathBuf {
-        self.settings().home
+        self.home()
     }
 
     fn session_write_lock(&self, session_id: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -142,7 +142,7 @@ impl jeeves_runtime::task_host::TaskHost for Server {
                         self.session_approval(session_id, turn_id, sink),
                     ),
                     turn_cwd,
-                    jeeves_runtime::task_worktree::owned(&self.settings().home, Some(task)),
+                    jeeves_runtime::task_worktree::owned(&self.home(), Some(task)),
                 ) as Arc<dyn jeeves_verification::verify::CommandRunner>
             })
     }
