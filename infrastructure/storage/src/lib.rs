@@ -64,6 +64,7 @@ pub mod schedules;
 pub mod session_permissions;
 pub mod steps;
 pub mod store;
+pub mod task_evidence;
 pub mod task_sources;
 pub mod tasks;
 pub mod triggers;

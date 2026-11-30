@@ -2,6 +2,5 @@
   "applications/engine-local/src/general/admission.rs": 9,
   "applications/engine-local/src/general/approval.rs": 1,
   "applications/engine-local/src/general/execution.rs": 1,
-  "applications/engine-local/src/general/mod.rs": 2,
-  "capabilities/research-pack/src/evidence_scope.rs": 6
+  "applications/engine-local/src/general/mod.rs": 2
 }

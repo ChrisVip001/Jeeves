@@ -43,7 +43,7 @@ pub fn same_grant(
 }
 
 pub async fn uses_public(pool: &SqlitePool, task: &str) -> Result<bool> {
-    Ok(sqlx::query_scalar("SELECT CASE WHEN json_valid(evidence_bindings) THEN json_type(evidence_bindings,'$.public_research') IS NOT NULL ELSE 0 END FROM agent_tasks WHERE id=?").bind(task).fetch_one(pool).await?)
+    Ok(jeeves_state::task_evidence::uses_public(pool, task).await?)
 }
 
 pub struct Scope {
@@ -118,12 +118,13 @@ pub async fn save(
         };
         (proof, reads.clone())
     };
-    sqlx::query("UPDATE agent_tasks SET evidence_bindings=?,evidence_reads=? WHERE id=?")
-        .bind(serde_json::to_string(&proof)?)
-        .bind(serde_json::to_string(&grants)?)
-        .bind(task)
-        .execute(conn)
-        .await?;
+    jeeves_state::task_evidence::save_on(
+        conn,
+        task,
+        &serde_json::to_string(&proof)?,
+        &serde_json::to_string(&grants)?,
+    )
+    .await?;
     Ok(())
 }
 
@@ -146,14 +147,13 @@ pub async fn resolve(
     home: &Path,
     registry: &jeeves_tools::ToolRegistry,
 ) -> Result<Option<Scope>> {
-    let (turn,task, raw, saved, legacy): (String,String, Option<String>, Option<String>,bool) = sqlx::query_as(
-        "SELECT coalesce(r.turn_id,r.id),t.id,t.evidence_reads,t.evidence_bindings,
-         (EXISTS(SELECT 1 FROM research_evidence e WHERE e.task_id=t.id) OR EXISTS(SELECT 1 FROM json_each(t.acceptance_json) WHERE json_extract(value,'$.kind')='researchEvidence'))
-         FROM agent_tasks t JOIN task_runs r ON r.task_id=t.id WHERE r.id=?",
-    )
-    .bind(run)
-    .fetch_one(pool)
-    .await?;
+    let jeeves_state::task_evidence::StoredScope {
+        turn,
+        task,
+        reads: raw,
+        bindings: saved,
+        legacy,
+    } = jeeves_state::task_evidence::stored_scope(pool, run).await?;
     let checked = match (raw, saved) {
         (None, None) if !legacy => return Ok(None),
         (Some(reads), Some(bindings)) => verify(task, &reads, &bindings, home, registry),
@@ -178,12 +178,7 @@ pub async fn resolve(
                     bound.max_quote_chars,
                 )?;
             } else {
-                let settled_read = "SELECT EXISTS(SELECT 1 FROM tool_operations
-                    WHERE run_id=? AND tool='fetch_url' AND status='succeeded')";
-                let observed: bool = sqlx::query_scalar(settled_read)
-                    .bind(run)
-                    .fetch_one(pool)
-                    .await?;
+                let observed = jeeves_state::task_evidence::fetched_page(pool, run).await?;
                 ensure!(
                     !observed,
                     "Original research snapshot is missing after a settled read"
@@ -250,11 +245,7 @@ pub async fn verify_delivery(
     reply: &str,
 ) -> Result<()> {
     use anyhow::Context;
-    let (raw, saved): (Option<String>, Option<String>) =
-        sqlx::query_as("SELECT evidence_reads,evidence_bindings FROM agent_tasks WHERE id=?")
-            .bind(task)
-            .fetch_one(pool)
-            .await?;
+    let (raw, saved) = jeeves_state::task_evidence::grants_and_bindings(pool, task).await?;
     let proof: Proof = serde_json::from_str(&saved.context("Missing original evidence binding")?)?;
     if let Proof::Public { public_research } = proof {
         let grants = serde_json::from_str(&raw.context("Missing original public web grants")?)?;
@@ -281,9 +272,7 @@ pub async fn verify_delivery(
     let reads = declaration.project(&serde_json::from_str(
         &raw.context("Missing original evidence grants")?,
     )?)?;
-    let observed: Vec<(String,String)> = sqlx::query_as(
-        "SELECT DISTINCT tool,input_digest FROM tool_operations WHERE run_id=? AND status='succeeded' AND output_preview IS NOT NULL AND output_digest IS NOT NULL"
-    ).bind(run).fetch_all(pool).await?;
+    let observed = jeeves_state::task_evidence::observed_reads(pool, run).await?;
     let observed: std::collections::HashSet<_> = observed.into_iter().collect();
     let mut missing = Vec::new();
     for (tool, calls) in reads {
