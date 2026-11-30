@@ -1,4 +1,4 @@
-//! Edge hosts under `crate::workbench::hosts`: devices, the Mac window, executors and the task browser.
+//! Executor controls and task browser sessions.
 use super::*;
 
 pub(super) async fn route(
@@ -9,69 +9,6 @@ pub(super) async fn route(
     _sink: &EventSink,
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
-        methods::DEVICE_PAIR => respond(
-            crate::workbench::hosts::devices::pair(&server.sessions.push, parse(params, method)?)
-                .await?,
-        ),
-        methods::DEVICE_REVOKE => respond(
-            crate::workbench::hosts::devices::revoke(&server.sessions.push, parse(params, method)?)
-                .await?,
-        ),
-        methods::DEVICE_LIST => {
-            respond(crate::workbench::hosts::devices::list(&server.engine.pool).await?)
-        }
-        methods::DEVICE_REPORT => respond(
-            crate::workbench::hosts::devices::report(&server.engine.pool, parse(params, method)?)
-                .await?,
-        ),
-        methods::DESKTOP_STATUS => respond(
-            server
-                .desktop_status(parse(params, method)?)
-                .await
-                .map_err(internal)?,
-        ),
-        methods::DESKTOP_SELECT => respond(
-            server
-                .desktop_select(parse(params, method)?)
-                .await
-                .map_err(internal)?,
-        ),
-        methods::DESKTOP_OBSERVE => respond(
-            server
-                .desktop_observe(parse(params, method)?)
-                .await
-                .map_err(internal)?,
-        ),
-        methods::DESKTOP_ACT => respond(
-            server
-                .desktop_act(parse(params, method)?)
-                .await
-                .map_err(internal)?,
-        ),
-        methods::DESKTOP_TAKEOVER => respond(
-            server
-                .desktop_takeover(parse(params, method)?)
-                .await
-                .map_err(internal)?,
-        ),
-        methods::DESKTOP_MODEL => respond(
-            server
-                .desktop_model(parse(params, method)?)
-                .await
-                .map_err(internal)?,
-        ),
-        methods::DESKTOP_FRAME => respond(
-            server
-                .desktop_frame(parse(params, method)?)
-                .await
-                .map_err(internal)?,
-        ),
-        methods::DESKTOP_SHARE => respond(
-            server
-                .desktop_share(parse(params, method)?)
-                .await
-                .map_err(internal)?,
-        ),
         methods::EXECUTOR_CONTROL => respond(
             server
                 .host
@@ -127,7 +64,7 @@ pub(super) async fn route(
                 .map_err(internal)?,
         ),
         methods::BROWSER_DOWNLOADS => {
-            let p: jeeves_protocol::TaskGetParams = parse(params, method)?;
+            let p: TaskGetParams = parse(params, method)?;
             respond(
                 server
                     .host
@@ -150,7 +87,7 @@ pub(super) async fn route(
             respond(server.host.browser.control(p).await?)
         }
         methods::BROWSER_FRAME => {
-            let p: jeeves_protocol::TaskGetParams = parse(params, method)?;
+            let p: TaskGetParams = parse(params, method)?;
             respond(server.host.browser.frame(&p.task_id).await?)
         }
         _ => return Ok(None),

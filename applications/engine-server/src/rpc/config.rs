@@ -39,14 +39,17 @@ pub(super) async fn route(
                 });
             }
             let _: ModelProfilesParams = ModelProfilesParams;
-            respond(crate::workbench::models::model_profiles(&server.host))
+            respond(jeeves_assistant::workbench::models::model_profiles(
+                &server.host,
+            ))
         }
 
         methods::MODEL_SAVE => {
             let p: ModelSaveParams = parse(params, method)?;
-            match crate::workbench::models::model_save(&server.sessions, &server.host, p) {
+            match jeeves_assistant::workbench::models::model_save(&server.sessions, &server.host, p)
+            {
                 Ok(response) => {
-                    crate::workbench::task::dispatch::kick(server.clone(), sink.clone());
+                    jeeves_assistant::workbench::task::dispatch::kick(server.clone(), sink.clone());
                     respond(response)
                 }
                 Err(message) => Err(ErrorObject {
@@ -60,8 +63,12 @@ pub(super) async fn route(
         methods::MODEL_REMOVE => {
             let p: ModelRemoveParams = parse(params, method)?;
             respond(
-                crate::workbench::models::model_remove(&server.sessions, &server.host, p)
-                    .map_err(internal)?,
+                jeeves_assistant::workbench::models::model_remove(
+                    &server.sessions,
+                    &server.host,
+                    p,
+                )
+                .map_err(internal)?,
             )
         }
 
@@ -75,12 +82,14 @@ pub(super) async fn route(
                     data: None,
                 });
             }
-            respond(crate::workbench::models::model_routes(&server.host))
+            respond(jeeves_assistant::workbench::models::model_routes(
+                &server.host,
+            ))
         }
 
         methods::MODEL_ROUTES_SAVE => {
             let p: ModelRoutesSaveParams = parse(params, method)?;
-            match crate::workbench::models::model_routes_save(&server.host, p) {
+            match jeeves_assistant::workbench::models::model_routes_save(&server.host, p) {
                 Ok(response) => respond(response),
                 Err(message) => Err(ErrorObject {
                     code: codes::INVALID_PARAMS,
@@ -92,7 +101,7 @@ pub(super) async fn route(
 
         methods::USAGE_SUMMARY => {
             let p: UsageSummaryParams = parse(params, method)?;
-            respond(crate::workbench::models::usage_summary(&server.engine, p).await)
+            respond(jeeves_assistant::workbench::models::usage_summary(&server.engine, p).await)
         }
 
         methods::MODEL_LIST => {

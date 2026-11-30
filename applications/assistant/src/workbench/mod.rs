@@ -61,7 +61,6 @@ pub mod resume;
 #[cfg(test)]
 pub mod resume_task;
 pub mod route;
-pub mod rpc;
 pub mod rpc_error;
 pub mod run_route;
 #[cfg(feature = "assistant")]
@@ -325,6 +324,9 @@ pub mod task_wake_tests;
 pub mod task_worktree_tests;
 
 #[cfg(test)]
+pub mod test_rpc;
+
+#[cfg(test)]
 pub mod input_control_tests;
 
 #[cfg(test)]
@@ -338,7 +340,8 @@ pub mod memory_recovery_tests;
 
 #[cfg(not(feature = "assistant"))]
 pub use self::headless::narrow;
-pub use self::rpc::handle;
+#[cfg(test)]
+pub use self::test_rpc::handle;
 #[cfg(feature = "assistant")]
 pub use crate::error::narrow;
 

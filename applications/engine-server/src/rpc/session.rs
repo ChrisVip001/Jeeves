@@ -1,13 +1,13 @@
 //! Conversations: capabilities, permissions, listing, updates and transcript pages.
 use super::*;
 #[cfg(feature = "assistant")]
-use crate::delegation;
+use jeeves_assistant::delegation;
 #[cfg(not(feature = "assistant"))]
-use crate::workbench::headless as interaction;
+use jeeves_assistant::workbench::headless as interaction;
 #[cfg(not(feature = "assistant"))]
-use crate::workbench::headless as delegation;
+use jeeves_assistant::workbench::headless as delegation;
 #[cfg(feature = "assistant")]
-use crate::workbench::interaction;
+use jeeves_assistant::workbench::interaction;
 
 pub(super) async fn route(
     server: &Server,
@@ -25,7 +25,6 @@ pub(super) async fn route(
             let p: jeeves_protocol::SessionPermissionSetParams = parse(params, method)?;
             respond(server.set_permission(p, sink).await?)
         }
-
         methods::SESSION_LIST => {
             let p: SessionListParams = parse(params, method)?;
             let limit = p.limit.unwrap_or(DEFAULT_LIMIT) as usize;
@@ -56,7 +55,6 @@ pub(super) async fn route(
                 next_cursor: next,
             })
         }
-
         methods::SESSION_GET => {
             let p: SessionGetParams = parse(params, method)?;
             let row = server
@@ -72,7 +70,6 @@ pub(super) async fn route(
                 None => Err(no_such_session(&p.session_id)),
             }
         }
-
         methods::SESSION_UPDATE => {
             let p: SessionUpdateParams = parse(params, method)?;
             interaction::require_main(Some(&p.session_id))?;
@@ -100,7 +97,6 @@ pub(super) async fn route(
                 None => Err(no_such_session(&p.session_id)),
             }
         }
-
         methods::SESSION_MESSAGES => {
             let p: SessionMessagesParams = parse(params, method)?;
             let limit = p.limit.unwrap_or(DEFAULT_LIMIT);
@@ -120,13 +116,12 @@ pub(super) async fn route(
                 .messages(&p.session_id, before, limit)
                 .await
                 .map_err(internal)?;
-
             let next_cursor = (rows.len() as u32 == limit)
                 .then(|| rows.last().map(|row| row.id.to_string()))
                 .flatten();
-
             let active_inputs = if task_session && p.cursor.is_none() {
-                crate::workbench::task::dispatch::active_inputs(server, &p.session_id).await?
+                jeeves_assistant::workbench::task::dispatch::active_inputs(server, &p.session_id)
+                    .await?
             } else {
                 None
             };

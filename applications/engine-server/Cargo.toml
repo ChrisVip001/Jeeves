@@ -13,7 +13,7 @@ doctest = false
 
 [features]
 default = ["assistant"]
-assistant = ["dep:jeeves-assistant"]
+assistant = ["jeeves-assistant/assistant"]
 
 [dependencies]
 anyhow.workspace = true
@@ -25,7 +25,7 @@ chrono-tz = "=0.10.4"
 futures-util.workspace = true
 iana-time-zone = "0.1"
 jeeves-agent.workspace = true
-jeeves-assistant = { workspace = true, optional = true }
+jeeves-assistant = { workspace = true, default-features = false }
 jeeves-capability.workspace = true
 jeeves-config.workspace = true
 jeeves-connector.workspace = true

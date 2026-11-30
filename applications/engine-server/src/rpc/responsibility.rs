@@ -1,6 +1,6 @@
 //! Reviewed recurring responsibilities and the legacy schedule jobs.
 use super::*;
-use crate::extension::{AssistantExtension, DefaultAssistant};
+use jeeves_assistant::extension::{AssistantExtension, DefaultAssistant};
 
 pub(super) async fn route(
     server: &Server,
@@ -27,12 +27,21 @@ pub(super) async fn route(
                 });
             }
             let _: ScheduleListParams = ScheduleListParams;
-            respond(crate::workbench::models::schedule_list(&server.engine, &server.host).await)
+            respond(
+                jeeves_assistant::workbench::models::schedule_list(&server.engine, &server.host)
+                    .await,
+            )
         }
 
         methods::SCHEDULE_SAVE => {
             let p: ScheduleSaveParams = parse(params, method)?;
-            match crate::workbench::models::schedule_save(&server.engine, &server.host, p).await {
+            match jeeves_assistant::workbench::models::schedule_save(
+                &server.engine,
+                &server.host,
+                p,
+            )
+            .await
+            {
                 Ok(response) => respond(response),
                 Err(message) => Err(ErrorObject {
                     code: codes::INVALID_PARAMS,
@@ -44,7 +53,13 @@ pub(super) async fn route(
 
         methods::SCHEDULE_REMOVE => {
             let p: ScheduleRemoveParams = parse(params, method)?;
-            match crate::workbench::models::schedule_remove(&server.engine, &server.host, p).await {
+            match jeeves_assistant::workbench::models::schedule_remove(
+                &server.engine,
+                &server.host,
+                p,
+            )
+            .await
+            {
                 Ok(response) => respond(response),
                 Err(message) => Err(ErrorObject {
                     code: codes::INVALID_PARAMS,

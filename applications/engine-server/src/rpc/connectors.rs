@@ -12,9 +12,10 @@ pub(super) async fn route(
         methods::CONNECTOR_TOOLS | methods::CONNECTOR_TOOLS_SET => {
             let result = if method == methods::CONNECTOR_TOOLS {
                 let p: jeeves_protocol::CapabilityProbeParams = parse(params, method)?;
-                crate::workbench::connector_tools::connector_tools(&server.host, &p.id).await
+                jeeves_assistant::workbench::connector_tools::connector_tools(&server.host, &p.id)
+                    .await
             } else {
-                crate::workbench::connector_tools::set_connector_tool(
+                jeeves_assistant::workbench::connector_tools::set_connector_tool(
                     &server.host,
                     parse(params, method)?,
                 )
@@ -27,24 +28,23 @@ pub(super) async fn route(
             })?)
         }
         methods::CONNECTOR_CATALOG => respond(jeeves_mcp::manifest::catalog()),
-        methods::CAPABILITY_LIST => {
-            respond(crate::workbench::capability::capability_list(&server.host))
-        }
+        methods::CAPABILITY_LIST => respond(
+            jeeves_assistant::workbench::capability::capability_list(&server.host),
+        ),
 
         methods::CONNECTOR_SETTINGS => respond(
-            crate::workbench::connector_settings::connector_settings(&server.host).map_err(
-                |message| ErrorObject {
+            jeeves_assistant::workbench::connector_settings::connector_settings(&server.host)
+                .map_err(|message| ErrorObject {
                     code: codes::INVALID_PARAMS,
                     message,
                     data: None,
-                },
-            )?,
+                })?,
         ),
 
         methods::CONNECTOR_SETTINGS_SAVE => {
             let params: jeeves_protocol::ConnectorSettingsSaveParams = parse(params, method)?;
             respond(
-                crate::workbench::connector_settings::save_connector_settings(
+                jeeves_assistant::workbench::connector_settings::save_connector_settings(
                     &server.sessions,
                     &server.host,
                     params,
@@ -61,7 +61,7 @@ pub(super) async fn route(
         methods::CONNECTOR_OAUTH_START => {
             let p: jeeves_protocol::ConnectorOAuthStartParams = parse(params, method)?;
             respond(
-                crate::workbench::connector_oauth::start_connector_oauth(
+                jeeves_assistant::workbench::connector_oauth::start_connector_oauth(
                     &server.host,
                     &server.sessions,
                     &p.id,
@@ -77,7 +77,7 @@ pub(super) async fn route(
 
         methods::CAPABILITY_PROBE => {
             let p: jeeves_protocol::CapabilityProbeParams = parse(params, method)?;
-            match crate::workbench::capability::capability_probe(&server.host, &p.id) {
+            match jeeves_assistant::workbench::capability::capability_probe(&server.host, &p.id) {
                 Ok(r) => respond(r),
                 Err(message) => Err(ErrorObject {
                     code: codes::INVALID_PARAMS,

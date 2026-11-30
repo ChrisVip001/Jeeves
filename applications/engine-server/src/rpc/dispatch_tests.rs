@@ -87,7 +87,7 @@ async fn human_memory_validity_and_provenance_round_trip() {
     let pool = jeeves_state::open(&home.path().join("state.db"))
         .await
         .unwrap();
-    let server = crate::workbench::Server::boot(
+    let server = crate::Server::boot(
         pool,
         jeeves_config::Settings {
             home: home.path().into(),
@@ -103,7 +103,7 @@ async fn human_memory_validity_and_provenance_round_trip() {
         .await
         .unwrap()
         .unwrap();
-    let (sink, _) = crate::workbench::EventSink::channel();
+    let (sink, _) = crate::EventSink::channel();
     let id = jeeves_protocol::RequestId::Number(1);
     let params =
         serde_json::json!({"factId":row.id,"validFrom":null,"validUntil":"2000-01-01T00:00:00Z"});

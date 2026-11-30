@@ -423,7 +423,8 @@ impl Server {
     /// `Err` = nothing is running (the caller should `turn/start` instead — falling through to a
     /// new turn silently would be a lie about what happened). `Ok` carries the turn id and how
     /// many additions it has accepted, this one included.
-    pub(crate) fn steer(&self, session_id: &str, message: &str) -> Result<(String, i32), ()> {
+    #[allow(clippy::result_unit_err)]
+    pub fn steer(&self, session_id: &str, message: &str) -> Result<(String, i32), ()> {
         let turns = self
             .sessions
             .turns
