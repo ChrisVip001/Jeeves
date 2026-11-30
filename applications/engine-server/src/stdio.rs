@@ -11,8 +11,7 @@
 
 use anyhow::Result;
 use jeeves_protocol::{
-    ErrorObject, JSONRPC_VERSION, JsonRpcError, JsonRpcMessage, JsonRpcNotification,
-    JsonRpcRequest, codes,
+    ErrorObject, JSONRPC_VERSION, JsonRpcError, JsonRpcMessage, JsonRpcRequest, codes,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
@@ -26,14 +25,7 @@ pub async fn run_stdio(server: Server) -> Result<()> {
         let mut stdout = tokio::io::stdout();
         while let Some(frame) = rx.recv().await {
             let text = match frame {
-                Frame::Notification(notification) => {
-                    let envelope = JsonRpcNotification {
-                        jsonrpc: JSONRPC_VERSION.to_string(),
-                        method: "turn/notification".to_string(),
-                        params: Some(serde_json::to_value(&notification).expect("serialize")),
-                    };
-                    serde_json::to_string(&envelope).expect("serialize")
-                }
+                Frame::Notification(notification) => notification_line(&notification),
                 Frame::Response(response) => serde_json::to_string(&response).expect("serialize"),
             };
             if stdout.write_all(text.as_bytes()).await.is_err()
@@ -112,13 +104,17 @@ pub async fn run_stdio(server: Server) -> Result<()> {
     Ok(())
 }
 
-/// Methods that run a whole turn and so are spawned instead of awaited in the read loop.
-/// `interaction/start` runs a turn just like `turn/start` (and holds its own per-session lock);
-/// awaiting it inline blocked the `approval/respond` a chat gateway sends while the turn waits.
+/// Methods spawned instead of awaited in the read loop.
+///
+/// Turns: `interaction/start` runs a turn just like `turn/start` (and holds its own
+/// per-session lock); awaiting it inline blocked the `approval/respond` a chat gateway sends
+/// while the turn waits. Reads: every open tab polls these, and queued behind one slow write
+/// they stall the whole dashboard. Writes stay in arrival order.
 fn runs_concurrently(method: &str) -> bool {
     use jeeves_protocol::methods::*;
     method == TURN_START
         || method == INTERACTION_START
+        || READS.contains(&method)
         || matches!(
             method,
             BROWSER_INPUT
@@ -136,6 +132,53 @@ fn runs_concurrently(method: &str) -> bool {
                 | DESKTOP_SHARE
         )
 }
+
+/// One `turn/notification` frame, serialized in a single pass. Going through
+/// `serde_json::Value` first built the whole payload as a tree and then walked it again.
+fn notification_line(notification: &jeeves_protocol::ServerNotification) -> String {
+    #[derive(serde::Serialize)]
+    struct Envelope<'a> {
+        jsonrpc: &'static str,
+        method: &'static str,
+        params: &'a jeeves_protocol::ServerNotification,
+    }
+    serde_json::to_string(&Envelope {
+        jsonrpc: JSONRPC_VERSION,
+        method: "turn/notification",
+        params: notification,
+    })
+    .expect("serialize")
+}
+
+/// Handlers that only read state; their order relative to other requests carries no meaning.
+const READS: &[&str] = &[
+    jeeves_protocol::methods::CONFIG_READ,
+    jeeves_protocol::methods::MODEL_PROFILES,
+    jeeves_protocol::methods::MODEL_ROUTES,
+    jeeves_protocol::methods::MODEL_LIST,
+    jeeves_protocol::methods::USAGE_SUMMARY,
+    jeeves_protocol::methods::SESSION_LIST,
+    jeeves_protocol::methods::SESSION_GET,
+    jeeves_protocol::methods::SESSION_MESSAGES,
+    jeeves_protocol::methods::SESSION_PERMISSION_GET,
+    jeeves_protocol::methods::TURN_LIST,
+    jeeves_protocol::methods::TURN_OPERATIONS,
+    jeeves_protocol::methods::TASK_LIST,
+    jeeves_protocol::methods::TASK_VIEW,
+    jeeves_protocol::methods::TASK_EVENTS,
+    jeeves_protocol::methods::TASK_RUNS,
+    jeeves_protocol::methods::TASK_OPERATIONS,
+    jeeves_protocol::methods::TASK_ARTIFACTS,
+    jeeves_protocol::methods::TASK_GIT_CHECKPOINT_POLICY,
+    jeeves_protocol::methods::TODO_VIEW,
+    jeeves_protocol::methods::APPROVAL_PENDING,
+    jeeves_protocol::methods::APPROVAL_LOG,
+    jeeves_protocol::methods::MEMORY_LIST,
+    jeeves_protocol::methods::MEMORY_LIST_EPISODES,
+    jeeves_protocol::methods::SCHEDULE_LIST,
+    jeeves_protocol::methods::DEVICE_LIST,
+    jeeves_protocol::methods::BROWSER_LIST,
+];
 
 #[cfg(test)]
 mod tests {
@@ -155,5 +198,48 @@ mod tests {
         }
         assert!(!runs_concurrently(methods::APPROVAL_RESPOND));
         assert!(!runs_concurrently(methods::MEMORY_REMEMBER));
+    }
+
+    #[test]
+    fn a_notification_line_matches_the_envelope_it_replaced() {
+        let notification = jeeves_protocol::ServerNotification::TextDelta(
+            jeeves_protocol::TextDeltaNotification {
+                turn_id: "t-1".into(),
+                delta: "片段 \"quoted\"".into(),
+            },
+        );
+        let old = serde_json::to_string(&jeeves_protocol::JsonRpcNotification {
+            jsonrpc: jeeves_protocol::JSONRPC_VERSION.to_string(),
+            method: "turn/notification".to_string(),
+            params: Some(serde_json::to_value(&notification).unwrap()),
+        })
+        .unwrap();
+        let new = super::notification_line(&notification);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&new).unwrap(),
+            serde_json::from_str::<serde_json::Value>(&old).unwrap()
+        );
+    }
+
+    #[test]
+    fn polled_reads_do_not_queue_behind_writes_and_writes_keep_their_order() {
+        for method in [
+            methods::SESSION_LIST,
+            methods::TASK_LIST,
+            methods::TASK_EVENTS,
+            methods::APPROVAL_PENDING,
+            methods::CONFIG_READ,
+        ] {
+            assert!(runs_concurrently(method), "{method}");
+        }
+        for method in [
+            methods::CONFIG_WRITE,
+            methods::MODEL_SAVE,
+            methods::SCHEDULE_SAVE,
+            methods::TASK_CREATE,
+            methods::SESSION_UPDATE,
+        ] {
+            assert!(!runs_concurrently(method), "{method}");
+        }
     }
 }

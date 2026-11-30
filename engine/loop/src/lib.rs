@@ -224,6 +224,28 @@ pub struct Resume {
     pub usage: Usage,
 }
 
+/// Where a resumed turn's own instruction sits in its restored working memory.
+///
+/// The turn's message is the newest user text (not a tool result) carrying it. The earliest
+/// match would be an identical request from an older turn ("continue", "yes"), which made
+/// compaction treat that whole stretch of history as this turn's active instructions.
+fn active_start(messages: &[Message], user_message: &str) -> usize {
+    if user_message.is_empty() {
+        return 0;
+    }
+    messages
+        .iter()
+        .rposition(|m| {
+            m.role == Role::User
+                && !m
+                    .content
+                    .iter()
+                    .any(|b| matches!(b, ContentBlock::ToolResult { .. }))
+                && m.text().contains(user_message)
+        })
+        .unwrap_or(0)
+}
+
 #[derive(Debug, Clone)]
 pub struct LoopResult {
     pub stop_reason: StopReason,
@@ -469,14 +491,7 @@ async fn run_inner(
         .map_err(jeeves_provider::ProviderError::Api)?;
     }
     let active_from = if turn.resume.is_some() {
-        messages
-            .iter()
-            .position(|m| {
-                m.role == Role::User
-                    && !turn.user_message.is_empty()
-                    && m.text().contains(&turn.user_message)
-            })
-            .unwrap_or(0)
+        active_start(&messages, &turn.user_message)
     } else {
         turn.history.len()
     };

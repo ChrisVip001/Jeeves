@@ -1630,3 +1630,36 @@ async fn evidence_gate_uses_model_selected_reads_and_never_streams_the_proposed_
             .any(|event| matches!(event, LoopEvent::Text { .. }))
     );
 }
+
+#[test]
+fn a_resumed_turn_starts_at_its_own_instruction_not_an_identical_older_one() {
+    let messages = vec![
+        Message::user_text("继续"),
+        Message {
+            role: Role::Assistant,
+            content: vec![ContentBlock::Text {
+                text: "done with part one".into(),
+            }],
+        },
+        Message::user_text("[2026-11-30 10:00] 继续"),
+        Message {
+            role: Role::Assistant,
+            content: vec![ContentBlock::ToolUse {
+                id: "tu_1".into(),
+                name: "read_file".into(),
+                input: json!({"path": "a"}),
+                extra: None,
+            }],
+        },
+        Message {
+            role: Role::User,
+            content: vec![ContentBlock::ToolResult {
+                tool_use_id: "tu_1".into(),
+                content: "继续 appears in the file too".into(),
+            }],
+        },
+    ];
+    assert_eq!(crate::active_start(&messages, "继续"), 2);
+    assert_eq!(crate::active_start(&messages, ""), 0);
+    assert_eq!(crate::active_start(&messages, "never said"), 0);
+}

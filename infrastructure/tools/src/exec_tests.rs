@@ -546,3 +546,40 @@ async fn a_sandboxed_command_does_not_inherit_the_runtime_environment() {
     );
     assert!(!output.contains("CARGO_MANIFEST_DIR="), "{output}");
 }
+
+#[tokio::test]
+async fn a_timed_out_command_takes_its_background_children_with_it() {
+    if !sandbox_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut limited = policy(&["*"]);
+    limited.timeout_secs = 1;
+    let output = execute(
+        "sleep 30 & echo $! > child.pid; wait",
+        &limited,
+        &[dir.path().to_path_buf()],
+        None,
+        None,
+    )
+    .await;
+    assert!(output.contains("exceeded"), "{output}");
+    let pid = std::fs::read_to_string(dir.path().join("child.pid")).expect("the pid was written");
+    let mut alive = true;
+    for _ in 0..20 {
+        alive = std::process::Command::new("kill")
+            .args(["-0", pid.trim()])
+            .status()
+            .is_ok_and(|status| status.success());
+        if !alive {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    if alive {
+        let _ = std::process::Command::new("kill")
+            .args(["-KILL", pid.trim()])
+            .status();
+    }
+    assert!(!alive, "the background sleep {pid} outlived the timeout");
+}

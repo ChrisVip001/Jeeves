@@ -519,6 +519,8 @@ exit "$status"
         guard
     } else {
         let mut direct = tokio::process::Command::new(&argv[0]);
+        #[cfg(unix)]
+        direct.process_group(0);
         direct.args(&argv[1..]).stdin(Stdio::null());
         direct
     };
@@ -713,6 +715,7 @@ pub async fn execute_process(
         Err(why) => anyhow::bail!("{why}"),
     };
 
+    let mut group = GroupKill(child.id());
     let timeout = Duration::from_secs(policy.timeout_secs.max(1) as u64);
     let mut stdout = child.stdout.take().expect("stdout is piped");
     let mut stderr = child.stderr.take().expect("stderr is piped");
@@ -725,6 +728,9 @@ pub async fn execute_process(
             stderr.read_to_string(&mut err)
         );
         let status = child.wait().await;
+        if status.is_ok() {
+            group.0 = None;
+        }
         (out_result, err_result, status, out, err)
     })
     .await;
@@ -768,6 +774,27 @@ pub async fn execute_process(
         None => combined,
     };
     Ok((code, output))
+}
+
+/// Kills a foreground command's whole process group when dropped while still armed.
+///
+/// `kill_on_drop` only reaches the direct child; a timed-out or interrupted command would
+/// leave its own background children running. The child leads its own group
+/// (`process_group(0)` in `spawn`), so its pid is the group id. Disarmed once the child
+/// has been reaped, so a recycled pid is never signalled.
+struct GroupKill(Option<u32>);
+
+impl Drop for GroupKill {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        if let Some(pid) = self.0.take() {
+            let _ = std::process::Command::new("kill")
+                .args(["-KILL", "--", &format!("-{pid}")])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
 }
 
 /// Clean files older than `max_age_days` from `spill/`. Runs once at startup.

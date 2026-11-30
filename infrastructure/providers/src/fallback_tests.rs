@@ -402,3 +402,62 @@ async fn a_reopened_turn_sends_opaque_content_only_to_its_actual_origin() {
     assert!(first.received.lock().unwrap().is_empty());
     assert_eq!(resumed.received.lock().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn a_primary_that_keeps_failing_is_skipped_by_later_turns_until_it_cools_down() {
+    let primary = Arc::new(Mock::with_outcomes(vec![
+        Err(http(503)),
+        Err(http(503)),
+        Err(http(503)),
+    ]));
+    let backup = Arc::new(Mock::new(
+        (0..4).map(|i| Mock::text(&format!("spare {i}"))).collect(),
+    ));
+    let breakers = super::Breakers::default();
+    let turn = || {
+        Fallback::new(
+            target("main", &primary, false),
+            vec![target("spare", &backup, false)],
+        )
+        .with_breakers(breakers.clone())
+    };
+    for _ in 0..3 {
+        turn()
+            .create(request("main-main"))
+            .await
+            .expect("the backup answers");
+    }
+    assert_eq!(primary.received.lock().expect("lock").len(), 3);
+
+    let (out, notices) = noticed(turn().create(request("main-main"))).await;
+    assert_eq!(reply_text(&out.expect("answers")), "spare 3");
+    assert_eq!(
+        primary.received.lock().expect("lock").len(),
+        3,
+        "an open breaker keeps the call off the primary"
+    );
+    assert!(
+        notices.iter().any(|n| n.reason.contains("paused")),
+        "the skip is announced: {notices:?}"
+    );
+}
+
+#[tokio::test]
+async fn without_a_shared_breaker_each_turn_tries_the_primary_again() {
+    let primary = Arc::new(Mock::with_outcomes(
+        (0..4).map(|_| Err(http(503))).collect(),
+    ));
+    let backup = Arc::new(Mock::new(
+        (0..4).map(|i| Mock::text(&format!("spare {i}"))).collect(),
+    ));
+    for _ in 0..4 {
+        Fallback::new(
+            target("main", &primary, false),
+            vec![target("spare", &backup, false)],
+        )
+        .create(request("main-main"))
+        .await
+        .expect("the backup answers");
+    }
+    assert_eq!(primary.received.lock().expect("lock").len(), 4);
+}

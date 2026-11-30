@@ -1514,3 +1514,37 @@ async fn run_and_turn_lookups_use_an_index() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn cjk_search_ranks_the_best_match_even_when_newer_rows_crowd_it() {
+    let pool = temp_db("cjk-rank.db").await;
+    let facts = Facts::new(pool.clone());
+    let episodes = Episodes::new(pool.clone());
+    facts
+        .add("阿明", "阿明对花生过敏，不能吃花生酱", "user", "fact")
+        .await
+        .unwrap();
+    episodes
+        .add("2020-01-01", "阿明说他对花生过敏，不能吃花生酱")
+        .await
+        .unwrap();
+    for i in 0..600 {
+        facts
+            .add(
+                "饮食",
+                &format!("超市买了一袋花生，第 {i} 次"),
+                "user",
+                "fact",
+            )
+            .await
+            .unwrap();
+        episodes
+            .add("2026-11-01", &format!("超市买了一袋花生，第 {i} 次"))
+            .await
+            .unwrap();
+    }
+    let top = facts.search("阿明能吃花生酱吗", 1).await.unwrap();
+    assert!(top[0].content.contains("花生酱"), "{:?}", top[0].content);
+    let top = episodes.search("阿明能吃花生酱吗", 1).await.unwrap();
+    assert!(top[0].summary.contains("花生酱"), "{:?}", top[0].summary);
+}

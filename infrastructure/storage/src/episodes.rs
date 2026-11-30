@@ -3,7 +3,7 @@
 use anyhow::Result;
 use sqlx::sqlite::SqlitePool;
 
-use crate::fts::{cjk_terms, hits, like_any, like_binds, like_pattern, to_match_expr};
+use crate::fts::{cjk_terms, like_pattern, like_terms, term_filter, term_score, to_match_expr};
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct EpisodeRow {
@@ -90,18 +90,17 @@ impl Episodes {
                 return Ok(Vec::new());
             }
             let sql = format!(
-                "SELECT id, happened_at, summary, created_at FROM episodes
-                 WHERE {} ORDER BY happened_at DESC, id DESC LIMIT 500",
-                like_any(&["summary"], terms.len())
+                "SELECT id, happened_at, summary, created_at FROM episodes WHERE {}
+                 ORDER BY {} DESC, happened_at DESC, id DESC LIMIT ?",
+                term_filter(&["summary"], terms.len()),
+                term_score(&["summary"], terms.len())
             );
             let mut rows = sqlx::query_as::<_, EpisodeRow>(&sql);
-            for pattern in like_binds(1, &terms) {
-                rows = rows.bind(pattern);
+            let patterns = like_terms(1, &terms);
+            for pattern in patterns.iter().chain(&patterns) {
+                rows = rows.bind(pattern.clone());
             }
-            let mut rows = rows.fetch_all(&self.pool).await?;
-            rows.sort_by_cached_key(|row| std::cmp::Reverse(hits(&row.summary, &terms)));
-            rows.truncate(top_k as usize);
-            return Ok(rows);
+            return Ok(rows.bind(top_k as i64).fetch_all(&self.pool).await?);
         }
         if let Some(expr) = to_match_expr(query) {
             let hits = sqlx::query_as::<_, EpisodeRow>(

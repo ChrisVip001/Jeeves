@@ -6,6 +6,11 @@ use jeeves_config::{
 use jeeves_provider::{Resolved, catalog::Catalog};
 use std::path::Path;
 use std::sync::Arc;
+/// Breaker state for every chain this process builds, so a target that keeps failing is
+/// skipped by the next turns too (see `jeeves_provider::fallback`).
+static BREAKERS: std::sync::LazyLock<jeeves_provider::fallback::Breakers> =
+    std::sync::LazyLock::new(Default::default);
+
 /// The turn's main model wrapped in the person's fallback chain (`model-routes.json`
 /// `fallback`). `meter` wraps each target on its own, so usage lands under the provider and
 /// model that actually answered. With no backups configured this is just the metered primary.
@@ -48,7 +53,8 @@ pub fn with_fallback(
                 target(label.clone(), resolved, meter(resolved).client, *rescue)
             })
             .collect(),
-    );
+    )
+    .with_breakers(BREAKERS.clone());
     Resolved {
         client: Arc::new(crate::meter::Grouped(Arc::new(chain))),
         ..metered

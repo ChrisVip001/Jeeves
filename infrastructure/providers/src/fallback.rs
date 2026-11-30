@@ -17,10 +17,17 @@
 //! Every switch is announced through the turn's retry outlet (`turn/retry`). Once a target
 //! answers, later calls through the same chain start there, so a dead primary does not cost
 //! every round its full retry budget. App-server builds one chain per turn, so the next turn
-//! tries the primary again.
+//! tries the primary again, unless its breaker is open.
+//!
+//! Breakers carry across turns: a target that failed [`BREAKER_FAILURES`] times in a row with a
+//! switchable error is skipped for [`BREAKER_COOLDOWN`] while a later target can take the call,
+//! so a dead primary does not cost every new turn its full retry budget. The skip is announced
+//! like a switch. Rescue-only targets are never entered this way: they need a qualifying error.
 
-use std::sync::Arc;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::{
     ContentBlock, CreateRequest, CreateResponse, Provider, ProviderError, TextSink, retry,
@@ -64,6 +71,55 @@ pub struct Fallback {
     chain: Vec<Target>,
     /// Index of the target that answered last; later calls start there.
     current: AtomicUsize,
+    breakers: Breakers,
+}
+
+/// Consecutive switchable failures that open a target's breaker.
+pub const BREAKER_FAILURES: u32 = 3;
+/// How long an open breaker keeps a target skipped.
+pub const BREAKER_COOLDOWN: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+struct Health {
+    failures: u32,
+    open_until: Option<Instant>,
+}
+
+/// Per-target failure counts shared by every chain built from the same handle, keyed by the
+/// target's label and model. Clone is cheap.
+#[derive(Clone, Default)]
+pub struct Breakers(Arc<Mutex<HashMap<String, Health>>>);
+
+impl Breakers {
+    fn key(target: &Target) -> String {
+        format!("{}\u{0}{}", target.label, target.model)
+    }
+
+    fn table(&self) -> std::sync::MutexGuard<'_, HashMap<String, Health>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn is_open(&self, target: &Target) -> bool {
+        self.table()
+            .get(&Self::key(target))
+            .and_then(|health| health.open_until)
+            .is_some_and(|until| Instant::now() < until)
+    }
+
+    fn succeeded(&self, target: &Target) {
+        self.table().remove(&Self::key(target));
+    }
+
+    fn failed(&self, target: &Target) {
+        let mut table = self.table();
+        let health = table.entry(Self::key(target)).or_default();
+        health.failures += 1;
+        if health.failures >= BREAKER_FAILURES {
+            health.open_until = Some(Instant::now() + BREAKER_COOLDOWN);
+        }
+    }
 }
 
 /// How one attempt ended, when it did not answer.
@@ -82,7 +138,14 @@ impl Fallback {
         Self {
             chain: std::iter::once(primary).chain(backups).collect(),
             current: AtomicUsize::new(0),
+            breakers: Breakers::default(),
         }
+    }
+
+    /// Share breaker state with other chains (one handle per process carries it across turns).
+    pub fn with_breakers(mut self, breakers: Breakers) -> Self {
+        self.breakers = breakers;
+        self
     }
 
     /// Errors a different provider could get past. See the module notes for the reasoning.
@@ -138,6 +201,11 @@ impl Fallback {
             }
             None => target.client.create(request).await,
         };
+        match &result {
+            Ok(_) => self.breakers.succeeded(target),
+            Err(error) if Self::switchable(error) => self.breakers.failed(target),
+            Err(_) => {}
+        }
         result.map_err(|error| {
             if shown.load(Ordering::Acquire) {
                 Failure::Shown(error)
@@ -185,10 +253,25 @@ impl Fallback {
             .iter()
             .flat_map(|message| &message.content)
             .any(|block| matches!(block, ContentBlock::Image { .. }));
-        let start = match self.current.load(Ordering::Acquire) {
+        let mut start = match self.current.load(Ordering::Acquire) {
             index if has_image && !self.chain[index].vision => 0,
             index => index,
         };
+        if self.breakers.is_open(&self.chain[start])
+            && let Some(next) = (start + 1..self.chain.len()).find(|&index| {
+                let target = &self.chain[index];
+                !target.rescue_only
+                    && (!has_image || target.vision)
+                    && !self.breakers.is_open(target)
+            })
+        {
+            retry::note_breaker(
+                &self.chain[start].label,
+                index_u32(next),
+                &self.chain[next].label,
+            );
+            start = next;
+        }
         let mut error = match self.attempt(start, &request, sink.as_ref()).await {
             Ok(response) => return Ok(response),
             Err(Failure::Refused(error) | Failure::Shown(error)) => return Err(error),
@@ -242,6 +325,10 @@ impl Provider for Fallback {
     fn stream(&self, request: CreateRequest, on_text: TextSink) -> Reply<'_> {
         Box::pin(self.call(request, Some(on_text)))
     }
+}
+
+fn index_u32(index: usize) -> u32 {
+    u32::try_from(index).unwrap_or(u32::MAX)
 }
 
 #[cfg(test)]

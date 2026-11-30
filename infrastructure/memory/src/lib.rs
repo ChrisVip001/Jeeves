@@ -47,14 +47,16 @@ pub async fn retrieve_context(
     query: &str,
     top_k: u32,
 ) -> anyhow::Result<String> {
-    let preferences = facts.personal_preferences().await.unwrap_or_else(|e| {
+    let (preferences, found, episodes) = tokio::join!(
+        facts.personal_preferences(),
+        facts.search(query, top_k),
+        episodes.search(query, 3),
+    );
+    let preferences = preferences.unwrap_or_else(|e| {
         eprintln!("(jeeves) standing preferences unavailable this turn: {e}");
         Vec::new()
     });
-    let (found, episodes) = match (
-        facts.search(query, top_k).await,
-        episodes.search(query, 3).await,
-    ) {
+    let (found, episodes) = match (found, episodes) {
         (Ok(f), Ok(e)) => (f, e),
         (Ok(f), Err(e)) => {
             eprintln!("(jeeves) episode recall unavailable: {e}");
@@ -68,12 +70,16 @@ pub async fn retrieve_context(
     };
 
     let mut seen = std::collections::HashSet::new();
+    let recalled: Vec<_> = preferences
+        .iter()
+        .chain(&found)
+        .filter(|fact| seen.insert(fact.id))
+        .collect();
+    let validity =
+        futures_util::future::join_all(recalled.iter().map(|fact| facts.validity(fact.id))).await;
     let mut lines = Vec::new();
-    for fact in preferences.iter().chain(&found) {
-        if !seen.insert(fact.id) {
-            continue;
-        }
-        let until = match facts.validity(fact.id).await {
+    for (fact, validity) in recalled.into_iter().zip(validity) {
+        let until = match validity {
             Ok((_, until)) => until,
             Err(e) => {
                 eprintln!("(jeeves) could not verify recalled fact validity: {e}");

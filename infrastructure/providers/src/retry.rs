@@ -222,6 +222,22 @@ pub(crate) fn note_fallback(error: &ProviderError, attempt: u32, label: &str) {
     }
 }
 
+/// Say "skipping a target whose breaker is open" through the same outlet as switches.
+pub(crate) fn note_breaker(skipped: &str, attempt: u32, label: &str) {
+    let notice = RetryNotice {
+        attempt,
+        reason: format!(
+            "switching to fallback {label}: {skipped} failed {} times in a row and is paused for {}s",
+            crate::fallback::BREAKER_FAILURES,
+            crate::fallback::BREAKER_COOLDOWN.as_secs()
+        ),
+        delay_ms: 0,
+    };
+    if NOTE_SINK.try_with(|sink| sink(notice.clone())).is_err() {
+        eprintln!("(jeeves) model call: {}", notice.reason);
+    }
+}
+
 fn reason_of(error: &ProviderError) -> String {
     match error {
         ProviderError::Http { status, .. } => format!("HTTP {status}"),

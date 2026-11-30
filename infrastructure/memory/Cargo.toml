@@ -14,6 +14,7 @@ doctest = false
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
+futures-util.workspace = true
 jeeves-config.workspace = true
 jeeves-protocol.workspace = true
 jeeves-provider.workspace = true

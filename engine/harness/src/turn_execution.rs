@@ -171,18 +171,31 @@ pub async fn full_turn<H: TurnExecutionHost>(
         None
     };
     let shared = channel_chat || scoped_task || evidence_only || chat_pack.is_some();
-    let chat_operations = jeeves_runtime::turn_chat_operations::context(host, session_id).await?;
-    let task_handoff = if evidence_only {
-        String::new()
-    } else {
-        jeeves_runtime::task_handoff::load(host, turn_id, session_id).await?
-    };
-
-    let memory_context = if shared {
-        String::new()
-    } else {
-        retrieve_memory(host, message, &settings, &frame).await
-    };
+    let (chat_operations, task_handoff, memory_context, dispatch) = tokio::join!(
+        jeeves_runtime::turn_chat_operations::context(host, session_id),
+        async {
+            if evidence_only {
+                Ok(String::new())
+            } else {
+                jeeves_runtime::task_handoff::load(host, turn_id, session_id).await
+            }
+        },
+        async {
+            if shared {
+                String::new()
+            } else {
+                retrieve_memory(host, message, &settings, &frame).await
+            }
+        },
+        async {
+            if shared {
+                String::new()
+            } else {
+                host.dispatch_projection(session_id).await
+            }
+        },
+    );
+    let (chat_operations, task_handoff) = (chat_operations?, task_handoff?);
 
     let mut skill_loader = jeeves_memory::skills::SkillLoader::new(if shared {
         Vec::new()
@@ -203,16 +216,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
         format!("{}\n{prompt_message}", sent_stamp(chrono::Local::now()))
     };
 
-    let memory_context = format!(
-        "{}{}{}",
-        memory_context,
-        if shared {
-            String::new()
-        } else {
-            host.dispatch_projection(session_id).await
-        },
-        task_handoff
-    );
+    let memory_context = format!("{memory_context}{dispatch}{task_handoff}");
 
     let soul = if shared {
         "You are Jeeves. Reply to the current request in the originating chat.".into()

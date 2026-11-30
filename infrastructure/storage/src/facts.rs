@@ -3,7 +3,7 @@
 use anyhow::Result;
 use sqlx::sqlite::SqlitePool;
 
-use crate::fts::{cjk_terms, hits, like_any, like_binds, like_pattern, to_match_expr};
+use crate::fts::{cjk_terms, like_pattern, like_terms, term_filter, term_score, to_match_expr};
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct FactRow {
@@ -249,26 +249,24 @@ impl Facts {
     }
 
     /// A CJK query: rows containing any term, ranked by how many distinct terms they contain
-    /// (newest first on a tie). A personal store is small, so this scan stays cheap.
+    /// (newest first on a tie). Ranking happens in SQL over every row, so a crowd of newer
+    /// partial matches cannot push the best one out of a candidate window.
     async fn search_terms(&self, terms: &[String], top_k: u32) -> Result<Vec<FactRow>> {
         if terms.is_empty() {
             return Ok(Vec::new());
         }
         let sql = format!(
-            "SELECT id, subject, content, source, kind, created_at FROM active_facts
-             WHERE {} ORDER BY id DESC LIMIT 500",
-            like_any(&["subject", "content"], terms.len())
+            "SELECT id, subject, content, source, kind, created_at FROM active_facts WHERE {}
+             ORDER BY {} DESC, id DESC LIMIT ?",
+            term_filter(&["subject", "content"], terms.len()),
+            term_score(&["subject", "content"], terms.len())
         );
         let mut query = sqlx::query_as::<_, FactRow>(&sql);
-        for pattern in like_binds(2, terms) {
-            query = query.bind(pattern);
+        let patterns = like_terms(2, terms);
+        for pattern in patterns.iter().chain(&patterns) {
+            query = query.bind(pattern.clone());
         }
-        let mut rows = query.fetch_all(&self.pool).await?;
-        rows.sort_by_cached_key(|row| {
-            std::cmp::Reverse(hits(&format!("{} {}", row.subject, row.content), terms))
-        });
-        rows.truncate(top_k as usize);
-        Ok(rows)
+        Ok(query.bind(top_k as i64).fetch_all(&self.pool).await?)
     }
 
     pub async fn recent(&self, limit: u32, offset: u32) -> Result<Vec<FactRow>> {

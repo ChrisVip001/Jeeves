@@ -59,7 +59,7 @@ const MAX_TERMS: usize = 24;
 /// A Chinese question arrives as one long "word" (`阿明能吃花生酱吗`): searched whole it matches
 /// nothing, and trigrams of it rarely line up with a stored sentence. Overlapping two-character
 /// pieces do (`花生` is in both), the same unit Chinese words mostly have. Non-CJK words in the
-/// query are kept whole. Callers count how many distinct terms each row contains ([`hits`]).
+/// query are kept whole. Callers rank rows by how many distinct terms they contain ([`term_score`]).
 pub fn cjk_terms(input: &str) -> Option<Vec<String>> {
     if !input.chars().any(is_cjk) {
         return None;
@@ -96,31 +96,32 @@ pub fn cjk_terms(input: &str) -> Option<Vec<String>> {
     Some(terms)
 }
 
-/// `(a LIKE ? OR b LIKE ?) OR …` for every term, to bind with [`like_binds`].
-pub fn like_any(columns: &[&str], terms: usize) -> String {
-    let one = columns
+/// `(a LIKE ? OR b LIKE ?) + …`: how many distinct terms the columns contain, the rank for
+/// a CJK query. Bind [`like_terms`] with each pattern repeated once per column.
+pub fn term_score(columns: &[&str], terms: usize) -> String {
+    vec![format!("({})", any_column(columns)); terms].join(" + ")
+}
+
+/// `(a LIKE ? OR b LIKE ?) OR …`: the row contains at least one term. It stops at the first
+/// match, so it filters cheaply before [`term_score`] ranks the survivors. Same binds.
+pub fn term_filter(columns: &[&str], terms: usize) -> String {
+    vec![format!("({})", any_column(columns)); terms].join(" OR ")
+}
+
+fn any_column(columns: &[&str]) -> String {
+    columns
         .iter()
         .map(|column| format!("{column} LIKE ?"))
         .collect::<Vec<_>>()
-        .join(" OR ");
-    vec![format!("({one})"); terms].join(" OR ")
+        .join(" OR ")
 }
 
-/// The patterns for [`like_any`], in bind order.
-pub fn like_binds(columns: usize, terms: &[String]) -> Vec<String> {
+/// The patterns for [`term_score`], in bind order.
+pub fn like_terms(columns: usize, terms: &[String]) -> Vec<String> {
     terms
         .iter()
         .flat_map(|term| std::iter::repeat_n(format!("%{term}%"), columns))
         .collect()
-}
-
-/// How many distinct terms `text` contains — the rank for a CJK query.
-pub fn hits(text: &str, terms: &[String]) -> usize {
-    let text = text.to_lowercase();
-    terms
-        .iter()
-        .filter(|term| text.contains(term.as_str()))
-        .count()
 }
 
 #[cfg(test)]
@@ -174,8 +175,8 @@ mod fts_tests {
         assert_eq!(super::cjk_terms("花生酱").unwrap(), vec!["花生", "生酱"]);
         assert_eq!(super::cjk_terms("morning meetings"), None);
         assert_eq!(
-            super::hits("对花生过敏", &["花生".into(), "生酱".into()]),
-            1
+            super::term_score(&["a", "b"], 2),
+            "(a LIKE ? OR b LIKE ?) + (a LIKE ? OR b LIKE ?)"
         );
     }
 
