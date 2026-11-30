@@ -16,8 +16,8 @@ for a real accident:
   4. the docs mention it, the code never reads it — a leftover note after a rename is worse
      than nothing.
 
-"Reads" is not only Rust: the Python SDK, the TS client and `scripts/*.sh` read the environment
-too (`JEEVES_BIN` is the SDK's), and leaving one side out would mistake a live switch for a
+"Reads" is not only Rust: `scripts/*.sh` and channel adapters read the environment
+too, and leaving one side out would mistake a live switch for a
 leftover.
 """
 

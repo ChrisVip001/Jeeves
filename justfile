@@ -109,20 +109,9 @@ smoke: build dashboard-build
     {{ justfile_directory() }}/scripts/smoke.sh
 
 # Shared Engine contract tests (kernel + runtime + recovery).
-smoke-runtime-contract: build
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-runtime-contract.py
-
 smoke-engine-builds:
     cargo test --locked -p jeeves-engine-local --no-default-features
     {{ python }} {{ justfile_directory() }}/applications/engine-local/tests/process.py --builds
-
-smoke-general-react:
-    cargo build --locked -p jeeves-cli -p jeeves-engine-local
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-general-react.py
-
-smoke-command-checks:
-    cargo build --locked -p jeeves-cli -p jeeves-engine-local
-    {{ python }} {{ justfile_directory() }}/scripts/smoke-command-checks.py
 
 smoke-recovery: build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-recovery.py
@@ -167,7 +156,7 @@ ts-check: ts-install
     cd {{ root }} && npm run typecheck
     cd {{ root }} && npm test
 
-# End to end: really start app-server, have the TS gateway ask it one thing.
+# End to end: exercise the Rust channel gateways, protobuf codec, inbox recovery and ops supervision.
 smoke-gateway: build
     {{ justfile_directory() }}/scripts/smoke-gateway.sh
 
@@ -175,12 +164,12 @@ smoke-gateway: build
 # (the ou_… string, not the App ID); add LARK_DOMAIN=lark for the international Lark.
 # The app also needs bot capability enabled, a subscription to im.message.receive_v1, and
 # **long connection as the subscription mode** — miss one and it "connects but never responds".
-gateway-lark *args:
-    cd {{ root }} && npm run gateway:lark {{args}}
+gateway-lark *args: build
+    cd {{ root }} && {{ root }}/target/debug/jeeves gateway lark {{args}}
 
 # Telegram bot gateway (long polling; needs TELEGRAM_BOT_TOKEN, see docs/guide.md).
-gateway-telegram *args:
-    cd {{ root }} && npm run gateway:telegram {{args}}
+gateway-telegram *args: build
+    cd {{ root }} && {{ root }}/target/debug/jeeves gateway telegram {{args}}
 
 # ---- Dashboard -----------------------------------------------------------------
 # Build the Web workbench: Vue typecheck + Vite + static/PWA assets; output lands in

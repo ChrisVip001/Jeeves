@@ -78,3 +78,4 @@ desktop/src-tauri/jeeves-browser-*/
 # AOCI agent host integration (machine-bound; do not commit)
 .codex/config.toml
 .codex/config.toml.backup.*
+.ruff_cache/
