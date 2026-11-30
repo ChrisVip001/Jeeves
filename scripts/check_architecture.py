@@ -193,6 +193,36 @@ def check_host_exports() -> None:
             )
 
 
+def check_sql_baseline() -> None:
+    """Raw SQL belongs in jeeves-state. Outside it the count may only go down.
+
+    `scripts/sql_baseline.json` lists the non-test files that still call `sqlx::query` and how
+    many times. A file may drop below its number (lower it in the same change) but never rise,
+    and a file missing from the list may not start.
+    """
+    baseline = json.loads((ROOT / "scripts/sql_baseline.json").read_text(encoding="utf-8"))
+    roots = ["engine", "applications", "infrastructure", "capabilities", "evaluation", "clients/cli", "protocol"]
+    for root in roots:
+        for src in sorted((ROOT / root).rglob("*.rs")):
+            path = rel(src)
+            if "/target/" in path or path.startswith("infrastructure/storage/"):
+                continue
+            if src.name.endswith(("tests.rs", "_test.rs")) or "/tests/" in path:
+                continue
+            found = len(re.findall(r"sqlx::query", src.read_text(encoding="utf-8")))
+            allowed = baseline.get(path, 0)
+            if found > allowed:
+                errors.append(
+                    f"{path}: {found} raw `sqlx::query` calls, baseline {allowed}. "
+                    "Put the query in jeeves-state and call it from here."
+                )
+            elif found < allowed:
+                errors.append(
+                    f"{path}: raw SQL dropped to {found} (baseline {allowed}); "
+                    f"lower it in scripts/sql_baseline.json."
+                )
+
+
 def check_platform_cfg() -> None:
     sources = [*ROOT.glob("engine/*/src/**/*.rs"), *ROOT.glob("infrastructure/*/src/**/*.rs"), *ROOT.glob("capabilities/*/src/**/*.rs"), *ROOT.glob("applications/*/src/**/*.rs"), *ROOT.glob("clients/cli/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
     for src in sorted(sources):
@@ -255,6 +285,7 @@ def main() -> None:
     check_round_storage()
     check_host_product_boundary()
     check_host_exports()
+    check_sql_baseline()
     check_platform_cfg()
     check_ts_edges()
     check_desktop_imports()
