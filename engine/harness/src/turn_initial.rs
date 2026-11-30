@@ -1,4 +1,6 @@
 //! Drive an admitted execution until its first strategy boundary and through settlement.
+use crate::turn_attachments::{attachment_digests, resolve_attachments};
+use crate::turn_capability::required_line;
 use crate::turn_driver::{DriveTask, drive_task};
 use crate::turn_entry::TurnOutcome;
 use crate::turn_execution::{TurnExecutionHost, full_turn, internal};
@@ -10,8 +12,6 @@ use jeeves_runtime::turn_lifecycle::retry_outlet;
 use jeeves_runtime::{
     meter,
     task_host::notify,
-    turn_attachments::{attachment_digests, resolve_attachments},
-    turn_capability::required_line,
     turn_context::{TurnFrame, interruptible, resolve_turn_cwd},
     turn_host::TurnHost,
 };

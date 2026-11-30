@@ -19,16 +19,16 @@
 //! so a misspelled key is a compile-time error.
 
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use anyhow::Result;
-use jeeves_engine::tool_port::{Access, Invocation, Notice, TurnOperations};
+use jeeves_engine::tool_port::{Access, TurnOperations};
 use jeeves_provider::{
     ContentBlock, CreateRequest, Message, Provider, Role, StopReason, TextSink, Usage,
 };
 use serde_json::Value;
 
 pub mod budget;
+mod dispatch;
 use jeeves_engine::evidence::{ToolOutcome, WebPreflight, WebTool, evidence};
 pub mod guard;
 mod projection;
@@ -446,19 +446,7 @@ async fn run_inner(
     let round_id = turn
         .resume
         .as_ref()
-        .map(|r| r.round_id.clone())
-        .unwrap_or_else(|| {
-            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos();
-            format!(
-                "round-{}-{stamp}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            )
-        });
+        .map_or_else(new_round_id, |r| r.round_id.clone());
     let notify: Option<Observer> = turn.observer.clone();
     let (mut messages, mut usage, completed_before) = match &turn.resume {
         Some(resume) => (
@@ -581,16 +569,7 @@ async fn run_inner(
         }
 
         if let Some(steering) = &turn.steering {
-            let pending = steering
-                .lock()
-                .expect("the steering lock should not be poisoned")
-                .drain_pending();
-            for text in pending {
-                messages.push(Message {
-                    role: Role::User,
-                    content: vec![ContentBlock::Text { text }],
-                });
-            }
+            messages.extend(steered_messages(steering));
         }
 
         let spent = usage
@@ -943,63 +922,17 @@ async fn run_inner(
             .map_err(jeeves_provider::ProviderError::Api)?;
             let (mut set, attempt) = intent
                 .invoke(async {
-                    for (id, name, input) in &segment {
-                        if let Some(notify) = &notify {
-                            notify(LoopEvent::ToolStart {
-                                tool_use_id: id.clone(),
-                                name: name.clone(),
-                                args: input.clone(),
-                            });
-                        }
-                    }
-                    let mut set = tokio::task::JoinSet::new();
-                    for (position, (id, name, input)) in segment.iter().enumerate() {
-                        let gateway = turn.operations.gateway.clone();
-                        let uncertain = uncertain.clone();
-                        let host_notice = turn.operations.on_uncertain.clone();
-                        let on_uncertain = Arc::new(move |reason: &str| {
-                            uncertain.store(true, std::sync::atomic::Ordering::Release);
-                            if let Some(notice) = &host_notice {
-                                notice(reason);
-                            }
-                        });
-                        let on_delta = notify.clone().map(|notify| {
-                            let id = id.clone();
-                            Arc::new(move |chunk: &str| {
-                                notify(LoopEvent::ToolDelta {
-                                    tool_use_id: id.clone(),
-                                    chunk: chunk.to_owned(),
-                                });
-                            }) as Notice
-                        });
-                        let call = Invocation {
-                            id: format!("{round_id}:{}", operations[position].position.key()),
-                            name: name.clone(),
-                            input: input.clone(),
-                            on_uncertain,
-                            on_delta,
-                        };
-                        set.spawn(async move {
-                            let started = Instant::now();
-                            let (output, receipt) = gateway.invoke(call).await;
-                            (
-                                position,
-                                output,
-                                receipt,
-                                started.elapsed().as_millis() as i64,
-                            )
-                        });
-                    }
-
-                    set
+                    dispatch::spawn_segment(
+                        &segment,
+                        &operations,
+                        &round_id,
+                        &turn.operations,
+                        notify.as_ref(),
+                        &uncertain,
+                    )
                 })
                 .await;
-            type CompletedCall = (
-                jeeves_engine::evidence::ToolOutput,
-                Option<jeeves_engine::evidence::WebReceipt>,
-                i64,
-            );
-            let mut slots: Vec<Option<CompletedCall>> = vec![None; segment.len()];
+            let mut slots: Vec<Option<dispatch::CompletedCall>> = vec![None; segment.len()];
             let mut panic_note: Option<String> = None;
             let mut completed_reads = vec![None; segment.len()];
             loop {
@@ -1076,22 +1009,7 @@ async fn run_inner(
                 }
             }
             if let Some(note) = panic_note {
-                if !segment
-                    .iter()
-                    .all(|(_, name, _)| turn.operations.gateway.access(name) != Access::Mutation)
-                {
-                    uncertain.store(true, std::sync::atomic::Ordering::Release);
-                    if let Some(notice) = &turn.operations.on_uncertain {
-                        notice(&note);
-                    }
-                }
-                for slot in slots.iter_mut().filter(|slot| slot.is_none()) {
-                    *slot = Some((
-                        jeeves_engine::evidence::ToolOutput::failure(note.clone()),
-                        None,
-                        0,
-                    ));
-                }
+                dispatch::fail_unfinished(note, &segment, &turn.operations, &uncertain, &mut slots);
             }
 
             for (position, slot) in slots.into_iter().enumerate() {
@@ -1169,21 +1087,12 @@ async fn run_inner(
                 }
             }
             if let Some(notify) = &notify {
-                let calls = &tool_calls[tool_calls.len() - segment.len()..];
-                for ((call, op), already_reported) in
-                    calls.iter().zip(&operations).zip(&completed_reads)
-                {
-                    if already_reported.is_none() {
-                        notify(LoopEvent::Tool {
-                            tool_use_id: call.tool_use_id.clone(),
-                            name: call.name.clone(),
-                            args: op.input.clone(),
-                            output: call.output.clone(),
-                            success: call.success,
-                            duration_ms: call.duration_ms,
-                        });
-                    }
-                }
+                dispatch::report_unreported(
+                    notify,
+                    &tool_calls[tool_calls.len() - segment.len()..],
+                    &operations,
+                    &completed_reads,
+                );
             }
             if uncertain.load(std::sync::atomic::Ordering::Acquire) {
                 break;
@@ -1236,6 +1145,34 @@ async fn run_inner(
         estimated_input_tokens: last_estimate,
         observed_input_tokens: last_observed,
     })
+}
+
+/// A round id unique within this host: pid, wall-clock nanos and a process-wide counter.
+fn new_round_id() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    format!(
+        "round-{}-{stamp}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
+/// The user's mid-turn additions, drained in arrival order, as user messages.
+fn steered_messages(steering: &Mutex<Steering>) -> Vec<Message> {
+    steering
+        .lock()
+        .expect("the steering lock should not be poisoned")
+        .drain_pending()
+        .into_iter()
+        .map(|text| Message {
+            role: Role::User,
+            content: vec![ContentBlock::Text { text }],
+        })
+        .collect()
 }
 
 async fn sample(

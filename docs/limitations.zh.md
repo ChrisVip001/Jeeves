@@ -171,7 +171,7 @@
 之内、存在、媒体类型、单张 20 MiB、以及直接从文件头读出的每边 4096 像素上限。
 
 * **未做** — 附件在会话恢复时不会重放：`chat_log` 存的是消息文本，所以恢复后的会话是描述图片而不是重新展示它。
-  → `engine/runtime/src/turn_attachments.rs`、`history.rs`
+  → `engine/harness/src/turn_attachments.rs`、`history.rs`
 * **刻意** — 任一边超过 4096 像素的图片被拒绝而不是缩小；分片发送才是正确做法，自动切片需要引入图像库。
   → `infrastructure/providers/src/image_meta.rs`（`MAX_EDGE`）
 * **刻意** — `vision` 默认跟随厂商目录行，宁可偏向 `false`。profile 上的声明（`/model add` 的 `--vision`，或

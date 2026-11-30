@@ -49,8 +49,8 @@ pub async fn resolve_attachments(
     if attachments.is_empty() {
         return Ok(Vec::new());
     }
-    if super::turn_capability::has_image(Some(&attachments)) && !vision {
-        let reason = super::turn_capability::refusal_for_missing_line("multimodal")
+    if crate::turn_capability::has_image(Some(&attachments)) && !vision {
+        let reason = crate::turn_capability::refusal_for_missing_line("multimodal")
             .unwrap_or_else(|| "你的模型看不了图。".to_string());
         return Err(invalid(format!("{reason}（当前配置 {provider_id}）")));
     }
@@ -75,7 +75,7 @@ fn load_attachments(
     for (index, attachment) in attachments.iter().enumerate() {
         let path = checked_path(&home_real, attachment).map_err(&bad)?;
         let expected = digests.map(|values| values[index].as_str());
-        if super::turn_capability::required_line(Some(std::slice::from_ref(attachment)))
+        if crate::turn_capability::required_line(Some(std::slice::from_ref(attachment)))
             == "video-understanding"
         {
             if let Some(expected) = expected

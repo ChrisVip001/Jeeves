@@ -1,5 +1,8 @@
 //! Shared workbench turn execution: one model loop and one prompt assembly for every host.
 use crate::driver::RoundOutput;
+use crate::turn_prompt::{
+    PromptParts, build_system, capability_note, load_soul, sent_stamp, thin_soul_for,
+};
 use crate::{Reasoning, Round};
 use jeeves_loop::{LoopEvent, LoopResult};
 use jeeves_protocol::{
@@ -19,9 +22,6 @@ use jeeves_runtime::{
         load_history,
     },
     turn_host::{BoxFuture, TurnHost},
-    turn_prompt::{
-        PromptParts, build_system, capability_note, load_soul, sent_stamp, thin_soul_for,
-    },
 };
 use jeeves_tools::ToolRegistry;
 use std::sync::Arc;
@@ -335,9 +335,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
     };
 
     let instructions = if !evidence_only && chat_pack.is_none() {
-        turn_cwd
-            .as_deref()
-            .and_then(jeeves_runtime::agents_md::discover)
+        turn_cwd.as_deref().and_then(crate::agents_md::discover)
     } else {
         None
     };
@@ -396,9 +394,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
             capabilities: capabilities.as_deref(),
         });
         if main_chat && turn_tools.get("search_web").is_some() {
-            prompt
-                .tail
-                .push_str(jeeves_runtime::turn_prompt::WEB_LOOKUP_RULES);
+            prompt.tail.push_str(crate::turn_prompt::WEB_LOOKUP_RULES);
         }
         prompt.tail.push_str(&search_policy.prompt);
         prompt.tail.push_str(&chat_operations.prompt);

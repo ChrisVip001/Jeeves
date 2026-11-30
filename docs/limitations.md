@@ -244,7 +244,7 @@ straight from the file header.
 
 * **Gap** — Attachments are not replayed on session restore: `chat_log` stores the message text,
   so a restored session describes the image instead of re-showing it.
-  → `engine/runtime/src/turn_attachments.rs`, `history.rs`
+  → `engine/harness/src/turn_attachments.rs`, `history.rs`
 * **Deliberate** — Images over 4096 px on a side are refused rather than downscaled; sending
   them in pieces is the right move, and auto-slicing would need an image crate.
   → `infrastructure/providers/src/image_meta.rs` (`MAX_EDGE`)

@@ -16,9 +16,9 @@ pub use jeeves_runtime::turn_chat_operations as operations;
 pub use context::interruptible;
 pub use context::resolve_turn_cwd;
 pub use context::session_cwd;
+pub use jeeves_harness::turn_prompt as prompt;
 pub use jeeves_runtime::meter;
 pub use jeeves_runtime::turn_context as context;
-pub use jeeves_runtime::turn_prompt as prompt;
 
 pub use prompt::PromptParts;
 

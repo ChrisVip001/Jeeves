@@ -1,5 +1,4 @@
 //! Deterministic runtime control: lifecycle, checkpoints, recovery, permissions, and metering.
-pub mod agents_md;
 pub mod approval;
 pub mod checkpoint;
 pub mod command_check;
@@ -39,16 +38,12 @@ pub mod task_service;
 pub mod task_worktree;
 pub mod tools;
 pub mod triggers;
-pub mod turn_accounting;
-pub mod turn_attachments;
-pub mod turn_capability;
 pub mod turn_chat_operations;
 pub mod turn_context;
 pub mod turn_failure;
 pub mod turn_history;
 pub mod turn_host;
 pub mod turn_lifecycle;
-pub mod turn_prompt;
 pub mod turn_settlement;
 pub mod turn_state;
 pub mod turn_title;

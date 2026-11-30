@@ -1,4 +1,4 @@
-//! Execution Strategy Contract, CapabilityPack, Verifier, TriggerSource, and DrainControl.
+//! Execution Strategy Contract, CapabilityPack, Verifier, and DrainControl.
 //! Separates deterministic Runtime control from intelligent Harness decisions.
 
 use anyhow::Result;
@@ -68,22 +68,6 @@ pub struct CapabilityPackSpec {
     pub digest: String,
     pub allowed_tools: Vec<String>,
     pub default_strategy: StrategyKind,
-}
-
-/// Normalized inbound event produced by a `TriggerSource`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TriggerEvent {
-    pub source: String,
-    pub event_type: String,
-    pub idempotency_key: String,
-    pub payload: serde_json::Value,
-}
-
-/// Deterministic source contract implemented by schedulers and event connectors.
-pub trait TriggerSource: Send + Sync {
-    fn source_id(&self) -> &str;
-    fn spec(&self) -> TriggerSpec;
 }
 
 /// Deterministic verification outcome computed from `EvidenceRecord`s and `ArtifactRef`s.
