@@ -1,9 +1,11 @@
 //! Human-owned configuration for native connectors.
 
 use jeeves_connector::config::{self, ConnectorConfig, MailSecurity, MailServer};
+use jeeves_connector::oauth2::{OAuthApp, Provider};
 use jeeves_protocol::{
     CalendarConnectorSettings, ConnectorSettingsResponse, ConnectorSettingsSaveParams,
-    EmailConnectorSettings, MailConnectorSecurity, MailConnectorServer,
+    EmailConnectorSettings, MailConnectorSecurity, MailConnectorServer, OAuthAppSettings,
+    OAuthProvider,
 };
 use serde_json::{Value, json};
 use std::{io::Write, path::Path};
@@ -164,6 +166,42 @@ fn safe_url(value: &str) -> bool {
     })
 }
 
+fn app_view(app: OAuthApp) -> OAuthAppSettings {
+    OAuthAppSettings {
+        provider: app.provider.map(|p| match p {
+            Provider::Google => OAuthProvider::Google,
+            Provider::Microsoft => OAuthProvider::Microsoft,
+        }),
+        client_id: app.client_id,
+        client_secret_source: app.client_secret.filter(|s| pointer(s)),
+        auth_url: app.auth_url,
+        token_url: app.token_url,
+        scopes: app.scopes,
+    }
+}
+
+fn app_json(app: &OAuthAppSettings) -> Result<Value, String> {
+    if app.client_id.trim().is_empty()
+        || app
+            .client_secret_source
+            .as_ref()
+            .is_some_and(|s| !pointer(s))
+    {
+        return Err(
+            "OAuth needs a client id; a client secret must be an env:NAME or vault:NAME reference"
+                .into(),
+        );
+    }
+    Ok(json!({
+        "provider": app.provider,
+        "client_id": app.client_id.trim(),
+        "client_secret": app.client_secret_source,
+        "auth_url": app.auth_url,
+        "token_url": app.token_url,
+        "scopes": app.scopes,
+    }))
+}
+
 fn server_view(server: MailServer) -> MailConnectorServer {
     MailConnectorServer {
         host: server.host,
@@ -184,17 +222,12 @@ fn view(config: ConnectorConfig) -> ConnectorSettingsResponse {
             } else {
                 String::new()
             },
-            username: c.username,
-            credential_source: c.password.filter(|p| pointer(p)),
+            oauth: c.oauth.map(app_view),
             timezone: c.timezone,
         }),
         email: config.email.map(|e| EmailConnectorSettings {
             username: e.username,
-            credential_source: if pointer(&e.password) {
-                e.password
-            } else {
-                String::new()
-            },
+            oauth: app_view(e.oauth),
             from: e.from,
             imap: server_view(e.imap),
             smtp: server_view(e.smtp),
@@ -244,27 +277,24 @@ pub fn save(
                         .into(),
                 );
             }
-            if c.username.is_some() != c.credential_source.is_some()
-                || c.username.as_ref().is_some_and(|s| s.trim().is_empty())
-                || c.credential_source.as_ref().is_some_and(|s| !pointer(s))
-            {
-                return Err("calendar username and env:NAME or vault:NAME credential reference must be supplied together".into());
-            }
-            raw["calendar"] = json!({"url":c.url,"username":c.username,"password":c.credential_source,"timezone":c.timezone});
+            let oauth = c.oauth.as_ref().map(app_json).transpose()?;
+            raw["calendar"] = json!({"url":c.url,"oauth":oauth,"timezone":c.timezone});
         }
         (None, Some(e)) => {
             if e.username.trim().is_empty()
-                || !pointer(&e.credential_source)
                 || e.allow_recipients
                     .iter()
                     .any(|s| s.trim().is_empty() || s.contains(['\r', '\n']))
                 || (e.live && e.allow_recipients.is_empty())
             {
-                return Err("email needs a username, a credential reference and, for live send, a recipient allowlist".into());
+                return Err(
+                    "email needs a username and,  for live send, a recipient allowlist".into(),
+                );
             }
+            let oauth = app_json(&e.oauth)?;
             let imap = mail_server(e.imap)?;
             let smtp = mail_server(e.smtp)?;
-            raw["email"] = json!({"username":e.username,"password":e.credential_source,"from":e.from,"imap":imap,"smtp":smtp,"allow_recipients":e.allow_recipients,"live":e.live});
+            raw["email"] = json!({"username":e.username,"oauth":oauth,"from":e.from,"imap":imap,"smtp":smtp,"allow_recipients":e.allow_recipients,"live":e.live});
         }
         _ => return Err("save exactly one connector section".into()),
     }
@@ -291,19 +321,27 @@ pub fn settings(home: &Path) -> Result<ConnectorSettingsResponse, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn app(secret: Option<&str>) -> OAuthAppSettings {
+        OAuthAppSettings {
+            provider: Some(OAuthProvider::Google),
+            client_id: "fixture-client".into(),
+            client_secret_source: secret.map(str::to_string),
+            auth_url: None,
+            token_url: None,
+            scopes: vec![],
+        }
+    }
+
     #[test]
-    fn settings_save_is_atomic_and_does_not_echo_legacy_passwords() {
+    fn settings_save_is_atomic_and_only_accepts_secret_references() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("connectors.json");
-        let initial = json!({"feishu":{"app_id":"fixture","app_secret":"env:APP_SECRET"},"calendar":{"url":"https://user:SECRET@example.test/cal","username":"fixture","password":"SECRET","timezone":"UTC"}});
+        let initial = json!({"feishu":{"app_id":"fixture","app_secret":"env:APP_SECRET"}});
         std::fs::write(&path, initial.to_string()).unwrap();
-        let v = view(config::load(dir.path()).unwrap());
-        assert!(!serde_json::to_string(&v).unwrap().contains("SECRET"));
-        let params = |source: &str| ConnectorSettingsSaveParams {
+        let params = |secret: &str| ConnectorSettingsSaveParams {
             calendar: Some(CalendarConnectorSettings {
                 url: "https://example.test/cal".into(),
-                username: Some("fixture".into()),
-                credential_source: Some(source.into()),
+                oauth: Some(app(Some(secret))),
                 timezone: "UTC".into(),
             }),
             email: None,
@@ -312,11 +350,29 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), initial.to_string());
         let saved = save(dir.path(), params("vault:CALENDAR")).unwrap();
         assert_eq!(
-            saved.calendar.unwrap().credential_source.as_deref(),
+            saved
+                .calendar
+                .unwrap()
+                .oauth
+                .unwrap()
+                .client_secret_source
+                .as_deref(),
             Some("vault:CALENDAR")
         );
         let raw: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert_eq!(raw["feishu"], initial["feishu"]);
+    }
+
+    #[test]
+    fn a_legacy_password_config_is_refused_instead_of_silently_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("connectors.json"),
+            json!({"calendar":{"url":"https://example.test/cal","username":"u","password":"SECRET"}})
+                .to_string(),
+        )
+        .unwrap();
+        assert!(settings(dir.path()).is_err());
     }
 
     #[test]
@@ -329,8 +385,7 @@ mod tests {
             ConnectorSettingsSaveParams {
                 calendar: Some(CalendarConnectorSettings {
                     url: "https://example.test/cal".into(),
-                    username: None,
-                    credential_source: None,
+                    oauth: None,
                     timezone: "UTC".into(),
                 }),
                 email: None,
@@ -353,8 +408,7 @@ mod tests {
             ConnectorSettingsSaveParams {
                 calendar: Some(CalendarConnectorSettings {
                     url: url.clone(),
-                    username: None,
-                    credential_source: None,
+                    oauth: None,
                     timezone: "UTC".into(),
                 }),
                 email: None,
@@ -377,7 +431,7 @@ mod tests {
                 calendar: None,
                 email: Some(EmailConnectorSettings {
                     username: username.clone(),
-                    credential_source: source.clone(),
+                    oauth: app(Some(&source)),
                     from: "Fixture <reader@example.test>".into(),
                     imap: mail.clone(),
                     smtp: MailConnectorServer { port: 465, ..mail },
@@ -390,6 +444,6 @@ mod tests {
         let email = saved.email.unwrap();
         assert_eq!(email.allow_recipients, recipients);
         assert_eq!(email.username, username);
-        assert_eq!(email.credential_source, source);
+        assert_eq!(email.oauth.client_secret_source, Some(source));
     }
 }

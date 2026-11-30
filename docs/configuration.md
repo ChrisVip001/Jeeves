@@ -667,13 +667,12 @@ keep their wall time across daylight-saving changes; all-day dates remain dates.
 {
   "calendar": {
     "url": "https://caldav.example.com/calendars/alice/",
-    "username": "alice@example.com",
-    "password": "env:CALDAV_PASSWORD",
+    "oauth": {"provider": "google", "client_id": "…apps.googleusercontent.com", "client_secret": "env:GOOGLE_CLIENT_SECRET"},
     "timezone": "Asia/Shanghai"
   },
   "email": {
     "username": "alice@example.com",
-    "password": "env:IMAP_PASSWORD",
+    "oauth": {"provider": "google", "client_id": "…apps.googleusercontent.com", "client_secret": "env:GOOGLE_CLIENT_SECRET"},
     "from": "Alice <alice@example.com>",
     "imap": {"host": "imap.example.com", "port": 993, "security": "tls"},
     "smtp": {"host": "smtp.example.com", "port": 587, "security": "starttls"},
@@ -690,7 +689,8 @@ keep their wall time across daylight-saving changes; all-day dates remain dates.
 | `email.imap` / `email.smtp` | host, port and `tls` / `starttls` / `plain`; plain is for local fake servers and is never chosen implicitly |
 | `email.allow_recipients` | exact recipient addresses; empty keeps `email_read` but does not register `email_send` |
 | `email.live` | `false` writes a JSON draft under `<home>/outbox/` and never connects to SMTP |
-| credentials | `env:VAR` or a `SecretStore` account; responses and cards carry only `secretPointer` |
+| `oauth` | The provider app a person authorizes in the browser: `provider` (`google` / `microsoft`, or custom `auth_url`, `token_url`, `scopes`), `client_id`, optional `client_secret` (`env:VAR` or a `SecretStore` account). Required for email; for calendar only a private calendar needs it, a public `.ics` feed omits it |
+| sign-in | Press Authorize in Connections, or run `jeeves connector email login` / `jeeves connector calendar login`, and sign in in the browser. The token lives in `<home>/connector-auth/<id>.json` (0600) and refreshes itself; the local callback port is 41767. IMAP and SMTP use XOAUTH2, CalDAV uses a bearer token. Passwords are no longer supported, and a config with the old `username` / `password` fields is refused |
 
 For task mail, the runtime keeps the immutable envelope in the local database. Ask the main chat to hold the send and save a draft. If more than one send matches, reply with the listed action ID and the draft instruction. A queued send becomes one durable draft. The same transaction records the draft in the task transcript when it has an execution session. After sender claim, the chat reports the recorded outcome. Identical envelopes for the same task and account share one dispatch right across restarts. Chat-only sends also persist their outcome. Replaying the same invocation or an unresolved identical envelope in that session cannot issue another send.
 
@@ -704,7 +704,7 @@ and Full Access does not remove that card. A scoped action grant is consumed whe
 matches; an approval persists the grant, and a `once` grant is revoked in the same
 operation. SMTP acceptance confirms the receipt. An explicit 4xx or 5xx reply records failure and its code. A missing or incomplete final reply leaves the task receipt unconfirmed and requires reconciliation before another send.
 
-The Connections settings form saves one validated calendar or email section atomically, without replacing other sections. Use an HTTPS calendar URL without embedded credentials, query or fragment. An authenticated service root (such as `https://caldav.icloud.com/`) discovers principal, calendar home and up to eight calendar collections using read-only PROPFIND, followed by REPORT. Malformed discovery items or failed REPORT items are read errors, not successful empty or partial results. For iCloud use an [app-specific password](https://support.apple.com/en-us/102654) in the vault; credentials only follow the configured origin or Apple's numbered CalDAV shard hosts. `jeeves connector calendar test` uses the real read path, displaying only an event count for seven days. For mail, only TLS or STARTTLS can be saved in Settings. Legacy pointers outside `env:VAR` and `vault:NAME` must be corrected before saving. An empty mail recipient list permits reading only; an explicit live switch still requires per-send approval. Connector tools are rebuilt for each new turn and newly started subagent, while in-flight tables stay unchanged. Changes to Feishu's identity/renewer setup still need a restart. A tool without a declared effect is treated as `write`, never `read`.
+The Connections settings form saves one validated calendar or email section atomically, without replacing other sections. Use an HTTPS calendar URL without embedded credentials, query or fragment. An authenticated service root (such as `https://caldav.icloud.com/`) discovers principal, calendar home and up to eight calendar collections using read-only PROPFIND, followed by REPORT. Malformed discovery items or failed REPORT items are read errors, not successful empty or partial results. An authenticated CalDAV service now uses only the OAuth bearer token. iCloud offers app-specific passwords and no OAuth, so it can no longer be attached as a private calendar (a public `.ics` feed still works). `jeeves connector calendar test` uses the real read path, displaying only an event count for seven days. For mail, only TLS or STARTTLS can be saved in Settings. A client secret accepts only an `env:VAR` or `vault:NAME` reference. An empty mail recipient list permits reading only; an explicit live switch still requires per-send approval. Connector tools are rebuilt for each new turn and newly started subagent, while in-flight tables stay unchanged. Changes to Feishu's identity/renewer setup still need a restart. A tool without a declared effect is treated as `write`, never `read`.
 
 ### Feishu user identity (`"as": "user"`)
 

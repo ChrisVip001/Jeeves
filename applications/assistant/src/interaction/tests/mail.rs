@@ -8,7 +8,7 @@ pub(super) const INSTRUCTION: &str =
 fn configure_mail(home: &Path) {
     let email = json!({
         "username": "owner@example.test", "from": "owner@example.test",
-        "password": "env:UNUSED_MAIL_FIXTURE_PASSWORD",
+        "oauth": {"provider": "google", "client_id": "fixture"},
         "imap":{"host":"localhost", "port":993, "security":"tls"},
         "smtp":{"host":"localhost", "port":465, "security":"tls"},
         "allow_recipients":["lin@example.test"], "live":false

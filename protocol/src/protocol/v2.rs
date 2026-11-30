@@ -3815,9 +3815,31 @@ pub struct CapabilityProbeResponse {
 #[ts(rename_all = "camelCase", export_to = "v2/")]
 pub struct CalendarConnectorSettings {
     pub url: String,
-    pub username: Option<String>,
-    pub credential_source: Option<String>,
+    /// Browser sign-in for a private calendar. `None` for a public .ics feed.
+    pub oauth: Option<OAuthAppSettings>,
     pub timezone: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[ts(rename_all = "lowercase", export_to = "v2/")]
+pub enum OAuthProvider {
+    Google,
+    Microsoft,
+}
+
+/// The provider app a person authorizes in the browser. `clientSecretSource` is a
+/// reference (`env:NAME` or `vault:NAME`), never the secret itself.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct OAuthAppSettings {
+    pub provider: Option<OAuthProvider>,
+    pub client_id: String,
+    pub client_secret_source: Option<String>,
+    pub auth_url: Option<String>,
+    pub token_url: Option<String>,
+    pub scopes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, JsonSchema)]
@@ -3843,7 +3865,7 @@ pub struct MailConnectorServer {
 #[ts(rename_all = "camelCase", export_to = "v2/")]
 pub struct EmailConnectorSettings {
     pub username: String,
-    pub credential_source: String,
+    pub oauth: OAuthAppSettings,
     pub from: String,
     pub imap: MailConnectorServer,
     pub smtp: MailConnectorServer,

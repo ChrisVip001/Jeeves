@@ -92,7 +92,8 @@ test("connection cards render all wire states and no secret, with bilingual keyb
       const email = page.locator("form[data-connector=email]");
       await email.waitFor();
       assert.equal(await email.locator("h4").evaluate(el => el === document.activeElement), true, "focus moves to the editor heading");
-      assert.equal(await email.locator("input[name=credentialSource]").inputValue(), "vault:MAIL_FIXTURE");
+      assert.equal(await email.locator("input[name=oauthClientId]").inputValue(), "fixture-client");
+      assert.equal(await email.locator("input[name=oauthClientSecret]").inputValue(), "vault:MAIL_FIXTURE");
       assert.equal(await email.locator("select[name=imapSecurity]").inputValue(), "plain");
       assert.equal(await email.locator("button[type=submit]").isDisabled(), true, "legacy plaintext security requires correction");
       await email.locator("select[name=imapSecurity]").selectOption("tls");
@@ -105,9 +106,9 @@ test("connection cards render all wire states and no secret, with bilingual keyb
       await email.waitFor({ state: "detached" });
       const writes = await page.evaluate(() => (window as unknown as { fixtureWrites: unknown[] }).fixtureWrites);
       assert.deepEqual(writes, [
-        { calendar: { url: "https://calendar.example.test/fixture", username: null, credentialSource: null, timezone: "Bad/Zone" }, email: null },
-        { calendar: { url: "https://calendar.example.test/fixture", username: null, credentialSource: null, timezone: "Asia/Shanghai" }, email: null },
-        { calendar: null, email: { username: "reader@example.test", credentialSource: "vault:MAIL_FIXTURE", from: "reader@example.test", imap: { host: "imap.example.test", port: 993, security: "tls" }, smtp: { host: "smtp.example.test", port: 465, security: "tls" }, allowRecipients: ["recipient@example.test"], live: true } },
+        { calendar: { url: "https://calendar.example.test/fixture", oauth: null, timezone: "Bad/Zone" }, email: null },
+        { calendar: { url: "https://calendar.example.test/fixture", oauth: null, timezone: "Asia/Shanghai" }, email: null },
+        { calendar: null, email: { username: "reader@example.test", oauth: { provider: "google", clientId: "fixture-client", clientSecretSource: "vault:MAIL_FIXTURE", authUrl: null, tokenUrl: null, scopes: [] }, from: "reader@example.test", imap: { host: "imap.example.test", port: 993, security: "tls" }, smtp: { host: "smtp.example.test", port: 465, security: "tls" }, allowRecipients: ["recipient@example.test"], live: true } },
       ]);
       const catalog = page.locator(".connector-catalog");
       await catalog.locator("summary").focus();
@@ -250,18 +251,6 @@ test("connection cards render all wire states and no secret, with bilingual keyb
     await inbox.getByText("Nothing is waiting.").waitFor();
     assert.equal(await inbox.getByText("Outbox read failed", { exact: false }).count(), 0);
     await inbox.close();
-    const legacy = await browser.newPage();
-    await legacy.goto(`http://127.0.0.1:${address.port}/ui-fixtures/connections/connections.html?legacyPointer`);
-    await legacy.locator(".local-connector-row").first().getByRole("button").click();
-    const legacyCalendar = legacy.locator("form[data-connector=calendar]");
-    await legacyCalendar.getByText("旧凭据来源未显示，请重新填写受支持的凭据引用。").waitFor();
-    assert.equal(await legacyCalendar.locator("input[name=credentialSource]").inputValue(), "");
-    assert.equal(await legacyCalendar.locator("button[type=submit]").isDisabled(), true);
-    await legacy.locator(".local-connector-row").last().getByRole("button").click();
-    const legacyEmail = legacy.locator("form[data-connector=email]");
-    await legacyEmail.getByText("旧凭据来源未显示，请重新填写受支持的凭据引用。").waitFor();
-    assert.equal(await legacyEmail.locator("input[name=credentialSource]").inputValue(), "");
-    await legacy.close();
     const badOAuth = await browser.newPage();
     await badOAuth.goto(`http://127.0.0.1:${address.port}/ui-fixtures/connections/connections.html?badOAuth`);
     const badCard = badOAuth.locator(".capability-card").filter({ hasText: "Calendar MCP" });

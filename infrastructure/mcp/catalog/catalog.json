@@ -8,6 +8,7 @@
       "endpoint": null,
       "manifest": {
         "category": "calendar",
+        "auth": "oauth",
         "tools": {
           "calendar_list": {
             "effect": "read",
@@ -27,6 +28,7 @@
       "endpoint": null,
       "manifest": {
         "category": "mail",
+        "auth": "oauth",
         "tools": {
           "email_read": {
             "effect": "read",
@@ -68,6 +70,7 @@
       "endpoint": "https://gmailmcp.googleapis.com/mcp/v1",
       "manifest": {
         "category": "mail",
+        "auth": "oauth",
         "tools": {
           "get_message": {
             "effect": "read",
@@ -96,6 +99,7 @@
       "endpoint": "https://calendarmcp.googleapis.com/mcp/v1",
       "manifest": {
         "category": "calendar",
+        "auth": "oauth",
         "tools": {
           "list_events": {
             "effect": "read",

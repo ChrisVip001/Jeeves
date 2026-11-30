@@ -270,6 +270,8 @@ export type * from "./CapabilityListResponse";
 export type * from "./CapabilityProbeParams";
 export type * from "./CapabilityProbeResponse";
 export type * from "./CalendarConnectorSettings";
+export type * from "./OAuthAppSettings";
+export type * from "./OAuthProvider";
 export type * from "./MailConnectorSecurity";
 export type * from "./MailConnectorServer";
 export type * from "./EmailConnectorSettings";

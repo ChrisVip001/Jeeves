@@ -81,17 +81,9 @@ async fn fetch_documents(
     end: DateTime<Utc>,
 ) -> Result<Vec<String>> {
     let url = reqwest::Url::parse(&config.url).context("invalid calendar URL")?;
-    let secret = config
-        .username
-        .as_ref()
-        .map(|_| {
-            config
-                .secret(home)
-                .context("calendar password was not found at its configured pointer")
-        })
-        .transpose()?;
-    let auth = config.username.as_deref().zip(secret.as_deref());
-    if let Some((username, secret)) = auth
+    let bearer = config.bearer(home).await?;
+    let auth = bearer.as_deref();
+    if let Some(token) = auth
         && url.path() == "/"
         && url.query().is_none()
         && url.fragment().is_none()
@@ -102,7 +94,7 @@ async fn fetch_documents(
             .user_agent(concat!("jeeves/", env!("CARGO_PKG_VERSION")))
             .build()?;
         return tokio::time::timeout(Duration::from_secs(50), async {
-            let urls = crate::caldav_discovery::discover(&client, &url, username, secret).await?;
+            let urls = crate::caldav_discovery::discover(&client, &url, token).await?;
             let mut documents = Vec::new();
             let mut bytes = 0;
             for url in urls {
@@ -129,7 +121,7 @@ async fn fetch_documents(
 
 async fn fetch_documents_at(
     url: &reqwest::Url,
-    auth: Option<(&str, &str)>,
+    auth: Option<&str>,
     start: DateTime<Utc>,
     end: DateTime<Utc>,
     client: &reqwest::Client,
@@ -149,8 +141,8 @@ async fn fetch_documents_at(
             .header("Content-Type", "application/xml; charset=utf-8")
             .body(body)
     };
-    let request = if let Some((username, secret)) = auth {
-        request.basic_auth(username, Some(secret))
+    let request = if let Some(token) = auth {
+        request.bearer_auth(token)
     } else {
         request
     };

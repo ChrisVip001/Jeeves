@@ -29,17 +29,11 @@ if (initLang() !== lang) setLang(lang);
 let settings: ConnectorSettingsResponse = {
   calendar: null,
   email: {
-    username: "reader@example.test", from: "reader@example.test", credentialSource: "vault:MAIL_FIXTURE",
+    username: "reader@example.test", from: "reader@example.test", oauth: { provider: "google", clientId: "fixture-client", clientSecretSource: "vault:MAIL_FIXTURE", authUrl: null, tokenUrl: null, scopes: [] },
     imap: { host: "imap.example.test", port: 143, security: "plain" },
     smtp: { host: "smtp.example.test", port: 465, security: "tls" }, allowRecipients: [], live: false,
   },
 };
-if (new URLSearchParams(location.search).has("legacyPointer")) {
-  settings = {
-    calendar: { url: "https://calendar.example.test/fixture", username: "reader@example.test", credentialSource: null, timezone: "UTC" },
-    email: { ...settings.email!, credentialSource: "" },
-  };
-}
 const fixtureWrites: ConnectorSettingsSaveParams[] = [];
 const fixtureAuth: string[] = [];
 const fixtureMcp: McpServerSpec[] = [];

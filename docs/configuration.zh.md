@@ -594,13 +594,12 @@ jeeves connector feishu --to ou_xxx --text 正文 [--dry-run]
 {
   "calendar": {
     "url": "https://caldav.example.com/calendars/alice/",
-    "username": "alice@example.com",
-    "password": "env:CALDAV_PASSWORD",
+    "oauth": {"provider": "google", "client_id": "…apps.googleusercontent.com", "client_secret": "env:GOOGLE_CLIENT_SECRET"},
     "timezone": "Asia/Shanghai"
   },
   "email": {
     "username": "alice@example.com",
-    "password": "env:IMAP_PASSWORD",
+    "oauth": {"provider": "google", "client_id": "…apps.googleusercontent.com", "client_secret": "env:GOOGLE_CLIENT_SECRET"},
     "from": "Alice <alice@example.com>",
     "imap": {"host": "imap.example.com", "port": 993, "security": "tls"},
     "smtp": {"host": "smtp.example.com", "port": 587, "security": "starttls"},
@@ -617,7 +616,8 @@ jeeves connector feishu --to ou_xxx --text 正文 [--dry-run]
 | `email.imap` / `email.smtp` | host、port 与 `tls` / `starttls` / `plain`；plain 只给本地假服务，绝不自动选择 |
 | `email.allow_recipients` | 收件地址精确匹配；留空仍保留 `email_read`，但不注册 `email_send` |
 | `email.live` | `false` 只把 JSON 草稿写进 `<home>/outbox/`，从不连接 SMTP |
-| 凭据 | `env:VAR` 或 `SecretStore` 条目名；应答与能力卡只带 `secretPointer` |
+| `oauth` | 浏览器授权用的服务商应用：`provider`（`google` / `microsoft`，或自定义 `auth_url`、`token_url`、`scopes`）、`client_id`、可选 `client_secret`（`env:VAR` 或 `SecretStore` 条目名）。邮件必填；日历仅私有日历需要，公开 `.ics` 订阅不填 |
+| 授权 | 在“连接”里点“授权”或运行 `jeeves connector email login` / `jeeves connector calendar login`，在浏览器登录。令牌存于 `<home>/connector-auth/<id>.json`（0600），到期自动刷新；本地回调端口 41767。IMAP 用 XOAUTH2，SMTP 用 XOAUTH2，CalDAV 用 Bearer。不再支持密码，旧的 `username` / `password` 配置会被拒绝加载 |
 
 任务邮件的完整信封保存在本地数据库中。在主聊天说「刚才那个先别发，改成草稿」。若有多个候选，在回复中附上列出的动作 ID 和改为草稿的指令。排队中的邮件会转为一份持久草稿。任务有独立执行会话时，同一事务也把草稿写入任务对话。发送器已领取时，主聊天显示记录的结果。同一任务、账号和信封在重启后仍共用一次发送权。普通聊天直接发件也会持久记录结果。同一调用重放，或在原会话中再次请求发送结果尚未确定的相同信封，都不会触发新发送。
 
@@ -630,7 +630,7 @@ Standard 会话交给它按收件人发卡，Full Access 也不会跳过这张�
 消费；人工批准会持久化授权，`once` 在同一操作里立即作废。SMTP 接受即确认回执。明确的 4xx 或 5xx 拒收会记录失败及状态码。
 最终回复丢失或不完整时，回执保留为未确认，需先核对再决定是否重发。
 
-连接管理表单每次完整校验并原子保存一个日历或邮件段落，保留其他段落。日历 URL 必须使用 HTTPS，不含内嵌凭据、查询参数或片段。配置带认证的服务根地址（例如 `https://caldav.icloud.com/`）可通过只读 PROPFIND 自动发现主体、日历主页及最多八个日历集合，然后用 REPORT 查询。畸形的发现条目或 REPORT 中的失败条目属于读取错误，不得当作成功的空结果或不完整结果。iCloud 的 [App 专用密码](https://support.apple.com/zh-cn/102654) 存入凭据库；凭据只跟随已配置的源或 Apple 的编号 CalDAV 分片地址。`jeeves connector calendar test` 走真实读取路径，仅显示未来七天事件条数。设置页仅允许 TLS 或 STARTTLS 邮件连接。非 `env:VAR`、`vault:NAME` 的旧凭据引用需先修正。邮件白名单为空只允许读取；明确打开真实发送开关后仍需逐次审批。连接器工具在新回合和新启动的子智能体重建，进行中的工具表不变。飞书身份/后台续期配置的变更仍需重启。未声明 effect 的工具一律按 `write` 处理，绝不按 `read` 放行。
+连接管理表单每次完整校验并原子保存一个日历或邮件段落，保留其他段落。日历 URL 必须使用 HTTPS，不含内嵌凭据、查询参数或片段。配置带认证的服务根地址（例如 `https://caldav.icloud.com/`）可通过只读 PROPFIND 自动发现主体、日历主页及最多八个日历集合，然后用 REPORT 查询。畸形的发现条目或 REPORT 中的失败条目属于读取错误，不得当作成功的空结果或不完整结果。带认证的 CalDAV 现在只走 OAuth 的 Bearer 令牌；iCloud 只提供 App 专用密码、没有 OAuth，因此不能再作为私有日历接入（公开 `.ics` 订阅仍可用）。`jeeves connector calendar test` 走真实读取路径，仅显示未来七天事件条数。设置页仅允许 TLS 或 STARTTLS 邮件连接。客户端密钥只接受 `env:VAR` 或 `vault:NAME` 引用。邮件白名单为空只允许读取；明确打开真实发送开关后仍需逐次审批。连接器工具在新回合和新启动的子智能体重建，进行中的工具表不变。飞书身份/后台续期配置的变更仍需重启。未声明 effect 的工具一律按 `write` 处理，绝不按 `read` 放行。
 
 ### 飞书用户身份（`"as": "user"`）
 

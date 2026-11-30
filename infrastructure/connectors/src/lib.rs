@@ -19,6 +19,7 @@ pub mod config;
 pub mod email;
 pub mod feishu;
 pub mod feishu_oauth;
+pub mod oauth2;
 pub mod retry;
 
 pub use config::{ConnectorConfig, FeishuConfig};

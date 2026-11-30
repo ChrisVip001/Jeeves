@@ -223,11 +223,11 @@ mod tests {
     }
 
     #[test]
-    fn only_feishu_declares_browser_authorization_among_native_connectors() {
+    fn native_connectors_declare_browser_authorization() {
         use jeeves_protocol::ConnectorAuth;
         assert_eq!(builtin_auth("feishu"), Some(ConnectorAuth::Oauth));
-        assert_eq!(builtin_auth("email"), None);
-        assert_eq!(builtin_auth("calendar"), None);
+        assert_eq!(builtin_auth("email"), Some(ConnectorAuth::Oauth));
+        assert_eq!(builtin_auth("calendar"), Some(ConnectorAuth::Oauth));
         assert_eq!(builtin_auth("notion"), None);
     }
 }

@@ -122,9 +122,19 @@ mod tests {
     #[test]
     fn a_connector_without_oauth_is_refused_before_any_configuration_is_read() {
         let home = tempfile::tempdir().unwrap();
-        for id in ["connector:email", "connector:calendar", "connector:unknown"] {
+        for id in ["connector:unknown", "connector:notion"] {
             assert!(
                 matches!(target(home.path(), id, []), Err(e) if e.contains("does not support"))
+            );
+        }
+    }
+
+    #[test]
+    fn mail_and_calendar_need_their_oauth_app_configured_first() {
+        let home = tempfile::tempdir().unwrap();
+        for id in ["connector:email", "connector:calendar"] {
+            assert!(
+                matches!(target(home.path(), id, []), Err(e) if e.contains("configure the OAuth app"))
             );
         }
     }

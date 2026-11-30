@@ -76,9 +76,7 @@ async fn read(ctx: ToolCtx, config: EmailConfig, args: Value) -> Result<String> 
         .and_then(Value::as_u64)
         .unwrap_or(10)
         .min(50) as usize;
-    let secret = config
-        .secret(&ctx.home)
-        .context("the email password was not found at its configured env/keychain/file pointer")?;
+    let secret = config.bearer(&ctx.home).await?;
     let mut session = imap_session(&config, &secret).await?;
     session
         .select(&mailbox)
@@ -177,9 +175,7 @@ async fn send(ctx: ToolCtx, config: EmailConfig, args: Value) -> Result<String> 
         ));
     }
 
-    let secret = config
-        .secret(&ctx.home)
-        .context("the email password was not found at its configured env/keychain/file pointer")?;
+    let secret = config.bearer(&ctx.home).await?;
     let message_id = format!(
         "<{}-{}@jeeves.local>",
         Utc::now().timestamp_nanos_opt().unwrap_or_default(),
@@ -479,6 +475,9 @@ fn smtp_transport(
             config.username.clone(),
             secret.to_string(),
         ))
+        .authentication(vec![
+            lettre::transport::smtp::authentication::Mechanism::Xoauth2,
+        ])
         .timeout(Some(Duration::from_secs(30)))
         .build())
 }
@@ -515,10 +514,26 @@ async fn imap_session(
             client
         }
     };
+    let auth = XOAuth2 {
+        user: config.username.clone(),
+        token: secret.to_string(),
+    };
     client
-        .login(&config.username, secret)
+        .authenticate("XOAUTH2", auth)
         .await
-        .map_err(|(error, _)| anyhow::anyhow!("IMAP login failed: {error}"))
+        .map_err(|(error, _)| anyhow::anyhow!("IMAP sign-in failed: {error}"))
+}
+
+struct XOAuth2 {
+    user: String,
+    token: String,
+}
+
+impl async_imap::Authenticator for XOAuth2 {
+    type Response = String;
+    fn process(&mut self, _challenge: &[u8]) -> Self::Response {
+        format!("user={}\x01auth=Bearer {}\x01\x01", self.user, self.token)
+    }
 }
 
 /// Metadata-only inbox polling for human-declared external waits. No body fetch or flag change.
@@ -534,9 +549,7 @@ pub async fn poll_inbox(
     config: &EmailConfig,
     baseline: Option<(u32, u32)>,
 ) -> Result<InboxCursor> {
-    let secret = config
-        .secret(home)
-        .context("email credential is unavailable")?;
+    let secret = config.bearer(home).await?;
     tokio::time::timeout(Duration::from_secs(25), async {
         let mut session = imap_session(config, &secret).await?;
         let folder = session

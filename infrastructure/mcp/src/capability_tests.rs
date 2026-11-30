@@ -197,14 +197,14 @@ fn explicit_remote_scope_failure_is_not_confused_with_offline() {
 }
 
 #[test]
-fn calendar_and_email_report_missing_secrets_without_leaking_values() {
+fn calendar_and_email_report_a_missing_sign_in_without_leaking_values() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("connectors.json"),
         r#"{
-          "calendar":{"url":"https://example.com/cal/","username":"a","password":"env:CAL_PASS"},
+          "calendar":{"url":"https://example.com/cal/","oauth":{"provider":"google","client_id":"c"}},
           "email":{
-            "username":"alice@example.com","password":"env:MAIL_PASS",
+            "username":"alice@example.com","oauth":{"provider":"google","client_id":"m"},
             "from":"Alice <alice@example.com>",
             "imap":{"host":"imap.example.com","port":993,"security":"tls"},
             "smtp":{"host":"smtp.example.com","port":587,"security":"starttls"}
@@ -224,8 +224,14 @@ fn calendar_and_email_report_missing_secrets_without_leaking_values() {
     let email = cards.iter().find(|c| c.id == "connector:email").unwrap();
     assert_eq!(calendar.state, CapabilityState::Unauthorized);
     assert_eq!(email.state, CapabilityState::Unauthorized);
-    assert_eq!(calendar.secret_pointer.as_deref(), Some("env:CAL_PASS"));
-    assert_eq!(email.secret_pointer.as_deref(), Some("env:MAIL_PASS"));
+    assert_eq!(
+        calendar.detail.as_deref(),
+        Some("not signed in: press Authorize")
+    );
+    assert_eq!(
+        email.detail.as_deref(),
+        Some("not signed in: press Authorize")
+    );
     assert!(!serde_json::to_string(&cards).unwrap().contains(KEY));
 }
 

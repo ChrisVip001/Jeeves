@@ -305,6 +305,8 @@ macro_rules! protocol_types {
             CapabilityProbeParams,
             CapabilityProbeResponse,
             CalendarConnectorSettings,
+            OAuthAppSettings,
+            OAuthProvider,
             MailConnectorSecurity,
             MailConnectorServer,
             EmailConnectorSettings,

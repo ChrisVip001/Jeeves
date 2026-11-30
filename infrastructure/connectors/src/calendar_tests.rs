@@ -95,18 +95,34 @@ async fn root_service_discovers_collection_then_queries_it() {
             }
             let text = String::from_utf8_lossy(&request);
             assert!(text.starts_with(expected), "unexpected method/path");
-            assert!(text.to_ascii_lowercase().contains("authorization: basic "));
+            assert!(
+                text.to_ascii_lowercase()
+                    .contains("authorization: bearer fixture-token")
+            );
             stream.write_all(format!("HTTP/1.1 207 Multi-Status\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
         }
     });
-    unsafe {
-        std::env::set_var("JEEVES_TEST_CALDAV_DISCOVERY_PASSWORD", "fixture-secret");
-    }
     let home = tempfile::tempdir().unwrap();
+    crate::oauth2::save(
+        home.path(),
+        "calendar",
+        &crate::oauth2::Token {
+            access_token: "fixture-token".into(),
+            refresh_token: None,
+            expires_at: i64::MAX / 2,
+        },
+    )
+    .unwrap();
     let config = CalendarConfig {
         url,
-        username: Some("fixture".into()),
-        password: Some("env:JEEVES_TEST_CALDAV_DISCOVERY_PASSWORD".into()),
+        oauth: Some(crate::oauth2::OAuthApp {
+            provider: Some(crate::oauth2::Provider::Google),
+            client_id: "fixture".into(),
+            client_secret: None,
+            auth_url: None,
+            token_url: None,
+            scopes: vec![],
+        }),
         timezone: "UTC".into(),
     };
     let docs = fetch_documents(

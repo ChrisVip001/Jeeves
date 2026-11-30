@@ -99,7 +99,7 @@ async fn new_connector_and_checkpoint_routes_are_human_authenticated_relays() {
         (
             "/api/connector/settings/save",
             "connector/settings/save",
-            json!({"calendar":{"url":"https://example.test/cal","username":null,"credentialSource":null,"timezone":"UTC"}}),
+            json!({"calendar":{"url":"https://example.test/cal","oauth":null,"timezone":"UTC"}}),
             json!({"calendar":null,"email":null}),
         ),
         (

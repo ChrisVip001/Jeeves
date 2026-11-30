@@ -7,7 +7,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 fn config(imap_port: u16, smtp_port: u16) -> EmailConfig {
     serde_json::from_value(json!({
         "username":"alice@example.com",
-        "password":"env:JEEVES_TEST_MAIL_PASSWORD",
+        "oauth":{"provider":"google","client_id":"fixture"},
         "from":"Alice <alice@example.com>",
         "imap":{"host":"127.0.0.1","port":imap_port,"security":"plain"},
         "smtp":{"host":"127.0.0.1","port":smtp_port,"security":"plain"},
@@ -17,9 +17,23 @@ fn config(imap_port: u16, smtp_port: u16) -> EmailConfig {
     .unwrap()
 }
 
+fn signed_in(home: &std::path::Path) {
+    crate::oauth2::save(
+        home,
+        "email",
+        &crate::oauth2::Token {
+            access_token: "fixture-token".into(),
+            refresh_token: None,
+            expires_at: i64::MAX / 2,
+        },
+    )
+    .unwrap();
+}
+
 async fn ctx() -> ToolCtx {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().to_path_buf();
+    signed_in(&home);
     let pool = jeeves_state::open(&home.join("state.db")).await.unwrap();
     let _ = dir.keep();
     ToolCtx {
@@ -88,6 +102,26 @@ fn smtp_tls_and_starttls_transport_build_without_a_global_crypto_provider() {
     }
 }
 
+fn base64_decode(text: &str) -> Vec<u8> {
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => c - b'A',
+        b'a'..=b'z' => c - b'a' + 26,
+        b'0'..=b'9' => c - b'0' + 52,
+        b'+' => 62,
+        _ => 63,
+    };
+    let (mut out, mut bits, mut acc) = (Vec::new(), 0, 0u32);
+    for c in text.bytes().filter(|c| *c != b'=') {
+        acc = acc << 6 | u32::from(value(c));
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    out
+}
+
 async fn fake_imap() -> u16 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -99,7 +133,14 @@ async fn fake_imap() -> u16 {
         while let Ok(Some(line)) = lines.next_line().await {
             let tag = line.split_whitespace().next().unwrap_or("*").to_string();
             let upper = line.to_ascii_uppercase();
-            if upper.contains("LOGIN") {
+            if upper.contains("AUTHENTICATE XOAUTH2") {
+                writer.write_all(b"+ \r\n").await.unwrap();
+                let proof = lines.next_line().await.unwrap().unwrap();
+                let decoded = String::from_utf8_lossy(&base64_decode(&proof)).into_owned();
+                assert_eq!(
+                    decoded,
+                    "user=alice@example.com\x01auth=Bearer fixture-token\x01\x01"
+                );
                 writer
                     .write_all(format!("{tag} OK logged in\r\n").as_bytes())
                     .await
@@ -162,7 +203,7 @@ async fn fake_smtp(
             let upper = line.to_ascii_uppercase();
             if upper.starts_with("EHLO") {
                 writer
-                    .write_all(b"250-fake\r\n250 AUTH PLAIN LOGIN\r\n")
+                    .write_all(b"250-fake\r\n250 AUTH XOAUTH2 PLAIN LOGIN\r\n")
                     .await
                     .unwrap();
             } else if upper.starts_with("AUTH") {
@@ -196,9 +237,6 @@ async fn fake_smtp(
 
 #[tokio::test]
 async fn imap_reading_uses_peek_and_returns_plain_text() {
-    unsafe {
-        std::env::set_var("JEEVES_TEST_MAIL_PASSWORD", "test-secret");
-    }
     let port = fake_imap().await;
     let ctx = ctx().await;
     let out = read(ctx, config(port, 1), json!({"limit":5}))
@@ -210,10 +248,8 @@ async fn imap_reading_uses_peek_and_returns_plain_text() {
 
 #[tokio::test]
 async fn mailbox_poll_baselines_and_does_not_report_old_uids() {
-    unsafe {
-        std::env::set_var("JEEVES_TEST_MAIL_PASSWORD", "test-secret");
-    }
     let home = tempfile::tempdir().unwrap();
+    signed_in(home.path());
     let first = poll_inbox(home.path(), &config(fake_imap().await, 1), None)
         .await
         .unwrap();
@@ -238,9 +274,6 @@ async fn mailbox_poll_baselines_and_does_not_report_old_uids() {
 
 #[tokio::test]
 async fn a_live_send_is_approved_and_recorded_by_smtp_acceptance() {
-    unsafe {
-        std::env::set_var("JEEVES_TEST_MAIL_PASSWORD", "test-secret");
-    }
     let accepted = Arc::new(AtomicBool::new(false));
     let data = Arc::new(Mutex::new(String::new()));
     let port = fake_smtp(accepted.clone(), data.clone(), Some(b"250 queued\r\n")).await;
@@ -262,9 +295,6 @@ async fn a_live_send_is_approved_and_recorded_by_smtp_acceptance() {
 
 #[tokio::test]
 async fn final_smtp_reply_controls_the_reopened_receipt() {
-    unsafe {
-        std::env::set_var("JEEVES_TEST_MAIL_PASSWORD", "test-secret");
-    }
     for (reply, status, expected) in [
         (None, "claimed", "unknown"),
         (Some(&b"451 try later\r\n"[..]), "failed", "451"),
@@ -323,9 +353,6 @@ async fn final_smtp_reply_controls_the_reopened_receipt() {
 
 #[tokio::test]
 async fn an_existing_grant_skips_the_card_only_for_the_same_recipient_and_content() {
-    unsafe {
-        std::env::set_var("JEEVES_TEST_MAIL_PASSWORD", "test-secret");
-    }
     let accepted = Arc::new(AtomicBool::new(false));
     let data = Arc::new(Mutex::new(String::new()));
     let port = fake_smtp(accepted.clone(), data, Some(b"250 queued\r\n")).await;
@@ -369,9 +396,6 @@ async fn an_existing_grant_skips_the_card_only_for_the_same_recipient_and_conten
 
 #[tokio::test]
 async fn denied_allowlisted_and_dry_run_sends_never_reach_smtp() {
-    unsafe {
-        std::env::set_var("JEEVES_TEST_MAIL_PASSWORD", "test-secret");
-    }
     let mut c = config(1, 9);
     let ctx = ctx().await;
     let denied = send(
@@ -421,9 +445,6 @@ async fn denied_allowlisted_and_dry_run_sends_never_reach_smtp() {
 
 #[tokio::test]
 async fn standalone_loss_of_final_reply_survives_restart_and_blocks_repetition() {
-    unsafe {
-        std::env::set_var("JEEVES_TEST_MAIL_PASSWORD", "test-secret");
-    }
     let accepted = Arc::new(AtomicBool::new(false));
     let port = fake_smtp(accepted.clone(), Arc::default(), None).await;
     let mut ctx = ctx().await;
@@ -469,9 +490,6 @@ async fn a_late_approval_cannot_send_a_task_envelope_converted_to_draft() {
                 ApprovalOutcome::Approved
             })
         }
-    }
-    unsafe {
-        std::env::set_var("JEEVES_TEST_MAIL_PASSWORD", "test-secret");
     }
     let mut ctx = ctx().await;
     let pool = ctx.chat.pool();

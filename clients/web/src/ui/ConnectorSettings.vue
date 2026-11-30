@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
 import { CalendarDays, Mail } from "lucide-vue-next";
-import type { CalendarConnectorSettings, ConnectorSettingsResponse, ConnectorSettingsSaveParams, EmailConnectorSettings } from "../protocol";
+import type { CalendarConnectorSettings, ConnectorSettingsResponse, ConnectorSettingsSaveParams, EmailConnectorSettings, OAuthAppSettings } from "../protocol";
 import type { SettingsActions } from "./types";
 import { useUiText } from "./translate";
 
@@ -24,12 +24,17 @@ const credentialList = useId();
 const sourcePattern = "(?:env:[A-Za-z0-9_]+|vault:[A-Z0-9_]{1,40})";
 const validSource = new RegExp(`^${sourcePattern}$`);
 const vaultReferences = computed(() => props.vaultNames.map(name => `vault:${name}`).filter(value => validSource.test(value)));
-const calendar = ref<CalendarConnectorSettings>({ url: "", username: null, credentialSource: null, timezone: "UTC" });
-const email = ref<EmailConnectorSettings>({ username: "", from: "", credentialSource: "", imap: { host: "", port: 993, security: "tls" }, smtp: { host: "", port: 465, security: "tls" }, allowRecipients: [], live: false });
+const blankApp = (): OAuthAppSettings => ({ provider: "google", clientId: "", clientSecretSource: null, authUrl: null, tokenUrl: null, scopes: [] });
+const calendar = ref<CalendarConnectorSettings>({ url: "", oauth: null, timezone: "UTC" });
+const email = ref<EmailConnectorSettings>({ username: "", from: "", oauth: blankApp(), imap: { host: "", port: 993, security: "tls" }, smtp: { host: "", port: 465, security: "tls" }, allowRecipients: [], live: false });
 const recipients = ref("");
 const parsedRecipients = computed(() => [...new Set(recipients.value.split(/[,，\n]/).map(v => v.trim()).filter(Boolean))]);
 const legacyPlain = computed(() => email.value.imap.security === "plain" || email.value.smtp.security === "plain");
-const calendarSourceMissing = computed(() => Boolean(calendar.value.username?.trim()) !== Boolean(calendar.value.credentialSource?.trim()));
+const calendarPrivate = computed({
+  get: () => calendar.value.oauth !== null,
+  set: (on: boolean) => { calendar.value.oauth = on ? (calendar.value.oauth ?? blankApp()) : null; },
+});
+const calendarAppInvalid = computed(() => calendarPrivate.value && !calendar.value.oauth?.clientId.trim());
 const calendarUrlInvalid = computed(() => {
   if (!calendar.value.url) return false; // native required validation handles empty fields
   try {
@@ -37,24 +42,19 @@ const calendarUrlInvalid = computed(() => {
     return url.protocol !== "https:" || !url.hostname || Boolean(url.username || url.password || url.search || url.hash);
   } catch { return true; }
 });
-const calendarLegacyPointer = computed(() => {
-  const current = settings.value?.calendar;
-  return current != null && current.username !== null && current.credentialSource === null;
-});
-const emailLegacyPointer = computed(() => settings.value?.email?.credentialSource === "");
 watch(parsedRecipients, (value) => { if (!value.length) email.value.live = false; });
 
 function reset(kind: "calendar" | "email") {
   if (kind === "calendar") {
     const source = settings.value?.calendar;
     calendar.value = source
-      ? { ...source }
-      : { url: "", username: null, credentialSource: null, timezone: "UTC" };
+      ? { ...source, oauth: source.oauth ? { ...source.oauth } : null }
+      : { url: "", oauth: null, timezone: "UTC" };
   } else {
     const source = settings.value?.email;
     email.value = source
-      ? { ...source, imap: { ...source.imap }, smtp: { ...source.smtp }, allowRecipients: [...source.allowRecipients], live: source.live && source.allowRecipients.length > 0 }
-      : { username: "", from: "", credentialSource: "", imap: { host: "", port: 993, security: "tls" }, smtp: { host: "", port: 465, security: "tls" }, allowRecipients: [], live: false };
+      ? { ...source, oauth: { ...source.oauth }, imap: { ...source.imap }, smtp: { ...source.smtp }, allowRecipients: [...source.allowRecipients], live: source.live && source.allowRecipients.length > 0 }
+      : { username: "", from: "", oauth: blankApp(), imap: { host: "", port: 993, security: "tls" }, smtp: { host: "", port: 465, security: "tls" }, allowRecipients: [], live: false };
     recipients.value = email.value.allowRecipients.join("\n");
   }
 }
@@ -90,12 +90,11 @@ async function close(kind: "calendar" | "email", discard: boolean) {
 }
 async function save(kind: "calendar" | "email") {
   if (saving.value || !settings.value) return;
-  const user = calendar.value.username?.trim() || null;
-  const source = calendar.value.credentialSource?.trim() || null;
+  const trimApp = (app: OAuthAppSettings): OAuthAppSettings => ({ ...app, clientId: app.clientId.trim(), clientSecretSource: app.clientSecretSource?.trim() || null });
   const mail = email.value;
   const payload: ConnectorSettingsSaveParams = kind === "calendar"
-    ? { calendar: { url: calendar.value.url.trim(), timezone: calendar.value.timezone.trim(), username: user, credentialSource: source }, email: null }
-    : { calendar: null, email: { username: mail.username.trim(), from: mail.from.trim(), credentialSource: mail.credentialSource.trim(), imap: { ...mail.imap, host: mail.imap.host.trim() }, smtp: { ...mail.smtp, host: mail.smtp.host.trim() }, allowRecipients: parsedRecipients.value, live: mail.live } };
+    ? { calendar: { url: calendar.value.url.trim(), timezone: calendar.value.timezone.trim(), oauth: calendar.value.oauth ? trimApp(calendar.value.oauth) : null }, email: null }
+    : { calendar: null, email: { username: mail.username.trim(), from: mail.from.trim(), oauth: trimApp(mail.oauth), imap: { ...mail.imap, host: mail.imap.host.trim() }, smtp: { ...mail.smtp, host: mail.smtp.host.trim() }, allowRecipients: parsedRecipients.value, live: mail.live } };
   saving.value = true;
   saved.value = false;
   saveError.value = false;
@@ -142,19 +141,22 @@ onMounted(load);
         <p class="connection-message">{{ t('读取 CalDAV 或 ICS 日历，不会修改日程。') }}</p>
         <label>{{ t('日历网址') }}<input v-model.trim="calendar.url" name="url" type="url" placeholder="https://…" required autocomplete="off" :aria-invalid="calendarUrlInvalid" /><small>{{ t('仅支持不含嵌入凭据、查询参数或片段的 HTTPS 网址。') }}</small></label>
         <label>{{ t('时区（IANA）') }}<input v-model.trim="calendar.timezone" name="timezone" placeholder="Asia/Shanghai" required autocomplete="off" /></label>
-        <label>{{ t('日历账号（公开日历可留空）') }}<input v-model.trim="calendar.username" name="username" autocomplete="off" /></label>
-        <label>{{ t('凭据来源') }}<input v-model.trim="calendar.credentialSource" name="credentialSource" :list="credentialList" :pattern="sourcePattern" :required="Boolean(calendar.username) || calendarLegacyPointer" placeholder="vault:CALENDAR_PASSWORD" autocomplete="off" spellcheck="false" /><small>{{ t('填 vault:名称 或 env:变量名；密码存入下方凭据库，不填在这里。') }}</small></label>
-        <p v-if="calendarLegacyPointer" class="connection-message" role="status">{{ t('旧凭据来源未显示，请重新填写受支持的凭据引用。') }}</p>
-        <p v-if="calendarSourceMissing" class="connection-message" role="status">{{ t('账号和凭据来源必须一起填写或一起留空。') }}</p>
+        <label class="checkbox"><input v-model="calendarPrivate" type="checkbox" name="private" />{{ t('私有日历（需要在浏览器登录授权）') }}</label>
+        <template v-if="calendar.oauth">
+        <label>{{ t('服务商') }}<select v-model="calendar.oauth.provider" name="oauthProvider"><option value="google">Google</option><option value="microsoft">Microsoft</option><option :value="null">{{ t('自定义') }}</option></select></label>
+        <label>{{ t('客户端 ID') }}<input v-model.trim="calendar.oauth.clientId" name="oauthClientId" required autocomplete="off" spellcheck="false" /></label>
+        <label>{{ t('客户端密钥来源（可选）') }}<input v-model.trim="calendar.oauth.clientSecretSource" name="oauthClientSecret" :list="credentialList" :pattern="sourcePattern" placeholder="vault:OAUTH_CLIENT_SECRET" autocomplete="off" spellcheck="false" /><small>{{ t('填 vault:名称 或 env:变量名；公开客户端可留空。保存后在“连接”里点击授权，在浏览器登录。') }}</small></label>
+        </template>
         <p v-if="saveError" class="connection-message" role="alert">{{ t('配置未保存，请检查字段和服务后重试。') }}</p>
-        <div class="form-footer"><button type="button" class="quiet-button connection-action" :disabled="saving" @click="close('calendar', true)">{{ t('取消') }}</button><button type="submit" class="primary-button connection-action" :disabled="saving || calendarUrlInvalid || calendarSourceMissing || (calendarLegacyPointer && !calendar.credentialSource)">{{ saving ? t('保存中…') : t('保存') }}</button></div>
+        <div class="form-footer"><button type="button" class="quiet-button connection-action" :disabled="saving" @click="close('calendar', true)">{{ t('取消') }}</button><button type="submit" class="primary-button connection-action" :disabled="saving || calendarUrlInvalid || calendarAppInvalid">{{ saving ? t('保存中…') : t('保存') }}</button></div>
       </form>
       <form v-if="open === 'email'" data-connector="email" class="local-connector-editor connection-settings-form" @submit.prevent="save('email')">
         <h4 ref="editorHeading" tabindex="-1">{{ t('邮件配置') }}</h4>
         <label>{{ t('邮件账号') }}<input v-model.trim="email.username" name="username" required autocomplete="off" /></label>
         <label>{{ t('发件地址') }}<input v-model.trim="email.from" name="from" required placeholder="name@example.com" autocomplete="off" /></label>
-        <label>{{ t('凭据来源') }}<input v-model.trim="email.credentialSource" name="credentialSource" :list="credentialList" :pattern="sourcePattern" required placeholder="vault:MAIL_PASSWORD" autocomplete="off" spellcheck="false" /><small>{{ t('填 vault:名称 或 env:变量名；密码存入下方凭据库，不填在这里。') }}</small></label>
-        <p v-if="emailLegacyPointer" class="connection-message" role="status">{{ t('旧凭据来源未显示，请重新填写受支持的凭据引用。') }}</p>
+        <label>{{ t('服务商') }}<select v-model="email.oauth.provider" name="oauthProvider"><option value="google">Google</option><option value="microsoft">Microsoft</option><option :value="null">{{ t('自定义') }}</option></select></label>
+        <label>{{ t('客户端 ID') }}<input v-model.trim="email.oauth.clientId" name="oauthClientId" required autocomplete="off" spellcheck="false" /></label>
+        <label>{{ t('客户端密钥来源（可选）') }}<input v-model.trim="email.oauth.clientSecretSource" name="oauthClientSecret" :list="credentialList" :pattern="sourcePattern" placeholder="vault:OAUTH_CLIENT_SECRET" autocomplete="off" spellcheck="false" /><small>{{ t('填 vault:名称 或 env:变量名；公开客户端可留空。保存后在“连接”里点击授权，在浏览器登录。') }}</small></label>
         <fieldset class="connector-server-fields">
           <legend>{{ t('接收邮件 · IMAP') }}</legend>
           <label>{{ t('服务器') }}<input v-model.trim="email.imap.host" name="imapHost" required placeholder="imap.example.com" autocomplete="off" /></label>

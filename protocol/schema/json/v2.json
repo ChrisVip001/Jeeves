@@ -1931,23 +1931,22 @@
       "additionalProperties": false,
       "description": "Human-only configuration. These fields contain references to credentials, never their values.",
       "properties": {
-        "credentialSource": {
-          "type": [
-            "string",
-            "null"
-          ]
+        "oauth": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OAuthAppSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Browser sign-in for a private calendar. `None` for a public .ics feed."
         },
         "timezone": {
           "type": "string"
         },
         "url": {
           "type": "string"
-        },
-        "username": {
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "required": [
@@ -3565,9 +3564,6 @@
           },
           "type": "array"
         },
-        "credentialSource": {
-          "type": "string"
-        },
         "from": {
           "type": "string"
         },
@@ -3576,6 +3572,9 @@
         },
         "live": {
           "type": "boolean"
+        },
+        "oauth": {
+          "$ref": "#/definitions/OAuthAppSettings"
         },
         "smtp": {
           "$ref": "#/definitions/MailConnectorServer"
@@ -3586,10 +3585,10 @@
       },
       "required": [
         "allowRecipients",
-        "credentialSource",
         "from",
         "imap",
         "live",
+        "oauth",
         "smtp",
         "username"
       ],
@@ -5026,6 +5025,61 @@
       ],
       "title": "ModelSaveResponse",
       "type": "object"
+    },
+    "OAuthAppSettings": {
+      "additionalProperties": false,
+      "description": "The provider app a person authorizes in the browser. `clientSecretSource` is a reference (`env:NAME` or `vault:NAME`), never the secret itself.",
+      "properties": {
+        "authUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "clientSecretSource": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OAuthProvider"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scopes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tokenUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "clientId",
+        "scopes"
+      ],
+      "type": "object"
+    },
+    "OAuthProvider": {
+      "enum": [
+        "google",
+        "microsoft"
+      ],
+      "type": "string"
     },
     "OperationResolution": {
       "enum": [

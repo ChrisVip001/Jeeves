@@ -64,6 +64,53 @@ impl Authorizer for Feishu {
     }
 }
 
+/// Mail and calendar sign in through the generic OAuth2 + PKCE flow against the provider app
+/// registered in `connectors.json`.
+struct Provider {
+    id: &'static str,
+    usage: crate::oauth2::Use,
+}
+
+struct ProviderSignIn {
+    id: &'static str,
+    usage: crate::oauth2::Use,
+    app: crate::oauth2::OAuthApp,
+}
+
+impl SignIn for ProviderSignIn {
+    fn run<'a>(
+        self: Box<Self>,
+        home: &'a Path,
+        ready: Ready<'a>,
+    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        Box::pin(async move {
+            crate::oauth2::login(&self.app, self.usage, home, self.id, ready)
+                .await
+                .is_ok()
+        })
+    }
+}
+
+impl Authorizer for Provider {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+
+    fn prepare(&self, home: &Path) -> Result<Box<dyn SignIn>, String> {
+        let config = crate::config::load(home).map_err(|_| "invalid connector configuration")?;
+        let app = match self.usage {
+            crate::oauth2::Use::Mail => config.email.map(|c| c.oauth),
+            crate::oauth2::Use::Calendar => config.calendar.and_then(|c| c.oauth),
+        }
+        .ok_or("configure the OAuth app for this connector first")?;
+        Ok(Box::new(ProviderSignIn {
+            id: self.id,
+            usage: self.usage,
+            app,
+        }))
+    }
+}
+
 fn https(value: &str) -> bool {
     reqwest::Url::parse(value).is_ok_and(|u| {
         u.scheme() == "https"
@@ -73,7 +120,17 @@ fn https(value: &str) -> bool {
     })
 }
 
-static REGISTERED: &[&dyn Authorizer] = &[&Feishu];
+static REGISTERED: &[&dyn Authorizer] = &[
+    &Feishu,
+    &Provider {
+        id: "email",
+        usage: crate::oauth2::Use::Mail,
+    },
+    &Provider {
+        id: "calendar",
+        usage: crate::oauth2::Use::Calendar,
+    },
+];
 
 /// The authorizer registered for a connector id, if the connector supports browser sign-in.
 pub fn authorizer(id: &str) -> Option<&'static dyn Authorizer> {
@@ -87,8 +144,9 @@ mod tests {
     #[test]
     fn only_registered_connectors_have_an_authorizer() {
         assert!(authorizer("feishu").is_some());
-        assert!(authorizer("email").is_none());
-        assert!(authorizer("calendar").is_none());
+        assert!(authorizer("email").is_some());
+        assert!(authorizer("calendar").is_some());
+        assert!(authorizer("notion").is_none());
     }
 
     #[test]

@@ -60,7 +60,7 @@ pub async fn poll<H: AssistantHost + ?Sized>(
                     config.imap.port,
                     config.imap.security,
                     config.username,
-                    config.password
+                    config.oauth.client_id
                 )
                 .as_bytes(),
             );
@@ -93,8 +93,10 @@ pub async fn poll<H: AssistantHost + ?Sized>(
             let config = config.calendar.context("calendar is not configured")?;
             let digest = jeeves_state::ledger::digest_of(
                 format!(
-                    "{}:{:?}:{:?}:{}",
-                    config.url, config.username, config.password, config.timezone
+                    "{}:{:?}:{}",
+                    config.url,
+                    config.oauth.as_ref().map(|app| &app.client_id),
+                    config.timezone
                 )
                 .as_bytes(),
             );

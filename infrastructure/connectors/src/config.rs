@@ -39,11 +39,9 @@ pub struct ConnectorConfig {
 pub struct CalendarConfig {
     /// An HTTPS CalDAV collection URL, or a direct .ics feed.
     pub url: String,
+    /// Browser sign-in for a private calendar. Absent for a public .ics feed.
     #[serde(default)]
-    pub username: Option<String>,
-    /// `env:VAR` or a SecretStore account name; never the password itself.
-    #[serde(default)]
-    pub password: Option<String>,
+    pub oauth: Option<crate::oauth2::OAuthApp>,
     #[serde(default = "default_timezone")]
     pub timezone: String,
 }
@@ -51,9 +49,10 @@ pub struct CalendarConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EmailConfig {
+    /// The mailbox address that signs in (the XOAUTH2 user).
     pub username: String,
-    /// `env:VAR` or a SecretStore account name; never the password itself.
-    pub password: String,
+    /// The provider app the person authorizes in the browser.
+    pub oauth: crate::oauth2::OAuthApp,
     pub from: String,
     pub imap: MailServer,
     pub smtp: MailServer,
@@ -91,16 +90,22 @@ pub(crate) fn resolve_secret(home: &Path, source: &str) -> Option<String> {
 }
 
 impl CalendarConfig {
-    pub fn secret(&self, home: &Path) -> Option<String> {
-        self.password
-            .as_deref()
-            .and_then(|source| resolve_secret(home, source))
+    /// A bearer token when the calendar is private, `None` for a public feed.
+    pub async fn bearer(&self, home: &Path) -> anyhow::Result<Option<String>> {
+        match &self.oauth {
+            Some(app) => {
+                crate::oauth2::access_token(app, crate::oauth2::Use::Calendar, home, "calendar")
+                    .await
+                    .map(Some)
+            }
+            None => Ok(None),
+        }
     }
 }
 
 impl EmailConfig {
-    pub fn secret(&self, home: &Path) -> Option<String> {
-        resolve_secret(home, &self.password)
+    pub async fn bearer(&self, home: &Path) -> anyhow::Result<String> {
+        crate::oauth2::access_token(&self.oauth, crate::oauth2::Use::Mail, home, "email").await
     }
 
     pub fn permits(&self, recipient: &str) -> bool {
@@ -199,8 +204,9 @@ pub fn validate(config: &ConnectorConfig) -> anyhow::Result<()> {
             .map_err(|e| anyhow::anyhow!("feishu in connectors.json has a problem: {e}"))?;
     }
     if let Some(calendar) = &config.calendar {
-        if calendar.username.is_some() != calendar.password.is_some() {
-            anyhow::bail!("calendar username and password must be configured together");
+        if let Some(app) = &calendar.oauth {
+            app.validate(crate::oauth2::Use::Calendar)
+                .map_err(|e| anyhow::anyhow!("calendar.{e}"))?;
         }
         calendar
             .timezone
@@ -212,6 +218,10 @@ pub fn validate(config: &ConnectorConfig) -> anyhow::Result<()> {
             .from
             .parse::<lettre::message::Mailbox>()
             .map_err(|e| anyhow::anyhow!("email.from is not a valid mailbox: {e}"))?;
+        email
+            .oauth
+            .validate(crate::oauth2::Use::Mail)
+            .map_err(|e| anyhow::anyhow!("email.{e}"))?;
         if email.imap.host.trim().is_empty() || email.smtp.host.trim().is_empty() {
             anyhow::bail!("email IMAP and SMTP hosts must not be empty");
         }

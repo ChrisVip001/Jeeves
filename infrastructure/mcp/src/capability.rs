@@ -285,13 +285,10 @@ impl CapabilityProbe for CalendarProbe {
             return Vec::new();
         };
         c.identity = Some(calendar.timezone.clone());
-        if let Some(password) = calendar.password.as_deref() {
-            let (pointer, present) = pointer_of(e, password, password);
-            c.secret_pointer = Some(pointer);
-            if !present {
-                c.state = CapabilityState::Unauthorized;
-                c.detail = Some("the calendar password was not found".into());
-            }
+        if calendar.oauth.is_some() && jeeves_connector::oauth2::load(e.home, "calendar").is_none()
+        {
+            c.state = CapabilityState::Unauthorized;
+            c.detail = Some("not signed in: press Authorize".into());
         }
         vec![c]
     }
@@ -321,11 +318,9 @@ impl CapabilityProbe for EmailProbe {
             return Vec::new();
         };
         c.identity = Some(email.username.clone());
-        let (pointer, present) = pointer_of(e, &email.password, &email.password);
-        c.secret_pointer = Some(pointer);
-        if !present {
+        if jeeves_connector::oauth2::load(e.home, "email").is_none() {
             c.state = CapabilityState::Unauthorized;
-            c.detail = Some("the email password was not found".into());
+            c.detail = Some("not signed in: press Authorize".into());
         } else if email.allow_recipients.is_empty() {
             c.detail = Some("read only: the send allowlist is empty".into());
         } else if !email.live {

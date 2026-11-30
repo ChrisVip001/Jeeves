@@ -126,8 +126,7 @@ async fn propfind(
     url: Url,
     depth: &str,
     properties: &str,
-    user: &str,
-    secret: &str,
+    token: &str,
 ) -> Result<(Url, String)> {
     let mut current = url;
     let request = format!(
@@ -138,7 +137,7 @@ async fn propfind(
             .request(reqwest::Method::from_bytes(b"PROPFIND")?, current.clone())
             .header("Depth", depth)
             .header("Content-Type", "application/xml; charset=utf-8")
-            .basic_auth(user, Some(secret))
+            .bearer_auth(token)
             .body(request.clone())
             .send()
             .await
@@ -199,12 +198,7 @@ fn collections(root: &Url, base: &Url, xml: &str) -> Result<Vec<Url>> {
     Ok(urls)
 }
 
-pub(crate) async fn discover(
-    client: &Client,
-    root: &Url,
-    user: &str,
-    secret: &str,
-) -> Result<Vec<Url>> {
+pub(crate) async fn discover(client: &Client, root: &Url, token: &str) -> Result<Vec<Url>> {
     anyhow::ensure!(trusted(root, root), "untrusted CalDAV discovery target");
     let (base, body) = propfind(
         client,
@@ -212,8 +206,7 @@ pub(crate) async fn discover(
         root.clone(),
         "0",
         "<d:current-user-principal/>",
-        user,
-        secret,
+        token,
     )
     .await?;
     let principal = elements(&body, "current-user-principal")?
@@ -227,8 +220,7 @@ pub(crate) async fn discover(
         principal,
         "0",
         "<c:calendar-home-set/>",
-        user,
-        secret,
+        token,
     )
     .await?;
     let home = elements(&body, "calendar-home-set")?
@@ -236,7 +228,7 @@ pub(crate) async fn discover(
         .next()
         .context("CalDAV calendar home not found")?;
     let home = resolve(root, &base, &href(home)?)?;
-    let (base, body) = propfind(client, root, home, "1", "<d:resourcetype/>", user, secret).await?;
+    let (base, body) = propfind(client, root, home, "1", "<d:resourcetype/>", token).await?;
     collections(root, &base, &body)
 }
 
