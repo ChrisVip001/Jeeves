@@ -5,6 +5,7 @@ use jeeves_state::{
     NewTask, TaskStatus, Tasks,
     admission::TaskRunAdmission,
     external_waits::{ExternalWaits, NewInputCondition},
+    local_task,
 };
 use serde::Deserialize;
 use sqlx::{SqliteConnection, SqlitePool};
@@ -46,23 +47,16 @@ pub(super) async fn start(
     } = assignment;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let binding = serde_json::to_string(binding)?;
-    let saved:Option<(String,String,String,Option<String>)>=sqlx::query_as(
-        "SELECT c.user_message,r.binding,t.acceptance_json,t.goal_condition FROM turn_checkpoints c JOIN agent_tasks t ON t.id=c.run_id JOIN run_model_routes r ON r.run_id=c.run_id WHERE c.turn_id=?"
-    ).bind(id).fetch_optional(&mut *tx).await?;
+    let saved = local_task::saved_assignment(&mut tx, id).await?;
     if let Some((original, route, checks, goal_condition)) = saved {
-        let prior:Option<(String,String,String,Option<String>)>=sqlx::query_as("SELECT source,event_key,description,expires_at FROM task_input_conditions WHERE task_id=?")
-            .bind(id).fetch_optional(&mut *tx).await?;
+        let prior = local_task::input_condition(&mut tx, id).await?;
         let prior = prior.map(|(source, event_key, description, expires_at)| Input {
             source,
             event_key,
             description,
             expires_at,
         });
-        let (stored, proof): (Option<String>, Option<String>) =
-            sqlx::query_as("SELECT evidence_reads,evidence_bindings FROM agent_tasks WHERE id=?")
-                .bind(id)
-                .fetch_one(&mut *tx)
-                .await?;
+        let (stored, proof) = local_task::evidence_grant(&mut tx, id).await?;
         ensure!(
             jeeves_research_pack::evidence_scope::same_grant(
                 stored.as_deref(),
@@ -79,14 +73,7 @@ pub(super) async fn start(
         );
         return Ok(());
     }
-    sqlx::query("INSERT INTO sessions(id) VALUES(?)")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("INSERT INTO session_permissions(session_id,mode,revision) VALUES(?,'standard',1)")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    local_task::create_session(&mut tx, id).await?;
     Tasks::insert(
         &mut tx,
         NewTask {
@@ -146,22 +133,16 @@ pub(super) async fn rerun(pool: &SqlitePool, task: &str, key: &str) -> Result<()
     );
     ensure!(run != task, "Run identity collision");
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let existing: Option<String> = sqlx::query_scalar("SELECT task_id FROM task_runs WHERE id=?")
-        .bind(&run)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let existing = local_task::run_owner(&mut tx, &run).await?;
     if let Some(owner) = existing {
         ensure!(owner == task, "Run identity belongs to another task");
         return Ok(());
     }
-    let (goal,binding):(String,String)=sqlx::query_as("SELECT c.user_message,r.binding FROM turn_checkpoints c JOIN run_model_routes r ON r.run_id=c.run_id WHERE c.turn_id=? AND c.session_id=?")
-        .bind(task).bind(task).fetch_optional(&mut *tx).await?.context("Missing original assignment")?;
-    let changed=sqlx::query("UPDATE agent_tasks SET status='pending',current_turn_id=NULL,finished_at=NULL,last_stop_reason=NULL,checks_json='[]',rounds_used=0 WHERE id=? AND status='done' AND NOT EXISTS(SELECT 1 FROM task_pause_fences WHERE task_id=?)")
-        .bind(task).bind(task).execute(&mut *tx).await?;
-    ensure!(
-        changed.rows_affected() == 1,
-        "Only a completed task can start another run"
-    );
+    let (goal, binding) = local_task::original_assignment(&mut tx, task)
+        .await?
+        .context("Missing original assignment")?;
+    let changed = local_task::reopen_done(&mut tx, task).await?;
+    ensure!(changed, "Only a completed task can start another run");
     admit(&mut tx, task, &run, &goal, &binding).await?;
     tx.commit().await?;
     Ok(())
@@ -190,10 +171,6 @@ async fn admit(
         binding,
     )
     .await?;
-    sqlx::query("INSERT INTO run_model_routes(run_id,binding) VALUES(?,?)")
-        .bind(run)
-        .bind(binding)
-        .execute(conn)
-        .await?;
+    local_task::save_route(conn, run, binding).await?;
     Ok(())
 }

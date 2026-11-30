@@ -49,9 +49,7 @@ impl Console {
         request: ApprovalRequest,
     ) -> anyhow::Result<ApprovalOutcome> {
         let mut reader = input.lock().await;
-        let id: String = sqlx::query_scalar("SELECT lower(hex(randomblob(16)))")
-            .fetch_one(&pool)
-            .await?;
+        let id = jeeves_state::local_task::random_id(&pool).await?;
         let timeout = std::time::Duration::from_secs(request.timeout_secs.try_into()?);
         println!(
             "{}",

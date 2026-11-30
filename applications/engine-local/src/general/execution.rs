@@ -86,11 +86,10 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
         jeeves_runtime::contract::hold(pool, &cp, &reason).await?;
         return Ok(());
     }
-    let binding: String = sqlx::query_scalar("SELECT binding FROM run_model_routes WHERE run_id=?")
-        .bind(&cp.run_id)
-        .fetch_one(pool)
-        .await
-        .context("Missing task binding")?;
+    let binding =
+        jeeves_state::local_task::route_binding(pool, cp.run_id.as_deref().unwrap_or_default())
+            .await
+            .context("Missing task binding")?;
     let bound: Binding = serde_json::from_str(&binding)?;
     let model = match Model::open(home, &bound.profile) {
         Ok(model) => model,

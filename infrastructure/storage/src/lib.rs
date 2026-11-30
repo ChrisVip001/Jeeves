@@ -43,6 +43,7 @@ pub mod human_pauses;
 pub mod interactions;
 pub mod jobs;
 pub mod ledger;
+pub mod local_task;
 pub mod mail_actions;
 pub mod model_calls;
 pub mod notices;

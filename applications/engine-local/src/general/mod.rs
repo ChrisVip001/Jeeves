@@ -209,12 +209,8 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
         jeeves_runtime::lifecycle::restore_intents(&pool, &task, Some(&cp), |_| false).await?;
     }
     let ledger = ToolOperations::new(pool.clone()).list(id).await?;
-    let run_receipts:Vec<(String,String)>=sqlx::query_as("SELECT run_id,status FROM task_completions WHERE task_id=? AND run_id IS NOT NULL ORDER BY rowid").bind(id).fetch_all(&pool).await?;
-    let receipts: Vec<(String, Option<String>)> =
-        sqlx::query_as("SELECT status,summary FROM task_completions WHERE task_id=? ORDER BY id")
-            .bind(id)
-            .fetch_all(&pool)
-            .await?;
+    let run_receipts = jeeves_state::local_task::run_receipts(&pool, id).await?;
+    let receipts = jeeves_state::local_task::receipts(&pool, id).await?;
     println!(
         "{}",
         json!({"task":id,"runId":cp.run_id,"runReceipts":run_receipts,"status":task.status.as_str(),"reason":task.last_stop_reason,"receipts":receipts,
