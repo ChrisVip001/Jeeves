@@ -201,7 +201,7 @@ second terminal:
 ## 7.9 Task browser worker
 
 The model sees `browser_observe`, `browser_act` and `browser_batch` (`jeeves-tools/src/browser.rs`, behind an injected host trait). Ownership, approved
-origins, process lifetime and control generations live in `applications/engine-host/src/hosts/browser/` (`api.rs`, `process.rs`, `store.rs`); the `/api/browser*`
+origins, process lifetime and control generations live in `infrastructure/device-hosts/src/browser/` (`api.rs`, `process.rs`, `store.rs`); the `/api/browser*`
 routes are transport only, and `browser/start` is a human-only call.
 
 `@jeeves/browser-worker` is a Node/Playwright (Chromium) process, one browser context and one page per session:

@@ -19,7 +19,7 @@ HOST = {
     "infrastructure/mcp/src/live.rs": "MCP hot rebuild: JEEVES_MCP_CONFIG operator-level extra config paths, same as jeeves-mcp",
     "infrastructure/mcp/src/search.rs": "JEEVES_SEARCH_MCP: operator switch",
     "applications/assistant/src/interaction/tests/research_replay/live.rs": "opt-in test fixture uses a dedicated DeepSeek credential from the test process",
-    "applications/engine-host/src/hosts/browser/process.rs": "inherits the host environment for the browser child",
+    "infrastructure/device-hosts/src/browser/process.rs": "inherits the host environment for the browser child",
     "infrastructure/mcp/src/lib.rs": "JEEVES_MCP_CONFIG bundled packs; ${VAR} credentials by name",
     "infrastructure/mcp/src/capability.rs": "capability probes: JEEVES_MCP_CONFIG bundled packs; credentials looked up by name",
     "infrastructure/providers/src/routing.rs": "JEEVES_MODEL_ROUTE: operator override for unattended runs",

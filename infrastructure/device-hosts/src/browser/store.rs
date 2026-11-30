@@ -36,13 +36,13 @@ pub fn view(row: Row) -> Result<BrowserSessionView> {
         handoff_reason,
     })
 }
-pub(super) async fn get(pool: &SqlitePool, task: &str) -> Result<Option<Row>> {
+pub async fn get(pool: &SqlitePool, task: &str) -> Result<Option<Row>> {
     browser::get(pool, task).await
 }
 pub(super) async fn list(pool: &SqlitePool, owner: &str) -> Result<Vec<Row>> {
     browser::list(pool, owner).await
 }
-pub(super) async fn create(
+pub async fn create(
     pool: &SqlitePool,
     task: &str,
     owner: &str,
@@ -83,7 +83,7 @@ pub(super) async fn create(
     .await?;
     Ok(row)
 }
-pub(super) async fn update(pool: &SqlitePool, row: &Row, expected: i32) -> Result<bool> {
+pub async fn update(pool: &SqlitePool, row: &Row, expected: i32) -> Result<bool> {
     let changed = browser::update(pool, row, expected).await?;
     if changed {
         let owner = browser::owner_of(pool, &row.task_id, &row.id).await?;

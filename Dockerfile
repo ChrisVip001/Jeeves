@@ -28,6 +28,7 @@ COPY infrastructure/memory/Cargo.toml ./infrastructure/memory/
 COPY infrastructure/tools/Cargo.toml ./infrastructure/tools/
 COPY infrastructure/mcp/Cargo.toml ./infrastructure/mcp/
 COPY infrastructure/connectors/Cargo.toml ./infrastructure/connectors/
+COPY infrastructure/device-hosts/Cargo.toml ./infrastructure/device-hosts/
 COPY capabilities/packs/Cargo.toml ./capabilities/packs/
 COPY capabilities/research-pack/Cargo.toml ./capabilities/research-pack/
 COPY applications/engine-host/Cargo.toml ./applications/engine-host/
@@ -43,7 +44,7 @@ COPY protocol/settings/Cargo.toml ./protocol/settings/
 # Every library crate gets an empty lib.rs and the CLI an empty main. Our own stub crates
 # may fail to link against each other; `|| true` is fine because only the dependency
 # artefacts are wanted from this step.
-RUN for crate in engine/*/ infrastructure/config/ infrastructure/workspace/ infrastructure/storage/ infrastructure/providers/ infrastructure/memory/ infrastructure/tools/ infrastructure/mcp/ infrastructure/connectors/ capabilities/*/ applications/*/ clients/cli/ evaluation/runner/ protocol/ protocol/noop-macros/ protocol/settings/; do mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
+RUN for crate in engine/*/ infrastructure/config/ infrastructure/workspace/ infrastructure/storage/ infrastructure/providers/ infrastructure/memory/ infrastructure/tools/ infrastructure/mcp/ infrastructure/connectors/ infrastructure/device-hosts/ capabilities/*/ applications/*/ clients/cli/ evaluation/runner/ protocol/ protocol/noop-macros/ protocol/settings/; do mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
     && rm clients/cli/src/lib.rs \
     && echo 'fn main() {}' > clients/cli/src/main.rs \
     && cargo build --release --locked -p jeeves-cli || true

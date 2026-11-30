@@ -5,8 +5,6 @@
 //! generation change must be mirrored here so emergency stop, handoff and audit
 //! see one consistent state.
 
-mod rpc;
-
 use anyhow::Result;
 use sqlx::SqlitePool;
 

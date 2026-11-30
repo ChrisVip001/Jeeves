@@ -1,9 +1,9 @@
-//! Host-side desktop RPC methods; the native window core lives in `crate::hosts::desktop`.
+//! Host-side desktop RPC methods; the native window core lives in `jeeves_device_hosts::desktop`.
 #[allow(hidden_glob_reexports)]
-#[path = "rpc_screen.rs"]
+#[path = "desktop_rpc_screen.rs"]
 mod screen;
-use super::worker::Worker;
-use super::*;
+use jeeves_device_hosts::desktop::worker::Worker;
+use jeeves_device_hosts::desktop::*;
 
 use crate::Server;
 use anyhow::{Result, anyhow, ensure};
@@ -80,7 +80,7 @@ impl Server {
                 live.is_none(),
                 "Take over the selected window before selecting another"
             );
-            let lease_id = crate::control_lease::desktop_lease_id(&p.task_id);
+            let lease_id = jeeves_device_hosts::control_lease::desktop_lease_id(&p.task_id);
             let window = Arc::new(Window {
                 task: p.task_id.clone(),
                 owner: owner.clone(),
@@ -106,7 +106,7 @@ impl Server {
         match result {
             Ok(mut observation) => {
                 window.selected.get_or_init(|| ());
-                crate::control_lease::upsert(
+                jeeves_device_hosts::control_lease::upsert(
                     &self.engine.pool,
                     &window.lease.lease_id,
                     &window.task,
@@ -121,7 +121,7 @@ impl Server {
                 Ok(observation)
             }
             Err(error) => {
-                crate::control_lease::revoke_task(
+                jeeves_device_hosts::control_lease::revoke_task(
                     &self.engine.pool,
                     &window.task,
                     "selection failed",
@@ -151,7 +151,12 @@ impl Server {
     }
     pub async fn desktop_takeover(&self, p: TaskGetParams) -> Result<DesktopStatus> {
         let _gate = self.host.browser.executor_gate.lock().await;
-        crate::control_lease::revoke_task(&self.engine.pool, &p.task_id, "human takeover").await?;
+        jeeves_device_hosts::control_lease::revoke_task(
+            &self.engine.pool,
+            &p.task_id,
+            "human takeover",
+        )
+        .await?;
         self.host
             .browser
             .desktop

@@ -92,6 +92,7 @@ loop                 → engine, provider, workspace
 memory               → config, protocol, provider, state
 tools                → engine, memory, protocol, provider, state, workspace
 connector            → config, protocol, state, tools
+device-hosts         → config, protocol, provider, state, tools
 verification         → engine, protocol, state, tools, workspace
 mcp                  → config, connector, protocol, state, tools, workspace
 packs                → verification
@@ -99,7 +100,7 @@ research-pack        → engine, protocol, state, tools, verification, workspace
 runtime              → config, engine, loop, memory, protocol, provider, state, tools, verification, workspace
 harness              → config, engine, loop, memory, protocol, provider, runtime, state, tools, verification
 ops                  → config, connector, mcp, memory, protocol
-engine-host          → config, connector, engine, harness, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
+engine-host          → config, connector, device-hosts, engine, harness, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
 engine-local         → config, engine, harness (optional), loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
 assistant            → config, connector, engine, engine-host, engine-local, harness, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
 app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, state
@@ -108,7 +109,7 @@ cli                  → app-server, config, connector, engine-local, eval, mcp,
 ```
 <!-- crate-graph:end -->
 
-能力卡与探测位于 `jeeves-mcp`；工作台只传入 `CapabilityHost` 切片，探测过程看不到完整宿主或其存储句柄。模型路由策略、模型档案管理与运行路由指纹位于 `jeeves-provider`，宿主通过 `RoutingHost` 与 `ModelAdminHost` 只传入设置、档案、目录、凭据与路由缓存切片。工作台定时、审批与用量视图位于 `jeeves-engine-host::admin`。后台记忆工作线程与记忆中心视图位于 `jeeves-memory`；宿主端口只提供模型计量、不透明的所有权守卫与活动状态。原生连接器设置、MCP 工具开关与 OAuth 目标解析位于 `jeeves-mcp`；宿主切片只暴露配置路径与活动连接句柄。
+能力卡与探测位于 `jeeves-mcp`；工作台只传入 `CapabilityHost` 切片，探测过程看不到完整宿主或其存储句柄。模型路由策略、模型档案管理与运行路由指纹位于 `jeeves-provider`，宿主通过 `RoutingHost` 与 `ModelAdminHost` 只传入设置、档案、目录、凭据与路由缓存切片。工作台定时、审批与用量视图位于 `jeeves-engine-host::admin`。Runtime 监管的边缘宿主（任务浏览器、选定的原生窗口、审批推送及其共用的控制权租约）位于 `jeeves-device-hosts`；`jeeves-engine-host::hosts` 只保留需要 `Server` 的设备 RPC，并以只读的 `LiveApprovals` 视图把待答问题交给推送投递。后台记忆工作线程与记忆中心视图位于 `jeeves-memory`；宿主端口只提供模型计量、不透明的所有权守卫与活动状态。原生连接器设置、MCP 工具开关与 OAuth 目标解析位于 `jeeves-mcp`；宿主切片只暴露配置路径与活动连接句柄。
 
 工作台宿主（`Server`、任务生命周期、回合执行、适配器与装配）位于 `jeeves-engine-host`（以 `jeeves_engine_host::workbench` 再导出）；主交互、周期性工作与调度器位于 `jeeves-assistant`，后者同样再导出工作台接口。`jeeves-app-server` 只提供 stdio 传输、进程所有权锁门面与供既有客户端使用的稳定再导出。
 

@@ -1,5 +1,4 @@
 //! A human-selected native window belongs to one task and one live helper.
-mod rpc;
 pub mod screen;
 mod tools;
 pub mod worker;

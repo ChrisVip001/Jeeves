@@ -13,15 +13,13 @@ test-support = []
 anyhow.workspace = true
 base64 = "0.22"
 chrono.workspace = true
-chrono-tz = "=0.10.4"
-futures-util.workspace = true
-iana-time-zone = "0.1"
 reqwest.workspace = true
 ring = "0.17"
 serde.workspace = true
 tokio.workspace = true
 jeeves-config.workspace = true
 jeeves-connector.workspace = true
+jeeves-device-hosts.workspace = true
 jeeves-engine.workspace = true
 jeeves-harness.workspace = true
 jeeves-loop.workspace = true
@@ -35,9 +33,11 @@ jeeves-tools.workspace = true
 jeeves-verification.workspace = true
 jeeves-workspace.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 sqlx.workspace = true
 tempfile.workspace = true
+
+[dev-dependencies]
+jeeves-device-hosts = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

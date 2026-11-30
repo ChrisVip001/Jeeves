@@ -233,46 +233,6 @@ async fn a_hold_is_cleared_only_by_the_fresh_observation() {
 }
 
 #[tokio::test]
-async fn emergency_stop_fences_every_browser_until_manual_release() {
-    use crate::input_wake_tests::{fixture, rpc};
-    use serde_json::json;
-    let (_home, server, _) = fixture().await;
-    for id in ["phone-task", "mac-task"] {
-        task(&server.engine.pool, id).await;
-        session_in(&server.engine.pool, id, "agent").await;
-    }
-    let stopped = rpc(&server, "executor/stop", json!({})).await.unwrap();
-    assert_eq!(stopped["stopped"], true);
-    assert_eq!(
-        rpc(&server, "executor/stop", json!({})).await.unwrap(),
-        stopped
-    );
-    for id in ["phone-task", "mac-task"] {
-        let row = store::get(&server.engine.pool, id).await.unwrap().unwrap();
-        assert_eq!(row.status, "needsAttention");
-        assert!(store::is_held(&server.engine.pool, id).await.unwrap());
-    }
-    assert!(
-        rpc(&server, "executor/release", json!({"expectedGeneration":0}))
-            .await
-            .is_err()
-    );
-    let released = rpc(
-        &server,
-        "executor/release",
-        json!({"expectedGeneration":stopped["generation"]}),
-    )
-    .await
-    .unwrap();
-    assert_eq!(released["stopped"], false);
-    assert!(
-        store::is_held(&server.engine.pool, "phone-task")
-            .await
-            .unwrap()
-    );
-}
-
-#[tokio::test]
 async fn a_late_worker_receipt_cannot_restore_authority_on_takeover_or_stop() {
     let dir = tempfile::tempdir().unwrap();
     let pool = jeeves_state::open(&dir.path().join("state.db"))
@@ -341,59 +301,6 @@ async fn a_late_worker_receipt_cannot_restore_authority_on_takeover_or_stop() {
         store::get(&pool, "late").await.unwrap().unwrap().status,
         "needsAttention"
     );
-}
-
-#[tokio::test]
-async fn a_failed_stop_transaction_blocks_launch_and_release_until_retried() {
-    use crate::input_wake_tests::{fixture, rpc};
-    use serde_json::json;
-    let (_home, server, _) = fixture().await;
-    task(&server.engine.pool, "storage-error").await;
-    session_in(&server.engine.pool, "storage-error", "agent").await;
-    sqlx::query("CREATE TRIGGER reject_hold BEFORE INSERT ON browser_holds BEGIN SELECT RAISE(ABORT,'fixture write failure'); END")
-        .execute(&server.engine.pool).await.unwrap();
-    assert!(
-        rpc(&server, "executor/stop", json!({}))
-            .await
-            .unwrap_err()
-            .contains("fixture write failure")
-    );
-    assert!(rpc(&server, "executor/control", json!({})).await.is_err());
-    assert!(
-        rpc(&server, "executor/release", json!({"expectedGeneration":0}))
-            .await
-            .is_err()
-    );
-    assert!(
-        rpc(
-            &server,
-            "browser/start",
-            json!({"taskId":"storage-error","url":"https://example.com"})
-        )
-        .await
-        .unwrap_err()
-        .contains("Executors are stopped")
-    );
-    sqlx::query("DROP TRIGGER reject_hold")
-        .execute(&server.engine.pool)
-        .await
-        .unwrap();
-    let stopped = rpc(&server, "executor/stop", json!({})).await.unwrap();
-    assert_eq!(stopped["generation"], 1);
-    assert!(
-        store::is_held(&server.engine.pool, "storage-error")
-            .await
-            .unwrap()
-    );
-}
-
-#[tokio::test]
-async fn remote_browser_input_requires_a_live_task_browser() {
-    let (_home, server, _) = crate::input_wake_tests::fixture().await;
-    let error = crate::input_wake_tests::rpc(&server,"browser/input",serde_json::json!({
-        "taskId":"missing","generation":1,"frameId":"expired","input":{"kind":"click","x":10,"y":10}
-    })).await.unwrap_err();
-    assert!(error.contains("open this task's browser"), "{error}");
 }
 
 #[tokio::test]

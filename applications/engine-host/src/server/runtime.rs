@@ -289,7 +289,7 @@ impl Server {
             settings.boot().home.clone(),
             settings.boot().web_push_contact.clone(),
             secrets.clone(),
-            approvals.live_table(),
+            crate::hosts::live_approvals(approvals.live_table()),
         ));
         let mut server = Self {
             engine: EngineHandles {

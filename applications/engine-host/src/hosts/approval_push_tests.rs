@@ -1,4 +1,3 @@
-use super::*;
 use crate::{
     EventSink, Frame,
     input_wake_tests::{fixture, rpc},
@@ -7,6 +6,7 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD as B64},
 };
+use jeeves_device_hosts::approval_push::{subscription_slot, wire};
 use jeeves_protocol::{RememberScope, ServerNotification};
 use jeeves_state::grants::PendingRow;
 use jeeves_tools::approval::{ApprovalOutcome, ApprovalRequest};
@@ -28,8 +28,8 @@ async fn paired_phone_receives_an_encrypted_task_notice_and_reviews_once() {
         .unwrap()
         .set_backend(jeeves_config::models::SecretBackend::Memory);
     assert!(rpc(&server, "approval/pushKey", json!({})).await.unwrap()["publicKey"].is_null());
-    Arc::make_mut(&mut server.sessions.push).contact =
-        Some("mailto:fixture@example.invalid".into());
+    Arc::make_mut(&mut server.sessions.push)
+        .set_contact(Some("mailto:fixture@example.invalid".into()));
     let vapid = rpc(&server, "approval/pushKey", json!({})).await.unwrap()["publicKey"]
         .as_str()
         .unwrap()
@@ -166,7 +166,7 @@ async fn paired_phone_receives_an_encrypted_task_notice_and_reviews_once() {
         &agreement::UnparsedPublicKey::new(&agreement::ECDH_P256, sender),
         |shared| {
             let (key, nonce) =
-                super::wire::keys(shared, public.as_ref(), sender, &[9; 16], &body[..16]).unwrap();
+                wire::keys(shared, public.as_ref(), sender, &[9; 16], &body[..16]).unwrap();
             let mut data = body[86..].to_vec();
             let opened = ring::aead::LessSafeKey::new(
                 ring::aead::UnboundKey::new(&ring::aead::AES_128_GCM, &key).unwrap(),
@@ -336,7 +336,7 @@ async fn paired_phone_receives_an_encrypted_task_notice_and_reviews_once() {
             .unwrap()
             .get(
                 &server.host.settings.boot().home,
-                &subscription::slot(epoch, 1)
+                &subscription_slot(epoch, 1)
             )
             .is_none()
     );

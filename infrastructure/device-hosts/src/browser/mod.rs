@@ -4,7 +4,6 @@ mod chrome;
 pub mod downloads;
 mod emergency;
 mod process;
-mod rpc;
 pub mod store;
 #[cfg(test)]
 mod tests;
@@ -33,7 +32,7 @@ pub struct BrowserHost {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     start_gate: tokio::sync::Mutex<()>,
     pub executor_gate: tokio::sync::Mutex<bool>,
-    pub desktop: crate::hosts::desktop::DesktopHost,
+    pub desktop: crate::desktop::DesktopHost,
 }
 pub use store::is_held;
 async fn held_message(pool: &SqlitePool, task: &str) -> String {

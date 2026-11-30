@@ -103,6 +103,7 @@ loop                 → engine, provider, workspace
 memory               → config, protocol, provider, state
 tools                → engine, memory, protocol, provider, state, workspace
 connector            → config, protocol, state, tools
+device-hosts         → config, protocol, provider, state, tools
 verification         → engine, protocol, state, tools, workspace
 mcp                  → config, connector, protocol, state, tools, workspace
 packs                → verification
@@ -110,7 +111,7 @@ research-pack        → engine, protocol, state, tools, verification, workspace
 runtime              → config, engine, loop, memory, protocol, provider, state, tools, verification, workspace
 harness              → config, engine, loop, memory, protocol, provider, runtime, state, tools, verification
 ops                  → config, connector, mcp, memory, protocol
-engine-host          → config, connector, engine, harness, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
+engine-host          → config, connector, device-hosts, engine, harness, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
 engine-local         → config, engine, harness (optional), loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
 assistant            → config, connector, engine, engine-host, engine-local, harness, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
 app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, state
@@ -119,7 +120,7 @@ cli                  → app-server, config, connector, engine-local, eval, mcp,
 ```
 <!-- crate-graph:end -->
 
-Capability cards and their probes live in `jeeves-mcp`; the workbench passes only a `CapabilityHost` slice, so probes never see the full server or its stores. Model-routing policy, profile administration and run-route fingerprints live in `jeeves-provider` behind `RoutingHost` and `ModelAdminHost`; the host supplies a narrow slice of settings, profiles, catalog, secrets and route cache. Workbench schedule, approval and usage views live in `jeeves-engine-host::admin`. The background memory worker and memory-center views live in `jeeves-memory`; host ports supply only model metering, an opaque ownership guard and live state. Native connector settings, MCP tool switches and OAuth target resolution live in `jeeves-mcp` behind host slices that expose only configuration paths and live connection handles.
+Capability cards and their probes live in `jeeves-mcp`; the workbench passes only a `CapabilityHost` slice, so probes never see the full server or its stores. Model-routing policy, profile administration and run-route fingerprints live in `jeeves-provider` behind `RoutingHost` and `ModelAdminHost`; the host supplies a narrow slice of settings, profiles, catalog, secrets and route cache. Workbench schedule, approval and usage views live in `jeeves-engine-host::admin`. The edge hosts the Runtime supervises (task browser, selected native window, approval push and their shared control leases) live in `jeeves-device-hosts`; `jeeves-engine-host::hosts` keeps only the device RPCs that need `Server` and hands push delivery a read-only `LiveApprovals` view of the pending questions. The background memory worker and memory-center views live in `jeeves-memory`; host ports supply only model metering, an opaque ownership guard and live state. Native connector settings, MCP tool switches and OAuth target resolution live in `jeeves-mcp` behind host slices that expose only configuration paths and live connection handles.
 
 The workbench host — `Server`, task lifecycle, turn execution, adapters and assembly — lives in `jeeves-engine-host` (re-exported as `jeeves_engine_host::workbench`). Main-chat interaction, recurring work and the scheduler live in `jeeves-assistant`, which also re-exports the workbench surface. `jeeves-app-server` supplies stdio framing, the process-ownership lock facade and stable re-exports for existing clients.
 

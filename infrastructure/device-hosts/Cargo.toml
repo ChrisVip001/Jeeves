@@ -1,0 +1,30 @@
+[package]
+name = "jeeves-device-hosts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Edge hosts the Runtime supervises: the task browser, the selected native window, approval push and their control leases"
+
+[features]
+test-support = []
+
+[dependencies]
+anyhow.workspace = true
+base64 = "0.22"
+chrono.workspace = true
+jeeves-config.workspace = true
+jeeves-protocol.workspace = true
+jeeves-provider.workspace = true
+jeeves-state.workspace = true
+jeeves-tools.workspace = true
+reqwest.workspace = true
+ring = "0.17"
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true
