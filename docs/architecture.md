@@ -77,49 +77,51 @@ Cargo, Go and npm use their workspace or module manifests at the repository root
 | [platform/gateway/](../platform/gateway/README.md) | Public Go entry for sign-in, account sessions, workspace routing and device pairing. Serves the Web build. |
 | [platform/control-plane/](../platform/control-plane/README.md) | Private Go service for tenant provisioning, resource limits and hosted model metering. |
 | [platform/internal/cloudkit/](../platform/internal/cloudkit) | Shared Go code for HTTP, persistence and Runtime endpoints. |
-| [engine/ / infrastructure/](../engine/, infrastructure/, capabilities/, applications/) | Rust execution engine, persistent state, private HTTP API, CLI and eval runner. |
+| [engine/](../engine) · [infrastructure/](../infrastructure) · [capabilities/](../capabilities) · [applications/](../applications) | Rust execution engine, persistent state, capability packs, workbench host (`engine-host`), assistant product (`assistant`), JSON-RPC host (`engine-server`), private HTTP API (`ops`), CLI and eval runner. |
 | [protocol/](../protocol) | Rust wire types, checked-in JSON Schema and TypeScript bindings, plus shared TypeScript event transport helpers. |
 | [clients/web/](../clients/web) · [clients/desktop/](../clients/desktop) | Browser and iOS PWA workbench, plus the Tauri Mac device app and source-development shell. |
 | [infrastructure/connectors/src/channels/](../infrastructure/connectors/src/channels) | Feishu and Telegram adapters and their Node Runtime client in `runtime-client/`. |
 | [integrations/browser/](../integrations/browser) | Task browser worker launched and supervised by the Runtime. |
 
-Inside `applications/engine-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` holding the advisory state lock. `Server` and all product implementations live in `jeeves-assistant::workbench`, engine crates or infrastructure crates; routes parse protocol params, call those product modules and wrap the response without holding business state. Non-test Rust source under `applications/engine-server/src/` is 1,706 lines. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
+Inside `applications/engine-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` holding the advisory state lock. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in engine or infrastructure crates; routes parse protocol params, call those modules and wrap the response without holding business state. Non-test Rust source under `applications/engine-server/src/` is 1,725 lines. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
 
 ## Crate dependency graph
 
 The arrows show direct production dependencies within the workspace. Names omit the common `jeeves-` prefix. The architecture check reads locked Cargo metadata and checks renamed, optional, platform-specific, build and test edges.
 
+<!-- crate-graph:start -->
 ```text
-engine, settings, workspace, protocol-noop-macros, records-pack → ∅
-protocol     → protocol-noop-macros, settings
-config       → settings
-assistant    → config, connector, engine, engine-local, memory, protocol, provider, records-pack, research, runtime, state, tools
-state        → engine, workspace
-provider     → config, engine, protocol
-memory       → config, protocol, provider, state
-agent        → provider
-loop         → engine, provider, workspace
-verification → protocol, state, workspace
-tools        → engine, memory, protocol, provider, state, workspace
-mcp          → config, connector, protocol, state, tools, workspace
-connector    → config, state, tools
-capability   → engine, tools, verification, state
-runtime      → config, engine, loop, memory, protocol, provider, state, tools, verification, workspace
-harness      → agent, capability, config, engine, loop, protocol, provider, runtime, state, tools, verification
-research     → workspace
-document-pack → verification
-research-pack → capability, engine, protocol, state, tools, verification
-ops          → config, connector, mcp, memory, protocol
-engine-local → config, engine
-engine-local [react] → capability, harness, loop, mcp, provider, research, research-pack, runtime, state, tools
-app-server   → agent, assistant (optional), capability, config, connector, document-pack, engine, engine-local, harness, loop, mcp, memory, protocol, provider, records-pack, research, research-pack, runtime, state, tools, verification, workspace
-eval         → app-server, config, protocol, provider, state, tools
-cli          → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
+engine               → ∅
+protocol-noop-macros → ∅
+settings             → ∅
+workspace            → ∅
+config               → settings
+protocol             → protocol-noop-macros, settings
+state                → engine, workspace
+provider             → config, engine, protocol
+loop                 → engine, provider, workspace
+memory               → config, protocol, provider, state
+tools                → engine, memory, protocol, provider, state, workspace
+connector            → config, protocol, state, tools
+verification         → engine, protocol, state, tools, workspace
+mcp                  → config, connector, protocol, state, tools, workspace
+packs                → verification
+research-pack        → engine, protocol, state, tools, verification, workspace
+runtime              → config, engine, loop, memory, protocol, provider, state, tools, verification, workspace
+harness              → config, engine, loop, memory, protocol, provider, runtime, state, tools, verification
+ops                  → config, connector, mcp, memory, protocol
+engine-host          → config, connector, engine, harness, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
+engine-local         → config, engine, harness (optional), loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
+assistant            → config, connector, engine, engine-host, engine-local, harness, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
+app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, state
+eval                 → app-server, config, protocol, provider, state, tools
+cli                  → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
+<!-- crate-graph:end -->
 
-Capability cards and their probes live in `jeeves-mcp`; the workbench passes only a `CapabilityHost` slice, so probes never see the full server or its stores. Model-routing policy, profile administration and run-route fingerprints live in `jeeves-provider` behind `RoutingHost` and `ModelAdminHost`; the host supplies a narrow slice of settings, profiles, catalog, secrets and route cache. Workbench schedule, approval and usage views live in `jeeves-assistant::admin`. The background memory worker and memory-center views live in `jeeves-memory`; host ports supply only model metering, an opaque ownership guard and live state. Native connector settings, MCP tool switches and OAuth target resolution live in `jeeves-mcp` behind host slices that expose only configuration paths and live connection handles.
+Capability cards and their probes live in `jeeves-mcp`; the workbench passes only a `CapabilityHost` slice, so probes never see the full server or its stores. Model-routing policy, profile administration and run-route fingerprints live in `jeeves-provider` behind `RoutingHost` and `ModelAdminHost`; the host supplies a narrow slice of settings, profiles, catalog, secrets and route cache. Workbench schedule, approval and usage views live in `jeeves-engine-host::admin`. The background memory worker and memory-center views live in `jeeves-memory`; host ports supply only model metering, an opaque ownership guard and live state. Native connector settings, MCP tool switches and OAuth target resolution live in `jeeves-mcp` behind host slices that expose only configuration paths and live connection handles.
 
-The full workbench host — RPC routes, main-chat interaction, task lifecycle, adapters and assembly — lives in `jeeves-assistant::workbench`. `jeeves-app-server` now supplies stdio framing, the process-ownership lock facade and stable re-exports for existing clients.
+The workbench host — `Server`, task lifecycle, turn execution, adapters and assembly — lives in `jeeves-engine-host` (re-exported as `jeeves_engine_host::workbench`). Main-chat interaction, recurring work and the scheduler live in `jeeves-assistant`, which also re-exports the workbench surface. `jeeves-app-server` supplies stdio framing, the process-ownership lock facade and stable re-exports for existing clients.
 
 The assistant product domain lives in `jeeves-assistant`: recurring work, the resident
 scheduler with frozen schedule output, completion delivery, message routing and their

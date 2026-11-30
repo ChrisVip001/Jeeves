@@ -66,49 +66,51 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 | [platform/gateway/](../platform/gateway/README.zh.md) | Go 统一入口，负责登录、账号会话、工作区路由和设备配对，并提供 Web 构建产物。 |
 | [platform/control-plane/](../platform/control-plane/README.zh.md) | 私网 Go 服务，负责租户实例、资源限制和托管模型计量。 |
 | [platform/internal/cloudkit/](../platform/internal/cloudkit) | Go 服务共用的 HTTP、存储和 Runtime 端点代码。 |
-| [engine/ / infrastructure/](../engine/, infrastructure/, capabilities/, applications/) | Rust 执行引擎、持久状态、私网 HTTP API、CLI 和评测运行器。 |
+| [engine/](../engine) · [infrastructure/](../infrastructure) · [capabilities/](../capabilities) · [applications/](../applications) | Rust 执行引擎、持久状态、能力包、工作台宿主（`engine-host`）、助手产品（`assistant`）、JSON-RPC 宿主（`engine-server`）、私网 HTTP API（`ops`）、CLI 和评测运行器。 |
 | [protocol/](../protocol) | Rust 协议类型、入库的 JSON Schema 和 TypeScript 绑定，以及共用的 TS 事件传输辅助代码。 |
 | [clients/web/](../clients/web) · [clients/desktop/](../clients/desktop) | 浏览器与 iOS PWA 工作台，以及 Tauri Mac 设备客户端和源码开发外壳。 |
 | [infrastructure/connectors/src/channels/](../infrastructure/connectors/src/channels) | 飞书、Telegram 适配器及 `runtime-client/` 下的 Node Runtime 客户端。 |
 | [integrations/browser/](../integrations/browser) | 由 Runtime 启动和管理的任务浏览器执行器。 |
 
-`applications/engine-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 持有 `state.db` 的建议锁。`Server` 与全部产品实现位于 `jeeves-assistant::workbench`、engine crate 或 infrastructure crate；路由只解析协议参数、调用产品模块并包装响应，不持有业务状态。`applications/engine-server/src/` 的非测试 Rust 源码为 1,706 行。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
+`applications/engine-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 持有 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余在 engine 或 infrastructure crate；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。`applications/engine-server/src/` 的非测试 Rust 源码为 1,725 行。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
 
 ## crate 依赖图
 
 箭头表示 workspace 内的直接生产依赖，节点名省略共同的 `jeeves-` 前缀。架构检查读取锁定的 Cargo 元数据，并检查重命名、可选、平台限定、构建及测试依赖。
 
+<!-- crate-graph:start -->
 ```text
-engine, settings, workspace, protocol-noop-macros, records-pack → ∅
-protocol     → protocol-noop-macros, settings
-config       → settings
-assistant    → config, connector, engine, engine-local, memory, protocol, provider, records-pack, research, runtime, state, tools
-state        → engine, workspace
-provider     → config, engine, protocol
-memory       → config, protocol, provider, state
-agent        → provider
-loop         → engine, provider, workspace
-verification → protocol, state, workspace
-tools        → engine, memory, protocol, provider, state, workspace
-mcp          → config, connector, protocol, state, tools, workspace
-connector    → config, state, tools
-capability   → engine, tools, verification, state
-runtime      → config, engine, loop, memory, protocol, provider, state, tools, verification, workspace
-harness      → agent, capability, config, engine, loop, protocol, provider, runtime, state, tools, verification
-research     → workspace
-document-pack → verification
-research-pack → capability, engine, protocol, state, tools, verification
-ops          → config, connector, mcp, memory, protocol
-engine-local → config, engine
-engine-local [react] → capability, harness, loop, mcp, provider, research, research-pack, runtime, state, tools
-app-server   → agent, assistant（可选）, capability, config, connector, document-pack, engine, engine-local, harness, loop, mcp, memory, protocol, provider, records-pack, research, research-pack, runtime, state, tools, verification, workspace
-eval         → app-server, config, protocol, provider, state, tools
-cli          → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
+engine               → ∅
+protocol-noop-macros → ∅
+settings             → ∅
+workspace            → ∅
+config               → settings
+protocol             → protocol-noop-macros, settings
+state                → engine, workspace
+provider             → config, engine, protocol
+loop                 → engine, provider, workspace
+memory               → config, protocol, provider, state
+tools                → engine, memory, protocol, provider, state, workspace
+connector            → config, protocol, state, tools
+verification         → engine, protocol, state, tools, workspace
+mcp                  → config, connector, protocol, state, tools, workspace
+packs                → verification
+research-pack        → engine, protocol, state, tools, verification, workspace
+runtime              → config, engine, loop, memory, protocol, provider, state, tools, verification, workspace
+harness              → config, engine, loop, memory, protocol, provider, runtime, state, tools, verification
+ops                  → config, connector, mcp, memory, protocol
+engine-host          → config, connector, engine, harness, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
+engine-local         → config, engine, harness (optional), loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
+assistant            → config, connector, engine, engine-host, engine-local, harness, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
+app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, state
+eval                 → app-server, config, protocol, provider, state, tools
+cli                  → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
+<!-- crate-graph:end -->
 
-能力卡与探测位于 `jeeves-mcp`；工作台只传入 `CapabilityHost` 切片，探测过程看不到完整宿主或其存储句柄。模型路由策略、模型档案管理与运行路由指纹位于 `jeeves-provider`，宿主通过 `RoutingHost` 与 `ModelAdminHost` 只传入设置、档案、目录、凭据与路由缓存切片。工作台定时、审批与用量视图位于 `jeeves-assistant::admin`。后台记忆工作线程与记忆中心视图位于 `jeeves-memory`；宿主端口只提供模型计量、不透明的所有权守卫与活动状态。原生连接器设置、MCP 工具开关与 OAuth 目标解析位于 `jeeves-mcp`；宿主切片只暴露配置路径与活动连接句柄。
+能力卡与探测位于 `jeeves-mcp`；工作台只传入 `CapabilityHost` 切片，探测过程看不到完整宿主或其存储句柄。模型路由策略、模型档案管理与运行路由指纹位于 `jeeves-provider`，宿主通过 `RoutingHost` 与 `ModelAdminHost` 只传入设置、档案、目录、凭据与路由缓存切片。工作台定时、审批与用量视图位于 `jeeves-engine-host::admin`。后台记忆工作线程与记忆中心视图位于 `jeeves-memory`；宿主端口只提供模型计量、不透明的所有权守卫与活动状态。原生连接器设置、MCP 工具开关与 OAuth 目标解析位于 `jeeves-mcp`；宿主切片只暴露配置路径与活动连接句柄。
 
-完整工作台宿主（RPC 路由、主交互、任务生命周期、适配器与装配）位于 `jeeves-assistant::workbench`；`jeeves-app-server` 只提供 stdio 传输、进程所有权锁门面与供既有客户端使用的稳定再导出。
+工作台宿主（`Server`、任务生命周期、回合执行、适配器与装配）位于 `jeeves-engine-host`（以 `jeeves_engine_host::workbench` 再导出）；主交互、周期性工作与调度器位于 `jeeves-assistant`，后者同样再导出工作台接口。`jeeves-app-server` 只提供 stdio 传输、进程所有权锁门面与供既有客户端使用的稳定再导出。
 
 助理产品域位于 `jeeves-assistant`：周期工作、常驻调度及冻结的定时输出、完成回执投递、消息路由及其单测。`jeeves-app-server` 通过 `AssistantExtension` 契约挂载该域，并使用窄化的 `AssistantHost` 与 `EventOutlet` trait 注入；`engine/*` 不需要了解产品层。`assistant` Cargo feature 默认开启；使用 `--no-default-features` 构建时，无头 Session/Turn/Task/Memory JSON-RPC 宿主、`jeeves-engine` 与 `jeeves-engine-local` 均可在不链接产品 crate 的情况下编译，剩余由助理 feature 控制的主聊天、文档与审批路由退化为明确不可用响应。
 

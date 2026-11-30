@@ -50,13 +50,16 @@ PRODUCTION = {
 }
 TEST_ONLY = {"loop": ("state", "tools"), "eval": ("memory",)}
 errors: list[str] = []
+GRAPH_DOCS = ("docs/architecture.md", "docs/architecture.zh.md")
+GRAPH_START, GRAPH_END = "<!-- crate-graph:start -->", "<!-- crate-graph:end -->"
+OPTIONAL = " (optional)"
 
 
 def rel(path: Path) -> str:
     return path.relative_to(ROOT).as_posix()
 
 
-def check_crate_edges() -> None:
+def check_crate_edges() -> list[dict]:
     result = subprocess.run(
         ["cargo", "metadata", "--locked", "--format-version=1", "--no-deps"],
         cwd=ROOT, check=True, capture_output=True, text=True,
@@ -91,6 +94,53 @@ def check_crate_edges() -> None:
             if target.removeprefix("jeeves-") not in allowed:
                 errors.append(f"{name}: forbidden {kind} dependency on {target}; "
                               "move the implementation to its owning layer or revise the documented boundary")
+    return packages
+
+
+def render_graph(packages: list[dict]) -> str:
+    """One line per crate from locked Cargo metadata: normal edges inside the workspace."""
+    members = {p["name"] for p in packages}
+    edges: dict[str, dict[str, bool]] = {}
+    for package in packages:
+        deps: dict[str, bool] = {}
+        for dep in package["dependencies"]:
+            if dep["name"] in members and (dep["kind"] or "normal") == "normal":
+                deps[dep["name"]] = deps.get(dep["name"], True) and bool(dep["optional"])
+        edges[package["name"]] = deps
+    depth: dict[str, int] = {}
+
+    def level(name: str) -> int:
+        if name not in depth:
+            depth[name] = 1 + max((level(d) for d in edges[name]), default=-1)
+        return depth[name]
+
+    order = sorted(edges, key=lambda n: (level(n), n))
+    short = lambda n: n.removeprefix("jeeves-")
+    width = max(len(short(n)) for n in order)
+    lines = []
+    for name in order:
+        deps = ", ".join(short(d) + (OPTIONAL if opt else "") for d, opt in sorted(edges[name].items()))
+        lines.append(f"{short(name):<{width}} → {deps or '∅'}")
+    return "\n".join(lines)
+
+
+def sync_graph_docs(packages: list[dict], write: bool) -> None:
+    graph = render_graph(packages)
+    for doc in GRAPH_DOCS:
+        path = ROOT / doc
+        text = path.read_text(encoding="utf-8")
+        start, end = text.find(GRAPH_START), text.find(GRAPH_END)
+        if start < 0 or end < start:
+            errors.append(f"{doc}: missing the {GRAPH_START} / {GRAPH_END} markers around the crate graph")
+            continue
+        head = text[: start + len(GRAPH_START)]
+        updated = f"{head}\n```text\n{graph}\n```\n{text[end:]}"
+        if updated == text:
+            continue
+        if write:
+            path.write_text(updated, encoding="utf-8")
+        else:
+            errors.append(f"{doc}: the crate dependency graph is stale; run `python3 scripts/check_architecture.py --write`")
 
 
 def check_minimal_engine() -> None:
@@ -173,7 +223,8 @@ def check_desktop_imports() -> None:
 
 
 def main() -> None:
-    check_crate_edges()
+    packages = check_crate_edges()
+    sync_graph_docs(packages, write="--write" in sys.argv[1:])
     check_minimal_engine()
     check_round_storage()
     check_platform_cfg()
