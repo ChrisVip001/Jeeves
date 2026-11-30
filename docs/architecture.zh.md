@@ -72,14 +72,7 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 | [integrations/channels/](../integrations/channels) | 飞书、Telegram 适配器及 `runtime-client/` 下的 Node Runtime 客户端。 |
 | [infrastructure/executors/browser/](../infrastructure/executors/browser) | 由 Runtime 启动和管理的任务浏览器执行器。 |
 
-`applications/engine-server` 内的 `server/` 放共享服务状态（`runtime.rs` 启动与恢复、`tools.rs` 工具
-装配、`controls.rs` 审批/容量/活动 turn 控制、`settings.rs` 配置读取）；`rpc/mod.rs` 把每个 JSON-RPC 方法交给对应域的薄路由文件，
-`stdio.rs` 负责传输帧；`server/context.rs` 定义组合根持有的三个切片：`EngineHandles` 是存储句柄，`SessionControls` 是活会话的控制状态，`HostConfig` 是启动配置与挂载的适配器。`hosts/` 放端宿主——任务浏览器、所选 Mac 窗口、配对设备与审批
-推送——各自监管自己的进程与状态，服务端只持有一个共享句柄；`turn/` 是一个 turn（入口、执行、收尾、历史、提示词
-装配、操作核对）；`task/` 是独立任务 worker；`interaction/` 是主会话入口；`scheduler/` 触发
-定时任务；`responsibility/` 是持久化的周期工作引擎——审阅后的计划、触发器与动作适配器、
-事件准入和共享运行 worker；`memory_worker.rs`、`ledger_writer.rs`、`memory_center.rs` 分别是
-后台记忆 worker、账本写入器和记忆中心的只读面。`jeeves-runtime` 拥有后台任务（`jobs.rs`、`jobs_buffer.rs`、`jobs_worktree.rs` 与 `job_delivery.rs`）：服务端只注入一个不透明的 execution-owner 句柄，并注册得到的 `JobRegistry`。它也拥有审批桥（`approval.rs`）：宿主注入审批出口与可选推送适配器，协议投递与设备传输仍留在 `applications/engine-server`。会话策略说明、权限视图与审批代理装配现在位于 `permissions.rs`；宿主只保留其副作用与通知扇出。启动恢复的时长解析与展示（`resume_timing.rs`）也归它所有，检查点驱动的续跑编排现已迁入 `jeeves-harness`，宿主通过 `ResumeHost` 提供能力。项目指令发现（`agents_md.rs`）、回合到账本投影（`ledger_writer.rs`）以及回合内的媒体能力推导与处理（`turn_capability.rs`、`turn_attachments.rs`、`turn_title.rs`）同样归它所有；调用方只传 home 路径或 `Chat` 句柄，不再传 `&Server`。编码任务工作树创建与 Git 检查点机制（`task_worktree.rs`、`task_git.rs`）也归它所有；宿主保留任务锁、协议视图与事件发布。阶段 4i 还把单写事件帧（`events.rs`）、回合上下文与可中断的前置步骤（`turn_context.rs`）、历史加载与折叠（`turn_history.rs`）、提示词装配（`turn_prompt.rs`）及共享上下文预算下沉到 `jeeves-runtime`；宿主用已有状态切片实现 `TurnStores`，`EventOutlet` 与 `EventSink` 同处该层。阶段 4j 将通用任务文件服务、复核快照、工作区根目录、渠道通知、人工核对与编码集成下沉到 `jeeves-runtime`，宿主仍负责协议视图、生命周期命令与事件发布。阶段 4k 将普通对话操作核对、任务输入声明、回合验收执行器、失败收尾、任务结算与共享的 `FinishedTurn` 结构下沉到 `TaskInputHost` 与 `SettlementHost` 之后；回合 ID 与重试出口也归 `jeeves-runtime`。 阶段 4l 将浏览器、桌面与审批推送宿主核心迁入 `jeeves-assistant`，JSON-RPC 宿主只保留进程侧适配。阶段 4m 将任务准入与恢复守卫、Git 检查点机制、持久交接重建、后台派发与等待轮询下沉到 `TaskHost` 与 `AssistantHost` 之后。`jeeves-harness` 拥有委派子代理循环（`subagent.rs`）；宿主通过 `SubagentHost` 注入工具组装与系统提示词文本。状态访问归 `jeeves-state` 所有：生产 SQL 在其类型化模块中，本 crate 只保留协议视图、凭据库事务与进程编排。阶段 4n 将完整回合执行迁入 `jeeves-harness`，通过 `TurnHost`/`TurnExecutionHost` 注入宿主能力；产品侧路由、回执、模型解析与研究能力检查仍由宿主提供。阶段 4o 将回合入口、首次执行、收尾、生命周期守卫及轮次驱动适配迁入同一端口之后。阶段 4p 将检查点对账与恢复迁入 `jeeves-harness`，工作台只保留启动门面。阶段 4q 将通用任务视图、历史查询与产物投影迁入 `jeeves-runtime::task_service`，人工任务生命周期命令仍留在宿主。`applications/engine-server/src/` 的非测试 Rust 源码现为 13,144 行。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
+`applications/engine-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 持有 `state.db` 的建议锁。`Server` 与全部产品实现位于 `jeeves-assistant::workbench`、engine crate 或 infrastructure crate；路由只解析协议参数、调用产品模块并包装响应，不持有业务状态。`applications/engine-server/src/` 的非测试 Rust 源码为 1,706 行。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
 
 ## crate 依赖图
 
