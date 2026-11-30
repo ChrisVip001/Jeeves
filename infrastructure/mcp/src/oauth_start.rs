@@ -1,10 +1,9 @@
 //! Resolve a human-facing OAuth start request to a configured connector target.
 
-use jeeves_connector::config::FeishuConfig;
 use std::path::{Path, PathBuf};
 
 pub enum Target {
-    Feishu(FeishuConfig),
+    Connector(Box<dyn jeeves_connector::authorizer::SignIn>),
     Mcp {
         home: PathBuf,
         name: String,
@@ -22,9 +21,7 @@ impl Target {
     /// once the provider has prepared it. Returns whether credentials were stored.
     pub async fn sign_in(self, home: &Path, ready: &(dyn Fn(&str) + Send + Sync)) -> bool {
         match self {
-            Self::Feishu(config) => jeeves_connector::feishu_oauth::login_with(&config, home, ready)
-                .await
-                .is_ok(),
+            Self::Connector(sign_in) => sign_in.run(home, ready).await,
             Self::Mcp { home, name, url } => {
                 let Ok(client) = reqwest::Client::builder()
                     .timeout(std::time::Duration::from_secs(15))
@@ -55,21 +52,12 @@ pub fn target(
     config_paths: impl IntoIterator<Item = PathBuf>,
 ) -> Result<Target, String> {
     if let Some(connector) = id.strip_prefix("connector:") {
-        let oauth = crate::manifest::builtin_auth(connector)
-            == Some(jeeves_protocol::ConnectorAuth::Oauth);
-        if !oauth {
-            return Err("this connector does not support OAuth initiation".into());
-        }
-    }
-    if id == "connector:feishu" {
-        let f = jeeves_connector::config::load(home)
-            .map_err(|_| "invalid connector configuration")?
-            .feishu
-            .ok_or("Feishu is not configured")?;
-        if f.identity() != Ok("user") || !https_url(&f.base_url) {
-            return Err("configure Feishu as a user with an HTTPS service URL first".into());
-        }
-        return Ok(Target::Feishu(f));
+        let declared =
+            crate::manifest::builtin_auth(connector) == Some(jeeves_protocol::ConnectorAuth::Oauth);
+        let authorizer = jeeves_connector::authorizer::authorizer(connector)
+            .filter(|_| declared)
+            .ok_or("this connector does not support OAuth initiation")?;
+        return authorizer.prepare(home).map(Target::Connector);
     }
     let name = id
         .strip_prefix("mcp:")
@@ -115,5 +103,29 @@ mod tests {
         ));
         assert!(target(home.path(), "mcp:y", paths).is_err());
         assert!(!https_url("https://name:secret@example.test/"));
+    }
+
+    #[test]
+    fn every_native_connector_declaring_oauth_has_an_authorizer() {
+        for entry in crate::manifest::catalog().entries.iter().filter(|e| {
+            e.setup == jeeves_protocol::ConnectorSetup::Builtin
+                && e.manifest.auth == Some(jeeves_protocol::ConnectorAuth::Oauth)
+        }) {
+            assert!(
+                jeeves_connector::authorizer::authorizer(&entry.id).is_some(),
+                "{} declares auth: oauth but has no registered Authorizer",
+                entry.id
+            );
+        }
+    }
+
+    #[test]
+    fn a_connector_without_oauth_is_refused_before_any_configuration_is_read() {
+        let home = tempfile::tempdir().unwrap();
+        for id in ["connector:email", "connector:calendar", "connector:unknown"] {
+            assert!(
+                matches!(target(home.path(), id, []), Err(e) if e.contains("does not support"))
+            );
+        }
     }
 }

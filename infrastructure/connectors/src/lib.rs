@@ -11,6 +11,7 @@
 //!   4. **Every live action asks.** The approval card names the recipients and a body
 //!      preview — a card that doesn't say what will happen is a card nobody can judge.
 
+pub mod authorizer;
 mod caldav_discovery;
 pub mod calendar;
 pub mod channels;
