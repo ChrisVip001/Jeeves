@@ -1,9 +1,10 @@
 //! The three state slices `Server` is made of: handles into the one store, the controls of the
 //! live conversation, and the host's configuration and adapters. Only the composition root
 //! holds all three; a module that needs one slice names it.
-use crate::{capability, hosts, lock, memory_worker, models, permissions, server};
+use crate::{capability, hosts, memory_worker, models, permissions, server};
 use jeeves_config::Settings;
 use jeeves_provider::Resolved;
+use jeeves_state::lock;
 use jeeves_state::{Chat, Episodes, Facts};
 use jeeves_tools::ToolRegistry;
 use sqlx::sqlite::SqlitePool;
@@ -116,7 +117,7 @@ pub struct HostConfig {
     /// persisted half comes from `settings.json`'s `writeAllowDirs` at startup.
     pub write_approved_dirs: Arc<Mutex<Vec<PathBuf>>>,
     /// MCP connections; ended politely (HTTP `DELETE`) when the stdio loop finishes.
-    pub mcp: Arc<server::mcp_live::McpLive>,
+    pub mcp: Arc<jeeves_mcp::live::McpLive>,
     pub tools: Arc<ToolRegistry>,
     /// Capability cards, cached in memory for 60 seconds each.
     pub capabilities: capability::Cards,

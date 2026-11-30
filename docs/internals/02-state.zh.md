@@ -4,7 +4,7 @@
 
 Jeeves 记住的一切都在一个 SQLite 文件里：`<home>/state.db`。本章讲它如何打开、schema 如何组织，以及查询契约。何时写入由服务端与记忆两章决定（[05-memory](05-memory.zh.md)、[06-app-server](06-app-server.zh.md)）。
 
-对客户端而言，数据库访问由 app-server 运行时负责。其他嵌入式运行时（CLI、调度器、MCP 服务）仍可能打开同一个文件，所以必须有 WAL 和连接级的锁等待。执行恢复由 app-server 里另一把操作系统级所有权锁（`lock.rs`）保护，不在本 crate 中。跨进程协调对话轮次不在提供范围内，见 [limitations](../limitations.zh.md)。
+对客户端而言，数据库访问由 app-server 运行时负责。其他嵌入式运行时（CLI、调度器、MCP 服务）仍可能打开同一个文件，所以必须有 WAL 和连接级的锁等待。执行恢复由另一把操作系统级所有权锁（`lock.rs`）保护。锁定义在本 crate，但只由受检的运行时入口获取，打开连接池时不会加锁。跨进程协调对话轮次不在提供范围内，见 [limitations](../limitations.zh.md)。
 
 ## 2.1 打开数据库
 

@@ -1,8 +1,11 @@
-//! Filesystem evidence and path confinement shared by workspace readers and writers.
+//! Filesystem evidence, path confinement and home-directory files (spills, traces, the size cap)
+//! shared by workspace readers and writers.
 mod paths;
+pub mod quota;
 pub mod spill;
 #[cfg(test)]
 mod spill_tests;
+pub mod trace;
 use anyhow::{Result, ensure};
 pub use paths::inside_workspace;
 use sha2::{Digest, Sha256};

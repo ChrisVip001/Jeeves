@@ -10,12 +10,12 @@ fn nested_files_are_counted_and_a_missing_directory_is_empty() {
     assert_eq!(dir_bytes(&dir.path().join("absent")), 0);
 }
 
-#[tokio::test]
-async fn the_cap_refuses_only_once_reached_and_zero_means_none() {
+#[test]
+fn the_cap_refuses_only_once_reached_and_zero_means_none() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("big"), vec![0u8; 1024 * 1024]).unwrap();
-    let refused = check(dir.path().to_path_buf(), 1).await.unwrap_err();
+    let refused = check(dir.path(), 1).unwrap_err();
     assert!(refused.contains("limit 1 MB"), "{refused}");
-    assert!(check(dir.path().to_path_buf(), 2).await.is_ok());
-    assert!(check(dir.path().to_path_buf(), 0).await.is_ok());
+    assert!(check(dir.path(), 2).is_ok());
+    assert!(check(dir.path(), 0).is_ok());
 }

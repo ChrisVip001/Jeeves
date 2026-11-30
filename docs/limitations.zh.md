@@ -62,7 +62,7 @@
   加内核级建议锁，锁按规范化后的数据库路径计。竞争的命令会明确报错：用现有运行时、停掉它，或换一个 `JEEVES_HOME`。
   不要删锁文件绕过持有者。这是本地协作式所有权，不是分布式租约，也不是工作区写隔离。
   `Server::boot(pool, settings)` 用于隔离嵌入，调用方必须独占该存储。
-  → `applications/engine-server/src/lock.rs`
+  → `infrastructure/storage/src/lock.rs`
 * **刻意** — 每个会话同一时刻只跑一轮：`turn/start` 先占会话，第二个调用方得到指明占用者的 `SESSION_BUSY`。
   这道门是进程内的。`turn/interrupt` 不占会话，总能进去。
   → `applications/engine-host/src/server/controls.rs`（`begin_turn`）
@@ -107,7 +107,7 @@
   → `infrastructure/storage/src/grants.rs`
   → `engine/runtime/src/approval.rs`
 * **部分完成** — `mcp.json`（或 `JEEVES_MCP_CONFIG`）变化后，MCP 服务器在回合之间重新连接，每次重建都会记录新增和移除的工具；进行中的回合沿用旧表。声明 `tools.listChanged` 的服务器在下一回合边界重新查询工具列表（没有空闲通知监听器）。新回合和新子智能体使用刷新过的连接器及 MCP 工具表。`JEEVES_EXEC_ALLOW` 和飞书后台续期配置仍需重启。
-  → `applications/engine-host/src/server/mcp_live.rs`
+  → `infrastructure/mcp/src/live.rs`
 * **刻意** — 溢出的命令输出只按时间清理（`spill/` 保留 7 天，启动时清理），不按容量配额。`JEEVES_HOME` 里其他东西都不轮转。
   → `infrastructure/tools/src/exec.rs`（`prune_spill`）
 * **刻意** — 后台命令走与前台相同的门。进程内输出环是 64 KiB（溢出丢最旧的字节并说明丢了多少）；输出同时流入

@@ -4,7 +4,7 @@ English | [简体中文](02-state.zh.md)
 
 Everything Jeeves remembers lives in one SQLite file, `<home>/state.db`. This chapter covers how it is opened, how the schema is organized, and the query contracts. When to write is decided by the server and memory chapters ([05-memory](05-memory.md), [06-app-server](06-app-server.md)).
 
-The app-server runtime owns database access for clients. Other embedded runtimes (CLI, scheduler, MCP server) can still open the same file, so WAL and a connection-level lock wait are required. Execution recovery is guarded by a separate OS ownership lock in app-server (`lock.rs`), not by this crate. Cross-process coordination of conversation turns is not provided; see [limitations](../limitations.md).
+The app-server runtime owns database access for clients. Other embedded runtimes (CLI, scheduler, MCP server) can still open the same file, so WAL and a connection-level lock wait are required. Execution recovery is guarded by a separate OS ownership lock (`lock.rs`). This crate defines it, but only checked runtime entry points acquire it; opening the pool does not. Cross-process coordination of conversation turns is not provided; see [limitations](../limitations.md).
 
 ## 2.1 Opening the database
 

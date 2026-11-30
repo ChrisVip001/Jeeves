@@ -25,10 +25,12 @@ pub mod config;
 pub mod connector_settings;
 pub mod connector_tools;
 mod evidence;
+pub mod live;
 pub mod manifest;
 pub mod oauth;
 pub mod oauth_start;
 pub mod renewal;
+pub mod search;
 pub mod server;
 pub mod transport;
 

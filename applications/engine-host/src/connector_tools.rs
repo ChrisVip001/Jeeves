@@ -9,7 +9,7 @@ impl ConnectorToolHost for crate::server::HostConfig {
     }
 
     fn config_paths(&self, home: &Path) -> Vec<PathBuf> {
-        crate::server::mcp_live::config_paths(home)
+        jeeves_mcp::live::config_paths(home)
     }
 
     fn remote_tool_names(&self, name: &str) -> Vec<String> {

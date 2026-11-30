@@ -72,7 +72,7 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 | [infrastructure/connectors/src/channels/](../infrastructure/connectors/src/channels) | 飞书、Telegram 适配器及 `runtime-client/` 下的 Node Runtime 客户端。 |
 | [integrations/browser/](../integrations/browser) | 由 Runtime 启动和管理的任务浏览器执行器。 |
 
-`applications/engine-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 持有 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余在 engine 或 infrastructure crate；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。`applications/engine-server/src/` 的非测试 Rust 源码为 1,725 行。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
+`applications/engine-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 重导出 `jeeves_state::lock` 中 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余在 engine 或 infrastructure crate；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。`applications/engine-server/src/` 的非测试 Rust 源码为 1,725 行。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
 
 ## crate 依赖图
 

@@ -3,7 +3,7 @@
 //! A turn snapshots its table when it starts, so a rebuild never changes a turn in flight.
 //! Rebuilds are announced on stderr with the tools added and removed; they are never silent.
 
-use jeeves_mcp::McpClient;
+use crate::McpClient;
 use jeeves_tools::ToolRegistry;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -23,11 +23,9 @@ pub fn fingerprint(home: &Path) -> String {
         .iter()
         .map(|path| {
             let mut contents = std::fs::read_to_string(path).unwrap_or_default();
-            if let Ok(config) = jeeves_mcp::config::Config::parse(&contents) {
+            if let Ok(config) = crate::config::Config::parse(&contents) {
                 for spec in config.servers {
-                    if let Some(file @ jeeves_mcp::manifest::ManifestSource::File(_)) =
-                        spec.manifest
-                    {
+                    if let Some(file @ crate::manifest::ManifestSource::File(_)) = spec.manifest {
                         let current = file.load(path.parent().unwrap_or(home));
                         contents.push('\0');
                         contents.push_str(
@@ -44,7 +42,7 @@ pub fn fingerprint(home: &Path) -> String {
 
 pub fn config_paths(home: &Path) -> Vec<std::path::PathBuf> {
     let extra = std::env::var_os("JEEVES_MCP_CONFIG");
-    jeeves_mcp::config::config_paths_for(home, extra.as_deref())
+    crate::config::config_paths_for(home, extra.as_deref())
 }
 
 /// `(added, removed)` between two name lists, each sorted.
@@ -247,7 +245,7 @@ for line in sys.stdin:
         let live = McpLive::new(McpClient::connect_home(home).await, home, &mut base);
         assert!(base.get("demo_ping").is_some());
         for enabled in [false, true] {
-            jeeves_mcp::config::edit(home, |cfg| {
+            crate::config::edit(home, |cfg| {
                 cfg.servers[0].tool_switches.insert("ping".into(), enabled);
                 Ok(())
             })

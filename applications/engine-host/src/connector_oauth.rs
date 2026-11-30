@@ -14,7 +14,7 @@ pub async fn start_connector_oauth(
     id: &str,
 ) -> Result<ConnectorOAuthStartResponse, String> {
     let home = host.home();
-    let paths = crate::server::mcp_live::config_paths(&home);
+    let paths = jeeves_mcp::live::config_paths(&home);
     let target = oauth_start::target(&home, id, paths)?;
     let lock = sessions.session_write_lock("connector-oauth");
     let guard = lock.try_lock_owned().map_err(

@@ -2,8 +2,8 @@
 //!
 //! The app-server runtime owns database access; browser, gateway, and SDK clients use
 //! JSON-RPC. Embedded runtimes can still be started in separate processes (CLI, scheduler,
-//! or MCP), so SQLite WAL and connection-level busy timeouts remain necessary. Production execution startup takes a shared OS ownership lock before recovery.
-//! Memory-only state users still rely on SQLite transactions; this crate does not acquire that lock.
+//! or MCP), so SQLite WAL and connection-level busy timeouts remain necessary. Production execution startup takes the OS ownership lock in `lock` before recovery.
+//! Memory-only state users still rely on SQLite transactions; this crate never acquires that lock itself.
 //!
 //! Layers:
 //!   * `db`        open / migrate
@@ -44,6 +44,7 @@ pub mod interactions;
 pub mod jobs;
 pub mod ledger;
 pub mod local_task;
+pub mod lock;
 pub mod mail_actions;
 pub mod model_calls;
 pub mod notices;
@@ -140,3 +141,6 @@ mod verification_tests;
 
 #[cfg(test)]
 mod admission_tests;
+
+#[cfg(test)]
+mod lock_tests;

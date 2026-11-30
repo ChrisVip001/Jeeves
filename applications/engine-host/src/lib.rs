@@ -18,7 +18,6 @@ pub mod extension;
 pub mod headless;
 pub mod host;
 pub mod hosts;
-pub mod lock;
 pub mod mcp_renewal;
 pub mod memory_center;
 mod memory_worker;
@@ -35,7 +34,6 @@ pub mod task;
 pub mod task_binding;
 pub mod task_dispatch;
 pub mod task_waits;
-mod trace;
 pub mod turn;
 mod turn_host;
 pub mod wake {
@@ -100,8 +98,8 @@ pub mod workbench {
         ActiveTurn, BuiltinTools, EventSink, FollowUp, Frame, MAIN_SESSION, Server,
         acknowledge_schedule, approval, attach_scheduler, builtin_tools, capability,
         connector_oauth, connector_settings, connector_tools, connector_wait, enabled_tools,
-        headless, hosts, ledger_writer, lock, main_session, mcp_renewal, memory_center, models,
-        narrow, open, resume, rpc_error, run_turn, server, submit_main, task, turn,
+        headless, hosts, ledger_writer, main_session, mcp_renewal, memory_center, models, narrow,
+        open, resume, rpc_error, run_turn, server, submit_main, task, turn,
     };
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::{handle, rpc};

@@ -40,6 +40,3 @@ pub(crate) use jeeves_engine_host::workbench::mcp_renewal;
 pub use stdio::run_stdio;
 
 mod stdio;
-
-#[cfg(test)]
-mod lock_tests;

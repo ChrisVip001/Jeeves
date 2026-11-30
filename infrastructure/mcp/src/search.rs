@@ -5,8 +5,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::{McpClient, config::ServerSpec};
 use anyhow::{Result, anyhow, ensure};
-use jeeves_mcp::{McpClient, config::ServerSpec};
 use jeeves_tools::Handler;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -38,7 +38,7 @@ struct State {
     retry_at: Option<Instant>,
 }
 
-pub(super) fn handler(home: &Path) -> Option<Handler> {
+pub fn handler(home: &Path) -> Option<Handler> {
     let enabled = std::env::var("JEEVES_SEARCH_MCP").unwrap_or_else(|_| "1".into());
     if matches!(enabled.trim(), "0" | "false" | "no") {
         return None;
@@ -239,5 +239,5 @@ fn render(text: &str, args: &Value) -> Result<Option<String>> {
 }
 
 #[cfg(test)]
-#[path = "search_mcp_tests.rs"]
+#[path = "search_tests.rs"]
 mod tests;

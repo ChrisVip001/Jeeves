@@ -285,7 +285,10 @@ impl Server {
     /// refused; reads, exports and cleanup keep working, so the owner can always make room.
     pub async fn home_capacity(&self) -> Result<(), String> {
         let settings = self.settings();
-        super::quota::check(settings.home, settings.home_max_mb).await
+        let (home, max_mb) = (settings.home, settings.home_max_mb);
+        tokio::task::spawn_blocking(move || jeeves_workspace::quota::check(&home, max_mb))
+            .await
+            .unwrap_or(Ok(()))
     }
 
     /// The steering channel of a running turn — what `turn/start` hands to the loop and what the

@@ -11,7 +11,7 @@ pub async fn run(server: crate::Server) {
     loop {
         let mut current = HashMap::new();
         let mut seen = HashSet::new();
-        for path in crate::server::mcp_live::config_paths(&home) {
+        for path in jeeves_mcp::live::config_paths(&home) {
             if !path.exists() {
                 continue;
             }

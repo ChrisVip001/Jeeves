@@ -88,7 +88,7 @@ sandbox for hostile commands.
   lock file to bypass an owner. This is local cooperative ownership, not a distributed lease or
   workspace write isolation. `Server::boot(pool, settings)` is for isolated embedding; its
   caller must own the store exclusively.
-  → `applications/engine-server/src/lock.rs`
+  → `infrastructure/storage/src/lock.rs`
 * **Deliberate** — One turn per session: `turn/start` claims the session first and a second
   caller gets `SESSION_BUSY` naming the holder. The gate is per process. `turn/interrupt`
   holds no session and always gets in.
@@ -151,7 +151,7 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   → `infrastructure/storage/src/grants.rs`
 * **Partial** — MCP servers are reconnected between turns when `mcp.json` (or `JEEVES_MCP_CONFIG`) changes,
   and each rebuild logs the tools added and removed; a turn in flight keeps its table. Servers advertising `tools.listChanged` have their list queried at the next turn boundary (no idle notification listener). Connector and MCP tools are refreshed for new turns and new subagents. `JEEVES_EXEC_ALLOW` and Feishu's background token renewer configuration still need a restart.
-  → `applications/engine-host/src/server/mcp_live.rs`
+  → `infrastructure/mcp/src/live.rs`
 * **Deliberate** — Spilled command output is cleaned by age only (`spill/` keeps 7 days,
   pruned at startup), not by a size quota. Nothing else in `JEEVES_HOME` is rotated.
   → `infrastructure/tools/src/exec.rs` (`prune_spill`)

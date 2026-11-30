@@ -8,7 +8,7 @@ English | [简体中文](06-app-server.zh.md)
 
 | Path | Owns |
 |---|---|
-| `applications/engine-server/src/` | `lib.rs` (re-exports and optional assistant wiring), `lock.rs` (advisory `state.db` ownership), `stdio.rs` (NDJSON framing), `rpc/` (thin per-domain parse–call–respond routes) |
+| `applications/engine-server/src/` | `lib.rs` (re-exports and optional assistant wiring), `lock.rs` (re-export of the advisory `state.db` ownership lock in `jeeves_state::lock`), `stdio.rs` (NDJSON framing), `rpc/` (thin per-domain parse–call–respond routes) |
 | `applications/engine-host/src/workbench_types.rs` | `Server` and its `EngineHandles` / `SessionControls` / `HostConfig` slices (`server/context.rs`); boot (`server/runtime.rs`), tool assembly and the event sink |
 | `engine/harness/src/` | turn entry, execution and round driver; subagent loop; checkpoint reconciliation and recovery |
 | `engine/runtime/src/` | jobs and bounded output ring, permissions, approval bridge, ledger writer, project-instruction discovery, waits, task service, resume timing |
@@ -37,7 +37,7 @@ Std locks are held only for a read-modify-write and never across an await. The p
 
 ### Boot order
 
-`open(settings)`: stack the saved `config/write` patch over the environment, `validate()` the result (a bad value refuses to start, naming the variable), `ensure_home`, acquire runtime ownership (`lock.rs`: a kernel advisory lock beside `state.db` plus an `app-server.lock` PID file; a second runtime on the same database is refused), open the pool, then `Server::boot_owned`. `boot` (no lock) is for embedders and tests that exclusively own their store.
+`open(settings)`: stack the saved `config/write` patch over the environment, `validate()` the result (a bad value refuses to start, naming the variable), `ensure_home`, acquire runtime ownership (`jeeves_state::lock`: a kernel advisory lock beside `state.db` plus an `app-server.lock` PID file; a second runtime on the same database is refused), open the pool, then `Server::boot_owned`. `boot` (no lock) is for embedders and tests that exclusively own their store.
 
 `boot_owned`, in dependency order: apply the active model profile, resolve the provider (failure is logged, not fatal), seed default skills, build the tool table, load session policies, attach the mutation gate, build the stores, register `todo_write` and `delegate_task`, run `restore_tasks`, start completion delivery. The memory worker is attached by the process (`attach_memory_worker`, called by the CLI), not by `open`, so evals stay deterministic; without a worker `finalize_turn` consolidates inline.
 
@@ -205,7 +205,7 @@ Invariants: `entries_for_turn` and `payload_text` decode the same rows, so a spi
 
 ## Observation files
 
-`trace.rs` appends one JSON line per turn to `<home>/traces/<local date>.jsonl`: `meta` plus flat fields for `jq` (`tools[]`, `retries`, `tokens` with estimated and observed input and the turn budget, `history` turns total/kept/compacted, `steps`, `continues`, `unfinished`). The usage ledger is in `state.db`. A failed write logs to stderr and never panics or fails the turn.
+`jeeves_workspace::trace` appends one JSON line per turn to `<home>/traces/<local date>.jsonl`: `meta` plus flat fields for `jq` (`tools[]`, `retries`, `tokens` with estimated and observed input and the turn budget, `history` turns total/kept/compacted, `steps`, `continues`, `unfinished`). The usage ledger is in `state.db`. A failed write logs to stderr and never panics or fails the turn.
 
 ## Where to change
 

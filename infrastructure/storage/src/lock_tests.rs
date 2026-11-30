@@ -3,7 +3,7 @@
 //! Liveness is judged by "spawn a child that exits immediately and take its pid" — that pid is certainly
 //! dead, and will not collide with a real long-lived process on the test machine.
 
-use super::lock;
+use crate::lock;
 use std::io::Write;
 
 fn temp_home() -> tempfile::TempDir {

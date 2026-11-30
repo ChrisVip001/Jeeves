@@ -292,7 +292,7 @@ impl TurnHost for Server {
     }
 
     fn trace(&self, value: serde_json::Value) {
-        crate::trace::record_turn(&self.home(), &value);
+        jeeves_workspace::trace::record_turn(&self.home(), &value);
     }
 
     fn completion_flush<'a>(&'a self) -> BoxFuture<'a, ()> {

@@ -1,1 +1,1 @@
-pub use jeeves_engine_host::workbench::lock::*;
+pub use jeeves_state::lock::*;

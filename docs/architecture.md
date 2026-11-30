@@ -83,7 +83,7 @@ Cargo, Go and npm use their workspace or module manifests at the repository root
 | [infrastructure/connectors/src/channels/](../infrastructure/connectors/src/channels) | Feishu and Telegram adapters and their Node Runtime client in `runtime-client/`. |
 | [integrations/browser/](../integrations/browser) | Task browser worker launched and supervised by the Runtime. |
 
-Inside `applications/engine-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` holding the advisory state lock. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in engine or infrastructure crates; routes parse protocol params, call those modules and wrap the response without holding business state. Non-test Rust source under `applications/engine-server/src/` is 1,725 lines. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
+Inside `applications/engine-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` re-exporting the advisory state lock from `jeeves_state::lock`. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in engine or infrastructure crates; routes parse protocol params, call those modules and wrap the response without holding business state. Non-test Rust source under `applications/engine-server/src/` is 1,725 lines. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
 
 ## Crate dependency graph
 

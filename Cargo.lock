@@ -1626,6 +1626,7 @@ name = "jeeves-mcp"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "jeeves-config",
  "jeeves-connector",
  "jeeves-protocol",
@@ -1848,6 +1849,7 @@ version = "0.18.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "serde_json",
  "sha2",
  "tempfile",
 ]

@@ -5,8 +5,9 @@ use jeeves_tools::ToolRegistry;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use crate::{Server, lock};
+use crate::Server;
 use jeeves_runtime::jobs::{self, ExecutionOwner};
+use jeeves_state::lock;
 
 impl Server {
     /// The environment handed to handlers when executing tools. **Constructed in exactly one place**
@@ -93,7 +94,7 @@ pub async fn builtin_tools(
         settings.browser.clone(),
     )
     .await;
-    let primary = super::search_mcp::handler(&settings.home);
+    let primary = jeeves_mcp::search::handler(&settings.home);
     let search_enabled = primary.is_some();
     let mut tools = jeeves_tools::handlers::build_default_with_web(primary);
     if browser.available() {

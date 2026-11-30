@@ -1,7 +1,5 @@
 use super::context::{EngineHandles, HostConfig, SessionControls};
-use crate::{
-    BuiltinTools, EventSink, Server, builtin_tools, lock, memory_worker, models, resources,
-};
+use crate::{BuiltinTools, EventSink, Server, builtin_tools, memory_worker, models, resources};
 use anyhow::Result;
 use jeeves_config::Settings;
 use jeeves_harness::subagent::{Delegated, SubagentHost};
@@ -15,7 +13,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use tokio::sync::Mutex as AsyncMutex;
 
 struct RuntimeSubagentHost {
-    mcp: Arc<super::mcp_live::McpLive>,
+    mcp: Arc<jeeves_mcp::live::McpLive>,
 }
 
 impl SubagentHost for RuntimeSubagentHost {
@@ -114,7 +112,7 @@ impl Server {
     async fn boot_owned(
         pool: SqlitePool,
         mut settings: Settings,
-        execution_owner: Option<Arc<lock::DaemonLock>>,
+        execution_owner: Option<Arc<jeeves_state::lock::DaemonLock>>,
         configure: impl FnOnce(&mut Self),
     ) -> Self {
         if let Err(error) = jeeves_state::db::interrupt_in_flight_requests(&pool).await {
@@ -237,9 +235,7 @@ impl Server {
             write_approved_dirs,
             mcp,
         } = builtin;
-        let mcp = Arc::new(crate::server::mcp_live::McpLive::new(
-            mcp, &boot_home, &mut tools,
-        ));
+        let mcp = Arc::new(jeeves_mcp::live::McpLive::new(mcp, &boot_home, &mut tools));
         let permissions = crate::permissions::load(pool.clone()).await;
         tools.set_execution_policy(permissions.clone());
         tools.set_resources(Arc::new(resources::Mutations::default()));
@@ -550,7 +546,8 @@ pub async fn open_with(settings: &Settings, configure: impl FnOnce(&mut Server))
     }
 
     settings.ensure_home()?;
-    let ownership = Arc::new(lock::acquire(&settings.home).map_err(anyhow::Error::msg)?);
+    let ownership =
+        Arc::new(jeeves_state::lock::acquire(&settings.home).map_err(anyhow::Error::msg)?);
     let pool = jeeves_state::open(&settings.home.join("state.db")).await?;
     Ok(Server::boot_owned(pool, settings, Some(ownership), configure).await)
 }

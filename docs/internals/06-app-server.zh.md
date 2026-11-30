@@ -8,7 +8,7 @@
 
 | 路径 | 负责 |
 |---|---|
-| `applications/engine-server/src/` | `lib.rs`（重导出与可选助理接线）、`lock.rs`（`state.db` 所有权锁）、`stdio.rs`（NDJSON 分帧）、`rpc/`（按域的薄解析—调用—响应路由） |
+| `applications/engine-server/src/` | `lib.rs`（重导出与可选助理接线）、`lock.rs`（重导出 `jeeves_state::lock` 中的 `state.db` 所有权锁）、`stdio.rs`（NDJSON 分帧）、`rpc/`（按域的薄解析—调用—响应路由） |
 | `applications/engine-host/src/workbench_types.rs` | `Server` 及其 `EngineHandles` / `SessionControls` / `HostConfig` 切片（`server/context.rs`）；启动（`server/runtime.rs`）、工具装配与事件出口 |
 | `engine/harness/src/` | 轮入口、执行与回合驱动；子代理循环；检查点对账与恢复 |
 | `engine/runtime/src/` | 后台作业与有界输出环、权限、批准桥、账本写入、项目约定发现、等待、任务服务、恢复时长 |
@@ -37,7 +37,7 @@ std 锁只守一次读改写，绝不跨 await。每会话写段锁覆盖历史�
 
 ### 启动顺序
 
-`open(settings)`：把已保存的 `config/write` 补丁叠在环境变量之上，对最终值 `validate()`（坏值拒绝启动并点名变量），`ensure_home`，取得运行时所有权（`lock.rs`：`state.db` 旁的内核咨询锁加 `app-server.lock` PID 文件；同一数据库的第二个运行时被拒绝），打开连接池，再 `Server::boot_owned`。`boot`（不加锁）供独占自己存储的嵌入方与测试使用。
+`open(settings)`：把已保存的 `config/write` 补丁叠在环境变量之上，对最终值 `validate()`（坏值拒绝启动并点名变量），`ensure_home`，取得运行时所有权（`jeeves_state::lock`：`state.db` 旁的内核咨询锁加 `app-server.lock` PID 文件；同一数据库的第二个运行时被拒绝），打开连接池，再 `Server::boot_owned`。`boot`（不加锁）供独占自己存储的嵌入方与测试使用。
 
 `boot_owned` 按依赖顺序：应用活动模型档案，解析 provider（失败只记日志，不致命），写入默认 skill，构建工具表，加载会话策略，挂上变更闸门，构建各存储，注册 `todo_write` 与 `delegate_task`，执行 `restore_tasks`，启动完成通知投递。记忆 worker 由进程挂接（CLI 调 `attach_memory_worker`），不由 `open` 挂接，使 eval 保持确定；没有 worker 时 `finalize_turn` 内联整理。
 
@@ -205,7 +205,7 @@ tail   = 时钟（按天）· 能力缺口 · 能力使用说明 · todo · 记�
 
 ## 观测文件
 
-`trace.rs` 每轮向 `<home>/traces/<本地日期>.jsonl` 追加一行 JSON：`meta` 加供 `jq` 使用的平铺字段（`tools[]`、`retries`、含估算与实测输入及轮预算的 `tokens`、`history` 的总轮数/保留轮数/是否压缩、`steps`、`continues`、`unfinished`）。用量账本在 `state.db`。写失败只记 stderr，从不 panic、也不让轮失败。
+`jeeves_workspace::trace` 每轮向 `<home>/traces/<本地日期>.jsonl` 追加一行 JSON：`meta` 加供 `jq` 使用的平铺字段（`tools[]`、`retries`、含估算与实测输入及轮预算的 `tokens`、`history` 的总轮数/保留轮数/是否压缩、`steps`、`continues`、`unfinished`）。用量账本在 `state.db`。写失败只记 stderr，从不 panic、也不让轮失败。
 
 ## 修改入口
 
