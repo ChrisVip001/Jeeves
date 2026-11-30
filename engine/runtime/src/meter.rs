@@ -62,24 +62,14 @@ struct Transport {
 impl jeeves_provider::attempts::Journal for Transport {
     fn dispatch(&self) -> jeeves_provider::attempts::Receipt<'_, i64> {
         Box::pin(async {
-            sqlx::query_scalar("INSERT INTO model_attempts(request_id) VALUES(?) RETURNING id")
-                .bind(self.request)
-                .fetch_one(&self.pool)
+            jeeves_state::model_calls::begin_attempt(&self.pool, self.request)
                 .await
                 .map_err(db_error)
         })
     }
     fn received(&self, id: i64, status: Option<u16>) -> jeeves_provider::attempts::Receipt<'_, ()> {
         Box::pin(async move {
-            sqlx::query("UPDATE model_attempts SET transport_state=?,http_status=? WHERE id=?")
-                .bind(if status.is_some() {
-                    "response"
-                } else {
-                    "network_error"
-                })
-                .bind(status.map(i64::from))
-                .bind(id)
-                .execute(&self.pool)
+            jeeves_state::model_calls::attempt_received(&self.pool, id, status)
                 .await
                 .map_err(db_error)?;
             Ok(())
@@ -110,8 +100,7 @@ impl Drop for PendingRequest {
             let pool = self.pool.clone();
             let id = self.id;
             tokio::spawn(async move {
-                if let Err(error) = sqlx::query("UPDATE model_requests SET termination='interrupted' WHERE id=? AND termination='in_flight'")
-                    .bind(id).execute(&pool).await {
+                if let Err(error) = jeeves_state::model_calls::interrupt_request(&pool, id).await {
                     eprintln!("(jeeves) interrupted model request could not be closed: {error}");
                 }
             });
@@ -143,15 +132,21 @@ impl Meter {
     ) -> Result<CreateResponse, ProviderError> {
         self.inner.validate_continuation(&request)?;
         self.charge_reported().await?;
-        let id: i64 = sqlx::query_scalar(
-            "INSERT INTO model_requests(session_id,turn_id,task_id,run_id,round_id,purpose,provider,model,logical_request_id)
-             VALUES(?,?,COALESCE(?,(SELECT task_id FROM task_runs WHERE id=?)),?,(SELECT round_id FROM turn_checkpoints WHERE turn_id=? AND run_id IS ? AND ?='execution'),?,?,?,?)
-             RETURNING id"
-        ).bind(&self.session).bind(&self.turn).bind(&self.task).bind(&self.run).bind(&self.run)
-         .bind(&self.turn).bind(&self.run).bind(self.purpose)
-         .bind(self.purpose).bind(&self.provider).bind(&request.model)
-         .bind(FIRST_TARGET.try_with(std::cell::Cell::get).ok().flatten())
-         .fetch_one(&self.pool).await.map_err(db_error)?;
+        let id = jeeves_state::model_calls::open_request(
+            &self.pool,
+            &jeeves_state::model_calls::RequestOwner {
+                session: &self.session,
+                turn: &self.turn,
+                task: self.task.as_deref(),
+                run: self.run.as_deref(),
+                purpose: self.purpose,
+                provider: &self.provider,
+                model: &request.model,
+                logical_request_id: FIRST_TARGET.try_with(std::cell::Cell::get).ok().flatten(),
+            },
+        )
+        .await
+        .map_err(db_error)?;
         let _ = FIRST_TARGET.try_with(|first| {
             if first.get().is_none() {
                 first.set(Some(id));
@@ -183,10 +178,20 @@ impl Meter {
             Ok(r) => serde_json::to_value(r.stop_reason).expect("stop reason is an enum"),
             Err(_) => serde_json::Value::String("failed".into()),
         };
-        sqlx::query("UPDATE model_requests SET termination=?,input_tokens=?,output_tokens=?,cache_read=?,cache_creation=? WHERE id=? AND termination='in_flight'")
-            .bind(termination.as_str()).bind(usage.map(|u|u.input_tokens)).bind(usage.map(|u|u.output_tokens))
-            .bind(usage.map(|u|u.cache_read_input_tokens)).bind(usage.map(|u|u.cache_creation_input_tokens))
-            .bind(id).execute(&self.pool).await.map_err(db_error)?;
+        let reported = usage.map(|u| jeeves_state::model_calls::ReportedUsage {
+            input_tokens: u.input_tokens,
+            output_tokens: u.output_tokens,
+            cache_read: u.cache_read_input_tokens,
+            cache_creation: u.cache_creation_input_tokens,
+        });
+        jeeves_state::model_calls::finish_request(
+            &self.pool,
+            id,
+            termination.as_str(),
+            reported.as_ref(),
+        )
+        .await
+        .map_err(db_error)?;
         pending.finished = true;
         self.charge_reported().await?;
         result

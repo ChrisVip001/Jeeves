@@ -44,6 +44,7 @@ pub mod interactions;
 pub mod jobs;
 pub mod ledger;
 pub mod mail_actions;
+pub mod model_calls;
 pub mod notices;
 pub mod operations;
 pub mod plans;

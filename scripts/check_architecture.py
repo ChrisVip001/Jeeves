@@ -193,6 +193,14 @@ def check_host_exports() -> None:
             )
 
 
+# Files that own a database other than state.db, so their SQL cannot live in jeeves-state.
+SQL_PRIVATE_DB = {
+    "applications/engine-local/src/store.rs": "standalone Engine runs.sqlite and receiver inbox",
+    "infrastructure/connectors/src/channels/lark_inbox.rs": "Lark channel's own inbox database",
+    "infrastructure/tools/src/code_map.rs": "throwaway in-memory FTS index, no persistent state",
+}
+
+
 def check_sql_baseline() -> None:
     """Raw SQL belongs in jeeves-state. Outside it the count may only go down.
 
@@ -206,6 +214,8 @@ def check_sql_baseline() -> None:
         for src in sorted((ROOT / root).rglob("*.rs")):
             path = rel(src)
             if "/target/" in path or path.startswith("infrastructure/storage/"):
+                continue
+            if path in SQL_PRIVATE_DB:
                 continue
             if src.name.endswith(("tests.rs", "_test.rs")) or "/tests/" in path:
                 continue

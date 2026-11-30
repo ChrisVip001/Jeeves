@@ -3,9 +3,5 @@
   "applications/engine-local/src/general/approval.rs": 1,
   "applications/engine-local/src/general/execution.rs": 1,
   "applications/engine-local/src/general/mod.rs": 2,
-  "applications/engine-local/src/store.rs": 12,
-  "capabilities/research-pack/src/evidence_scope.rs": 6,
-  "engine/runtime/src/meter.rs": 5,
-  "infrastructure/connectors/src/channels/lark_inbox.rs": 11,
-  "infrastructure/tools/src/code_map.rs": 3
+  "capabilities/research-pack/src/evidence_scope.rs": 6
 }
