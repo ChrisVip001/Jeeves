@@ -25,8 +25,8 @@ pub use jeeves_engine_host::workbench::{
     MAIN_SESSION, acknowledge_schedule, main_session, open, submit_main,
 };
 pub use jeeves_engine_host::workbench::{
-    capability, connector_settings, connector_tools, connector_wait, hosts, memory_center, models,
-    resume, rpc_error, task, turn,
+    capability, connector_settings, connector_tools, hosts, memory_center, models, resume,
+    rpc_error, task, turn,
 };
 #[cfg(feature = "assistant")]
 pub async fn open(settings: &jeeves_config::Settings) -> anyhow::Result<Server> {

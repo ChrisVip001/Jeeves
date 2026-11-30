@@ -4,5 +4,5 @@ use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::waits::Wake;
 
 pub fn arm(server: Server, sink: Box<dyn EventOutlet>, wait: Wake) {
-    crate::task_waits::arm(Box::new(server), sink, wait);
+    jeeves_runtime::task_waits::arm(Box::new(server), sink, wait);
 }

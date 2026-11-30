@@ -1,4 +1,4 @@
-//! Workers for human-authorized tasks; the worker loop lives in `crate::task_dispatch`.
+//! Workers for human-authorized tasks; the worker loop lives in `jeeves_runtime::task_workers`.
 #[cfg(test)]
 use crate::EventSink;
 use crate::Server;
@@ -8,16 +8,16 @@ use jeeves_state::dispatch::TaskDispatch;
 
 #[cfg(test)]
 pub fn slot_lock_name(slot: usize) -> String {
-    crate::task_dispatch::slot_lock_name(slot)
+    jeeves_runtime::task_workers::slot_lock_name(slot)
 }
 
 #[cfg(test)]
 pub async fn sweep(server: &Server, sink: &EventSink) {
-    crate::task_dispatch::sweep(server, sink).await
+    jeeves_runtime::task_workers::sweep(server, sink).await
 }
 
 pub fn kick(server: Server, sink: Box<dyn EventOutlet>) {
-    crate::task_dispatch::kick(Box::new(server), sink)
+    jeeves_runtime::task_workers::kick(Box::new(server), sink)
 }
 
 /// Progress is measured context, never authorization or an instruction to change a task.

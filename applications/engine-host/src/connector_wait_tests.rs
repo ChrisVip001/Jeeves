@@ -1,9 +1,8 @@
 //! Read-only polling for explicitly opted-in task input conditions.
 
-#[cfg(test)]
 mod tests {
-    use crate::connector_wait::{calendar_candidate, kind};
     use chrono::{DateTime, Duration, Utc};
+    use jeeves_connector::input_wait::{calendar_candidate, kind};
     use jeeves_state::external_waits::ExternalWaits;
     use serde_json::json;
     #[test]

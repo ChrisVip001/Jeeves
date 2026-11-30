@@ -1,10 +1,48 @@
 //! Workers for human-authorized tasks (`JEEVES_TASK_WORKERS`, default 1); conversational turns keep
 //! their own context. Each running task holds a lease that a heartbeat renews; a lease that stops
 //! being renewed is swept exactly once.
-use crate::host::AssistantHost;
-use jeeves_protocol::TurnStartParams;
-use jeeves_runtime::{events::EventOutlet, turn_lifecycle::new_turn_id};
-use jeeves_state::dispatch::{DispatchOutcome, DispatchRow, TaskDispatch};
+use crate::{
+    events::EventOutlet, task_host::TaskHost, turn_host::BoxFuture, turn_lifecycle::new_turn_id,
+    waits::Wake,
+};
+use jeeves_protocol::{ErrorObject, TurnStartParams};
+use jeeves_state::{
+    CheckpointRow,
+    dispatch::{DispatchOutcome, DispatchRow, TaskDispatch},
+    external_waits::InputCondition,
+};
+use serde_json::Value;
+
+/// What the background task workers and wait pollers need from the process that hosts them.
+pub trait TaskWorkerHost: TaskHost + Send + Sync + 'static {
+    fn clone_worker_host(&self) -> Box<dyn TaskWorkerHost>;
+    /// How many workers may run tasks at once (`JEEVES_TASK_WORKERS`).
+    fn task_workers(&self) -> i32;
+    /// Workers stop claiming tasks while no model is configured.
+    fn has_model(&self) -> bool;
+    fn create_session<'a>(
+        &'a self,
+        session: &'a str,
+        title: &'a str,
+        cwd: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), String>>;
+    fn bind_task(&self, session: &str, owner: &str) -> Result<(), String>;
+    fn execute_task_turn<'a>(
+        &'a self,
+        params: TurnStartParams,
+        sink: &'a dyn EventOutlet,
+        row: &'a DispatchRow,
+        owner: &'a str,
+    ) -> BoxFuture<'a, Result<(), ErrorObject>>;
+    fn schedule_resume(&self, sink: &dyn EventOutlet, row: CheckpointRow);
+    fn resume_checkpoint(&self, row: CheckpointRow, waiting: Option<Wake>) -> BoxFuture<'_, bool>;
+    /// Reads the outside world for an input condition. `None` when no connector serves this
+    /// source and event; otherwise the event payload that arrived, if any.
+    fn observe_input<'a>(
+        &'a self,
+        condition: &'a InputCondition,
+    ) -> BoxFuture<'a, Option<anyhow::Result<Option<Value>>>>;
+}
 
 /// How long a lease lives without a heartbeat, and how often the heartbeat fires.
 const LEASE_TTL_SECS: i64 = 30;
@@ -48,7 +86,7 @@ impl Drop for Heartbeat {
 
 /// Take away every lease that stopped being renewed. A task with a checkpoint resumes once; one
 /// without needs a human. Never silent: each is a stderr line and a task event.
-pub async fn sweep(host: &dyn AssistantHost, sink: &dyn EventOutlet) {
+pub async fn sweep(host: &dyn TaskWorkerHost, sink: &dyn EventOutlet) {
     let queue = TaskDispatch::new(host.pool().clone());
     let expired = match queue.expire_stale().await {
         Ok(rows) => rows,
@@ -77,15 +115,15 @@ pub async fn sweep(host: &dyn AssistantHost, sink: &dyn EventOutlet) {
     }
 }
 
-pub fn kick(host: Box<dyn AssistantHost>, sink: Box<dyn EventOutlet>) {
-    let workers = host.settings().task_workers.clamp(1, 8) as usize;
+pub fn kick(host: Box<dyn TaskWorkerHost>, sink: Box<dyn EventOutlet>) {
+    let workers = host.task_workers().clamp(1, 8) as usize;
     for slot in 0..workers {
-        spawn_worker(host.clone_host(), sink.clone_box(), slot, workers);
+        spawn_worker(host.clone_worker_host(), sink.clone_box(), slot, workers);
     }
 }
 
 fn spawn_worker(
-    host: Box<dyn AssistantHost>,
+    host: Box<dyn TaskWorkerHost>,
     sink: Box<dyn EventOutlet>,
     slot: usize,
     workers: usize,
@@ -95,7 +133,7 @@ fn spawn_worker(
         let _worker = lock.lock().await;
         let queue = TaskDispatch::new(host.pool().clone());
         loop {
-            if host.resolved().is_none() {
+            if !host.has_model() {
                 return;
             }
             sweep(&*host, &*sink).await;

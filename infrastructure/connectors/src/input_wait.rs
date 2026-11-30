@@ -1,11 +1,10 @@
-//! Read-only polling for explicitly opted-in task input conditions. It can only release
-//! an existing durable wait, never create a task, send mail or widen permissions.
-mod rpc;
-use crate::host::AssistantHost;
+//! Read-only polling for explicitly opted-in task input conditions. It only observes the
+//! mailbox or calendar; releasing the durable wait is the runtime's job.
 use anyhow::{Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use jeeves_state::external_waits::{ExternalWaits, InputCondition};
 use serde_json::{Value, json};
+use std::path::Path;
 
 pub enum ConnectorWait {
     Email,
@@ -21,7 +20,7 @@ pub fn kind(source: &str, key: &str) -> Option<ConnectorWait> {
 }
 
 pub fn calendar_candidate(
-    events: &[jeeves_connector::calendar::CalendarEvent],
+    events: &[crate::calendar::CalendarEvent],
     now: DateTime<Utc>,
 ) -> Option<Value> {
     let end = now + Duration::minutes(15);
@@ -38,19 +37,20 @@ pub fn calendar_candidate(
         .map(|(start, uid)| json!({"uid":uid,"start":start.to_rfc3339()}))
 }
 
-pub async fn poll<H: AssistantHost + ?Sized>(
-    host: &H,
+/// The payload of a new matching event, if one arrived. At most two polls run at once; a poll
+/// that finds both slots taken observes nothing this round.
+pub async fn observe(
+    home: &Path,
     rows: &ExternalWaits,
     condition: &InputCondition,
     kind: ConnectorWait,
-) -> Result<bool> {
+) -> Result<Option<Value>> {
     static POLLS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     let Ok(_permit) = POLLS.try_acquire() else {
-        return Ok(false);
+        return Ok(None);
     };
-    let home = host.home();
-    let config = jeeves_connector::config::load(&home)?;
-    let data = match kind {
+    let config = crate::config::load(home)?;
+    Ok(match kind {
         ConnectorWait::Email => {
             let config = config.email.context("email is not configured")?;
             let digest = jeeves_state::ledger::digest_of(
@@ -71,7 +71,7 @@ pub async fn poll<H: AssistantHost + ?Sized>(
             } else {
                 None
             };
-            let observed = jeeves_connector::email::poll_inbox(&home, &config, cursor).await?;
+            let observed = crate::email::poll_inbox(home, &config, cursor).await?;
             if cursor.is_none() {
                 rows.establish_mail_cursor(
                     &condition.condition_id,
@@ -110,8 +110,8 @@ pub async fn poll<H: AssistantHost + ?Sized>(
                     .await?;
             }
             let now = Utc::now();
-            let events = jeeves_connector::calendar::read_events(
-                &home,
+            let events = crate::calendar::read_events(
+                home,
                 &config,
                 now,
                 now + Duration::minutes(15),
@@ -120,38 +120,5 @@ pub async fn poll<H: AssistantHost + ?Sized>(
             .await?;
             calendar_candidate(&events, now)
         }
-    };
-    let Some(data) = data else {
-        return Ok(false);
-    };
-    let event =
-        jeeves_state::ledger::digest_of(format!("{}:{}", condition.condition_id, data).as_bytes());
-    let lock = host.session_write_lock(&format!("task-control:{}", condition.task_id));
-    let _guard = lock.lock().await;
-    let task = host
-        .tasks()
-        .get(&condition.task_id)
-        .await?
-        .context("task is unavailable")?;
-    if task.status != jeeves_state::TaskStatus::Suspended
-        || task.suspend_reason.as_deref() != Some(jeeves_state::external_waits::INPUT_WAIT_REASON)
-    {
-        return Ok(false);
-    }
-    let fresh = rows
-        .signal(
-            &condition.condition_id,
-            &condition.source,
-            &condition.event_key,
-            &event,
-            &data.to_string(),
-        )
-        .await?;
-    if fresh {
-        eprintln!(
-            "(jeeves) task {}: authorized connector input arrived",
-            condition.task_id
-        );
-    }
-    Ok(fresh)
+    })
 }

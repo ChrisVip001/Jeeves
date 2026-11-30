@@ -151,7 +151,7 @@ impl jeeves_runtime::task_host::TaskHost for Server {
 
 impl jeeves_runtime::task_inputs::TaskInputHost for Server {
     fn is_supported_connector_wait(&self, source: &str, event_key: &str) -> bool {
-        crate::connector_wait::kind(source, event_key).is_some()
+        jeeves_connector::input_wait::kind(source, event_key).is_some()
     }
 
     fn task_view<'a>(

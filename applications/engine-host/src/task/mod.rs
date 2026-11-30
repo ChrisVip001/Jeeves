@@ -58,7 +58,9 @@ pub async fn publish_state(
     if row.status == TaskStatus::Done {
         let queue = jeeves_state::dispatch::TaskDispatch::new(server.engine.pool.clone());
         match queue.has_ready_dependents(&row.id).await {
-            Ok(true) => crate::task_dispatch::kick(Box::new(server.clone()), sink.clone_box()),
+            Ok(true) => {
+                jeeves_runtime::task_workers::kick(Box::new(server.clone()), sink.clone_box())
+            }
             Ok(false) => (),
             Err(error) => {
                 eprintln!("(jeeves) task {}: dependent lookup failed: {error}", row.id)

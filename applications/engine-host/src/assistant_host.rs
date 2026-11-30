@@ -106,28 +106,6 @@ impl AssistantHost for Server {
             .collect()
     }
 
-    fn create_session<'a>(
-        &'a self,
-        session: &'a str,
-        title: &'a str,
-        cwd: Option<&'a str>,
-    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
-        Box::pin(async move {
-            self.engine
-                .chat
-                .create_session(session, Some(title), cwd)
-                .await
-                .map_err(|error| error.to_string())
-        })
-    }
-
-    fn bind_task(&self, session: &str, owner: &str) -> Result<(), String> {
-        self.host
-            .permissions
-            .bind_task(session, owner)
-            .map_err(|error| error.to_string())
-    }
-
     fn session_cwd<'a>(
         &'a self,
         session: &'a str,
@@ -198,24 +176,6 @@ impl AssistantHost for Server {
 
     fn clear_pending_approval(&self, key: &str) -> Vec<String> {
         self.sessions.approvals.drop_turn(key)
-    }
-
-    fn execute_task_turn<'a>(
-        &'a self,
-        params: jeeves_protocol::TurnStartParams,
-        sink: &'a dyn EventOutlet,
-        row: &'a jeeves_state::dispatch::DispatchRow,
-        owner: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Result<(), ErrorObject>> + Send + 'a>> {
-        Box::pin(async move {
-            crate::turn::execute_turn(self, params, sink, crate::turn::Origin::Task(row, owner))
-                .await
-                .map(|_| ())
-        })
-    }
-
-    fn schedule_resume(&self, sink: &dyn EventOutlet, row: jeeves_state::CheckpointRow) {
-        crate::resume::schedule_resume(self, sink, row);
     }
 
     fn task_view<'a>(
@@ -300,7 +260,7 @@ impl AssistantHost for Server {
     }
 
     fn kick_dispatch(&self, sink: &dyn EventOutlet) {
-        crate::task_dispatch::kick(Box::new(self.clone()), sink.clone_box());
+        jeeves_runtime::task_workers::kick(Box::new(self.clone()), sink.clone_box());
     }
 
     fn chat(&self) -> &jeeves_state::Chat {

@@ -10,7 +10,6 @@ pub mod completion_delivery {
 pub mod connector_oauth;
 pub mod connector_settings;
 pub mod connector_tools;
-pub mod connector_wait;
 mod edit_check_host;
 pub mod error;
 pub mod extension;
@@ -30,14 +29,15 @@ mod run_route;
 pub mod secrets;
 pub mod server;
 pub mod task;
-pub mod task_dispatch;
-pub mod task_waits;
 pub mod turn;
 mod turn_host;
 pub mod wake {
     pub use jeeves_runtime::waits::Wake;
 }
+#[cfg(test)]
+mod connector_wait_tests;
 mod workbench_types;
+mod worker_host;
 
 pub use crate::error::narrow;
 pub use extension::{
@@ -95,9 +95,9 @@ pub mod workbench {
     pub use crate::{
         ActiveTurn, BuiltinTools, EventSink, FollowUp, Frame, MAIN_SESSION, Server,
         acknowledge_schedule, approval, attach_scheduler, builtin_tools, capability,
-        connector_oauth, connector_settings, connector_tools, connector_wait, enabled_tools,
-        headless, hosts, ledger_writer, main_session, mcp_renewal, memory_center, models, narrow,
-        open, resume, rpc_error, run_turn, server, submit_main, task, turn,
+        connector_oauth, connector_settings, connector_tools, enabled_tools, headless, hosts,
+        ledger_writer, main_session, mcp_renewal, memory_center, models, narrow, open, resume,
+        rpc_error, run_turn, server, submit_main, task, turn,
     };
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::{handle, rpc};
