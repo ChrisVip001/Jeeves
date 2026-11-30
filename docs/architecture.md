@@ -80,7 +80,7 @@ Cargo, Go and npm use their workspace or module manifests at the repository root
 | [engine/ / infrastructure/](../engine/, infrastructure/, capabilities/, applications/) | Rust execution engine, persistent state, private HTTP API, CLI and eval runner. |
 | [protocol/](../protocol) | Rust wire types, checked-in JSON Schema and TypeScript bindings, plus shared TypeScript event transport helpers. |
 | [clients/web/](../clients/web) · [clients/desktop/](../clients/desktop) | Browser and iOS PWA workbench, plus the Tauri Mac device app and source-development shell. |
-| [integrations/channels/](../integrations/channels) | Feishu and Telegram adapters and their Node Runtime client in `runtime-client/`. |
+| [infrastructure/connectors/src/channels/](../infrastructure/connectors/src/channels) | Feishu and Telegram adapters and their Node Runtime client in `runtime-client/`. |
 | [integrations/browser/](../integrations/browser) | Task browser worker launched and supervised by the Runtime. |
 
 Inside `applications/engine-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` holding the advisory state lock. `Server` and all product implementations live in `jeeves-assistant::workbench`, engine crates or infrastructure crates; routes parse protocol params, call those product modules and wrap the response without holding business state. Non-test Rust source under `applications/engine-server/src/` is 1,706 lines. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.

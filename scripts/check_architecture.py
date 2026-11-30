@@ -37,7 +37,7 @@ PRODUCTION = {
     "verification": ("engine", "protocol", "state", "tools", "workspace"),
     "tools": ("engine", "memory", "protocol", "provider", "state", "workspace"),
     "mcp": ("config", "connector", "protocol", "state", "tools", "workspace"),
-    "connector": ("config", "state", "tools"),
+    "connector": ("config", "protocol", "state", "tools"),
     "runtime": ("config", "engine", "loop", "memory", "protocol", "provider", "state", "tools", "verification", "workspace"),
     "harness": ("config", "engine", "loop", "memory", "protocol", "provider", "runtime", "state", "tools", "verification"),
     "packs": ("verification",),

@@ -59,14 +59,6 @@ COPY protocol ./protocol
 RUN find engine infrastructure capabilities applications clients evaluation protocol -path '*/src/*.rs' -exec touch {} + \
     && cargo build --release --locked -p jeeves-cli
 
-FROM node:22-trixie-slim AS channels
-WORKDIR /src
-COPY package.json package-lock.json ./
-COPY clients/web/package.json ./clients/web/
-COPY integrations/browser/package.json ./integrations/browser/
-COPY integrations/channels ./integrations/channels
-RUN npm ci --omit=dev --workspace @jeeves/channels
-
 FROM golang:1.26-bookworm AS relay
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -76,8 +68,7 @@ COPY platform/gateway ./platform/gateway
 RUN CGO_ENABLED=0 go build -trimpath -o /out/jeeves-desktop-relay ./platform/gateway
 
 # ---- Runtime ---------------------------------------------------------------
-# Node 22 is here for the chat gateway the Runtime hosts (Settings -> Connections).
-FROM node:22-trixie-slim
+FROM debian:trixie-slim
 # bubblewrap = the Linux sandbox backend. run_command executes nothing without it (on
 # purpose: never outside a sandbox), so the exec tools inside a container need it.
 # ca-certificates for provider and MCP HTTPS.
@@ -87,11 +78,6 @@ RUN apt-get update \
 
 COPY --from=builder /src/target/release/jeeves /usr/local/bin/jeeves
 COPY --from=relay /out/jeeves-desktop-relay /usr/local/bin/jeeves-desktop-relay
-COPY --from=channels /src/integrations /opt/jeeves/integrations
-COPY --from=channels /src/node_modules /opt/jeeves/node_modules
-COPY protocol/schema/typescript /opt/jeeves/protocol/schema/typescript
-COPY protocol/typescript /opt/jeeves/protocol/typescript
-ENV JEEVES_GATEWAY_BIN=/opt/jeeves/integrations/channels/src/bin-lark.ts
 
 # Run as non-root: nothing in the container needs privilege.
 RUN useradd --create-home --shell /bin/bash jeeves

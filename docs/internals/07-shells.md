@@ -7,7 +7,7 @@ protocol ([01-protocol-and-config](01-protocol-and-config.md)). A shell renders,
 exposes native capabilities; it never re-implements agent behavior
 ([architecture](../architecture.md)).
 
-Directories: `clients/cli/`, `applications/ops/src/`, `clients/web/`, `platform/gateway/`, `integrations/channels/`, `integrations/browser/`,
+Directories: `clients/cli/`, `applications/ops/src/`, `clients/web/`, `platform/gateway/`, `infrastructure/connectors/src/channels/`, `integrations/browser/`,
 `clients/desktop/src-tauri/`, plus `Dockerfile`.
 
 ## 7.1 The `jeeves` binary
@@ -116,7 +116,7 @@ and nobody present to grant them. A callback applies only to the turn path.
 
 ## 7.5 `@jeeves/client`
 
-The Node Runtime client lives in `integrations/channels/runtime-client/`. Its `protocol.ts` re-exports
+The Node Runtime client lives in `infrastructure/connectors/src/channels/`. Its `protocol.ts` re-exports
 the generated types from `protocol/schema/typescript/v2/`. The client and Web workbench share the
 SSE parser and task event cursor in `protocol/typescript/`.
 
@@ -189,7 +189,7 @@ second terminal:
 - Settings are stored in `<home>/gateways.json` (`enabled`, `appId`, `allow`, `dispatchers`, `domain`); the app secret goes to
   the secret store under account `gateway:lark:app-secret` and is never read back through the API. Ids in `allow` and `dispatchers` must
   start with `ou_`.
-- `start` spawns `node integrations/channels/src/bin-lark.ts` (override with `JEEVES_GATEWAY_BIN`) with the Lark variables and
+- `start` spawns `node infrastructure/connectors/src/channels/launchers.rs` (override with `JEEVES_GATEWAY_BIN`) with the Lark variables and
   `JEEVES_GATEWAY_URL` pointing at this Runtime, plus `JEEVES_OPS_TOKEN` when a token is set. The gateway attaches through
   `POST /api/gateway/rpc` and `/api/notifications`.
 - **Claim flow**: with an empty `allow` the process runs with `LARK_CLAIM=1` and answers nobody; the first sender is reported on stderr as

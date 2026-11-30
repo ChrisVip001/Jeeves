@@ -1,22 +1,18 @@
 {
   "name": "jeeves",
   "private": true,
-  "description": "Jeeves workspace for the Web app, channel adapters and browser executor.",
+  "description": "Jeeves workspace for the Web app and browser executor.",
   "engines": {
     "node": ">=22.18"
   },
   "workspaces": [
     "clients/web",
-    "integrations/channels",
-    "integrations/channels/runtime-client",
     "integrations/browser"
   ],
   "scripts": {
-    "test": "node --test --test-timeout=30000 \"clients/web/test/*.test.*\" \"integrations/channels/test/*.test.*\" \"integrations/channels/runtime-client/test/*.test.*\" \"integrations/browser/test/*.test.*\"",
+    "test": "node --test --test-timeout=30000 \"clients/web/test/*.test.*\" \"integrations/browser/test/*.test.*\"",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "build": "npm run build --workspaces --if-present",
-    "gateway:lark": "node integrations/channels/src/bin-lark.ts",
-    "gateway:telegram": "node integrations/channels/src/bin-telegram.ts"
+    "build": "npm run build --workspaces --if-present"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

@@ -605,7 +605,6 @@ requires verification, the configured backend chain continues.
 | `JEEVES_OPS_HOST` | `127.0.0.1` | Private Runtime bind address. The container uses `0.0.0.0` |
 | `JEEVES_OPS_TOKEN` | — | Private bearer credential required on every bind address. Alternatively use an owner-only `<home>/runtime-token` file. The gateway attaches it server-side and browsers use the account session |
 | `JEEVES_DISPATCHERS` | — | Comma-separated chat sender ids (Feishu `open_id`) allowed to hand out tasks from a group. A message from anyone else still gets an answer, but without the `task` tool; empty admits nobody. Local views are never affected. Not in `config/read` |
-| `JEEVES_BIN` | — | explicit `jeeves` binary path for the TS clients and your own scripts |
 | `JEEVES_PERSONAL_HOME` | `~/.local/share/jeeves-personal` | Account and Runtime data directory for `just local-up` |
 | `JEEVES_PERSONAL_PORT` | `8743` | Loopback Go gateway port for `just local-up` |
 | `JEEVES_PERSONAL_BROWSER` | `1` | Open the browser from `just local-up`. Use `0` for an unattended launch after setup |
@@ -738,9 +737,8 @@ The CLI keeps its lazy path ("expired, will refresh on the next send" in
 | Lark | `LARK_APP_ID`, `LARK_APP_SECRET`, `LARK_ALLOW` (open_id), `LARK_DISPATCHERS`, `LARK_DOMAIN=lark`, `LARK_CLAIM=1` (set by the Runtime when it hosts the gateway) |
 | Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOW` |
 
-`JEEVES_GATEWAY_BIN` is the gateway script the Runtime hosts (Settings → Connections); the Docker image sets it. `JEEVES_GATEWAY_URL` attaches the Lark gateway to an existing Web runtime; unset starts
-a standalone app-server. Authenticated Web runtimes also require `JEEVES_OPS_TOKEN`.
-The Lark entry point (`bin-lark.ts`) reads the repository-root `.env` without overriding exported values. Setup walkthroughs: [guide](guide.md#channels-lark-and-telegram).
+The Runtime hosts the Lark gateway in-process (Settings → Connections), and `jeeves gateway lark` / `jeeves gateway telegram` run standalone channel gateways (with `--runtime-url` to attach to an existing Web runtime instead of starting an in-process app-server). Authenticated Web runtimes also require `JEEVES_OPS_TOKEN`.
+Setup walkthroughs: [guide](guide.md#channels-lark-and-telegram).
 
 ## MCP servers (`<home>/mcp.json`)
 

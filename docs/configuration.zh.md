@@ -537,7 +537,6 @@ DDG Lite 使用其正常的 POST 搜索表单，优先用系统可用的 `curl` 
 | `JEEVES_OPS_HOST` | `127.0.0.1` | 私网 Runtime 的监听地址，容器默认使用 `0.0.0.0` |
 | `JEEVES_OPS_TOKEN` | — | 所有监听地址都要求私网 Bearer 凭据。也可提供 `<home>/runtime-token` 文件，权限限所有者。网关在服务端附加凭据，浏览器使用登录会话 |
 | `JEEVES_DISPATCHERS` | — | 逗号分隔的聊天发送者 id（飞书 `open_id`），只有他们能在群里派任务。其他人的消息照常回答，但没有 `task` 工具；留空表示谁都不行。本地视图不受影响。不在 `config/read` 里 |
-| `JEEVES_BIN` | — | TS 客户端与你自己的脚本寻找 `jeeves` 二进制的显式路径 |
 | `JEEVES_PERSONAL_HOME` | `~/.local/share/jeeves-personal` | `just local-up` 的账号与 Runtime 数据目录 |
 | `JEEVES_PERSONAL_PORT` | `8743` | `just local-up` 的 Go 网关回环端口 |
 | `JEEVES_PERSONAL_BROWSER` | `1` | `just local-up` 自动打开浏览器。完成首次设置后可设为 `0`，用于无人值守启动 |
@@ -662,9 +661,8 @@ CLI 自己的惰性路径。
 | 飞书 | `LARK_APP_ID`、`LARK_APP_SECRET`、`LARK_ALLOW`（open_id）、`LARK_DISPATCHERS`、`LARK_DOMAIN=lark`、`LARK_CLAIM=1`（Runtime 托管网关时由它设置） |
 | Telegram | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_ALLOW` |
 
-`JEEVES_GATEWAY_BIN` 是 Runtime 托管的网关脚本（设置 → 渠道连接），Docker 镜像已设好。飞书网关的 `JEEVES_GATEWAY_URL` 指向已有 Web 运行时；不设置则启动独立 app-server。
-访问私网 Runtime 时还需相同的 `JEEVES_OPS_TOKEN`。飞书入口（`bin-lark.ts`）读取仓库根目录 `.env`，
-不覆盖已导出的环境变量，接法见[上手指南](guide.zh.md#渠道飞书与-telegram)。
+Runtime 进程内直接托管飞书网关（设置 → 渠道连接）；独立运行可使用 `jeeves gateway lark` 或 `jeeves gateway telegram`（通过 `--runtime-url` 接入已有 Web 运行时，未传则启动独立 app-server）。
+访问私网 Runtime 时还需相同的 `JEEVES_OPS_TOKEN`。接法见[上手指南](guide.zh.md#渠道飞书与-telegram)。
 
 ## MCP 外挂（`<home>/mcp.json`）
 

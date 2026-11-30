@@ -13,6 +13,7 @@
 
 mod caldav_discovery;
 pub mod calendar;
+pub mod channels;
 pub mod config;
 pub mod email;
 pub mod feishu;

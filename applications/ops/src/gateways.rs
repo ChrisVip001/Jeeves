@@ -7,13 +7,15 @@
 
 use anyhow::{Context, Result, bail};
 use jeeves_config::models::SecretStore;
+use jeeves_connector::channels::lark::LarkOptions;
+use jeeves_connector::channels::launchers::run_lark;
+use jeeves_connector::channels::runtime_client::HttpRuntimeClient;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
 
 const SECRET_ACCOUNT: &str = "gateway:lark:app-secret";
 const LOG_LINES: usize = 20;
@@ -45,7 +47,8 @@ pub struct LarkStatus {
 
 #[derive(Default)]
 struct Live {
-    child: Option<Child>,
+    task: Option<JoinHandle<()>>,
+    stop: Option<watch::Sender<bool>>,
     exited: bool,
     candidate: Option<String>,
     recent: VecDeque<String>,
@@ -74,15 +77,6 @@ fn save(home: &Path, config: &LarkConfig) -> Result<()> {
     std::fs::create_dir_all(home).ok();
     std::fs::write(path(home), serde_json::to_string_pretty(config)?)
         .context("could not write gateways.json")
-}
-
-/// `integrations/channels/src/bin-lark.ts` next to this checkout (override: `JEEVES_GATEWAY_BIN`).
-fn gateway_bin() -> PathBuf {
-    match std::env::var_os("JEEVES_GATEWAY_BIN") {
-        Some(bin) => PathBuf::from(bin),
-        None => Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../integrations/channels/src/bin-lark.ts"),
-    }
 }
 
 fn clean(list: &[String]) -> Vec<String> {
@@ -121,11 +115,8 @@ impl Gateways {
 
     pub fn status(&self) -> LarkStatus {
         let config = load(&self.home);
-        let mut live = self.live.lock().expect("gateway live lock");
-        let running = match live.child.as_mut() {
-            Some(child) => child.try_wait().ok().flatten().is_none(),
-            None => false,
-        };
+        let live = self.live.lock().expect("gateway live lock");
+        let running = live.task.as_ref().is_some_and(|t| !t.is_finished());
         let state = if running {
             "running"
         } else if live.exited {
@@ -190,72 +181,67 @@ impl Gateways {
             .expect("gateway url lock")
             .clone()
             .context("the Runtime is still starting")?;
-        let mut command = Command::new("node");
-        command
-            .arg(gateway_bin())
-            .env("LARK_APP_ID", &config.app_id)
-            .env("LARK_APP_SECRET", secret)
-            .env("LARK_ALLOW", config.allow.join(","))
-            .env("LARK_DISPATCHERS", config.dispatchers.join(","))
-            .env("LARK_DOMAIN", &config.domain)
-            .env(
-                "LARK_CLAIM",
-                if config.allow.is_empty() { "1" } else { "0" },
-            )
-            .env("JEEVES_GATEWAY_URL", url)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        #[cfg(unix)]
-        command.process_group(0);
-        if let Some(token) = &self.token {
-            command.env("JEEVES_OPS_TOKEN", token);
-        }
-        let mut child = command
-            .spawn()
-            .context("could not start the gateway (is Node.js installed?)")?;
-        let stderr = child.stderr.take().context("gateway stderr")?;
-        {
-            let mut live = self.live.lock().expect("gateway live lock");
-            *live = Live {
-                child: Some(child),
-                ..Live::default()
-            };
-        }
+        let (stop_tx, stop_rx) = watch::channel(false);
         let live = Arc::clone(&self.live);
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                let mut live = live.lock().expect("gateway live lock");
-                if let Some(id) = line.split(CLAIM_MARK).nth(1) {
-                    live.candidate = Some(id.trim().to_string());
-                }
-                if live.recent.len() == LOG_LINES {
-                    live.recent.pop_front();
-                }
-                live.recent.push_back(line);
-            }
+        let on_log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |text: &str| {
+            let line = format!("[lark] {text}");
+            eprintln!("{line}");
             let mut live = live.lock().expect("gateway live lock");
-            if live.child.is_some() {
+            if let Some(id) = line.split(CLAIM_MARK).nth(1) {
+                live.candidate = Some(id.trim().to_string());
+            }
+            if live.recent.len() == LOG_LINES {
+                live.recent.pop_front();
+            }
+            live.recent.push_back(line);
+        });
+        let options = LarkOptions {
+            app_id: config.app_id.clone(),
+            app_secret: secret,
+            allow: config.allow.clone(),
+            claim: config.allow.is_empty(),
+            dispatchers: config.dispatchers.clone(),
+            lark_domain: config.domain.trim().eq_ignore_ascii_case("lark"),
+        };
+        let home = self.home.clone();
+        let runtime = HttpRuntimeClient::new(url, self.token.clone());
+        let live_exit = Arc::clone(&self.live);
+        let handle = tokio::spawn(async move {
+            if let Err(error) = run_lark(options, home, runtime, stop_rx, on_log).await {
+                eprintln!("(jeeves) the Lark gateway failed: {error:#}");
+            }
+            let mut live = live_exit.lock().expect("gateway live lock");
+            if live.task.is_some() {
                 live.exited = true;
                 eprintln!(
                     "(jeeves) the Lark gateway exited; see Settings → Connections for the last lines"
                 );
             }
         });
+        {
+            let mut live = self.live.lock().expect("gateway live lock");
+            *live = Live {
+                task: Some(handle),
+                stop: Some(stop_tx),
+                ..Live::default()
+            };
+        }
         eprintln!("(jeeves) Lark gateway started (app {})", config.app_id);
         Ok(())
     }
 
     pub async fn stop(&self) {
-        let child = {
+        let (task, stop) = {
             let mut live = self.live.lock().expect("gateway live lock");
             live.exited = false;
-            live.child.take()
+            (live.task.take(), live.stop.take())
         };
-        if let Some(mut child) = child {
-            let _ = child.kill().await;
+        if let Some(stop) = stop {
+            let _ = stop.send(true);
+        }
+        if let Some(task) = task {
+            task.abort();
+            let _ = task.await;
             eprintln!("(jeeves) Lark gateway stopped");
         }
     }
