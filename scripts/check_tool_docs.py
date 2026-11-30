@@ -31,7 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS_TESTS = ROOT / "infrastructure" / "tools" / "src" / "tools_tests.rs"
-APP_SERVER = ROOT / "applications" / "engine-server" / "src"
+APP_SERVER = ROOT / "applications" / "engine-host" / "src" / "workbench"
 DOCS = (
     ROOT / "docs" / "internals" / "04-tools.md",
     ROOT / "docs" / "internals" / "04-tools.zh.md",

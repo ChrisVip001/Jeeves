@@ -4,11 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Human message routing, task delegation and context boundaries"
-
-[features]
-default = ["assistant"]
-assistant = []
+description = "Assistant product domain: intake, delegation, interactions, approvals, responsibilities, scheduling and deliverables"
 
 [dependencies]
 anyhow.workspace = true
@@ -22,6 +18,7 @@ ring = "0.17"
 serde.workspace = true
 tokio.workspace = true
 jeeves-agent.workspace = true
+jeeves-engine-host.workspace = true
 jeeves-capability.workspace = true
 jeeves-config.workspace = true
 jeeves-connector.workspace = true
@@ -46,6 +43,9 @@ serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 tempfile.workspace = true
+
+[dev-dependencies]
+jeeves-engine-host = { path = "../engine-host", features = ["test-support"] }
 
 [lints]
 workspace = true

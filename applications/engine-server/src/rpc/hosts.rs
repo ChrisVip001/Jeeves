@@ -1,4 +1,4 @@
-//! Edge hosts under `jeeves_assistant::workbench::hosts`: devices, the Mac window, executors and the task browser.
+//! Edge hosts under `jeeves_engine_host::workbench::hosts`: devices, the Mac window, executors and the task browser.
 use super::*;
 
 pub(super) async fn route(
@@ -10,24 +10,24 @@ pub(super) async fn route(
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
         methods::DEVICE_PAIR => respond(
-            jeeves_assistant::workbench::hosts::devices::pair(
+            jeeves_engine_host::workbench::hosts::devices::pair(
                 &server.sessions.push,
                 parse(params, method)?,
             )
             .await?,
         ),
         methods::DEVICE_REVOKE => respond(
-            jeeves_assistant::workbench::hosts::devices::revoke(
+            jeeves_engine_host::workbench::hosts::devices::revoke(
                 &server.sessions.push,
                 parse(params, method)?,
             )
             .await?,
         ),
         methods::DEVICE_LIST => {
-            respond(jeeves_assistant::workbench::hosts::devices::list(&server.engine.pool).await?)
+            respond(jeeves_engine_host::workbench::hosts::devices::list(&server.engine.pool).await?)
         }
         methods::DEVICE_REPORT => respond(
-            jeeves_assistant::workbench::hosts::devices::report(
+            jeeves_engine_host::workbench::hosts::devices::report(
                 &server.engine.pool,
                 parse(params, method)?,
             )

@@ -12,7 +12,7 @@ pub(super) async fn route(
         methods::CHANNEL_NOTICE_CLAIM => {
             let p: jeeves_protocol::ChannelNoticeClaim = parse(params, method)?;
             respond(
-                jeeves_assistant::workbench::task::notices::claim(
+                jeeves_engine_host::workbench::task::notices::claim(
                     &server.engine.pool,
                     &p.account_id,
                 )
@@ -23,7 +23,7 @@ pub(super) async fn route(
         methods::CHANNEL_NOTICE_ACK => {
             let p: jeeves_protocol::ChannelNoticeAck = parse(params, method)?;
             respond(
-                jeeves_assistant::workbench::task::notices::ack(&server.engine.pool, p)
+                jeeves_engine_host::workbench::task::notices::ack(&server.engine.pool, p)
                     .await
                     .map_err(internal)?,
             )

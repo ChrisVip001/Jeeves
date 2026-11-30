@@ -252,7 +252,13 @@ pub async fn run(server: Box<dyn AssistantHost>) -> Result<()> {
         }
     }
 
-    crate::wake::reconcile_unsettled_schedules(server.pool()).await;
+    let unsettled =
+        jeeves_state::schedule_completions::ScheduleCompletions::new(server.pool().clone());
+    match unsettled.reconcile_unfinished_turns().await {
+        Ok(0) => {}
+        Ok(n) => eprintln!("(jeeves) {n} interrupted schedule turns require review"),
+        Err(error) => eprintln!("(jeeves) failed to reconcile scheduled turns: {error}"),
+    }
     fire::recover(server.as_ref()).await?;
     let startup = Utc::now();
     for job in initial.into_iter().filter(|job| job.run_at.is_none()) {

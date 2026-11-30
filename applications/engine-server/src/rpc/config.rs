@@ -39,17 +39,23 @@ pub(super) async fn route(
                 });
             }
             let _: ModelProfilesParams = ModelProfilesParams;
-            respond(jeeves_assistant::workbench::models::model_profiles(
+            respond(jeeves_engine_host::workbench::models::model_profiles(
                 &server.host,
             ))
         }
 
         methods::MODEL_SAVE => {
             let p: ModelSaveParams = parse(params, method)?;
-            match jeeves_assistant::workbench::models::model_save(&server.sessions, &server.host, p)
-            {
+            match jeeves_engine_host::workbench::models::model_save(
+                &server.sessions,
+                &server.host,
+                p,
+            ) {
                 Ok(response) => {
-                    jeeves_assistant::workbench::task::dispatch::kick(server.clone(), sink.clone());
+                    jeeves_engine_host::workbench::task::dispatch::kick(
+                        server.clone(),
+                        sink.clone(),
+                    );
                     respond(response)
                 }
                 Err(message) => Err(ErrorObject {
@@ -63,7 +69,7 @@ pub(super) async fn route(
         methods::MODEL_REMOVE => {
             let p: ModelRemoveParams = parse(params, method)?;
             respond(
-                jeeves_assistant::workbench::models::model_remove(
+                jeeves_engine_host::workbench::models::model_remove(
                     &server.sessions,
                     &server.host,
                     p,
@@ -82,14 +88,14 @@ pub(super) async fn route(
                     data: None,
                 });
             }
-            respond(jeeves_assistant::workbench::models::model_routes(
+            respond(jeeves_engine_host::workbench::models::model_routes(
                 &server.host,
             ))
         }
 
         methods::MODEL_ROUTES_SAVE => {
             let p: ModelRoutesSaveParams = parse(params, method)?;
-            match jeeves_assistant::workbench::models::model_routes_save(&server.host, p) {
+            match jeeves_engine_host::workbench::models::model_routes_save(&server.host, p) {
                 Ok(response) => respond(response),
                 Err(message) => Err(ErrorObject {
                     code: codes::INVALID_PARAMS,
@@ -101,7 +107,7 @@ pub(super) async fn route(
 
         methods::USAGE_SUMMARY => {
             let p: UsageSummaryParams = parse(params, method)?;
-            respond(jeeves_assistant::workbench::models::usage_summary(&server.engine, p).await)
+            respond(jeeves_engine_host::workbench::models::usage_summary(&server.engine, p).await)
         }
 
         methods::MODEL_LIST => {

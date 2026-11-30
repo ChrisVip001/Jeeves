@@ -1,6 +1,6 @@
 //! Shared result shapes, parsing and wire conversions for the thin route files.
-pub(super) use jeeves_assistant::workbench::rpc_error::internal;
-use jeeves_assistant::workbench::turn;
+pub(super) use jeeves_engine_host::workbench::rpc_error::internal;
+use jeeves_engine_host::workbench::turn;
 pub(super) use jeeves_protocol::{
     ApprovalLogParams, ApprovalRespondParams, ConfigReadParams, ConfigReadResponse,
     ConfigWriteParams, ConfigWriteResponse, ErrorObject, MemoryForgetParams, MemoryForgetResponse,

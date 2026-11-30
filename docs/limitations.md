@@ -44,7 +44,7 @@ sandbox for hostile commands.
   a network error, never on 5xx, 401/402/403, a broken stream or after visible text. With the switch
   off, switching is manual. A rescue profile is marked as such in the fallback chain, so ordinary
   explicit `fallback` entries keep the broader switchable rule.
-  → `infrastructure/providers/src/fallback.rs`, `applications/engine-server/src/route.rs`
+  → `infrastructure/providers/src/fallback.rs`, `applications/engine-host/src/workbench/route.rs`
 * **Boundary** — The platform may serve several capability lines (language, multimodal,
   video-understanding, video-generation, decision). A turn with a video attachment is routed to
   the platform `video-understanding` profile **only when a platform profile is active**; a BYOK/local
@@ -54,7 +54,7 @@ sandbox for hostile commands.
   instead of silently borrowing the platform. Video understanding and generation ultimately depend
   on what the platform model accepts — Jeeves routes and names the capability, it does not implement
   video inference itself.
-  → `applications/engine-server/src/turn/{capability,attachments,entry}.rs`, `route.rs`
+  → `applications/engine-host/src/workbench/turn/{capability,attachments,entry}.rs`, `route.rs`
 * **Deliberate** — Switching models rewrites in-process settings and re-resolves the provider;
   the configuration lives in `<home>/models.json`, so the next start keeps your last pick. The
   model cannot switch models: `model/*` is human-only and the model never sees a key.
@@ -92,11 +92,11 @@ sandbox for hostile commands.
 * **Deliberate** — One turn per session: `turn/start` claims the session first and a second
   caller gets `SESSION_BUSY` naming the holder. The gate is per process. `turn/interrupt`
   holds no session and always gets in.
-  → `applications/engine-server/src/server/controls.rs` (`begin_turn`)
+  → `applications/engine-host/src/workbench/server/controls.rs` (`begin_turn`)
 * **Deliberate** — A per-session write-section lock covers only a turn's write sections
   (compaction and the tail section). Model-call sections never hold it, which would stall the
   session and keep interrupt out. Locks are created lazily and never removed.
-  → `applications/engine-server/src/server/controls.rs` (`session_write_lock`)
+  → `applications/engine-host/src/workbench/server/controls.rs` (`session_write_lock`)
 * **Deliberate** — SQLite waits 10 seconds for a lock; concurrent writers queue instead of
   failing. If that is not enough, the answer is fewer writers, not a longer timeout.
   → `infrastructure/storage/src/db.rs`
@@ -141,17 +141,17 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   restart) and `always` (written to `settings.json`). What is recorded is exactly what was
   approved: the command line without wildcards, or a write's directory. Hard-deny, the sandbox
   and the writable boundary still run first.
-  → `applications/engine-server/src/approval.rs`
+  → `engine/runtime/src/approval.rs`
 * **Deliberate** — A question waiting for a human survives a restart: it comes back from
   `approval/pending` with `restored: true` and a higher `version`, and an answer carrying an older
   version is refused. A yes to such a question is a single-use, in-memory yes that the resumed turn
   spends when it asks again; it is not stored, so it is lost if the process restarts again first.
-  → `applications/engine-server/src/approval.rs`, `infrastructure/storage/src/grants.rs`
+  → `engine/runtime/src/approval.rs`, `infrastructure/storage/src/grants.rs`
 * **Partial** — Email and Feishu scoped send approvals record a grant; a once grant is recorded as already spent. General command and directory "remember" still writes `settings.json`, not `action_grants`.
   → `infrastructure/storage/src/grants.rs`
 * **Partial** — MCP servers are reconnected between turns when `mcp.json` (or `JEEVES_MCP_CONFIG`) changes,
   and each rebuild logs the tools added and removed; a turn in flight keeps its table. Servers advertising `tools.listChanged` have their list queried at the next turn boundary (no idle notification listener). Connector and MCP tools are refreshed for new turns and new subagents. `JEEVES_EXEC_ALLOW` and Feishu's background token renewer configuration still need a restart.
-  → `applications/engine-server/src/server/mcp_live.rs`
+  → `applications/engine-host/src/workbench/server/mcp_live.rs`
 * **Deliberate** — Spilled command output is cleaned by age only (`spill/` keeps 7 days,
   pruned at startup), not by a size quota. Nothing else in `JEEVES_HOME` is rotated.
   → `infrastructure/tools/src/exec.rs` (`prune_spill`)
@@ -160,7 +160,7 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   also streams to `<home>/jobs/` with a 1 MiB cap. After a crash, boot reconciliation marks
   still-running jobs `interrupted` and keeps their output readable; they are never auto-rerun.
   There is no PTY, so interactive programs do not belong in the background.
-  → `applications/engine-server/src/jobs.rs`, `jobs_buffer.rs`
+  → `engine/runtime/src/jobs.rs`, `jobs_buffer.rs`
 * **Deliberate** — MCP reverse requests (elicitation/sampling) get an explicit "not supported"
   error. One MCP connection carries one in-flight request at a time; different servers run in
   parallel. The circuit breaker is in-process: 3 consecutive failures open it for 60 seconds,
@@ -189,7 +189,7 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   refused), is not persisted (no `subagent:*` rows in `session/list`), streams no internal
   events, cannot spawn subagents and does not get the todo list or project conventions. The
   parent sees one tool call and its conclusion.
-  → `applications/engine-server/src/subagent.rs`
+  → `engine/harness/src/subagent.rs`
 * **Deliberate** — Batched subagents (`tasks`, at most 4) are read-only: their tool table
   carries no `run_command` / `write_file` / `edit` / `apply_patch`, because the one-write-at-a-time
   barrier cannot reach concurrent loops. Single delegations get the full table.
@@ -211,7 +211,7 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   follow-up shows up in an SSE stream only when the next turn starts.
   → `engine/loop/src/lib.rs` (`Steering`), `infrastructure/storage/src/queue.rs`
 * **Deliberate** — `turn/interrupt` interrupts model calls and running tools. Before the loop starts, local memory lookup and history compaction also observe cancellation.
-  → `applications/engine-server/src/turn/`
+  → `applications/engine-host/src/workbench/turn/`
 * **Deliberate** — The report hardening (`Human:` / `System:` prefixes and control markers get
   a backslash, plus a "this is a transcription" header) is a speed bump, not a sandbox. It does
   not judge maliciousness or change any permission check.
@@ -226,12 +226,12 @@ a profile's `fallback` list in `model-routes.json` names backup profiles tried i
 main provider's own retries fail on 429/5xx/401/402/403, a network error, or a stream that breaks
 before any text; it never fires after text was shown, on context overflow, or on other 4xx. If a
 route resolves to no usable profile at all, the turn falls back to the active profile and says so.
-→ `infrastructure/providers/src/fallback.rs`, `applications/engine-server/src/route.rs`
+→ `infrastructure/providers/src/fallback.rs`, `applications/engine-host/src/workbench/route.rs`
 
 * **Deliberate** — A declared `tier` beats `fixed` mode. When `model-routes.json` has no entry
   for that tier it falls through to the active profile, and `TurnMeta.routeReason` says so
   instead of hiding it.
-  → `applications/engine-server/src/route.rs` (`resolved_for_turn`)
+  → `applications/engine-host/src/workbench/route.rs` (`resolved_for_turn`)
 
 ## Files and uploads
 
@@ -244,7 +244,7 @@ straight from the file header.
 
 * **Gap** — Attachments are not replayed on session restore: `chat_log` stores the message text,
   so a restored session describes the image instead of re-showing it.
-  → `applications/engine-server/src/turn/attachments.rs`, `history.rs`
+  → `engine/runtime/src/turn_attachments.rs`, `history.rs`
 * **Deliberate** — Images over 4096 px on a side are refused rather than downscaled; sending
   them in pieces is the right move, and auto-slicing would need an image crate.
   → `infrastructure/providers/src/image_meta.rs` (`MAX_EDGE`)
@@ -295,12 +295,12 @@ straight from the file header.
 * **Deliberate** — Compaction does not preserve file-operation state. What survives eviction is
   the rolling summary plus the `[tools used: …]` fold; a fold line carries a `spill/…` address
   for output over 2000 characters, so shorter output or a changed file has to be read again.
-  → `applications/engine-server/src/turn/history.rs`
+  → `engine/runtime/src/turn_history.rs`
 * **Deliberate** — The six-section meter covers only what grows with a session. The clock,
   todo board, capability note and project conventions (`AGENTS.md` and friends, capped at 32 KB
   per turn) ride in the prompt uncounted, so in a repository with a fat `AGENTS.md` the band
   understates the prompt by that file.
-  → `applications/engine-server/src/memory_center.rs`, `agents_md.rs`
+  → `applications/engine-host/src/workbench/memory_center.rs`, `agents_md.rs`
 * **Deliberate** — Token counts are estimated with a tiktoken encoding applied across
   providers. The estimate decides when to compact, never what is billed; the provider's
   reported `usage` is authoritative. Calibration is a ratio clamped to 0.5–2.0.
@@ -346,14 +346,14 @@ straight from the file header.
   (a status, not a deletion). Notifications are not replayed; whoever missed them reads the chat
   log. A human interrupt, or a turn that errored inside its process, also marks the checkpoint
   `abandoned`, so an `open` checkpoint after a process ends can only mean a crash.
-  → `applications/engine-server/src/resume.rs`, `turn/finalize.rs`
+  → `applications/engine-host/src/workbench/resume.rs`, `turn/finalize.rs`
 * **Boundary** — On restart a `running` task is marked `suspended` first; an `open` checkpoint
   then resumes it. Crash recovery is automatic, a human pause is not: only `task/resume` moves a
   paused task.
-  → `applications/engine-server/src/resume.rs`
+  → `applications/engine-host/src/workbench/resume.rs`
 * **Boundary** — Background jobs are not attached to a task's ledger by default, except that a
   job started inside a task carries that task's run identity and a task can wait on its jobs.
-  → `infrastructure/storage/src/jobs.rs`, `applications/engine-server/src/task/`
+  → `infrastructure/storage/src/jobs.rs`, `applications/engine-host/src/workbench/task/`
 
 ## Connectors and gateways
 
@@ -391,7 +391,7 @@ straight from the file header.
   have produced effects, so it is never replayed and blocks later firings of the same job (other jobs are not blocked) until
   `jeeves schedule acknowledge <name>` releases it after review
   ([recovery](operations.md#schedule-recovery-and-delivery)).
-  → `applications/engine-server/src/scheduler/`
+  → `applications/assistant/src/scheduler/`
 
 ## Business form (task API, webhooks)
 

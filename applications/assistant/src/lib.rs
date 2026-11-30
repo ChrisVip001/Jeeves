@@ -1,20 +1,27 @@
 //! Product routing of one human message. The host supplies activated capability commands and executes the result.
-pub mod admin;
 pub mod completion_delivery;
-pub mod connector_settings;
-pub mod connector_wait;
-pub mod control_lease;
 pub mod delegation;
-pub mod error;
 pub mod extension;
-pub mod host;
-pub mod hosts;
+pub mod interaction;
+pub mod pending_approvals;
 pub mod responsibility;
+pub mod responsibility_rpc;
+pub mod schedule_output;
 pub mod scheduler;
-pub mod secrets;
-pub mod task_binding;
-pub mod task_dispatch;
-pub mod task_waits;
+pub mod scheduler_rpc;
+pub mod task_document;
+
+pub use extension::DefaultAssistant;
+pub use jeeves_engine_host::{
+    AssistantExtension, AssistantHost, admin, connector_settings, connector_wait, control_lease,
+    error, host, hosts, secrets, task_binding, task_dispatch, task_waits, wake, workbench,
+};
+
+#[cfg(test)]
+pub mod completion_tests;
+
+#[cfg(test)]
+pub mod pending_approval_tests;
 
 pub const MAIN_SESSION: &str = "jeeves-main";
 
@@ -126,6 +133,34 @@ impl<'a> Intake<'a> {
     }
 }
 
+pub use interaction::{main_session, submit_main};
+pub use workbench::narrow;
+pub use workbench::{
+    ActiveTurn, BuiltinTools, EventSink, FollowUp, Frame, Server, acknowledge_schedule,
+    attach_scheduler, builtin_tools, enabled_tools, open, run_turn,
+};
+
+#[cfg(test)]
+pub(crate) async fn boot_assistant(
+    pool: sqlx::SqlitePool,
+    settings: jeeves_config::Settings,
+) -> Server {
+    boot_assistant_fixture(pool, settings, |_| {}).await
+}
+
+#[cfg(test)]
+pub(crate) async fn boot_assistant_fixture(
+    pool: sqlx::SqlitePool,
+    settings: jeeves_config::Settings,
+    configure: impl FnOnce(&mut Server),
+) -> Server {
+    Server::boot_fixture(pool, settings, |server| {
+        server.host.extension = std::sync::Arc::new(DefaultAssistant);
+        configure(server);
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,13 +207,3 @@ mod tests {
         );
     }
 }
-
-pub mod schedule_output;
-pub mod wake;
-pub mod workbench;
-
-pub use workbench::narrow;
-pub use workbench::{
-    ActiveTurn, BuiltinTools, EventSink, FollowUp, Frame, Server, acknowledge_schedule,
-    attach_scheduler, builtin_tools, enabled_tools, main_session, open, run_turn, submit_main,
-};

@@ -2,12 +2,12 @@
 use super::*;
 #[cfg(feature = "assistant")]
 use jeeves_assistant::delegation;
-#[cfg(not(feature = "assistant"))]
-use jeeves_assistant::workbench::headless as interaction;
-#[cfg(not(feature = "assistant"))]
-use jeeves_assistant::workbench::headless as delegation;
 #[cfg(feature = "assistant")]
-use jeeves_assistant::workbench::interaction;
+use jeeves_assistant::interaction;
+#[cfg(not(feature = "assistant"))]
+use jeeves_engine_host::workbench::headless as interaction;
+#[cfg(not(feature = "assistant"))]
+use jeeves_engine_host::workbench::headless as delegation;
 
 pub(super) async fn route(
     server: &Server,
@@ -120,7 +120,7 @@ pub(super) async fn route(
                 .then(|| rows.last().map(|row| row.id.to_string()))
                 .flatten();
             let active_inputs = if task_session && p.cursor.is_none() {
-                jeeves_assistant::workbench::task::dispatch::active_inputs(server, &p.session_id)
+                jeeves_engine_host::workbench::task::dispatch::active_inputs(server, &p.session_id)
                     .await?
             } else {
                 None

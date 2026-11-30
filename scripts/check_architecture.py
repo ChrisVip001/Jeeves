@@ -27,7 +27,8 @@ PRODUCTION = {
     "protocol": ("protocol-noop-macros", "settings"),
     "engine": (),
     "workspace": (),
-    "assistant": ("agent", "capability", "config", "connector", "document-pack", "engine", "engine-local", "harness", "loop", "memory", "mcp", "protocol", "provider", "records-pack", "research", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
+    "engine-host": ("agent", "capability", "config", "connector", "engine", "harness", "loop", "mcp", "memory", "protocol", "provider", "research", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
+    "assistant": ("agent", "capability", "config", "connector", "document-pack", "engine", "engine-host", "engine-local", "harness", "loop", "memory", "mcp", "protocol", "provider", "records-pack", "research", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
     "records-pack": (),
     "config": ("settings",),
     "state": ("engine", "workspace"),
@@ -47,7 +48,7 @@ PRODUCTION = {
     "research-pack": ("capability", "engine", "protocol", "state", "tools", "verification"),
     "ops": ("config", "connector", "mcp", "memory", "protocol"),
     "engine-local": ("capability", "config", "engine", "harness", "loop", "mcp", "provider", "research", "research-pack", "runtime", "state", "tools"),
-    "app-server": ("agent", "assistant", "capability", "config", "connector", "document-pack", "engine", "engine-local", "harness", "loop", "mcp", "memory", "protocol", "provider", "records-pack", "research", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
+    "app-server": ("agent", "assistant", "capability", "config", "connector", "engine", "engine-host", "harness", "loop", "mcp", "memory", "protocol", "provider", "research", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
     "eval": ("app-server", "config", "protocol", "provider", "state", "tools"),
     "cli": ("app-server", "config", "connector", "engine-local", "eval", "mcp", "memory", "ops", "protocol", "provider", "state", "tools", "workspace"),
 }
@@ -83,7 +84,7 @@ def check_crate_edges() -> None:
                 continue
             kind = dep["kind"] or "normal"
             if kind in ("normal", "dev") and target in ("jeeves-assistant", "jeeves-app-server", "jeeves-ops"):
-                if manifest.startswith(("engine/", "infrastructure/", "capabilities/", "applications/engine-local/")):
+                if manifest.startswith(("engine/", "infrastructure/", "capabilities/", "applications/engine-local/", "applications/engine-host/")):
                     errors.append(f"{name} ({manifest}): Engine/Infrastructure/Capability/EngineLocal must never depend on {target}")
             if kind in ("normal", "dev") and manifest.startswith("engine/"):
                 if target in ("jeeves-research", "jeeves-research-pack", "jeeves-document-pack", "jeeves-records-pack"):

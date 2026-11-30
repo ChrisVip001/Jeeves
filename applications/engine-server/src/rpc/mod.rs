@@ -20,7 +20,7 @@ mod tasks;
 mod turns;
 mod wire;
 
-use jeeves_assistant::workbench::{self, EventSink, Server};
+use jeeves_engine_host::workbench::{self, EventSink, Server};
 use jeeves_protocol::{
     ErrorObject, JSONRPC_VERSION, JsonRpcError, JsonRpcMessage, JsonRpcRequest, JsonRpcResponse,
     RequestId, codes,

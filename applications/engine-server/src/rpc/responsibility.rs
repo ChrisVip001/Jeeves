@@ -1,6 +1,6 @@
 //! Reviewed recurring responsibilities and the legacy schedule jobs.
 use super::*;
-use jeeves_assistant::extension::{AssistantExtension, DefaultAssistant};
+use jeeves_assistant::{AssistantExtension, DefaultAssistant};
 
 pub(super) async fn route(
     server: &Server,
@@ -28,14 +28,14 @@ pub(super) async fn route(
             }
             let _: ScheduleListParams = ScheduleListParams;
             respond(
-                jeeves_assistant::workbench::models::schedule_list(&server.engine, &server.host)
+                jeeves_engine_host::workbench::models::schedule_list(&server.engine, &server.host)
                     .await,
             )
         }
 
         methods::SCHEDULE_SAVE => {
             let p: ScheduleSaveParams = parse(params, method)?;
-            match jeeves_assistant::workbench::models::schedule_save(
+            match jeeves_engine_host::workbench::models::schedule_save(
                 &server.engine,
                 &server.host,
                 p,
@@ -53,7 +53,7 @@ pub(super) async fn route(
 
         methods::SCHEDULE_REMOVE => {
             let p: ScheduleRemoveParams = parse(params, method)?;
-            match jeeves_assistant::workbench::models::schedule_remove(
+            match jeeves_engine_host::workbench::models::schedule_remove(
                 &server.engine,
                 &server.host,
                 p,

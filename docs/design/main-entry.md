@@ -168,7 +168,7 @@ transition. Retrying the request must recover the same task even if the process 
 creation and dispatch. Keep prior measurements attached to the version they checked. A revised
 threshold supersedes the old one. Reuse the durable handoff and source ownership checks. An
 assignment retains the original authority boundaries through the transition.
-[Main-chat handoff](../../applications/assistant/src/workbench/interaction/task_tool.rs) ·
+[Main-chat handoff](../../applications/assistant/src/interaction/task_tool.rs) ·
 [Task handoff](../../engine/runtime/src/task_handoff.rs)
 
 **Tool calls and recovery.** Give each proposed invocation a stable identity. Persist dispatch
@@ -202,7 +202,7 @@ send. Record subjective review separately from mechanical checks. An acceptance 
 normal execution policy. Failed criteria drive correction in the same task and remain visible
 alongside the later measurement.
 [Verifier](../../engine/verification/src/verify.rs) ·
-[Delivery regression](../../applications/assistant/src/workbench/interaction/tests/deliverables.rs)
+[Delivery regression](../../applications/assistant/src/interaction/tests/deliverables.rs)
 
 ## 5. Acceptance evidence
 

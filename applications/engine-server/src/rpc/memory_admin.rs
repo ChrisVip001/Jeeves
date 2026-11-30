@@ -1,6 +1,6 @@
 //! Human memory edits: validity, provenance, remember and forget.
 use super::*;
-use jeeves_assistant::workbench::narrow;
+use jeeves_engine_host::workbench::narrow;
 
 pub(super) async fn route(
     server: &Server,

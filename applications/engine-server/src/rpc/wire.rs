@@ -1,5 +1,5 @@
 //! Wire conversions shared by the route files.
-use jeeves_assistant::workbench::narrow;
+use jeeves_engine_host::workbench::narrow;
 use jeeves_protocol::MessageRole;
 
 pub(super) fn to_fact(row: jeeves_state::FactRow) -> jeeves_protocol::Fact {
@@ -52,7 +52,12 @@ pub(super) fn to_message(row: jeeves_state::MessageRow) -> Option<jeeves_protoco
         },
         task_id: row.task_id,
         receipt_status: row.receipt_status,
-        approval_decisions: jeeves_assistant::workbench::completion_delivery::approval_decisions(
+        #[cfg(feature = "assistant")]
+        approval_decisions: jeeves_assistant::completion_delivery::approval_decisions(
+            row.approval_decisions,
+        ),
+        #[cfg(not(feature = "assistant"))]
+        approval_decisions: jeeves_engine_host::workbench::headless::approval_decisions(
             row.approval_decisions,
         ),
         role,

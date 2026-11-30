@@ -33,13 +33,13 @@
   开关 `modelAutoSwitchToByok`（默认 false，仅限人工）允许**当轮**回退到用户某个带密钥的 BYOK profile——且只在
   HTTP 429 或网络错误时触发，绝不在 5xx、401/402/403、流中断或已显示文本之后触发。开关关闭时只能手动切换。
   救援 profile 在 fallback 链里带专门标记，因此普通显式 `fallback` 条目仍沿用较宽的切换规则。
-  → `infrastructure/providers/src/fallback.rs`、`applications/engine-server/src/route.rs`
+  → `infrastructure/providers/src/fallback.rs`、`applications/engine-host/src/workbench/route.rs`
 * **边界** — 平台可以提供多条能力线（语言、多模态、视频理解、视频生成、决策）。带视频附件的回合**仅在平台 profile
   处于活动状态时**才会路由到平台的 `video-understanding` profile；活动 profile 是 BYOK/本地时绝不重定向到消耗额度的平台线。
   视频附件以绝对路径传给模型，绝不当图片解码。活动 BYOK 模型缺少能力时直接明确拒绝（图片为"你的模型看不了图"，
   视频为"你的模型看不了视频"），不静默借用平台。视频理解与生成最终取决于平台模型支持什么——Jeeves 负责路由和命名能力，
   自身不实现视频推理。
-  → `applications/engine-server/src/turn/{capability,attachments,entry}.rs`、`route.rs`
+  → `applications/engine-host/src/workbench/turn/{capability,attachments,entry}.rs`、`route.rs`
 * **刻意** — 切换模型只重写进程内设置并重新解析 provider；配置存在 `<home>/models.json`，下次启动仍用上次的选择。
   模型不能切换模型：`model/*` 仅限人工，模型看不到密钥。
 * **刻意** — 模型目录（`<home>/models-catalog.json`）启动时读一次；新增条目需要重启。坏行各花一行 stderr 并被跳过；
@@ -65,10 +65,10 @@
   → `applications/engine-server/src/lock.rs`
 * **刻意** — 每个会话同一时刻只跑一轮：`turn/start` 先占会话，第二个调用方得到指明占用者的 `SESSION_BUSY`。
   这道门是进程内的。`turn/interrupt` 不占会话，总能进去。
-  → `applications/engine-server/src/server/controls.rs`（`begin_turn`）
+  → `applications/engine-host/src/workbench/server/controls.rs`（`begin_turn`）
 * **刻意** — 每会话的写段锁只覆盖一轮里的写段（压缩和尾段）。模型调用段从不持有它，否则会卡住会话并把 interrupt
   挡在门外。锁按需创建，从不移除。
-  → `applications/engine-server/src/server/controls.rs`（`session_write_lock`）
+  → `applications/engine-host/src/workbench/server/controls.rs`（`session_write_lock`）
 * **刻意** — SQLite 等锁 10 秒；并发写入者排队而不是失败。不够的话，答案是减少写入者，而不是加长超时。
   → `infrastructure/storage/src/db.rs`
 * **刻意** — `turn/list`、`turn/steer` 和会话门只看得到本进程内的回合；别的进程里的回合对它们不可见，也不会被转发。
@@ -102,18 +102,18 @@
 * **刻意** — 等待人回答的问题能跨重启保留：它经 `approval/pending` 带 `restored: true` 和更高的 `version` 回来，
   带旧版本的回答会被拒绝。对这类问题回答“是”只是一次性、仅在内存里的授权，由恢复回合再次发问时消耗；它不落库，
   所以在被消耗前进程再次重启就丢了。
-  → `applications/engine-server/src/approval.rs`、`infrastructure/storage/src/grants.rs`
+  → `engine/runtime/src/approval.rs`、`infrastructure/storage/src/grants.rs`
 * **部分完成** — 邮件与飞书发送审批会记录范围授权，一次性授权记录为已消费；通用命令和目录的“记住这次”仍写入 `settings.json`，而不是 `action_grants`。
   → `infrastructure/storage/src/grants.rs`
-  → `applications/engine-server/src/approval.rs`
+  → `engine/runtime/src/approval.rs`
 * **部分完成** — `mcp.json`（或 `JEEVES_MCP_CONFIG`）变化后，MCP 服务器在回合之间重新连接，每次重建都会记录新增和移除的工具；进行中的回合沿用旧表。声明 `tools.listChanged` 的服务器在下一回合边界重新查询工具列表（没有空闲通知监听器）。新回合和新子智能体使用刷新过的连接器及 MCP 工具表。`JEEVES_EXEC_ALLOW` 和飞书后台续期配置仍需重启。
-  → `applications/engine-server/src/server/mcp_live.rs`
+  → `applications/engine-host/src/workbench/server/mcp_live.rs`
 * **刻意** — 溢出的命令输出只按时间清理（`spill/` 保留 7 天，启动时清理），不按容量配额。`JEEVES_HOME` 里其他东西都不轮转。
   → `infrastructure/tools/src/exec.rs`（`prune_spill`）
 * **刻意** — 后台命令走与前台相同的门。进程内输出环是 64 KiB（溢出丢最旧的字节并说明丢了多少）；输出同时流入
   `<home>/jobs/`，上限 1 MiB。崩溃后，启动对账把仍在运行的作业标为 `interrupted` 并保持其输出可读；绝不自动重跑。
   没有 PTY，所以交互式程序不适合放后台。
-  → `applications/engine-server/src/jobs.rs`、`jobs_buffer.rs`
+  → `engine/runtime/src/jobs.rs`、`jobs_buffer.rs`
 * **刻意** — MCP 反向请求（elicitation/sampling）得到明确的「不支持」错误。一个 MCP 连接一次只承载一个在途请求；
   不同服务器并行。熔断器是进程内的：连续 3 次失败后打开 60 秒，不持久化，也没有旋钮。
   → `infrastructure/mcp/src/transport.rs`、`lib.rs`（`Breaker`）
@@ -130,7 +130,7 @@
 
 * **刻意** — 子智能体没有审批通道（父级会询问的地方，子级直接被拒绝）、不持久化（`session/list` 里没有 `subagent:*`）、
   不流式输出内部事件、不能再派生子智能体，也拿不到 todo 清单和项目约定。父级只看到一次工具调用和它的结论。
-  → `applications/engine-server/src/subagent.rs`
+  → `engine/harness/src/subagent.rs`
 * **刻意** — 批量子智能体（`tasks`，最多 4 个）是只读的：它们的工具表里没有 `run_command` / `write_file` / `edit` /
   `apply_patch`，因为「一次一个写」的屏障管不到并发循环。单个委派拿到完整工具表。
   → `infrastructure/tools/src/lib.rs`（`ToolRegistry::readonly`）
@@ -146,7 +146,7 @@
   排队的 follow-up 只在下一轮开始时才出现在 SSE 流里。
   → `engine/loop/src/lib.rs`（`Steering`）、`infrastructure/storage/src/queue.rs`
 * **刻意** — `turn/interrupt` 可中断模型调用和运行中的工具。循环开始前的本地记忆查询与历史压缩也会响应取消。
-  → `applications/engine-server/src/turn/`
+  → `applications/engine-host/src/workbench/turn/`
 * **刻意** — 报告加固（`Human:` / `System:` 前缀和控制标记加反斜杠，外加「这是转录」抬头）是减速带，不是沙箱。
   它不判断是否恶意，也不改变任何权限检查。
   → `infrastructure/tools/src/report.rs`
@@ -158,11 +158,11 @@
 `model-routes.json` 里 profile 的 `fallback` 列表按顺序给出备选 profile，仅在主 provider 自身重试后仍遇到
 429/5xx/401/402/403、网络错误或流在出现任何文本前断开时启用；已经向用户显示文本后、上下文溢出或其他 4xx 不启用。
 若路由解析不到任何可用 profile，回合退回当前 profile 并明说。
-→ `infrastructure/providers/src/fallback.rs`、`applications/engine-server/src/route.rs`
+→ `infrastructure/providers/src/fallback.rs`、`applications/engine-host/src/workbench/route.rs`
 
 * **刻意** — 声明的 `tier` 优先于 `fixed` 模式。`model-routes.json` 中没有该档位条目时，退到当前 profile，
   并由 `TurnMeta.routeReason` 明说，而不是藏起来。
-  → `applications/engine-server/src/route.rs`（`resolved_for_turn`）
+  → `applications/engine-host/src/workbench/route.rs`（`resolved_for_turn`）
 
 ## 文件与上传
 
@@ -171,7 +171,7 @@
 之内、存在、媒体类型、单张 20 MiB、以及直接从文件头读出的每边 4096 像素上限。
 
 * **未做** — 附件在会话恢复时不会重放：`chat_log` 存的是消息文本，所以恢复后的会话是描述图片而不是重新展示它。
-  → `applications/engine-server/src/turn/attachments.rs`、`history.rs`
+  → `engine/runtime/src/turn_attachments.rs`、`history.rs`
 * **刻意** — 任一边超过 4096 像素的图片被拒绝而不是缩小；分片发送才是正确做法，自动切片需要引入图像库。
   → `infrastructure/providers/src/image_meta.rs`（`MAX_EDGE`）
 * **刻意** — `vision` 默认跟随厂商目录行，宁可偏向 `false`。profile 上的声明（`/model add` 的 `--vision`，或
@@ -205,10 +205,10 @@
   → `infrastructure/memory/src/compaction.rs`
 * **刻意** — 压缩不保留文件操作状态。被淘汰后留下的是滚动摘要加 `[tools used: …]` 折叠；超过 2000 字符的输出，折叠行带有
   `spill/…` 地址，更短的输出或已变化的文件需要重新读。
-  → `applications/engine-server/src/turn/history.rs`
+  → `engine/runtime/src/turn_history.rs`
 * **刻意** — 六段仪表只覆盖随会话增长的部分。时钟、todo 面板、能力说明和项目约定（`AGENTS.md` 等，每轮上限 32 KB）
   不计入而放进提示词，所以在 `AGENTS.md` 很胖的仓库里，仪表会低估提示词那么多。
-  → `applications/engine-server/src/memory_center.rs`、`agents_md.rs`
+  → `applications/engine-host/src/workbench/memory_center.rs`、`agents_md.rs`
 * **刻意** — token 数用一种 tiktoken 编码跨 provider 估算。估算决定何时压缩，从不决定计费；以 provider 报告的 `usage` 为准。
   校准是一个比值，限制在 0.5–2.0。
   → `infrastructure/providers/src/tokens.rs`、`infrastructure/storage/src/chat.rs`（`context_factor`）
@@ -237,12 +237,12 @@
 * **边界** — 崩溃后的恢复发生在进程启动时，且只针对比 `JEEVES_RESUME_MAX_AGE`（默认 60 分钟）更新的检查点——有预算且预算未用完的未结束任务的检查点例外，不论多久都恢复；更老的聊天检查点标为 `abandoned`
   （一种状态，不是删除）。通知不重放；错过的人去读聊天记录。人工打断，或回合在进程内出错，同样把检查点标为 `abandoned`，
   所以进程结束后仍为 `open` 的检查点只可能意味着崩溃。
-  → `applications/engine-server/src/resume.rs`、`turn/finalize.rs`
+  → `applications/engine-host/src/workbench/resume.rs`、`turn/finalize.rs`
 * **边界** — 重启时 `running` 任务先被标为 `suspended`；有 `open` 检查点的随后恢复。崩溃恢复是自动的，人工暂停不是：
   只有 `task/resume` 能让暂停的任务继续。
-  → `applications/engine-server/src/resume.rs`
+  → `applications/engine-host/src/workbench/resume.rs`
 * **边界** — 后台作业默认不挂在任务的账本上，除非作业在任务内启动，此时它携带该任务的 run 身份，任务也可以等待自己的作业。
-  → `infrastructure/storage/src/jobs.rs`、`applications/engine-server/src/task/`
+  → `infrastructure/storage/src/jobs.rs`、`applications/engine-host/src/workbench/task/`
 
 ## 连接器与网关
 
@@ -267,7 +267,7 @@
 * **刻意** — 定时任务按分钟粒度触发，一次认领一个触发。`catch_up` 只补错过且未被认领的触发；未结算的已认领触发可能已经产生了副作用，
   所以从不重放，并阻塞同一任务的后续触发（不影响其他任务），直到复核后用 `jeeves schedule acknowledge <name>` 释放
   （[恢复](operations.zh.md#定时任务恢复与投递)）。
-  → `applications/engine-server/src/scheduler/`
+  → `applications/assistant/src/scheduler/`
 
 ## 业务形态（任务 API、webhook）
 

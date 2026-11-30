@@ -1,9 +1,9 @@
 //! Turns: start, interrupt, steer, follow-up and the operations ledger.
 use super::*;
-#[cfg(not(feature = "assistant"))]
-use jeeves_assistant::workbench::headless as interaction;
 #[cfg(feature = "assistant")]
-use jeeves_assistant::workbench::interaction;
+use jeeves_assistant::interaction;
+#[cfg(not(feature = "assistant"))]
+use jeeves_engine_host::workbench::headless as interaction;
 
 pub(super) async fn route(
     server: &Server,
@@ -15,11 +15,11 @@ pub(super) async fn route(
     match method {
         methods::TURN_OPERATIONS => {
             let params: jeeves_protocol::TurnOperationsParams = parse(params, method)?;
-            respond(jeeves_assistant::workbench::turn::operations::inspect(server, &params).await?)
+            respond(jeeves_engine_host::workbench::turn::operations::inspect(server, &params).await?)
         }
         methods::TURN_RECONCILE => {
             let params: jeeves_protocol::TurnReconcileParams = parse(params, method)?;
-            respond(jeeves_assistant::workbench::turn::operations::reconcile(server, params).await?)
+            respond(jeeves_engine_host::workbench::turn::operations::reconcile(server, params).await?)
         }
         methods::TURN_LIST => {
             let p: TurnListParams = parse(params, method)?;
@@ -98,17 +98,17 @@ pub(super) async fn route(
             }
             let session_id = interaction::require_main(Some(&p.session_id))?.to_string();
             match server.follow_up(&session_id, message).await {
-                jeeves_assistant::workbench::FollowUp::Queued(queued) => {
+                jeeves_engine_host::workbench::FollowUp::Queued(queued) => {
                     respond(TurnFollowUpResponse { session_id, queued })
                 }
-                jeeves_assistant::workbench::FollowUp::Idle => Err(ErrorObject {
+                jeeves_engine_host::workbench::FollowUp::Idle => Err(ErrorObject {
                     code: codes::INVALID_PARAMS,
                     message: format!(
                         "Session {session_id} has no turn running — \"after this turn\" has nothing to wait for; just call turn/start."
                     ),
                     data: None,
                 }),
-                jeeves_assistant::workbench::FollowUp::Failed(why) => Err(ErrorObject {
+                jeeves_engine_host::workbench::FollowUp::Failed(why) => Err(ErrorObject {
                     code: codes::INTERNAL_ERROR,
                     message: format!("the queue entry was not written to the database: {why}"),
                     data: None,

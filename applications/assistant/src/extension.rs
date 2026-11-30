@@ -1,35 +1,31 @@
 //! The contract the JSON-RPC host mounts at boot.
 use crate::completion_delivery;
+use crate::delegation;
 use crate::error::{internal, invalid};
 use crate::host::AssistantHost;
+use crate::interaction;
+use crate::pending_approvals;
 use crate::responsibility;
+use crate::responsibility_rpc;
 use crate::scheduler;
+use crate::task_document;
 use chrono::Utc;
+use jeeves_engine_host::extension::{AssistantExtension, BoxFuture};
+use jeeves_engine_host::workbench::{EventSink, Server};
 use jeeves_protocol::{
-    ErrorObject, ResponsibilityAmendParams, ResponsibilityContract, ResponsibilityDecision,
-    ResponsibilityEvent, ResponsibilityReportsParams, ResponsibilitySetPausedParams, codes,
-    methods,
+    ApprovalPendingResponse, ApprovalRespondParams, ApprovalRespondResponse, ErrorObject,
+    ReceiptApproval, RequestId, ResponsibilityAmendParams, ResponsibilityContract,
+    ResponsibilityDecision, ResponsibilityEvent, ResponsibilityReportsParams,
+    ResponsibilitySetPausedParams, SessionNewResponse, TurnStartParams, TurnStartedNotification,
+    codes, methods,
 };
+use jeeves_state::{CheckpointRow, TaskRow, completions::ReceiptApproval as StateReceiptApproval};
+use jeeves_tools::ToolRegistry;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::future::Future;
-use std::pin::Pin;
-
-pub trait AssistantExtension<H: AssistantHost> {
-    fn start_completion_delivery(&self, host: &H);
-    fn flush_completions<'a>(
-        &'a self,
-        host: &'a H,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
-    fn attach_scheduler(&self, host: Box<dyn AssistantHost>);
-    fn responsibility<'a>(
-        &'a self,
-        host: &'a H,
-        method: &'a str,
-        params: Option<&'a Value>,
-    ) -> Pin<Box<dyn Future<Output = Result<Option<Value>, ErrorObject>> + Send + 'a>>;
-}
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
 
 pub struct DefaultAssistant;
 
@@ -46,8 +42,8 @@ fn value<T: Serialize>(result: T) -> Result<Option<Value>, ErrorObject> {
     serde_json::to_value(result).map(Some).map_err(internal)
 }
 
-impl<H: AssistantHost> AssistantExtension<H> for DefaultAssistant {
-    fn start_completion_delivery(&self, host: &H) {
+impl AssistantExtension<Server> for DefaultAssistant {
+    fn start_completion_delivery(&self, host: &Server) {
         completion_delivery::start(
             host.completions(),
             host.notifier().as_ref(),
@@ -56,10 +52,7 @@ impl<H: AssistantHost> AssistantExtension<H> for DefaultAssistant {
         );
     }
 
-    fn flush_completions<'a>(
-        &'a self,
-        host: &'a H,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+    fn flush_completions<'a>(&'a self, host: &'a Server) -> BoxFuture<'a, ()> {
         Box::pin(completion_delivery::flush(host))
     }
 
@@ -69,10 +62,10 @@ impl<H: AssistantHost> AssistantExtension<H> for DefaultAssistant {
 
     fn responsibility<'a>(
         &'a self,
-        host: &'a H,
+        host: &'a Server,
         method: &'a str,
         params: Option<&'a Value>,
-    ) -> Pin<Box<dyn Future<Output = Result<Option<Value>, ErrorObject>> + Send + 'a>> {
+    ) -> BoxFuture<'a, Result<Option<Value>, ErrorObject>> {
         Box::pin(async move {
             let now = Utc::now();
             match method {
@@ -149,5 +142,166 @@ impl<H: AssistantHost> AssistantExtension<H> for DefaultAssistant {
                 _ => Ok(None),
             }
         })
+    }
+
+    fn responsibility_worker(
+        &self,
+        host: Box<dyn AssistantHost>,
+        sink: Box<dyn crate::host::EventOutlet>,
+        drain: watch::Receiver<bool>,
+    ) -> JoinHandle<anyhow::Result<()>> {
+        tokio::spawn(async move { responsibility::worker::run(host, sink, drain).await })
+    }
+
+    fn prepare_main_chat_tools(
+        &self,
+        server: &Server,
+        tools: &mut ToolRegistry,
+        turn_id: &str,
+        message: &str,
+        channel_chat: bool,
+    ) {
+        if !channel_chat {
+            *tools = tools
+                .clone()
+                .without("schedule_job")
+                .without("recurring_work");
+            tools.register_exclusive_with_effect(
+                responsibility_rpc::reviews::tool(
+                    Box::new(server.clone()),
+                    turn_id.to_string(),
+                    message.to_string(),
+                ),
+                jeeves_tools::ToolEffect::Draft,
+            );
+        }
+    }
+
+    fn document_owns<'a>(
+        &'a self,
+        server: &'a Server,
+        id: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(task_document::owns(server, id))
+    }
+
+    fn document_resume<'a>(
+        &'a self,
+        server: &'a Server,
+        sink: &'a EventSink,
+        row: &'a TaskRow,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(task_document::resume(server, sink, row))
+    }
+
+    fn document_cancel<'a>(
+        &'a self,
+        server: &'a Server,
+        sink: &'a EventSink,
+        row: &'a TaskRow,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(task_document::cancel(server, sink, row))
+    }
+
+    fn document_activate_goal<'a>(
+        &'a self,
+        server: &'a Server,
+        row: &'a TaskRow,
+    ) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(task_document::activate_goal(server, row))
+    }
+
+    fn document_kick(&self, server: &Server, sink: &EventSink, id: &str) {
+        task_document::kick(server, sink, id);
+    }
+
+    fn main_session_id(&self) -> &'static str {
+        interaction::MAIN_SESSION
+    }
+
+    fn task_tool_name(&self) -> &'static str {
+        interaction::task_tool::NAME
+    }
+
+    fn visible_instruction<'a>(&self, text: &'a str) -> &'a str {
+        delegation::visible_instruction(text)
+    }
+
+    fn handoff_committed_result<'a>(
+        &'a self,
+        server: &'a Server,
+        row: &'a CheckpointRow,
+        id: &'a str,
+        input: Value,
+    ) -> BoxFuture<'a, anyhow::Result<Option<String>>> {
+        Box::pin(
+            async move { interaction::handoff::committed_result(server, row, id, &input).await },
+        )
+    }
+
+    fn interaction_started<'a>(
+        &'a self,
+        server: &'a Server,
+        sink: &'a EventSink,
+        notification: TurnStartedNotification,
+    ) -> BoxFuture<'a, Result<(), ErrorObject>> {
+        Box::pin(interaction::receipt::started(server, sink, notification))
+    }
+
+    fn interaction_started_tasks<'a>(
+        &'a self,
+        server: &'a Server,
+        session_id: &'a str,
+        turn_id: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<String>, ErrorObject>> {
+        Box::pin(interaction::receipt::started_tasks(
+            server, session_id, turn_id,
+        ))
+    }
+
+    fn submit_main<'a>(
+        &'a self,
+        server: &'a Server,
+        params: TurnStartParams,
+        id: RequestId,
+        sink: &'a EventSink,
+    ) -> BoxFuture<'a, Result<(), ErrorObject>> {
+        Box::pin(interaction::submit_main(server, params, id, sink))
+    }
+
+    fn approval_decisions(
+        &self,
+        rows: Option<Vec<StateReceiptApproval>>,
+    ) -> Option<Vec<ReceiptApproval>> {
+        completion_delivery::approval_decisions(rows)
+    }
+
+    fn main_session<'a>(
+        &'a self,
+        server: &'a Server,
+        sink: &'a EventSink,
+    ) -> BoxFuture<'a, Result<SessionNewResponse, ErrorObject>> {
+        Box::pin(interaction::main_session(server, sink))
+    }
+
+    fn require_main(&self, session: Option<&str>) -> Result<&'static str, ErrorObject> {
+        interaction::require_main(session)
+    }
+
+    fn approvals_list<'a>(
+        &'a self,
+        server: &'a Server,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<ApprovalPendingResponse, ErrorObject>> {
+        Box::pin(pending_approvals::list(server, session))
+    }
+
+    fn approvals_answer<'a>(
+        &'a self,
+        server: &'a Server,
+        sink: &'a EventSink,
+        params: &'a ApprovalRespondParams,
+    ) -> BoxFuture<'a, Result<ApprovalRespondResponse, ErrorObject>> {
+        Box::pin(pending_approvals::answer(server, sink, params))
     }
 }

@@ -1,9 +1,9 @@
 //! Approval questions: the audit log, the live answer and what a paired device sees.
 use super::*;
-#[cfg(not(feature = "assistant"))]
-use jeeves_assistant::workbench::headless as pending_approvals;
 #[cfg(feature = "assistant")]
-use jeeves_assistant::workbench::pending_approvals;
+use jeeves_assistant::pending_approvals;
+#[cfg(not(feature = "assistant"))]
+use jeeves_engine_host::workbench::headless as pending_approvals;
 
 pub(super) async fn route(
     server: &Server,
@@ -14,11 +14,11 @@ pub(super) async fn route(
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
         methods::APPROVAL_NOTICE => respond(
-            jeeves_assistant::workbench::hosts::devices::notice(server, parse(params, method)?)
+            jeeves_engine_host::workbench::hosts::devices::notice(server, parse(params, method)?)
                 .await?,
         ),
         methods::APPROVAL_NOTICE_DECISION => respond(
-            jeeves_assistant::workbench::hosts::devices::decision(server, parse(params, method)?)
+            jeeves_engine_host::workbench::hosts::devices::decision(server, parse(params, method)?)
                 .await?,
         ),
         methods::APPROVAL_PUSH_KEY => respond(server.sessions.push.public_key()?),
@@ -44,7 +44,7 @@ pub(super) async fn route(
                 });
             }
             let _: ApprovalLogParams = ApprovalLogParams;
-            respond(jeeves_assistant::workbench::models::approval_log(&server.engine).await)
+            respond(jeeves_engine_host::workbench::models::approval_log(&server.engine).await)
         }
 
         methods::APPROVAL_RESPOND => {
