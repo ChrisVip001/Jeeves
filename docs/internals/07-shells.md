@@ -7,7 +7,7 @@ protocol ([01-protocol-and-config](01-protocol-and-config.md)). A shell renders,
 exposes native capabilities; it never re-implements agent behavior
 ([architecture](../architecture.md)).
 
-Directories: `clients/cli/`, `applications/ops/src/`, `clients/web/`, `platform/gateway/`, `integrations/channels/`, `infrastructure/executors/browser/`,
+Directories: `clients/cli/`, `applications/ops/src/`, `clients/web/`, `platform/gateway/`, `integrations/channels/`, `integrations/browser/`,
 `clients/desktop/src-tauri/`, plus `Dockerfile`.
 
 ## 7.1 The `jeeves` binary

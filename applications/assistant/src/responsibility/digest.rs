@@ -258,4 +258,4 @@ fn record_items(record: &Value) -> Vec<String> {
     vec![render(record)]
 }
 
-pub use jeeves_records_pack::plain;
+pub use jeeves_packs::records::plain;

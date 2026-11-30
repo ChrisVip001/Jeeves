@@ -21,7 +21,7 @@ struct Source {
     event_field_examples: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
-pub use jeeves_records_pack::Field;
+pub use jeeves_packs::records::Field;
 
 fn sources(server: &dyn AssistantHost) -> anyhow::Result<Vec<Source>> {
     let file = server.settings().home.join("webhooks.json");

@@ -19,7 +19,7 @@ PLAYWRIGHT = '1.65.1'
 
 def install_worker(runtime):
     worker = runtime / 'worker'
-    source = ROOT / 'infrastructure/executors/browser'
+    source = ROOT / 'integrations/browser'
     shutil.copytree(source / 'src', worker / 'src', dirs_exist_ok=True)
     shutil.copy2(source / 'package.json', worker / 'package.json')
     for module in ('playwright', 'playwright-core'):

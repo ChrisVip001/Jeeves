@@ -441,7 +441,7 @@ impl RoundHost for LocalRounds<'_> {
         Some(&jeeves_research_pack::ResearchScopeService)
     }
     fn source_check(&self) -> Option<jeeves_runtime::SourceCheckFn> {
-        Some(jeeves_research::check)
+        Some(jeeves_research_pack::research::check)
     }
     fn goal(&self, round: i32, status: &str, reason: &str) {
         eprintln!("(jeeves) goal round {round}: {status}: {reason}");

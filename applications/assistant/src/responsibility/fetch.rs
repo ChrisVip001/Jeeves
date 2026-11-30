@@ -7,7 +7,7 @@ use super::{
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
-pub use jeeves_records_pack::Fetch;
+pub use jeeves_packs::records::Fetch;
 
 pub fn config(value: &Value) -> Result<Fetch> {
     let config: Fetch = serde_json::from_value(value.clone())?;

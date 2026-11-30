@@ -28,10 +28,8 @@ COPY infrastructure/memory/Cargo.toml ./infrastructure/memory/
 COPY infrastructure/tools/Cargo.toml ./infrastructure/tools/
 COPY infrastructure/mcp/Cargo.toml ./infrastructure/mcp/
 COPY infrastructure/connectors/Cargo.toml ./infrastructure/connectors/
-COPY capabilities/research/Cargo.toml ./capabilities/research/
+COPY capabilities/packs/Cargo.toml ./capabilities/packs/
 COPY capabilities/research-pack/Cargo.toml ./capabilities/research-pack/
-COPY capabilities/document-pack/Cargo.toml ./capabilities/document-pack/
-COPY capabilities/records-pack/Cargo.toml ./capabilities/records-pack/
 COPY applications/engine-host/Cargo.toml ./applications/engine-host/
 COPY applications/assistant/Cargo.toml ./applications/assistant/
 COPY applications/ops/Cargo.toml ./applications/ops/
@@ -65,7 +63,7 @@ FROM node:22-trixie-slim AS channels
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY clients/web/package.json ./clients/web/
-COPY infrastructure/executors/browser/package.json ./infrastructure/executors/browser/
+COPY integrations/browser/package.json ./integrations/browser/
 COPY integrations/channels ./integrations/channels
 RUN npm ci --omit=dev --workspace @jeeves/channels
 

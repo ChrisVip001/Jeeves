@@ -92,7 +92,7 @@ pub async fn prepare(
         .map(jeeves_verification::verify::Acceptance::from_view)
         .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(anyhow::Error::msg)?;
-    let contract = jeeves_document_pack::Contract::select(&checks)
+    let contract = jeeves_packs::document::Contract::select(&checks)
         .context("Provide acceptance for the single requested Markdown or JSON output before delegating an uploadOnly task")?;
     let name = contract.destination;
     let models = jeeves_config::models::read_models(&home)?;

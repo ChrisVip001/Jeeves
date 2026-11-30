@@ -13,7 +13,6 @@ react = [
     "dep:jeeves-loop",
     "dep:jeeves-mcp",
     "dep:jeeves-provider",
-    "dep:jeeves-research",
     "dep:jeeves-research-pack",
     "dep:jeeves-runtime",
     "dep:jeeves-state",
@@ -30,7 +29,6 @@ jeeves-harness = { workspace = true, optional = true }
 jeeves-loop = { workspace = true, optional = true }
 jeeves-mcp = { workspace = true, optional = true }
 jeeves-provider = { workspace = true, optional = true }
-jeeves-research = { workspace = true, optional = true }
 jeeves-research-pack = { workspace = true, optional = true }
 jeeves-runtime = { workspace = true, optional = true }
 jeeves-state = { workspace = true, optional = true }

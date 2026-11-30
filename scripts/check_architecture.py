@@ -28,8 +28,7 @@ PRODUCTION = {
     "engine": (),
     "workspace": (),
     "engine-host": ("config", "connector", "engine", "harness", "loop", "mcp", "memory", "protocol", "provider", "runtime", "state", "tools", "verification", "workspace"),
-    "assistant": ("config", "connector", "document-pack", "engine", "engine-host", "engine-local", "harness", "loop", "memory", "mcp", "protocol", "provider", "records-pack", "research", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
-    "records-pack": (),
+    "assistant": ("config", "connector", "engine", "engine-host", "engine-local", "harness", "loop", "memory", "mcp", "packs", "protocol", "provider", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
     "config": ("settings",),
     "state": ("engine", "workspace"),
     "provider": ("config", "engine", "protocol"),
@@ -41,11 +40,10 @@ PRODUCTION = {
     "connector": ("config", "state", "tools"),
     "runtime": ("config", "engine", "loop", "memory", "protocol", "provider", "state", "tools", "verification", "workspace"),
     "harness": ("config", "engine", "loop", "memory", "protocol", "provider", "runtime", "state", "tools", "verification"),
-    "research": ("workspace",),
-    "document-pack": ("verification",),
-    "research-pack": ("engine", "protocol", "state", "tools", "verification"),
+    "packs": ("verification",),
+    "research-pack": ("engine", "protocol", "state", "tools", "verification", "workspace"),
     "ops": ("config", "connector", "mcp", "memory", "protocol"),
-    "engine-local": ("config", "engine", "harness", "loop", "mcp", "provider", "research", "research-pack", "runtime", "state", "tools", "verification"),
+    "engine-local": ("config", "engine", "harness", "loop", "mcp", "provider", "research-pack", "runtime", "state", "tools", "verification"),
     "app-server": ("assistant", "config", "engine-host", "mcp", "memory", "protocol", "state"),
     "eval": ("app-server", "config", "protocol", "provider", "state", "tools"),
     "cli": ("app-server", "config", "connector", "engine-local", "eval", "mcp", "memory", "ops", "protocol", "provider", "state", "tools", "workspace"),
@@ -85,7 +83,7 @@ def check_crate_edges() -> None:
                 if manifest.startswith(("engine/", "infrastructure/", "capabilities/", "applications/engine-local/", "applications/engine-host/")):
                     errors.append(f"{name} ({manifest}): Engine/Infrastructure/Capability/EngineLocal must never depend on {target}")
             if kind in ("normal", "dev") and manifest.startswith("engine/"):
-                if target in ("jeeves-research", "jeeves-research-pack", "jeeves-document-pack", "jeeves-records-pack"):
+                if target in ("jeeves-research-pack", "jeeves-packs"):
                     errors.append(f"{name} ({manifest}): Engine must never depend on capability pack {target}")
             allowed = set(PRODUCTION[crate]) if kind in ("normal", "dev") else set()
             if kind == "dev":

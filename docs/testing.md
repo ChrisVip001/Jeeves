@@ -1,6 +1,6 @@
 # Cross-Module Integration & Architecture Acceptance Tests
 
-> Chinese twin: [README.zh.md](README.zh.md)
+> Chinese twin: [testing.zh.md](testing.zh.md)
 
 ## Scope
 

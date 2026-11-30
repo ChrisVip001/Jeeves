@@ -17,10 +17,8 @@ members = [
     "infrastructure/tools",
     "infrastructure/mcp",
     "infrastructure/connectors",
-    "capabilities/research",
+    "capabilities/packs",
     "capabilities/research-pack",
-    "capabilities/document-pack",
-    "capabilities/records-pack",
     "applications/engine-host",
     "applications/assistant",
     "applications/ops",
@@ -90,10 +88,8 @@ jeeves-memory = { path = "infrastructure/memory" }
 jeeves-tools = { path = "infrastructure/tools" }
 jeeves-mcp = { path = "infrastructure/mcp" }
 jeeves-connector = { path = "infrastructure/connectors" }
-jeeves-research = { path = "capabilities/research" }
+jeeves-packs = { path = "capabilities/packs" }
 jeeves-research-pack = { path = "capabilities/research-pack" }
-jeeves-document-pack = { path = "capabilities/document-pack" }
-jeeves-records-pack = { path = "capabilities/records-pack" }
 jeeves-engine-host = { path = "applications/engine-host" }
 jeeves-assistant = { path = "applications/assistant" }
 jeeves-ops = { path = "applications/ops" }

@@ -34,7 +34,7 @@ impl Snapshot {
     }
 }
 
-use jeeves_records_pack::{Predicate, verdict};
+use jeeves_packs::records::{Predicate, verdict};
 
 fn config(value: &Value) -> Result<Conditions> {
     let config: Conditions = serde_json::from_value(value.clone())?;

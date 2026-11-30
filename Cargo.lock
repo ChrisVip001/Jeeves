@@ -1399,7 +1399,6 @@ dependencies = [
  "iana-time-zone",
  "jeeves-config",
  "jeeves-connector",
- "jeeves-document-pack",
  "jeeves-engine",
  "jeeves-engine-host",
  "jeeves-engine-local",
@@ -1407,10 +1406,9 @@ dependencies = [
  "jeeves-loop",
  "jeeves-mcp",
  "jeeves-memory",
+ "jeeves-packs",
  "jeeves-protocol",
  "jeeves-provider",
- "jeeves-records-pack",
- "jeeves-research",
  "jeeves-research-pack",
  "jeeves-runtime",
  "jeeves-state",
@@ -1493,15 +1491,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "jeeves-document-pack"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "jeeves-verification",
- "serde_json",
-]
-
-[[package]]
 name = "jeeves-engine"
 version = "0.18.0"
 dependencies = [
@@ -1557,7 +1546,6 @@ dependencies = [
  "jeeves-loop",
  "jeeves-mcp",
  "jeeves-provider",
- "jeeves-research",
  "jeeves-research-pack",
  "jeeves-runtime",
  "jeeves-state",
@@ -1690,6 +1678,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "jeeves-packs"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "jeeves-verification",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "jeeves-protocol"
 version = "0.18.0"
 dependencies = [
@@ -1726,27 +1725,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "jeeves-records-pack"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "chrono",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "jeeves-research"
-version = "0.18.0"
-dependencies = [
- "chrono",
- "jeeves-workspace",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
 name = "jeeves-research-pack"
 version = "0.18.0"
 dependencies = [
@@ -1758,10 +1736,12 @@ dependencies = [
  "jeeves-state",
  "jeeves-tools",
  "jeeves-verification",
+ "jeeves-workspace",
  "regex",
  "serde",
  "serde_json",
  "sqlx",
+ "tempfile",
  "tokio",
  "url",
 ]

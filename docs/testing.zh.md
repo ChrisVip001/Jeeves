@@ -1,6 +1,6 @@
 # 跨模块集成与架构验收测试
 
-> 英文对照：[README.md](README.md)
+> 英文对照：[testing.md](testing.md)
 
 ## Scope
 

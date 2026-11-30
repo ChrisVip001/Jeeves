@@ -6,6 +6,7 @@ pub mod capability_pack;
 pub mod evidence_scope;
 pub mod lookup;
 pub mod public_research;
+pub mod research;
 mod schedule_lookup;
 use anyhow::{Context, Result, ensure};
 use jeeves_engine::evidence::{WebReceipt, evidence::SourceRead};

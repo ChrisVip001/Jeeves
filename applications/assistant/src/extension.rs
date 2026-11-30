@@ -339,7 +339,7 @@ impl AssistantExtension<Server> for DefaultAssistant {
     }
 
     fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn> {
-        Some(jeeves_research::check)
+        Some(jeeves_research_pack::research::check)
     }
 
     fn research_lookup(

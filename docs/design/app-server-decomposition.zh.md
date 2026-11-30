@@ -21,7 +21,7 @@
 | --- | ---: | --- | --- |
 | `turn/`（16 文件）、通用 `task/` 生命周期/worktree/review/dispatch/waits/inputs/operations（15 文件）、`jobs*`（4 文件）、`approval.rs`、`pending_approvals.rs`、`resume*`、`subagent.rs`、`ledger_writer.rs`、`agents_md.rs`、`control_lease.rs`、`completion_delivery.rs` | ~10,257 | `engine/runtime` 与 `engine/harness` | 将 `&Server` 入参替换为聚焦的小句柄（`TurnFrame`、`TaskStore`、`ApprovalBroker`、`SubagentHost`、`TurnPromptContributor`），让 `engine-local` 与 `engine-server` 共用同一套核心。 |
 | `responsibility/` + `responsibility.rs`（17 文件）、`interaction/`（5 文件）、`task/document/`（4 文件）、`scheduler/` + `schedule_output.rs` + `wake.rs`（6 文件） | ~7,104 | `applications/assistant` | 将个人助理产品流程（周期职责、摘要报告、主对话委派、单文件交付审阅、本地定时 outbox）迁出，通过 `AssistantExtension` 挂载到服务宿主。 |
-| `browser/`（7 文件）、`desktop/`（4 文件）、`approval_push/` + `devices.rs`（5 文件） | ~3,391 | `infrastructure/executors/` 或 `clients/` 下的独立执行器/设备包 | 将浏览器进程托管、Mac 桌面窗口控制、VAPID Web Push 加密与设备配对抽离为可插拔的 `ExecutorHost` / RPC 扩展。 |
+| `browser/`（7 文件）、`desktop/`（4 文件）、`approval_push/` + `devices.rs`（5 文件） | ~3,391 | `applications/engine-host` 或 `integrations/browser/` / `clients/` 下的独立执行器/设备模块 | 将浏览器进程托管、Mac 桌面窗口控制、VAPID Web Push 加密与设备配对抽离为可插拔的 `ExecutorHost` / RPC 扩展。 |
 | `models.rs`、`route.rs`、`run_route.rs`、`memory_worker.rs`、`memory_center.rs`、`connector_*`（5 文件）、`capability.rs`、`mcp_renewal.rs`、`image_meta.rs` | ~3,320 | `infrastructure/providers`、`infrastructure/memory`、`infrastructure/connectors`、`infrastructure/mcp` | 将模型档案与并发路由、记忆后台 worker、连接器 OAuth/配置、MCP 续期等运维态逻辑从 `&Server` 解耦并下沉回各自 `infrastructure/` crate。 |
 | `stdio.rs`、`lock.rs`、`rpc_error.rs`、`server/*` 宿主装配及 `dispatch.rs` | ~3,714（目标 **~1,500–2,000**） | `applications/engine-server` | 仅保留单实例文件锁、NDJSON stdio 传输、单写者通知出口、按域拆分的薄 `rpc/` 路由与宿主装配。 |
 

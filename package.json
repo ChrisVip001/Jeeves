@@ -9,10 +9,10 @@
     "clients/web",
     "integrations/channels",
     "integrations/channels/runtime-client",
-    "infrastructure/executors/browser"
+    "integrations/browser"
   ],
   "scripts": {
-    "test": "node --test --test-timeout=30000 \"clients/web/test/*.test.*\" \"integrations/channels/test/*.test.*\" \"integrations/channels/runtime-client/test/*.test.*\" \"infrastructure/executors/browser/test/*.test.*\"",
+    "test": "node --test --test-timeout=30000 \"clients/web/test/*.test.*\" \"integrations/channels/test/*.test.*\" \"integrations/channels/runtime-client/test/*.test.*\" \"integrations/browser/test/*.test.*\"",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
     "gateway:lark": "node integrations/channels/src/bin-lark.ts",

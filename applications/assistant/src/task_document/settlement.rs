@@ -8,7 +8,7 @@ pub(super) fn check_proposal(task: &TaskRow, run: &Run) -> Result<()> {
     let op = run.prepared()?;
     let checks = jeeves_verification::verify::parse_checked(&task.acceptance_json)
         .map_err(anyhow::Error::msg)?;
-    jeeves_document_pack::Contract::select(&checks)
+    jeeves_packs::document::Contract::select(&checks)
         .context("Unsupported document acceptance")?
         .verify(&op.destination, &op.body)
 }
@@ -36,7 +36,7 @@ pub(super) async fn finish(
         steps: server.engine.steps.clone(),
         receipts: jeeves_state::Receipts::new(server.engine.pool.clone()),
         commands: None,
-        source_check: Some(jeeves_research::check),
+        source_check: Some(jeeves_research_pack::research::check),
     };
     let checks = verifier
         .run(

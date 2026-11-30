@@ -4,15 +4,15 @@ use super::{
     fetch,
 };
 use anyhow::ensure;
-use jeeves_records_pack::collection;
+use jeeves_packs::records::collection;
 pub const ADAPTER: Adapter = Adapter {
     kind: "records.collect",
     label: "Combine filtered records from approved reads",
     uses_model: false,
     initial_tools: 0,
     check_source: None,
-    schema: jeeves_records_pack::schema,
-    describe: jeeves_records_pack::describe,
+    schema: jeeves_packs::records::schema,
+    describe: jeeves_packs::records::describe,
     preflight: |server, value| {
         for source in &collection(value)?.sources {
             fetch::validate(server, &source.read)?;
