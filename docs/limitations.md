@@ -44,7 +44,7 @@ sandbox for hostile commands.
   a network error, never on 5xx, 401/402/403, a broken stream or after visible text. With the switch
   off, switching is manual. A rescue profile is marked as such in the fallback chain, so ordinary
   explicit `fallback` entries keep the broader switchable rule.
-  → `infrastructure/providers/src/fallback.rs`, `applications/engine-host/src/route.rs`
+  → `infrastructure/provider/src/fallback.rs`, `applications/engine-host/src/route.rs`
 * **Boundary** — The platform may serve several capability lines (language, multimodal,
   video-understanding, video-generation, decision). A turn with a video attachment is routed to
   the platform `video-understanding` profile **only when a platform profile is active**; a BYOK/local
@@ -61,7 +61,7 @@ sandbox for hostile commands.
 * **Deliberate** — The model catalog (`<home>/models-catalog.json`) is read once at boot; a
   new entry needs a restart. Broken rows cost one stderr line each and are skipped; a broken
   file falls back to the built-in table.
-  → `infrastructure/providers/src/catalog.rs`
+  → `infrastructure/provider/src/catalog.rs`
 
 ## Notifications and sync
 
@@ -88,7 +88,7 @@ sandbox for hostile commands.
   lock file to bypass an owner. This is local cooperative ownership, not a distributed lease or
   workspace write isolation. `Server::boot(pool, settings)` is for isolated embedding; its
   caller must own the store exclusively.
-  → `infrastructure/storage/src/lock.rs`
+  → `infrastructure/state/src/lock.rs`
 * **Deliberate** — One turn per session: `turn/start` claims the session first and a second
   caller gets `SESSION_BUSY` naming the holder. The gate is per process. `turn/interrupt`
   holds no session and always gets in.
@@ -99,7 +99,7 @@ sandbox for hostile commands.
   → `applications/engine-host/src/server/controls.rs` (`session_write_lock`)
 * **Deliberate** — SQLite waits 10 seconds for a lock; concurrent writers queue instead of
   failing. If that is not enough, the answer is fewer writers, not a longer timeout.
-  → `infrastructure/storage/src/db.rs`
+  → `infrastructure/state/src/db.rs`
 * **Deliberate** — `turn/list`, `turn/steer` and the session gate see only turns in this
   process; a turn in another process is invisible to them and is not forwarded.
 
@@ -146,9 +146,9 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   `approval/pending` with `restored: true` and a higher `version`, and an answer carrying an older
   version is refused. A yes to such a question is a single-use, in-memory yes that the resumed turn
   spends when it asks again; it is not stored, so it is lost if the process restarts again first.
-  → `engine/runtime/src/approval.rs`, `infrastructure/storage/src/grants.rs`
+  → `engine/runtime/src/approval.rs`, `infrastructure/state/src/grants.rs`
 * **Partial** — Email and Feishu scoped send approvals record a grant; a once grant is recorded as already spent. General command and directory "remember" still writes `settings.json`, not `action_grants`.
-  → `infrastructure/storage/src/grants.rs`
+  → `infrastructure/state/src/grants.rs`
 * **Partial** — MCP servers are reconnected between turns when `mcp.json` (or `JEEVES_MCP_CONFIG`) changes,
   and each rebuild logs the tools added and removed; a turn in flight keeps its table. Servers advertising `tools.listChanged` have their list queried at the next turn boundary (no idle notification listener). Connector and MCP tools are refreshed for new turns and new subagents. `JEEVES_EXEC_ALLOW` and Feishu's background token renewer configuration still need a restart.
   → `infrastructure/mcp/src/live.rs`
@@ -176,7 +176,7 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   → `infrastructure/mcp/src/server.rs`, `oauth.rs`
 * **Deliberate** — Model calls are retried only for 429/5xx/network, at most `JEEVES_LLM_RETRIES`
   times (default 2) inside a 30-second budget, and never by switching provider.
-  → `infrastructure/providers/src/retry.rs`
+  → `infrastructure/provider/src/retry.rs`
 * **Deliberate** — The sandbox is Unix-only (macOS `sandbox-exec`, Linux `bubblewrap`). On
   native Windows the `jeeves` binary refuses to boot (exit 2) with the reasons printed; WSL2 is
   the supported route (see the matrix in [operations.md](operations.md)). CI keeps a Windows job
@@ -209,7 +209,7 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   `turn/follow-up` (a durable queue that survives restart, one message at a time). After a
   restart, uncertain claims are retained as `needs_attention`, never auto-replayed. A queued
   follow-up shows up in an SSE stream only when the next turn starts.
-  → `engine/loop/src/lib.rs` (`Steering`), `infrastructure/storage/src/queue.rs`
+  → `engine/loop/src/lib.rs` (`Steering`), `infrastructure/state/src/queue.rs`
 * **Deliberate** — `turn/interrupt` interrupts model calls and running tools. Before the loop starts, local memory lookup and history compaction also observe cancellation.
   → `applications/engine-host/src/turn/`
 * **Deliberate** — The report hardening (`Human:` / `System:` prefixes and control markers get
@@ -226,7 +226,7 @@ a profile's `fallback` list in `model-routes.json` names backup profiles tried i
 main provider's own retries fail on 429/5xx/401/402/403, a network error, or a stream that breaks
 before any text; it never fires after text was shown, on context overflow, or on other 4xx. If a
 route resolves to no usable profile at all, the turn falls back to the active profile and says so.
-→ `infrastructure/providers/src/fallback.rs`, `applications/engine-host/src/route.rs`
+→ `infrastructure/provider/src/fallback.rs`, `applications/engine-host/src/route.rs`
 
 * **Deliberate** — A declared `tier` beats `fixed` mode. When `model-routes.json` has no entry
   for that tier it falls through to the active profile, and `TurnMeta.routeReason` says so
@@ -247,11 +247,11 @@ straight from the file header.
   → `engine/harness/src/turn_attachments.rs`, `history.rs`
 * **Deliberate** — Images over 4096 px on a side are refused rather than downscaled; sending
   them in pieces is the right move, and auto-slicing would need an image crate.
-  → `infrastructure/providers/src/image_meta.rs` (`MAX_EDGE`)
+  → `infrastructure/provider/src/image_meta.rs` (`MAX_EDGE`)
 * **Deliberate** — `vision` follows the vendor's catalog row by default and errs toward
   `false`. A declaration on the profile (`--vision` on `/model add`, or `"vision": true` in
   `models.json`) wins.
-  → `infrastructure/config/src/models.rs`, `infrastructure/providers/src/lib.rs`
+  → `infrastructure/config/src/models.rs`, `infrastructure/provider/src/lib.rs`
 
 ## Memory
 
@@ -265,10 +265,10 @@ straight from the file header.
 * **Deliberate** — Exact duplicates never enter the table: a unique index on
   `(subject, lower(trim(content)))` makes `add` return the existing row. Near-duplicates (the
   same fact reworded) land as a second row; merging them is not done.
-  → `infrastructure/storage/src/facts.rs`, `migrations/0001_init.sql`
+  → `infrastructure/state/src/facts.rs`, `migrations/0001_init.sql`
 * **Deliberate** — Memory kinds are a closed set of five (`fact` is the fallback); an invented
   category lands in `fact`.
-  → `infrastructure/storage/src/facts.rs` (`KINDS`)
+  → `infrastructure/state/src/facts.rs` (`KINDS`)
 * **Deliberate** — Temporary-statement filtering is a marker list, not a classifier, and will
   miss unusual phrasing.
   → `infrastructure/memory/src/consolidation.rs` (`TEMPORARY_MARKERS`)
@@ -304,7 +304,7 @@ straight from the file header.
 * **Deliberate** — Token counts are estimated with a tiktoken encoding applied across
   providers. The estimate decides when to compact, never what is billed; the provider's
   reported `usage` is authoritative. Calibration is a ratio clamped to 0.5–2.0.
-  → `infrastructure/providers/src/tokens.rs`, `infrastructure/storage/src/chat.rs` (`context_factor`)
+  → `infrastructure/provider/src/tokens.rs`, `infrastructure/state/src/chat.rs` (`context_factor`)
 * **Deliberate** — The per-turn tool-result budget only touches individually large results; many
   medium results overflowing the cap are left alone (one stderr line).
   → `engine/loop/src/budget.rs`
@@ -320,7 +320,7 @@ straight from the file header.
 
 * **Boundary** — A session can be named and bound to a working directory. Ownership,
   visibility and status are outside the session metadata model. Sessions created before
-  the sessions table have an empty working directory. [Session storage](../infrastructure/storage/src/chat.rs)
+  the sessions table have an empty working directory. [Session storage](../infrastructure/state/src/chat.rs)
 * **Boundary** — Creation alone does not execute a task. Human-only `task/start` queues one
   initial execution in a separate work session. Local workers (1–8, default 1) need a live process and
   a configured model; it is not an always-online or distributed scheduler
@@ -330,7 +330,7 @@ straight from the file header.
   it, `failed` otherwise. Email claims `email_message` and confirms from SMTP acceptance, fails on a
   permanent SMTP rejection, and leaves an unknown post-DATA outcome claimed without retrying. Outside a
   task run both send but write no receipt and say so. Other tools write no receipts.
-  → `infrastructure/storage/src/receipts.rs`, `infrastructure/connectors/src/{feishu,email}.rs`
+  → `infrastructure/state/src/receipts.rs`, `infrastructure/connector/src/{feishu,email}.rs`
 * **Boundary** — "Done" is decided by facts, not by the model: `fileExists`, `fileContains`,
   `jsonEquals`, `toolsOk`, `receiptConfirmed`, `commandSucceeds` and `sourceSupports` are checked after every round and a
   failing condition skips the judge. A command check that did not run (exec off, no sandbox, refused) is
@@ -353,7 +353,7 @@ straight from the file header.
   → `applications/engine-host/src/resume.rs`
 * **Boundary** — Background jobs are not attached to a task's ledger by default, except that a
   job started inside a task carries that task's run identity and a task can wait on its jobs.
-  → `infrastructure/storage/src/jobs.rs`, `applications/engine-host/src/task/`
+  → `infrastructure/state/src/jobs.rs`, `applications/engine-host/src/task/`
 
 ## Connectors and gateways
 
@@ -361,17 +361,17 @@ straight from the file header.
   bounded exponential backoff (2 retries, 500ms→8s); other 4xx surface at once. Message sends are
   deliberately NOT retried — a resend would duplicate an action the human approved once — and
   there is still no general rate limiting. Bulk third-party calls remain out of scope.
-  → `infrastructure/connectors/src/retry.rs`, `feishu.rs`
+  → `infrastructure/connector/src/retry.rs`, `feishu.rs`
 * **Boundary** — Feishu sends as the app (`tenant_access_token`) by default; acting as a person
   needs one browser authorization (`jeeves connector feishu login`). The flow has no PKCE and the
   callback is fixed at `127.0.0.1:41766/callback`, which must be registered in the console.
   Renewal rotates the refresh token, so a long-lived app-server renews ten minutes before
   expiry; with every process stopped nothing renews and an expired refresh token needs a new
   login.
-  → `infrastructure/connectors/src/feishu_oauth.rs`
+  → `infrastructure/connector/src/feishu_oauth.rs`
 * **Deliberate** — Connector allowlists are exact matches: no wildcards, no regex, no domain
   suffix entries. Only the human edits them, and a change takes effect on the next turn.
-  → `infrastructure/connectors/src/config.rs`
+  → `infrastructure/connector/src/config.rs`
 * **Boundary** — Calendar support is read-only CalDAV/ICS. TZIDs must resolve through the IANA
   database; a custom `VTIMEZONE` definition is not interpreted. Recurrence expansion covers
   `RRULE` and `EXDATE`; `RECURRENCE-ID` overrides and `EXRULE` are ignored. Email reads UNSEEN
@@ -379,7 +379,7 @@ straight from the file header.
   each body. Sending is plain text; attachments are not supported. Email sending has no automatic
   retry (unlike the idempotent Feishu token request), so an uncertain SMTP result is reported rather
   than replayed.
-  → `infrastructure/connectors/src/{calendar,email}.rs`
+  → `infrastructure/connector/src/{calendar,email}.rs`
 * **Gap** — The Lark gateway has never been pointed at the real platform; it is tested against
   fakes only. Voice gateways do not exist.
   → `applications/channels/src/`

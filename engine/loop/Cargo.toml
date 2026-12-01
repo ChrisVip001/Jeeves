@@ -13,7 +13,7 @@ doctest = false
 
 [dependencies]
 anyhow.workspace = true
-jeeves-engine.workspace = true
+jeeves-kernel.workspace = true
 jeeves-provider.workspace = true
 jeeves-workspace.workspace = true
 serde_json.workspace = true

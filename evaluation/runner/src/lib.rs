@@ -1,4 +1,4 @@
-//! `jeeves-eval` — evaluation, the diamond before release.
+//! `jeeves-eval-runner` — evaluation, the diamond before release.
 //!
 //! Deterministic evals run the same `run_turn` in-process with a scripted model —
 //! offline, 0/1, reproducible, the same infrastructure as unit tests; judge uses real

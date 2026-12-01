@@ -1075,7 +1075,7 @@ async fn partial_tool_batch_reserves_its_step_across_recovery() {
                 round_no: Some(1),
             },
             &[jeeves_state::operations::OperationSnapshot {
-                position: Some(jeeves_engine::OperationPosition {
+                position: Some(jeeves_kernel::OperationPosition {
                     step: 1,
                     ordinal: 0,
                 }),

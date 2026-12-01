@@ -12,7 +12,7 @@
 use anyhow::Result;
 use sqlx::{FromRow, SqlitePool};
 
-pub use jeeves_engine::lifecycle::RunStatus;
+pub use jeeves_kernel::lifecycle::RunStatus;
 
 /// One run row. `status` stays text: unlike the task row, nothing branches on it — it is the
 /// account the human reads and the reconciler matches (`WHERE status = 'running'`).
@@ -21,7 +21,7 @@ pub struct RunRow {
     pub id: String,
     pub task_id: String,
     #[sqlx(try_from = "String")]
-    pub executor: jeeves_engine::lifecycle::TaskExecutor,
+    pub executor: jeeves_kernel::lifecycle::TaskExecutor,
     pub session_id: Option<String>,
     pub turn_id: Option<String>,
     pub status: String,
@@ -88,8 +88,8 @@ impl Runs {
         task_id: &str,
         session_id: Option<&str>,
         turn_id: Option<&str>,
-        executor: jeeves_engine::lifecycle::TaskExecutor,
-        strategy: jeeves_engine::domain::StrategyKind,
+        executor: jeeves_kernel::lifecycle::TaskExecutor,
+        strategy: jeeves_kernel::domain::StrategyKind,
     ) -> Result<()> {
         sqlx::query(
             "INSERT INTO task_runs (id, task_id, session_id, turn_id, executor, strategy)
@@ -111,7 +111,7 @@ impl Runs {
     pub async fn active_snapshot(
         &self,
         drain_epoch: i32,
-    ) -> Result<jeeves_engine::strategy::IdleSnapshot> {
+    ) -> Result<jeeves_kernel::strategy::IdleSnapshot> {
         let active_runs: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM task_runs WHERE status = 'running'")
                 .fetch_one(&self.pool)
@@ -127,7 +127,7 @@ impl Runs {
         let active_runs = i32::try_from(active_runs).unwrap_or(i32::MAX);
         let pending_operations = i32::try_from(pending_operations).unwrap_or(i32::MAX);
         let active_leases = i32::try_from(active_leases).unwrap_or(i32::MAX);
-        Ok(jeeves_engine::strategy::IdleSnapshot {
+        Ok(jeeves_kernel::strategy::IdleSnapshot {
             active_runs,
             pending_operations,
             active_leases,

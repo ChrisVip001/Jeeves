@@ -1,5 +1,5 @@
 use super::*;
-use jeeves_engine::evidence::WebReceipt;
+use jeeves_kernel::evidence::WebReceipt;
 use jeeves_provider::mock::Mock;
 use jeeves_state::TaskStatus;
 use jeeves_tools::web::{fetch_url, search_web_with_primary};

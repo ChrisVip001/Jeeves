@@ -8,13 +8,13 @@
 
 | 路径 | 负责 |
 |---|---|
-| `applications/engine-server/src/` | `lib.rs`（重导出与可选助理接线）、`lock.rs`（重导出 `jeeves_state::lock` 中的 `state.db` 所有权锁）、`stdio.rs`（NDJSON 分帧）、`rpc/`（按域的薄解析—调用—响应路由） |
+| `applications/app-server/src/` | `lib.rs`（重导出与可选助理接线）、`lock.rs`（重导出 `jeeves_state::lock` 中的 `state.db` 所有权锁）、`stdio.rs`（NDJSON 分帧）、`rpc/`（按域的薄解析—调用—响应路由） |
 | `applications/engine-host/src/workbench_types.rs` | `Server` 及其 `EngineHandles` / `SessionControls` / `HostConfig` 切片（`server/context.rs`）；启动（`server/runtime.rs`）、工具装配与事件出口 |
 | `engine/harness/src/` | 轮入口、执行与回合驱动；子代理循环；检查点对账与恢复 |
 | `engine/runtime/src/` | 后台作业与有界输出环、权限、批准桥、账本写入、项目约定发现、等待、任务服务、恢复时长 |
 | `applications/assistant/src/` | 主对话、文档交付、实时待批、周期职责与调度器（`assistant` feature，默认开） |
 | `infrastructure/memory/src/worker.rs` | 后台记忆 worker 与记忆中心视图 |
-| `infrastructure/connectors/src/`、`infrastructure/mcp/src/` | 连接器设置、MCP 工具开关与 OAuth 目标解析 |
+| `infrastructure/connector/src/`、`infrastructure/mcp/src/` | 连接器设置、MCP 工具开关与 OAuth 目标解析 |
 
 确定性的一半在 `engine/verification/src/` 与 `engine/harness/src/`：`verify.rs`（验收检查）、`observe.rs`（一轮做了什么）、`plan.rs`、`paths.rs`（写工具与验收共用的唯一包含规则），以及纯函数的 cron / schedule。那个 crate 不持有 `Server`、不碰 JSON-RPC，事实判断可以单独测试。
 
@@ -49,9 +49,9 @@ std 锁只守一次读改写，绝不跨 await。每会话写段锁覆盖历史�
 
 ### 任务执行准入
 
-交互请求立即取得会话和 Runtime 的并发名额，或收到忙碌响应。已派发及需恢复的工作在总名额耗尽时等待。领取派发记录的 worker 还需持有该轮的有效租约。状态库在一次事务中复核任务、会话、轮次和人工暂停，写入运行状态、通知地址、Run、启动输入和启动事件。契约及这次事务完成后才允许调用路由和规划模型。超时 worker 的心跳、报错与确认不能修改后继领取者的记录。[准入事务](../../infrastructure/storage/src/admission.rs) · [租约结算](../../infrastructure/storage/src/dispatch.rs)
+交互请求立即取得会话和 Runtime 的并发名额，或收到忙碌响应。已派发及需恢复的工作在总名额耗尽时等待。领取派发记录的 worker 还需持有该轮的有效租约。状态库在一次事务中复核任务、会话、轮次和人工暂停，写入运行状态、通知地址、Run、启动输入和启动事件。契约及这次事务完成后才允许调用路由和规划模型。超时 worker 的心跳、报错与确认不能修改后继领取者的记录。[准入事务](../../infrastructure/state/src/admission.rs) · [租约结算](../../infrastructure/state/src/dispatch.rs)
 
-在首个策略检查点之前，`start_input_json` 标记准备阶段。恢复使用同一个 Run，重新读取会话历史，保留原指令、选定层级和工作目录，并比对暂存附件的 SHA-256。版本不支持、附件变化或遗留工具操作须复核。启动时发现准备阶段有用量未知的模型请求，会要求用户明确续跑。实际循环检查点提交时，工作对话与轮次取代准备标记。媒体输入不兼容时任务保留待复核，选择支持该媒体的模型后可续跑同一个 Run。旧检查点沿用已有的工作对话。[准备阶段恢复](../../engine/harness/src/turn_initial.rs) · [策略检查点](../../infrastructure/storage/src/checkpoints.rs)
+在首个策略检查点之前，`start_input_json` 标记准备阶段。恢复使用同一个 Run，重新读取会话历史，保留原指令、选定层级和工作目录，并比对暂存附件的 SHA-256。版本不支持、附件变化或遗留工具操作须复核。启动时发现准备阶段有用量未知的模型请求，会要求用户明确续跑。实际循环检查点提交时，工作对话与轮次取代准备标记。媒体输入不兼容时任务保留待复核，选择支持该媒体的模型后可续跑同一个 Run。旧检查点沿用已有的工作对话。[准备阶段恢复](../../engine/harness/src/turn_initial.rs) · [策略检查点](../../infrastructure/state/src/checkpoints.rs)
 
 ### 启动对账
 

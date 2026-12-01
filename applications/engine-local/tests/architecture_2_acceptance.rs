@@ -9,16 +9,16 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
-use jeeves_engine::domain::{
-    AgentDefinition, AgentInstance, AgentInstanceStatus, ArtifactRef, CheckpointEnvelope,
-    EvidenceRecord, Observation, Operation, OperationStatus, StepKind, StrategyKind, Task,
-};
-use jeeves_engine::lifecycle::TaskStatus;
-use jeeves_engine::strategy::{StrategyDecision, VerificationVerdict, VerifierContract};
 use jeeves_engine_local::sdk::{
     EngineSdk, HybridHarness, ReActHarness, RunOutcome, ToolDispatcher, WorkflowDefinition,
     WorkflowHarness, WorkflowNode,
 };
+use jeeves_kernel::domain::{
+    AgentDefinition, AgentInstance, AgentInstanceStatus, ArtifactRef, CheckpointEnvelope,
+    EvidenceRecord, Observation, Operation, OperationStatus, StepKind, StrategyKind, Task,
+};
+use jeeves_kernel::lifecycle::TaskStatus;
+use jeeves_kernel::strategy::{StrategyDecision, VerificationVerdict, VerifierContract};
 use jeeves_state::grants::{Grant, GrantRequest, Grants};
 use jeeves_state::{Deliveries, NewDelivery};
 use serde_json::json;

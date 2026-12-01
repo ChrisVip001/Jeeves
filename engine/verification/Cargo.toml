@@ -8,7 +8,7 @@ description = "Task acceptance and observation of settled operations"
 
 [dependencies]
 anyhow.workspace = true
-jeeves-engine.workspace = true
+jeeves-kernel.workspace = true
 jeeves-protocol.workspace = true
 jeeves-state.workspace = true
 jeeves-tools.workspace = true

@@ -1,6 +1,6 @@
 //! A local file receiver for an immutable payload referenced by digest.
 use anyhow::{Context, Result, ensure};
-use jeeves_engine::workflow::{Inbox, Operation, Receipt, digest};
+use jeeves_kernel::workflow::{Inbox, Operation, Receipt, digest};
 use std::{
     fs,
     io::{ErrorKind, Write},

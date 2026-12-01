@@ -1,5 +1,5 @@
 use super::*;
-use jeeves_engine::workflow::Receipt;
+use jeeves_kernel::workflow::Receipt;
 use jeeves_state::verification::Verifications;
 use jeeves_state::{TaskStatus, Tasks};
 use jeeves_verification::verify::Verifier;

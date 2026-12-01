@@ -2,7 +2,7 @@
 use super::{Outcome, PeriodicJob, Receiver};
 use crate::MAIN_SESSION;
 use anyhow::{Result, ensure};
-use jeeves_engine::workflow::{Inbox, Operation, Phase, Receipt, Run};
+use jeeves_kernel::workflow::{Inbox, Operation, Phase, Receipt, Run};
 use sqlx::SqlitePool;
 
 struct ChatInbox<'a> {

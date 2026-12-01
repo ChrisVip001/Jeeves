@@ -1,7 +1,7 @@
 //! Deliver a frozen scheduled result through the Engine using the standing local outbox grant.
 use anyhow::{Result, ensure};
-use jeeves_engine::workflow::{Assignment, Driver, Journal, Phase, Run, Strategy};
 use jeeves_engine_local::{FileInbox, copy_document};
+use jeeves_kernel::workflow::{Assignment, Driver, Journal, Phase, Run, Strategy};
 use jeeves_state::schedule_completions::{ScheduleCompletions, ScheduleOutputRow};
 use std::path::Path;
 
@@ -213,7 +213,7 @@ mod tests {
 
     #[tokio::test]
     async fn output_paths_cannot_escape_the_outbox() {
-        use jeeves_engine::workflow::{Inbox, Operation};
+        use jeeves_kernel::workflow::{Inbox, Operation};
         let home = tempfile::tempdir().unwrap();
         assert!(FileInbox::new(home.path(), OUTBOX, "../escape.md", "blocked").is_err());
         let inbox = FileInbox::new(home.path(), OUTBOX, "report.md", "original").unwrap();

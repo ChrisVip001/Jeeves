@@ -10,7 +10,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use jeeves_engine::schedule::{self as schedule, JobBody};
+use jeeves_kernel::schedule::{self as schedule, JobBody};
 use jeeves_state::{ScheduleJobRow, ScheduleJobs};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;

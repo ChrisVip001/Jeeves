@@ -18,39 +18,39 @@ ROOT = Path(__file__).resolve().parent.parent
 # not agent behaviour or state. Everywhere else the engine stays platform-free.
 CFG_ALLOWLIST = {
     "infrastructure/config/src/models.rs",
-    "infrastructure/connectors/src/feishu_oauth.rs",
+    "infrastructure/connector/src/feishu_oauth.rs",
 }
 # Direct internal production edges. An addition is an architectural decision.
 PRODUCTION = {
     "protocol-noop-macros": (),
     "settings": (),
     "protocol": ("protocol-noop-macros", "settings"),
-    "engine": (),
+    "kernel": (),
     "workspace": (),
-    "engine-host": ("config", "connector", "device-hosts", "engine", "harness", "loop", "mcp", "memory", "protocol", "provider", "runtime", "state", "tools", "verification", "workspace"),
-    "assistant": ("config", "connector", "engine", "engine-host", "engine-local", "harness", "loop", "memory", "mcp", "packs", "protocol", "provider", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
+    "engine-host": ("config", "connector", "device-hosts", "kernel", "harness", "loop", "mcp", "memory", "protocol", "provider", "runtime", "state", "tools", "verification", "workspace"),
+    "assistant": ("config", "connector", "kernel", "engine-host", "engine-local", "harness", "loop", "memory", "mcp", "packs", "protocol", "provider", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
     "config": ("settings",),
-    "state": ("engine", "workspace"),
-    "provider": ("config", "engine", "protocol"),
+    "state": ("kernel", "workspace"),
+    "provider": ("config", "kernel", "protocol"),
     "memory": ("config", "protocol", "provider", "state"),
-    "loop": ("engine", "provider", "workspace"),
-    "verification": ("engine", "protocol", "state", "tools", "workspace"),
-    "tools": ("engine", "memory", "protocol", "provider", "state", "workspace"),
+    "loop": ("kernel", "provider", "workspace"),
+    "verification": ("kernel", "protocol", "state", "tools", "workspace"),
+    "tools": ("kernel", "memory", "protocol", "provider", "state", "workspace"),
     "mcp": ("config", "connector", "protocol", "state", "tools", "workspace"),
     "connector": ("config", "protocol", "state", "tools"),
     "device-hosts": ("config", "protocol", "provider", "state", "tools"),
-    "runtime": ("config", "engine", "loop", "memory", "protocol", "provider", "state", "tools", "verification", "workspace"),
-    "harness": ("config", "engine", "loop", "memory", "protocol", "provider", "runtime", "state", "tools", "verification"),
+    "runtime": ("config", "kernel", "loop", "memory", "protocol", "provider", "state", "tools", "verification", "workspace"),
+    "harness": ("config", "kernel", "loop", "memory", "protocol", "provider", "runtime", "state", "tools", "verification"),
     "packs": ("verification",),
-    "research-pack": ("engine", "protocol", "state", "tools", "verification", "workspace"),
+    "research-pack": ("kernel", "protocol", "state", "tools", "verification", "workspace"),
     "ops": ("channels", "config", "connector", "mcp", "memory", "protocol"),
     "channels": ("config", "protocol"),
-    "engine-local": ("config", "engine", "harness", "loop", "mcp", "provider", "research-pack", "runtime", "state", "tools", "verification"),
+    "engine-local": ("config", "kernel", "harness", "loop", "mcp", "provider", "research-pack", "runtime", "state", "tools", "verification"),
     "app-server": ("assistant", "config", "engine-host", "mcp", "memory", "protocol", "state"),
-    "eval": ("app-server", "config", "protocol", "provider", "state", "tools"),
-    "cli": ("app-server", "config", "connector", "engine-local", "eval", "mcp", "memory", "ops", "protocol", "provider", "state", "tools", "workspace"),
+    "eval-runner": ("app-server", "config", "protocol", "provider", "state", "tools"),
+    "cli": ("app-server", "config", "connector", "engine-local", "eval-runner", "mcp", "memory", "ops", "protocol", "provider", "state", "tools", "workspace"),
 }
-TEST_ONLY = {"loop": ("state", "tools"), "eval": ("memory",)}
+TEST_ONLY = {"loop": ("state", "tools"), "eval-runner": ("memory",)}
 errors: list[str] = []
 GRAPH_DOCS = ("docs/architecture.md", "docs/architecture.zh.md")
 GRAPH_START, GRAPH_END = "<!-- crate-graph:start -->", "<!-- crate-graph:end -->"
@@ -152,7 +152,7 @@ def check_minimal_engine() -> None:
          "normal,build", "--prefix", "none", "--format", "{p}|{f}"],
         cwd=ROOT, check=True, capture_output=True, text=True,
     )
-    allowed = {host, "jeeves-engine", "jeeves-config", "jeeves-settings"}
+    allowed = {host, "jeeves-kernel", "jeeves-config", "jeeves-settings"}
     for row in set(result.stdout.splitlines()):
         package, features = row.split("|", 1)
         name = package.split()[0]
@@ -240,7 +240,7 @@ def check_sql_baseline() -> None:
     for root in roots:
         for src in sorted((ROOT / root).rglob("*.rs")):
             path = rel(src)
-            if "/target/" in path or path.startswith("infrastructure/storage/"):
+            if "/target/" in path or path.startswith("infrastructure/state/"):
                 continue
             if path in SQL_PRIVATE_DB:
                 continue

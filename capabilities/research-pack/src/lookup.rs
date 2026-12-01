@@ -1,7 +1,7 @@
 //! Select application policy without teaching the runtime or loop business intents.
 
 use chrono::NaiveDate;
-use jeeves_engine::evidence::{ToolOutcome, WebPreflight};
+use jeeves_kernel::evidence::{ToolOutcome, WebPreflight};
 use jeeves_tools::ToolRegistry;
 
 use super::schedule_lookup;

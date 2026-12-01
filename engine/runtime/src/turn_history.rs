@@ -192,7 +192,7 @@ pub async fn precompact<H: TurnStores + ?Sized>(host: &H, resolved: &Resolved, s
 /// `None` folds without writing anything (the old behavior).
 pub fn fold_tool_activity(
     reply: &str,
-    calls: &[jeeves_engine::evidence::ToolOutcome],
+    calls: &[jeeves_kernel::evidence::ToolOutcome],
     spill_dir: Option<&std::path::Path>,
 ) -> String {
     if calls.is_empty() {
@@ -232,7 +232,7 @@ pub const FOLD_SPILL_CHARS: usize = 2_000;
 
 /// One call, one line: `name(1.2k chars, full output at spill/20261112/exec-….txt: first line…)`.
 pub(super) fn fold_one(
-    call: &jeeves_engine::evidence::ToolOutcome,
+    call: &jeeves_kernel::evidence::ToolOutcome,
     spill_dir: Option<&std::path::Path>,
 ) -> String {
     let chars = call.output.chars().count();

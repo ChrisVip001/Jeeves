@@ -1399,10 +1399,10 @@ dependencies = [
  "iana-time-zone",
  "jeeves-config",
  "jeeves-connector",
- "jeeves-engine",
  "jeeves-engine-host",
  "jeeves-engine-local",
  "jeeves-harness",
+ "jeeves-kernel",
  "jeeves-loop",
  "jeeves-mcp",
  "jeeves-memory",
@@ -1453,7 +1453,7 @@ dependencies = [
  "jeeves-config",
  "jeeves-connector",
  "jeeves-engine-local",
- "jeeves-eval",
+ "jeeves-eval-runner",
  "jeeves-mcp",
  "jeeves-memory",
  "jeeves-ops",
@@ -1533,17 +1533,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "jeeves-engine"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "chrono",
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
 name = "jeeves-engine-host"
 version = "0.18.0"
 dependencies = [
@@ -1553,8 +1542,8 @@ dependencies = [
  "jeeves-config",
  "jeeves-connector",
  "jeeves-device-hosts",
- "jeeves-engine",
  "jeeves-harness",
+ "jeeves-kernel",
  "jeeves-loop",
  "jeeves-mcp",
  "jeeves-memory",
@@ -1580,8 +1569,8 @@ version = "0.18.0"
 dependencies = [
  "anyhow",
  "jeeves-config",
- "jeeves-engine",
  "jeeves-harness",
+ "jeeves-kernel",
  "jeeves-loop",
  "jeeves-mcp",
  "jeeves-provider",
@@ -1598,7 +1587,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "jeeves-eval"
+name = "jeeves-eval-runner"
 version = "0.18.0"
 dependencies = [
  "anyhow",
@@ -1624,7 +1613,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "jeeves-config",
- "jeeves-engine",
+ "jeeves-kernel",
  "jeeves-loop",
  "jeeves-memory",
  "jeeves-protocol",
@@ -1642,11 +1631,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "jeeves-kernel"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "jeeves-loop"
 version = "0.18.0"
 dependencies = [
  "anyhow",
- "jeeves-engine",
+ "jeeves-kernel",
  "jeeves-provider",
  "jeeves-state",
  "jeeves-tools",
@@ -1756,7 +1756,7 @@ dependencies = [
  "chrono",
  "futures-util",
  "jeeves-config",
- "jeeves-engine",
+ "jeeves-kernel",
  "jeeves-protocol",
  "reqwest",
  "serde",
@@ -1775,7 +1775,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "deunicode",
- "jeeves-engine",
+ "jeeves-kernel",
  "jeeves-protocol",
  "jeeves-state",
  "jeeves-tools",
@@ -1800,7 +1800,7 @@ dependencies = [
  "cap-std",
  "chrono",
  "jeeves-config",
- "jeeves-engine",
+ "jeeves-kernel",
  "jeeves-loop",
  "jeeves-memory",
  "jeeves-protocol",
@@ -1831,7 +1831,7 @@ version = "0.18.0"
 dependencies = [
  "anyhow",
  "chrono",
- "jeeves-engine",
+ "jeeves-kernel",
  "jeeves-workspace",
  "serde",
  "serde_json",
@@ -1848,7 +1848,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
- "jeeves-engine",
+ "jeeves-kernel",
  "jeeves-memory",
  "jeeves-protocol",
  "jeeves-provider",
@@ -1868,7 +1868,7 @@ name = "jeeves-verification"
 version = "0.18.0"
 dependencies = [
  "anyhow",
- "jeeves-engine",
+ "jeeves-kernel",
  "jeeves-protocol",
  "jeeves-state",
  "jeeves-tools",

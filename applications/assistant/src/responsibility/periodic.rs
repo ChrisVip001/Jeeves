@@ -1,8 +1,8 @@
 //! One Engine checkpoint per scheduled delivery, with receiver-specific authority and evidence.
 use crate::host::{AssistantHost, EventOutlet};
 use anyhow::{Context, Result, ensure};
-use jeeves_engine::workflow::{Assignment, Driver, Inbox, Journal, Phase, Run, Strategy};
 use jeeves_engine_local::{LocalInbox, copy_document};
+use jeeves_kernel::workflow::{Assignment, Driver, Inbox, Journal, Phase, Run, Strategy};
 use jeeves_state::{responsibilities::Responsibilities, responsibility_runs};
 use sqlx::SqlitePool;
 

@@ -31,7 +31,7 @@ pub(super) async fn request(
             reason.push_str(&format!(
                 "\n请核对已确认的完成条件 / Check the confirmed goal: {condition}"
             ));
-            jeeves_engine::workflow::digest(&["document-goal-review-v1", &op.digest(), condition])
+            jeeves_kernel::workflow::digest(&["document-goal-review-v1", &op.digest(), condition])
         }
         None => op.digest(),
     };
@@ -126,13 +126,13 @@ pub(super) struct ReviewedModel<'a> {
     pub condition: Option<&'a str>,
 }
 
-impl jeeves_engine::workflow::Model for ReviewedModel<'_> {
+impl jeeves_kernel::workflow::Model for ReviewedModel<'_> {
     fn decide<'a>(
         &'a self,
         goal: &'a str,
         source: Option<&'a str>,
         continuation: &'a [String],
-    ) -> jeeves_engine::workflow::ModelDecision<'a> {
+    ) -> jeeves_kernel::workflow::ModelDecision<'a> {
         let Some(condition) = self.condition else {
             return self.model.decide(goal, source, continuation);
         };

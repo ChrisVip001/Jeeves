@@ -157,12 +157,12 @@ pub trait TurnHost: TaskHost + SettlementHost + TurnStores + Send + Sync + 'stat
         &self,
         turn_id: &str,
         session_id: &str,
-    ) -> Result<LiveTurn, jeeves_engine::AdmissionError>;
+    ) -> Result<LiveTurn, jeeves_kernel::AdmissionError>;
     fn reserve_durable_turn<'a>(
         &'a self,
         turn_id: &'a str,
         session_id: &'a str,
-    ) -> BoxFuture<'a, Result<LiveTurn, jeeves_engine::AdmissionError>>;
+    ) -> BoxFuture<'a, Result<LiveTurn, jeeves_kernel::AdmissionError>>;
     fn home_capacity<'a>(&'a self) -> BoxFuture<'a, Result<(), String>>;
     fn finish_turn(&self, turn_id: &str);
     fn steering_of(&self, turn_id: &str) -> Option<Arc<Mutex<jeeves_loop::Steering>>>;

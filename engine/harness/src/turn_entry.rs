@@ -121,14 +121,14 @@ pub async fn execute_turn<H: TurnExecutionHost>(
     })
     .map_err(|reason| {
         let message = match reason {
-            jeeves_engine::AdmissionError::AtCapacity { .. } => {
+            jeeves_kernel::AdmissionError::AtCapacity { .. } => {
                 format!("{reason}; try again when one finishes (JEEVES_MAX_TURNS)")
             }
-            jeeves_engine::AdmissionError::SessionBusy(_) => {
+            jeeves_kernel::AdmissionError::SessionBusy(_) => {
                 format!("{reason}; wait for it or use turn/steer")
             }
-            jeeves_engine::AdmissionError::DuplicateTurn(_)
-            | jeeves_engine::AdmissionError::Draining => reason.to_string(),
+            jeeves_kernel::AdmissionError::DuplicateTurn(_)
+            | jeeves_kernel::AdmissionError::Draining => reason.to_string(),
         };
         eprintln!("(jeeves) turn refused: {message}");
         ErrorObject {

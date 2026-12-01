@@ -10,7 +10,7 @@ pub mod sdk;
 mod store;
 
 use anyhow::{Context, Result, bail, ensure};
-use jeeves_engine::workflow::{
+use jeeves_kernel::workflow::{
     Action, Assignment, Driver, MAX_DOCUMENT_BYTES, Phase, Run, Strategy, digest,
 };
 #[cfg(feature = "react")]

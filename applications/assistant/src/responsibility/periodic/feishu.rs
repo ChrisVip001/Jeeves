@@ -6,7 +6,7 @@ use jeeves_connector::{
     config::{self, FeishuConfig},
     feishu::{self, TokenCache},
 };
-use jeeves_engine::workflow::{Inbox, Operation, Phase, Receipt, Run, digest};
+use jeeves_kernel::workflow::{Inbox, Operation, Phase, Receipt, Run, digest};
 use std::path::PathBuf;
 
 struct FeishuInbox<'a> {

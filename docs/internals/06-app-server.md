@@ -8,13 +8,13 @@ English | [简体中文](06-app-server.zh.md)
 
 | Path | Owns |
 |---|---|
-| `applications/engine-server/src/` | `lib.rs` (re-exports and optional assistant wiring), `lock.rs` (re-export of the advisory `state.db` ownership lock in `jeeves_state::lock`), `stdio.rs` (NDJSON framing), `rpc/` (thin per-domain parse–call–respond routes) |
+| `applications/app-server/src/` | `lib.rs` (re-exports and optional assistant wiring), `lock.rs` (re-export of the advisory `state.db` ownership lock in `jeeves_state::lock`), `stdio.rs` (NDJSON framing), `rpc/` (thin per-domain parse–call–respond routes) |
 | `applications/engine-host/src/workbench_types.rs` | `Server` and its `EngineHandles` / `SessionControls` / `HostConfig` slices (`server/context.rs`); boot (`server/runtime.rs`), tool assembly and the event sink |
 | `engine/harness/src/` | turn entry, execution and round driver; subagent loop; checkpoint reconciliation and recovery |
 | `engine/runtime/src/` | jobs and bounded output ring, permissions, approval bridge, ledger writer, project-instruction discovery, waits, task service, resume timing |
 | `applications/assistant/src/` | main conversation, document delivery, pending approvals, recurring responsibilities and the scheduler (`assistant` feature, default on) |
 | `infrastructure/memory/src/worker.rs` | background memory worker and memory-center views |
-| `infrastructure/connectors/src/`, `infrastructure/mcp/src/` | connector settings, MCP tool switches and OAuth target resolution |
+| `infrastructure/connector/src/`, `infrastructure/mcp/src/` | connector settings, MCP tool switches and OAuth target resolution |
 
 The deterministic half lives in `engine/verification/src/` and `engine/harness/src/`: `verify.rs` (acceptance checks), `observe.rs` (what a round did), `plan.rs`, `paths.rs` (the one containment rule shared by write tools and acceptance), plus the pure cron and schedule helpers. That crate holds no `Server` and calls no JSON-RPC, so fact judgments are testable alone.
 
@@ -49,9 +49,9 @@ Std locks are held only for a read-modify-write and never across an await. The p
 
 ### Task execution admission
 
-An interactive request acquires its session and Runtime capacity together or receives a busy response. Dispatched work and recovery wait for a free slot when the Runtime is at capacity. A dispatched worker must also own the live lease for that turn. One state transaction rechecks the task, session, turn and human pause before recording the running task, notification destination, Run, start input and start event. Routing and planning may call a model only after the contract check and this commit. A late worker cannot renew, flag or acknowledge its successor's claim. [Admission transaction](../../infrastructure/storage/src/admission.rs) · [Lease settlement](../../infrastructure/storage/src/dispatch.rs)
+An interactive request acquires its session and Runtime capacity together or receives a busy response. Dispatched work and recovery wait for a free slot when the Runtime is at capacity. A dispatched worker must also own the live lease for that turn. One state transaction rechecks the task, session, turn and human pause before recording the running task, notification destination, Run, start input and start event. Routing and planning may call a model only after the contract check and this commit. A late worker cannot renew, flag or acknowledge its successor's claim. [Admission transaction](../../infrastructure/state/src/admission.rs) · [Lease settlement](../../infrastructure/state/src/dispatch.rs)
 
-Before the first strategy checkpoint, `start_input_json` identifies the preparation phase. Recovery keeps the Run, reloads session history, retains the assignment, selected tier and working directory, and checks staged attachments against their SHA-256 digests. An unsupported version, changed attachment or existing tool operation requires review. Interrupted preparatory model requests with unknown usage require explicit human resumption. The first strategy checkpoint replaces the preparation marker with working messages and round identity. A refused media input leaves the task open for review. Selecting a compatible model and resuming reuses the same Run. Older checkpoints keep their original working messages. [Preparation recovery](../../engine/harness/src/turn_initial.rs) · [Strategy checkpoints](../../infrastructure/storage/src/checkpoints.rs)
+Before the first strategy checkpoint, `start_input_json` identifies the preparation phase. Recovery keeps the Run, reloads session history, retains the assignment, selected tier and working directory, and checks staged attachments against their SHA-256 digests. An unsupported version, changed attachment or existing tool operation requires review. Interrupted preparatory model requests with unknown usage require explicit human resumption. The first strategy checkpoint replaces the preparation marker with working messages and round identity. A refused media input leaves the task open for review. Selecting a compatible model and resuming reuses the same Run. Older checkpoints keep their original working messages. [Preparation recovery](../../engine/harness/src/turn_initial.rs) · [Strategy checkpoints](../../infrastructure/state/src/checkpoints.rs)
 
 ### Startup reconciliation
 

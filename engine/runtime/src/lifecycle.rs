@@ -19,7 +19,7 @@ pub async fn recovery_owner(
             .await?
             .filter(|r| {
                 r.id == *id
-                    && r.executor == jeeves_engine::lifecycle::TaskExecutor::React
+                    && r.executor == jeeves_kernel::lifecycle::TaskExecutor::React
                     && r.session_id.as_ref().is_none_or(|s| s == &cp.session_id)
             })
             .context("Run ownership does not match the general checkpoint")?;
@@ -60,7 +60,7 @@ pub async fn checkpoint(pool: &SqlitePool, task: &TaskRow) -> Result<Option<Chec
     }
     if checkpoint.is_none()
         && run.as_ref().is_some_and(|r| {
-            r.executor == jeeves_engine::lifecycle::TaskExecutor::React
+            r.executor == jeeves_kernel::lifecycle::TaskExecutor::React
                 && r.turn_id.is_some()
                 && matches!(r.status.as_str(), "running" | "waiting" | "suspended")
         })

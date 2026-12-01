@@ -1,6 +1,6 @@
 //! Binds the registry and the host's grants to the current turn.
 use super::{ToolCtx, ToolRegistry};
-use jeeves_engine::tool_port::{Access, Gateway, Invocation, Observation, TurnOperations};
+use jeeves_kernel::tool_port::{Access, Gateway, Invocation, Observation, TurnOperations};
 use jeeves_provider::ToolSchema;
 use std::sync::Arc;
 

@@ -1,6 +1,6 @@
 //! Bind the model, authorized registry and recovery boundary before entering the general harness.
 use jeeves_config::Settings;
-use jeeves_engine::evidence::{WebPreflight, evidence::AnswerGate};
+use jeeves_kernel::evidence::{WebPreflight, evidence::AnswerGate};
 use jeeves_loop::{
     CheckpointSink, Interrupt, LoopResult, Observer, Resume, Steering, budget::RunLimits,
 };

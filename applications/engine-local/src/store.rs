@@ -1,6 +1,6 @@
 //! The checkpoint and the receiving inbox commit independently.
 use anyhow::{Context, Result, ensure};
-use jeeves_engine::workflow::{Assignment, Inbox, Journal, Operation, Receipt, Run};
+use jeeves_kernel::workflow::{Assignment, Inbox, Journal, Operation, Receipt, Run};
 use sqlx::{
     SqlitePool,
     sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteSynchronous},

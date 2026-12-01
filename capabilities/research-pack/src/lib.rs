@@ -9,7 +9,7 @@ pub mod public_research;
 pub mod research;
 mod schedule_lookup;
 use anyhow::{Context, Result, ensure};
-use jeeves_engine::evidence::{WebReceipt, evidence::SourceRead};
+use jeeves_kernel::evidence::{WebReceipt, evidence::SourceRead};
 use jeeves_tools::{Tool, ToolEffect, ToolRegistry, web::WebReadCapture};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

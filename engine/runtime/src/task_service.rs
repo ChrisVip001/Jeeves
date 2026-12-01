@@ -258,14 +258,14 @@ pub async fn runs<H: TaskServiceHost>(
                         internal(format!("Cannot read stored run status: {error}"))
                     })?,
                     strategy: Some(match row.executor {
-                        jeeves_engine::lifecycle::TaskExecutor::React => {
+                        jeeves_kernel::lifecycle::TaskExecutor::React => {
                             jeeves_protocol::StrategyKindView::React
                         }
-                        jeeves_engine::lifecycle::TaskExecutor::ReviewedDocument
-                        | jeeves_engine::lifecycle::TaskExecutor::Workflow => {
+                        jeeves_kernel::lifecycle::TaskExecutor::ReviewedDocument
+                        | jeeves_kernel::lifecycle::TaskExecutor::Workflow => {
                             jeeves_protocol::StrategyKindView::Workflow
                         }
-                        jeeves_engine::lifecycle::TaskExecutor::Hybrid => {
+                        jeeves_kernel::lifecycle::TaskExecutor::Hybrid => {
                             jeeves_protocol::StrategyKindView::Hybrid
                         }
                     }),

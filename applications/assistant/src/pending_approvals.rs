@@ -108,7 +108,7 @@ pub async fn answer(
         .await
         .map_err(crate::workbench::rpc_error::internal)?;
     let accepted = if let Some(run) =
-        run.filter(|r| r.executor == jeeves_engine::lifecycle::TaskExecutor::ReviewedDocument)
+        run.filter(|r| r.executor == jeeves_kernel::lifecycle::TaskExecutor::ReviewedDocument)
     {
         crate::task_document::answer(server, sink, &run.task_id, p, actor)
             .await

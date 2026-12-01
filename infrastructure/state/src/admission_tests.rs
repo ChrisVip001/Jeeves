@@ -320,7 +320,7 @@ async fn a_reviewed_run_has_one_owner_even_without_its_strategy_checkpoint() {
     command()
         .admit_on(
             &mut tx,
-            jeeves_engine::lifecycle::TaskExecutor::ReviewedDocument,
+            jeeves_kernel::lifecycle::TaskExecutor::ReviewedDocument,
         )
         .await
         .unwrap();

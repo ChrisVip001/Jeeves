@@ -85,7 +85,7 @@ async fn main() -> Result<()> {
                 args.push("evaluation/evals/long".to_string());
             }
             let paths: Vec<PathBuf> = args.iter().map(PathBuf::from).collect();
-            let code = jeeves_eval::run_long(&paths, &home()).await?;
+            let code = jeeves_eval_runner::run_long(&paths, &home()).await?;
             std::process::exit(code);
         }
         Some("research") => {
@@ -94,7 +94,7 @@ async fn main() -> Result<()> {
                 args.push("evaluation/evals/research".to_string());
             }
             let paths: Vec<PathBuf> = args.iter().map(PathBuf::from).collect();
-            let code = jeeves_eval::run_research(&paths, &home()).await?;
+            let code = jeeves_eval_runner::run_research(&paths, &home()).await?;
             std::process::exit(code);
         }
         Some("eval") | Some("judge") => {
@@ -115,11 +115,13 @@ async fn main() -> Result<()> {
             let paths: Vec<PathBuf> = args.iter().map(PathBuf::from).collect();
             let report_home = home();
             let code = match (command.as_deref(), replay) {
-                (Some("eval"), true) => jeeves_eval::run_replay(&paths, &report_home).await?,
-                (Some("eval"), false) => {
-                    jeeves_eval::run_deterministic(&paths, &report_home).await?
+                (Some("eval"), true) => {
+                    jeeves_eval_runner::run_replay(&paths, &report_home).await?
                 }
-                _ => jeeves_eval::run_judge(&paths, &report_home).await?,
+                (Some("eval"), false) => {
+                    jeeves_eval_runner::run_deterministic(&paths, &report_home).await?
+                }
+                _ => jeeves_eval_runner::run_judge(&paths, &report_home).await?,
             };
             std::process::exit(code);
         }

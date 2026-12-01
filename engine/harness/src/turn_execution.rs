@@ -26,13 +26,13 @@ use std::sync::Arc;
 
 /// Research capability decisions are supplied by the host so the engine never links a capability pack.
 pub struct ResearchLookup {
-    pub preflight: Option<jeeves_engine::evidence::WebPreflight>,
+    pub preflight: Option<jeeves_kernel::evidence::WebPreflight>,
     pub prompt: String,
     pub answer: Option<ConstrainedReply>,
 }
 
 pub type ConstrainedReply =
-    Box<dyn Fn(&[jeeves_engine::evidence::ToolOutcome]) -> String + Send + Sync>;
+    Box<dyn Fn(&[jeeves_kernel::evidence::ToolOutcome]) -> String + Send + Sync>;
 
 pub trait TurnExecutionHost: TurnHost {
     fn evidence_only<'a>(

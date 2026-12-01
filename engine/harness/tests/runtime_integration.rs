@@ -1,15 +1,15 @@
 #[cfg(test)]
 mod tests {
     use anyhow::Result;
-    use jeeves_engine::domain::{
-        AgentDefinition, ArtifactRef, CheckpointEnvelope, EvidenceRecord, Observation, Operation,
-        StepKind, StrategyKind, Task,
-    };
-    use jeeves_engine::lifecycle::TaskStatus;
-    use jeeves_engine::strategy::{StrategyDecision, VerificationVerdict, VerifierContract};
     use jeeves_harness::harness::{
         HybridHarness, ReActHarness, WorkflowDefinition, WorkflowHarness, WorkflowNode,
     };
+    use jeeves_kernel::domain::{
+        AgentDefinition, ArtifactRef, CheckpointEnvelope, EvidenceRecord, Observation, Operation,
+        StepKind, StrategyKind, Task,
+    };
+    use jeeves_kernel::lifecycle::TaskStatus;
+    use jeeves_kernel::strategy::{StrategyDecision, VerificationVerdict, VerifierContract};
     use serde_json::json;
     use std::future::Future;
     use std::pin::Pin;
@@ -204,7 +204,7 @@ mod tests {
                                 tool: "analyze_valuation".into(),
                                 input: json!({"ticker": "AAPL"}),
                                 input_digest: "d-react".into(),
-                                status: jeeves_engine::domain::OperationStatus::Intent,
+                                status: jeeves_kernel::domain::OperationStatus::Intent,
                             }],
                             checkpoint: CheckpointEnvelope {
                                 run_id: inp.run_id.clone(),

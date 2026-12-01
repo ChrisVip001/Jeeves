@@ -3,10 +3,10 @@
 //! from deterministic `RuntimeEngine` lifecycle, checkpointing, and side-effect ledgers.
 
 use anyhow::{Result, ensure};
-use jeeves_engine::domain::{
+use jeeves_kernel::domain::{
     CheckpointEnvelope, Operation, OperationStatus, StepKind, StrategyKind,
 };
-use jeeves_engine::strategy::{ExecutionStrategy, StrategyDecision, StrategyInput};
+use jeeves_kernel::strategy::{ExecutionStrategy, StrategyDecision, StrategyInput};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 

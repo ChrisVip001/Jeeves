@@ -7,8 +7,8 @@ pub(super) use controls::{activate_goal, cancel, resume};
 
 use crate::host::{AssistantHost, EventOutlet};
 use anyhow::{Context, Result, ensure};
-use jeeves_engine::workflow::{Assignment, Driver, Journal, Phase, Run, Strategy};
 use jeeves_engine_local::{LocalInbox, React};
+use jeeves_kernel::workflow::{Assignment, Driver, Journal, Phase, Run, Strategy};
 use jeeves_protocol::{AcceptanceView, InteractionStartParams, ServerNotification};
 use jeeves_state::TaskRow;
 use sqlx::{SqliteConnection, SqlitePool};
@@ -165,7 +165,7 @@ impl Input {
         }
         .admit_on(
             conn,
-            jeeves_engine::lifecycle::TaskExecutor::ReviewedDocument,
+            jeeves_kernel::lifecycle::TaskExecutor::ReviewedDocument,
         )
         .await?;
         Ok(())

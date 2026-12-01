@@ -11,12 +11,12 @@ members = [
     "engine/harness",
     "infrastructure/config",
     "infrastructure/workspace",
-    "infrastructure/storage",
-    "infrastructure/providers",
+    "infrastructure/state",
+    "infrastructure/provider",
     "infrastructure/memory",
     "infrastructure/tools",
     "infrastructure/mcp",
-    "infrastructure/connectors",
+    "infrastructure/connector",
     "infrastructure/device-hosts",
     "capabilities/packs",
     "capabilities/research-pack",
@@ -25,7 +25,7 @@ members = [
     "applications/ops",
     "applications/channels",
     "applications/engine-local",
-    "applications/engine-server",
+    "applications/app-server",
     "evaluation/runner",
     "clients/cli",
 ]
@@ -77,19 +77,19 @@ tiktoken-rs = { version = "0.12", default-features = false }
 jeeves-protocol-noop-macros = { path = "protocol/noop-macros" }
 jeeves-settings = { path = "protocol/settings" }
 jeeves-protocol = { path = "protocol" }
-jeeves-engine = { path = "engine/kernel" }
+jeeves-kernel = { path = "engine/kernel" }
 jeeves-loop = { path = "engine/loop" }
 jeeves-verification = { path = "engine/verification" }
 jeeves-runtime = { path = "engine/runtime" }
 jeeves-harness = { path = "engine/harness" }
 jeeves-config = { path = "infrastructure/config" }
 jeeves-workspace = { path = "infrastructure/workspace" }
-jeeves-state = { path = "infrastructure/storage" }
-jeeves-provider = { path = "infrastructure/providers" }
+jeeves-state = { path = "infrastructure/state" }
+jeeves-provider = { path = "infrastructure/provider" }
 jeeves-memory = { path = "infrastructure/memory" }
 jeeves-tools = { path = "infrastructure/tools" }
 jeeves-mcp = { path = "infrastructure/mcp" }
-jeeves-connector = { path = "infrastructure/connectors" }
+jeeves-connector = { path = "infrastructure/connector" }
 jeeves-channels = { path = "applications/channels" }
 jeeves-device-hosts = { path = "infrastructure/device-hosts" }
 jeeves-packs = { path = "capabilities/packs" }
@@ -98,8 +98,8 @@ jeeves-engine-host = { path = "applications/engine-host" }
 jeeves-assistant = { path = "applications/assistant" }
 jeeves-ops = { path = "applications/ops" }
 jeeves-engine-local = { path = "applications/engine-local" }
-jeeves-app-server = { path = "applications/engine-server" }
-jeeves-eval = { path = "evaluation/runner" }
+jeeves-app-server = { path = "applications/app-server" }
+jeeves-eval-runner = { path = "evaluation/runner" }
 
 # HTTP client: it only ever talks to LLM APIs. rustls rather than native-tls, which drops the
 # system OpenSSL build dependency. Keep bundled and platform trust roots so the runtime can use

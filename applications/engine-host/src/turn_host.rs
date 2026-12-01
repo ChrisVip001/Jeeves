@@ -303,7 +303,7 @@ impl TurnHost for Server {
         &self,
         turn_id: &str,
         session_id: &str,
-    ) -> Result<LiveTurn, jeeves_engine::AdmissionError> {
+    ) -> Result<LiveTurn, jeeves_kernel::AdmissionError> {
         self.begin_turn(turn_id, session_id)
     }
 
@@ -311,7 +311,7 @@ impl TurnHost for Server {
         &'a self,
         turn_id: &'a str,
         session_id: &'a str,
-    ) -> BoxFuture<'a, Result<LiveTurn, jeeves_engine::AdmissionError>> {
+    ) -> BoxFuture<'a, Result<LiveTurn, jeeves_kernel::AdmissionError>> {
         Box::pin(Server::reserve_durable_turn(self, turn_id, session_id))
     }
 

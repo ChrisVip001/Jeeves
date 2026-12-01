@@ -180,7 +180,7 @@ retain request order. Return typed execution status, readable output and evidenc
 the tool boundary. Derive task steps, notifications and verification inputs from those records.
 Remove status inference from text prefixes and reconstruction of executed calls from the model
 transcript. [Loop](../../engine/loop/src/lib.rs) ·
-[Operation records](../../infrastructure/storage/src/operations.rs) ·
+[Operation records](../../infrastructure/state/src/operations.rs) ·
 [Task observations](../../engine/verification/src/observe.rs)
 
 **Model requests and context.** Record each request's purpose, execution owner, termination and
@@ -191,7 +191,7 @@ distinct. Preserve unknown usage on failed requests. Use current instructions, a
 results, pending decisions and addressable evidence to assemble context for both continuation and
 recovery. Retain file, source and receipt references through compaction. Evaluate the benefit and
 cost of model-generated summaries against this baseline.
-[Provider usage](../../infrastructure/providers/src/lib.rs) ·
+[Provider usage](../../infrastructure/provider/src/lib.rs) ·
 [Budget](../../engine/loop/src/budget.rs) ·
 [Projection](../../engine/loop/src/projection.rs)
 

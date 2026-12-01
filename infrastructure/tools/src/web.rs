@@ -707,7 +707,7 @@ pub(super) fn nearby_schedule_query(query: &str, time: &str) -> Result<String> {
     Ok(nearby)
 }
 
-use jeeves_engine::evidence::WebReceipt;
+use jeeves_kernel::evidence::WebReceipt;
 
 /// An invocation-local capture. Direct reads are chosen by the host, never by tool input.
 #[derive(Default)]

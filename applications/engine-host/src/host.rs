@@ -27,7 +27,7 @@ pub struct PendingApprovalSnapshot {
     pub remaining: Duration,
 }
 
-/// The host slice owned by `applications/engine-server`, never by `engine/*`.
+/// The host slice owned by `applications/app-server`, never by `engine/*`.
 pub trait AssistantHost: Send + Sync + 'static {
     fn clone_host(&self) -> Box<dyn AssistantHost>;
     fn pool(&self) -> &SqlitePool;

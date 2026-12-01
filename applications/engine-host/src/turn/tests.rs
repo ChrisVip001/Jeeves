@@ -1320,7 +1320,7 @@ async fn one_turn_at_a_time_per_session() {
         .begin_turn("t2", "s1")
         .expect_err("a second turn on the same session must be refused");
     assert!(
-        holder == jeeves_engine::AdmissionError::SessionBusy("t1".into()),
+        holder == jeeves_kernel::AdmissionError::SessionBusy("t1".into()),
         "the refusal has to carry the occupant's turn id"
     );
 
@@ -1832,8 +1832,8 @@ async fn without_an_interrupt_the_step_just_runs() {
     );
 }
 
-fn outcome(name: &str, output: &str) -> jeeves_engine::evidence::ToolOutcome {
-    jeeves_engine::evidence::ToolOutcome {
+fn outcome(name: &str, output: &str) -> jeeves_kernel::evidence::ToolOutcome {
+    jeeves_kernel::evidence::ToolOutcome {
         input: serde_json::Value::Null,
         success: true,
         tool_use_id: format!("tu-{name}"),
@@ -1996,7 +1996,7 @@ async fn the_turn_cap_refuses_at_the_limit_and_frees_on_finish() {
     let reason = server.begin_turn("t_next", "b").unwrap_err();
     assert!(matches!(
         reason,
-        jeeves_engine::AdmissionError::AtCapacity { limit: 1, .. }
+        jeeves_kernel::AdmissionError::AtCapacity { limit: 1, .. }
     ));
     server.finish_turn("t_cap");
     server.begin_turn("t_next", "b").unwrap();

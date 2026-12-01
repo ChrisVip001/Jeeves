@@ -1,5 +1,5 @@
 [package]
-name = "jeeves-eval"
+name = "jeeves-eval-runner"
 version.workspace = true
 rust-version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 description = "Evaluation: deterministic evals (offline, 0/1), the judge (an LLM scoring), and the release gate."
 
 [lib]
-name = "jeeves_eval"
+name = "jeeves_eval_runner"
 path = "src/lib.rs"
 doctest = false
 

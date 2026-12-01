@@ -47,9 +47,9 @@ async fn settle_known_calls(
     let mut settled = Vec::new();
     for (id, (tool, input)) in pending {
         let output = if jeeves_tools::permissions::proven_read_call(tool, input) {
-            jeeves_engine::evidence::ToolOutput::failure(INTERRUPTED_READ.into())
+            jeeves_kernel::evidence::ToolOutput::failure(INTERRUPTED_READ.into())
         } else if let Some(receipt) = evidence.get(id) {
-            jeeves_engine::evidence::ToolOutput::success(receipt.clone())
+            jeeves_kernel::evidence::ToolOutput::success(receipt.clone())
         } else {
             return Ok(0);
         };

@@ -129,7 +129,7 @@ pub(super) async fn rerun(pool: &SqlitePool, task: &str, key: &str) -> Result<()
     );
     let run = format!(
         "general-run:{}",
-        jeeves_engine::workflow::digest(&["rerun", task, key])
+        jeeves_kernel::workflow::digest(&["rerun", task, key])
     );
     ensure!(run != task, "Run identity collision");
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;

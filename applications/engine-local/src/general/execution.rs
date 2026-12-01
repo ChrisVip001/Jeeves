@@ -199,7 +199,7 @@ async fn execute(
     );
     let workspace = home
         .join("engine/general/workspaces")
-        .join(jeeves_engine::workflow::digest(&["task", id]));
+        .join(jeeves_kernel::workflow::digest(&["task", id]));
     crate::prepare_directory(&workspace)?;
     let workspace = workspace.canonicalize().unwrap_or(workspace);
     let exec_allow = Arc::new(Mutex::new(model.settings.exec_allow.clone()));

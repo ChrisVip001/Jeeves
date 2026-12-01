@@ -663,7 +663,7 @@ fn nearby_schedule_query_only_changes_one_valid_clock_token() {
 #[tokio::test]
 async fn receipts_distinguish_search_extractor_and_rejected_reads_outside_the_body() {
     use super::web::{fetch_url_with_primary, search_web_with_primary};
-    use jeeves_engine::evidence::WebReceipt;
+    use jeeves_kernel::evidence::WebReceipt;
     use std::sync::Arc;
 
     let fixture: crate::Handler = Arc::new(|_, _| {

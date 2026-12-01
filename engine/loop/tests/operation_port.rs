@@ -1,6 +1,6 @@
 //! A host supplies a single capability in memory with no tool registry, database or network.
-use jeeves_engine::evidence::ToolOutput;
-use jeeves_engine::tool_port::{Access, Gateway, Invocation, Observation, TurnOperations};
+use jeeves_kernel::evidence::ToolOutput;
+use jeeves_kernel::tool_port::{Access, Gateway, Invocation, Observation, TurnOperations};
 use jeeves_loop::{Turn, run};
 use jeeves_provider::{ToolSchema, mock::Mock};
 use serde_json::json;

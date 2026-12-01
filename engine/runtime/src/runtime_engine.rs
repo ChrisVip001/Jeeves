@@ -2,12 +2,12 @@
 //! Owns admission, checkpoints, step/operation persistence, artifacts, and `DrainControl`.
 
 use anyhow::{Result, ensure};
-use jeeves_engine::domain::{
+use jeeves_kernel::domain::{
     AgentDefinition, AgentInstance, ArtifactRef, CheckpointEnvelope, EvidenceRecord, Observation,
     Operation, StepKind, StrategyKind, Task,
 };
-use jeeves_engine::lifecycle::{RunStatus, TaskExecutor};
-use jeeves_engine::strategy::{
+use jeeves_kernel::lifecycle::{RunStatus, TaskExecutor};
+use jeeves_kernel::strategy::{
     DrainControl, DrainReceipt, ExecutionStrategy, IdleSnapshot, PrepareDrain, StrategyDecision,
     StrategyInput, VerifierContract,
 };
@@ -95,9 +95,9 @@ impl RuntimeEngine {
 
         if let Some(inst) = instance {
             let status = match inst.status {
-                jeeves_engine::domain::AgentInstanceStatus::Active => "active",
-                jeeves_engine::domain::AgentInstanceStatus::Paused => "paused",
-                jeeves_engine::domain::AgentInstanceStatus::Retired => "retired",
+                jeeves_kernel::domain::AgentInstanceStatus::Active => "active",
+                jeeves_kernel::domain::AgentInstanceStatus::Paused => "paused",
+                jeeves_kernel::domain::AgentInstanceStatus::Retired => "retired",
             };
             jeeves_state::engine_store::upsert_instance(
                 &self.pool,

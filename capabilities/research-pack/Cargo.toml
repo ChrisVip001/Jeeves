@@ -10,7 +10,7 @@ description = "Public research sessions, evidence capture, price constraints and
 anyhow.workspace = true
 chrono = { workspace = true, features = ["serde"] }
 deunicode.workspace = true
-jeeves-engine.workspace = true
+jeeves-kernel.workspace = true
 jeeves-protocol.workspace = true
 jeeves-state.workspace = true
 jeeves-tools.workspace = true

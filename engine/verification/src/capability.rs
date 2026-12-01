@@ -1,7 +1,7 @@
 //! Capability extension contracts decoupling engine runtime & harness from domain packs.
 use crate::verify::{Acceptance, check_evidence_only_acceptance};
 use anyhow::Result;
-pub use jeeves_engine::strategy::CapabilityPackSpec;
+pub use jeeves_kernel::strategy::CapabilityPackSpec;
 use jeeves_tools::ToolRegistry;
 use sqlx::SqlitePool;
 use std::{future::Future, path::Path, pin::Pin};

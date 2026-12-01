@@ -33,7 +33,7 @@
   开关 `modelAutoSwitchToByok`（默认 false，仅限人工）允许**当轮**回退到用户某个带密钥的 BYOK profile——且只在
   HTTP 429 或网络错误时触发，绝不在 5xx、401/402/403、流中断或已显示文本之后触发。开关关闭时只能手动切换。
   救援 profile 在 fallback 链里带专门标记，因此普通显式 `fallback` 条目仍沿用较宽的切换规则。
-  → `infrastructure/providers/src/fallback.rs`、`applications/engine-host/src/route.rs`
+  → `infrastructure/provider/src/fallback.rs`、`applications/engine-host/src/route.rs`
 * **边界** — 平台可以提供多条能力线（语言、多模态、视频理解、视频生成、决策）。带视频附件的回合**仅在平台 profile
   处于活动状态时**才会路由到平台的 `video-understanding` profile；活动 profile 是 BYOK/本地时绝不重定向到消耗额度的平台线。
   视频附件以绝对路径传给模型，绝不当图片解码。活动 BYOK 模型缺少能力时直接明确拒绝（图片为"你的模型看不了图"，
@@ -44,7 +44,7 @@
   模型不能切换模型：`model/*` 仅限人工，模型看不到密钥。
 * **刻意** — 模型目录（`<home>/models-catalog.json`）启动时读一次；新增条目需要重启。坏行各花一行 stderr 并被跳过；
   文件整体损坏则退回内置表。
-  → `infrastructure/providers/src/catalog.rs`
+  → `infrastructure/provider/src/catalog.rs`
 
 ## 通知与同步
 
@@ -62,7 +62,7 @@
   加内核级建议锁，锁按规范化后的数据库路径计。竞争的命令会明确报错：用现有运行时、停掉它，或换一个 `JEEVES_HOME`。
   不要删锁文件绕过持有者。这是本地协作式所有权，不是分布式租约，也不是工作区写隔离。
   `Server::boot(pool, settings)` 用于隔离嵌入，调用方必须独占该存储。
-  → `infrastructure/storage/src/lock.rs`
+  → `infrastructure/state/src/lock.rs`
 * **刻意** — 每个会话同一时刻只跑一轮：`turn/start` 先占会话，第二个调用方得到指明占用者的 `SESSION_BUSY`。
   这道门是进程内的。`turn/interrupt` 不占会话，总能进去。
   → `applications/engine-host/src/server/controls.rs`（`begin_turn`）
@@ -70,7 +70,7 @@
   挡在门外。锁按需创建，从不移除。
   → `applications/engine-host/src/server/controls.rs`（`session_write_lock`）
 * **刻意** — SQLite 等锁 10 秒；并发写入者排队而不是失败。不够的话，答案是减少写入者，而不是加长超时。
-  → `infrastructure/storage/src/db.rs`
+  → `infrastructure/state/src/db.rs`
 * **刻意** — `turn/list`、`turn/steer` 和会话门只看得到本进程内的回合；别的进程里的回合对它们不可见，也不会被转发。
 
 ## 执行
@@ -102,9 +102,9 @@
 * **刻意** — 等待人回答的问题能跨重启保留：它经 `approval/pending` 带 `restored: true` 和更高的 `version` 回来，
   带旧版本的回答会被拒绝。对这类问题回答“是”只是一次性、仅在内存里的授权，由恢复回合再次发问时消耗；它不落库，
   所以在被消耗前进程再次重启就丢了。
-  → `engine/runtime/src/approval.rs`、`infrastructure/storage/src/grants.rs`
+  → `engine/runtime/src/approval.rs`、`infrastructure/state/src/grants.rs`
 * **部分完成** — 邮件与飞书发送审批会记录范围授权，一次性授权记录为已消费；通用命令和目录的“记住这次”仍写入 `settings.json`，而不是 `action_grants`。
-  → `infrastructure/storage/src/grants.rs`
+  → `infrastructure/state/src/grants.rs`
   → `engine/runtime/src/approval.rs`
 * **部分完成** — `mcp.json`（或 `JEEVES_MCP_CONFIG`）变化后，MCP 服务器在回合之间重新连接，每次重建都会记录新增和移除的工具；进行中的回合沿用旧表。声明 `tools.listChanged` 的服务器在下一回合边界重新查询工具列表（没有空闲通知监听器）。新回合和新子智能体使用刷新过的连接器及 MCP 工具表。`JEEVES_EXEC_ALLOW` 和飞书后台续期配置仍需重启。
   → `infrastructure/mcp/src/live.rs`
@@ -121,7 +121,7 @@
   → `infrastructure/mcp/src/server.rs`、`oauth.rs`
 * **刻意** — 模型调用只对 429/5xx/网络错误重试，最多 `JEEVES_LLM_RETRIES` 次（默认 2），在 30 秒预算内，
   且从不靠切换 provider 来重试。
-  → `infrastructure/providers/src/retry.rs`
+  → `infrastructure/provider/src/retry.rs`
 * **刻意** — 沙箱仅限 Unix（macOS `sandbox-exec`、Linux `bubblewrap`）。原生 Windows 上 `jeeves` 二进制拒绝启动（退出码 2）
   并打印原因；WSL2 是受支持的路径（见 [operations.md](operations.zh.md) 的矩阵）。CI 的 Windows 任务只做构建和单元测试。
   → `clients/cli/src/main.rs`（`windows_blocker`）、`.github/workflows/ci.yml`
@@ -144,7 +144,7 @@
 * **刻意** — `steer` 在迭代边界生效；回合结束前一刻补进的话仍会写入 `chat_log`（`meta.steer`）。「做完之后再做这件事」
   用 `turn/follow-up`（持久队列，重启后保留，一次一条）。重启后，不确定的领取保留为 `needs_attention`，从不自动重放。
   排队的 follow-up 只在下一轮开始时才出现在 SSE 流里。
-  → `engine/loop/src/lib.rs`（`Steering`）、`infrastructure/storage/src/queue.rs`
+  → `engine/loop/src/lib.rs`（`Steering`）、`infrastructure/state/src/queue.rs`
 * **刻意** — `turn/interrupt` 可中断模型调用和运行中的工具。循环开始前的本地记忆查询与历史压缩也会响应取消。
   → `applications/engine-host/src/turn/`
 * **刻意** — 报告加固（`Human:` / `System:` 前缀和控制标记加反斜杠，外加「这是转录」抬头）是减速带，不是沙箱。
@@ -158,7 +158,7 @@
 `model-routes.json` 里 profile 的 `fallback` 列表按顺序给出备选 profile，仅在主 provider 自身重试后仍遇到
 429/5xx/401/402/403、网络错误或流在出现任何文本前断开时启用；已经向用户显示文本后、上下文溢出或其他 4xx 不启用。
 若路由解析不到任何可用 profile，回合退回当前 profile 并明说。
-→ `infrastructure/providers/src/fallback.rs`、`applications/engine-host/src/route.rs`
+→ `infrastructure/provider/src/fallback.rs`、`applications/engine-host/src/route.rs`
 
 * **刻意** — 声明的 `tier` 优先于 `fixed` 模式。`model-routes.json` 中没有该档位条目时，退到当前 profile，
   并由 `TurnMeta.routeReason` 明说，而不是藏起来。
@@ -173,10 +173,10 @@
 * **未做** — 附件在会话恢复时不会重放：`chat_log` 存的是消息文本，所以恢复后的会话是描述图片而不是重新展示它。
   → `engine/harness/src/turn_attachments.rs`、`history.rs`
 * **刻意** — 任一边超过 4096 像素的图片被拒绝而不是缩小；分片发送才是正确做法，自动切片需要引入图像库。
-  → `infrastructure/providers/src/image_meta.rs`（`MAX_EDGE`）
+  → `infrastructure/provider/src/image_meta.rs`（`MAX_EDGE`）
 * **刻意** — `vision` 默认跟随厂商目录行，宁可偏向 `false`。profile 上的声明（`/model add` 的 `--vision`，或
   `models.json` 里的 `"vision": true`）优先。
-  → `infrastructure/config/src/models.rs`、`infrastructure/providers/src/lib.rs`
+  → `infrastructure/config/src/models.rs`、`infrastructure/provider/src/lib.rs`
 
 ## 记忆
 
@@ -185,9 +185,9 @@
   摘要也不是匿名保证。抑制表出现之前被删除的事实没有标记。
 * **刻意** — 完全重复的内容进不了表：`(subject, lower(trim(content)))` 上的唯一索引让 `add` 返回已有行。近似重复
   （同一事实换种说法）会成为第二行；合并它们没做。
-  → `infrastructure/storage/src/facts.rs`、`migrations/0001_init.sql`
+  → `infrastructure/state/src/facts.rs`、`migrations/0001_init.sql`
 * **刻意** — 记忆类别是固定的五种（`fact` 兜底）；自创的类别落入 `fact`。
-  → `infrastructure/storage/src/facts.rs`（`KINDS`）
+  → `infrastructure/state/src/facts.rs`（`KINDS`）
 * **刻意** — 临时性表述的过滤是标记词表，不是分类器，遇到不寻常的措辞会漏。
   → `infrastructure/memory/src/consolidation.rs`（`TEMPORARY_MARKERS`）
 * **刻意** — Skill 发现是词法的：ASCII 单词加相邻汉字对，至少两处不同的重合。它不懂同义词；skill 目录仍然留给模型做语义选择。
@@ -211,7 +211,7 @@
   → `applications/engine-host/src/memory_center.rs`、`agents_md.rs`
 * **刻意** — token 数用一种 tiktoken 编码跨 provider 估算。估算决定何时压缩，从不决定计费；以 provider 报告的 `usage` 为准。
   校准是一个比值，限制在 0.5–2.0。
-  → `infrastructure/providers/src/tokens.rs`、`infrastructure/storage/src/chat.rs`（`context_factor`）
+  → `infrastructure/provider/src/tokens.rs`、`infrastructure/state/src/chat.rs`（`context_factor`）
 * **刻意** — 每回合工具结果预算只处理单个很大的结果；许多中等结果合起来超出上限则不动它们（只打一行 stderr）。
   → `engine/loop/src/budget.rs`
 * **刻意** — 运行时对模型和对人都说英文。数据保持写入时的语言（模型输出、会话标题、任务文本、记忆页面、`AGENTS.md`、手改的
@@ -220,14 +220,14 @@
 
 ## 回合与任务
 
-* **边界** — 会话可命名并绑定工作目录。会话元数据不记录所有者、可见性和状态。在 `sessions` 表出现之前创建的会话工作目录为空。[会话存储](../infrastructure/storage/src/chat.rs)
+* **边界** — 会话可命名并绑定工作目录。会话元数据不记录所有者、可见性和状态。在 `sessions` 表出现之前创建的会话工作目录为空。[会话存储](../infrastructure/state/src/chat.rs)
 * **边界** — 创建本身不执行任务。仅限人工的 `task/start` 在独立工作会话里排入一次首次执行。本地 worker（1–8 个，默认 1 个）需要进程存活且已配置模型；
   它不是全天在线或分布式的调度器（[独立任务执行](protocol.zh.md#独立任务执行)）。
 * **未做** — 只有 `feishu_send` 与 `email_send` 写回执：飞书真实发送后记 `claimed` 的 `feishu_message` 回执，
   再读回消息（`GET /im/v1/messages/{id}`），飞书返回则为 `confirmed`，否则为 `failed`。邮件记
   `email_message`：SMTP 接受则 `confirmed`，永久拒绝则 `failed`，DATA 之后结果未知则保留 `claimed` 且不重试。
   不在任务运行里时两者都发送但不写回执，并在结果里说明。其他工具不写回执。
-  → `infrastructure/storage/src/receipts.rs`、`infrastructure/connectors/src/{feishu,email}.rs`
+  → `infrastructure/state/src/receipts.rs`、`infrastructure/connector/src/{feishu,email}.rs`
 * **边界** — 「完成」由事实而不是模型决定：`fileExists`、`fileContains`、`jsonEquals`、`toolsOk`、`receiptConfirmed`、`commandSucceeds`、`sourceSupports` 每轮之后检查，
   条件不满足就跳过判断器。没有运行的命令检查（exec 关闭、没有沙箱、被拒绝）报 `skipped:`，算未满足。其他（「报告写得好」）不被接受为条件。`fileContains` 是纯子串，不是正则。
   → `engine/verification/src/verify.rs`
@@ -242,23 +242,23 @@
   只有 `task/resume` 能让暂停的任务继续。
   → `applications/engine-host/src/resume.rs`
 * **边界** — 后台作业默认不挂在任务的账本上，除非作业在任务内启动，此时它携带该任务的 run 身份，任务也可以等待自己的作业。
-  → `infrastructure/storage/src/jobs.rs`、`applications/engine-host/src/task/`
+  → `infrastructure/state/src/jobs.rs`、`applications/engine-host/src/task/`
 
 ## 连接器与网关
 
 * **边界** — 飞书 token 请求（幂等）会对网络错误、429 与 5xx 做有界指数退避重试（最多 2 次，500ms→8s）；其他 4xx 立即上报。发消息刻意不重试——重发会重复人只批准过一次的动作——且仍没有通用限流。大批量第三方调用不在范围内。
-  → `infrastructure/connectors/src/retry.rs`、`feishu.rs`
+  → `infrastructure/connector/src/retry.rs`、`feishu.rs`
 * **边界** — 飞书默认以应用身份（`tenant_access_token`）发送；以个人身份行事需要一次浏览器授权
   （`jeeves connector feishu login`）。该流程没有 PKCE，回调固定为 `127.0.0.1:41766/callback`，必须在控制台登记。
   续期会轮换 refresh token，所以长驻的 app-server 在到期前十分钟续期；所有进程都停了就没人续期，refresh token 过期后需要重新登录。
-  → `infrastructure/connectors/src/feishu_oauth.rs`
+  → `infrastructure/connector/src/feishu_oauth.rs`
 * **刻意** — 连接器允许名单都是精确匹配：没有通配符、正则或域名后缀条目。只有人能改，改动在下一回合生效。
-  → `infrastructure/connectors/src/config.rs`
+  → `infrastructure/connector/src/config.rs`
 * **边界** — 日历是只读 CalDAV/ICS。TZID 必须能由 IANA 数据库解析，自定义 `VTIMEZONE` 定义不被解释。
   重复展开覆盖 `RRULE` 与 `EXDATE`；`RECURRENCE-ID` 覆盖实例和 `EXRULE` 被忽略。邮件只读取 UNSEEN
   邮件的纯文本，不保存附件，每封正文最多保留 16,000 字符。发送是纯文本，不支持附件。邮件发送没有自动重试
   （不同于幂等的飞书 token 请求），所以 SMTP 结果未知时只报告，不重放。
-  → `infrastructure/connectors/src/{calendar,email}.rs`
+  → `infrastructure/connector/src/{calendar,email}.rs`
 * **未做** — Lark 网关从未对接过真实平台，只对假服务测试过。语音网关不存在。
   → `applications/channels/src/`
 

@@ -3,13 +3,13 @@
 use std::path::Path;
 
 use anyhow::Result;
-use jeeves_engine::domain::{AgentDefinition, AgentInstance, Task};
-use jeeves_engine::strategy::{
-    CapabilityPackSpec, DrainControl, DrainReceipt, ExecutionStrategy, IdleSnapshot, PrepareDrain,
-    VerifierContract,
-};
 pub use jeeves_harness::harness::{
     HybridHarness, ReActHarness, WorkflowDefinition, WorkflowHarness, WorkflowNode,
+};
+use jeeves_kernel::domain::{AgentDefinition, AgentInstance, Task};
+use jeeves_kernel::strategy::{
+    CapabilityPackSpec, DrainControl, DrainReceipt, ExecutionStrategy, IdleSnapshot, PrepareDrain,
+    VerifierContract,
 };
 use jeeves_research_pack::capability_pack::CapabilityPackRegistry;
 pub use jeeves_runtime::runtime_engine::{RunOutcome, RuntimeEngine, ToolDispatcher};

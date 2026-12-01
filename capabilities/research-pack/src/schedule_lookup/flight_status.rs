@@ -2,7 +2,7 @@
 
 use super::{Lookup, minutes};
 use chrono::NaiveDate;
-use jeeves_engine::evidence::{
+use jeeves_kernel::evidence::{
     ToolOutcome,
     evidence::{self, Claim, Decision, Freshness, SourceRead},
 };
@@ -368,7 +368,7 @@ fn airport(line: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jeeves_engine::evidence::WebReceipt;
+    use jeeves_kernel::evidence::WebReceipt;
     use serde_json::json;
 
     fn url(path: &str, day: u8, id: u16) -> String {

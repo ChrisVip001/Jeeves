@@ -21,7 +21,7 @@
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
-use jeeves_engine::tool_port::{Access, TurnOperations};
+use jeeves_kernel::tool_port::{Access, TurnOperations};
 use jeeves_provider::{
     ContentBlock, CreateRequest, Message, Provider, Role, StopReason, TextSink, Usage,
 };
@@ -29,7 +29,7 @@ use serde_json::Value;
 
 pub mod budget;
 mod dispatch;
-use jeeves_engine::evidence::{ToolOutcome, WebPreflight, WebTool, evidence};
+use jeeves_kernel::evidence::{ToolOutcome, WebPreflight, WebTool, evidence};
 pub mod guard;
 mod projection;
 
@@ -171,12 +171,12 @@ pub type Observer = Arc<dyn Fn(LoopEvent) + Send + Sync>;
 /// assistant thoughts, tool calls and their results all in `messages`, nothing half-done.
 #[derive(Debug, Clone)]
 pub struct ToolCheckpoint {
-    pub position: jeeves_engine::OperationPosition,
+    pub position: jeeves_kernel::OperationPosition,
     pub proposed_only: bool,
     pub tool_use_id: String,
     pub tool: String,
     pub input: serde_json::Value,
-    pub output: Option<jeeves_engine::evidence::ToolOutput>,
+    pub output: Option<jeeves_kernel::evidence::ToolOutput>,
 }
 
 /// The current tool batch only; prior conversation is never admitted as new work.
@@ -856,7 +856,7 @@ async fn run_inner(
             .iter()
             .enumerate()
             .map(|(ordinal, (id, name, input))| ToolCheckpoint {
-                position: jeeves_engine::OperationPosition { step, ordinal },
+                position: jeeves_kernel::OperationPosition { step, ordinal },
                 tool_use_id: (*id).to_owned(),
                 tool: (*name).to_owned(),
                 input: (*input).clone(),
@@ -871,7 +871,7 @@ async fn run_inner(
         let calls = uses
             .into_iter()
             .map(|(id, name, input)| (id.to_owned(), name.to_owned(), input.clone()));
-        for segment in jeeves_engine::effect::batches(calls, |(_, name, _)| {
+        for segment in jeeves_kernel::effect::batches(calls, |(_, name, _)| {
             turn.operations.gateway.access(name) == Access::ConcurrentRead
         }) {
             if let Some(cancel) = turn.interrupt.as_ref()
@@ -912,7 +912,7 @@ async fn run_inner(
             if admitted == segment.len() {
                 admissions.extend_from_slice(&proposals[admitted..]);
             }
-            let intent = jeeves_engine::effect::DispatchIntent::record(async {
+            let intent = jeeves_kernel::effect::DispatchIntent::record(async {
                 if let Some(save) = checkpoint(iteration - 1, &results, &admissions) {
                     save.await?;
                 }

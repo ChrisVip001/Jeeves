@@ -66,13 +66,13 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 | [platform/gateway/](../platform/gateway/README.zh.md) | Go 统一入口，负责登录、账号会话、工作区路由和设备配对，并提供 Web 构建产物。 |
 | [platform/control-plane/](../platform/control-plane/README.zh.md) | 私网 Go 服务，负责租户实例、资源限制和托管模型计量。 |
 | [platform/internal/cloudkit/](../platform/internal/cloudkit) | Go 服务共用的 HTTP、存储和 Runtime 端点代码。 |
-| [engine/](../engine) · [infrastructure/](../infrastructure) · [capabilities/](../capabilities) · [applications/](../applications) | Rust 执行引擎、持久状态、能力包、工作台宿主（`engine-host`）、助手产品（`assistant`）、JSON-RPC 宿主（`engine-server`）、私网 HTTP API（`ops`）、CLI 和评测运行器。 |
+| [engine/](../engine) · [infrastructure/](../infrastructure) · [capabilities/](../capabilities) · [applications/](../applications) | Rust 执行引擎、持久状态、能力包、工作台宿主（`engine-host`）、助手产品（`assistant`）、JSON-RPC 宿主（`app-server`）、私网 HTTP API（`ops`）、CLI 和评测运行器。 |
 | [protocol/](../protocol) | Rust 协议类型、入库的 JSON Schema 和 TypeScript 绑定，以及共用的 TS 事件传输辅助代码。 |
 | [clients/web/](../clients/web) · [clients/desktop/](../clients/desktop) | 浏览器与 iOS PWA 工作台，以及 Tauri Mac 设备客户端和源码开发外壳。 |
 | [applications/channels/src/](../applications/channels/src) | `jeeves-channels`：飞书、Telegram 适配器及它们驱动的 Runtime RPC 客户端（`runtime_client.rs`）。 |
 | [integrations/browser/](../integrations/browser) | 由 Runtime 启动和管理的任务浏览器执行器。 |
 
-`applications/engine-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 重导出 `jeeves_state::lock` 中 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余在 engine 或 infrastructure crate；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。`applications/engine-server/src/` 的非测试 Rust 源码为 1,725 行。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
+`applications/app-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 重导出 `jeeves_state::lock` 中 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余在 engine 或 infrastructure crate；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。`applications/app-server/src/` 的非测试 Rust 源码为 1,725 行。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
 
 ## crate 依赖图
 
@@ -80,33 +80,33 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 
 <!-- crate-graph:start -->
 ```text
-engine               → ∅
+kernel               → ∅
 protocol-noop-macros → ∅
 settings             → ∅
 workspace            → ∅
 config               → settings
 protocol             → protocol-noop-macros, settings
-state                → engine, workspace
+state                → kernel, workspace
 channels             → config, protocol
-provider             → config, engine, protocol
-loop                 → engine, provider, workspace
+provider             → config, kernel, protocol
+loop                 → kernel, provider, workspace
 memory               → config, protocol, provider, state
-tools                → engine, memory, protocol, provider, state, workspace
+tools                → kernel, memory, protocol, provider, state, workspace
 connector            → config, protocol, state, tools
 device-hosts         → config, protocol, provider, state, tools
-verification         → engine, protocol, state, tools, workspace
+verification         → kernel, protocol, state, tools, workspace
 mcp                  → config, connector, protocol, state, tools, workspace
 packs                → verification
-research-pack        → engine, protocol, state, tools, verification, workspace
-runtime              → config, engine, loop, memory, protocol, provider, state, tools, verification, workspace
-harness              → config, engine, loop, memory, protocol, provider, runtime, state, tools, verification
+research-pack        → kernel, protocol, state, tools, verification, workspace
+runtime              → config, kernel, loop, memory, protocol, provider, state, tools, verification, workspace
+harness              → config, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
 ops                  → channels, config, connector, mcp, memory, protocol
-engine-host          → config, connector, device-hosts, engine, harness, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
-engine-local         → config, engine, harness (optional), loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
-assistant            → config, connector, engine, engine-host, engine-local, harness, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
+engine-host          → config, connector, device-hosts, harness, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
+engine-local         → config, harness (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
+assistant            → config, connector, engine-host, engine-local, harness, kernel, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
 app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, state
-eval                 → app-server, config, protocol, provider, state, tools
-cli                  → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
+eval-runner          → app-server, config, protocol, provider, state, tools
+cli                  → app-server, config, connector, engine-local, eval-runner, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
 <!-- crate-graph:end -->
 
@@ -114,13 +114,13 @@ cli                  → app-server, config, connector, engine-local, eval, mcp,
 
 工作台宿主（`Server`、任务生命周期、回合执行、适配器与装配）位于 `jeeves-engine-host`（以 `jeeves_engine_host::workbench` 再导出）；主交互、周期性工作与调度器位于 `jeeves-assistant`，后者同样再导出工作台接口。`jeeves-app-server` 只提供 stdio 传输、进程所有权锁门面与供既有客户端使用的稳定再导出。
 
-助理产品域位于 `jeeves-assistant`：周期工作、常驻调度及冻结的定时输出、完成回执投递、消息路由及其单测。`jeeves-app-server` 通过 `AssistantExtension` 契约挂载该域，并使用窄化的 `AssistantHost` 与 `EventOutlet` trait 注入；`engine/*` 不需要了解产品层。`assistant` Cargo feature 默认开启；使用 `--no-default-features` 构建时，无头 Session/Turn/Task/Memory JSON-RPC 宿主、`jeeves-engine` 与 `jeeves-engine-local` 均可在不链接产品 crate 的情况下编译，剩余由助理 feature 控制的主聊天、文档与审批路由退化为明确不可用响应。
+助理产品域位于 `jeeves-assistant`：周期工作、常驻调度及冻结的定时输出、完成回执投递、消息路由及其单测。`jeeves-app-server` 通过 `AssistantExtension` 契约挂载该域，并使用窄化的 `AssistantHost` 与 `EventOutlet` trait 注入；`engine/*` 不需要了解产品层。`assistant` Cargo feature 默认开启；使用 `--no-default-features` 构建时，无头 Session/Turn/Task/Memory JSON-RPC 宿主、`jeeves-kernel` 与 `jeeves-engine-local` 均可在不链接产品 crate 的情况下编译，剩余由助理 feature 控制的主聊天、文档与审批路由退化为明确不可用响应。
 
 推理循环通过本回合的操作接口获取工具描述、只读并发规则、进度和结果未知信号。宿主将授权、资源租约和调用身份绑定到具体工具。大输出写入共享工作区的溢出存储。
 
 文档能力包选择单文件验收契约，并在人工审批前校验正文。收件后宿主独立读回工作区文件并执行验收。
 
-公共研究包负责解析问题、记录网页正文、校验引文并生成报告。工作台与独立程序通过共享 ReAct 适配器打开已注册的流程。快速答复使用内存会话，长期任务按 Run 保存证据，只有明确续办未完成的研究才会关联上一次运行。执行循环向调用方提供观察记录和输出控制。[注册流程](../capabilities/research-pack/src/public_research.rs) · [运行证据表结构](../infrastructure/storage/migrations/0001_init.sql)
+公共研究包负责解析问题、记录网页正文、校验引文并生成报告。工作台与独立程序通过共享 ReAct 适配器打开已注册的流程。快速答复使用内存会话，长期任务按 Run 保存证据，只有明确续办未完成的研究才会关联上一次运行。执行循环向调用方提供观察记录和输出控制。[注册流程](../capabilities/research-pack/src/public_research.rs) · [运行证据表结构](../infrastructure/state/migrations/0001_init.sql)
 
 对于注册的研究流程，共享 ReAct 适配器在准入时解析版本声明、绑定摘要，只向模型提供用户授权且由声明映射的调用。共享任务驱动在交付前按原 Run 的操作记录核实映射来源。各主题的规则与来源映射保存在已安装的声明中。[能力包注册](../capabilities/research-pack/src/capability_pack.rs) · [来源核验](../capabilities/research-pack/src/evidence_scope.rs)
 
@@ -130,7 +130,7 @@ cli                  → app-server, config, connector, engine-local, eval, mcp,
 
 测试额外允许 `loop → state, tools` 和 `eval → memory`。`engine` 持有 Runtime 的执行名额与会话互斥，并驱动独立文档任务的操作、审批、对账和结算。`engine-local` 注入策略、SQLite 检查点和独立收件箱；单独构建它即可运行这一流程。对于工作台交办的单附件 Markdown 事项，app-server 在同一事务中保存聊天交办和 Engine 检查点，并提供审批与结果视图。Engine 驱动运行并复用独立命令的收件端。周期私密提醒和飞书文字提醒使用同一 Engine 复制策略及按时点保存的检查点。飞书研究周报使用同一 Engine 的单次生成策略。请求模型前持久化已核验证据与本次生成记录，返回的提案和报告正文一起提交。各收件端提供审批依据与交付证据。飞书适配器在 POST 前持久化发送记录，按远端消息 ID 读回消息。[独立文档执行](operations.zh.md#独立文档执行) [依赖规则](../scripts/check_architecture.py)
 
-依赖单向、从不成环。`jeeves-eval` 通过与所有客户端相同的公开 API（`Server`、`run_turn`、
+依赖单向、从不成环。`jeeves-eval-runner` 通过与所有客户端相同的公开 API（`Server`、`run_turn`、
 `install_provider`）驱动内核：评测能黑盒驱动的，任何前端都能。
 
 ## 一轮 turn 的数据流
@@ -244,7 +244,7 @@ Web、Mac 开发外壳和已连接的聊天渠道使用常驻的 `jeeves-main` �
 任务进度，而不是 worker 的对话记录。协议细节见
 [protocol.md](protocol.zh.md#主交互入口)。
 
-### 评测（jeeves-eval）
+### 评测（jeeves-eval-runner）
 
 确定性评测在进程内用脚本化模型驱动同一个 `run_turn`：离线、0/1、可复现，场景在
 `evaluation/evals/deterministic/*.jsonl`。**除已声明的已知缺口，所有适用用例都必须通过**（`jeeves eval` 的退出码）。即使用例标记了已知缺口，准备或执行出错仍会导致门禁失败。报告写盘失败会输出提示。judge 让真模型

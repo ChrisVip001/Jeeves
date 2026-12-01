@@ -74,7 +74,7 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
         .truncate(false)
         .read(true)
         .write(true)
-        .open(dir.join(jeeves_engine::workflow::digest(&["run", id])))?;
+        .open(dir.join(jeeves_kernel::workflow::digest(&["run", id])))?;
     let mut owns_run = match lock.try_lock() {
         Ok(()) => true,
         Err(std::fs::TryLockError::WouldBlock)

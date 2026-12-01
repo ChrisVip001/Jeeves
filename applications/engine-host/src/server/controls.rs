@@ -244,13 +244,13 @@ impl Server {
         &self,
         turn_id: &str,
         session_id: &str,
-    ) -> Result<LiveTurn, jeeves_engine::AdmissionError> {
+    ) -> Result<LiveTurn, jeeves_kernel::AdmissionError> {
         if self
             .sessions
             .draining
             .load(std::sync::atomic::Ordering::Acquire)
         {
-            return Err(jeeves_engine::AdmissionError::Draining);
+            return Err(jeeves_kernel::AdmissionError::Draining);
         }
         let cap = self
             .host
@@ -264,15 +264,15 @@ impl Server {
         &self,
         turn: &str,
         session: &str,
-    ) -> Result<LiveTurn, jeeves_engine::AdmissionError> {
+    ) -> Result<LiveTurn, jeeves_kernel::AdmissionError> {
         let mut changes = self.sessions.turns.subscribe();
         loop {
             match self.begin_turn(turn, session) {
-                Err(jeeves_engine::AdmissionError::SessionBusy(holder)) if holder != turn => {
+                Err(jeeves_kernel::AdmissionError::SessionBusy(holder)) if holder != turn => {
                     eprintln!("(jeeves) turn {turn} is waiting for session {session}");
                     changes.changed().await.expect("the Server owns the sender");
                 }
-                Err(jeeves_engine::AdmissionError::AtCapacity { .. }) => {
+                Err(jeeves_kernel::AdmissionError::AtCapacity { .. }) => {
                     eprintln!("(jeeves) turn {turn} is waiting for an execution slot");
                     changes.changed().await.expect("the Server owns the sender");
                 }

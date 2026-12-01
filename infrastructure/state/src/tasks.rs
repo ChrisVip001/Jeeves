@@ -15,7 +15,7 @@
 use anyhow::Result;
 use sqlx::{FromRow, SqlitePool};
 
-pub use jeeves_engine::lifecycle::TaskStatus;
+pub use jeeves_kernel::lifecycle::TaskStatus;
 
 /// One task row: what the human asked for, how it is judged, and how far it got.
 #[derive(Debug, Clone, FromRow)]

@@ -13,7 +13,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use anyhow::Result;
-pub use jeeves_engine::evidence::ToolOutput;
+pub use jeeves_kernel::evidence::ToolOutput;
 use jeeves_provider::ToolSchema;
 use jeeves_state::{Chat, Episodes, Facts};
 use serde_json::Value;
@@ -558,7 +558,7 @@ impl ToolRegistry {
         mut ctx: ToolCtx,
         name: &str,
         args: Value,
-    ) -> (ToolOutput, Option<jeeves_engine::evidence::WebReceipt>) {
+    ) -> (ToolOutput, Option<jeeves_kernel::evidence::WebReceipt>) {
         if !matches!(name, "search_web" | "fetch_url") {
             return (self.execute_result(ctx, name, args).await, None);
         }

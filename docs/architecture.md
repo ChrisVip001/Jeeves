@@ -77,13 +77,13 @@ Cargo, Go and npm use their workspace or module manifests at the repository root
 | [platform/gateway/](../platform/gateway/README.md) | Public Go entry for sign-in, account sessions, workspace routing and device pairing. Serves the Web build. |
 | [platform/control-plane/](../platform/control-plane/README.md) | Private Go service for tenant provisioning, resource limits and hosted model metering. |
 | [platform/internal/cloudkit/](../platform/internal/cloudkit) | Shared Go code for HTTP, persistence and Runtime endpoints. |
-| [engine/](../engine) · [infrastructure/](../infrastructure) · [capabilities/](../capabilities) · [applications/](../applications) | Rust execution engine, persistent state, capability packs, workbench host (`engine-host`), assistant product (`assistant`), JSON-RPC host (`engine-server`), private HTTP API (`ops`), CLI and eval runner. |
+| [engine/](../engine) · [infrastructure/](../infrastructure) · [capabilities/](../capabilities) · [applications/](../applications) | Rust execution engine, persistent state, capability packs, workbench host (`engine-host`), assistant product (`assistant`), JSON-RPC host (`app-server`), private HTTP API (`ops`), CLI and eval runner. |
 | [protocol/](../protocol) | Rust wire types, checked-in JSON Schema and TypeScript bindings, plus shared TypeScript event transport helpers. |
 | [clients/web/](../clients/web) · [clients/desktop/](../clients/desktop) | Browser and iOS PWA workbench, plus the Tauri Mac device app and source-development shell. |
 | [applications/channels/src/](../applications/channels/src) | `jeeves-channels`: Feishu and Telegram adapters and the Runtime RPC client they drive (`runtime_client.rs`). |
 | [integrations/browser/](../integrations/browser) | Task browser worker launched and supervised by the Runtime. |
 
-Inside `applications/engine-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` re-exporting the advisory state lock from `jeeves_state::lock`. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in engine or infrastructure crates; routes parse protocol params, call those modules and wrap the response without holding business state. Non-test Rust source under `applications/engine-server/src/` is 1,725 lines. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
+Inside `applications/app-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` re-exporting the advisory state lock from `jeeves_state::lock`. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in engine or infrastructure crates; routes parse protocol params, call those modules and wrap the response without holding business state. Non-test Rust source under `applications/app-server/src/` is 1,725 lines. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
 
 ## Crate dependency graph
 
@@ -91,33 +91,33 @@ The arrows show direct production dependencies within the workspace. Names omit 
 
 <!-- crate-graph:start -->
 ```text
-engine               → ∅
+kernel               → ∅
 protocol-noop-macros → ∅
 settings             → ∅
 workspace            → ∅
 config               → settings
 protocol             → protocol-noop-macros, settings
-state                → engine, workspace
+state                → kernel, workspace
 channels             → config, protocol
-provider             → config, engine, protocol
-loop                 → engine, provider, workspace
+provider             → config, kernel, protocol
+loop                 → kernel, provider, workspace
 memory               → config, protocol, provider, state
-tools                → engine, memory, protocol, provider, state, workspace
+tools                → kernel, memory, protocol, provider, state, workspace
 connector            → config, protocol, state, tools
 device-hosts         → config, protocol, provider, state, tools
-verification         → engine, protocol, state, tools, workspace
+verification         → kernel, protocol, state, tools, workspace
 mcp                  → config, connector, protocol, state, tools, workspace
 packs                → verification
-research-pack        → engine, protocol, state, tools, verification, workspace
-runtime              → config, engine, loop, memory, protocol, provider, state, tools, verification, workspace
-harness              → config, engine, loop, memory, protocol, provider, runtime, state, tools, verification
+research-pack        → kernel, protocol, state, tools, verification, workspace
+runtime              → config, kernel, loop, memory, protocol, provider, state, tools, verification, workspace
+harness              → config, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
 ops                  → channels, config, connector, mcp, memory, protocol
-engine-host          → config, connector, device-hosts, engine, harness, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
-engine-local         → config, engine, harness (optional), loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
-assistant            → config, connector, engine, engine-host, engine-local, harness, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
+engine-host          → config, connector, device-hosts, harness, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
+engine-local         → config, harness (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
+assistant            → config, connector, engine-host, engine-local, harness, kernel, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
 app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, state
-eval                 → app-server, config, protocol, provider, state, tools
-cli                  → app-server, config, connector, engine-local, eval, mcp, memory, ops, protocol, provider, state, tools, workspace
+eval-runner          → app-server, config, protocol, provider, state, tools
+cli                  → app-server, config, connector, engine-local, eval-runner, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
 <!-- crate-graph:end -->
 
@@ -131,7 +131,7 @@ unit tests. `jeeves-app-server` mounts it through the `AssistantExtension` contr
 narrow `AssistantHost` and `EventOutlet` traits; `engine/*` never learns about the
 product. The `assistant` Cargo feature is on by default. Building with
 `--no-default-features` leaves the headless Session/Turn/Task/Memory JSON-RPC host,
-`jeeves-engine`, and `jeeves-engine-local` compiling without the product crate; the
+`jeeves-kernel`, and `jeeves-engine-local` compiling without the product crate; the
 remaining assistant-gated main-chat, document and approval routes fall back to explicit
 unavailable responses.
 
@@ -145,11 +145,11 @@ The reasoning loop receives a turn-scoped operation gateway with tool schemas, r
 
 The document pack selects a single-file contract and verifies the proposed bytes before human review. The host independently reads and checks the received workspace file.
 
-The public research pack owns question parsing, observed page bodies, citation validation and report rendering. The shared ReAct adapter opens its registered procedure for both hosts. Quick replies use an in-memory session. Durable reports keep evidence per Run, with an explicit parent link for a requested continuation of incomplete work. The loop exposes observation and output controls to its caller. [Registered procedure](../capabilities/research-pack/src/public_research.rs) · [Run evidence schema](../infrastructure/storage/migrations/0001_init.sql)
+The public research pack owns question parsing, observed page bodies, citation validation and report rendering. The shared ReAct adapter opens its registered procedure for both hosts. Quick replies use an in-memory session. Durable reports keep evidence per Run, with an explicit parent link for a requested continuation of incomplete work. The loop exposes observation and output controls to its caller. [Registered procedure](../capabilities/research-pack/src/public_research.rs) · [Run evidence schema](../infrastructure/state/migrations/0001_init.sql)
 
 For registered research procedures, the shared ReAct adapter resolves a versioned declaration, binds its digest at admission, and projects only its owner-authorized source calls. The shared task driver checks mapped evidence against Run operations before final delivery. Topic-specific rules and source mappings live in the installed declaration. [Pack registration](../capabilities/research-pack/src/capability_pack.rs) · [Evidence verification](../capabilities/research-pack/src/evidence_scope.rs)
 
-Dependencies point one way and never cycle. `jeeves-eval` drives the core through the same
+Dependencies point one way and never cycle. `jeeves-eval-runner` drives the core through the same
 public API (`Server`, `run_turn`, `install_provider`) as every client: whatever an eval can
 drive black-box, any frontend can.
 
@@ -284,7 +284,7 @@ clients render the shared task controls. One worker by default (configurable up 
 turns stay available. The main prompt carries bounded task progress, not worker transcripts.
 Protocol details: [protocol.md](protocol.md#main-human-interaction).
 
-### Evaluation (jeeves-eval)
+### Evaluation (jeeves-eval-runner)
 
 Deterministic evals drive the same `run_turn` in-process with a scripted model: offline, 0/1,
 reproducible, scenarios in `evaluation/evals/deterministic/*.jsonl`. **Every applicable case outside a declared known gap must pass**

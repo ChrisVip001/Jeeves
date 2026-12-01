@@ -2,7 +2,7 @@
 use super::PeriodicJob;
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
-use jeeves_engine::workflow::{Assignment, Run, Strategy, Usage};
+use jeeves_kernel::workflow::{Assignment, Run, Strategy, Usage};
 use jeeves_protocol::BudgetView;
 use jeeves_provider::{CreateRequest, Message, StopReason};
 use std::time::Duration;

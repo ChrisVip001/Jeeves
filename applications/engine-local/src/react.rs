@@ -1,6 +1,6 @@
 //! One provider decision consumes the committed source observation and proposes one action.
 use anyhow::{Context, Result, bail, ensure};
-use jeeves_engine::workflow::{Action, Decision, Model, ModelDecision, Usage};
+use jeeves_kernel::workflow::{Action, Decision, Model, ModelDecision, Usage};
 use jeeves_provider::{
     ContentBlock, CreateRequest, Message, Resolved, Role, StopReason, ToolSchema,
 };

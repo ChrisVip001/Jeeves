@@ -216,7 +216,7 @@ pub fn read_upload(home: &Path, day: &OsStr, name: &OsStr) -> anyhow::Result<Str
     options.read(true).follow(FollowSymlinks::No).nonblock(true);
     let file = dir.open_with(name, &options)?;
     let meta = file.metadata()?;
-    let limit = jeeves_engine::workflow::MAX_DOCUMENT_BYTES;
+    let limit = jeeves_kernel::workflow::MAX_DOCUMENT_BYTES;
     anyhow::ensure!(
         meta.is_file() && meta.nlink() == 1 && meta.len() <= limit as u64,
         "Expected one regular UTF-8 document up to 64 KiB"

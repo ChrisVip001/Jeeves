@@ -44,7 +44,7 @@ fn capture(
         .transpose()
         .map_err(|error| error.to_string())?;
     let route = model.client.continuation_route(&model.model);
-    let fingerprint = jeeves_engine::workflow::digest(&[
+    let fingerprint = jeeves_kernel::workflow::digest(&[
         "run-model-route-v1",
         &model.provider_id,
         &model.model,

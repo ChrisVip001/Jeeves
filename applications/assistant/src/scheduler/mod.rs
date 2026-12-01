@@ -113,7 +113,7 @@ pub async fn load_jobs(home: &Path, pool: &sqlx::SqlitePool) -> Vec<Job> {
         Ok(rows) => jobs.extend(rows.into_iter().filter_map(|job| {
             let run_at = match job.run_at.as_deref() {
                 None => None,
-                Some(text) => match jeeves_engine::schedule::parse_run_at(text) {
+                Some(text) => match jeeves_kernel::schedule::parse_run_at(text) {
                     Some(at) => Some(at),
                     None => {
                         eprintln!(
@@ -144,7 +144,7 @@ pub async fn load_jobs(home: &Path, pool: &sqlx::SqlitePool) -> Vec<Job> {
 /// The capability center shows "next run" for the same patterns this process fires on, and
 /// two matchers would drift into "the panel says 08:00, nothing ran at 08:00". One copy, two
 /// callers; the tests below test the shared one.
-pub use jeeves_engine::schedule::cron::matches as cron_matches;
+pub use jeeves_kernel::schedule::cron::matches as cron_matches;
 
 /// Which repeating jobs should fire this minute (one-shot jobs are [`once`]'s). `fired` maps "job → minute last fired";
 /// the same job is handed out only once per minute.

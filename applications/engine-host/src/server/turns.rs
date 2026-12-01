@@ -4,7 +4,7 @@
 //! stopped" marks, and the watch channel durable work waits on for a free slot. Approvals are
 //! not here; a finished turn's approval bucket is dropped by the caller.
 use crate::ActiveTurn;
-use jeeves_engine::{AdmissionError, ExecutionSlots};
+use jeeves_kernel::{AdmissionError, ExecutionSlots};
 use jeeves_loop::{Interrupt, Steering};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};

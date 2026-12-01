@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use jeeves_engine::evidence::{ToolOutcome, ToolOutput, WebReceipt};
-use jeeves_engine::tool_port::{Access, Invocation, Notice, TurnOperations};
+use jeeves_kernel::evidence::{ToolOutcome, ToolOutput, WebReceipt};
+use jeeves_kernel::tool_port::{Access, Invocation, Notice, TurnOperations};
 use jeeves_provider::ContentBlock;
 use serde_json::Value;
 

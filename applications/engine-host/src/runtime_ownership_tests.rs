@@ -199,6 +199,6 @@ async fn engine_idle_and_prepare_drain_fence_new_turn_admissions() {
 
     assert_eq!(
         server.begin_turn("turn-after-drain", "chat").err(),
-        Some(jeeves_engine::AdmissionError::Draining)
+        Some(jeeves_kernel::AdmissionError::Draining)
     );
 }

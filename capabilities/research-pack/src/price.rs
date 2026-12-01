@@ -4,7 +4,7 @@ use std::fmt;
 
 use anyhow::{Context, Result, ensure};
 use chrono::NaiveDate;
-use jeeves_engine::evidence::evidence::{Claim, Freshness, Review, adjudicate};
+use jeeves_kernel::evidence::evidence::{Claim, Freshness, Review, adjudicate};
 use serde::{Deserialize, Serialize};
 use url::Url;
 

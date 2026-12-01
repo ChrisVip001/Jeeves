@@ -3,7 +3,7 @@ use crate::checkpoints::CHAT_OWNER;
 use anyhow::{Result, ensure};
 use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
 
-use jeeves_engine::evidence::ToolOutput;
+use jeeves_kernel::evidence::ToolOutput;
 
 /// Check both resumption and successful delivery against durable operation state.
 pub async fn require_settled(conn: &mut sqlx::SqliteConnection, run: &str) -> Result<()> {
@@ -22,7 +22,7 @@ pub async fn require_settled(conn: &mut sqlx::SqliteConnection, run: &str) -> Re
 
 #[derive(Debug, Clone)]
 pub struct OperationSnapshot {
-    pub position: Option<jeeves_engine::OperationPosition>,
+    pub position: Option<jeeves_kernel::OperationPosition>,
     pub proposed_only: bool,
     pub tool_use_id: String,
     pub tool: String,

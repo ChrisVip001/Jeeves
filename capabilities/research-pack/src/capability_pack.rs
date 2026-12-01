@@ -1,7 +1,7 @@
 //! Owner-installed, versioned research and domain procedures over unified `CapabilityPack` specs.
 use anyhow::{Context, Result, ensure};
-use jeeves_engine::domain::StrategyKind;
-use jeeves_engine::strategy::CapabilityPackSpec;
+use jeeves_kernel::domain::StrategyKind;
+use jeeves_kernel::strategy::CapabilityPackSpec;
 use jeeves_protocol::EvidenceReads;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

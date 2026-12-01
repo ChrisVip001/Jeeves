@@ -1,7 +1,7 @@
 //! Transactional admission of a new task execution.
 use crate::{Events, TaskStatus};
 use anyhow::{Result, ensure};
-use jeeves_engine::lifecycle::TaskExecutor;
+use jeeves_kernel::lifecycle::TaskExecutor;
 use sqlx::{SqliteConnection, SqlitePool};
 
 pub struct TaskRunAdmission<'a> {

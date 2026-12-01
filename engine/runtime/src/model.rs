@@ -87,7 +87,7 @@ impl LocalProfile {
             .context("unknown provider")?;
         let resolved = jeeves_provider::resolve_single_attempt(&settings, &catalog)
             .map_err(anyhow::Error::msg)?;
-        let route = jeeves_engine::workflow::digest(&[
+        let route = jeeves_kernel::workflow::digest(&[
             domain,
             &serde_json::to_string(profile)?,
             &serde_json::to_string(&entry.wire)?,

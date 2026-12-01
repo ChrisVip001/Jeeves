@@ -45,7 +45,7 @@ pub fn step(run_at: NaiveDateTime, catch_up: bool, at: NaiveDateTime, attempted:
 /// The stored form `remove_one_shot` matches on.
 pub fn key(run_at: NaiveDateTime) -> String {
     run_at
-        .format(jeeves_engine::schedule::RUN_AT_FORMAT)
+        .format(jeeves_kernel::schedule::RUN_AT_FORMAT)
         .to_string()
 }
 

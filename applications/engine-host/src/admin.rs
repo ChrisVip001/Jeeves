@@ -39,7 +39,7 @@ pub async fn schedule_list(pool: &SqlitePool, home: &Path) -> ScheduleListRespon
         let row = state.iter().find(|row| row.name == name);
         let (next_run, next_run_note) = match run_at.as_deref() {
             Some(at) => (Some(at.to_string()), None),
-            None => match jeeves_engine::schedule::next_run_at(&cron, now) {
+            None => match jeeves_kernel::schedule::next_run_at(&cron, now) {
                 Ok(when) => (Some(when), None),
                 Err(why) => (None, Some(why)),
             },
@@ -96,7 +96,7 @@ pub async fn schedule_save(
     home: &Path,
     p: ScheduleSaveParams,
 ) -> Result<ScheduleChangeResponse, String> {
-    let body = jeeves_engine::schedule::JobBody {
+    let body = jeeves_kernel::schedule::JobBody {
         name: p.name,
         cron: p.cron,
         prompt: p.prompt,
