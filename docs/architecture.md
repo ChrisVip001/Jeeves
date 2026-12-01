@@ -81,7 +81,7 @@ Cargo, Go and npm use their workspace or module manifests at the repository root
 | [protocol/](../protocol) | Rust wire types, checked-in JSON Schema and TypeScript bindings, plus shared TypeScript event transport helpers. |
 | [clients/web/](../clients/web) · [clients/desktop/](../clients/desktop) | Browser and iOS PWA workbench, plus the Tauri Mac device app and source-development shell. |
 | [applications/channels/src/](../applications/channels/src) | `jeeves-channels`: Feishu and Telegram adapters and the Runtime RPC client they drive (`runtime_client.rs`). |
-| [integrations/browser/](../integrations/browser) | Task browser worker launched and supervised by the Runtime. |
+| [infrastructure/device-hosts/browser-worker/](../infrastructure/device-hosts/browser-worker) | Task browser worker launched and supervised by the Runtime. |
 
 Inside `applications/app-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` re-exporting the advisory state lock from `jeeves_state::lock`. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in engine or infrastructure crates; routes parse protocol params, call those modules and wrap the response without holding business state. Non-test Rust source under `applications/app-server/src/` is 1,725 lines. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
 

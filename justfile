@@ -354,5 +354,5 @@ desktop-build-browser: browser-runtime
 
 smoke-browser:
     cd {{ root }} && cargo build --bin jeeves
-    PLAYWRIGHT_BROWSERS_PATH="{{ justfile_directory() }}/clients/desktop/src-tauri/browser-runtime/browsers" JEEVES_BROWSER_REQUIRED=1 node --test integrations/browser/test/*.test.ts
+    PLAYWRIGHT_BROWSERS_PATH="{{ justfile_directory() }}/clients/desktop/src-tauri/browser-runtime/browsers" JEEVES_BROWSER_REQUIRED=1 node --test infrastructure/device-hosts/browser-worker/test/*.test.ts
     {{ python }} {{ justfile_directory() }}/scripts/smoke-browser.py

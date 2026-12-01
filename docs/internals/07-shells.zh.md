@@ -6,7 +6,7 @@
 （[01-protocol-and-config](01-protocol-and-config.zh.md)）。外壳只负责渲染、传输和原生能力，
 不重新实现智能体行为（[architecture](../architecture.zh.md)）。
 
-目录：`clients/cli/`、`applications/ops/src/`、`clients/web/`、`platform/gateway/`、`applications/channels/src/`、`integrations/browser/`、
+目录：`clients/cli/`、`applications/ops/src/`、`clients/web/`、`platform/gateway/`、`applications/channels/src/`、`infrastructure/device-hosts/browser-worker/`、
 `clients/desktop/src-tauri/`，以及 `Dockerfile`。
 
 ## 7.1 `jeeves` 二进制

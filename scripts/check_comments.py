@@ -185,7 +185,7 @@ def collect_files() -> list[Path]:
                     rel = "/" + p.relative_to(ROOT).as_posix()
                     if not any(s in rel for s in SKIP):
                         files.append(p)
-    for base in ("protocol/typescript", "clients/web", "integrations", "platform/gateway", "platform/control-plane", "clients/desktop"):
+    for base in ("protocol/typescript", "clients/web", "infrastructure/device-hosts/browser-worker", "platform/gateway", "platform/control-plane", "clients/desktop"):
         for dirpath, _, names in os.walk(ROOT / base):
             for name in names:
                 if name.endswith((".ts", ".mts")):

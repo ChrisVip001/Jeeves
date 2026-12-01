@@ -5,7 +5,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PATH_RE = re.compile(r"`((?:engine|infrastructure|capabilities|applications|platform|clients|evaluation|tests|runtime|protocol|web|integrations|executors|gateway|control-plane|target|desktop|docs|scripts|evals|deploy)/[A-Za-z0-9_./-]+)`")
+PATH_RE = re.compile(r"`((?:engine|infrastructure|capabilities|applications|platform|clients|evaluation|tests|runtime|protocol|web|gateway|control-plane|target|desktop|docs|scripts|evals|deploy)/[A-Za-z0-9_./-]+)`")
 SKIP = ("planning", "node_modules")  # planning notes are dated records, not live docs
 GENERATED_BY = {
     "target/debug/jeeves": "clients/cli/Cargo.toml",

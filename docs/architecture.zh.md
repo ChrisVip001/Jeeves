@@ -70,7 +70,7 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 | [protocol/](../protocol) | Rust 协议类型、入库的 JSON Schema 和 TypeScript 绑定，以及共用的 TS 事件传输辅助代码。 |
 | [clients/web/](../clients/web) · [clients/desktop/](../clients/desktop) | 浏览器与 iOS PWA 工作台，以及 Tauri Mac 设备客户端和源码开发外壳。 |
 | [applications/channels/src/](../applications/channels/src) | `jeeves-channels`：飞书、Telegram 适配器及它们驱动的 Runtime RPC 客户端（`runtime_client.rs`）。 |
-| [integrations/browser/](../integrations/browser) | 由 Runtime 启动和管理的任务浏览器执行器。 |
+| [infrastructure/device-hosts/browser-worker/](../infrastructure/device-hosts/browser-worker) | 由 Runtime 启动和管理的任务浏览器执行器。 |
 
 `applications/app-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 重导出 `jeeves_state::lock` 中 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余在 engine 或 infrastructure crate；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。`applications/app-server/src/` 的非测试 Rust 源码为 1,725 行。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
 

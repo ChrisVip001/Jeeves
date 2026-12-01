@@ -1,7 +1,7 @@
 FROM node:22-bookworm-slim AS web
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
-COPY integrations/browser/package.json ./integrations/browser/
+COPY infrastructure/device-hosts/browser-worker/package.json ./infrastructure/device-hosts/browser-worker/
 COPY clients/web/ ./clients/web/
 COPY protocol/schema/typescript/ ./protocol/schema/typescript/
 COPY protocol/typescript/ ./protocol/typescript/
