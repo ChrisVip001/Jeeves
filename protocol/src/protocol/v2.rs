@@ -156,6 +156,10 @@ pub mod methods {
     pub const MEMORY_PROVENANCE: &str = "memory/provenance";
     pub const MEMORY_REMEMBER: &str = "memory/remember";
     pub const MEMORY_FORGET: &str = "memory/forget";
+    /// Regenerate the plaintext library from the facts, folding hand edits of its pages in first.
+    pub const MEMORY_REBUILD: &str = "memory/rebuild";
+    /// One-time: turn the folded `chat_log` view into ledger rows (refused once the ledger has any).
+    pub const MEMORY_BACKFILL: &str = "memory/backfill";
     pub const CONFIG_READ: &str = "config/read";
     pub const CONFIG_WRITE: &str = "config/write";
     pub const MODEL_LIST: &str = "model/list";
@@ -182,6 +186,10 @@ pub mod methods {
     pub const SCHEDULE_SAVE: &str = "schedule/save";
     /// Delete one stored job (a skill-owned job is refused with the way out).
     pub const SCHEDULE_REMOVE: &str = "schedule/remove";
+    /// Human review releases an interrupted slot without rerunning its work.
+    pub const SCHEDULE_ACKNOWLEDGE: &str = "schedule/acknowledge";
+    /// Every recorded outcome for one job, responsibility or signed source.
+    pub const SCHEDULE_HISTORY: &str = "schedule/history";
     pub const RESPONSIBILITY_REVIEWS: &str = "responsibility/reviews";
     pub const RESPONSIBILITY_EVENT: &str = "responsibility/event";
     pub const RESPONSIBILITY_DECIDE: &str = "responsibility/decide";
@@ -2355,6 +2363,74 @@ pub struct ScheduleRemoveParams {
 #[ts(rename_all = "camelCase", export_to = "v2/")]
 pub struct ScheduleChangeResponse {
     pub message: String,
+}
+
+/// `schedule/acknowledge` and `schedule/history`: one job, responsibility or signed-source name.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct ScheduleNameParams {
+    pub name: String,
+}
+
+/// The slot `schedule/acknowledge` released (`YYYY-MM-DDTHH:MM`); absent when nothing was unsettled.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct ScheduleAcknowledgeResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub acknowledged: Option<String>,
+}
+
+/// One recorded outcome: a cron slot, its notification, a skip, a responsibility run, or a
+/// signed event. Newest first within each `kind`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct ScheduleHistoryEntry {
+    pub kind: String,
+    pub occurrence: String,
+    pub status: String,
+    pub detail: String,
+    pub duplicates: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct ScheduleHistoryResponse {
+    pub entries: Vec<ScheduleHistoryEntry>,
+}
+
+/// What `memory/rebuild` did: facts restored from pages, page edits folded back in, and pages
+/// written or left alone.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct MemoryRebuildResponse {
+    pub restored: i32,
+    pub updated: i32,
+    pub deleted: i32,
+    pub added: i32,
+    pub written: i32,
+    pub skipped: i32,
+    pub orphaned: i32,
+    /// The library catalog (`<home>/memory/index.md`).
+    pub index_path: String,
+}
+
+/// What `memory/backfill` did. `alreadyFilled` carries the ledger's turn count when it refused.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct MemoryBackfillResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub already_filled: Option<i64>,
+    pub sessions: i32,
+    pub turns: i32,
+    pub rows: i32,
 }
 
 /// A profile's **view**: unlike the stored copy it contains no secret, only where the secret lives.

@@ -172,12 +172,20 @@ unknown value is normalised to `fact`.
 
 ## Clients
 
-* Rust: `jeeves-client` (`applications/client/src/lib.rs`) — `StdioRuntimeClient` spawns
-  `jeeves app-server`, `HttpRuntimeClient` talks to `jeeves-ops`; notifications dispatch on the
-  `type` discriminant. The chat channels and the terminal REPL use it.
-* The terminal REPL is a stdio client: bare `jeeves` starts `jeeves app-server` as a child and
+* Rust: `jeeves-client` (`applications/client/src/lib.rs`) — `StdioRuntimeClient::spawn` starts
+  `jeeves app-server` as a child, `StdioRuntimeClient::connect_socket` joins a running Runtime over
+  its Unix socket, `HttpRuntimeClient` talks to `jeeves-ops`; notifications dispatch on the
+  `type` discriminant. The chat channels and the terminal CLI use it.
+* `jeeves runtime` listens on `<home>/runtime.sock` (mode 0600, removed on stop) with the same
+  NDJSON framing as stdio. Any number of local clients can connect; each receives every
+  notification and gets responses under its own request ids. Access is by file ownership, so no
+  token is needed and every method is allowed.
+* The terminal REPL is a socket client: bare `jeeves` connects to the running Runtime and
   sends `/model`, `/route`, `/memory`, `/compact`, `/goal` and chat turns as protocol calls
-  (`/goal` uses `task/goal/set {sessionId, condition?}`). The dashboard reaches the same surface
+  (`/goal` uses `task/goal/set {sessionId, condition?}`). It sets `requestId` on `turn/start`
+  and shows only notifications for its own turn id. `jeeves memory` and `jeeves schedule` use
+  `memory/rebuild`, `memory/backfill`, `schedule/history {name}` and
+  `schedule/acknowledge {name}` on the same socket. The dashboard reaches the same surface
   over HTTP (routes in `jeeves-ops/src/lib.rs`).
 
 ## Independent task execution

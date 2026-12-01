@@ -18,6 +18,8 @@ mod client;
 mod discovery;
 mod gateways;
 mod lifecycle;
+#[cfg(unix)]
+pub mod local_socket;
 mod memory_api;
 mod webhooks;
 
@@ -146,6 +148,14 @@ pub async fn serve(settings: Settings) -> Result<()> {
             );
         }
     }
+    #[cfg(unix)]
+    let _socket = match local_socket::listen(Arc::clone(&app)) {
+        Ok(listening) => listening,
+        Err(error) => {
+            app.shutdown(EARLY_EXIT_GRACE).await;
+            return Err(error);
+        }
+    };
     let gate = Gate::single(Arc::clone(&app), token);
     let gateways = Arc::clone(&gate.gateways);
 

@@ -1,19 +1,34 @@
-//! `jeeves memory` — local maintenance commands for memory.
+//! `jeeves memory` — memory maintenance, asked of the running Runtime.
 //!
 //! `jeeves memory backfill` rebuilds ledger rows from chat history; `jeeves memory rebuild` regenerates
-//! the plaintext library from the facts, after folding any hand edits of its pages back in.
+//! the plaintext library from the facts, after folding any hand edits of its pages back in. Both
+//! are `memory/*` calls over `<home>/runtime.sock`: the Runtime that owns state.db does the
+//! writing, so a rebuild never races its memory worker.
 
-use anyhow::Result;
-use jeeves_state::Facts;
+use std::path::Path;
 
-pub async fn run(settings: &jeeves_config::Settings, args: &[String]) -> Result<()> {
-    match args.first().map(String::as_str) {
-        Some("backfill") => backfill(settings).await,
-        None | Some("rebuild") => rebuild(settings).await,
+use anyhow::{Result, anyhow};
+use jeeves_protocol::{MemoryBackfillResponse, MemoryRebuildResponse, methods};
+use serde_json::json;
+
+use crate::runtime_conn::Runtime;
+
+pub async fn run(home: &Path, args: &[String]) -> Result<()> {
+    let backfill = match args.first().map(String::as_str) {
+        Some("backfill") => true,
+        None | Some("rebuild") => false,
         Some(other) => {
             anyhow::bail!("Unknown subcommand '{other}'. Options: rebuild (default), backfill.")
         }
-    }
+    };
+    let runtime = Runtime::connect(home).await?;
+    let done = if backfill {
+        run_backfill(&runtime).await
+    } else {
+        rebuild(&runtime).await
+    };
+    runtime.close().await?;
+    done
 }
 
 /// Turn what `chat_log` already holds into ledger rows, marked `folded`.
@@ -21,17 +36,18 @@ pub async fn run(settings: &jeeves_config::Settings, args: &[String]) -> Result<
 /// Only useful once (after migration 0020) and honest about its ceiling: the view it
 /// reads was already truncated to 200 characters per tool output, so those turns cannot
 /// be rebuilt exactly — the `folded` mark says so on every row.
-async fn backfill(settings: &jeeves_config::Settings) -> Result<()> {
-    let pool = jeeves_state::open(&settings.home.join("state.db")).await?;
-    let before = jeeves_state::Ledger::new(pool.clone()).count().await?;
-    if before > 0 {
-        println!("The ledger already holds {before} turns; not backfilling (it only runs once).");
-        return Ok(());
-    }
+async fn run_backfill(runtime: &Runtime) -> Result<()> {
     println!(
         "Backfilling the ledger from chat_log (historical tool output survives as summaries only, marked folded)…"
     );
-    let report = jeeves_state::ledger::backfill_from_chat(&pool).await?;
+    let report: MemoryBackfillResponse = runtime
+        .call(methods::MEMORY_BACKFILL, json!({}))
+        .await
+        .map_err(|why| anyhow!(why))?;
+    if let Some(before) = report.already_filled {
+        println!("The ledger already holds {before} turns; not backfilling (it only runs once).");
+        return Ok(());
+    }
     println!(
         "Backfill done: {} sessions, {} turns, {} rows. Those turns can only be rebuilt down to the folded text — there was never a fuller record.",
         report.sessions, report.turns, report.rows
@@ -44,30 +60,28 @@ async fn backfill(settings: &jeeves_config::Settings) -> Result<()> {
 /// Not a migration: a maintenance command for the day a page was deleted, a fact was
 /// edited behind the file's back, or someone wants to see the library rebuilt from the
 /// index. Pages a human edited are left alone (and counted), because the file wins.
-async fn rebuild(settings: &jeeves_config::Settings) -> Result<()> {
-    let pool = jeeves_state::open(&settings.home.join("state.db")).await?;
-    let facts = Facts::new(pool);
-    let bundle = jeeves_memory::bundle::Bundle::new(&settings.home);
-    let restored = jeeves_memory::mirror::reindex_from_pages(&facts, &bundle).await?;
-    if restored > 0 {
-        println!("Restored {restored} facts from their pages (same ids as before)");
-    }
-    let sync = jeeves_memory::mirror::sync_edited_pages(&facts, &bundle).await?;
-    if sync.changed() {
+async fn rebuild(runtime: &Runtime) -> Result<()> {
+    let report: MemoryRebuildResponse = runtime
+        .call(methods::MEMORY_REBUILD, json!({}))
+        .await
+        .map_err(|why| anyhow!(why))?;
+    if report.restored > 0 {
         println!(
-            "Took your page edits first: {} facts changed, {} removed, {} added",
-            sync.updated, sync.deleted, sync.added
+            "Restored {} facts from their pages (same ids as before)",
+            report.restored
         );
     }
-    let report = jeeves_memory::mirror::mirror_facts(&facts, &bundle).await?;
+    if report.updated + report.deleted + report.added > 0 {
+        println!(
+            "Took your page edits first: {} facts changed, {} removed, {} added",
+            report.updated, report.deleted, report.added
+        );
+    }
     println!(
         "Memory library: {} pages written, {} pages left alone (edited by hand), {} subjects have no facts left (pages kept)",
         report.written, report.skipped, report.orphaned
     );
-    println!(
-        "Catalog and change history are in {}",
-        bundle.root().join("index.md").display()
-    );
+    println!("Catalog and change history are in {}", report.index_path);
     Ok(())
 }
 
@@ -75,10 +89,20 @@ async fn rebuild(settings: &jeeves_config::Settings) -> Result<()> {
 mod tests {
     #[tokio::test]
     async fn unknown_subcommand_is_an_error() {
-        let settings = jeeves_config::Settings::default();
-        let err = super::run(&settings, &["bogus".to_string()])
+        let home = tempfile::tempdir().unwrap();
+        let err = super::run(home.path(), &["bogus".to_string()])
             .await
             .unwrap_err();
         assert!(err.to_string().contains("Unknown subcommand 'bogus'"));
+    }
+
+    #[tokio::test]
+    async fn without_a_runtime_it_says_how_to_start_one() {
+        let home = tempfile::tempdir().unwrap();
+        let err = super::run(home.path(), &[]).await.unwrap_err();
+        assert!(
+            err.to_string().contains("No Jeeves Runtime is running"),
+            "{err}"
+        );
     }
 }

@@ -167,10 +167,14 @@ turnStarted → retry* → textDelta* → toolStarted → toolDelta* → toolCom
 
 ## 客户端
 
-* Rust：`jeeves-client`（`applications/client/src/lib.rs`）—— `StdioRuntimeClient` 拉起
-  `jeeves app-server`，`HttpRuntimeClient` 连 `jeeves-ops`；通知按判别式 `type` 分发。聊天渠道和终端 REPL 都用它。
-* 终端 REPL 是 stdio 客户端：裸 `jeeves` 以子进程启动 `jeeves app-server`，把 `/model`、`/route`、`/memory`、
-  `/compact`、`/goal` 和聊天回合都作为协议调用发出（`/goal` 用 `task/goal/set {sessionId, condition?}`）。
+* Rust：`jeeves-client`（`applications/client/src/lib.rs`）—— `StdioRuntimeClient::spawn` 以子进程拉起
+  `jeeves app-server`，`StdioRuntimeClient::connect_socket` 经 Unix socket 接入正在运行的 Runtime，`HttpRuntimeClient` 连 `jeeves-ops`；通知按判别式 `type` 分发。聊天渠道和终端 CLI 都用它。
+* `jeeves runtime` 监听 `<home>/runtime.sock`（权限 0600，停止时删除），分帧与 stdio 相同。本机可同时连多个客户端；
+  每个客户端都收到全部通知，响应沿用各自的请求 id。访问靠文件属主控制，所以不需要 token，所有方法都可调用。
+* 终端 REPL 是 socket 客户端：裸 `jeeves` 连接正在运行的 Runtime，把 `/model`、`/route`、`/memory`、
+  `/compact`、`/goal` 和聊天回合都作为协议调用发出（`/goal` 用 `task/goal/set {sessionId, condition?}`）。它在 `turn/start` 上带 `requestId`，只显示自己回合 id 的通知。
+  `jeeves memory` 与 `jeeves schedule` 在同一 socket 上调用 `memory/rebuild`、`memory/backfill`、`schedule/history {name}`
+  和 `schedule/acknowledge {name}`。
   驾驶舱通过 HTTP 接入同一套方法（路由见 `jeeves-ops/src/lib.rs`）。
 
 ## 独立任务执行

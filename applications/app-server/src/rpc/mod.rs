@@ -10,6 +10,7 @@ mod connectors;
 mod executors;
 mod handshake;
 mod hosts;
+mod maintenance;
 mod memory;
 mod memory_admin;
 mod notices;
@@ -80,6 +81,7 @@ async fn dispatch(
         executors,
         handshake,
         hosts,
+        maintenance,
         memory,
         memory_admin,
         notices,
@@ -96,6 +98,7 @@ async fn dispatch(
         executors,
         handshake,
         hosts,
+        maintenance,
         memory,
         memory_admin,
         notices,

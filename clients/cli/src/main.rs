@@ -10,6 +10,7 @@ mod connector_cmd;
 mod mcp_cmd;
 mod memory_cmd;
 mod repl;
+mod runtime_conn;
 mod service_cmd;
 mod skill_cmd;
 
@@ -139,11 +140,8 @@ async fn main() -> Result<()> {
             service_cmd::run_command(&home(), &args)
         }
         Some("memory") => {
-            let mut settings = jeeves_config::Settings::from_env();
-            settings.home = home();
-            settings.ensure_home()?;
             let args: Vec<String> = std::env::args().skip(2).collect();
-            memory_cmd::run(&settings, &args).await
+            memory_cmd::run(&home(), &args).await
         }
         Some("schedule") => {
             let args: Vec<String> = std::env::args().skip(2).collect();
@@ -152,18 +150,35 @@ async fn main() -> Result<()> {
                     "jeeves schedule no longer runs a separate process: the Runtime (`jeeves app-server` / `jeeves runtime`) fires jobs. Use `jeeves schedule acknowledge <name>` to release an interrupted slot."
                 ),
                 [action, name] if action == "history" => {
-                    let rows =
-                        jeeves_state::schedule_completions::history(&home().join("state.db"), name)
-                            .await?;
-                    println!("{}", serde_json::to_string_pretty(&rows)?);
+                    let runtime = runtime_conn::Runtime::connect(&home()).await?;
+                    let history: jeeves_protocol::ScheduleHistoryResponse = runtime
+                        .call(
+                            jeeves_protocol::methods::SCHEDULE_HISTORY,
+                            jeeves_protocol::ScheduleNameParams { name: name.clone() },
+                        )
+                        .await
+                        .map_err(anyhow::Error::msg)?;
+                    runtime.close().await?;
+                    println!("{}", serde_json::to_string_pretty(&history.entries)?);
                     Ok(())
                 }
                 [action, name] if action == "acknowledge" => {
-                    let mut settings = jeeves_config::Settings::from_env();
-                    settings.home = home();
-                    settings.ensure_home()?;
-                    let server = jeeves_app_server::open(&settings).await?;
-                    jeeves_app_server::acknowledge_schedule(&server, name).await
+                    let runtime = runtime_conn::Runtime::connect(&home()).await?;
+                    let answer: jeeves_protocol::ScheduleAcknowledgeResponse = runtime
+                        .call(
+                            jeeves_protocol::methods::SCHEDULE_ACKNOWLEDGE,
+                            jeeves_protocol::ScheduleNameParams { name: name.clone() },
+                        )
+                        .await
+                        .map_err(anyhow::Error::msg)?;
+                    runtime.close().await?;
+                    match answer.acknowledged {
+                        Some(minute) => println!(
+                            "Acknowledged '{name}' at {minute}; the old trigger will not be replayed."
+                        ),
+                        None => println!("No unsettled trigger for '{name}'."),
+                    }
+                    Ok(())
                 }
                 _ => anyhow::bail!("Usage: jeeves schedule history|acknowledge <name>"),
             }
@@ -184,12 +199,7 @@ async fn main() -> Result<()> {
         Some(other) => {
             anyhow::bail!("Unknown subcommand '{other}'\n\n{USAGE}");
         }
-        None => {
-            let mut settings = jeeves_config::Settings::from_env();
-            settings.home = home();
-            settings.ensure_home()?;
-            repl::run(&settings.home).await
-        }
+        None => repl::run(&home()).await,
     }
 }
 

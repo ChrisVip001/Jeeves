@@ -394,27 +394,25 @@ pub async fn tick(
     }
 }
 
-/// Human review releases an interrupted slot without rerunning its work.
-pub async fn acknowledge(server: &dyn AssistantHost, name: &str) -> Result<()> {
+/// Human review releases an interrupted slot without rerunning its work. Returns the released
+/// slot (`YYYY-MM-DDTHH:MM`), or `None` when nothing was unsettled for `name`.
+pub async fn acknowledge(server: &dyn AssistantHost, name: &str) -> Result<Option<String>> {
     let rows = jeeves_state::schedule_completions::ScheduleCompletions::new(server.pool().clone());
-    match rows.acknowledge(name).await? {
-        Some(minute) => {
-            append_run_log(
-                &server.home(),
-                &run_log_line(
-                    name,
-                    &minute,
-                    "reviewed",
-                    "Human acknowledged the prior effects; no replay",
-                    0,
-                    false,
-                ),
-            );
-            println!("Acknowledged '{name}' at {minute}; the old trigger will not be replayed.");
-        }
-        None => println!("No unsettled trigger for '{name}'."),
+    let released = rows.acknowledge(name).await?;
+    if let Some(minute) = &released {
+        append_run_log(
+            &server.home(),
+            &run_log_line(
+                name,
+                minute,
+                "reviewed",
+                "Human acknowledged the prior effects; no replay",
+                0,
+                false,
+            ),
+        );
     }
-    Ok(())
+    Ok(released)
 }
 
 /// Starts the clock inside this Runtime process. Fire-and-forget: the loop ends with the process.

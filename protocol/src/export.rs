@@ -200,6 +200,12 @@ macro_rules! protocol_types {
             ScheduleSaveParams,
             ScheduleRemoveParams,
             ScheduleChangeResponse,
+            ScheduleNameParams,
+            ScheduleAcknowledgeResponse,
+            ScheduleHistoryEntry,
+            ScheduleHistoryResponse,
+            MemoryRebuildResponse,
+            MemoryBackfillResponse,
             SessionListParams,
             SessionListResponse,
             SessionNewResponse,
@@ -527,6 +533,8 @@ fn method_entries() -> Vec<(&'static str, &'static str)> {
         ("MEMORY_LIST", m::MEMORY_LIST),
         ("MEMORY_LIST_EPISODES", m::MEMORY_LIST_EPISODES),
         ("MEMORY_VALIDITY", m::MEMORY_VALIDITY),
+        ("MEMORY_REBUILD", m::MEMORY_REBUILD),
+        ("MEMORY_BACKFILL", m::MEMORY_BACKFILL),
         ("MEMORY_PROVENANCE", m::MEMORY_PROVENANCE),
         ("MEMORY_REMEMBER", m::MEMORY_REMEMBER),
         ("MEMORY_FORGET", m::MEMORY_FORGET),
@@ -553,6 +561,8 @@ fn method_entries() -> Vec<(&'static str, &'static str)> {
         ("RESPONSIBILITY_SET_PAUSED", m::RESPONSIBILITY_SET_PAUSED),
         ("SCHEDULE_SAVE", m::SCHEDULE_SAVE),
         ("SCHEDULE_REMOVE", m::SCHEDULE_REMOVE),
+        ("SCHEDULE_ACKNOWLEDGE", m::SCHEDULE_ACKNOWLEDGE),
+        ("SCHEDULE_HISTORY", m::SCHEDULE_HISTORY),
     ]
 }
 

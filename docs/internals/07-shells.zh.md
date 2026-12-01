@@ -15,11 +15,11 @@
 
 | 调用 | 行为 |
 |---|---|
-| `jeeves` | 终端对话：`repl::run` 经 stdio（`jeeves-client`）拉起 `jeeves app-server`，只说协议；与驾驶舱一样默认开启写文件并逐次审批，除非设置了 `JEEVES_WRITE` / `JEEVES_APPROVAL` |
+| `jeeves` | 终端对话：`repl::run` 经 `<home>/runtime.sock`（`runtime_conn.rs`、`jeeves-client`）连接正在运行的 `jeeves runtime`，只说协议，只显示自己回合的事件。没有 Runtime 时提示启动方法并以 1 退出。写文件与审批策略取 Runtime 的设置（默认开启、逐次审批） |
 | `jeeves app-server` | stdio 上的 JSON-RPC；挂上记忆 worker 和调度器 |
 | `jeeves runtime` | `jeeves_ops::serve`（HTTP + SSE） |
-| `jeeves schedule acknowledge <name>` | 释放被中断的定时槽位；`schedule` 的其他形式一律拒绝（任务在 Runtime 内触发） |
-| `jeeves memory [rebuild\|backfill]` | 记忆维护（7.3） |
+| `jeeves schedule history <name>` / `schedule acknowledge <name>` | 经 Runtime socket：`schedule/history` 列出结果，`schedule/acknowledge` 释放被中断的定时槽位；`schedule` 的其他形式一律拒绝（任务在 Runtime 内触发） |
+| `jeeves memory [rebuild\|backfill]` | 经 Runtime socket 做记忆维护（`memory/rebuild`、`memory/backfill`；7.3） |
 | `jeeves skill [list\|export\|install\|update]` | 技能（7.3） |
 | `jeeves mcp [list\|login <name>\|serve]` | MCP 客户端配置与记忆 MCP 服务（7.3） |
 | `jeeves connector [list\|feishu …]` | 人自己使用飞书连接器的入口（7.3） |
@@ -29,8 +29,8 @@
 其他参数输出用法并失败。在 Windows 上二进制拒绝启动（退出码 2）：执行沙箱只有 macOS 和 Linux 后端，
 hook 通过 `sh` 运行，Windows 凭据库无法读回密钥。
 
-`home()` 取 `JEEVES_HOME`，否则取当前工作目录下的 `./.jeeves`。`app-server`、`memory`、`runtime` 和 REPL 路径都把该值写入
-`settings.home`，所以显式的 `JEEVES_HOME` 总是优先。`dashboard` 自己不创建该目录，由它拉起的 app-server 创建。
+`home()` 取 `JEEVES_HOME`，否则取当前工作目录下的 `./.jeeves`。`app-server` 和 `runtime` 路径把该值写入
+`settings.home`，socket 客户端（REPL、`memory`、`schedule`）在 `<home>/runtime.sock` 找 Runtime，所以显式的 `JEEVES_HOME` 总是优先。`dashboard` 自己不创建该目录，由它拉起的 app-server 创建。
 
 ## 7.2 终端对话
 

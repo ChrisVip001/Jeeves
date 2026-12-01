@@ -1,4 +1,5 @@
-//! Runtime RPC client transports (HTTP/SSE to `jeeves-ops` or stdio to `jeeves app-server`).
+//! Runtime RPC client transports: HTTP/SSE to `jeeves-ops`, and newline-delimited JSON-RPC to
+//! `jeeves app-server` over stdio or to the resident Runtime over `<home>/runtime.sock`.
 use anyhow::{Result, anyhow};
 use futures_util::StreamExt;
 use jeeves_protocol::{
@@ -9,12 +10,12 @@ use reqwest::Client;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{Mutex, broadcast, oneshot};
 
@@ -158,13 +159,17 @@ impl RuntimeClient for HttpRuntimeClient {
 
 type PendingMap = HashMap<i32, oneshot::Sender<std::result::Result<Value, RpcCallError>>>;
 
-/// Spawns `jeeves app-server` over stdio NDJSON.
+type LineWriter = Box<dyn AsyncWrite + Send + Unpin>;
+
+/// Newline-delimited JSON-RPC to one Runtime: either a `jeeves app-server` child over its stdio
+/// ([`spawn`](Self::spawn)) or the resident Runtime's local socket
+/// ([`connect_socket`](Self::connect_socket)). Both speak the same lines.
 pub struct StdioRuntimeClient {
-    stdin: Mutex<Option<tokio::process::ChildStdin>>,
+    writer: Mutex<Option<LineWriter>>,
     pending: Arc<Mutex<PendingMap>>,
     next_id: AtomicI32,
     tx: broadcast::Sender<ServerNotification>,
-    child: Mutex<Child>,
+    child: Mutex<Option<Child>>,
 }
 
 impl StdioRuntimeClient {
@@ -192,13 +197,29 @@ impl StdioRuntimeClient {
             .stdout
             .take()
             .ok_or_else(|| anyhow!("missing stdout"))?;
+        Ok(Self::attach(stdout, Box::new(stdin), Some(child)))
+    }
+
+    /// Connects to the resident Runtime's local socket (`<home>/runtime.sock`).
+    #[cfg(unix)]
+    pub async fn connect_socket(path: &Path) -> std::io::Result<Arc<Self>> {
+        let stream = tokio::net::UnixStream::connect(path).await?;
+        let (reader, writer) = stream.into_split();
+        Ok(Self::attach(reader, Box::new(writer), None))
+    }
+
+    fn attach(
+        reader: impl AsyncRead + Send + Unpin + 'static,
+        writer: LineWriter,
+        child: Option<Child>,
+    ) -> Arc<Self> {
         let pending: Arc<Mutex<PendingMap>> = Arc::new(Mutex::new(HashMap::new()));
         let (tx, _) = broadcast::channel(256);
 
         let pending_reader = Arc::clone(&pending);
         let tx_reader = tx.clone();
         tokio::spawn(async move {
-            let mut lines = BufReader::new(stdout).lines();
+            let mut lines = BufReader::new(reader).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 let Ok(value) = serde_json::from_str::<Value>(&line) else {
                     continue;
@@ -222,23 +243,29 @@ impl StdioRuntimeClient {
                     }
                 }
             }
+            pending_reader.lock().await.clear();
         });
 
-        Ok(Arc::new(Self {
-            stdin: Mutex::new(Some(stdin)),
+        Arc::new(Self {
+            writer: Mutex::new(Some(writer)),
             pending,
             next_id: AtomicI32::new(1),
             tx,
             child: Mutex::new(child),
-        }))
+        })
     }
 
-    /// Closes the child's stdin and waits for it to exit: `jeeves app-server` treats end of
-    /// input as "stop", so its memory worker and MCP servers shut down cleanly instead of being
-    /// killed when this client is dropped.
+    /// Closes the write side. A spawned `jeeves app-server` treats end of input as "stop", so
+    /// this then waits for it to exit and its memory worker and MCP servers shut down cleanly
+    /// instead of being killed on drop. On a socket it only ends this connection: the resident
+    /// Runtime keeps running for its other clients.
     pub async fn shutdown(&self) -> Result<()> {
-        self.stdin.lock().await.take();
-        self.child.lock().await.wait().await?;
+        if let Some(mut writer) = self.writer.lock().await.take() {
+            let _ = writer.shutdown().await;
+        }
+        if let Some(child) = self.child.lock().await.as_mut() {
+            child.wait().await?;
+        }
         Ok(())
     }
 }
@@ -265,7 +292,7 @@ impl RuntimeClient for StdioRuntimeClient {
             })?;
             line.push('\n');
             {
-                let mut guard = self.stdin.lock().await;
+                let mut guard = self.writer.lock().await;
                 let Some(stdin) = guard.as_mut() else {
                     self.pending.lock().await.remove(&id);
                     return Err(RpcCallError {

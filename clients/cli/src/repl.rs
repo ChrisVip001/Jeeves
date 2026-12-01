@@ -1,8 +1,9 @@
 //! Terminal conversation — the path bare `jeeves` takes.
 //!
-//! A protocol client like the web and desktop shells: it starts `jeeves app-server` as a child
-//! over stdio and speaks only JSON-RPC to it. The child owns state.db and the turn loop, so the
-//! terminal never opens the database itself and cannot drift from what the other shells see.
+//! A protocol client like the web and desktop shells: it connects to the resident Runtime's
+//! `<home>/runtime.sock` and speaks only JSON-RPC. The Runtime owns state.db and the turn loop,
+//! so the terminal never opens the database and sees exactly what the other shells see. With
+//! no Runtime running it says so and exits; it does not start one.
 //!
 //! No readline: line-based stdin suffices; arrow-key history is the shell's job.
 
@@ -11,75 +12,29 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
-use jeeves_client::{RuntimeClient, StdioRuntimeClient};
+use jeeves_client::RuntimeClient;
 use jeeves_protocol::{ServerNotification, TurnStartParams, TurnStartedNotification, methods};
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, BufReader, Stdin};
+
+use crate::runtime_conn::Runtime;
 
 /// The long-lived conversation every shell shares.
 const MAIN_SESSION: &str = "jeeves-main";
 
 type Input = BufReader<Stdin>;
 
-/// The app-server child and the home it was started with.
-struct Runtime {
-    client: Arc<StdioRuntimeClient>,
-    home: PathBuf,
-}
-
-impl Runtime {
-    /// Starts `jeeves app-server` from this same executable. A person at the terminal gets the
-    /// interactive defaults the dashboard uses — file writes on, every write and command asks —
-    /// unless they set `JEEVES_WRITE` / `JEEVES_APPROVAL` themselves.
-    async fn spawn(home: &Path) -> Result<Self> {
-        let exe = std::env::current_exe()?;
-        let mut env = vec![("JEEVES_HOME".to_string(), home.display().to_string())];
-        for (key, value) in [("JEEVES_WRITE", "1"), ("JEEVES_APPROVAL", "on-request")] {
-            if std::env::var_os(key).is_none() {
-                env.push((key.to_string(), value.to_string()));
-            }
-        }
-        let client = StdioRuntimeClient::spawn(
-            &exe.display().to_string(),
-            &["app-server".into()],
-            None,
-            &env,
-        )
-        .await?;
-        Ok(Self {
-            client,
-            home: home.to_path_buf(),
-        })
-    }
-
-    async fn call<T: DeserializeOwned>(
-        &self,
-        method: &str,
-        params: impl Serialize,
-    ) -> Result<T, String> {
-        let params = serde_json::to_value(params).map_err(|e| e.to_string())?;
-        let value = self
-            .client
-            .request(method, params)
-            .await
-            .map_err(|e| e.message)?;
-        serde_json::from_value(value).map_err(|e| format!("unexpected {method} reply: {e}"))
-    }
-}
-
 const HELP: &str = "\nCommands:\n  /memory [term]  see what was remembered recently (with a term: search it)\n  /compact [focus] fold earlier turns into the summary now (the last two turns stay in context)\n  /quit          quit (/exit works too)\nAny other input is sent to Jeeves as a message.\n/goal <condition>   set a goal (it auto-continues while unmet); /goal clear removes it\n/model          see the configured models; /model use <name> switches; /model add <name> <provider> [model] [--env VAR] [--vision] adds one\n/cwd [path]     show or set this session's working directory (/cwd clear clears it); relative paths resolve against it\n/route          see the model routing table; /route auto|fixed switches mode; /route set <tier> <profile> edits the mapping";
 
-/// Enters the terminal conversation against a freshly started app-server for `home`.
+/// Enters the terminal conversation with the Runtime serving `home`.
 pub async fn run(home: &Path) -> Result<()> {
-    let runtime = Runtime::spawn(home).await?;
+    let runtime = Runtime::connect(home).await?;
     let _: Value = runtime
         .call(
             methods::SESSION_CAPABILITIES,
             json!({
                 "platform": "cli",
-                "transport": "stdio",
+                "transport": "unix-socket",
                 "clientVersion": env!("CARGO_PKG_VERSION"),
                 "protocolVersion": jeeves_protocol::PROTOCOL_VERSION,
                 "features": ["streaming", "approval"],
@@ -127,7 +82,7 @@ pub async fn run(home: &Path) -> Result<()> {
             message => chat_turn(&runtime, &mut stdin, session_id, cwd.as_ref(), message).await,
         }
     }
-    runtime.client.shutdown().await?;
+    runtime.close().await?;
     println!("Bye.");
     Ok(())
 }
@@ -554,9 +509,15 @@ async fn chat_turn(
     cwd: Option<&PathBuf>,
     message: &str,
 ) {
+    let request = format!(
+        "cli-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+    );
+    let own_turn = jeeves_protocol::interaction_turn_id(&format!("turn-{request}"), false);
     let params = TurnStartParams {
         session_id: Some(session_id.to_string()),
-        request_id: None,
+        request_id: Some(request),
         message: message.to_string(),
         stream: Some(true),
         cwd: cwd.map(|p| p.display().to_string()),
@@ -594,6 +555,9 @@ async fn chat_turn(
                 }
             }
         };
+        if !mine(&notification, &own_turn) {
+            continue;
+        }
         match notification {
             ServerNotification::TextDelta(delta) => {
                 print!("{}", delta.delta);
@@ -740,6 +704,36 @@ async fn chat_turn(
         Ok(Ok(_)) => {}
     }
     println!();
+}
+
+/// Is this notification part of the turn this terminal started? Other shells share the
+/// Runtime and its main session, so their turns stream past here too and are skipped.
+/// Session-level pushes without a turn id (permission changes, task updates, consolidation)
+/// are shown as before.
+fn mine(notification: &ServerNotification, own_turn: &str) -> bool {
+    use ServerNotification as N;
+    let turn = match notification {
+        N::TurnStarted(n) => &n.turn_id,
+        N::TextDelta(n) => &n.turn_id,
+        N::Retry(n) => &n.turn_id,
+        N::ApprovalRequested(n) => &n.turn_id,
+        N::GoalRound(n) => &n.turn_id,
+        N::ToolStarted(n) => &n.turn_id,
+        N::ToolDelta(n) => &n.turn_id,
+        N::ToolCompleted(n) => &n.turn_id,
+        N::TurnCompleted(n) => &n.turn_id,
+        N::TurnCheckpointed(n) => &n.turn_id,
+        N::TurnResumed(n) => &n.turn_id,
+        N::TurnSteered(n) => &n.turn_id,
+        N::TurnSuspended(n) => &n.turn_id,
+        N::PermissionChanged(_)
+        | N::TaskUpdated(_)
+        | N::ConsolidationCompleted(_)
+        | N::Error(_) => {
+            return true;
+        }
+    };
+    turn == own_turn
 }
 
 /// When streamed text is mid-line, break first so small lines don't stick to the reply.

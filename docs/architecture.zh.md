@@ -13,8 +13,8 @@
 2. **协议只有一份定义。** `jeeves-protocol` 是跨语言契约的唯一来源：`ts-rs` 生成
    TypeScript，`schemars` 生成 JSON Schema，生成物入库。
 3. **一个引擎，多个外壳。** `jeeves-app-server` 组装执行策略并提供宿主适配器，是每个 `state.db` 的唯一执行 Runtime。记忆 MCP 可独立开库读写记忆。私网 HTTP API（`jeeves-ops`）把它作为子进程拉起，经 stdio 说换行分隔的 JSON-RPC；
-   聊天网关通过 Runtime 的私网 HTTP 端点（`/api/gateway/rpc`）接入；终端 REPL 和其他客户端一样，
-   经 stdio 拉起 `jeeves app-server`；其余原生 CLI 命令在进程内嵌入同一个运行时。运行时在恢复前先对规范化的数据库路径加 OS 建议锁，所以同一数据库上的
+   聊天网关通过 Runtime 的私网 HTTP 端点（`/api/gateway/rpc`）接入；本机 CLI 客户端（终端 REPL、`jeeves memory`、`jeeves schedule`）
+   经仅属主可读写的 `<home>/runtime.sock`（权限 0600）连接常驻的 `jeeves runtime`，没有 Runtime 在运行时报错并提示启动方法；其余原生 CLI 命令在进程内嵌入同一个运行时。运行时在恢复前先对规范化的数据库路径加 OS 建议锁，所以同一数据库上的
    第二个执行运行时会明确失败。
 
 平台差异只允许出现在壳与适配层：引擎里不许有 `#[cfg(target_os = …)]`、能力判断或状态，

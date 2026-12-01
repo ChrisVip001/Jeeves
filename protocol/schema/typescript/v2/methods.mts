@@ -87,6 +87,8 @@ export const METHODS = {
   MEMORY_LIST: "memory/list",
   MEMORY_LIST_EPISODES: "memory/list-episodes",
   MEMORY_VALIDITY: "memory/setValidity",
+  MEMORY_REBUILD: "memory/rebuild",
+  MEMORY_BACKFILL: "memory/backfill",
   MEMORY_PROVENANCE: "memory/provenance",
   MEMORY_REMEMBER: "memory/remember",
   MEMORY_FORGET: "memory/forget",
@@ -113,4 +115,6 @@ export const METHODS = {
   RESPONSIBILITY_SET_PAUSED: "responsibility/setPaused",
   SCHEDULE_SAVE: "schedule/save",
   SCHEDULE_REMOVE: "schedule/remove",
+  SCHEDULE_ACKNOWLEDGE: "schedule/acknowledge",
+  SCHEDULE_HISTORY: "schedule/history",
 } as const;

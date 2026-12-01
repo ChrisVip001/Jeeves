@@ -59,7 +59,10 @@ pub fn internal(error: impl std::fmt::Display) -> ErrorObject {
     }
 }
 
-pub async fn acknowledge_schedule(_server: &dyn AssistantHost, _name: &str) -> anyhow::Result<()> {
+pub async fn acknowledge_schedule(
+    _server: &dyn AssistantHost,
+    _name: &str,
+) -> anyhow::Result<Option<String>> {
     anyhow::bail!("Schedule acknowledgement requires the assistant extension")
 }
 

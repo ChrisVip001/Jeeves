@@ -1,29 +1,84 @@
-//! End-to-end checks of the bare `jeeves` REPL: the real binary, a temporary home, and a local
-//! fake Chat Completions endpoint, so the transcript stays the same whatever hosts the REPL.
+//! End-to-end checks of the bare `jeeves` REPL and the maintenance commands: the real binary,
+//! a temporary home, one resident `jeeves runtime`, and a local fake Chat Completions endpoint.
+//! Every client reaches the Runtime through `<home>/runtime.sock`.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-fn jeeves(home: &Path, extra_env: &[(&str, &str)]) -> Child {
+fn command(home: &Path, args: &[&str], extra_env: &[(&str, &str)]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_jeeves"));
     command
+        .args(args)
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", home)
         .env("JEEVES_HOME", home.join("home"))
         .env("JEEVES_TEST_KEY", "test-key")
-        .current_dir(home)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .current_dir(home);
     for (key, value) in extra_env {
         command.env(key, value);
     }
-    command.spawn().expect("spawn jeeves")
+    command
+}
+
+/// One resident `jeeves runtime` for a test; stopped with SIGTERM (its normal drain) on drop.
+struct Resident {
+    child: Child,
+    socket: PathBuf,
+}
+
+impl Resident {
+    fn start(home: &Path, extra_env: &[(&str, &str)]) -> Self {
+        let mut env = vec![("JEEVES_OPS_TOKEN", "test-token"), ("JEEVES_PORT", "0")];
+        env.extend_from_slice(extra_env);
+        let child = command(home, &["runtime"], &env)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn jeeves runtime");
+        let socket = home.join("home").join("runtime.sock");
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
+            assert!(
+                Instant::now() < deadline,
+                "the Runtime never opened {}",
+                socket.display()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Self { child, socket }
+    }
+}
+
+impl Drop for Resident {
+    fn drop(&mut self) {
+        let _ = Command::new("kill")
+            .args(["-TERM", &self.child.id().to_string()])
+            .status();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn repl(home: &Path) -> Child {
+    command(home, &[], &[])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn jeeves")
 }
 
 /// Reads stdout on a thread so the test can wait for a marker before typing the next line.
@@ -83,7 +138,8 @@ fn repl_commands_keep_their_transcript() {
     let home = tempfile::tempdir().unwrap();
     let work = home.path().join("work");
     std::fs::create_dir(&work).unwrap();
-    let mut child = jeeves(home.path(), &[]);
+    let _runtime = Resident::start(home.path(), &[]);
+    let mut child = repl(home.path());
     let script = format!(
         "/model ls\n\
          /model add ds deepseek deepseek-chat --env JEEVES_TEST_KEY\n\
@@ -235,10 +291,8 @@ fn approval_turn(answer: &str) -> (String, bool) {
     let work = home.path().join("work");
     std::fs::create_dir(&work).unwrap();
     let url = fake_model();
-    let mut child = jeeves(
-        home.path(),
-        &[("JEEVES_WRITE", "1"), ("JEEVES_APPROVAL", "on-request")],
-    );
+    let _runtime = Resident::start(home.path(), &[]);
+    let mut child = repl(home.path());
     let mut transcript = Transcript::new(&mut child);
     let mut stdin = child.stdin.take().unwrap();
     send(
@@ -273,4 +327,120 @@ fn repl_turn_denied_write_leaves_no_file() {
     let (out, written) = approval_turn("n");
     assert!(out.contains("…denied"), "{out}");
     assert!(!written, "a denied write must not land:\n{out}");
+}
+
+#[test]
+fn without_a_runtime_the_repl_says_how_to_start_one() {
+    let home = tempfile::tempdir().unwrap();
+    let out = command(home.path(), &[], &[])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("No Jeeves Runtime is running"), "{err}");
+    assert!(err.contains("jeeves runtime"), "{err}");
+    assert!(
+        !home.path().join("home").join("state.db").exists(),
+        "a client must not create the database itself"
+    );
+}
+
+#[test]
+fn the_runtime_socket_is_private_and_serves_several_clients_at_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let runtime = Resident::start(home.path(), &[]);
+    let mode = std::fs::metadata(&runtime.socket)
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o600, "runtime.sock must be owner-only");
+
+    let mut first = repl(home.path());
+    let mut first_out = Transcript::new(&mut first);
+    let mut first_in = first.stdin.take().unwrap();
+    send(
+        &mut first_in,
+        "/model add ds deepseek deepseek-chat --env JEEVES_TEST_KEY",
+    );
+    first_out.wait_for("now in effect");
+
+    let mut second = repl(home.path());
+    let mut second_out = Transcript::new(&mut second);
+    let mut second_in = second.stdin.take().unwrap();
+    send(&mut second_in, "/model ls");
+    second_out.wait_for("(* = in effect)");
+    assert!(second_out.seen.contains(" * ds "), "{}", second_out.seen);
+
+    send(&mut second_in, "/quit");
+    drop(second_in);
+    assert!(second.wait().unwrap().success());
+    send(&mut first_in, "/model rm ds");
+    first_out.wait_for("Deleted ds.");
+    send(&mut first_in, "/quit");
+    drop(first_in);
+    assert!(first.wait().unwrap().success());
+}
+
+#[test]
+fn maintenance_commands_go_through_the_runtime() {
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let out = command(home.path(), args, &[])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+
+    let (ok, _, err) = run(&["memory", "rebuild"]);
+    assert!(!ok && err.contains("No Jeeves Runtime is running"), "{err}");
+
+    let _runtime = Resident::start(home.path(), &[]);
+    let (ok, out, err) = run(&["memory", "rebuild"]);
+    assert!(ok, "{err}");
+    assert!(out.contains("Memory library: 0 pages written, 0 pages left alone (edited by hand), 0 subjects have no facts left (pages kept)"), "{out}");
+    assert!(out.contains("Catalog and change history are in "), "{out}");
+
+    let (ok, out, err) = run(&["memory", "backfill"]);
+    assert!(ok, "{err}");
+    assert!(
+        out.contains("Backfill done: 0 sessions, 0 turns, 0 rows."),
+        "{out}"
+    );
+
+    let (ok, _, err) = run(&["memory", "bogus"]);
+    assert!(
+        !ok && err.contains("Unknown subcommand 'bogus'. Options: rebuild (default), backfill."),
+        "{err}"
+    );
+
+    let (ok, out, err) = run(&["schedule", "history", "nightly"]);
+    assert!(ok, "{err}");
+    assert_eq!(out.trim(), "[]");
+
+    let (ok, out, err) = run(&["schedule", "acknowledge", "nightly"]);
+    assert!(ok, "{err}");
+    assert_eq!(out.trim(), "No unsettled trigger for 'nightly'.");
+}
+
+#[test]
+fn a_stale_socket_is_replaced_and_removed_on_stop() {
+    let home = tempfile::tempdir().unwrap();
+    let state = home.path().join("home");
+    std::fs::create_dir_all(&state).unwrap();
+    let stale = state.join("runtime.sock");
+    drop(std::os::unix::net::UnixListener::bind(&stale).unwrap());
+    assert!(stale.exists(), "a dead socket file is left behind");
+
+    let runtime = Resident::start(home.path(), &[]);
+    let socket = runtime.socket.clone();
+    drop(runtime);
+    assert!(!socket.exists(), "a stopped Runtime must remove its socket");
 }

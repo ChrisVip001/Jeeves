@@ -18,9 +18,10 @@ per-layer implementation tutorial is under `docs/internals/`.
 3. **One engine, many shells.** `jeeves-app-server` composes the strategies, supplies host adapters and is the
    only executing runtime for a given `state.db`. The memory MCP opens the same database for memory operations. The private HTTP API (`jeeves-ops`) spawns it as a subprocess
    and speaks newline-delimited JSON-RPC over stdio; the chat gateways reach it through its
-   private HTTP endpoint (`/api/gateway/rpc`). The terminal REPL spawns `jeeves app-server` over
-   stdio like any other client; the remaining native CLI commands embed the same runtime
-   in-process. A runtime takes an OS advisory lock on the canonical database path
+   private HTTP endpoint (`/api/gateway/rpc`). The local CLI clients (the terminal REPL,
+   `jeeves memory` and `jeeves schedule`) connect to the resident `jeeves runtime` over the
+   owner-only socket `<home>/runtime.sock` (mode 0600) and fail with a hint when no Runtime is
+   running; the remaining native CLI commands embed the same runtime in-process. A runtime takes an OS advisory lock on the canonical database path
    before recovery, so a second execution runtime on the same database fails visibly.
 
 Platform differences live only in the shell/adapter: no `#[cfg(target_os = …)]`, capability

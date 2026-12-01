@@ -4095,6 +4095,37 @@
       "title": "MailConnectorServer",
       "type": "object"
     },
+    "MemoryBackfillResponse": {
+      "description": "What `memory/backfill` did. `alreadyFilled` carries the ledger's turn count when it refused.",
+      "properties": {
+        "alreadyFilled": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rows": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "sessions": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "turns": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rows",
+        "sessions",
+        "turns"
+      ],
+      "title": "MemoryBackfillResponse",
+      "type": "object"
+    },
     "MemoryForgetParams": {
       "properties": {
         "subject": {
@@ -4448,6 +4479,55 @@
         "observations"
       ],
       "title": "MemoryProvenanceResponse",
+      "type": "object"
+    },
+    "MemoryRebuildResponse": {
+      "description": "What `memory/rebuild` did: facts restored from pages, page edits folded back in, and pages written or left alone.",
+      "properties": {
+        "added": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "deleted": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "indexPath": {
+          "description": "The library catalog (`<home>/memory/index.md`).",
+          "type": "string"
+        },
+        "orphaned": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "restored": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "skipped": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "updated": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "written": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "added",
+        "deleted",
+        "indexPath",
+        "orphaned",
+        "restored",
+        "skipped",
+        "updated",
+        "written"
+      ],
+      "title": "MemoryRebuildResponse",
       "type": "object"
     },
     "MemoryRememberParams": {
@@ -6005,6 +6085,19 @@
       "title": "RunView",
       "type": "object"
     },
+    "ScheduleAcknowledgeResponse": {
+      "description": "The slot `schedule/acknowledge` released (`YYYY-MM-DDTHH:MM`); absent when nothing was unsettled.",
+      "properties": {
+        "acknowledged": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "title": "ScheduleAcknowledgeResponse",
+      "type": "object"
+    },
     "ScheduleChangeResponse": {
       "description": "What `schedule/save` and `schedule/remove` answer: one sentence for the panel or the model.",
       "properties": {
@@ -6016,6 +6109,51 @@
         "message"
       ],
       "title": "ScheduleChangeResponse",
+      "type": "object"
+    },
+    "ScheduleHistoryEntry": {
+      "description": "One recorded outcome: a cron slot, its notification, a skip, a responsibility run, or a signed event. Newest first within each `kind`.",
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "duplicates": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "occurrence": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "detail",
+        "duplicates",
+        "kind",
+        "occurrence",
+        "status"
+      ],
+      "title": "ScheduleHistoryEntry",
+      "type": "object"
+    },
+    "ScheduleHistoryResponse": {
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/definitions/ScheduleHistoryEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "title": "ScheduleHistoryResponse",
       "type": "object"
     },
     "ScheduleJob": {
@@ -6122,6 +6260,19 @@
         "jobs"
       ],
       "title": "ScheduleListResponse",
+      "type": "object"
+    },
+    "ScheduleNameParams": {
+      "description": "`schedule/acknowledge` and `schedule/history`: one job, responsibility or signed-source name.",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ScheduleNameParams",
       "type": "object"
     },
     "ScheduleRemoveParams": {

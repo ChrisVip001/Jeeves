@@ -350,6 +350,7 @@ All persistent tables live in the squashed Architecture 2.0 SQLite baseline (`00
   [Runtime configuration](configuration.md#behavior-knobs)
 * `jeeves memory rebuild` folds hand edits of the library pages under `<home>/memory` back into the
   facts and regenerates the library; `jeeves memory backfill` rebuilds ledger rows from old chat history.
+  Both run inside the Runtime, so `jeeves runtime` must be running.
 
 ## Crash recovery has an age limit
 
@@ -383,7 +384,7 @@ Recovery of a task after a restart still waits on worker slot 0, so with several
 
 A generic cron job keeps its original scheduled minute across catch-up and restart. Admission commits its wake, Task, Run, checkpoint and any matching one-shot removal together. A signed event commits its cursor, identity and each authorized assignment together. Delivering the same signed event again returns a duplicate receipt. Reusing its identity with different content or a different cursor is rejected.
 
-The Engine can replace an expired worker before execution starts. After dispatch it recovers a stored result. If the worker disappeared before recording the outcome, the occurrence goes to review and further execution stops. For cron, review the effects and stop the Runtime before using the acknowledgement command to release the held minute. Other jobs continue.
+The Engine can replace an expired worker before execution starts. After dispatch it recovers a stored result. If the worker disappeared before recording the outcome, the occurrence goes to review and further execution stops. For cron, review the effects, then use the acknowledgement command to release the held minute. Other jobs continue.
 
 ```sh
 jeeves schedule history morning-news
@@ -392,7 +393,7 @@ jeeves schedule history expense-alert
 jeeves schedule acknowledge morning-news
 ```
 
-The history command works while the Runtime is open. Use the cron name for per-minute outcomes, the signed source name for event IDs and duplicate counts, and the responsibility ID for each action's result or skip reason. The scheduler considers up to seven days of missed minutes and can catch up the latest eligible one. It records minutes skipped by catch-up policy or a preceding claim. Historical event receipts created before disposition tracking show their original identity with limited detail.
+Both commands talk to the running Runtime over `<home>/runtime.sock` and fail with a start hint when it is not running. Use the cron name for per-minute outcomes, the signed source name for event IDs and duplicate counts, and the responsibility ID for each action's result or skip reason. The scheduler considers up to seven days of missed minutes and can catch up the latest eligible one. It records minutes skipped by catch-up policy or a preceding claim. Historical event receipts created before disposition tracking show their original identity with limited detail.
 
 For file delivery the Engine verifies the existing file against stored content after restart. Conflicting file contents require review. With cron delivery set to `notify`, a produced report goes to the outbox first. The Runtime then reserves one request to the original configured webhook. A missing response or interrupted dispatch remains visible in history for receiver-side verification. Ordinary task notifications and previously queued webhook notices retain their existing retry policy.
 

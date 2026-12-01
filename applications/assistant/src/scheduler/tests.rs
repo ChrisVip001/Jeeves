@@ -406,7 +406,17 @@ async fn an_uncertain_trigger_is_not_replayed_and_requires_explicit_review() {
             .as_deref(),
         Some("2026-11-13T08:00")
     );
-    super::acknowledge(&server, "uncertain").await.unwrap();
+    assert_eq!(
+        super::acknowledge(&server, "uncertain")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("2026-11-13T08:00")
+    );
+    assert_eq!(
+        super::acknowledge(&server, "uncertain").await.unwrap(),
+        None
+    );
     assert!(
         schedules
             .pending_claim("uncertain")

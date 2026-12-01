@@ -16,11 +16,11 @@ Directories: `clients/cli/`, `applications/ops/src/`, `clients/web/`, `platform/
 
 | Invocation | Behavior |
 |---|---|
-| `jeeves` | Terminal chat: `repl::run` spawns `jeeves app-server` over stdio (`jeeves-client`) and speaks only the protocol; file writes and approvals default to on, as in the dashboard, unless `JEEVES_WRITE` / `JEEVES_APPROVAL` are set |
+| `jeeves` | Terminal chat: `repl::run` connects to the running `jeeves runtime` over `<home>/runtime.sock` (`runtime_conn.rs`, `jeeves-client`) and speaks only the protocol; it shows only its own turns' events. Without a Runtime it prints how to start one and exits 1. Write and approval policy are the Runtime's (on and on-request by default) |
 | `jeeves app-server` | JSON-RPC over stdio; attaches the memory worker and the scheduler |
 | `jeeves runtime` | `jeeves_ops::serve` (HTTP + SSE) |
-| `jeeves schedule acknowledge <name>` | Releases an interrupted scheduled slot; any other `schedule` form is refused (jobs fire inside the Runtime) |
-| `jeeves memory [rebuild\|backfill]` | Memory maintenance (7.3) |
+| `jeeves schedule history <name>` / `schedule acknowledge <name>` | Through the Runtime socket: `schedule/history` lists outcomes, `schedule/acknowledge` releases an interrupted slot; any other `schedule` form is refused (jobs fire inside the Runtime) |
+| `jeeves memory [rebuild\|backfill]` | Memory maintenance through the Runtime socket (`memory/rebuild`, `memory/backfill`; 7.3) |
 | `jeeves skill [list\|export\|install\|update]` | Skills (7.3) |
 | `jeeves mcp [list\|login <name>\|serve]` | MCP client config and the memory MCP server (7.3) |
 | `jeeves connector [list\|feishu …]` | The human's own path to the Feishu connector (7.3) |
@@ -31,8 +31,8 @@ Anything else fails with the usage text. On Windows the binary refuses to start 
 sandbox has only macOS and Linux backends, hooks run through `sh`, and the Windows credential store
 cannot be read back.
 
-`home()` is `JEEVES_HOME`, otherwise `./.jeeves` in the current working directory. The `app-server`, `memory`,
-`runtime` and REPL paths write that value into `settings.home`, so an explicit `JEEVES_HOME` always wins.
+`home()` is `JEEVES_HOME`, otherwise `./.jeeves` in the current working directory. The `app-server` and
+`runtime` paths write that value into `settings.home`, and the socket clients (REPL, `memory`, `schedule`) look for `<home>/runtime.sock`, so an explicit `JEEVES_HOME` always wins.
 `runtime` does not create the directory itself; the spawned app-server does.
 
 ## 7.2 Terminal chat
