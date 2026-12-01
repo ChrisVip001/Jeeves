@@ -1,0 +1,8 @@
+# One date per line (YYYY-MM-DD). Lines starting with # are comments; blank lines are ignored.
+2026-01-01
+2026-04-03
+2026-12-25
+
+# Observed holiday: falls on a Saturday this year
+2026-12-26
+2027-01-01

@@ -1,0 +1,173 @@
+"""A recording pass-through between an agent and the model endpoint.
+
+Every run gets its own proxy on a free local port. The agent talks to the proxy as if it were
+the endpoint; the proxy forwards each request unchanged (headers included, so the agent's own
+key reaches the upstream) and streams the reply back. For each model request it appends one
+line to `requests.jsonl`: the request body and the reply reassembled from the stream.
+Headers are never written, so the key stays out of the trace.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+HOP_HEADERS = {"host", "content-length", "connection", "accept-encoding", "transfer-encoding"}
+
+
+def _assemble(chunks: list[dict]) -> dict:
+    """Fold OpenAI chat-completion stream chunks into one message plus usage."""
+    text, reasoning, calls, finish, usage = [], [], {}, None, None
+    for chunk in chunks:
+        usage = chunk.get("usage") or usage
+        for choice in chunk.get("choices") or []:
+            delta = choice.get("delta") or {}
+            finish = choice.get("finish_reason") or finish
+            if delta.get("content"):
+                text.append(delta["content"])
+            if delta.get("reasoning_content"):
+                reasoning.append(delta["reasoning_content"])
+            for call in delta.get("tool_calls") or []:
+                slot = calls.setdefault(call.get("index", 0), {"name": "", "arguments": ""})
+                fn = call.get("function") or {}
+                slot["name"] += fn.get("name") or ""
+                slot["arguments"] += fn.get("arguments") or ""
+    return {
+        "content": "".join(text),
+        "reasoning_chars": len("".join(reasoning)),
+        "tool_calls": [calls[i] for i in sorted(calls)],
+        "finish_reason": finish,
+        "usage": usage,
+    }
+
+
+def _plain(body: dict) -> dict:
+    choice = (body.get("choices") or [{}])[0]
+    message = choice.get("message") or {}
+    return {
+        "content": message.get("content") or "",
+        "reasoning_chars": len(message.get("reasoning_content") or ""),
+        "tool_calls": [
+            {"name": (c.get("function") or {}).get("name", ""), "arguments": (c.get("function") or {}).get("arguments", "")}
+            for c in message.get("tool_calls") or []
+        ],
+        "finish_reason": choice.get("finish_reason"),
+        "usage": body.get("usage"),
+    }
+
+
+class _QuietServer(ThreadingHTTPServer):
+    """Agents drop idle keep-alive connections; a reset there is normal, not an error to print."""
+
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], (ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
+class TraceProxy:
+    def __init__(self, upstream: str, trace: Path):
+        parsed = urlparse(upstream)
+        self.origin = f"{parsed.scheme}://{parsed.netloc}"
+        self.prefix = parsed.path.rstrip("/")
+        self.trace = trace
+        self.lock = threading.Lock()
+        self.server = _QuietServer(("127.0.0.1", 0), self._handler())
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}{self.prefix}"
+
+    def __enter__(self) -> "TraceProxy":
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def _record(self, row: dict) -> None:
+        with self.lock, self.trace.open("a") as out:
+            out.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    def _handler(self):
+        proxy = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *_):
+                return
+
+            def do_GET(self):
+                self._forward(None)
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                self._forward(self.rfile.read(length))
+
+            def _forward(self, data: bytes | None):
+                headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP_HEADERS}
+                request = urllib.request.Request(proxy.origin + self.path, data=data, headers=headers, method=self.command)
+                started = time.monotonic()
+                try:
+                    upstream = urllib.request.urlopen(request, timeout=600)
+                except urllib.error.HTTPError as error:
+                    upstream = error
+                status = upstream.status if hasattr(upstream, "status") else upstream.code
+                kind = upstream.headers.get("Content-Type", "")
+                self.send_response(status)
+                for key, value in upstream.headers.items():
+                    if key.lower() not in HOP_HEADERS:
+                        self.send_header(key, value)
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                raw = bytearray()
+                while True:
+                    piece = upstream.read1(65536) if hasattr(upstream, "read1") else upstream.read(65536)
+                    if not piece:
+                        break
+                    raw.extend(piece)
+                    self.wfile.write(f"{len(piece):x}\r\n".encode() + piece + b"\r\n")
+                    self.wfile.flush()
+                self.wfile.write(b"0\r\n\r\n")
+                self.wfile.flush()
+                if data is None or not self.path.endswith("/chat/completions"):
+                    return
+                try:
+                    body = json.loads(data)
+                except ValueError:
+                    body = {}
+                text = raw.decode("utf-8", "replace")
+                if "text/event-stream" in kind:
+                    chunks = []
+                    for line in text.splitlines():
+                        if line.startswith("data:") and line[5:].strip() not in ("", "[DONE]"):
+                            try:
+                                chunks.append(json.loads(line[5:]))
+                            except ValueError:
+                                pass
+                    reply = _assemble(chunks)
+                else:
+                    try:
+                        reply = _plain(json.loads(text))
+                    except ValueError:
+                        reply = {"error": text[:2000]}
+                proxy._record({
+                    "status": status,
+                    "seconds": round(time.monotonic() - started, 3),
+                    "request": body,
+                    "reply": reply,
+                })
+
+        return Handler

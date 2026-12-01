@@ -1,0 +1,1 @@
+sales.csv lists sales records. Write a script report.py that reads sales.csv and writes summary.json, an object mapping each region to the total revenue (quantity times unit_price) for that region, rounded to 2 decimals. Then run it so summary.json exists.

@@ -1,0 +1,1 @@
+Add a `--format json` option to todo.py's `list` command. Without the option the output must stay exactly as it is now. With it, print a JSON array of objects with keys "id", "title" and "done". Update README.md to document the option.

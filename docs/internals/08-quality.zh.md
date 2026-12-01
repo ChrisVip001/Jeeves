@@ -14,6 +14,7 @@
 | 确定性 eval | `evaluation/evals/deterministic/*.jsonl` | 脚本化模型驱动真实的 `run_turn` | 是（exit 0 = 可发布） |
 | 回放 eval | `evaluation/evals/replay/*.jsonl` | 录制对话加期望事件序列，同一个 runner | 是 |
 | 长任务基准 | `evaluation/evals/long/tasks.jsonl` | 同一套装置，问自主任务能力有没有变好 | 从不 |
+| 跨 agent 基准 | `evaluation/cross-agent/` | Jeeves、opencode、pi 用同一个模型做同一批任务，由外部检查脚本判定 | 从不 |
 | Judge | `evaluation/evals/judge/quality.jsonl` | 真实模型作答，裁判模型打 0-10 分 | 从不 |
 | 研究质量 | `evaluation/evals/research/quality.jsonl` | 真实模型、未见过的材料；引文／审查／综合各自评分 | 从不 |
 | 冒烟 | `scripts/smoke*` | 真实进程、真实 stdio 与 HTTP | 发布闸门跑其中一部分 |
@@ -90,6 +91,34 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 ## 8.4 长任务基准
 
 入口：`jeeves bench [path]`（默认 `evaluation/evals/long`；`just bench`）。用例使用确定性格式。两个数字分开记录：任务成功率（达到用例文件声明结果的用例）与中断恢复率（标记为 `recovery` 的子集）。它只记录、始终 exit 0；除共用文件外，报告还写入 `eval_report_long.json`。
+
+### 跨 agent 基准
+
+入口：`just bench-agents --base-url <url> --model <id> --key-env <VAR>`（运行
+`evaluation/cross-agent/run.py`）。它把 Jeeves、opencode 和 pi 当作黑盒比较，所以三者都要在 `PATH` 上
+（Jeeves 也可用 `--jeeves-bin` 指定），并需要一个三者都用同一模型调用的真实 OpenAI 兼容接口。
+
+- `evaluation/cross-agent/tasks/<name>/` 下每个任务有 `prompt.md`（任务说明）、`check.sh`（事后在工作目录里运行，
+  退出码 0 即通过），通常还有 `files/`（初始目录）。可选：`setup.sh` 在 agent 开始前于工作目录里运行（例如构造 git
+  历史）；`meta.json` 写 `{"level": "hard"}`（默认 `basic`）；`solution/` 放参考解（先覆盖到初始文件上，再运行
+  `solution/apply.sh`，如有）。检查脚本不放进工作目录，agent 看不到它。
+- 基础任务是单步小改动。困难任务给出完整规格，而起始测试只覆盖其中一部分，隐藏检查测其余部分：带过期的 LRU 缓存、
+  有优先级和报错规则的表达式解析器、用 git 历史定位回归、在时间限制内加速慢函数、分散在多个模块里的几个 bug、
+  以及跨节假日的工作日计算。
+- `--self-test` 不运行任何 agent，也不需要 key。它检查每个任务的 `check.sh` 在原始文件上失败、套上 `solution/` 后
+  通过。新增或修改任务后运行它。`--level basic|hard|all` 选择任务集，报告分级给出通过率。
+- 每次运行都用全新的工作目录（是一个 git 仓库，所以 `diff.patch` 能看到改动）和一次性配置：Jeeves 用独立的
+  `JEEVES_HOME`；opencode 用内联配置并关闭项目配置；pi 用独立的 agent 目录，关闭扩展、技能、MCP 和上下文文件。
+- Jeeves 以 `jeeves runtime` 运行，适配器经 `runtime.sock` 说协议：发一次 `turn/start`，`cwd` 为任务目录，
+  该回合的每个 `approvalRequested` 都回答一次性同意。opencode 用 `--auto`，pi 没有审批。
+- `--repeats`（默认 3）让每个任务跑多次；通过率先按任务取平均。报告还给出每个 agent 的耗时中位数、平均输入/输出
+  token 和工具调用数，以及每次运行的结局（`ok`、`timeout`、`error`）。结果写到 `cross-agent-results/<时间>/`
+  （`results.jsonl`、`report.json`、`report.md`，以及每次运行的日志、检查输出和 diff）。
+  每次运行都经本地录制代理（`trace_proxy.py`）访问模型，每个请求体和拼好的回复写进
+  `logs/<run>/requests.jsonl`；请求头不记录，所以密钥不会落盘。`analyze.py <out>` 对比各 agent 的
+  请求次数、首个请求大小、重复调用和每次运行的工具序列。
+- `evaluation/cross-agent/fake_model.py` 是一个脚本化接口，用于不带 key 检查适配器；它只会写 `smoke.txt`，
+  所以对它跑任何任务都会失败。
 
 ## 8.5 Judge
 

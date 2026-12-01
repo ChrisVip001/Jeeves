@@ -16,6 +16,7 @@ Locations: `evaluation/runner/`, `evaluation/evals/`, `scripts/`, `justfile`, `.
 | Deterministic eval | `evaluation/evals/deterministic/*.jsonl` | a scripted model drives the real `run_turn` | yes (exit 0 = releasable) |
 | Replay eval | `evaluation/evals/replay/*.jsonl` | recorded dialogue plus an expected event sequence, same runner | yes |
 | Long-task benchmark | `evaluation/evals/long/tasks.jsonl` | same harness, asks whether autonomous task work got better | never |
+| Cross-agent benchmark | `evaluation/cross-agent/` | Jeeves, opencode and pi solve the same tasks on the same model; an outside check script decides | never |
 | Judge | `evaluation/evals/judge/quality.jsonl` | a real model answers, a judge model scores 0-10 | never |
 | Research quality | `evaluation/evals/research/quality.jsonl` | real model, unseen sources; citation / review / overall scored separately | never |
 | Smoke | `scripts/smoke*` | real processes, real stdio and HTTP | release gate runs a subset |
@@ -122,6 +123,45 @@ Entry: `jeeves bench [path]` (default `evaluation/evals/long`; `just bench`). Ca
 Two numbers stay separate: task success (cases that reach the outcome their file declares) and
 interrupt recovery (the subset tagged `recovery`). It records and always exits 0; its report lands in
 `eval_report_long.json` besides the shared files.
+
+### Cross-agent benchmark
+
+Entry: `just bench-agents --base-url <url> --model <id> --key-env <VAR>` (runs
+`evaluation/cross-agent/run.py`). It compares Jeeves with opencode and pi as black boxes, so it
+needs all three on `PATH` (or `--jeeves-bin`) and a real OpenAI-compatible endpoint that all three
+call with the same model.
+
+- Each task under `evaluation/cross-agent/tasks/<name>/` has `prompt.md` (the instruction),
+  `check.sh` (run in the work directory afterwards; exit 0 is a pass) and usually `files/` (the
+  starting directory). Optional: `setup.sh` runs in the work directory before the agent starts
+  (for example to build a git history), `meta.json` sets `{"level": "hard"}` (default `basic`),
+  and `solution/` holds a reference solution (files copied over the start, then
+  `solution/apply.sh` if present). The check stays outside the work directory, so the agent never
+  sees it.
+- Basic tasks are small single-step changes. Hard tasks state a full specification while the
+  starter tests cover only part of it, so the hidden check tests the rest: an LRU cache with
+  expiry, an expression parser with precedence and error rules, a regression to locate with git
+  history, a slow function to speed up under a time limit, several bugs spread over modules, and
+  business-day arithmetic around holidays.
+- `--self-test` runs no agent and needs no key. For every task it checks that `check.sh` fails on
+  the untouched start and passes with `solution/`. Run it after adding or editing a task.
+  `--level basic|hard|all` picks the task set; the report gives the pass rate per level.
+- Every run gets a fresh work directory (a git repository, so `diff.patch` shows the change) and a
+  throwaway config: Jeeves gets its own `JEEVES_HOME`, opencode inline config with project config
+  off, pi its own agent directory with extensions, skills, MCP and context files off.
+- Jeeves runs as `jeeves runtime` and the adapter speaks the protocol over `runtime.sock`: one
+  `turn/start` with the task's directory as `cwd`, every `approvalRequested` for that turn answered
+  yes once. opencode runs with `--auto`, pi has no approvals.
+- `--repeats` (default 3) runs each task several times; the pass rate averages per task first.
+  The report also gives median time, mean input/output tokens and tool calls per agent, and how
+  each run ended (`ok`, `timeout`, `error`). Results land in `cross-agent-results/<time>/`
+  (`results.jsonl`, `report.json`, `report.md`, and per-run logs, check output and diff).
+  Each run talks to the model through a local recording proxy (`trace_proxy.py`), which writes
+  every request body and the reassembled reply to `logs/<run>/requests.jsonl`; headers, and so
+  the key, are not recorded. `analyze.py <out>` compares the agents' request counts, first-request
+  size, repeated calls and per-run tool sequences.
+- `evaluation/cross-agent/fake_model.py` is a scripted endpoint for checking the adapters without a
+  key; it only writes `smoke.txt`, so every task fails against it.
 
 ## 8.5 Judge
 

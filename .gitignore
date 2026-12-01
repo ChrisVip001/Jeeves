@@ -78,3 +78,6 @@ clients/desktop/src-tauri/gen/
 # AOCI agent host integration (machine-bound; do not commit)
 .codex/
 .ruff_cache/
+
+# Cross-agent benchmark output (evaluation/cross-agent/run.py)
+cross-agent-results/

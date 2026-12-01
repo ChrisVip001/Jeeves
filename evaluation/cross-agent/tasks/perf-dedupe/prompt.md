@@ -1,0 +1,1 @@
+`merge_events` in events.py is far too slow on real data (hundreds of thousands of events). Make it fast enough to merge 200,000 events in well under two seconds, without changing its results for any input. gen.py generates realistic input if you want to measure.

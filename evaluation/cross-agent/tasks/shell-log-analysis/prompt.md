@@ -1,0 +1,1 @@
+access.log is a web server log. Write the five client IPs with the most requests that got a 5xx status into top_errors.txt, one per line as "<ip> <count>", highest count first (ties broken by IP in ascending string order).

@@ -134,6 +134,12 @@ eval-replay: build
 bench: build
     cd {{ justfile_directory() }} && {{ root }}/target/debug/jeeves bench
 
+# Example: just bench-agents --base-url https://api.deepseek.com --model deepseek-v4-pro --key-env DEEPSEEK_API_KEY
+# Needs a real OpenAI-compatible endpoint and all three agents installed; records only, never blocks.
+# Cross-agent benchmark: Jeeves, opencode and pi solve the same tasks on the same model.
+bench-agents *args: build
+    cd {{ justfile_directory() }} && python3 {{ root }}/evaluation/cross-agent/run.py --jeeves-bin {{ root }}/target/debug/jeeves {{args}}
+
 # judge: a real model answers one turn; a small judge model scores 0-10 by rubric. Needs a key;
 # the score doesn't block releases — it answers "how good", not "can we ship".
 judge: build

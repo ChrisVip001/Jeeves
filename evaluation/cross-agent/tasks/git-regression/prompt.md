@@ -1,0 +1,1 @@
+This repository's `python3 -m unittest` used to pass at the commit tagged `v1.0` and now fails. Use git to find the commit that introduced the regression. Write its full 40-character hash to REGRESSION.txt (just the hash), then fix the bug on the current code so all tests pass, without reverting the other changes made since v1.0.

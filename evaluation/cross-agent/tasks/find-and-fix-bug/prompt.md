@@ -1,0 +1,1 @@
+Users report that `python3 cli.py stats numbers.txt` prints the wrong median. Find the cause and fix it. Add a regression test in test_stats.py that would have caught it, and make sure all tests pass.
