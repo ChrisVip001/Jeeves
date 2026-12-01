@@ -155,6 +155,19 @@ fn token_path(home: &Path, connector: &str) -> PathBuf {
     home.join(AUTH_DIR).join(format!("{connector}.json"))
 }
 
+/// Rereads the stored token once the refresh lock is held: another caller may have refreshed it
+/// while this one waited.
+fn reload_after_wait(home: &Path, connector: &str, stale: Token) -> Token {
+    load(home, connector).unwrap_or(stale)
+}
+
+/// Google issues a refresh token only when the authorization asks for offline access.
+fn request_offline_access(url: &mut reqwest::Url) {
+    url.query_pairs_mut()
+        .append_pair("access_type", "offline")
+        .append_pair("prompt", "consent");
+}
+
 pub fn load(home: &Path, connector: &str) -> Option<Token> {
     serde_json::from_str(&std::fs::read_to_string(token_path(home, connector)).ok()?).ok()
 }
@@ -198,8 +211,7 @@ pub async fn access_token(
         return Ok(token.access_token);
     }
     let _guard = REFRESH.lock().await;
-    // Another caller may have refreshed while this one waited.
-    let token = load(home, connector).unwrap_or(token);
+    let token = reload_after_wait(home, connector, token);
     if token.expires_at - HEADROOM > now() {
         return Ok(token.access_token);
     }
@@ -287,10 +299,7 @@ pub async fn login(
         .append_pair("code_challenge", &challenge)
         .append_pair("code_challenge_method", "S256");
     if app.provider == Some(Provider::Google) {
-        // Google issues a refresh token only when asked for offline access.
-        url.query_pairs_mut()
-            .append_pair("access_type", "offline")
-            .append_pair("prompt", "consent");
+        request_offline_access(&mut url);
     }
     let listener = TcpListener::bind(("127.0.0.1", CALLBACK_PORT))
         .await
