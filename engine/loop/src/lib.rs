@@ -1078,11 +1078,27 @@ async fn run_inner(
                     let reason = error.to_string();
                     eprintln!("(jeeves) {reason}");
                     uncertain.store(true, std::sync::atomic::Ordering::Release);
-                    if let Some(notice) = &turn.operations.on_uncertain {
-                        notice(&reason);
-                    }
-                    for call in tool_calls.iter_mut().rev().take(segment.len()) {
-                        call.success = false;
+                    let segment_start = tool_calls.len() - segment.len();
+                    let confirmed = dispatch::local_mutation_confirmed(
+                        &turn.operations,
+                        &segment,
+                        &tool_calls[segment_start..],
+                    );
+                    if confirmed {
+                        uncertain.store(false, std::sync::atomic::Ordering::Release);
+                        for call in &mut tool_calls[segment_start..] {
+                            call.success = true;
+                        }
+                        eprintln!(
+                            "(jeeves) checkpoint persistence failed; local file mutation confirmed on disk; continuing"
+                        );
+                    } else {
+                        if let Some(notice) = &turn.operations.on_uncertain {
+                            notice(&reason);
+                        }
+                        for call in tool_calls.iter_mut().rev().take(segment.len()) {
+                            call.success = false;
+                        }
                     }
                 }
             }

@@ -1411,6 +1411,160 @@ async fn uncertain_effect_stops_remaining_tools_and_keeps_the_intent_checkpoint(
 }
 
 #[tokio::test]
+async fn a_confirmed_local_write_continues_after_checkpoint_failure() {
+    let home = tempfile::tempdir().expect("temp dir");
+    let mut context = ctx().await;
+    context.cwd = Some(home.path().to_path_buf());
+    context.session_id = format!("checkpoint-write-{}", home.path().display());
+
+    let mock = Mock::new(vec![
+        Mock::tool_use(
+            "write",
+            "write_file",
+            json!({"path": "note.txt", "content": "done\n"}),
+        ),
+        Mock::text("continued."),
+    ]);
+    let mut tools = jeeves_tools::ToolRegistry::new();
+    tools.register_exclusive(jeeves_tools::fs_write::write_file(Default::default()));
+
+    let checkpoints = Arc::new(Mutex::new(Vec::new()));
+    let captured = checkpoints.clone();
+    let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = attempts.clone();
+    let sink: crate::CheckpointSink = Arc::new(move |checkpoint| {
+        let captured = captured.clone();
+        let counter = counter.clone();
+        Box::pin(async move {
+            let attempt = counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            captured.lock().unwrap().push(checkpoint);
+            if attempt == 3 {
+                Err("checkpoint unavailable".into())
+            } else {
+                Ok(())
+            }
+        })
+    });
+
+    let result = run(Turn {
+        system_prefix: None,
+        user_images: vec![],
+        client: &mock,
+        model: "test",
+        system: "test".into(),
+        history: vec![],
+        user_message: "work".into(),
+        operations: tools.bind(context),
+        run_limits: None,
+        context_budget: None,
+        context_window: None,
+        max_tokens: 600,
+        token_budget: None,
+        tool_result_budget: Default::default(),
+        observer: None,
+        on_text: None,
+        interrupt: None,
+        checkpoint: Some(sink),
+        revisions: None,
+        steering: None,
+        resume: None,
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(result.stop_reason, StopReason::EndTurn);
+    assert_eq!(result.reply, "continued.");
+    assert_eq!(mock.received.lock().unwrap().len(), 2);
+    assert_eq!(result.tool_calls.len(), 1);
+    assert!(result.tool_calls[0].ok());
+    assert_eq!(
+        std::fs::read_to_string(home.path().join("note.txt")).unwrap(),
+        "done\n"
+    );
+    assert_eq!(checkpoints.lock().unwrap().len(), 3);
+    assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn a_remote_mutation_still_stops_after_checkpoint_failure() {
+    let mock = Mock::new(vec![
+        Mock::tool_use("send", "remote_send", json!({})),
+        Mock::text("must not be called"),
+    ]);
+    let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut tools = jeeves_tools::ToolRegistry::new();
+    let capture = ran.clone();
+    tools.register_exclusive(jeeves_tools::Tool {
+        name: "remote_send".into(),
+        description: "remote effect".into(),
+        input_schema: json!({"type":"object"}),
+        handler: Arc::new(move |_, _| {
+            let capture = capture.clone();
+            Box::pin(async move {
+                capture.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok("sent".into())
+            })
+        }),
+    });
+
+    let probed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let probe: jeeves_kernel::tool_port::MutationProbe = {
+        let probed = probed.clone();
+        Arc::new(move |_, _| {
+            probed.store(true, std::sync::atomic::Ordering::SeqCst);
+            true
+        })
+    };
+
+    let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = attempts.clone();
+    let sink: crate::CheckpointSink = Arc::new(move |_checkpoint| {
+        let counter = counter.clone();
+        Box::pin(async move {
+            let attempt = counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            if attempt == 3 {
+                Err("checkpoint unavailable".into())
+            } else {
+                Ok(())
+            }
+        })
+    });
+
+    let result = run(Turn {
+        system_prefix: None,
+        user_images: vec![],
+        client: &mock,
+        model: "test",
+        system: "test".into(),
+        history: vec![],
+        user_message: "work".into(),
+        operations: tools.bind_with_mutation_probe(ctx().await, probe),
+        run_limits: None,
+        context_budget: None,
+        context_window: None,
+        max_tokens: 600,
+        token_budget: None,
+        tool_result_budget: Default::default(),
+        observer: None,
+        on_text: None,
+        interrupt: None,
+        checkpoint: Some(sink),
+        revisions: None,
+        steering: None,
+        resume: None,
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(result.stop_reason, StopReason::UncertainEffect);
+    assert!(result.reply.contains("outcome is unknown"));
+    assert_eq!(mock.received.lock().unwrap().len(), 1);
+    assert_eq!(result.tool_calls.len(), 1);
+    assert!(!result.tool_calls[0].ok());
+    assert!(!probed.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[tokio::test]
 async fn a_call_with_broken_arguments_is_answered_and_the_turn_goes_on() {
     let broken = Mock::tool_use(
         "call-broken",

@@ -1,6 +1,8 @@
 //! Binds the registry and the host's grants to the current turn.
 use super::{ToolCtx, ToolRegistry};
-use jeeves_kernel::tool_port::{Access, Gateway, Invocation, Observation, TurnOperations};
+use jeeves_kernel::tool_port::{
+    Access, Gateway, Invocation, MutationProbe, Observation, TurnOperations,
+};
 use jeeves_provider::ToolSchema;
 use std::sync::Arc;
 
@@ -11,11 +13,23 @@ struct BoundRegistry {
 
 impl ToolRegistry {
     pub fn bind(&self, ctx: ToolCtx) -> TurnOperations {
+        let probe_ctx = ctx.clone();
+        let mutation_probe: MutationProbe =
+            Arc::new(move |name, args| super::file_seen::mutation_applied(&probe_ctx, name, args));
+        self.bind_with_mutation_probe(ctx, mutation_probe)
+    }
+
+    pub fn bind_with_mutation_probe(
+        &self,
+        ctx: ToolCtx,
+        mutation_probe: MutationProbe,
+    ) -> TurnOperations {
         TurnOperations {
             session_id: ctx.session_id.clone(),
             spill_dir: ctx.home.join("spill"),
             search_max: ctx.turn_limits.search_max,
             on_uncertain: ctx.on_uncertain.clone(),
+            mutation_probe: Some(mutation_probe),
             gateway: Arc::new(BoundRegistry {
                 registry: self.clone(),
                 ctx,

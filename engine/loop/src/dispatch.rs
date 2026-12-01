@@ -106,6 +106,24 @@ pub(crate) fn fail_unfinished(
     }
 }
 
+const LOCAL_FILE_MUTATIONS: [&str; 3] = ["write_file", "edit", "apply_patch"];
+
+/// Whether an uncommitted checkpoint boundary can be settled by reading local files back.
+pub(crate) fn local_mutation_confirmed(
+    turn: &TurnOperations,
+    segment: &[Call],
+    calls: &[ToolOutcome],
+) -> bool {
+    let Some(probe) = &turn.mutation_probe else {
+        return false;
+    };
+    segment
+        .iter()
+        .all(|(_, name, _)| LOCAL_FILE_MUTATIONS.contains(&name.as_str()))
+        && calls.iter().all(|call| call.success)
+        && segment.iter().all(|(_, name, input)| probe(name, input))
+}
+
 /// `Tool` events for the segment's calls not already reported as they finished.
 pub(crate) fn report_unreported(
     notify: &Observer,

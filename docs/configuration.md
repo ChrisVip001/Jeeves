@@ -319,7 +319,8 @@ rather than a belief.
 mode. `deferred` never hides a tool a human switched on: `run_command`, `write_file`, `edit`
 and `delegate_task` stay in the table, because a discovery step must not run ahead of
 consent. Activations are per session and in memory: a restart asks the model to search
-again, which is cheap and honest.
+again, which is cheap and honest. `find_tools` results are usable from the next model request of
+the same turn.
 
 ## Per-turn tool-result budget
 

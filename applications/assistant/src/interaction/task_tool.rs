@@ -15,17 +15,10 @@ use std::sync::{Arc, Mutex};
 pub const NAME: &str = "task";
 const MAX_ITEMS: usize = 4;
 
-const DESCRIPTION: &str = "Open a durable task thread for a goal that must survive this conversation: it needs its own working directory, runs across restarts, or is measured against checks that remain on record. A task thread is one way to carry out a goal, not the default for everything the person asks. \
-Handle casual conversation, general questions, advice and progress inquiries directly. Work that needs a few tools, outside sources or an approval can also be carried out inside the conversation without opening a task. Use a task when the work itself needs to persist, not merely because the request is phrased as 'do something'. \
-Summarize the intended outcome from the conversation and keep the human's constraints. Ask a focused question if a material gap in the outcome, cost or authorization cannot be resolved from context. \
-create: one item per independent goal that needs persistence (at most 4). Give each item a short title that summarizes its outcome. Copy `instruction` word for word from the human's current message. \
-Use after_task_ids only if the human explicitly asks to wait for verified delivery from existing tasks. Resolve those tasks with list, and include the human's reference to each task by its ID or exact title in the copied instruction. Report this as waiting for verification, not as work already started. \
-Use acceptance for objectively verifiable deliverables. Use the shared task criteria. Copy file paths, required literal text and test commands from the human instruction. \
-Add goal_draft when the outcome is clear to you but cannot be stated as a mechanical check: one sentence, in the human's language, naming what must be true for this to count as done. It takes effect only if the person confirms it, so draft what you believe they asked for and never invent a goal they did not ask for. Omit it when the acceptance checks already say when the work is done. \
-continue: pass a follow-up to the existing task (task_id from list). Use its words once. When the follow-up names a file, required text or test command for a finished task, add matching acceptance so the revised delivery is measured too; the previous run's checks do not carry over. If the target is unclear, ask which task the human means. \
-draft_email: when the human asks to change a previously requested send to a draft, use this instead of continue or create. The runtime resolves the target from the human message. \
-cancel: stop a task the human asked to stop. \
-list: show the 20 newest tasks in this conversation.";
+const DESCRIPTION: &str = "Open a durable task thread only for work that must persist: it survives restarts, needs its own working directory, or is measured by checks kept on record. Conversation, advice, progress questions and work that needs a few tools, sources or an approval are handled in the conversation instead. \
+create: one item per independent persistent goal (at most 4), each with a short outcome title and `instruction` copied word for word from the human's current message. acceptance: objectively checkable deliverables, using paths, literal text and commands the human named. goal_draft: one sentence in the human's language saying what must be true when acceptance cannot express it; it takes effect only after the person confirms. after_task_ids: only when the human asks to wait for existing tasks (resolve them with list); report it as waiting, not started. \
+continue: pass a follow-up to an existing task_id once; add acceptance for any newly named file, text or command, since earlier checks do not carry over. Ask if the target task is unclear. \
+draft_email: turn a previously requested send into a draft. cancel: stop a task the human asked to stop. list: the 20 newest tasks in this conversation.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

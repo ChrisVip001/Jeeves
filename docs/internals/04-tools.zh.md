@@ -101,7 +101,7 @@
 
 - 私人主对话按当前会话策略调用已启用的工具。飞书交互仍使用来源限定的工具表。
 - **`readOnly`**：拒绝所有不是已证明只读的调用。
-- **`standard`**：每个非只读调用经审批代理询问一次（120 秒；预览会对 `token`、`password`、`authorization` 等键脱敏，并限制在 8192 字节内）。
+- **`standard`**：每个非只读调用经审批代理询问一次（120 秒；预览会对 `token`、`password`、`authorization` 等键脱敏，并限制在 8192 字节内：过长的字符串只保留前 1024 个字符，被截断的预览末尾附上完整大小和摘要，所以大文件写入会照常询问，不会被拒绝）。
   批准后，该次调用中 handler 自己发起的审批请求都按“是”回答（`ApprovedInvocation`）；硬门仍然生效。
 - **`fullAccess`**：策略本身不逐次询问；工具自己的门和 `JEEVES_APPROVAL` 仍然生效。
 - **`delegate_task`** 在 `fullAccess` 之外一律拒绝。
@@ -138,8 +138,9 @@ MCP 工具和未知工具永远不算已证明只读。
 `~` 会展开；相对路径相对本轮工作目录解析。非 UTF-8 文件会被拒绝并给出指引。
 
 **`glob`**（`pattern`、`path`）：有 pattern 时返回匹配的路径（`**` 跨目录，`*` 与 `?` 只在一层内，不含 `/` 的 pattern 匹配任意深度的文件名）；
-没有时列出 `path`（目录在前，文件带大小，500 项）。**`grep`**（`pattern`、`path`、`glob`、`ignore_case`）：纯文本匹配，输出 `path:line: text`，
-行截断到 240 字符，跳过二进制文件和超过 2 000 000 字节的文件。两者都自己遍历目录树，跳过
+没有时列出 `path`（目录在前，文件带大小，500 项）。**`grep`**（`pattern`、`path`、`glob`、`ignore_case`、`context`）：纯文本匹配，输出 `path:line: text`，
+行截断到 240 字符，跳过二进制文件和超过 2 000 000 字节的文件。`context`（0–20）把每条命中前后的行一并给出，格式为 `path-N- text`；
+相邻或重叠的范围合并成一块，一次调用就能看到原本要再调 `read_file` 才能看到的上下文。上下文行不计入命中数。两者都自己遍历目录树，跳过
 `.git .hg .svn node_modules target dist build .venv venv vendor .next .turbo .cache .jeeves`，命中 200 条或访问 20 000 个条目就停止，并附 `[Stopped at …]` 说明。
 
 **`find_symbol`**（`symbol`、`path`）按声明名精确查找；**`repo_map`**（`path`）列出声明。两者对常见源码扩展名建立临时 SQLite FTS5 索引，沿用 `grep` 的遍历和匹配上限，另有 32 MiB 源码读取及 30,000 条声明上限。每次调用重建可反映未提交编辑，不写仓库文件。这不是语法解析器：可能漏报或误报声明。
@@ -170,13 +171,14 @@ MCP 工具和未知工具永远不算已证明只读。
 
 `pass_gate`（第 1–3 道门加审批）与 `spawn_sandboxed` 由前台和后台运行共用。
 沙箱只允许写入可写根（本次调用的 `cwd`——绑定了工作目录时必须位于其中——加 `JEEVES_EXEC_WRITABLE_ROOTS`）、
-`/tmp`、`/private/tmp` 与临时目录。除非 `JEEVES_EXEC_NETWORK=1`，网络被切断（seatbelt `(deny network*)`，bwrap `--unshare-net`）。
+`/tmp`、`/private/tmp` 与临时目录；seatbelt 在所有配置下都允许向 `/dev/null` 写数据，因为 git 等很多工具会以读写方式打开它。除非 `JEEVES_EXEC_NETWORK=1`，网络被切断（seatbelt `(deny network*)`，bwrap `--unshare-net`）。
 根在写入规则前会先规范化。
 前台命令和后台作业都从解析后的工作目录启动，相对输出路径以该目录为准。
 
 执行：stdin 为空，stdout 与 stderr 并发读取，受 `JEEVES_EXEC_TIMEOUT`（默认 30 秒，1–3600）约束；有观察者时 stdout 以增量形式推送。
 结果包含退出码与标准输出。非零退出会将调用记为失败。有标准错误输出时，正文在 `--- stderr ---` 下列出。
-超时、管道读不出或没有退出码时返回 `Error: … outcome is unknown. Reconcile any committed effects …` 并通知宿主（`on_uncertain`）。
+超时会杀掉整个进程组。断网时（默认）命令的影响只可能落在可写根目录里，模型能自己查看，所以超时只是一次普通的失败结果（`Error: The command exceeded N seconds and was killed …`，并提示先检查文件、长任务用 `background=true`），回合继续。
+开启 `JEEVES_EXEC_NETWORK=1` 时的超时，以及任何情况下管道读不出或没有退出码，返回 `Error: … outcome is unknown. Reconcile any committed effects …` 并通知宿主（`on_uncertain`），本轮停下等待核对。
 超过 8000 字符的输出被替换为由完整首尾行组成的摘要；完整文本先写入
 `<home>/spill/<日期>/command-<时间>-<pid>.txt`，摘要中指明路径。落盘失败时摘要不带路径。
 同一套摘要逻辑也用于本轮工具结果预算（[configuration.zh.md](../configuration.zh.md#轮内工具结果预算)）。
@@ -243,7 +245,7 @@ HTML 由本模块自己的转换器转成文本。正文经 `report::as_external
 
 `JEEVES_TOOL_POLICY=eager`（默认）发送全部 schema；`deferred` 隐藏所有不在 `ALWAYS_ON`（`lib.rs`：`run_command`、`write_file`、`edit`、`apply_patch`、`delegate_task`、`todo_write`、
 浏览器工具、`find_tools`、`memory`、`read_page`、`read_file`、`glob`、`grep` 与调度工具）里的工具，直到被激活。`find_tools(query)` 激活名称或描述包含查询中任一词的隐藏工具（一个都不匹配时放出整个隐藏货架），
-它们从下一轮起出现。激活集按会话保存在内存中。隐藏 schema 只改变发送的内容，不授予任何权限，开关与审批照常生效。没有按名字调用其他工具的代理工具。
+它们从下一次模型请求起出现。激活集按会话保存在内存中。隐藏 schema 只改变发送的内容，不授予任何权限，开关与审批照常生效。没有按名字调用其他工具的代理工具。
 
 ## MCP 工具
 

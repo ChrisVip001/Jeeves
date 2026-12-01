@@ -189,6 +189,55 @@ impl Policies {
         Ok(())
     }
 }
+const PREVIEW_LIMIT: usize = 8192;
+const PREVIEW_FIELD_CHARS: usize = 1024;
+
+/// What an approval shows: the redacted arguments, with long strings cut to their head.
+///
+/// A large write is an ordinary action, so a long argument is shortened rather than refused.
+/// A one-time yes is keyed on this text; when anything was cut, the size and digest of the full
+/// arguments are appended, so two writes that share a long prefix still ask separately.
+pub(crate) fn approval_preview(args: serde_json::Value) -> String {
+    let redacted = redact(args);
+    let full = redacted.to_string();
+    if full.len() <= PREVIEW_LIMIT {
+        return full;
+    }
+    let digest = jeeves_kernel::workflow::digest(&[&full]);
+    let marker = format!(
+        " [preview truncated: full arguments {} bytes, sha256 {}]",
+        full.len(),
+        &digest[..16]
+    );
+    let mut shortened = shorten(redacted).to_string();
+    let room = PREVIEW_LIMIT - marker.len();
+    if shortened.len() > room {
+        let mut cut = room;
+        while !shortened.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        shortened.truncate(cut);
+    }
+    shortened + &marker
+}
+
+fn shorten(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::String(text) if text.chars().count() > PREVIEW_FIELD_CHARS => {
+            let total = text.chars().count();
+            let head: String = text.chars().take(PREVIEW_FIELD_CHARS).collect();
+            serde_json::Value::String(format!("{head}… [{total} chars]"))
+        }
+        serde_json::Value::Object(map) => {
+            serde_json::Value::Object(map.into_iter().map(|(k, v)| (k, shorten(v))).collect())
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(shorten).collect())
+        }
+        other => other,
+    }
+}
+
 impl ExecutionPolicy for Policies {
     fn authorize(
         &self,
@@ -247,12 +296,7 @@ impl ExecutionPolicy for Policies {
                     .approval
                     .as_ref()
                     .ok_or("This action needs a human approval channel")?;
-                let preview = redact(args).to_string();
-                if preview.len() > 8192 {
-                    return Err(
-                        "Action preview exceeds approval limit; use smaller arguments".into(),
-                    );
-                }
+                let preview = approval_preview(args);
                 let outcome = broker
                     .request(ApprovalRequest {
                         tool: name,
@@ -311,5 +355,41 @@ impl jeeves_tools::approval::ApprovalBroker for SessionBroker {
                 None => Box::pin(async { ApprovalOutcome::Withdrawn }),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::approval_preview;
+
+    #[test]
+    fn a_large_write_is_previewed_not_refused() {
+        let content = "x".repeat(20_000);
+        let preview = approval_preview(serde_json::json!({"path": "big.py", "content": content}));
+        assert!(preview.len() <= 8192 + 200, "{}", preview.len());
+        assert!(preview.contains("big.py"), "the target stays visible");
+        assert!(preview.contains("truncated"), "the cut is stated");
+    }
+
+    #[test]
+    fn two_large_writes_with_the_same_prefix_get_different_previews() {
+        let shared = "y".repeat(10_000);
+        let first =
+            approval_preview(serde_json::json!({"path": "a.py", "content": format!("{shared}1")}));
+        let second =
+            approval_preview(serde_json::json!({"path": "a.py", "content": format!("{shared}2")}));
+        assert_ne!(
+            first, second,
+            "a one-time yes must not carry over to a different action"
+        );
+    }
+
+    #[test]
+    fn a_small_preview_is_unchanged() {
+        let args = serde_json::json!({"path": "a.py", "token": "secret"});
+        assert_eq!(
+            approval_preview(args),
+            r#"{"path":"a.py","token":"[redacted]"}"#
+        );
     }
 }

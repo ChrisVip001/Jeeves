@@ -257,7 +257,7 @@ async fn main_chat_follow_up_runs_in_the_original_task_only() {
 }
 
 #[tokio::test]
-async fn main_chat_explains_handoff_before_implementation_choices() {
+async fn main_chat_keeps_feature_work_in_the_conversation_unless_it_must_persist() {
     let (_home, server, model) = setup().await;
     send(
         &server,
@@ -271,12 +271,9 @@ async fn main_chat_explains_handoff_before_implementation_choices() {
     let first = &calls[0];
     assert!(first.tools.iter().any(|tool| tool.name == "task"));
     let policy = first.system_text().unwrap();
-    assert!(policy.contains("a missing implementation choice does not block handoff"));
-    assert!(
-        policy.contains(
-            "an unconfirmed target or a material decision still gates the affected action"
-        )
-    );
+    assert!(policy.contains("this includes multi-step work, outside sources and code changes"));
+    assert!(policy.contains("only when the work must survive restarts"));
+    assert!(!policy.contains("is an assignment"));
 }
 
 #[tokio::test]

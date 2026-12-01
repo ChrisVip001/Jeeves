@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::SystemTime;
 
+use serde_json::Value;
+
 /// Records kept before the table starts over. One per (session, file) pair; dropping them
 /// all only loosens the check, it never blocks a write.
 const MAX_RECORDS: usize = 4_096;
@@ -130,4 +132,51 @@ pub fn check_call(
         }
         _ => Ok(()),
     }
+}
+
+/// Read back a local file mutation after an uncommitted checkpoint boundary. A write is accepted
+/// only when the bytes or the recorded stamp still match what the handler left on disk.
+pub fn mutation_applied(ctx: &crate::ToolCtx, name: &str, args: &Value) -> bool {
+    let resolve = |raw: &str| crate::fs::resolve_against_cwd(ctx, crate::fs::expand_tilde(raw));
+    match name {
+        "write_file" => {
+            let Some(raw) = args.get("path").and_then(Value::as_str) else {
+                return false;
+            };
+            let Some(content) = args.get("content").and_then(Value::as_str) else {
+                return false;
+            };
+            let path = resolve(raw);
+            std::fs::read(&path).ok().as_deref() == Some(content.as_bytes())
+                || unchanged(&ctx.session_id, &path)
+        }
+        "edit" => args
+            .get("path")
+            .and_then(Value::as_str)
+            .is_some_and(|raw| unchanged(&ctx.session_id, &resolve(raw))),
+        "apply_patch" => {
+            let Some(text) = args.get("patch").and_then(Value::as_str) else {
+                return false;
+            };
+            let Ok(ops) = crate::patch::parse(text) else {
+                return false;
+            };
+            ops.iter().all(|op| match op {
+                crate::patch::Op::Update { path, .. } | crate::patch::Op::Add { path, .. } => {
+                    let resolved = resolve(path);
+                    unchanged(&ctx.session_id, &resolved)
+                }
+                crate::patch::Op::Delete { path } => !resolve(path).exists(),
+            })
+        }
+        _ => false,
+    }
+}
+
+fn unchanged(session: &str, path: &Path) -> bool {
+    let Some(current) = stamp(path) else {
+        return false;
+    };
+    let seen = SEEN.lock().unwrap_or_else(|poison| poison.into_inner());
+    seen.get(&key(session, path)) == Some(&current)
 }

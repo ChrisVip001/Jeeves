@@ -108,7 +108,8 @@ table and the session-approved commands are shared cells, so an approval or a `c
 - The private main conversation uses enabled tools under its session policy. Channel conversations retain their source-scoped tool table.
 - **`readOnly`**: refuses every call that is not a proven read.
 - **`standard`**: every non-read call asks once through the approval broker (120 s; the preview is redacted for keys such as
-  `token`, `password`, `authorization` and capped at 8192 bytes). If it is approved, approval requests the handler itself
+  `token`, `password`, `authorization` and capped at 8192 bytes: long strings are cut to their first 1024 characters, and
+  a cut preview ends with the full size and a digest, so a large write is asked about rather than refused). If it is approved, approval requests the handler itself
   would make during that invocation are answered yes (`ApprovedInvocation`); hard gates still apply.
 - **`fullAccess`**: no per-call question from the policy; the tools' own gates and `JEEVES_APPROVAL` still apply.
 - **`delegate_task`** is refused outside `fullAccess`.
@@ -148,8 +149,10 @@ with `[Use offset=N to continue.]`. Re-reading the same range in the same sessio
 
 **`glob`** (`pattern`, `path`): with a pattern, matching paths (`**` crosses directories, `*` and `?` stay within one, a
 pattern without `/` matches the file name at any depth); without one, lists `path` (directories first, files with sizes,
-500 entries). **`grep`** (`pattern`, `path`, `glob`, `ignore_case`): plain-text match, output `path:line: text`,
-lines cut at 240 characters, binary files and files over 2 000 000 bytes skipped. Both walk the tree themselves, skip
+500 entries). **`grep`** (`pattern`, `path`, `glob`, `ignore_case`, `context`): plain-text match, output `path:line: text`,
+lines cut at 240 characters, binary files and files over 2 000 000 bytes skipped. `context` (0–20) adds the lines
+around each match as `path-N- text`; touching or overlapping ranges merge into one block, so one call shows the
+neighbourhood a `read_file` used to be needed for. Context lines are not counted as matches. Both walk the tree themselves, skip
 `.git .hg .svn node_modules target dist build .venv venv vendor .next .turbo .cache .jeeves`, and stop at 200 matches or 20 000 visited
 entries with a `[Stopped at …]` note.
 
@@ -184,13 +187,15 @@ Parameters: `command`, `cwd`, `background`. `vet()` returns `Allow`, `Deny(reaso
 
 `pass_gate` (gates 1–3 plus approval) and `spawn_sandboxed` are shared by foreground and background runs.
 The sandbox allows writes only under the writable roots (the call's `cwd`, which must lie inside the turn's working directory when one is bound, plus `JEEVES_EXEC_WRITABLE_ROOTS`),
-`/tmp`, `/private/tmp` and the temp directory. The network is cut unless `JEEVES_EXEC_NETWORK=1` (seatbelt `(deny network*)`, bwrap `--unshare-net`).
+`/tmp`, `/private/tmp` and the temp directory; seatbelt also allows writing data to `/dev/null` in every profile, because git and many
+other tools open it read-write. The network is cut unless `JEEVES_EXEC_NETWORK=1` (seatbelt `(deny network*)`, bwrap `--unshare-net`).
 Roots are canonicalized before they go into the rules.
 Foreground commands and background jobs start in the resolved working directory, so relative output paths are relative to that directory.
 
 Execution: stdin is null, stdout and stderr are read concurrently under `JEEVES_EXEC_TIMEOUT` (default 30 s, 1–3600), stdout is streamed as deltas to an observer when one is watching.
 The result includes the exit code and stdout. A non-zero exit marks the call failed. Non-empty stderr appears under `--- stderr ---`.
-A timeout, unreadable pipe or missing exit code returns `Error: … outcome is unknown. Reconcile any committed effects …` and notifies the host (`on_uncertain`).
+A timeout kills the process group. With the network cut (the default) its effects can only be in the writable roots, which the model can inspect, so it is an ordinary failed result (`Error: The command exceeded N seconds and was killed …`, with a hint to inspect the files and to use `background=true` for long runs) and the turn continues.
+With `JEEVES_EXEC_NETWORK=1`, a timeout, and in every case an unreadable pipe or missing exit code, returns `Error: … outcome is unknown. Reconcile any committed effects …` and notifies the host (`on_uncertain`), which stops the round for reconciliation.
 Output over 8000 characters is replaced by a stub of whole head and tail lines; the full text is first written to
 `<home>/spill/<date>/command-<time>-<pid>.txt` and the stub names the path. A failed spill leaves the stub without a path.
 The same stub logic serves the in-turn tool-result budget ([configuration.md](../configuration.md#per-turn-tool-result-budget)).
@@ -260,7 +265,7 @@ Results come back in the order asked; one failed child does not fail the batch.
 
 `JEEVES_TOOL_POLICY=eager` (default) sends every schema; `deferred` hides all tools not in `ALWAYS_ON` (`lib.rs`: `run_command`, `write_file`, `edit`, `apply_patch`, `delegate_task`, `todo_write`,
 the browser tools, `find_tools`, `memory`, `read_page`, `read_file`, `glob`, `grep` and the scheduling tools) until activated. `find_tools(query)` activates hidden tools whose name or description contains
-any word of the query (if none match, the whole hidden shelf), and they appear from the next round. The activation set is per session and held in memory. Hiding a schema changes only what is sent; it grants nothing,
+any word of the query (if none match, the whole hidden shelf), and they appear from the next model request. The activation set is per session and held in memory. Hiding a schema changes only what is sent; it grants nothing,
 and the switches and approval still apply. There is no tool that calls another tool by name.
 
 ## MCP tools

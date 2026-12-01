@@ -232,6 +232,106 @@ async fn grep_without_a_pattern_says_which_argument_is_missing() {
 }
 
 #[tokio::test]
+async fn grep_context_shows_the_neighbourhood_and_merges_overlaps() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    std::fs::write(
+        dir.path().join("a.rs"),
+        "l1\nl2\nl3\nneedle\nl5\nneedle\nl7\nl8\nl9\nl10\nneedle\nl12\n",
+    )
+    .expect("write");
+    let ctx = ctx_in(dir.path()).await;
+
+    let out = run(
+        &search_registry(),
+        &ctx,
+        "grep",
+        json!({"pattern": "needle", "context": 1}),
+    )
+    .await;
+    assert!(
+        out.contains("a.rs-3- l3\na.rs:4: needle\na.rs-5- l5\na.rs:6: needle\na.rs-7- l7"),
+        "lines 4 and 6 are one cluster, printed once: {out}"
+    );
+    assert!(
+        out.contains("a.rs-10- l10\na.rs:11: needle\na.rs-12- l12"),
+        "line 11 is its own range: {out}"
+    );
+    assert!(
+        !out.contains("l8"),
+        "a gap between clusters stays a gap: {out}"
+    );
+    assert!(
+        !out.contains("a.rs-1-") && !out.contains("a.rs-2-"),
+        "outside every range: {out}"
+    );
+    assert!(
+        out.contains("[3 match(es)]"),
+        "context lines are not matches: {out}"
+    );
+
+    let plain = run(
+        &search_registry(),
+        &ctx,
+        "grep",
+        json!({"pattern": "needle"}),
+    )
+    .await;
+    assert!(
+        plain.contains("a.rs:4: needle\na.rs:6: needle"),
+        "without context the shape is one line per match: {plain}"
+    );
+    assert!(!plain.contains("a.rs-"), "{plain}");
+}
+
+#[tokio::test]
+async fn grep_context_is_capped_and_still_counts_matches() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let body: String = (1..=60).map(|n| format!("l{n}\n")).collect();
+    let mut lines: Vec<String> = body.lines().map(str::to_string).collect();
+    lines[29] = "needle".into();
+    std::fs::write(dir.path().join("big.txt"), lines.join("\n") + "\n").expect("write");
+    let ctx = ctx_in(dir.path()).await;
+
+    let out = run(
+        &search_registry(),
+        &ctx,
+        "grep",
+        json!({"pattern": "needle", "context": 1000}),
+    )
+    .await;
+    let cap = search::GREP_MAX_CONTEXT;
+    let first = format!("big.txt-{}- l{}", 30 - cap, 30 - cap);
+    let last = format!("big.txt-{}- l{}", 30 + cap, 30 + cap);
+    assert!(
+        out.contains(&first),
+        "the window starts at most {cap} lines up: {out}"
+    );
+    assert!(
+        out.contains(&last),
+        "the window ends at most {cap} lines down: {out}"
+    );
+    let one_before = format!("big.txt-{}- l{}", 29 - cap, 29 - cap);
+    assert!(
+        !out.contains(&one_before),
+        "beyond the cap is not shown: {out}"
+    );
+    assert!(out.contains("big.txt:30: needle"), "{out}");
+    assert!(out.contains("[1 match(es)]"), "{out}");
+
+    let negative = run(
+        &search_registry(),
+        &ctx,
+        "grep",
+        json!({"pattern": "needle", "context": -5}),
+    )
+    .await;
+    assert!(
+        negative.contains("big.txt:30: needle") && !negative.contains("big.txt-"),
+        "a negative context is zero, not an error: {negative}"
+    );
+}
+
+#[tokio::test]
 async fn code_navigation_finds_definitions_and_bounds_map() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(

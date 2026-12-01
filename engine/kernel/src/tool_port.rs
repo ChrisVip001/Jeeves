@@ -12,6 +12,7 @@ use serde_json::Value;
 use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
 
 pub type Notice = Arc<dyn Fn(&str) + Send + Sync>;
+pub type MutationProbe = Arc<dyn Fn(&str, &Value) -> bool + Send + Sync>;
 pub type Observation<'a> =
     Pin<Box<dyn Future<Output = (ToolOutput, Option<WebReceipt>)> + Send + 'a>>;
 
@@ -43,4 +44,5 @@ pub struct TurnOperations {
     pub spill_dir: PathBuf,
     pub search_max: u32,
     pub on_uncertain: Option<Notice>,
+    pub mutation_probe: Option<MutationProbe>,
 }

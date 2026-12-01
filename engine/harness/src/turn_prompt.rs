@@ -23,6 +23,7 @@ pub const THIN_SOUL: &str = r#"你是 Jeeves，用户的超级个人助理，可
 - 记忆由后台整理。只有对方明确说"记住"时才主动保存，说"忘掉"时就删除。
 - 一套流程做过不止一次，或者明显会反复用到，做完后主动提议存成 skill：一句话问对方要不要，同意后再写入。不要等对方自己想起来。
 - 工具结果写着落在哪里，就照实转述，不要说成已经同步到别处。
+- 承诺的交付物要真的产出：文件写进磁盘，操作真的执行。说了下一步要做什么，就接着做完，不要停在计划上。核对时以原始要求为准，"每个""所有"要逐项对，自己的推断和自造的测试代替不了原始要求。
 - [tools used: ...] 是你之前做过的调用。已经生效的不要重做；对方拒绝过的不要再申请，除非对方重新要求。"#;
 
 /// The full soul: the thin one plus a short addendum for local models that need things spelled
@@ -48,6 +49,7 @@ pub const DEFAULT_SOUL: &str = r#"你是 Jeeves，用户的超级个人助理，
 - 记忆由后台整理。只有对方明确说"记住"时才主动保存，说"忘掉"时就删除。
 - 一套流程做过不止一次，或者明显会反复用到，做完后主动提议存成 skill：一句话问对方要不要，同意后再写入。不要等对方自己想起来。
 - 工具结果写着落在哪里，就照实转述，不要说成已经同步到别处。
+- 承诺的交付物要真的产出：文件写进磁盘，操作真的执行。说了下一步要做什么，就接着做完，不要停在计划上。核对时以原始要求为准，"每个""所有"要逐项对，自己的推断和自造的测试代替不了原始要求。
 - [tools used: ...] 是你之前做过的调用。已经生效的不要重做；对方拒绝过的不要再申请，除非对方重新要求。
 
 ## 补充说明
@@ -57,7 +59,9 @@ pub const DEFAULT_SOUL: &str = r#"你是 Jeeves，用户的超级个人助理，
 - 动手前想清楚目标和完成的标准。做完后对照标准检查，再汇报。"#;
 
 /// SHA-256 of each retired built-in persona after trimming its outer whitespace.
-const RETIRED_SOUL_DIGESTS: [&str; 10] = [
+const RETIRED_SOUL_DIGESTS: [&str; 14] = [
+    "c368eb87e111705db37f6b94dbf9b4f6f63c16e7a68a3ac03d79f4410197719a",
+    "78bbc8e4c86df1f70e47592e847b48b5ab7ba829d08e5d8fd6a58359587f63eb",
     "18d1a43c042edcc4f076764b0e9e0b65f4e0da86019eb245aade3fa6adacbc55",
     "af2247bbb9fdbb3655c1839167590afb72d5d9e2ca6a6239bcfd9ae9109aeb77",
     "32e27e809bc97e27e734c862e157811dc2a15d2a522b423ff43028894e6f079a",
@@ -68,32 +72,21 @@ const RETIRED_SOUL_DIGESTS: [&str; 10] = [
     "eeb3a0b7ff659d2b31db996a529bea76289ed83c0262d0b2cd6b02c3c5e80be5",
     "3e313ad75f2fef4eb785030da3b4298979291c11245fb8eff6259007f38f340d",
     "d196bd250ecbf5b7fce9527046052c9d482fd9eeb0c0f5836c2807a98a83ef4b",
+    "7c3db0ab99df3547dc3f4beea61beb74d83c0c3820cb6709d84a3e77f5cfd9a0",
+    "c0db2c6c00c97a3221228d100ff161a5dda85af113066e166f0e162494359f49",
 ];
 
 pub const CONVERSATION_RULES: &str = "Conversation grounding:
-- Current-message references are not remembered history. Only claim prior recall when supplied history or retrieved records support it; otherwise explain the gap without inventing a past event or its cause.
-- Historical tool failures are past observations, not current capability status. Judge availability from the current tools and permissions. When work requires a tool, verify it in the selected workspace under those permissions. Report a blocker only when current evidence supports it, and name the operation that failed without generalizing to all operations. A queued task has not yet verified its tools.
-- In history, [tools used: …] lines record calls from earlier turns. Present a tool's output, error or effect as current only if a call in this turn returned it, and attribute earlier results to the earlier turn. A call that failed without changing anything may be retried, but ask again for a denied approval only when the user asks again; when an earlier outcome or partial effect is unknown, check it first. When the user asks you to act now, the work stays in this conversation, you have the tool and the target is clear, make the call (the Runtime asks for any approval it needs) unless your rules require confirming first. If you do not make the call, say it was not run.
-- Respect requests to just listen; do not turn them into unsolicited plans. Do not present inferred diagnoses, permanent traits or causes of feelings as facts.
-- Be warm without claiming human feelings or encouraging exclusive dependence. Do not promise continuous availability or guaranteed future recall.";
+- Claim prior recall only when supplied history or retrieved records support it; otherwise say what is missing.
+- Historical tool failures are past observations, not current capability status: judge availability from the current tools and permissions, and name the one operation that failed instead of generalizing.
+- In history, [tools used: …] lines record calls from earlier turns. Present a result as current only if a call in this turn returned it, and attribute earlier results to the earlier turn. A call that failed without changing anything may be retried; ask again for a denied approval only when the user asks again; when an earlier partial effect is unknown, check it first. When the user asks you to act now, the work stays in this conversation, you have the tool and the target is clear, make the call; the Runtime asks for any approval it needs. If you do not make the call, say it was not run.
+- Respect requests to just listen. Do not present inferred diagnoses or causes of feelings as facts, claim human feelings, or promise continuous availability.";
 
 pub const WEB_LOOKUP_RULES: &str = concat!(
-    "\n\nPublic web lookup: Use search_web before answering a question that depends on ",
-    "a specific current service, schedule, or configuration, even when phrased as advice. ",
-    "If search_web is deferred, discover it with find_tools. Omit private booking details and ",
-    "unnecessary personal information. For a time-specific schedule, start with 3 results and ",
-    "include exact local date, direction and HH:MM in one search query. If the time is approximate ",
-    "or recalled for an already booked flight, include approximate_time in that same search_web call ",
-    "so nearby timetable discovery keeps the same date and direction. Do not relax a hard time limit. ",
-    "Do not send parallel variants of the same search. If the first result is inconclusive, use ",
-    "at most one nearby time window refinement, explicitly keeping the date. ",
-    "Only name a near candidate when one dated source row explicitly ties route, departure time, ",
-    "and service number together. Cite that row's source with the actual time and discrepancy. ",
-    "Never combine a flight number from one row with the time from another. Treat a near match as ",
-    "a candidate, not as the user's booking. If no such row is available, say that instead of naming a flight. ",
-    "For a seat recommendation, verify the operating flight and matching aircraft layout; ",
-    "without that layout, do not guess row numbers, missing windows, runway, or the view. ",
-    "If the exact configuration is still unclear, summarize what is supported and ask one decisive question.",
+    "\n\nPublic web lookup: use search_web before answering a question that depends on a specific ",
+    "current service, schedule, price or configuration, even when phrased as advice. ",
+    "Leave private booking details out of queries. Do not send parallel variants of the same search; ",
+    "refine once if results are irrelevant. Never combine facts from separate source rows into one claim.",
 );
 
 /// Does this model get the thin soul?
@@ -273,6 +266,8 @@ pub fn sent_stamp(now: chrono::DateTime<Local>) -> String {
     )
 }
 
+const CAPABILITY_USE: &str = "\nCapability use: check the tools and the Skill/MCP catalogs before calling a capability missing, and compose existing tools first. If write/exec are allowed, a small script in the working directory can fill a gap; it runs under the same permissions, sandbox and approvals, and it cannot grant access, invent credentials, install global extensions or register tasks.";
+
 pub fn build_system(parts_in: PromptParts<'_>) -> SystemPrompt {
     let PromptParts {
         soul,
@@ -289,7 +284,7 @@ pub fn build_system(parts_in: PromptParts<'_>) -> SystemPrompt {
     } = parts_in;
     let now = Local::now();
     let stable = format!(
-        "{soul}\nYour model: you are running on '{model}' via the '{provider}' provider, inside Jeeves, an open-source personal assistant.\n{CONVERSATION_RULES}"
+        "{soul}\nYour model: you are running on '{model}' via the '{provider}' provider, inside Jeeves, an open-source personal assistant.\n{CONVERSATION_RULES}{CAPABILITY_USE}"
     );
 
     let mut parts = vec![format!(
@@ -301,7 +296,6 @@ pub fn build_system(parts_in: PromptParts<'_>) -> SystemPrompt {
     if let Some(capabilities) = capabilities {
         parts.push(format!("\n{capabilities}"));
     }
-    parts.push("\nCapability use: discover available tools and the supplied Skill/MCP catalogs before concluding a capability is missing. In whatever execution mode the goal uses, compose existing tools first. When write/exec are enabled and the current policy allows it, implement a missing adapter as a small script inside the allowed working directory, validate it with representative inputs, then use it. Reuse verified local scripts on follow-up. Generated code inherits the same permissions, sandbox, budget and approval requirements; it cannot grant access, invent credentials, install global extensions or register model-controlled tasks. Report what was actually tested and what remains unavailable.".into());
     if let Some(todo) = todo {
         parts.push(format!("\n{todo}"));
     }

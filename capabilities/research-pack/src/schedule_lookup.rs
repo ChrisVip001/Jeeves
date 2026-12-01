@@ -23,6 +23,13 @@ static CLOCK: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub(super) const EVIDENCE_NOTE: &str = concat!(
+    "\n\nFor this already-booked flight: keep the exact local date and direction in every query, and pass a ",
+    "recalled HH:MM as approximate_time in the same search_web call so nearby discovery keeps the same date and direction. ",
+    "Do not relax a hard time limit. Use at most one nearby time window refinement, explicitly keeping the date. ",
+    "Name a near candidate only when one dated source row ties route, departure time and flight number together, ",
+    "and cite it with the actual time and discrepancy. Never combine a flight number from one row with the time from another. ",
+    "Treat a near match as a candidate, not as the user's booking. ",
+    "Without the operating flight's aircraft layout, do not guess row numbers, missing windows, runway or the view.",
     "\n\nThe runtime may read the supplied FlightStats tracker or search for exact and nearby public departure leads. ",
     "Read the host results. Search and timetable results are only leads, not confirmation. ",
     "If a tracking page is for another day, look for a link under the requested date and matching route. ",

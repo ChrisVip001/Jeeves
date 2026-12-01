@@ -19,18 +19,7 @@ struct Change {
 pub fn tool(server: Box<dyn AssistantHost>, turn: String, message: String) -> Tool {
     Tool {
         name:"recurring_work".into(),
-        description:format!("Propose an owner's recurring responsibility. Local time {}. 
-        Before creating a plan or replacing a plan element, call capabilities: it lists triggers, 
-        actions, readTools, eventSources, skills and deliveries. Use plan for the complete trigger, 
-        action and delivery. For an old definition compose a complete plan from the capabilities. 
-        To watch a source, use the fetch action or records.evaluate with a source built from readTools.
-        To combine filtered rows from independent reads, use records.collect with the known array paths
-        and field names for each source. Compare the exact field values shown by the source, including media
-        types and units. Static action messages have no placeholder interpolation. Always list before 
-        choosing an existing id and expectedRevision. If several match, ask. Create or amend leaves a review for the owner. 
-        Describe the pending change. Never claim activation, pausing or delivery before human confirmation. 
-        The owner reviews the card. Keep the reply brief. Describe only fields on the card. Use an explicit time 
-        zone and tell the person any assumed time or expiry.",chrono::Local::now().to_rfc3339()),
+        description:"Propose an owner's recurring responsibility. Call capabilities before creating a plan or replacing a plan element; it lists triggers, actions, readTools, eventSources, skills and deliveries. plan holds the complete trigger, action and delivery. To watch a source, use the fetch action or records.evaluate with a source built from readTools; to combine rows from independent reads, use records.collect with each source's array path and field names, comparing exact field values including media types and units. Static action messages have no placeholder interpolation. Call list before choosing an existing id and expectedRevision; if several match, ask. Create or amend only leaves a review card for the owner: describe the fields on the card briefly, never claim activation, pausing or delivery before confirmation, and state the time zone and any assumed time or expiry.".into(),
         input_schema:json!({"type":"object","required":["action"],"additionalProperties":false,"properties":{
             "action":{"type":"string","enum":["list","capabilities","create","amend","pause","resume"]},"id":{"type":"string","description":"Stable lowercase ASCII slug; list existing duties to find an id."},"expectedRevision":{"type":"integer"},
             "fields":{"type":"object","description":"On amendment supply changed top-level fields only. Use the capabilities catalog to select the action and delivery.","additionalProperties":false,"properties":{

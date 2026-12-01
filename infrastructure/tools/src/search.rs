@@ -58,6 +58,11 @@ pub(crate) const GREP_MAX_FILE_BYTES: u64 = 2_000_000;
 /// interesting part is where the match starts, not the rest of the line.
 pub(crate) const GREP_MAX_LINE_CHARS: usize = 240;
 
+/// Context lines `grep` shows either side of a match, at most. More than this turns a search
+/// into a file read; the point of `context` is to spare a `read_file` for the neighbourhood, not
+/// to page through the file.
+pub(crate) const GREP_MAX_CONTEXT: usize = 20;
+
 /// Depth-first file walk, sorted at every level so two runs on one tree agree.
 ///
 /// `visit` gets each **file** and returns `false` to stop the walk early (a cap was hit).
@@ -239,7 +244,7 @@ async fn execute_glob(ctx: &crate::ToolCtx, args: &Value) -> Result<String> {
 pub fn grep_tool() -> Tool {
     Tool {
         name: "grep".to_string(),
-        description: "Search file contents and return `path:line: text` for every match. Matching is plain text, not a regex; for patterns this cannot express, run_command (JEEVES_EXEC=1) has the real thing. Skips .git, node_modules, target, dist, build, binary files and anything over 2 MB. Use it to find where something is defined or used."
+        description: "Search file contents and return `path:line: text` for every match. With `context`, each match also brings the lines around it (`path-N- text`), overlapping ranges merge — one call then replaces a grep followed by read_file. Matching is plain text, not a regex; for patterns this cannot express, run_command (JEEVES_EXEC=1) has the real thing. Skips .git, node_modules, target, dist, build, binary files and anything over 2 MB. Use it to find where something is defined or used."
             .to_string(),
         input_schema: json!({
             "type": "object",
@@ -259,6 +264,10 @@ pub fn grep_tool() -> Tool {
                 "ignore_case": {
                     "type": "boolean",
                     "description": "Match case-insensitively (default false)."
+                },
+                "context": {
+                    "type": "integer",
+                    "description": "Lines to show before and after each match (0–20, default 0). Saves a read_file when you need the neighbourhood, not just the line."
                 }
             },
             "required": ["pattern"]
@@ -285,6 +294,11 @@ async fn execute_grep(ctx: &crate::ToolCtx, args: &Value) -> Result<String> {
         .get("ignore_case")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let context = args
+        .get("context")
+        .and_then(Value::as_i64)
+        .map(|n| n.clamp(0, GREP_MAX_CONTEXT as i64) as usize)
+        .unwrap_or(0);
     let (raw, root) = search_root(ctx, args)?;
     let walk_root = root.clone();
     let needle = if ignore_case {
@@ -292,8 +306,9 @@ async fn execute_grep(ctx: &crate::ToolCtx, args: &Value) -> Result<String> {
     } else {
         pattern.clone()
     };
-    let (hits, truncated) = tokio::task::spawn_blocking(move || {
+    let (hits, truncated, total) = tokio::task::spawn_blocking(move || {
         let mut hits: Vec<String> = Vec::new();
+        let mut total: usize = 0;
         let cut = walk_files(&walk_root, &mut |path| {
             let relative = display_path(&walk_root, path);
             if let Some(filter) = &filter
@@ -324,7 +339,9 @@ async fn execute_grep(ctx: &crate::ToolCtx, args: &Value) -> Result<String> {
             if !haystack.contains(needle.as_str()) {
                 return true;
             }
-            for (index, line) in text.lines().enumerate() {
+            let lines: Vec<&str> = text.lines().collect();
+            let mut matched: Vec<usize> = Vec::new();
+            for (index, line) in lines.iter().enumerate() {
                 let candidate: std::borrow::Cow<str> = if ignore_case {
                     std::borrow::Cow::Owned(line.to_lowercase())
                 } else {
@@ -333,26 +350,42 @@ async fn execute_grep(ctx: &crate::ToolCtx, args: &Value) -> Result<String> {
                 if !candidate.contains(&needle) {
                     continue;
                 }
-                let shown: String = line.chars().take(GREP_MAX_LINE_CHARS).collect();
-                hits.push(format!("{relative}:{}: {}", index + 1, shown.trim_end()));
-                if hits.len() >= SEARCH_MAX_MATCHES {
-                    return false;
+                matched.push(index);
+                if total + matched.len() >= SEARCH_MAX_MATCHES {
+                    break;
                 }
             }
-            true
+            if matched.is_empty() {
+                return true;
+            }
+            let shown = |index: usize| -> String {
+                lines[index].chars().take(GREP_MAX_LINE_CHARS).collect()
+            };
+            if context == 0 {
+                for index in &matched {
+                    hits.push(format!(
+                        "{relative}:{}: {}",
+                        index + 1,
+                        shown(*index).trim_end()
+                    ));
+                }
+            } else {
+                hits.push(context_block(&relative, &lines, &matched, context, shown));
+            }
+            total += matched.len();
+            total < SEARCH_MAX_MATCHES
         });
-        (hits, cut)
+        (hits, cut, total)
     })
     .await
     .map_err(|e| anyhow!("Could not run the search: {e}"))?;
 
-    if hits.is_empty() {
+    if total == 0 {
         return Ok(format!(
             "No match for `{pattern}` under {raw}. (Searches skip .git, node_modules, target, \
              dist, build, binary files and anything over 2 MB.)"
         ));
     }
-    let total = hits.len();
     let mut out = hits.join("\n");
     out.push_str(&format!("\n\n[{total} match(es)]"));
     if truncated {
@@ -361,6 +394,44 @@ async fn execute_grep(ctx: &crate::ToolCtx, args: &Value) -> Result<String> {
         ));
     }
     Ok(out)
+}
+
+/// The matches of one file with their context: ranges that touch or overlap merge into one, so a
+/// cluster of hits prints its neighbourhood once. A match keeps `path:N:`; a context line is
+/// `path-N-`, the shape `grep -C` uses.
+fn context_block(
+    relative: &str,
+    lines: &[&str],
+    matched: &[usize],
+    context: usize,
+    shown: impl Fn(usize) -> String,
+) -> String {
+    let last = lines.len().saturating_sub(1);
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    for index in matched {
+        let start = index.saturating_sub(context);
+        let end = (*index + context).min(last);
+        match ranges.last_mut() {
+            Some(tail) if start <= tail.1.saturating_add(1) => tail.1 = tail.1.max(end),
+            _ => ranges.push((start, end)),
+        }
+    }
+    let mut block = String::new();
+    let mut next_match = matched.iter().peekable();
+    for (start, end) in ranges {
+        for index in start..=end {
+            while next_match.peek().is_some_and(|m| **m < index) {
+                next_match.next();
+            }
+            let text = shown(index);
+            if next_match.peek().is_some_and(|m| **m == index) {
+                block.push_str(&format!("{relative}:{}: {}\n", index + 1, text.trim_end()));
+            } else {
+                block.push_str(&format!("{relative}-{}- {}\n", index + 1, text.trim_end()));
+            }
+        }
+    }
+    block.trim_end().to_string()
 }
 
 /// A bounded, best-effort index of common source declarations. This is not a parser.

@@ -367,6 +367,7 @@ async fn an_uncertain_trigger_is_not_replayed_and_requires_explicit_review() {
         exec_enabled: true,
         exec_allow: vec!["*".into()],
         exec_timeout_secs: 1,
+        exec_network: true,
         ..Default::default()
     };
     let server = crate::workbench::open(&settings).await.unwrap();

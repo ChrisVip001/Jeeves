@@ -301,6 +301,28 @@ async fn an_extra_root_is_writable_inside_the_sandbox() {
     );
 }
 
+/// git and many other tools open `/dev/null` read-write; denying it breaks them in every
+/// working directory, not only inside a task worktree.
+#[tokio::test]
+async fn dev_null_opens_read_write_inside_the_sandbox() {
+    if !sandbox_available() {
+        return;
+    }
+    let home = tempfile::tempdir().expect("temp dir");
+    let output = execute(
+        "exec 3<>/dev/null && echo opened",
+        &policy(&["*"]),
+        &[home.path().to_path_buf()],
+        None,
+        None,
+    )
+    .await;
+    assert!(
+        output.contains("exit code 0") && output.contains("opened"),
+        "/dev/null has to open read-write: {output}"
+    );
+}
+
 #[tokio::test]
 async fn an_over_long_output_is_spilled_and_the_path_reported() {
     if !sandbox_available() {
@@ -412,6 +434,7 @@ async fn a_timeout_does_not_prove_that_prior_effects_were_rolled_back() {
     let command = format!("printf committed >> '{}'; sleep 3", marker.display());
     let mut policy = policy(&["*"]);
     policy.timeout_secs = 1;
+    policy.network = true;
     let noticed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let signal = noticed.clone();
     let result = super::exec::execute_with_notice(
@@ -429,6 +452,45 @@ async fn a_timeout_does_not_prove_that_prior_effects_were_rolled_back() {
     assert_eq!(std::fs::read_to_string(marker).unwrap(), "committed");
     let result = result.unwrap_err().to_string();
     assert!(result.contains("outcome is unknown"), "{result}");
+}
+
+/// Without network the sandbox confines effects to the writable roots, which the model can
+/// inspect, so a timeout is an ordinary failed result and the turn goes on.
+#[tokio::test]
+async fn an_offline_timeout_is_a_failed_result_not_an_unknown_outcome() {
+    if !sandbox_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("committed.txt");
+    let command = format!("printf committed >> '{}'; sleep 3", marker.display());
+    let mut policy = policy(&["*"]);
+    policy.timeout_secs = 1;
+    let noticed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let signal = noticed.clone();
+    let result = super::exec::execute_with_notice(
+        &command,
+        &policy,
+        &[dir.path().to_path_buf()],
+        None,
+        None,
+        Some(std::sync::Arc::new(move |_| {
+            signal.store(true, std::sync::atomic::Ordering::Release);
+        })),
+    )
+    .await;
+    assert!(
+        !noticed.load(std::sync::atomic::Ordering::Acquire),
+        "an offline timeout must not stop the turn"
+    );
+    assert_eq!(std::fs::read_to_string(marker).unwrap(), "committed");
+    let result = result.unwrap_err().to_string();
+    assert!(
+        result.contains("exceeded 1 seconds and was killed"),
+        "{result}"
+    );
+    assert!(!result.contains("outcome is unknown"), "{result}");
+    assert!(result.contains("background=true"), "{result}");
 }
 
 #[tokio::test]

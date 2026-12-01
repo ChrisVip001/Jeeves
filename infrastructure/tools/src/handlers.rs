@@ -230,7 +230,7 @@ pub fn memory_tools() -> Vec<Tool> {
 pub fn find_tools() -> Tool {
     Tool {
         name: "find_tools".to_string(),
-        description: "When a capability is missing from the tool table, use this to find it by keyword and open it (usable next turn). E.g. \"calendar\", \"email\", \"spreadsheet\", \"screenshot\"."
+        description: "When a capability is missing from the tool table, use this to find it by keyword and open it (usable from your next call). E.g. \"calendar\", \"email\", \"spreadsheet\", \"screenshot\"."
             .to_string(),
         input_schema: json!({
             "type": "object",
@@ -254,7 +254,7 @@ pub fn find_tools() -> Tool {
                     ));
                 }
                 Ok(format!(
-                    "Opened {} tools, usable next turn: {}",
+                    "Opened {} tools, usable from your next call: {}",
                     opened.len(),
                     opened.join("、")
                 ))

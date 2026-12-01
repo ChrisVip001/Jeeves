@@ -1689,6 +1689,10 @@ fn both_previous_default_souls_upgrade_without_overwriting_edits() {
         let (_, body) = seed.split_once("\n\n").unwrap();
         let old_body = body
             .replace(
+                "- 承诺的交付物要真的产出：文件写进磁盘，操作真的执行。说了下一步要做什么，就接着做完，不要停在计划上。核对时以原始要求为准，\"每个\"\"所有\"要逐项对，自己的推断和自造的测试代替不了原始要求。",
+                "- 编码类委托中承诺的每项交付物都要写入磁盘，新增的测试文件和修改的代码也不例外；说了\"接下来写测试\"就继续调用工具写完，不要结束回合；运行完验收命令再汇报结果。\n- 文档和注释里的规格优先于自己写的实现和自造测试；\"每个操作\"\"无论哪种情况\"这类全称量词要逐操作枚举核对；自造测试不能替代或推翻原始规格。",
+            )
+            .replace(
                 "动手前想清楚目标和完成的标准。做完后对照标准检查，再汇报。",
                 "动手前想清楚目标和完成的标准；做完后对照标准检查，再汇报。\n- 遇到对方没说清楚、又会影响结果的地方，先问一个问题，不要猜。",
             )
@@ -1746,6 +1750,20 @@ fn the_stable_prefix_does_not_move_between_turns() {
     let now = chrono::Local::now();
     assert!(first.tail.contains(&now.format("%Y-%m-%d").to_string()));
     assert!(!first.tail.contains(&now.format("%H:%M").to_string()));
+    assert!(
+        first.stable.contains("Capability use:"),
+        "static capability guidance belongs in the cached prefix"
+    );
+    assert!(
+        first
+            .stable
+            .contains("it cannot grant access, invent credentials, install global extensions or register tasks"),
+        "the generated-code guardrail must stay in the cached prefix"
+    );
+    assert!(
+        !first.tail.contains("Capability use:"),
+        "the tail must not re-send the capability paragraph every round"
+    );
 }
 
 #[test]

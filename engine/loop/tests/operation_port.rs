@@ -55,6 +55,7 @@ async fn harness_reasons_over_a_host_supplied_observation() {
             spill_dir: Default::default(),
             search_max: 1,
             on_uncertain: None,
+            mutation_probe: None,
         },
         run_limits: None,
         context_budget: None,

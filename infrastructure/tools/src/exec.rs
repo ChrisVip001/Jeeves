@@ -360,9 +360,8 @@ pub(crate) fn sandbox_argv(
                     serde_json::Value::String(root.to_string_lossy().into_owned())
                 ));
             }
-            if isolated {
-                profile.push_str("(allow file-write-data (literal \"/dev/null\"))\n");
-            } else {
+            profile.push_str("(allow file-write-data (literal \"/dev/null\"))\n");
+            if !isolated {
                 for tmp in ["/tmp", "/private/tmp"] {
                     profile.push_str(&format!("(allow file-write* (subpath \"{tmp}\"))\n"));
                 }
@@ -737,6 +736,12 @@ pub async fn execute_process(
 
     let (out_result, err_result, status, out, err) = match collected {
         Ok(collected) => collected,
+        Err(_) if !policy.network => {
+            anyhow::bail!(
+                "The command exceeded {} seconds and was killed. Without network access its effects stay inside the writable roots, so inspect them before retrying. For a long run, start it with background=true and follow it with the job tool.",
+                policy.timeout_secs
+            );
+        }
         Err(_) => {
             return unknown(format!(
                 "The command exceeded {} seconds and was killed",

@@ -349,15 +349,10 @@ pub async fn full_turn<H: TurnExecutionHost>(
     } else if main_chat && tools_available {
         let note = if turn_tools.get(host.task_tool_name()).is_some() {
             concat!(
-                "Answer conversation, advice and progress questions here. Use recurring_work to propose scheduled or event-driven work from the enabled capabilities. ",
-                "Deliver the requested result here using the enabled tools and per-action approval. Include sources and clearly identify evidence you could not verify. For work requiring restart-safe follow-up, its own workspace, or independent acceptance checks, use task with the human's exact words. ",
-                "A request to continue developing a project or add a feature is an assignment even when the human does not say 'task'. ",
-                "Delegate before planning the implementation in chat: a missing implementation choice does not block handoff. ",
-                "The worker can inspect the workspace, prepare reversible work and surface real blockers. ",
-                "If the person already selected a workspace, use it instead of searching other projects. ",
-                "Creating the task grants no new permission: an unconfirmed target or a material decision still gates the affected action. ",
-                "Continue an identified task instead of creating a duplicate. ",
-                "The task inherits the session's permissions. A handoff queues work. Report a send only on its receipt."
+                "Deliver the requested result here using the enabled tools and per-action approval; this includes multi-step work, outside sources and code changes. ",
+                "Use task with the human's exact words only when the work must survive restarts, needs its own workspace, or needs checks kept on record; continue an identified task instead of creating a duplicate. ",
+                "Use recurring_work for scheduled or event-driven duties. ",
+                "A task inherits this session's permissions and queues work; report a send only on its receipt."
             )
         } else {
             "This main chat turn can use its read tools. Task handoff is unavailable for this turn."
