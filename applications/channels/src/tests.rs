@@ -12,12 +12,12 @@ use crate::lark_proto::{
     header_value,
 };
 use crate::reports::{ChannelNotice, ReportDeps, TaskReporter};
-use crate::runtime_client::{BoxFuture, RpcCallError, RuntimeClient};
 use crate::shared::{
     Allowlist, ApprovalPromptInput, ApprovalPromptKind, ApprovalReply, Dedupe, approval_prompt,
     pairing_code, parse_approval_reply, source_key, split_message,
 };
 use anyhow::{Result, bail};
+use jeeves_client::{BoxFuture, RpcCallError, RuntimeClient};
 use jeeves_protocol::{
     ApprovalRequestedNotification, ServerNotification, TextDeltaNotification,
     TurnCompletedNotification, TurnMeta, methods,

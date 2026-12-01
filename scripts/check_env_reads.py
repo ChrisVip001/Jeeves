@@ -35,6 +35,7 @@ HOST = {
     "infrastructure/tools/src/fs.rs": "HOME for ~ expansion",
     "protocol/src/export.rs": "schema generator (build tool)",
     "clients/cli/src/main.rs": "CLI entry point",
+    "clients/cli/src/repl.rs": "JEEVES_WRITE / JEEVES_APPROVAL defaults for the REPL's app-server child, same as the dashboard",
     "clients/cli/src/skill_cmd.rs": "CLI entry point",
     "clients/cli/src/service_cmd.rs": "JEEVES_PORT for the unit and HOME for where the supervisor looks: the host's, not a tenant's",
     "evaluation/runner/src/lib.rs": "eval harness",

@@ -188,9 +188,7 @@ async fn main() -> Result<()> {
             let mut settings = jeeves_config::Settings::from_env();
             settings.home = home();
             settings.ensure_home()?;
-            let mut server = jeeves_app_server::open(&settings).await?;
-            server.attach_memory_worker();
-            repl::run(server).await
+            repl::run(&settings.home).await
         }
     }
 }

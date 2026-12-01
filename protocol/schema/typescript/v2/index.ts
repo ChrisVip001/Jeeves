@@ -304,6 +304,8 @@ export type * from "./TaskReviewView";
 export type * from "./TaskReviewCaptureParams";
 export type * from "./TaskActionParams";
 export type * from "./TaskGoalConfirmParams";
+export type * from "./TaskGoalSetParams";
+export type * from "./TaskGoalSetResponse";
 export type * from "./TaskUpdatedNotification";
 export type * from "./ErrorNotification";
 export type * from "./ServerNotification";

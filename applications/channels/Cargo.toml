@@ -14,6 +14,7 @@ doctest = false
 [dependencies]
 anyhow.workspace = true
 futures-util.workspace = true
+jeeves-client.workspace = true
 jeeves-config.workspace = true
 jeeves-protocol.workspace = true
 rand = "0.9"

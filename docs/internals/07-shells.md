@@ -16,7 +16,7 @@ Directories: `clients/cli/`, `applications/ops/src/`, `clients/web/`, `platform/
 
 | Invocation | Behavior |
 |---|---|
-| `jeeves` | Terminal chat: opens the Server in-process, attaches the memory worker, runs `repl::run` |
+| `jeeves` | Terminal chat: `repl::run` spawns `jeeves app-server` over stdio (`jeeves-client`) and speaks only the protocol; file writes and approvals default to on, as in the dashboard, unless `JEEVES_WRITE` / `JEEVES_APPROVAL` are set |
 | `jeeves app-server` | JSON-RPC over stdio; attaches the memory worker and the scheduler |
 | `jeeves runtime` | `jeeves_ops::serve` (HTTP + SSE) |
 | `jeeves schedule acknowledge <name>` | Releases an interrupted scheduled slot; any other `schedule` form is refused (jobs fire inside the Runtime) |

@@ -8,7 +8,7 @@
 use anyhow::{Context, Result, bail};
 use jeeves_channels::lark::LarkOptions;
 use jeeves_channels::launchers::run_lark;
-use jeeves_channels::runtime_client::HttpRuntimeClient;
+use jeeves_client::HttpRuntimeClient;
 use jeeves_config::models::SecretStore;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;

@@ -130,6 +130,8 @@ pub mod methods {
     pub const TASK_RESUME: &str = "task/resume";
     pub const TASK_CANCEL: &str = "task/cancel";
     pub const TASK_GOAL_CONFIRM: &str = "task/goal/confirm";
+    /// Set or clear a goal on the session's active task (the REPL's `/goal`).
+    pub const TASK_GOAL_SET: &str = "task/goal/set";
     /// Shells declare what they can do; the engine answers which of those it supports.
     pub const SESSION_CAPABILITIES: &str = "session/capabilities";
     pub const SESSION_PERMISSION_GET: &str = "session/permission/get";
@@ -1494,6 +1496,35 @@ pub struct TaskActionParams {
 pub struct TaskGoalConfirmParams {
     pub task_id: String,
     pub accept: bool,
+}
+
+/// `task/goal/set`: a person sets or clears the goal on the session's active task. A condition
+/// with no active task creates one; `None` (or blank text) clears the goal and keeps the task.
+/// Like `task/goal/confirm`, only a human control reaches this — the model has no route to it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct TaskGoalSetParams {
+    pub session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub condition: Option<String>,
+}
+
+/// The active task as the ledger now reads it; every field is absent when the session has none.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct TaskGoalSetResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub goal_condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub max_rounds: Option<i32>,
 }
 
 /// A task changed state. The event bus folds it into a ping; the hub's `/api/tasks` shows the row.

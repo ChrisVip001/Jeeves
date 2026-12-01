@@ -35,6 +35,7 @@ COPY applications/engine-host/Cargo.toml ./applications/engine-host/
 COPY applications/assistant/Cargo.toml ./applications/assistant/
 COPY applications/ops/Cargo.toml ./applications/ops/
 COPY applications/channels/Cargo.toml ./applications/channels/
+COPY applications/client/Cargo.toml ./applications/client/
 COPY applications/engine-local/Cargo.toml ./applications/engine-local/
 COPY applications/app-server/Cargo.toml ./applications/app-server/
 COPY evaluation/runner/Cargo.toml ./evaluation/runner/

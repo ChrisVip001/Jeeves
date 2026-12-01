@@ -1431,6 +1431,7 @@ version = "0.18.0"
 dependencies = [
  "anyhow",
  "futures-util",
+ "jeeves-client",
  "jeeves-config",
  "jeeves-protocol",
  "rand 0.9.5",
@@ -1450,6 +1451,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "jeeves-app-server",
+ "jeeves-client",
  "jeeves-config",
  "jeeves-connector",
  "jeeves-engine-local",
@@ -1463,8 +1465,21 @@ dependencies = [
  "jeeves-tools",
  "jeeves-workspace",
  "reqwest",
+ "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "jeeves-client"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "jeeves-protocol",
+ "reqwest",
+ "serde_json",
  "tokio",
 ]
 
@@ -1706,6 +1721,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.3.4",
  "jeeves-channels",
+ "jeeves-client",
  "jeeves-config",
  "jeeves-connector",
  "jeeves-mcp",

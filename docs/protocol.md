@@ -172,9 +172,12 @@ unknown value is normalised to `fact`.
 
 ## Clients
 
-* TypeScript: `applications/channels/src/runtime_client.rs` (`StdioTransport` + `JeevesClient`;
-  notifications dispatch on the `type` discriminant).
-* The terminal REPL drives the same method surface in-process; the dashboard reaches it
+* Rust: `jeeves-client` (`applications/client/src/lib.rs`) — `StdioRuntimeClient` spawns
+  `jeeves app-server`, `HttpRuntimeClient` talks to `jeeves-ops`; notifications dispatch on the
+  `type` discriminant. The chat channels and the terminal REPL use it.
+* The terminal REPL is a stdio client: bare `jeeves` starts `jeeves app-server` as a child and
+  sends `/model`, `/route`, `/memory`, `/compact`, `/goal` and chat turns as protocol calls
+  (`/goal` uses `task/goal/set {sessionId, condition?}`). The dashboard reaches the same surface
   over HTTP (routes in `jeeves-ops/src/lib.rs`).
 
 ## Independent task execution

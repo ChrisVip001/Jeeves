@@ -7,7 +7,6 @@ pub mod lark_inbox;
 pub mod lark_proto;
 pub mod launchers;
 pub mod reports;
-pub mod runtime_client;
 pub mod shared;
 pub mod telegram;
 

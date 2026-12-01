@@ -13,8 +13,8 @@
 2. **协议只有一份定义。** `jeeves-protocol` 是跨语言契约的唯一来源：`ts-rs` 生成
    TypeScript，`schemars` 生成 JSON Schema，生成物入库。
 3. **一个引擎，多个外壳。** `jeeves-app-server` 组装执行策略并提供宿主适配器，是每个 `state.db` 的唯一执行 Runtime。记忆 MCP 可独立开库读写记忆。私网 HTTP API（`jeeves-ops`）把它作为子进程拉起，经 stdio 说换行分隔的 JSON-RPC；
-   聊天网关通过 Runtime 的私网 HTTP 端点（`/api/gateway/rpc`）接入；原生 CLI 命令在进程内嵌入
-   同一个运行时。运行时在恢复前先对规范化的数据库路径加 OS 建议锁，所以同一数据库上的
+   聊天网关通过 Runtime 的私网 HTTP 端点（`/api/gateway/rpc`）接入；终端 REPL 和其他客户端一样，
+   经 stdio 拉起 `jeeves app-server`；其余原生 CLI 命令在进程内嵌入同一个运行时。运行时在恢复前先对规范化的数据库路径加 OS 建议锁，所以同一数据库上的
    第二个执行运行时会明确失败。
 
 平台差异只允许出现在壳与适配层：引擎里不许有 `#[cfg(target_os = …)]`、能力判断或状态，
@@ -69,7 +69,8 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 | [engine/](../engine) · [infrastructure/](../infrastructure) · [capabilities/](../capabilities) · [applications/](../applications) | Rust 执行引擎、持久状态、能力包、工作台宿主（`engine-host`）、助手产品（`assistant`）、JSON-RPC 宿主（`app-server`）、私网 HTTP API（`ops`）、CLI 和评测运行器。 |
 | [protocol/](../protocol) | Rust 协议类型、入库的 JSON Schema 和 TypeScript 绑定，以及共用的 TS 事件传输辅助代码。 |
 | [clients/web/](../clients/web) · [clients/desktop/](../clients/desktop) | 浏览器与 iOS PWA 工作台，以及 Tauri Mac 设备客户端和源码开发外壳。 |
-| [applications/channels/src/](../applications/channels/src) | `jeeves-channels`：飞书、Telegram 适配器及它们驱动的 Runtime RPC 客户端（`runtime_client.rs`）。 |
+| [applications/client/src/](../applications/client/src) | `jeeves-client`：Rust 版 Runtime RPC 客户端（HTTP/SSE 连 `jeeves-ops`，stdio 连 `jeeves app-server`），由渠道和终端 REPL 共用。 |
+| [applications/channels/src/](../applications/channels/src) | `jeeves-channels`：飞书、Telegram 适配器，经 `jeeves-client` 驱动 Runtime。 |
 | [infrastructure/device-hosts/browser-worker/](../infrastructure/device-hosts/browser-worker) | 由 Runtime 启动和管理的任务浏览器执行器。 |
 
 `applications/app-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 重导出 `jeeves_state::lock` 中 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余在 engine 或 infrastructure crate；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。`applications/app-server/src/` 的非测试 Rust 源码为 1,725 行。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
@@ -87,8 +88,9 @@ workspace            → ∅
 config               → settings
 protocol             → protocol-noop-macros, settings
 state                → kernel, workspace
-channels             → config, protocol
+client               → protocol
 provider             → config, kernel, protocol
+channels             → client, config, protocol
 loop                 → kernel, provider, workspace
 memory               → config, protocol, provider, state
 tools                → kernel, memory, protocol, provider, state, workspace
@@ -100,13 +102,13 @@ packs                → verification
 research-pack        → kernel, protocol, state, tools, verification, workspace
 runtime              → config, kernel, loop, memory, protocol, provider, state, tools, verification, workspace
 harness              → config, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
-ops                  → channels, config, connector, mcp, memory, protocol
+ops                  → channels, client, config, connector, mcp, memory, protocol
 engine-host          → config, connector, device-hosts, harness, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
 engine-local         → config, harness (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
 assistant            → config, connector, engine-host, engine-local, harness, kernel, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
 app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, state
 eval-runner          → app-server, config, protocol, provider, state, tools
-cli                  → app-server, config, connector, engine-local, eval-runner, mcp, memory, ops, protocol, provider, state, tools, workspace
+cli                  → app-server, client, config, connector, engine-local, eval-runner, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
 <!-- crate-graph:end -->
 

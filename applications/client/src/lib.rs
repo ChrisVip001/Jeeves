@@ -160,11 +160,11 @@ type PendingMap = HashMap<i32, oneshot::Sender<std::result::Result<Value, RpcCal
 
 /// Spawns `jeeves app-server` over stdio NDJSON.
 pub struct StdioRuntimeClient {
-    stdin: Mutex<tokio::process::ChildStdin>,
+    stdin: Mutex<Option<tokio::process::ChildStdin>>,
     pending: Arc<Mutex<PendingMap>>,
     next_id: AtomicI32,
     tx: broadcast::Sender<ServerNotification>,
-    _child: Mutex<Child>,
+    child: Mutex<Child>,
 }
 
 impl StdioRuntimeClient {
@@ -225,12 +225,21 @@ impl StdioRuntimeClient {
         });
 
         Ok(Arc::new(Self {
-            stdin: Mutex::new(stdin),
+            stdin: Mutex::new(Some(stdin)),
             pending,
             next_id: AtomicI32::new(1),
             tx,
-            _child: Mutex::new(child),
+            child: Mutex::new(child),
         }))
+    }
+
+    /// Closes the child's stdin and waits for it to exit: `jeeves app-server` treats end of
+    /// input as "stop", so its memory worker and MCP servers shut down cleanly instead of being
+    /// killed when this client is dropped.
+    pub async fn shutdown(&self) -> Result<()> {
+        self.stdin.lock().await.take();
+        self.child.lock().await.wait().await?;
+        Ok(())
     }
 }
 
@@ -256,7 +265,14 @@ impl RuntimeClient for StdioRuntimeClient {
             })?;
             line.push('\n');
             {
-                let mut stdin = self.stdin.lock().await;
+                let mut guard = self.stdin.lock().await;
+                let Some(stdin) = guard.as_mut() else {
+                    self.pending.lock().await.remove(&id);
+                    return Err(RpcCallError {
+                        code: codes::INTERNAL_ERROR,
+                        message: "app-server closed".into(),
+                    });
+                };
                 if let Err(e) = stdin.write_all(line.as_bytes()).await {
                     self.pending.lock().await.remove(&id);
                     return Err(RpcCallError {

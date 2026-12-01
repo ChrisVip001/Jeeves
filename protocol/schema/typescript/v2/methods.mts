@@ -73,6 +73,7 @@ export const METHODS = {
   TASK_RESUME: "task/resume",
   TASK_CANCEL: "task/cancel",
   TASK_GOAL_CONFIRM: "task/goal/confirm",
+  TASK_GOAL_SET: "task/goal/set",
   SESSION_LIST: "session/list",
   SESSION_PERMISSION_GET: "session/permission/get",
   SESSION_PERMISSION_SET: "session/permission/set",

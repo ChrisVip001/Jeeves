@@ -15,7 +15,7 @@
 
 | 调用 | 行为 |
 |---|---|
-| `jeeves` | 终端对话：进程内打开 Server，挂上记忆 worker，运行 `repl::run` |
+| `jeeves` | 终端对话：`repl::run` 经 stdio（`jeeves-client`）拉起 `jeeves app-server`，只说协议；与驾驶舱一样默认开启写文件并逐次审批，除非设置了 `JEEVES_WRITE` / `JEEVES_APPROVAL` |
 | `jeeves app-server` | stdio 上的 JSON-RPC；挂上记忆 worker 和调度器 |
 | `jeeves runtime` | `jeeves_ops::serve`（HTTP + SSE） |
 | `jeeves schedule acknowledge <name>` | 释放被中断的定时槽位；`schedule` 的其他形式一律拒绝（任务在 Runtime 内触发） |

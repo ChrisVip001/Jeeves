@@ -1,61 +1,133 @@
 //! Terminal conversation — the path bare `jeeves` takes.
 //!
-//! Holds the app-server's `Server` in-process (same process, state.db still opened
-//! exactly once), and runs the same `run_turn` the dashboard uses — terminal, web,
-//! and gateway share one brain, so behavior never forks.
+//! A protocol client like the web and desktop shells: it starts `jeeves app-server` as a child
+//! over stdio and speaks only JSON-RPC to it. The child owns state.db and the turn loop, so the
+//! terminal never opens the database itself and cannot drift from what the other shells see.
 //!
 //! No readline: line-based stdin suffices; arrow-key history is the shell's job.
 
 use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::Result;
-use jeeves_app_server::{EventSink, Frame, MAIN_SESSION, Server, main_session, submit_main};
-use jeeves_protocol::{RequestId, ServerNotification, TurnStartParams, TurnStartedNotification};
+use jeeves_client::{RuntimeClient, StdioRuntimeClient};
+use jeeves_protocol::{ServerNotification, TurnStartParams, TurnStartedNotification, methods};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, BufReader, Stdin};
+
+/// The long-lived conversation every shell shares.
+const MAIN_SESSION: &str = "jeeves-main";
+
+type Input = BufReader<Stdin>;
+
+/// The app-server child and the home it was started with.
+struct Runtime {
+    client: Arc<StdioRuntimeClient>,
+    home: PathBuf,
+}
+
+impl Runtime {
+    /// Starts `jeeves app-server` from this same executable. A person at the terminal gets the
+    /// interactive defaults the dashboard uses — file writes on, every write and command asks —
+    /// unless they set `JEEVES_WRITE` / `JEEVES_APPROVAL` themselves.
+    async fn spawn(home: &Path) -> Result<Self> {
+        let exe = std::env::current_exe()?;
+        let mut env = vec![("JEEVES_HOME".to_string(), home.display().to_string())];
+        for (key, value) in [("JEEVES_WRITE", "1"), ("JEEVES_APPROVAL", "on-request")] {
+            if std::env::var_os(key).is_none() {
+                env.push((key.to_string(), value.to_string()));
+            }
+        }
+        let client = StdioRuntimeClient::spawn(
+            &exe.display().to_string(),
+            &["app-server".into()],
+            None,
+            &env,
+        )
+        .await?;
+        Ok(Self {
+            client,
+            home: home.to_path_buf(),
+        })
+    }
+
+    async fn call<T: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: impl Serialize,
+    ) -> Result<T, String> {
+        let params = serde_json::to_value(params).map_err(|e| e.to_string())?;
+        let value = self
+            .client
+            .request(method, params)
+            .await
+            .map_err(|e| e.message)?;
+        serde_json::from_value(value).map_err(|e| format!("unexpected {method} reply: {e}"))
+    }
+}
 
 const HELP: &str = "\nCommands:\n  /memory [term]  see what was remembered recently (with a term: search it)\n  /compact [focus] fold earlier turns into the summary now (the last two turns stay in context)\n  /quit          quit (/exit works too)\nAny other input is sent to Jeeves as a message.\n/goal <condition>   set a goal (it auto-continues while unmet); /goal clear removes it\n/model          see the configured models; /model use <name> switches; /model add <name> <provider> [model] [--env VAR] [--vision] adds one\n/cwd [path]     show or set this session's working directory (/cwd clear clears it); relative paths resolve against it\n/route          see the model routing table; /route auto|fixed switches mode; /route set <tier> <profile> edits the mapping";
 
-/// Enters the terminal conversation. Receives an already-assembled Server.
-pub async fn run(server: Server) -> Result<()> {
+/// Enters the terminal conversation against a freshly started app-server for `home`.
+pub async fn run(home: &Path) -> Result<()> {
+    let runtime = Runtime::spawn(home).await?;
+    let _: Value = runtime
+        .call(
+            methods::SESSION_CAPABILITIES,
+            json!({
+                "platform": "cli",
+                "transport": "stdio",
+                "clientVersion": env!("CARGO_PKG_VERSION"),
+                "protocolVersion": jeeves_protocol::PROTOCOL_VERSION,
+                "features": ["streaming", "approval"],
+            }),
+        )
+        .await
+        .map_err(anyhow::Error::msg)?;
+    let _: Value = runtime
+        .call(methods::SESSION_MAIN, json!({}))
+        .await
+        .map_err(anyhow::Error::msg)?;
+
     println!("Jeeves — your personal assistant. /help for commands, /quit to leave.");
     println!();
 
     let session_id = MAIN_SESSION;
-    let (sink, _) = EventSink::channel();
-    main_session(&server, &sink)
-        .await
-        .map_err(|e| anyhow::anyhow!(e.message))?;
-    let mut cwd: Option<std::path::PathBuf> = None;
-    let mut stdin = tokio::io::BufReader::new(tokio::io::stdin());
+    let mut cwd: Option<PathBuf> = None;
+    let mut stdin = BufReader::new(tokio::io::stdin());
     let mut line = String::new();
 
     loop {
         print!("you> ");
         std::io::stdout().flush()?;
         line.clear();
-        if tokio::io::AsyncBufReadExt::read_line(&mut stdin, &mut line).await? == 0 {
+        if stdin.read_line(&mut line).await? == 0 {
             break;
         }
-        let input = line.trim();
+        let input = line.trim().to_string();
         if input.is_empty() {
             continue;
         }
 
-        match input {
+        match input.as_str() {
             "/quit" | "/exit" | "/q" => break,
             "/help" => println!("{HELP}"),
-            s if s.starts_with("/memory") => show_memory(&server, s).await,
-            s if s.starts_with("/compact") => compact(&server, session_id, s).await,
-            s if s.starts_with("/goal") => set_goal(&server, session_id, s).await,
+            s if s.starts_with("/memory") => show_memory(&runtime, s).await,
+            s if s.starts_with("/compact") => compact(&runtime, session_id, s).await,
+            s if s.starts_with("/goal") => set_goal(&runtime, session_id, s).await,
             s if s.starts_with("/cwd") => cwd = set_cwd(cwd, s),
-            s if s.starts_with("/model") => models(&server, s),
-            s if s.starts_with("/route") => route_cmd(&server, s),
+            s if s.starts_with("/model") => models(&runtime, s).await,
+            s if s.starts_with("/route") => route_cmd(&runtime, s).await,
             s if s.starts_with('/') => {
                 println!("Unknown command {s}. /help lists them.");
             }
-            message => chat_turn(&server, session_id, cwd.as_ref(), message).await,
+            message => chat_turn(&runtime, &mut stdin, session_id, cwd.as_ref(), message).await,
         }
     }
-    server.stop_memory_worker().await;
+    runtime.client.shutdown().await?;
     println!("Bye.");
     Ok(())
 }
@@ -95,53 +167,49 @@ fn set_cwd(cwd: Option<std::path::PathBuf>, input: &str) -> Option<std::path::Pa
 ///
 /// Same discipline as `/model`: **only humans reach here**. Routing is server-side
 /// policy; the model has no model-switching tool; a human pin (profile) wins.
-fn route_cmd(server: &Server, input: &str) {
-    use jeeves_config::routes::{self, RouteFile, RouteMode, TIERS};
+async fn route_cmd(runtime: &Runtime, input: &str) {
+    use jeeves_config::routes::{TIERS, routes_path};
+    use jeeves_protocol::{ModelProfilesResponse, ModelRoutesResponse, ModelRoutesSaveParams};
 
-    let home = server.settings().home;
-    let mut table: RouteFile = routes::load_routes(&home);
+    let path = routes_path(&runtime.home);
+    let table: ModelRoutesResponse = match runtime.call(methods::MODEL_ROUTES, json!({})).await {
+        Ok(table) => table,
+        Err(why) => {
+            println!("Could not read the routing table: {why}");
+            return;
+        }
+    };
     let rest: Vec<&str> = input.split_whitespace().collect();
 
     match rest.get(1).copied() {
         None => {
-            println!(
-                "Mode: {} ({})",
-                match table.mode {
-                    RouteMode::Auto => "auto",
-                    RouteMode::Fixed => "fixed",
-                },
-                routes::routes_path(&home).display()
-            );
+            println!("Mode: {} ({})", table.mode, path.display());
             for tier in TIERS {
-                let mapped = table.routes.get(tier);
-                println!(
-                    "  {tier:<10} → {}",
-                    mapped.map(String::as_str).unwrap_or("(default chain)")
-                );
+                let mapped = table
+                    .routes
+                    .iter()
+                    .find(|route| route.tier == tier)
+                    .and_then(|route| route.profile_id.as_deref());
+                println!("  {tier:<10} → {}", mapped.unwrap_or("(default chain)"));
             }
             println!(
                 "Default chain: reasoning/fast → chat → active; change it with /route set <tier> <profile>."
             );
         }
-        Some("auto") | Some("fixed") => {
-            table.mode = if rest[1] == "auto" {
-                RouteMode::Auto
-            } else {
-                RouteMode::Fixed
+        Some(mode @ ("auto" | "fixed")) => {
+            let save = ModelRoutesSaveParams {
+                mode: mode.to_string(),
+                routes: table.routes,
             };
-            match routes::save_routes(&home, &table) {
-                Ok(()) => println!(
+            match runtime
+                .call::<ModelRoutesResponse>(methods::MODEL_ROUTES_SAVE, save)
+                .await
+            {
+                Ok(saved) => println!(
                     "Switched to {} — re-read every turn, effective immediately.",
-                    if table.mode == RouteMode::Auto {
-                        "auto"
-                    } else {
-                        "fixed"
-                    }
+                    saved.mode
                 ),
-                Err(why) => println!(
-                    "Could not write {}: {why}",
-                    routes::routes_path(&home).display()
-                ),
+                Err(why) => println!("Could not write {}: {why}", path.display()),
             }
         }
         Some("set") => {
@@ -154,22 +222,36 @@ fn route_cmd(server: &Server, input: &str) {
                 println!("There are only three tiers: fast / chat / reasoning.");
                 return;
             }
-            let models = jeeves_config::models::load_models(&home);
-            if jeeves_config::models::find(&models, profile_id).is_none() {
+            let known = runtime
+                .call::<ModelProfilesResponse>(methods::MODEL_PROFILES, json!({}))
+                .await
+                .map(|r| r.profiles.iter().any(|p| p.id == profile_id))
+                .unwrap_or(false);
+            if !known {
                 println!("There is no model profile named '{profile_id}' — /model lists them.");
                 return;
             }
-            table
+            let mut routes: Vec<_> = table
                 .routes
-                .insert(tier.to_string(), profile_id.to_string());
-            match routes::save_routes(&home, &table) {
-                Ok(()) => {
+                .into_iter()
+                .filter(|route| route.tier != tier)
+                .collect();
+            routes.push(jeeves_protocol::TierRoute {
+                tier: tier.to_string(),
+                profile_id: Some(profile_id.to_string()),
+            });
+            let save = ModelRoutesSaveParams {
+                mode: table.mode,
+                routes,
+            };
+            match runtime
+                .call::<ModelRoutesResponse>(methods::MODEL_ROUTES_SAVE, save)
+                .await
+            {
+                Ok(_) => {
                     println!("{tier} → {profile_id} (re-read every turn, effective immediately)")
                 }
-                Err(why) => println!(
-                    "Could not write {}: {why}",
-                    routes::routes_path(&home).display()
-                ),
+                Err(why) => println!("Could not write {}: {why}", path.display()),
             }
         }
         Some(other) => {
@@ -184,13 +266,20 @@ fn route_cmd(server: &Server, input: &str) {
 ///
 /// Same discipline as `/goal`: **only humans reach here**. The model has no
 /// `model/*` tools or keys — if it could rewire Jeeves's provider, it could rehome itself.
-fn models(server: &Server, input: &str) {
+async fn models(runtime: &Runtime, input: &str) {
     let rest: Vec<&str> = input.split_whitespace().collect();
     let sub = rest.get(1).copied().unwrap_or("list");
 
     match sub {
         "list" | "ls" => {
-            let response = server.model_profiles();
+            let response: jeeves_protocol::ModelProfilesResponse =
+                match runtime.call(methods::MODEL_PROFILES, json!({})).await {
+                    Ok(response) => response,
+                    Err(why) => {
+                        println!("Could not read the model profiles: {why}");
+                        return;
+                    }
+                };
             if response.profiles.is_empty() {
                 println!(
                     "No model is configured yet. Add one with /model add <name> <provider> [model] [--env VAR];\n                     then /model ls and /model use <name> to switch. model/list shows every provider id (including \
@@ -220,18 +309,23 @@ fn models(server: &Server, input: &str) {
                 println!("Usage: /model use <name>");
                 return;
             };
-            match server.model_save(jeeves_protocol::ModelSaveParams {
-                id: id.to_string(),
-                provider: None,
-                model: None,
-                small_model: None,
-                base_url: None,
-                api_key: None,
-                key_env: None,
-                vision: None,
-                capabilities: None,
-                make_active: Some(true),
-            }) {
+            match save_model(
+                runtime,
+                jeeves_protocol::ModelSaveParams {
+                    id: id.to_string(),
+                    provider: None,
+                    model: None,
+                    small_model: None,
+                    base_url: None,
+                    api_key: None,
+                    key_env: None,
+                    vision: None,
+                    capabilities: None,
+                    make_active: Some(true),
+                },
+            )
+            .await
+            {
                 Ok(response) => println!(
                     "Switched to {} ({}).",
                     response.id,
@@ -296,18 +390,23 @@ fn models(server: &Server, input: &str) {
                     }
                 }
             }
-            match server.model_save(jeeves_protocol::ModelSaveParams {
-                id,
-                provider,
-                model,
-                small_model: None,
-                base_url,
-                api_key,
-                key_env,
-                vision,
-                capabilities: None,
-                make_active: Some(true),
-            }) {
+            match save_model(
+                runtime,
+                jeeves_protocol::ModelSaveParams {
+                    id,
+                    provider,
+                    model,
+                    small_model: None,
+                    base_url,
+                    api_key,
+                    key_env,
+                    vision,
+                    capabilities: None,
+                    make_active: Some(true),
+                },
+            )
+            .await
+            {
                 Ok(response) => println!(
                     "Saved {} ({}), now in effect. The key is stored in: {}\n\
                      (keychain = the system keychain; file = plaintext fallback, see limitations)",
@@ -326,7 +425,11 @@ fn models(server: &Server, input: &str) {
                 println!("Usage: /model rm <name>");
                 return;
             };
-            match server.model_remove(jeeves_protocol::ModelRemoveParams { id: id.to_string() }) {
+            let remove = jeeves_protocol::ModelRemoveParams { id: id.to_string() };
+            match runtime
+                .call::<jeeves_protocol::ModelRemoveResponse>(methods::MODEL_REMOVE, remove)
+                .await
+            {
                 Ok(response) if response.removed => println!("Deleted {id}."),
                 Ok(_) => println!("There is no profile named {id}."),
                 Err(why) => println!("Could not remove the profile cleanly: {why}"),
@@ -339,6 +442,13 @@ fn models(server: &Server, input: &str) {
     }
 }
 
+async fn save_model(
+    runtime: &Runtime,
+    params: jeeves_protocol::ModelSaveParams,
+) -> Result<jeeves_protocol::ModelSaveResponse, String> {
+    runtime.call(methods::MODEL_SAVE, params).await
+}
+
 /// `/goal <condition>` attaches the condition to this session's task (creating the task if
 /// there is none); `/goal clear` (or bare `/goal`) takes it off, and the task stays behind as a
 /// single-turn one.
@@ -347,21 +457,29 @@ fn models(server: &Server, input: &str) {
 /// assigning itself work" isn't forbidden here — it simply doesn't exist. There is no separate
 /// goal record any more (0.17): the condition is a column on the task row, so the card and the
 /// loop read exactly what this command wrote.
-async fn set_goal(server: &Server, session_id: &str, input: &str) {
+async fn set_goal(runtime: &Runtime, session_id: &str, input: &str) {
     let condition = input.trim_start_matches("/goal").trim();
     let cleared = condition.is_empty() || condition.eq_ignore_ascii_case("clear");
-    let row = server
-        .set_task_goal(session_id, (!cleared).then_some(condition))
-        .await;
+    let params = jeeves_protocol::TaskGoalSetParams {
+        session_id: session_id.to_string(),
+        condition: (!cleared).then(|| condition.to_string()),
+    };
+    let row: jeeves_protocol::TaskGoalSetResponse =
+        match runtime.call(methods::TASK_GOAL_SET, params).await {
+            Ok(row) => row,
+            Err(why) => {
+                println!("Could not change the goal: {why}");
+                return;
+            }
+        };
 
-    let Some(row) = row.filter(|row| row.goal_condition.is_some()) else {
+    let Some(goal) = row.goal_condition else {
         println!("Goal cleared (this session has no goal now).");
         return;
     };
     println!(
-        "Goal set: {}\n(up to {} automatic continuations; the reason it stops is printed here every time;\n  /goal clear removes it at any point)",
-        row.goal_condition.unwrap_or_default(),
-        row.max_rounds
+        "Goal set: {goal}\n(up to {} automatic continuations; the reason it stops is printed here every time;\n  /goal clear removes it at any point)",
+        row.max_rounds.unwrap_or_default()
     );
 }
 
@@ -369,7 +487,11 @@ async fn set_goal(server: &Server, session_id: &str, input: &str) {
 ///
 /// Ambiguous answers (empty line, mashing keys) all count as refusal — same rule
 /// as the whole approval mechanism: only one source of yes, an explicit "yes".
-async fn ask_approval(server: &Server, ask: jeeves_protocol::ApprovalRequestedNotification) {
+async fn ask_approval(
+    runtime: &Runtime,
+    stdin: &mut Input,
+    ask: jeeves_protocol::ApprovalRequestedNotification,
+) {
     println!("…needs approval: {}", ask.args_preview);
     println!("  why it asks: {}", ask.reason);
     print!(
@@ -377,9 +499,8 @@ async fn ask_approval(server: &Server, ask: jeeves_protocol::ApprovalRequestedNo
     );
     std::io::stdout().flush().ok();
 
-    let mut stdin = tokio::io::BufReader::new(tokio::io::stdin());
     let mut line = String::new();
-    let _ = tokio::io::AsyncBufReadExt::read_line(&mut stdin, &mut line).await;
+    let _ = stdin.read_line(&mut line).await;
     let answer = line.trim().to_lowercase();
     let approved = matches!(
         answer.as_str(),
@@ -391,7 +512,24 @@ async fn ask_approval(server: &Server, ask: jeeves_protocol::ApprovalRequestedNo
         _ => jeeves_protocol::RememberScope::Once,
     };
 
-    let accepted = server.answer_approval(&ask.turn_id, &ask.request_id, approved, remember);
+    let answer = jeeves_protocol::ApprovalRespondParams {
+        turn_id: ask.turn_id.clone(),
+        request_id: ask.request_id.clone(),
+        approved,
+        remember,
+        version: Some(ask.version),
+        actor: None,
+    };
+    let accepted = match runtime
+        .call::<jeeves_protocol::ApprovalRespondResponse>(methods::APPROVAL_RESPOND, answer)
+        .await
+    {
+        Ok(response) => response.accepted,
+        Err(why) => {
+            println!("…the answer was not delivered: {why}");
+            return;
+        }
+    };
     if !accepted {
         println!("…that question has expired (the turn is no longer waiting)");
     } else if approved {
@@ -410,12 +548,12 @@ async fn ask_approval(server: &Server, ask: jeeves_protocol::ApprovalRequestedNo
 
 /// One chat turn: stream-render text; gate and tool activity each get a small line.
 async fn chat_turn(
-    server: &Server,
+    runtime: &Runtime,
+    stdin: &mut Input,
     session_id: &str,
-    cwd: Option<&std::path::PathBuf>,
+    cwd: Option<&PathBuf>,
     message: &str,
 ) {
-    let (sink, mut rx) = EventSink::channel();
     let params = TurnStartParams {
         session_id: Some(session_id.to_string()),
         request_id: None,
@@ -425,18 +563,36 @@ async fn chat_turn(
         attachments: None,
         tier: None,
     };
-    let task_server = server.clone();
-    let task = tokio::spawn(async move {
-        submit_main(&task_server, params, RequestId::Number(0), &sink).await
+    let mut notes = runtime.client.subscribe();
+    let client = Arc::clone(&runtime.client);
+    let mut turn = tokio::spawn(async move {
+        let params = serde_json::to_value(params).unwrap_or_default();
+        client.request(methods::TURN_START, params).await
     });
 
     let mut streamed = 0usize;
+    use tokio::sync::broadcast::error::{RecvError, TryRecvError};
+    let mut outcome = None;
     loop {
-        let Some(frame) = rx.recv().await else {
-            break;
-        };
-        let Frame::Notification(notification) = frame else {
-            continue;
+        let notification = if outcome.is_some() {
+            match notes.try_recv() {
+                Ok(note) => note,
+                Err(TryRecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        } else {
+            tokio::select! {
+                biased;
+                note = notes.recv() => match note {
+                    Ok(note) => note,
+                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Closed) => break,
+                },
+                done = &mut turn => {
+                    outcome = Some(done);
+                    continue;
+                }
+            }
         };
         match notification {
             ServerNotification::TextDelta(delta) => {
@@ -447,7 +603,7 @@ async fn chat_turn(
             ServerNotification::TurnStarted(TurnStartedNotification { .. }) => {}
             ServerNotification::ApprovalRequested(ask) => {
                 end_streamed_line(&mut streamed);
-                ask_approval(server, ask).await;
+                ask_approval(runtime, stdin, ask).await;
             }
             ServerNotification::GoalRound(round) => {
                 end_streamed_line(&mut streamed);
@@ -574,8 +730,14 @@ async fn chat_turn(
         }
     }
 
-    if let Err(error) = task.await.expect("a turn task must not panic") {
-        println!("Something went wrong: {}", error.message);
+    let outcome = match outcome {
+        Some(outcome) => outcome,
+        None => turn.await,
+    };
+    match outcome {
+        Ok(Err(error)) => println!("Something went wrong: {}", error.message),
+        Err(error) => println!("Something went wrong: {error}"),
+        Ok(Ok(_)) => {}
     }
     println!();
 }
@@ -588,20 +750,20 @@ fn end_streamed_line(streamed: &mut usize) {
     }
 }
 
-/// `/memory [word]`: no word lists recent ones; a word searches (facts + episodes).
 /// `/compact [focus]` — fold the older turns in **now**.
 ///
-/// The same body the dashboard's button uses (`memory_center::compact_session`): a second
-/// implementation would drift, and "compacted here but not there" is exactly the kind of
-/// difference nobody reports until a long session is already broken.
-async fn compact(server: &Server, session_id: &str, input: &str) {
+/// The same `session/compact` the dashboard's button sends: a second implementation would
+/// drift, and "compacted here but not there" is exactly the kind of difference nobody reports
+/// until a long session is already broken.
+async fn compact(runtime: &Runtime, session_id: &str, input: &str) {
     let focus = input.trim_start_matches("/compact").trim();
-    match jeeves_app_server::memory_center::compact_session(
-        server,
-        session_id,
-        (!focus.is_empty()).then_some(focus),
-    )
-    .await
+    let params = jeeves_protocol::SessionCompactParams {
+        session_id: session_id.to_string(),
+        focus: (!focus.is_empty()).then(|| focus.to_string()),
+    };
+    match runtime
+        .call::<jeeves_protocol::SessionCompactResponse>(methods::SESSION_COMPACT, params)
+        .await
     {
         Ok(answer) if answer.covered_turns == 0 => {
             println!("Nothing older to fold — the summary is caught up.")
@@ -610,24 +772,46 @@ async fn compact(server: &Server, session_id: &str, input: &str) {
             "Compacted: the summary now covers {} turns (about {} tokens).",
             answer.covered_turns, answer.summary_tokens
         ),
-        Err(error) => println!("Compaction failed: {}", error.message),
+        Err(error) => println!("Compaction failed: {error}"),
     }
 }
 
-async fn show_memory(server: &Server, input: &str) {
+/// `/memory [word]`: no word lists the ten newest facts and five newest episodes; a word
+/// searches both (five facts, and the episode hits the server returns).
+async fn show_memory(runtime: &Runtime, input: &str) {
+    use jeeves_protocol::{MemoryListEpisodesResponse, MemoryListResponse, MemorySearchResponse};
+
     let query = input.trim_start_matches("/memory").trim();
-    let facts = if query.is_empty() {
-        server.facts().recent(10, 0).await
-    } else {
-        server.facts().search(query, 5).await
-    };
-    let episodes = if query.is_empty() {
-        server.episodes().recent(5).await
-    } else {
-        server.episodes().search(query, 3).await
+    let found: Result<(Vec<jeeves_protocol::Fact>, Vec<jeeves_protocol::Episode>), String> =
+        if query.is_empty() {
+            let facts = runtime
+                .call::<MemoryListResponse>(methods::MEMORY_LIST, json!({"limit": 10}))
+                .await;
+            let episodes = runtime
+                .call::<MemoryListEpisodesResponse>(
+                    methods::MEMORY_LIST_EPISODES,
+                    json!({"limit": 5}),
+                )
+                .await;
+            facts.and_then(|f| episodes.map(|e| (f.data, e.data)))
+        } else {
+            runtime
+                .call::<MemorySearchResponse>(
+                    methods::MEMORY_SEARCH,
+                    json!({"query": query, "topK": 5}),
+                )
+                .await
+                .map(|r| (r.facts, r.episodes))
+        };
+    let (facts, episodes) = match found {
+        Ok(found) => found,
+        Err(error) => {
+            println!("Could not read memory: {error}");
+            return;
+        }
     };
 
-    if facts.as_ref().is_ok_and(Vec::is_empty) && episodes.as_ref().is_ok_and(Vec::is_empty) {
+    if facts.is_empty() && episodes.is_empty() {
         println!(
             "Memory{} is still empty. Tell Jeeves something about yourself and it will remember (state.db lives in the home directory).",
             if query.is_empty() {
@@ -638,14 +822,6 @@ async fn show_memory(server: &Server, input: &str) {
         );
         return;
     }
-    let facts = facts.unwrap_or_else(|error| {
-        eprintln!("Could not read memory facts: {error}");
-        Vec::new()
-    });
-    let episodes = episodes.unwrap_or_else(|error| {
-        eprintln!("Could not read memory episodes: {error}");
-        Vec::new()
-    });
     for fact in &facts {
         println!(
             "- **{}**: {}（{}）",

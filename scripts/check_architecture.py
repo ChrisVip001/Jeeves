@@ -43,12 +43,13 @@ PRODUCTION = {
     "harness": ("config", "kernel", "loop", "memory", "protocol", "provider", "runtime", "state", "tools", "verification"),
     "packs": ("verification",),
     "research-pack": ("kernel", "protocol", "state", "tools", "verification", "workspace"),
-    "ops": ("channels", "config", "connector", "mcp", "memory", "protocol"),
-    "channels": ("config", "protocol"),
+    "ops": ("channels", "client", "config", "connector", "mcp", "memory", "protocol"),
+    "client": ("protocol",),
+    "channels": ("client", "config", "protocol"),
     "engine-local": ("config", "kernel", "harness", "loop", "mcp", "provider", "research-pack", "runtime", "state", "tools", "verification"),
     "app-server": ("assistant", "config", "engine-host", "mcp", "memory", "protocol", "state"),
     "eval-runner": ("app-server", "config", "protocol", "provider", "state", "tools"),
-    "cli": ("app-server", "config", "connector", "engine-local", "eval-runner", "mcp", "memory", "ops", "protocol", "provider", "state", "tools", "workspace"),
+    "cli": ("app-server", "client", "config", "connector", "engine-local", "eval-runner", "mcp", "memory", "ops", "protocol", "provider", "state", "tools", "workspace"),
 }
 TEST_ONLY = {"loop": ("state", "tools"), "eval-runner": ("memory",)}
 errors: list[str] = []

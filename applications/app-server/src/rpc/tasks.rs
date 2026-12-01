@@ -128,6 +128,17 @@ pub(super) async fn route(
             let p: jeeves_protocol::TaskGoalConfirmParams = parse(params, method)?;
             respond(jeeves_engine_host::workbench::task::confirm_goal(server, sink, p).await?)
         }
+        methods::TASK_GOAL_SET => {
+            let p: jeeves_protocol::TaskGoalSetParams = parse(params, method)?;
+            let row = server
+                .set_task_goal(&p.session_id, p.condition.as_deref())
+                .await;
+            respond(jeeves_protocol::TaskGoalSetResponse {
+                task_id: row.as_ref().map(|r| r.id.clone()),
+                goal_condition: row.as_ref().and_then(|r| r.goal_condition.clone()),
+                max_rounds: row.map(|r| r.max_rounds),
+            })
+        }
         methods::TASK_CANCEL => {
             let p: TaskActionParams = parse(params, method)?;
             respond(jeeves_engine_host::workbench::task::cancel(server, sink, p).await?)

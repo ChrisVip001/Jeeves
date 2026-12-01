@@ -7908,6 +7908,51 @@
       "title": "TaskGoalConfirmParams",
       "type": "object"
     },
+    "TaskGoalSetParams": {
+      "description": "`task/goal/set`: a person sets or clears the goal on the session's active task. A condition with no active task creates one; `None` (or blank text) clears the goal and keeps the task. Like `task/goal/confirm`, only a human control reaches this — the model has no route to it.",
+      "properties": {
+        "condition": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "title": "TaskGoalSetParams",
+      "type": "object"
+    },
+    "TaskGoalSetResponse": {
+      "description": "The active task as the ledger now reads it; every field is absent when the session has none.",
+      "properties": {
+        "goalCondition": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "maxRounds": {
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "taskId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "title": "TaskGoalSetResponse",
+      "type": "object"
+    },
     "TaskInputView": {
       "properties": {
         "conditionId": {

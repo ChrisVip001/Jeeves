@@ -1,7 +1,7 @@
 //! Platform-agnostic bridge connecting channel adapters to the Jeeves Runtime.
 use crate::approvals::{ApprovalAnswer, ApprovalOrigin};
-use crate::runtime_client::{RpcCallError, RuntimeClient};
 use anyhow::Result;
+use jeeves_client::{RpcCallError, RuntimeClient};
 use jeeves_protocol::{
     ApprovalPendingResponse, ApprovalRequestedNotification, ApprovalRespondParams,
     ApprovalRespondResponse, ChannelNotice, ChannelNoticeAck, ChannelNoticeClaim,

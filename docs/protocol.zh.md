@@ -167,9 +167,11 @@ turnStarted → retry* → textDelta* → toolStarted → toolDelta* → toolCom
 
 ## 客户端
 
-* TypeScript：`applications/channels/src/runtime_client.rs`（`StdioTransport` + `JeevesClient`，
-  通知按判别式 `type` 分发）。
-* 终端 REPL 在进程内走同一套方法；驾驶舱通过 HTTP 接入（路由见 `jeeves-ops/src/lib.rs`）。
+* Rust：`jeeves-client`（`applications/client/src/lib.rs`）—— `StdioRuntimeClient` 拉起
+  `jeeves app-server`，`HttpRuntimeClient` 连 `jeeves-ops`；通知按判别式 `type` 分发。聊天渠道和终端 REPL 都用它。
+* 终端 REPL 是 stdio 客户端：裸 `jeeves` 以子进程启动 `jeeves app-server`，把 `/model`、`/route`、`/memory`、
+  `/compact`、`/goal` 和聊天回合都作为协议调用发出（`/goal` 用 `task/goal/set {sessionId, condition?}`）。
+  驾驶舱通过 HTTP 接入同一套方法（路由见 `jeeves-ops/src/lib.rs`）。
 
 ## 独立任务执行
 
