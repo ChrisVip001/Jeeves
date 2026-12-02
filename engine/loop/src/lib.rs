@@ -544,6 +544,7 @@ async fn run_inner(
     let mut continuations = 0u32;
     let mut continued_reply = String::new();
     let mut empty_nudged = false;
+    let mut final_check_revisions = None;
     let stop_detail = 'round: loop {
         let iteration = iterations.saturating_add(1);
         if turn
@@ -573,7 +574,11 @@ async fn run_inner(
         }
 
         if let Some(steering) = &turn.steering {
-            messages.extend(steered_messages(steering));
+            let steered = steered_messages(steering);
+            if !steered.is_empty() {
+                final_check_revisions = None;
+            }
+            messages.extend(steered);
         }
 
         let spent = usage
@@ -584,6 +589,13 @@ async fn run_inner(
             Some(read) => read().await?,
             None => Vec::new(),
         };
+        if final_check_revisions
+            .as_ref()
+            .is_some_and(|seen| seen != &revisions)
+        {
+            final_check_revisions = None;
+        }
+        let finalizing = final_check_revisions.is_some();
         let revision_message = (!revisions.is_empty()).then(|| Message::user_text(format!(
             "Owner revisions to this assignment, oldest first. Later instructions supersede earlier ones where they conflict.\n{}",
             serde_json::to_string(&revisions).expect("strings serialize")
@@ -595,7 +607,7 @@ async fn run_inner(
             &turn.tool_result_budget,
             &turn.operations.session_id,
         );
-        let mut projected = trim.trimmed > 0 || revision_message.is_some();
+        let mut projected = trim.trimmed > 0 || revision_message.is_some() || finalizing;
         let revision_tokens =
             jeeves_provider::tokens::estimate_messages(revision_message.as_slice());
         if let Some(compacted) = context_budget
@@ -612,7 +624,11 @@ async fn run_inner(
             request_messages = compacted;
             projected = true;
         }
-        let mut schemas = turn.operations.gateway.schemas();
+        let mut schemas = if finalizing {
+            Vec::new()
+        } else {
+            turn.operations.gateway.schemas()
+        };
         let next_input = if projected {
             token_cache.messages(&request_messages)
                 + revision_tokens
@@ -719,7 +735,11 @@ async fn run_inner(
             continued_reply.clear();
             continue;
         }
-        let tools_allowed = !out_of_tokens && response.stop_reason != StopReason::MaxTokens;
+        if finalizing && steering_pending(&turn) {
+            continue;
+        }
+        let tools_allowed =
+            !finalizing && !out_of_tokens && response.stop_reason != StopReason::MaxTokens;
         if tools_allowed && let Some(check) = response_check.as_deref_mut() {
             let remaining = token_ceiling.map(|cap| {
                 cap.saturating_sub(
@@ -796,11 +816,11 @@ async fn run_inner(
         {
             continue;
         }
-        let silent = tools_allowed
-            && uses.is_empty()
-            && response.stop_reason == StopReason::EndTurn
-            && continued_reply.trim().is_empty()
-            && response.text().trim().is_empty();
+        let silent =
+            (tools_allowed && uses.is_empty() && response.stop_reason == StopReason::EndTurn
+                || finalizing && !out_of_tokens && !cut_off)
+                && continued_reply.trim().is_empty()
+                && response.text().trim().is_empty();
         if silent && !empty_nudged {
             empty_nudged = true;
             eprintln!("(jeeves) the model ended its turn with no text; asking it once to answer");
@@ -830,7 +850,11 @@ async fn run_inner(
                 format!("{continued_reply}{}", response.text())
             };
             return Ok(LoopResult {
-                stop_reason: response.stop_reason,
+                stop_reason: if finalizing && response.stop_reason == StopReason::ToolUse {
+                    StopReason::EndTurn
+                } else {
+                    response.stop_reason
+                },
                 token_budget_reached: out_of_tokens,
                 stop_detail: None,
                 round_id: round_id.clone(),
@@ -1133,58 +1157,73 @@ async fn run_inner(
             });
         }
 
-        if let Some(check) = &completion
+        let settled = &tool_calls[settled_from..];
+        let workspace_check = completion
+            .as_ref()
+            .filter(|_| settled.iter().any(dispatch::can_change_workspace));
+        let final_check = completion.is_none()
+            && !answer_guarded
+            && response_check.is_none()
+            && turn.resume.is_none()
+            && settled.last().is_some_and(dispatch::passed_final_command);
+        if (workspace_check.is_some() || final_check)
             && durable_batch
-            && tool_calls[settled_from..]
-                .iter()
-                .any(dispatch::can_change_workspace)
-            && tool_calls[settled_from..].iter().all(|call| call.success)
+            && settled.iter().all(|call| call.success)
             && !tool_calls.iter().any(dispatch::started_background_command)
             && !steering_pending(&turn)
         {
-            let verified = match &turn.interrupt {
-                Some(cancel) => tokio::select! {
-                    biased;
-                    _ = cancel.wait() => continue 'round,
-                    verified = check() => verified,
-                },
-                None => check().await,
-            };
-            if verified
-                && !steering_pending(&turn)
-                && !turn
-                    .interrupt
-                    .as_ref()
-                    .is_some_and(|cancel| cancel.is_cancelled())
-            {
-                if let Some(read) = &turn.revisions
-                    && revisions != read().await?
-                {
-                    continue 'round;
+            if let Some(check) = workspace_check {
+                let verified = match &turn.interrupt {
+                    Some(cancel) => tokio::select! {
+                        biased;
+                        _ = cancel.wait() => continue 'round,
+                        verified = check() => verified,
+                    },
+                    None => check().await,
+                };
+                if verified {
+                    if let Some(read) = &turn.revisions
+                        && revisions != read().await?
+                    {
+                        continue 'round;
+                    }
+                    if steering_pending(&turn)
+                        || turn
+                            .interrupt
+                            .as_ref()
+                            .is_some_and(|cancel| cancel.is_cancelled())
+                    {
+                        continue 'round;
+                    }
+                    let reply = "The workspace passed its configured acceptance check.".to_owned();
+                    eprintln!("(jeeves) workspace acceptance passed after a settled tool batch");
+                    messages.push(Message {
+                        role: Role::Assistant,
+                        content: vec![ContentBlock::Text {
+                            text: reply.clone(),
+                        }],
+                    });
+                    return Ok(LoopResult {
+                        round_id: round_id.clone(),
+                        stop_reason: StopReason::EndTurn,
+                        token_budget_reached: false,
+                        stop_detail: None,
+                        reply,
+                        tool_calls,
+                        iterations: iteration,
+                        usage,
+                        messages,
+                        interrupted: false,
+                        guard: GuardReport::close(&guard),
+                        estimated_input_tokens: last_estimate,
+                        observed_input_tokens: last_observed,
+                    });
                 }
-                let reply = "The workspace passed its configured acceptance check.".to_owned();
-                eprintln!("(jeeves) workspace acceptance passed after a settled tool batch");
-                messages.push(Message {
-                    role: Role::Assistant,
-                    content: vec![ContentBlock::Text {
-                        text: reply.clone(),
-                    }],
-                });
-                return Ok(LoopResult {
-                    round_id: round_id.clone(),
-                    stop_reason: StopReason::EndTurn,
-                    token_budget_reached: false,
-                    stop_detail: None,
-                    reply,
-                    tool_calls,
-                    iterations: iteration,
-                    usage,
-                    messages,
-                    interrupted: false,
-                    guard: GuardReport::close(&guard),
-                    estimated_input_tokens: last_estimate,
-                    observed_input_tokens: last_observed,
-                });
+            } else {
+                final_check_revisions = Some(revisions);
+                eprintln!(
+                    "(jeeves) final verification command passed; opening a reply without tools"
+                );
             }
         }
 

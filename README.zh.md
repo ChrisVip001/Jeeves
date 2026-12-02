@@ -91,7 +91,7 @@ just desktop-open      # 已运行时回到原窗口
 | `todo_write` | 维护一张每轮重新注入的待办清单 |
 | `write_file` / `edit` | 写文本文件 / 一次唯一匹配替换（容忍行尾符、引号和行尾空格的差异）；`JEEVES_WRITE=1` 才开，范围限于会话工作目录加 `JEEVES_EXEC_WRITABLE_ROOTS` |
 | `apply_patch` | 按补丁跨文件修改，全中才落盘；与 `write_file` 同一范围与审批 |
-| `run_command` | `JEEVES_EXEC=1` 时开放带沙箱和放行表的 shell 命令，可配置[前台时限](docs/configuration.zh.md) |
+| `run_command` | `JEEVES_EXEC=1` 时开放带沙箱和放行表的 shell 命令，可配置[前台时限](docs/configuration.zh.md)，也可作为[最终验证](docs/internals/04-tools.zh.md#run_command) |
 | `delegate_task` | 把自成一体的活交给子代理；`JEEVES_DELEGATE=1` 才开 |
 | `browser_observe` / `browser_act` / `browser_batch` | 可选任务浏览器，单次确认、人工接管与有界多步动作；需要安装浏览器组件 |
 | `computer_observe` / `computer_act` | 在人为此任务选定的桌面窗口里观察与操作（[Mac 窗口控制](docs/operations.zh.md#mac-桌面应用)） |

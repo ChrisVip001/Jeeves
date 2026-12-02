@@ -200,6 +200,8 @@ Output over 8000 characters is replaced by a stub of whole head and tail lines; 
 `<home>/spill/<date>/command-<time>-<pid>.txt` and the stub names the path. A failed spill leaves the stub without a path.
 The same stub logic serves the in-turn tool-result budget ([configuration.md](../configuration.md#per-turn-tool-result-budget)).
 
+A foreground command can set `final_check: true` when only verification remains. When it is the last call in a successfully settled batch, a zero exit makes the next model request reply-only, with the command output available for the final answer. A failed or refused call keeps tools available. Configured acceptance checks take precedence, and new user input or a background command keeps the ordinary loop.
+
 ## Background jobs
 
 `run_command` with `background=true` passes the same gates, then `JobRegistry::spawn_guarded` starts the job and returns an id.

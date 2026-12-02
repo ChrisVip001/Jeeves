@@ -91,7 +91,7 @@ Tell Jeeves what you need in your own words — even if the request is still vag
 | `todo_write` | keep a per-session todo list, re-injected every turn |
 | `write_file` / `edit` | write a text file / one unique-match replacement (tolerates line-ending, quote and trailing-space drift); off unless `JEEVES_WRITE=1`, limited to the session's working directory plus `JEEVES_EXEC_WRITABLE_ROOTS` |
 | `apply_patch` | apply a patch across files, all or nothing; same boundary and approval as `write_file` |
-| `run_command` | sandboxed, allowlisted shell commands when `JEEVES_EXEC=1`, with an optional [foreground deadline](docs/configuration.md) |
+| `run_command` | sandboxed, allowlisted shell commands when `JEEVES_EXEC=1`, with an optional [foreground deadline](docs/configuration.md) and [final verification](docs/internals/04-tools.md#run_command) |
 | `delegate_task` | hand self-contained jobs to subagents; off unless `JEEVES_DELEGATE=1` |
 | `browser_observe` / `browser_act` / `browser_batch` | optional task browser with once-only approval, human takeover and bounded multi-step actions; needs the browser components installed |
 | `computer_observe` / `computer_act` | observe and act in the desktop window a person selected for this task ([Mac window controls](docs/operations.md#mac-desktop-app)) |

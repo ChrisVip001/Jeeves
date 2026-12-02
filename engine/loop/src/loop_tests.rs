@@ -241,6 +241,55 @@ async fn workspace_acceptance_can_end_only_after_a_successful_settled_mutation()
 }
 
 #[tokio::test]
+async fn only_a_settled_final_foreground_check_closes_tools_for_the_reply() {
+    for (approved, background, later_write, final_check, closes_tools) in [
+        (true, false, false, true, true),
+        (false, false, false, true, false),
+        (true, true, false, true, false),
+        (true, false, true, true, false),
+        (true, false, false, false, false),
+    ] {
+        let mut tools = jeeves_tools::ToolRegistry::new();
+        for name in ["run_command", "write_file"] {
+            tools.register_exclusive(jeeves_tools::Tool {
+                name: name.to_owned(),
+                description: "Fixture".into(),
+                input_schema: json!({"type":"object"}),
+                handler: Arc::new(move |_, _| {
+                    Box::pin(async move {
+                        anyhow::ensure!(approved, "approval denied");
+                        Ok("exit code 0\nchecks passed".into())
+                    })
+                }),
+            });
+        }
+        let args =
+            json!({"command": "make test", "background": background, "final_check": final_check});
+        let mut action = Mock::tool_use("check", "run_command", args);
+        if later_write {
+            action.content.push(ContentBlock::ToolUse {
+                id: "write".into(),
+                name: "write_file".into(),
+                input: json!({"path":"file", "content":"not checked yet"}),
+                extra: None,
+            });
+        }
+        let model = Mock::new(vec![action, Mock::text("Report the outcome.")]);
+        let result = turn(&model, &tools, ctx().await, None).await;
+        assert_eq!(result.stop_reason, StopReason::EndTurn);
+        assert_eq!(result.reply, "Report the outcome.");
+        assert_eq!(result.tool_calls[0].success, approved);
+        let requests = model.received.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[1].tools.is_empty(), closes_tools);
+        assert!(requests[1].messages.iter().any(|message| message
+            .content
+            .iter()
+            .any(|block| matches!(block, ContentBlock::ToolResult { tool_use_id, .. } if tool_use_id == "check"))));
+    }
+}
+
+#[tokio::test]
 async fn no_tool_call_ends_the_turn_immediately() {
     let mock = Mock::new(vec![Mock::text("fine, noted.")]);
     let tools = handlers::build_default();

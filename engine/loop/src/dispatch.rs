@@ -117,6 +117,13 @@ pub(crate) fn can_change_workspace(call: &ToolOutcome) -> bool {
         && (LOCAL_FILE_MUTATIONS.contains(&call.name.as_str()) || call.name == "run_command")
 }
 
+pub(crate) fn passed_final_command(call: &ToolOutcome) -> bool {
+    call.name == "run_command"
+        && call.success
+        && !started_background_command(call)
+        && call.input["final_check"] == true
+}
+
 /// Whether an uncommitted checkpoint boundary can be settled by reading local files back.
 pub(crate) fn local_mutation_confirmed(
     turn: &TurnOperations,

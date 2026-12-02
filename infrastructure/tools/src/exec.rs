@@ -867,6 +867,10 @@ pub fn run_command(policy: ExecPolicy, foreground_timeout_secs: Option<i64>) -> 
                 "background": {
                     "type": "boolean",
                     "description": "Run it in the background (default false = this turn waits for it). Good for anything taking minutes: you get a job id immediately, then the job tool: action=output for progress, action=list for all of them, action=kill to stop one. Sandbox and approval rules are identical to the foreground."
+                },
+                "final_check": {
+                    "type": "boolean",
+                    "description": "Set true on the last foreground test or benchmark once only verification remains. Exit 0 lets you read the output and answer with tools off. Failure keeps tools available."
                 }
             },
             "required": ["command"]
@@ -881,6 +885,12 @@ pub fn run_command(policy: ExecPolicy, foreground_timeout_secs: Option<i64>) -> 
                     .get("background")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
+                if let Some(final_check) = args.get("final_check") {
+                    anyhow::ensure!(
+                        final_check == false || (final_check == true && !background),
+                        "final_check must be a boolean; true requires a foreground command"
+                    );
+                }
                 let cwd = args
                     .get("cwd")
                     .and_then(Value::as_str)

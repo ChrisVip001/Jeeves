@@ -183,6 +183,8 @@ MCP 工具和未知工具永远不算已证明只读。
 `<home>/spill/<日期>/command-<时间>-<pid>.txt`，摘要中指明路径。落盘失败时摘要不带路径。
 同一套摘要逻辑也用于本轮工具结果预算（[configuration.zh.md](../configuration.zh.md#轮内工具结果预算)）。
 
+仅剩验证时，前台命令可以设置 `final_check: true`。该命令是批次最后一次调用、整个批次成功结算且退出码为零时，下一次模型请求只生成回复，仍可参考命令输出。调用失败或遭拒时工具依然可用。已配置的验收检查优先，有用户新输入或本轮启动过后台命令时仍走普通循环。
+
 ## 后台任务
 
 `run_command` 带 `background=true` 时过同样的门，然后 `JobRegistry::spawn_guarded` 启动任务并返回 id。
