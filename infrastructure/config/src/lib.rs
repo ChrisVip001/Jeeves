@@ -379,7 +379,7 @@ pub struct Settings {
     pub exec_allow: Vec<String>,
     /// `JEEVES_EXEC_TIMEOUT`: timeout for a single command (seconds).
     pub exec_timeout_secs: i64,
-    /// `JEEVES_EXEC_FOREGROUND_TIMEOUT`: optional shorter limit for foreground tool calls.
+    /// `JEEVES_EXEC_FOREGROUND_TIMEOUT`: shorter limit for foreground tool calls, default 120s.
     pub exec_foreground_timeout_secs: Option<i64>,
 
     /// `JEEVES_APPROVAL`: what happens when nothing matches the allow table.
@@ -457,7 +457,7 @@ impl Default for Settings {
             write_enabled: false,
             exec_allow: Vec::new(),
             exec_timeout_secs: 30,
-            exec_foreground_timeout_secs: None,
+            exec_foreground_timeout_secs: Some(120),
             approval: "never".to_string(),
             approval_timeout_secs: 120,
             web_push_contact: None,
@@ -556,7 +556,8 @@ impl Settings {
                 .unwrap_or_default(),
             exec_timeout_secs: env_int("JEEVES_EXEC_TIMEOUT", d.exec_timeout_secs as i32) as i64,
             exec_foreground_timeout_secs: env("JEEVES_EXEC_FOREGROUND_TIMEOUT")
-                .map(|value| value.parse().unwrap_or_default()),
+                .map(|value| value.parse().unwrap_or_default())
+                .or(d.exec_foreground_timeout_secs),
             approval: env("JEEVES_APPROVAL").unwrap_or(d.approval),
             web_push_contact: env("JEEVES_WEB_PUSH_CONTACT"),
             approval_timeout_secs: env_int(
@@ -896,6 +897,7 @@ mod config_tests {
         assert_eq!(s.consolidate_every, 6);
         assert_eq!(s.retrieval_top_k, 4);
         assert_eq!(s.resume_max_age_minutes, 60);
+        assert_eq!(s.exec_foreground_timeout_secs, Some(120));
         assert_eq!(s.home, PathBuf::from(".jeeves"));
     }
 

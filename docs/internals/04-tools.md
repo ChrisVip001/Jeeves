@@ -193,6 +193,7 @@ Roots are canonicalized before they go into the rules.
 Foreground commands and background jobs start in the resolved working directory, so relative output paths are relative to that directory.
 
 Execution: stdin is null, stdout and stderr are read concurrently under `JEEVES_EXEC_TIMEOUT` (default 30 s, 1–3600), stdout is streamed as deltas to an observer when one is watching.
+Foreground commands also use the [foreground ceiling](../configuration.md).
 The result includes the exit code and stdout. A non-zero exit marks the call failed. Non-empty stderr appears under `--- stderr ---`.
 A timeout kills the process group and includes the stdout and stderr captured so far, clearly marked as partial and scrubbed of vault values. With the network cut (the default) its effects can only be in the writable roots, which the model can inspect, so it is an ordinary failed result (`Error: The command exceeded N seconds and was killed …`, with a hint to inspect the files and to use `background=true` for long runs) and the turn continues.
 With `JEEVES_EXEC_NETWORK=1`, a timeout, and in every case an unreadable pipe or missing exit code, returns `Error: … outcome is unknown. Reconcile any committed effects …` and notifies the host (`on_uncertain`), which stops the round for reconciliation.
@@ -210,6 +211,7 @@ The registry (`engine/runtime/src/jobs.rs`, backed by the state database) keeps 
 The `job` tool: `action=output` (`id`, `cursor`, `wait`), `action=list`, `action=kill` (`id`). Reads continue from an absolute `cursor`; when the ring
 overflowed the reply says how many bytes were dropped; `wait=true` waits at most 20 s and then reports the job as still running.
 Only the session that started a job can read, list or stop it; another session sees no such job. Output is scrubbed of vault values.
+These controls remain available while the process holds the workspace lease. Other workspace mutations wait for the job to settle.
 When a job ends, the ring's contents are written to `<home>/outbox/jobs/<pid>-<id>.txt`, the exit is logged on stderr, and a notification is sent when a notifier is configured.
 
 ## Credential vault
@@ -222,7 +224,7 @@ Values are read at spawn and scrub time, so a secret added in Settings works on 
 
 ## Web
 
-**`fetch_url`** (`url`): http/https only; every resolved address must be public (loopback, private, link-local and reserved ranges are refused);
+**`fetch_url`** (`url`) allows HTTP and HTTPS. Every connection address must pass the public-address check. Deployments with synthetic DNS can enable [public DNS fallback](../configuration.md#search-and-evaluation).
 redirects are followed by hand, at most 5, re-checked on every hop; timeout 20 s; download capped at 2 MiB and text at 50 000 characters, with a truncation note.
 HTML is converted to text by the module's own converter. The body is wrapped by `report::as_external` as data, not instructions.
 The tool guidance asks the model to take each fact from the record or section that states it, not to join facts from different records, and to say when a page supports only an indicative answer. It is guidance, not a structured validator.

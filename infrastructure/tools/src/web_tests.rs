@@ -3,7 +3,7 @@
 //! never the real internet — CI cannot depend on the outside world.
 
 use super::web::{
-    PublicOnlyResolver, check_url, fetch_url, html_to_text, is_disallowed_ip, read_page,
+    check_url, fetch_url, html_to_text, is_disallowed_ip, read_checked_page, read_page,
 };
 use crate::{ToolCtx, ToolRegistry};
 use serde_json::json;
@@ -201,8 +201,24 @@ async fn follows_redirects_and_wraps_the_body_as_external_data() {
 
 #[tokio::test]
 async fn a_redirect_to_a_private_target_is_refused() {
-    let url = reqwest::Url::parse("http://10.0.0.1/x").unwrap();
-    let err = check_url(&url, false).await.unwrap_err().to_string();
+    let base = spawn_server(vec![(
+        "/start",
+        302,
+        "text/plain",
+        String::new(),
+        "Location: http://127.0.0.1/private\r\n",
+    )]);
+    let mut url = reqwest::Url::parse(&format!("{base}/start")).unwrap();
+    url.set_host(Some("only-pinned-route.invalid")).unwrap();
+    let err = read_checked_page(
+        url,
+        false,
+        false,
+        Some(vec!["127.0.0.1:0".parse().unwrap()]),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
     assert!(err.contains("internal or reserved address"), "{err}");
 }
 
@@ -712,9 +728,8 @@ async fn a_json_feed_can_include_html_descriptions_without_losing_the_record_fie
 
 #[tokio::test]
 async fn the_connecting_resolver_refuses_internal_addresses() {
-    use reqwest::dns::Resolve;
-    let name: reqwest::dns::Name = "localhost".parse().unwrap();
-    let Err(error) = PublicOnlyResolver.resolve(name).await else {
+    let url = reqwest::Url::parse("https://localhost/").unwrap();
+    let Err(error) = check_url(&url, false).await else {
         panic!("localhost must not resolve for a model-driven fetch");
     };
     assert!(

@@ -60,7 +60,7 @@ Tell Jeeves what you need in your own words — even if the request is still vag
 
 - **Resume an interrupted task** with its original assignment, even after a restart during model routing. If usage for the interrupted request is unknown, Jeeves asks whether to continue. [Task execution admission](docs/internals/06-app-server.md#task-execution-admission)
 - **Converse** in the terminal, the dashboard, or a connected chat. See [Feishu chat and approval cards](docs/guide.md#lark--feishu).
-- **Research public sources** with an exact list of permitted pages. Resume a durable report with its original rules and inspect each cited excerpt. [Public research](docs/guide.md#13-public-research)
+- **Research public sources** with an exact list of permitted pages. Resume a durable report with its original rules and inspect each cited excerpt. [Public research](docs/guide.md#13-public-research) · [Web extraction and public DNS](docs/configuration.md#search-and-evaluation)
 - **Use Feishu business capabilities** through the official CLI and the `feishu-cli` skill (`just install-feishu-cli`); existing exec permissions and approvals apply
 - **Remember**: semantic facts (FTS5, CJK-capable), dated episodes and procedural Skills, with local keyword retrieval on each full turn ([docs/architecture.md](docs/architecture.md))
 - **Show its memory**: the dashboard's memory center opens the ledger, the memory library and the context meter; `/compact [focus]` compacts on demand ([docs/operations.md](docs/operations.md))
@@ -87,7 +87,7 @@ Tell Jeeves what you need in your own words — even if the request is still vag
 | `grep` | search file contents, returning `path:line: text`; on by default |
 | `find_symbol` / `repo_map` | bounded FTS5 code declaration navigation; on by default ([details](docs/internals/04-tools.md#files-read-find-write-patch)) |
 | `fetch_url` | fetch a page: Parallel MCP extraction first, local HTTP fallback with public-target validation |
-| `job` | read, list and stop background jobs (`action` = output / list / kill); needs `JEEVES_EXEC=1` |
+| `job` | read, list and stop this session's jobs while they hold the workspace lease (`action` = output / list / kill); needs `JEEVES_EXEC=1` |
 | `todo_write` | keep a per-session todo list, re-injected every turn |
 | `write_file` / `edit` | write a text file / one unique-match replacement (tolerates line-ending, quote and trailing-space drift); off unless `JEEVES_WRITE=1`, limited to the session's working directory plus `JEEVES_EXEC_WRITABLE_ROOTS` |
 | `apply_patch` | apply a patch across files, all or nothing; same boundary and approval as `write_file` |

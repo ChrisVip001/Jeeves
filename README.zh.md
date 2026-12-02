@@ -60,7 +60,7 @@ just desktop-open      # 已运行时回到原窗口
 
 - **接续中断的任务**。即使在首次模型路由时重启，也会保留原始委托。如果上次模型请求的用量未知，Jeeves 会请你确认是否继续。[任务执行准入](docs/internals/06-app-server.zh.md#任务执行准入)
 - **对话**：可通过终端、网页驾驶舱或聊天网关使用。[飞书对话和审批卡](docs/guide.zh.md#飞书--lark)
-- **研究公开来源**时可限定允许读取的页面。长期研究恢复后沿用交办规则，报告中的引文可逐条核对。[公开研究](docs/guide.zh.md#13-公开研究)
+- **研究公开来源**时可限定允许读取的页面。长期研究恢复后沿用交办规则，报告中的引文可逐条核对。[公开研究](docs/guide.zh.md#13-公开研究) · [网页提取与公网 DNS](docs/configuration.zh.md#搜索与评测)
 - **使用飞书业务能力**：官方 CLI 配合 `feishu-cli` 技能（`just install-feishu-cli`），复用现有命令执行权限和审批
 - **记忆**：语义事实（FTS5、支持中文）、带日期的情景、过程 Skills，完整回合按用户消息在本地检索（[docs/architecture.zh.md](docs/architecture.zh.md)）
 - **把记忆摊开给你看**：驾驶舱的记忆中心能翻账本、记忆库和上下文占用；`/compact [重点]` 可随时压缩（[docs/operations.zh.md](docs/operations.zh.md)）
@@ -87,7 +87,7 @@ just desktop-open      # 已运行时回到原窗口
 | `grep` | 搜文件内容，返回 `path:line: 文本`；默认开 |
 | `find_symbol` / `repo_map` | 有界 FTS5 代码声明导航；默认开（[详情](docs/internals/04-tools.zh.md#文件读查找写补丁)） |
 | `fetch_url` | 抓取网页：优先 Parallel MCP 提取，本地 HTTP 兜底并校验公开目标 |
-| `job` | 读、列、停后台作业（`action` = output / list / kill）；`JEEVES_EXEC=1` 才有 |
+| `job` | 本会话的后台作业持有工作区租约时仍可读、列、停（`action` = output / list / kill）；`JEEVES_EXEC=1` 才有 |
 | `todo_write` | 维护一张每轮重新注入的待办清单 |
 | `write_file` / `edit` | 写文本文件 / 一次唯一匹配替换（容忍行尾符、引号和行尾空格的差异）；`JEEVES_WRITE=1` 才开，范围限于会话工作目录加 `JEEVES_EXEC_WRITABLE_ROOTS` |
 | `apply_patch` | 按补丁跨文件修改，全中才落盘；与 `write_file` 同一范围与审批 |

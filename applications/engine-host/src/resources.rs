@@ -135,11 +135,32 @@ mod tests {
             "{result}"
         );
         assert!(!workspace.path().join("result.txt").exists());
-        let jobs = server.host.jobs.as_ref().unwrap();
-        let id = jobs.list("task")[0].id.clone();
-        jobs.kill("task", &id).await.unwrap();
-        let done = jobs.output("task", &id, 0, true).await.unwrap();
-        assert!(!done.running);
+        let owner = server.tool_ctx("task", Some(workspace.path().into()), None);
+        let list = |ctx| {
+            server
+                .host
+                .tools
+                .execute(ctx, "job", serde_json::json!({"action":"list"}))
+        };
+        let jobs = list(owner.clone()).await;
+        assert!(jobs.contains("still running"), "{jobs}");
+        let id = jobs.split_whitespace().nth(3).unwrap();
+        assert!(
+            list(other.clone())
+                .await
+                .contains("This session has no background jobs")
+        );
+        let job = |ctx, action| {
+            server
+                .host
+                .tools
+                .execute(ctx, "job", serde_json::json!({"action":action,"id":id}))
+        };
+        assert!(job(owner.clone(), "output").await.contains("still running"));
+        assert!(job(other.clone(), "output").await.contains("No job named"));
+        assert!(job(other.clone(), "kill").await.contains("No job named"));
+        assert!(job(owner.clone(), "kill").await.starts_with("Stopped job"));
+        assert!(job(owner, "output").await.contains("job finished"));
         let result = server.host.tools.execute(other, "write_file", args).await;
         assert!(!result.starts_with("Error:"), "{result}");
         assert_eq!(

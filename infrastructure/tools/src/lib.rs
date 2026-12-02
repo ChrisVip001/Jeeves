@@ -537,10 +537,12 @@ impl ToolRegistry {
             ctx.approval = Some(Arc::new(permissions::ApprovedInvocation));
         }
         let steering = name == "task" && args["action"] == "continue";
+        let controls_owned_job = name == "job" && ctx.jobs.is_some();
         if ctx.resource_lease.is_none()
             && self.is_exclusive(name)
             && name != "delegate_task"
             && !steering
+            && !controls_owned_job
             && let Some(resources) = &self.resources
         {
             ctx.resource_lease = Some(resources.acquire(name, ctx.worktree.as_deref()).await?);

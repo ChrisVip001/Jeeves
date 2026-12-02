@@ -204,13 +204,50 @@ mod tests {
     async fn private_fetch_is_rejected_before_mcp() {
         let handler: Handler = Arc::new(|_, _| panic!("Private URLs must not reach MCP"));
         let tool = crate::web::fetch_url_with_primary(Some(handler));
-        assert!(
-            (tool.handler)(
-                crate::web_tests::ctx().await,
-                json!({"url":"http://127.0.0.1/"})
-            )
-            .await
-            .is_err()
-        );
+        let ctx = crate::web_tests::ctx().await;
+        for (url, expected) in [
+            ("http://127.0.0.1/", "internal or reserved address"),
+            ("https://[::1]/", "internal or reserved address"),
+            (
+                "https://user:password@example.org/",
+                "must not contain credentials",
+            ),
+        ] {
+            let error = (tool.handler)(ctx.clone(), json!({"url":url}))
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(expected), "{error}");
+            assert!(!error.contains("password"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_validated_dns_override_does_not_disable_managed_extraction() {
+        let url = reqwest::Url::parse("https://public-source.example/document").unwrap();
+        let handler: Handler = Arc::new(|ctx, args| {
+            Box::pin(async move {
+                assert!(ctx.web_receipt.is_none());
+                assert_eq!(args["url"], "https://public-source.example/document");
+                Ok("body from managed extractor".into())
+            })
+        });
+        let ctx = crate::web_tests::ctx().await;
+        let (page, effective) = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            crate::web::fetch_checked_page(
+                &Some(handler),
+                ctx,
+                &url,
+                Some(vec!["93.184.216.34:0".parse().unwrap()]),
+                false,
+                false,
+            ),
+        )
+        .await
+        .expect("validated target should be delegated without local HTTP")
+        .unwrap();
+        assert!(page.text.contains("body from managed extractor"));
+        assert!(effective.is_none());
     }
 }

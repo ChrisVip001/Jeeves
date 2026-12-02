@@ -222,7 +222,7 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 | `JEEVES_THINKING_BUDGET` | 0 – 200000 |
 | `JEEVES_GOAL_MAX_ROUNDS` | 1 – 20 |
 | `JEEVES_EXEC_TIMEOUT` | 1 – 3600 |
-| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | 设置时为 1 – 3600 |
+| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | 1 – 3600 |
 | `JEEVES_APPROVAL_TIMEOUT` | 5 – 3600 |
 | `JEEVES_SKILL_INDEX_TOKENS` | 32 – 2000 |
 | `JEEVES_SKILL_BODY_TOKENS` | 64 – 8000 |
@@ -316,7 +316,7 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 | `JEEVES_DELEGATE` | `0` | 开启 `delegate_task` 工具（子代理有自己的上下文，且不能再派生）。设置页也有开关，优先级规则同上 |
 | `JEEVES_EXEC_ALLOW` | — | 放行表，逗号分隔，支持末尾 `*` 通配（`cargo test,git status,ls *`）；`*` 规则只覆盖普通参数，不覆盖 `;`、`&&`、管道、重定向或 `$(...)`。空 = 全部拒绝 |
 | `JEEVES_EXEC_TIMEOUT` | `30` | 单条命令的超时（秒） |
-| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | 未设置 | 可单独缩短前台 `run_command` 的时限（秒）。两个时限取较小值。 |
+| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | `120` | 前台 `run_command` 的时限上限（秒）。两个时限取较小值。 |
 | `JEEVES_APPROVAL` | `never`（驾驶舱默认 `on-request`） | 放行表没匹配上时怎么办：`never` = 拒绝，`on-request` = 问一句（没人答 = 拒绝）。对硬拒名单与沙箱无效 |
 | `JEEVES_WEB_PUSH_CONTACT` | 未设置 | 操作者的 mailto 或 HTTPS 联系地址，用于 VAPID 身份声明。设置后可注册[任务审批通知](protocol.zh.md#任务审批通知)。 |
 | `JEEVES_APPROVAL_TIMEOUT` | `120` | 等回答的秒数，超时按拒绝算 |
@@ -490,23 +490,27 @@ Jeeves **不会**自动去读这些变量——密钥只来自你配置进模型
 | `JEEVES_SEARCH_MAX_PER_TURN` | 每轮 `search_web` 上限（默认 20；超过 200 按 200 算，0 或无法解析回落到 20） |
 | `JEEVES_SEARCH_BING` | `0` 关闭免 key 的 Bing 后备引擎（默认开） |
 | `JEEVES_SEARCH_DDG` | `0` 关闭免 key 的 DuckDuckGo Lite（默认开，无 key 时优先尝试） |
+| `JEEVES_WEB_PUBLIC_DNS` | 设为 `1` 后，系统 DNS 对 HTTPS 主机名只返回 `198.18.0.0/15` 合成地址时，使用公网 DNS 查询。默认关闭。 |
 | `JEEVES_JUDGE_MODEL` | `jeeves judge` 的裁判模型（默认用 small model；裁判不是选手） |
 
 HTTPS 连接使用 Rustls，支持内置和操作系统信任根。在受管环境中，请按操作系统要求安装组织的可信代理 CA，或使用平台支持的证书包（例如在 Linux 上用 `SSL_CERT_FILE` 指向可信 PEM 证书包）。证书和主机名校验仍开启，不会绕过网络策略或公开 URL 校验。
 
-生产运行时保留 `search_web`、`fetch_url` 两个入口，内部优先使用官方
+生产运行时保留 `search_web`、`fetch_url` 两个入口。搜索与普通网页读取优先使用官方
 `https://mcp.parallel.ai/mcp` 的搜索与抓取操作。此托管服务独立于用户
 `mcp.json` 配置，首次调用网页工具时才连接，启动时不联网；采用匿名访问，
 不会自动使用付费搜索凭据。免费服务有限流，会收到本次提交的查询或 URL。
+
+启用公网 DNS 回退后，当系统 DNS 只返回合成地址时，Jeeves 只把主机名发送给 Cloudflare。公网 IPv4 通过同一准入检查后，普通读取仍优先尝试 Parallel。
 
 一次服务尝试（含连接、发现工具）最多 20 秒，等待繁忙连接也最多 20 秒。
 连接、工具或响应格式故障使服务冷却 60 秒；失败会明确提示并回退到内置工具。
 每轮搜索上限在两条路径发请求前统一检查，每次逻辑调用计一次，兜底请求另有上限。
 MCP 结果保留来源 URL、确实获得的发布或采集日期及本次读取时间；每条搜索段落
 最多 2,000 字符、抓取正文最多 45,000 字符，并提示截断；最终外部数据包装最多
-50,000 字符。抓取目标在发送到服务前先通过本地公开地址校验；远程服务负责其
-自身重定向和正文提取。抽取成功不证明事实正确或来源足够新。
-参见 [Parallel MCP 文档](https://docs.parallel.ai/integrations/mcp/quickstart)。
+50,000 字符。抓取目标通过公网地址校验后才发给 Parallel，且只有回包 URL 与请求匹配才接收正文。
+Parallel 自行处理其重定向。需要可信来源回执的研究读取使用内置 HTTP 出口。
+该出口直连已校验的地址，不继承 HTTP 代理环境变量，并在连接每一个重定向目标前重新解析和校验。
+精确来源授权拒绝重定向。参见 [Parallel MCP 文档](https://docs.parallel.ai/integrations/mcp/quickstart)。
 
 在仅通过代理联网的环境中，能搜索或通过代理访问 HTTP 不代表 Jeeves 所在的运行环境
 能用系统 DNS 解析目标网页。在运行环境中检查：Linux 执行 `getent ahosts <public-host>`，

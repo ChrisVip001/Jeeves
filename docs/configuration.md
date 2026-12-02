@@ -255,7 +255,7 @@ points cannot disagree.
 | `JEEVES_THINKING_BUDGET` | 0 – 200000 |
 | `JEEVES_GOAL_MAX_ROUNDS` | 1 – 20 |
 | `JEEVES_EXEC_TIMEOUT` | 1 – 3600 |
-| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | 1 – 3600 when set |
+| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | 1 – 3600 |
 | `JEEVES_APPROVAL_TIMEOUT` | 5 – 3600 |
 | `JEEVES_SKILL_INDEX_TOKENS` | 32 – 2000 |
 | `JEEVES_SKILL_BODY_TOKENS` | 64 – 8000 |
@@ -352,7 +352,7 @@ and the context keeps the head and tail — **complete lines only** — plus
 | `JEEVES_DELEGATE` | `0` | enable the `delegate_task` tool (a subagent gets its own context; it cannot delegate again). Also a Settings switch, same override rule |
 | `JEEVES_EXEC_ALLOW` | — | allowlist, comma separated, trailing `*` wildcards (`cargo test,git status,ls *`); a `*` rule covers plain arguments only, never `;`, `&&`, pipes, redirects or `$(...)`. Empty = deny everything |
 | `JEEVES_EXEC_TIMEOUT` | `30` | per-command timeout in seconds |
-| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | unset | optional shorter deadline for a foreground `run_command`, in seconds. The smaller of the two timeouts applies. |
+| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | `120` | foreground `run_command` ceiling in seconds. The smaller of the two timeouts applies. |
 | `JEEVES_APPROVAL` | `never` (`on-request` in the dashboard) | what to do when the allowlist does not match: `never` = refuse, `on-request` = ask (no answer = refusal). Never applies to the deny list or the sandbox |
 | `JEEVES_WEB_PUSH_CONTACT` | unset | VAPID contact URI (operator mailto or HTTPS URL). Enables enrollment for [task approval notifications](protocol.md#task-approval-notifications). |
 | `JEEVES_APPROVAL_TIMEOUT` | `120` | seconds to wait for an answer before treating it as a refusal |
@@ -546,16 +546,22 @@ which variable to set.
 | `JEEVES_SEARCH_MAX_PER_TURN` | per-turn `search_web` cap (default 20; values above 200 are clamped, zero or unparsable falls back to 20) |
 | `JEEVES_SEARCH_BING` | `0` disables the keyless Bing fallback (default on) |
 | `JEEVES_SEARCH_DDG` | `0` disables the keyless DuckDuckGo Lite backend (default on; tried first without keys) |
+| `JEEVES_WEB_PUBLIC_DNS` | `1` enables public DNS lookup for HTTPS hostnames that system DNS resolves exclusively to synthetic `198.18.0.0/15` addresses. Off by default. |
 | `JEEVES_JUDGE_MODEL` | referee model for `jeeves judge` (default: the small model; the referee is not a contestant) |
 
 HTTPS connections use Rustls with bundled and operating-system trust roots. In managed environments, install your organization's trusted proxy CA through the operating system, or configure the platform-supported certificate bundle (for example `SSL_CERT_FILE` pointing to a trusted PEM bundle on Linux). Certificate and hostname verification remain enabled. This does not override network policy or public-URL checks.
 
 The production runtime keeps `search_web` and `fetch_url` as its two web entry points.
-Both prefer the official Parallel MCP at `https://mcp.parallel.ai/mcp`, exposing only
-its search and fetch operations internally. This managed service is separate from
+Search and ordinary page reads prefer the official Parallel MCP at
+`https://mcp.parallel.ai/mcp`, exposing only its search and fetch operations internally.
+This managed service is separate from
 user-configured `mcp.json` servers. It connects on the first web call, not at boot,
 and uses anonymous access; it never picks up paid search credentials automatically.
 The service has free-tier limits and receives the submitted queries or URLs.
+
+The opt-in public DNS lookup sends the hostname to Cloudflare when all system DNS
+answers are synthetic. The resulting public IPv4 answers clear the same admission
+check for ordinary reads, so those reads still try Parallel first.
 
 A service attempt is capped at 20 seconds, including connection and discovery;
 waiting for a busy connection is also capped at 20 seconds. Connection, tool and
@@ -565,9 +571,12 @@ and charged once per logical call; fallback network attempts remain separately b
 MCP sources retain URLs, available publication/acquisition dates and the retrieval time.
 Search excerpts are capped at 2,000 characters per source; fetch content at 45,000,
 with explicit truncation. The final external-data envelope is capped at 50,000.
-Fetch targets pass local public-address validation before they are sent to the service;
-the remote service owns its own redirects and page extraction. A successful extraction
-is not proof that a claim is correct or that the source is current. See the
+Fetch targets pass public-address validation before their URLs are sent to Parallel.
+Jeeves accepts full content only for a matching returned URL. Parallel controls its own
+redirects. Research reads that require a verified origin use the built-in HTTP transport.
+That transport connects directly to the validated addresses, does not inherit HTTP proxy
+environment variables, and resolves and validates each redirect before connecting to it.
+Exact source grants reject redirects. See the
 [Parallel MCP documentation](https://docs.parallel.ai/integrations/mcp/quickstart).
 
 In a proxy-only deployment, successful search or proxied HTTP does not prove that

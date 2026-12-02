@@ -12,6 +12,7 @@
 //! What the model gets back is plain text — Jeeves never parses HTML for the model, just readable results.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,6 +24,7 @@ use tokio::sync::OnceCell;
 use crate::{Tool, ToolCtx, opt_u32, require_str};
 
 mod primary;
+mod public_dns;
 
 const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36";
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -838,21 +840,36 @@ pub(crate) fn is_disallowed_ip(ip: std::net::IpAddr) -> bool {
     }
 }
 
-/// Validate a URL: scheme + **every** IP the host resolves to (one bad → reject all — mixed
-/// resolution is exactly the shape of DNS rebinding). `allow_private` is for tests only
-/// (a local HTTP server as target); the tool itself always passes false.
-pub(crate) async fn check_url(url: &reqwest::Url, allow_private: bool) -> Result<()> {
+/// Resolve and validate the addresses used by the built-in HTTP transport. The managed
+/// extractor also uses this check to decide whether the URL may leave the host.
+/// `allow_private` is for local HTTP test fixtures only.
+pub(crate) async fn check_url(
+    url: &reqwest::Url,
+    allow_private: bool,
+) -> Result<Option<Vec<SocketAddr>>> {
     match url.scheme() {
         "http" | "https" => {}
         other => anyhow::bail!("only http/https is supported, got '{other}'"),
     }
+    anyhow::ensure!(
+        url.username().is_empty() && url.password().is_none(),
+        "Public fetch URLs must not contain credentials"
+    );
     if allow_private {
-        return Ok(());
+        return Ok(None);
     }
     let Some(host) = url.host_str() else {
         anyhow::bail!("the URL has no host name");
     };
-    let host = host.to_string();
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = host.parse() {
+        anyhow::ensure!(
+            !is_disallowed_ip(ip),
+            "Refusing to fetch an internal or reserved address {ip}"
+        );
+        return Ok(None);
+    }
+    let host = host.to_owned();
     let resolved = tokio::task::spawn_blocking(move || {
         use std::net::ToSocketAddrs;
         (host.as_str(), 0u16)
@@ -869,38 +886,23 @@ pub(crate) async fn check_url(url: &reqwest::Url, allow_private: bool) -> Result
         );
     }
     if let Some(bad) = ips.iter().find(|ip| is_disallowed_ip(**ip)) {
+        let use_public_dns = std::env::var("JEEVES_WEB_PUBLIC_DNS").is_ok_and(|value| value == "1");
+        if let Some(host) = public_dns::fallback_host(url, &ips, use_public_dns) {
+            eprintln!(
+                "(jeeves) resolving {host} with configured public DNS after synthetic system DNS"
+            );
+            return public_dns::resolve(host).await.map(Some).map_err(|error| {
+                anyhow::anyhow!("Public DNS lookup failed for {host}: {error}. No page was read.")
+            });
+        }
         anyhow::bail!(
             "Refusing to fetch: {} resolves to an internal or reserved address {bad}. Model-driven fetching does not touch the internal network — this guardrail stops prompt-injected probing, not you.",
             url.host_str().unwrap_or("?")
         );
     }
-    Ok(())
-}
-
-/// The resolver the fetch client connects with. [`check_url`] resolves the host once to give
-/// the model a clear refusal, but a host whose DNS answer changes between that lookup and the
-/// connect (DNS rebinding) would slip past it; this resolver applies the same
-/// [`is_disallowed_ip`] rule to the very addresses the connection uses. Through a configured
-/// HTTP proxy the proxy resolves the target, so only the [`check_url`] lookup applies there.
-pub(crate) struct PublicOnlyResolver;
-
-impl reqwest::dns::Resolve for PublicOnlyResolver {
-    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        let host = name.as_str().to_string();
-        Box::pin(async move {
-            let addrs: Vec<std::net::SocketAddr> =
-                tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            if let Some(bad) = addrs.iter().find(|addr| is_disallowed_ip(addr.ip())) {
-                return Err(format!(
-                    "{host} resolves to an internal or reserved address {}",
-                    bad.ip()
-                )
-                .into());
-            }
-            let addrs: reqwest::dns::Addrs = Box::new(addrs.into_iter());
-            Ok(addrs)
-        })
-    }
+    Ok(Some(
+        ips.into_iter().map(|ip| SocketAddr::new(ip, 0)).collect(),
+    ))
 }
 
 fn dns_error(url: &reqwest::Url, error: &std::io::Error) -> anyhow::Error {
@@ -1230,28 +1232,20 @@ pub fn fetch_url_with_primary(primary: Option<crate::Handler>) -> Tool {
             let primary = primary.clone();
             Box::pin(async move {
                 let url = require_str(&args, "url")?;
-                let requested = reqwest::Url::parse(&url)?;
+                let mut requested = reqwest::Url::parse(&url)?;
+                requested.set_fragment(None);
                 let task_dir = ctx.task_run_id.as_ref().and(ctx.cwd.clone());
                 let direct = ctx.web_receipt.as_ref().is_some_and(|capture| capture.direct);
-                let extracted = if primary.is_some() && !direct {
-                    check_url(&requested, false).await?;
-                    primary::call(&primary, ctx.clone(), json!({"url": url})).await
-                } else {
-                    None
-                };
-                let (page, effective) = match extracted {
-                    Some(page) => (page, None),
-                    None => {
-                        let (page, effective) = read_page(&url, false, ctx.web_receipt.as_ref().is_some_and(|c| c.exact)).await?;
-                        (page, Some(effective))
-                    }
-                };
+                let pinned = check_url(&requested, false).await?;
+                let exact = ctx.web_receipt.as_ref().is_some_and(|c| c.exact);
+                let (page, effective) =
+                    fetch_checked_page(&primary, ctx.clone(), &requested, pinned, direct, exact).await?;
                 if direct {
                     if let Some(effective) = effective.as_ref().filter(|_| page.complete) {
                         keep_snapshot(task_dir.as_deref(), effective.as_str(), &page.text);
                     }
                 } else {
-                    keep_snapshot(task_dir.as_deref(), &url, &page.text);
+                    keep_snapshot(task_dir.as_deref(), requested.as_str(), &page.text);
                 }
                 if let Some(capture) = &ctx.web_receipt {
                     capture.record(WebReceipt::Page {
@@ -1264,6 +1258,23 @@ pub fn fetch_url_with_primary(primary: Option<crate::Handler>) -> Tool {
             })
         }),
     }
+}
+
+async fn fetch_checked_page(
+    primary: &Option<crate::Handler>,
+    ctx: ToolCtx,
+    requested: &reqwest::Url,
+    pinned: Option<Vec<SocketAddr>>,
+    direct: bool,
+    exact: bool,
+) -> Result<(PageText, Option<reqwest::Url>)> {
+    if !direct
+        && let Some(page) = primary::call(primary, ctx, json!({"url": requested.as_str()})).await
+    {
+        return Ok((page, None));
+    }
+    let (page, effective) = read_checked_page(requested.clone(), false, exact, pinned).await?;
+    Ok((page, Some(effective)))
 }
 
 /// Inside a task, keep what was read. Never fails the fetch; a failed save is said on stderr.
@@ -1280,28 +1291,42 @@ fn keep_search_snapshot(dir: &std::path::Path, query: &str, url: &str, text: &st
     }
 }
 
-/// `allow_private` is for tests only (a local HTTP server as target); the tool always passes false.
+#[cfg(test)]
 pub(crate) async fn read_page(
     url_text: &str,
     allow_private: bool,
     exact: bool,
 ) -> Result<(PageText, reqwest::Url)> {
-    let mut url = reqwest::Url::parse(url_text)
+    let url = reqwest::Url::parse(url_text)
         .map_err(|e| anyhow::anyhow!("Could not parse the URL ({url_text}): {e}"))?;
-    check_url(&url, allow_private).await?;
+    let pinned = check_url(&url, allow_private).await?;
+    read_checked_page(url, allow_private, exact, pinned).await
+}
 
-    let mut builder = reqwest::Client::builder()
+fn page_client() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
         .user_agent(UA)
         .timeout(TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none());
-    if !allow_private {
-        builder = builder.dns_resolver(Arc::new(PublicOnlyResolver));
-    }
-    let client = builder.build()?;
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+}
 
+pub(crate) async fn read_checked_page(
+    mut url: reqwest::Url,
+    allow_private: bool,
+    exact: bool,
+    mut pinned: Option<Vec<SocketAddr>>,
+) -> Result<(PageText, reqwest::Url)> {
+    let requested = url.clone();
     let mut download_capped = false;
     for _hop in 0..=FETCH_MAX_REDIRECTS {
+        let mut client = page_client();
+        if let Some(addresses) = &pinned {
+            let host = url.domain().expect("pinned DNS requires a hostname");
+            client = client.resolve_to_addrs(host, addresses);
+        }
         let response = client
+            .build()?
             .get(url.clone())
             .send()
             .await
@@ -1323,7 +1348,8 @@ pub(crate) async fn read_page(
             url = url.join(&location).map_err(|e| {
                 anyhow::anyhow!("Could not parse the redirect target ({location}): {e}")
             })?;
-            check_url(&url, allow_private).await?;
+            url.set_fragment(None);
+            pinned = check_url(&url, allow_private).await?;
             continue;
         }
         if !status.is_success() {
@@ -1376,7 +1402,7 @@ pub(crate) async fn read_page(
         }
         return Ok((page, url));
     }
-    anyhow::bail!("{url_text} redirected more than {FETCH_MAX_REDIRECTS} times; stopping here.")
+    anyhow::bail!("{requested} redirected more than {FETCH_MAX_REDIRECTS} times; stopping here.")
 }
 
 #[derive(Debug)]
