@@ -222,12 +222,13 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 | `JEEVES_THINKING_BUDGET` | 0 – 200000 |
 | `JEEVES_GOAL_MAX_ROUNDS` | 1 – 20 |
 | `JEEVES_EXEC_TIMEOUT` | 1 – 3600 |
+| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | 设置时为 1 – 3600 |
 | `JEEVES_APPROVAL_TIMEOUT` | 5 – 3600 |
 | `JEEVES_SKILL_INDEX_TOKENS` | 32 – 2000 |
 | `JEEVES_SKILL_BODY_TOKENS` | 64 – 8000 |
 | `JEEVES_CONTEXT_WARN_RATIO` | 50 – 99 |
 
-`JEEVES_APPROVAL` 只能是 `never` 或 `on-request`，`JEEVES_SOUL_MODE` 只能是 `auto` / `thin` / `full`，`JEEVES_TOOL_POLICY` 只能是 `eager` / `deferred`。`JEEVES_EXEC_ALLOW` 也在校验范围内：最多 64 条、每条非空、不含换行、不超 200 字符。
+`JEEVES_APPROVAL` 只能是 `never` 或 `on-request`，`JEEVES_SOUL_MODE` 只能是 `auto` / `thin` / `full`，`JEEVES_TOOL_POLICY` 只能是 `eager` / `deferred` / `coding`。`JEEVES_EXEC_ALLOW` 也在校验范围内：最多 64 条、每条非空、不含换行、不超 200 字符。
 **空表是合法的** —— 它表示「什么都不放行」，而那正是默认。
 
 ## 核心变量
@@ -270,7 +271,7 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 | `JEEVES_SOUL_MODE` | `auto` | `thin` / `full` / `auto`：包在 `SOUL.md` 外面的内置脚手架有多少 |
 | `JEEVES_SKILL_INDEX_TOKENS` | `200` | 常驻的技能目录上限（名字 + 一句话） |
 | `JEEVES_SKILL_BODY_TOKENS` | `1200` | 单个被选中技能的正文上限；超出部分由 `read_page` 取 |
-| `JEEVES_TOOL_POLICY` | `eager` | `deferred` 只把常驻工具放进请求，其余用 `find_tools` 打开 |
+| `JEEVES_TOOL_POLICY` | `eager` | `deferred` 从较小的通用工具集开始。`coding` 在所有者的本地工作区对话中先提供已启用的文件、搜索和命令工具。用 `find_tools` 可在当前会话打开其他已启用的工具。执行沿用现有权限和审批规则。 |
 | `JEEVES_CONTEXT_WARN_RATIO` | `85` | 占用率到这个百分比时，分层条给一句提示 |
 
 系统提示分成两半：**稳定前缀**（灵魂 + 模型身份）与每轮的尾巴（日粒度时间、待办、
@@ -315,6 +316,7 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 | `JEEVES_DELEGATE` | `0` | 开启 `delegate_task` 工具（子代理有自己的上下文，且不能再派生）。设置页也有开关，优先级规则同上 |
 | `JEEVES_EXEC_ALLOW` | — | 放行表，逗号分隔，支持末尾 `*` 通配（`cargo test,git status,ls *`）；`*` 规则只覆盖普通参数，不覆盖 `;`、`&&`、管道、重定向或 `$(...)`。空 = 全部拒绝 |
 | `JEEVES_EXEC_TIMEOUT` | `30` | 单条命令的超时（秒） |
+| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | 未设置 | 可单独缩短前台 `run_command` 的时限（秒）。两个时限取较小值。 |
 | `JEEVES_APPROVAL` | `never`（驾驶舱默认 `on-request`） | 放行表没匹配上时怎么办：`never` = 拒绝，`on-request` = 问一句（没人答 = 拒绝）。对硬拒名单与沙箱无效 |
 | `JEEVES_WEB_PUSH_CONTACT` | 未设置 | 操作者的 mailto 或 HTTPS 联系地址，用于 VAPID 身份声明。设置后可注册[任务审批通知](protocol.zh.md#任务审批通知)。 |
 | `JEEVES_APPROVAL_TIMEOUT` | `120` | 等回答的秒数，超时按拒绝算 |

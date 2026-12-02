@@ -27,7 +27,8 @@ DEEPSEEK_API_KEY=... just bench-agents \
 专用 agent 安装的其他运行时文件可重复用 `--research-toolchain <path>` 只读授予。不支持该沙箱的平台会拒绝启动研究运行。
 Jeeves 还通过 `turn/start` 获得精确的本地资料授权与一个产物路径。Runtime 在写入审批前对照授权快照
 核验引文，失败引文最多修复一次。报告单列修复请求以及提供方上报的输入和输出 token。判分器和答案位于 agent 进程外。
-用 `--jeeves-tool-policy deferred` 可验收延迟加载模式。
+用 `--jeeves-tool-policy deferred` 可验收通用延迟加载，用 `--jeeves-tool-policy coding` 可验收精简的工作区工具表。用同一模型和相同编码任务对比 `eager` 与 `coding`。
+用 `--jeeves-foreground-timeout SECONDS` 可测试更短的前台命令时限。
 
 新增任务时，在 `tasks/<name>/` 下添加 `prompt.md`、`check.sh` 和起始文件目录 `files/`。
 可选文件有 `setup.sh`（在工作目录中运行）、`meta.json`（例如 `{"level": "hard", "suite": "deep-research"}`，

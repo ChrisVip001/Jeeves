@@ -133,7 +133,11 @@ class _Socket:
                 return frame.get("result") or {}
 
 
-def run_jeeves(task: str, work: Path, scratch: Path, model: Model, timeout: float, binary: str = "jeeves", tool_policy: str = "eager", acceptance_socket: Path | None = None) -> RunResult:
+def run_jeeves(
+    task: str, work: Path, scratch: Path, model: Model, timeout: float,
+    binary: str = "jeeves", tool_policy: str = "eager",
+    acceptance_socket: Path | None = None, foreground_timeout: int | None = None,
+) -> RunResult:
     home = scratch / "jeeves-home"
     home.mkdir(parents=True, exist_ok=True)
     (home / "models-catalog.json").write_text(
@@ -180,6 +184,8 @@ def run_jeeves(task: str, work: Path, scratch: Path, model: Model, timeout: floa
     result = RunResult()
     if acceptance_socket is not None:
         env["JEEVES_ACCEPTANCE_SOCKET"] = str(acceptance_socket)
+    if foreground_timeout is not None:
+        env["JEEVES_EXEC_FOREGROUND_TIMEOUT"] = str(foreground_timeout)
     start = time.monotonic()
     deadline = start + timeout
     with open(scratch / "jeeves.stderr.log", "wb") as log:

@@ -60,7 +60,9 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=900, help="seconds per run")
     parser.add_argument("--jobs", type=int, default=1, help="runs in parallel")
     parser.add_argument("--jeeves-bin", default=shutil.which("jeeves") or "jeeves")
-    parser.add_argument("--jeeves-tool-policy", choices=["eager", "deferred"], default="eager")
+    parser.add_argument("--jeeves-tool-policy", choices=["eager", "deferred", "coding"], default="eager")
+    parser.add_argument("--jeeves-foreground-timeout", type=int, metavar="SECONDS",
+                        help="cap the time a Jeeves foreground tool command can run (1–300)")
     parser.add_argument("--jeeves-acceptance-stop", action="store_true",
                         help="offer the unchanged coding checker as a private workspace acceptance peer")
     parser.add_argument("--research-toolchain", action="append", default=[], type=Path,
@@ -68,6 +70,8 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=Path("cross-agent-results") / time.strftime("%Y%m%d-%H%M%S"))
     parser.add_argument("--keep", action="store_true", help="keep work directories for inspection")
     args = parser.parse_args()
+    if args.jeeves_foreground_timeout is not None and not 1 <= args.jeeves_foreground_timeout <= 300:
+        parser.error("--jeeves-foreground-timeout must be between 1 and 300 seconds")
 
     tasks = sorted(p.name for p in (HERE / "tasks").iterdir() if (p / "prompt.md").is_file())
     if args.suite != "all":
@@ -220,7 +224,11 @@ def run_one(task: str, agent: str, repeat: int, model: adapters.Model, args, api
             sandbox = ResearchSandbox(scratch, proxy.base_url, args.research_toolchain) if research else None
             traced = dataclasses.replace(model, base_url=proxy.base_url, proxy_key=proxy.client_key, sandbox=sandbox)
             if agent == "jeeves":
-                kwargs = {"binary": args.jeeves_bin, "tool_policy": args.jeeves_tool_policy}
+                kwargs = {
+                    "binary": args.jeeves_bin,
+                    "tool_policy": args.jeeves_tool_policy,
+                    "foreground_timeout": args.jeeves_foreground_timeout,
+                }
                 if args.jeeves_acceptance_stop:
                     with AcceptanceProbe(work, task_dir / "check.sh", logs / "acceptance.jsonl") as probe:
                         result = runner(prompt, work, scratch, traced, args.timeout, **kwargs,
@@ -285,6 +293,7 @@ def summarize(results: list[dict], agents: list[str], tasks: list[str], model, a
         "model": {"base_url": model.base_url, "model": model.model},
         "suite": args.suite,
         "jeeves_tool_policy": args.jeeves_tool_policy,
+        "jeeves_foreground_timeout_seconds": args.jeeves_foreground_timeout,
         "jeeves_acceptance_stop": args.jeeves_acceptance_stop,
         "repeats": args.repeats,
         "timeout_seconds": args.timeout,

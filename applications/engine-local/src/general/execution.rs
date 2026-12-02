@@ -464,7 +464,10 @@ pub(super) fn tool_registry(
     registry.register(jeeves_tools::search::glob_tool());
     registry.register(jeeves_tools::search::grep_tool());
     if let Some(policy) = exec {
-        registry.register_exclusive(jeeves_tools::exec::run_command(policy.clone()));
+        registry.register_exclusive(jeeves_tools::exec::run_command(
+            policy.clone(),
+            settings.exec_foreground_timeout_secs,
+        ));
     }
     if settings.write_enabled {
         jeeves_runtime::tools::register_file_writes(

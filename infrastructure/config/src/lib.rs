@@ -43,7 +43,7 @@ fn env_float(name: &str, default: f64) -> f64 {
 
 pub struct Bound {
     /// Field name in `SettingsPatch` (used by the `config/write` path).
-    /// `None` = settable only via env vars (currently the two timeouts).
+    /// `None` = settable only via env vars.
     pub patch_name: Option<&'static str>,
     pub env_name: &'static str,
     pub min: i64,
@@ -183,6 +183,12 @@ pub const BOUNDS: &[Bound] = &[
         min: 1,
         max: 3_600,
     },
+    Bound {
+        patch_name: None,
+        env_name: "JEEVES_EXEC_FOREGROUND_TIMEOUT",
+        min: 1,
+        max: 3_600,
+    },
 ];
 
 /// Count and per-entry length caps for allow rules. Rules are handwritten; hundreds of
@@ -309,13 +315,14 @@ pub struct Settings {
     /// truncated with an honest marker, never silently dropped.
     pub skill_body_tokens: i32,
     pub search_max_per_turn: u32,
-    /// `JEEVES_TOOL_POLICY`: which tool schemas ride on every request.
+    /// `JEEVES_TOOL_POLICY`: which tool schemas are visible before discovery.
     ///
     /// * `eager` (default) — every registered tool, as before.
-    /// * `deferred` — only the always-there few; the rest are activated in-session by
-    ///   `find_tools`. Tools gated by a switch or by approval (`run_command`,
-    ///   `write_file`, `edit`, `delegate_task`) are **never** deferred: they stay exactly
-    ///   where the switch put them.
+    /// * `deferred` — start with the general-purpose tool set.
+    /// * `coding` — start owner conversations in a local workspace with the enabled
+    ///   coding tools. Other turns use eager visibility.
+    ///
+    /// `find_tools` can expose additional enabled tools without changing authorization.
     pub tool_policy: String,
     /// `JEEVES_CONTEXT_WARN_RATIO`: percentage of the window at which the turn emits a
     /// context-pressure notice (default 85). A notice, not a dialog: it never interrupts.
@@ -372,6 +379,8 @@ pub struct Settings {
     pub exec_allow: Vec<String>,
     /// `JEEVES_EXEC_TIMEOUT`: timeout for a single command (seconds).
     pub exec_timeout_secs: i64,
+    /// `JEEVES_EXEC_FOREGROUND_TIMEOUT`: optional shorter limit for foreground tool calls.
+    pub exec_foreground_timeout_secs: Option<i64>,
 
     /// `JEEVES_APPROVAL`: what happens when nothing matches the allow table.
     ///
@@ -448,6 +457,7 @@ impl Default for Settings {
             write_enabled: false,
             exec_allow: Vec::new(),
             exec_timeout_secs: 30,
+            exec_foreground_timeout_secs: None,
             approval: "never".to_string(),
             approval_timeout_secs: 120,
             web_push_contact: None,
@@ -545,6 +555,8 @@ impl Settings {
                 })
                 .unwrap_or_default(),
             exec_timeout_secs: env_int("JEEVES_EXEC_TIMEOUT", d.exec_timeout_secs as i32) as i64,
+            exec_foreground_timeout_secs: env("JEEVES_EXEC_FOREGROUND_TIMEOUT")
+                .map(|value| value.parse().unwrap_or_default()),
             approval: env("JEEVES_APPROVAL").unwrap_or(d.approval),
             web_push_contact: env("JEEVES_WEB_PUSH_CONTACT"),
             approval_timeout_secs: env_int(
@@ -610,6 +622,9 @@ impl Settings {
         check_bound("JEEVES_THINKING_BUDGET", self.thinking_budget as i64)?;
         check_bound("JEEVES_LLM_TIMEOUT", self.llm_timeout_secs)?;
         check_bound("JEEVES_EXEC_TIMEOUT", self.exec_timeout_secs)?;
+        if let Some(seconds) = self.exec_foreground_timeout_secs {
+            check_bound("JEEVES_EXEC_FOREGROUND_TIMEOUT", seconds)?;
+        }
         check_bound("JEEVES_APPROVAL_TIMEOUT", self.approval_timeout_secs)?;
         check_bound(
             "JEEVES_TOOL_RESULT_TOTAL_CHARS",
@@ -636,9 +651,9 @@ impl Settings {
                 self.soul_mode
             ));
         }
-        if !matches!(self.tool_policy.as_str(), "eager" | "deferred") {
+        if !matches!(self.tool_policy.as_str(), "eager" | "deferred" | "coding") {
             return Err(format!(
-                "JEEVES_TOOL_POLICY must be eager / deferred, got '{}'",
+                "JEEVES_TOOL_POLICY must be eager / deferred / coding, got '{}'",
                 self.tool_policy
             ));
         }

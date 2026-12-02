@@ -192,7 +192,7 @@ impl Tool {
     }
 }
 
-/// Tools that **never** hide behind `find_tools`.
+/// Tools that stay visible under the general-purpose deferred policy.
 ///
 /// Two reasons to be on this list. The gated ones (`run_command`, `write_file`, `edit`,
 /// `delegate_task`) are capabilities a human switched on — burying them behind a discovery
@@ -245,8 +245,8 @@ pub struct ToolRegistry {
     /// a broken remote schema must not make a tool unusable (but say so in the startup log;
     /// silently skipping validation makes people think arguments were checked).
     validators: BTreeMap<String, Option<jsonschema::Validator>>,
-    /// `JEEVES_TOOL_POLICY=deferred`: names whose schema stays out of the request until this
-    /// session activates them. Empty = eager, every schema rides (the default).
+    /// Names whose schema stays out of the request until this session activates them.
+    /// Empty means every registered schema is visible.
     ///
     /// Hiding a schema is a **token** decision, never a permission one: an activated tool is
     /// still subject to its switch and its approval gate, and a deferred tool is still
@@ -397,16 +397,14 @@ impl ToolRegistry {
         self.tools.keys().map(String::as_str).collect()
     }
 
-    /// Defer every tool not on `ALWAYS_ON` (`JEEVES_TOOL_POLICY=deferred`).
-    ///
-    /// Called once, after the table is assembled: the policy is a shape of the request, not
-    /// a property of each registration.
-    pub fn defer_all_but_always(&mut self) {
-        for name in self.tools.keys() {
-            if !ALWAYS_ON.contains(&name.as_str()) {
-                self.deferred.insert(name.clone());
-            }
-        }
+    /// Start with these schemas and defer other registered tools until discovery.
+    pub fn defer_except(&mut self, direct: &[&str]) {
+        self.deferred = self
+            .tools
+            .keys()
+            .filter(|name| !direct.contains(&name.as_str()))
+            .cloned()
+            .collect();
     }
 
     /// A per-session copy: same tools, fresh activation set.
@@ -469,7 +467,7 @@ impl ToolRegistry {
         })
     }
 
-    /// What the model sees: everything in eager mode, `ALWAYS_ON` + activated in deferred.
+    /// Schemas visible to the model, including tools activated in this session.
     pub fn schemas(&self) -> Vec<ToolSchema> {
         let activated = self
             .activated

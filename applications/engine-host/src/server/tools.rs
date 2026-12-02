@@ -184,7 +184,10 @@ pub async fn builtin_tools(
             );
         }
         let policy = exec_policy(settings, exec_allow.clone(), exec_session_allow.clone());
-        tools.register_exclusive(jeeves_tools::exec::run_command(policy.clone()));
+        tools.register_exclusive(jeeves_tools::exec::run_command(
+            policy.clone(),
+            settings.exec_foreground_timeout_secs,
+        ));
         let ledger = jeeves_state::Jobs::new(pool.clone());
         let jobs_impl = jobs::Jobs::new(policy, settings.home.clone(), ledger)
             .with_notifier(notifier.clone())

@@ -21,8 +21,19 @@ use jeeves_runtime::{
     },
     turn_host::{BoxFuture, TurnHost},
 };
-use jeeves_tools::ToolRegistry;
+use jeeves_tools::{ALWAYS_ON, ToolRegistry};
 use std::sync::Arc;
+
+const CODING_TOOLS: &[&str] = &[
+    "apply_patch",
+    "edit",
+    "find_tools",
+    "glob",
+    "grep",
+    "read_file",
+    "run_command",
+    "write_file",
+];
 
 pub trait TurnExecutionHost: TurnHost {
     fn evidence_only<'a>(
@@ -286,9 +297,20 @@ pub async fn full_turn<H: TurnExecutionHost>(
             "(jeeves) earlier chat operations need review; this loop permits only proven read tools"
         );
     }
-    let deferred = settings.tool_policy == "deferred" && turn_tools.get("find_tools").is_some();
+    let discovery_available = turn_tools.get("find_tools").is_some();
+    let deferred = discovery_available && settings.tool_policy == "deferred";
     if deferred {
-        turn_tools.defer_all_but_always();
+        turn_tools.defer_except(ALWAYS_ON);
+    } else if discovery_available
+        && settings.tool_policy == "coding"
+        && main_chat
+        && frame.interaction_tool.is_some()
+        && !shared
+        && owner_run.is_none()
+        && resume.is_none()
+        && turn_cwd.is_some()
+    {
+        turn_tools.defer_except(CODING_TOOLS);
     }
     let reserve = jeeves_provider::tokens::estimate_text(&soul)
         + jeeves_provider::tokens::estimate_text(&memory_context)

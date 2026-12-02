@@ -853,7 +853,7 @@ pub fn prune_spill(home: &Path, max_age_days: u64) {
 
 /// The `run_command` registered into the tool table. Only registered when `JEEVES_EXEC=1` —
 /// when it's off, the model can't even see this tool.
-pub fn run_command(policy: ExecPolicy) -> Tool {
+pub fn run_command(policy: ExecPolicy, foreground_timeout_secs: Option<i64>) -> Tool {
     let policy = Arc::new(policy);
     Tool {
         name: "run_command".to_string(),
@@ -927,6 +927,9 @@ pub fn run_command(policy: ExecPolicy) -> Tool {
                         };
                 }
 
+                if let Some(seconds) = foreground_timeout_secs {
+                    policy.timeout_secs = policy.timeout_secs.min(seconds);
+                }
                 execute_with_notice(
                     &command,
                     &policy,

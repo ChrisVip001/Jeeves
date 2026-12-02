@@ -36,7 +36,9 @@ The Runtime checks each finding's quotation against the authorized snapshot befo
 write approval. A single repair request may replace failed quotations. The report counts those
 requests and their provider-reported input and output usage separately.
 The checker and its answers run outside the agent process. Use `--jeeves-tool-policy deferred`
-to exercise deferred model tool visibility.
+to exercise general deferred visibility, or `--jeeves-tool-policy coding` for the compact workspace
+tool table. Compare `eager` and `coding` on the same coding tasks with the same model.
+Use `--jeeves-foreground-timeout SECONDS` to test a shorter foreground command deadline.
 
 Add a task by creating `tasks/<name>/` with `prompt.md`, `check.sh` and usually `files/`.
 Optional: `setup.sh` (runs in the work directory before the agent), `meta.json` with

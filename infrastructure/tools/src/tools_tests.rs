@@ -596,7 +596,7 @@ async fn reading_a_memory_page_carries_its_sources() {
 #[test]
 fn deferred_hides_the_shelf_until_find_tools_opens_it() {
     let mut view = handlers::build_default().session_view();
-    view.defer_all_but_always();
+    view.defer_except(crate::ALWAYS_ON);
     let names = |registry: &ToolRegistry| -> Vec<String> {
         registry
             .schemas()
@@ -951,6 +951,47 @@ impl ApprovalBroker for SkillBroker {
         let answer = self.answer;
         Box::pin(async move { answer })
     }
+}
+
+#[tokio::test]
+async fn an_approved_foreground_command_has_its_own_deadline() {
+    use crate::exec::{ExecPolicy, run_command, sandbox_available};
+
+    if !sandbox_available() {
+        return;
+    }
+    let work = tempfile::tempdir().unwrap();
+    let cwd = work.path().canonicalize().unwrap();
+    let policy = ExecPolicy {
+        timeout_secs: 10,
+        approval: true,
+        ..Default::default()
+    };
+    let mut registry = ToolRegistry::new();
+    registry.register_exclusive(run_command(policy, Some(1)));
+    let mut ctx = ctx().await;
+    ctx.cwd = Some(cwd.clone());
+    let args = json!({
+        "command": "printf started; touch started.txt; sleep 2; touch finished.txt"
+    });
+    let denied = registry
+        .execute(ctx.clone(), "run_command", args.clone())
+        .await;
+    assert!(denied.starts_with("Error:"), "{denied}");
+    assert!(!cwd.join("started.txt").exists());
+
+    let broker = Arc::new(SkillBroker {
+        answer: ApprovalOutcome::Approved,
+        seen: Default::default(),
+    });
+    ctx.approval = Some(broker.clone());
+    let output = registry.execute(ctx, "run_command", args).await;
+    assert_eq!(broker.seen.lock().unwrap().len(), 1);
+    assert!(output.contains("exceeded 1 seconds"), "{output}");
+    assert!(output.contains("partial output before timeout"), "{output}");
+    assert!(output.contains("started"), "{output}");
+    assert!(cwd.join("started.txt").exists());
+    assert!(!cwd.join("finished.txt").exists());
 }
 
 #[tokio::test]

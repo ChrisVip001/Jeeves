@@ -3,7 +3,11 @@ use super::*;
 #[cfg(unix)]
 #[tokio::test]
 async fn local_sources_keep_other_conversation_context_out_of_the_model_request() {
-    let (_home, server, model) = setup().await;
+    let (_home, server, model) = setup_with_settings(jeeves_config::Settings {
+        tool_policy: "coding".into(),
+        ..Default::default()
+    })
+    .await;
     let sources = tempfile::tempdir().unwrap();
     let cwd = sources.path().canonicalize().unwrap();
     std::fs::write(cwd.join("source.txt"), "authorized source").unwrap();
@@ -64,6 +68,110 @@ async fn local_sources_keep_other_conversation_context_out_of_the_model_request(
             .messages
             .iter()
             .all(|m| !m.text().contains("PRIVATE_HISTORY"))
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn coding_tool_policy_scopes_workspace_requests_and_keeps_write_approval() {
+    use jeeves_provider::mock::Mock;
+
+    let (_home, server, _) = setup_with_settings(jeeves_config::Settings {
+        tool_policy: "coding".into(),
+        approval: "on-request".into(),
+        approval_timeout_secs: 5,
+        ..Default::default()
+    })
+    .await;
+    let work = tempfile::tempdir().unwrap();
+    let cwd = work.path().canonicalize().unwrap();
+    let output = cwd.join("report.txt");
+    let model = Arc::new(Mock::new(vec![
+        Mock::text("Ready"),
+        Mock::tool_use("discover", "find_tools", json!({"query":"memory"})),
+        Mock::tool_use(
+            "write",
+            "write_file",
+            json!({"path":"report.txt","content":"hello"}),
+        ),
+        Mock::text("The write was declined."),
+    ]));
+    server.install_provider(Resolved {
+        client: model.clone(),
+        ..server.resolved().unwrap()
+    });
+    let (sink, mut frames) = EventSink::channel();
+    submit_main(
+        &server,
+        TurnStartParams {
+            message: "Hello".into(),
+            ..Default::default()
+        },
+        RequestId::Number(1),
+        &sink,
+    )
+    .await
+    .unwrap();
+    let deny_write = async {
+        while let Some(frame) = frames.recv().await {
+            if let Frame::Notification(ServerNotification::ApprovalRequested(ask)) = frame {
+                assert!(!output.exists());
+                assert!(server.answer_approval(
+                    &ask.turn_id,
+                    &ask.request_id,
+                    false,
+                    RememberScope::Once
+                ));
+                return;
+            }
+        }
+        panic!("the event stream closed before approval");
+    };
+    let workspace_turn = submit_main(
+        &server,
+        TurnStartParams {
+            message: "Write a report in this workspace".into(),
+            cwd: Some(cwd.to_string_lossy().into_owned()),
+            ..Default::default()
+        },
+        RequestId::Number(2),
+        &sink,
+    );
+    let (turn, approval) = tokio::join!(
+        workspace_turn,
+        tokio::time::timeout(Duration::from_secs(5), deny_write)
+    );
+    turn.unwrap();
+    approval.unwrap();
+    assert!(!output.exists());
+
+    let requests = model.received.lock().unwrap();
+    let [general, workspace, discovered, _] = requests.as_slice() else {
+        panic!("expected one general request and three workspace requests");
+    };
+    assert!(general.tools.iter().any(|tool| tool.name == "task"));
+    assert_eq!(
+        workspace
+            .tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "apply_patch",
+            "edit",
+            "find_tools",
+            "glob",
+            "grep",
+            "read_file",
+            "write_file"
+        ]
+    );
+    assert!(discovered.tools.iter().any(|tool| tool.name == "memory"));
+    assert!(
+        !discovered
+            .tools
+            .iter()
+            .any(|tool| tool.name == "run_command")
     );
 }
 

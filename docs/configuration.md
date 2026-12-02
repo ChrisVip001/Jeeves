@@ -255,12 +255,13 @@ points cannot disagree.
 | `JEEVES_THINKING_BUDGET` | 0 – 200000 |
 | `JEEVES_GOAL_MAX_ROUNDS` | 1 – 20 |
 | `JEEVES_EXEC_TIMEOUT` | 1 – 3600 |
+| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | 1 – 3600 when set |
 | `JEEVES_APPROVAL_TIMEOUT` | 5 – 3600 |
 | `JEEVES_SKILL_INDEX_TOKENS` | 32 – 2000 |
 | `JEEVES_SKILL_BODY_TOKENS` | 64 – 8000 |
 | `JEEVES_CONTEXT_WARN_RATIO` | 50 – 99 |
 
-`JEEVES_APPROVAL` must be `never` or `on-request`, `JEEVES_SOUL_MODE` one of `auto` / `thin` / `full`, `JEEVES_TOOL_POLICY` one of `eager` / `deferred`. `JEEVES_EXEC_ALLOW` is checked too: at most 64 rules, each non-empty, no newlines,
+`JEEVES_APPROVAL` must be `never` or `on-request`, `JEEVES_SOUL_MODE` one of `auto` / `thin` / `full`, `JEEVES_TOOL_POLICY` one of `eager` / `deferred` / `coding`. `JEEVES_EXEC_ALLOW` is checked too: at most 64 rules, each non-empty, no newlines,
 at most 200 characters. An **empty** allowlist is valid — it means "allow
 nothing", which is the default.
 
@@ -304,7 +305,7 @@ nothing", which is the default.
 | `JEEVES_SOUL_MODE` | `auto` | `thin` / `full` / `auto`: how much built-in scaffolding wraps `SOUL.md` |
 | `JEEVES_SKILL_INDEX_TOKENS` | `200` | cap on the always-present skill catalog (name plus one line each) |
 | `JEEVES_SKILL_BODY_TOKENS` | `1200` | cap on one selected skill's body; beyond it, `read_page` returns the rest |
-| `JEEVES_TOOL_POLICY` | `eager` | `deferred` keeps only the always-on schemas in the request; `find_tools` opens the rest |
+| `JEEVES_TOOL_POLICY` | `eager` | `deferred` starts with a small general-purpose set. `coding` starts an owner conversation in a local workspace with enabled file, search, and command tools. `find_tools` opens other enabled tools for that session. Calls use the existing authorization and approval rules. |
 | `JEEVES_CONTEXT_WARN_RATIO` | `85` | percentage of the window at which the meter shows a notice |
 
 The system prompt is two halves: a **stable prefix** (soul plus model identity) and a
@@ -351,6 +352,7 @@ and the context keeps the head and tail — **complete lines only** — plus
 | `JEEVES_DELEGATE` | `0` | enable the `delegate_task` tool (a subagent gets its own context; it cannot delegate again). Also a Settings switch, same override rule |
 | `JEEVES_EXEC_ALLOW` | — | allowlist, comma separated, trailing `*` wildcards (`cargo test,git status,ls *`); a `*` rule covers plain arguments only, never `;`, `&&`, pipes, redirects or `$(...)`. Empty = deny everything |
 | `JEEVES_EXEC_TIMEOUT` | `30` | per-command timeout in seconds |
+| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | unset | optional shorter deadline for a foreground `run_command`, in seconds. The smaller of the two timeouts applies. |
 | `JEEVES_APPROVAL` | `never` (`on-request` in the dashboard) | what to do when the allowlist does not match: `never` = refuse, `on-request` = ask (no answer = refusal). Never applies to the deny list or the sandbox |
 | `JEEVES_WEB_PUSH_CONTACT` | unset | VAPID contact URI (operator mailto or HTTPS URL). Enables enrollment for [task approval notifications](protocol.md#task-approval-notifications). |
 | `JEEVES_APPROVAL_TIMEOUT` | `120` | seconds to wait for an answer before treating it as a refusal |
