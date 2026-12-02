@@ -190,7 +190,7 @@ async fn scenario_3_owner_installed_capability_pack_resolves_without_kernel_chan
     .unwrap();
 
     let packs = sdk.capability_packs();
-    assert_eq!(packs.len(), 2);
+    assert_eq!(packs.len(), 3);
     assert!(packs.iter().any(|p| p.id == "public-research"));
     assert!(packs.iter().any(|p| p.id == "reviewed-document"));
 

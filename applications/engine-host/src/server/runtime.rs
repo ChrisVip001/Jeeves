@@ -1,6 +1,6 @@
 use super::context::{EngineHandles, HostConfig, SessionControls};
 use crate::{BuiltinTools, EventSink, Server, builtin_tools, memory_worker, models, resources};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use jeeves_config::Settings;
 use jeeves_harness::subagent::{Delegated, SubagentHost};
 use jeeves_provider::Resolved;
@@ -96,7 +96,7 @@ impl Server {
     /// Isolated embedding: the caller must exclusively own the supplied store.
     /// Production entry points use `open` to acquire ownership before recovery.
     pub async fn boot(pool: SqlitePool, settings: Settings) -> Self {
-        Self::boot_owned(pool, settings, None, |_| {}).await
+        Self::boot_owned(pool, (&settings).into(), settings, None, |_| {}).await
     }
 
     /// Configure test doubles before recovered workers clone the server.
@@ -106,11 +106,12 @@ impl Server {
         settings: Settings,
         configure: impl FnOnce(&mut Self),
     ) -> Self {
-        Self::boot_owned(pool, settings, None, configure).await
+        Self::boot_owned(pool, (&settings).into(), settings, None, configure).await
     }
 
     async fn boot_owned(
         pool: SqlitePool,
+        startup_switches: super::context::SwitchDefaults,
         mut settings: Settings,
         execution_owner: Option<Arc<jeeves_state::lock::DaemonLock>>,
         configure: impl FnOnce(&mut Self),
@@ -323,6 +324,7 @@ impl Server {
                 draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             },
             host: HostConfig {
+                startup_switches,
                 browser,
                 permissions,
                 memory_worker: None,
@@ -535,9 +537,13 @@ pub async fn open(settings: &Settings) -> Result<Server> {
 
 /// Open state.db under `settings.home` and assemble with a host customizer.
 pub async fn open_with(settings: &Settings, configure: impl FnOnce(&mut Server)) -> Result<Server> {
-    let mut settings = settings.clone();
-    let saved = jeeves_config::load_patch(&settings.home);
-    jeeves_config::apply_patch(&saved, &mut settings);
+    let defaults = settings.into();
+    let settings = settings.clone().with_saved_patch().with_context(|| {
+        format!(
+            "could not read {}",
+            jeeves_config::patch_path(&settings.home).display()
+        )
+    })?;
 
     if let Err(why) = settings.validate() {
         anyhow::bail!(
@@ -549,5 +555,5 @@ pub async fn open_with(settings: &Settings, configure: impl FnOnce(&mut Server))
     let ownership =
         Arc::new(jeeves_state::lock::acquire(&settings.home).map_err(anyhow::Error::msg)?);
     let pool = jeeves_state::open(&settings.home.join("state.db")).await?;
-    Ok(Server::boot_owned(pool, settings, Some(ownership), configure).await)
+    Ok(Server::boot_owned(pool, defaults, settings, Some(ownership), configure).await)
 }

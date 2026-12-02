@@ -14,6 +14,8 @@ struct Change {
     fields: Option<Value>,
     #[serde(rename = "expectedRevision")]
     expected_revision: Option<i32>,
+    #[serde(default, rename = "refreshSkill")]
+    refresh_skill: bool,
 }
 
 pub fn tool(server: Box<dyn AssistantHost>, turn: String, message: String) -> Tool {
@@ -22,6 +24,7 @@ pub fn tool(server: Box<dyn AssistantHost>, turn: String, message: String) -> To
         description:"Propose an owner's recurring responsibility. Call capabilities before creating a plan or replacing a plan element; it lists triggers, actions, readTools, eventSources, skills and deliveries. plan holds the complete trigger, action and delivery. To watch a source, use the fetch action or records.evaluate with a source built from readTools; to combine rows from independent reads, use records.collect with each source's array path and field names, comparing exact field values including media types and units. Static action messages have no placeholder interpolation. Call list before choosing an existing id and expectedRevision; if several match, ask. Create or amend only leaves a review card for the owner: describe the fields on the card briefly, never claim activation, pausing or delivery before confirmation, and state the time zone and any assumed time or expiry.".into(),
         input_schema:json!({"type":"object","required":["action"],"additionalProperties":false,"properties":{
             "action":{"type":"string","enum":["list","capabilities","create","amend","pause","resume"]},"id":{"type":"string","description":"Stable lowercase ASCII slug; list existing duties to find an id."},"expectedRevision":{"type":"integer"},
+            "refreshSkill":{"type":"boolean","description":"On amendment only: propose reviewing the currently installed version of the selected skill."},
             "fields":{"type":"object","description":"On amendment supply changed top-level fields only. Use the capabilities catalog to select the action and delivery.","additionalProperties":false,"properties":{
                 "plan":{"type":"object","description":"Complete trigger, action and delivery. Call capabilities for the supported kinds and sources."},
                 "purpose":{"type":"string"},"expiresAt":{"type":"string","description":"Optional RFC3339 end; defaults to one year for a new duty."}
@@ -35,6 +38,25 @@ pub fn tool(server: Box<dyn AssistantHost>, turn: String, message: String) -> To
             })
         }),
     }
+}
+
+pub async fn review_skill(
+    server: &dyn AssistantHost,
+    params: jeeves_protocol::ResponsibilitySkillReviewParams,
+) -> Result<Value, ErrorObject> {
+    propose(
+        server,
+        &jeeves_runtime::turn_lifecycle::new_turn_id(),
+        "Review the currently installed skill text",
+        Change {
+            action: "amend".into(),
+            id: Some(params.id),
+            fields: None,
+            expected_revision: Some(params.expected_revision),
+            refresh_skill: true,
+        },
+    )
+    .await
 }
 
 async fn propose(
@@ -71,6 +93,16 @@ async fn propose(
         .as_ref()
         .and_then(|row| row.contract.plan.as_ref())
         .map(|plan| plan.action.clone());
+    if c.refresh_skill
+        && (c.action != "amend"
+            || original_action.as_ref().is_none_or(|action| {
+                action.kind != "model" || !action.config.get("skill").is_some_and(Value::is_string)
+            }))
+    {
+        return Err(invalid(
+            "Choose a model responsibility with a reviewed skill",
+        ));
+    }
     let (mut body, revision) = match (c.action.as_str(), existing) {
         ("create", None) => (
             json!({"id":id,"budget":{"tools":3,"wallMs":90000,"tokens":4096},"expiresAt":(now+chrono::Duration::days(365)).to_rfc3339()}),
@@ -115,7 +147,12 @@ async fn propose(
     if matches!(c.action.as_str(), "create" | "amend")
         && let Some(plan) = &mut requested.plan
     {
-        super::model::pin(server, &mut plan.action, original_action.as_ref()).map_err(invalid)?;
+        super::model::pin(
+            server,
+            &mut plan.action,
+            original_action.as_ref().filter(|_| !c.refresh_skill),
+        )
+        .map_err(invalid)?;
     }
     let contract = if c.action == "pause" {
         requested
@@ -271,7 +308,7 @@ fn preview(
     server: &dyn AssistantHost,
     plan: &jeeves_protocol::ResponsibilityPlan,
 ) -> jeeves_protocol::ResponsibilityPresentation {
-    let mut card = action::presentation(plan);
+    let mut card = action::presentation(server, plan);
     if card.blocked.is_none() {
         card.blocked = action::preflight(server, plan)
             .err()

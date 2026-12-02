@@ -698,3 +698,26 @@ async fn the_byok_rescue_switch_reaches_the_fallback_chain_end_to_end() {
     assert_eq!(after[0].0, "mine");
     assert!(after[0].2, "it is marked rescue-only");
 }
+
+#[tokio::test]
+async fn runtime_switches_report_host_defaults_saved_values_and_registration() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("settings.json"),
+        r#"{"writeEnabled":false}"#,
+    )
+    .unwrap();
+    let server = crate::open(&jeeves_config::Settings {
+        home: dir.path().into(),
+        write_enabled: true,
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let response = server.config_read();
+    let write = response.switches.iter().find(|s| s.id == "write").unwrap();
+    assert!(write.registered && write.startup_default && !write.enabled);
+    assert_eq!(write.saved, Some(false));
+    std::fs::write(dir.path().join("settings.json"), "broken").unwrap();
+    assert!(server.config_read().settings_file_error.is_some());
+}

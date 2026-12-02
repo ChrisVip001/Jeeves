@@ -190,6 +190,7 @@ pub mod methods {
     pub const SCHEDULE_ACKNOWLEDGE: &str = "schedule/acknowledge";
     /// Every recorded outcome for one job, responsibility or signed source.
     pub const SCHEDULE_HISTORY: &str = "schedule/history";
+    pub const RESPONSIBILITY_REVIEW_SKILL: &str = "responsibility/reviewSkill";
     pub const RESPONSIBILITY_REVIEWS: &str = "responsibility/reviews";
     pub const RESPONSIBILITY_EVENT: &str = "responsibility/event";
     pub const RESPONSIBILITY_DECIDE: &str = "responsibility/decide";
@@ -601,6 +602,8 @@ pub struct ResponsibilityEventReceipt {
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = "v2/")]
 pub struct ResponsibilityPresentation {
+    #[serde(default)]
+    pub current_skill_sha256: Option<String>,
     pub trigger: String,
     pub action: String,
     pub details: Vec<String>,
@@ -660,6 +663,14 @@ pub struct ResponsibilityDigest {
     pub time_zone: String,
     pub calendar_window: CalendarWindow,
     pub layout: DigestLayout,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct ResponsibilitySkillReviewParams {
+    pub id: String,
+    pub expected_revision: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
@@ -2230,6 +2241,22 @@ pub struct ConfigReadParams {
 #[ts(export_to = "v2/")]
 pub struct ConfigReadResponse {
     pub config: SettingsView,
+    /// Runtime switches and whether the associated tool is registered by this host.
+    #[serde(default)]
+    pub switches: Vec<RuntimeSwitch>,
+    #[serde(default)]
+    pub settings_file_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct RuntimeSwitch {
+    pub id: String,
+    pub startup_default: bool,
+    pub saved: Option<bool>,
+    pub enabled: bool,
+    pub registered: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
@@ -2298,6 +2325,8 @@ pub struct ScheduleListParams;
 #[ts(rename_all = "camelCase", export_to = "v2/")]
 pub struct ScheduleJob {
     pub name: String,
+    #[serde(default)]
+    pub execution_id: String,
     /// Five-field cron, exactly as declared.
     pub cron: String,
     pub prompt: String,

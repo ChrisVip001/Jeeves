@@ -625,6 +625,52 @@ fn the_starter_skills_are_seeded_once_and_all_parse() {
     assert!(!home.path().join("skills/summarize-document").exists());
 }
 
+#[test]
+fn skill_loader_deduplicates_with_user_dir_winning_and_skips_incoming() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let user_dir = temp.path().join("user");
+    let extra_dir = temp.path().join("extra");
+    std::fs::create_dir_all(user_dir.join("shared")).unwrap();
+    std::fs::create_dir_all(user_dir.join("_incoming")).unwrap();
+    std::fs::create_dir_all(extra_dir.join("shared")).unwrap();
+    std::fs::create_dir_all(extra_dir.join("extra-only")).unwrap();
+
+    std::fs::write(
+        user_dir.join("shared/SKILL.md"),
+        "---\nname: shared\ndescription: user override\n---\nuser body",
+    )
+    .unwrap();
+    std::fs::write(
+        user_dir.join("_incoming/SKILL.md"),
+        "---\nname: staged\ndescription: should be skipped\n---\nstaged body",
+    )
+    .unwrap();
+    std::fs::write(
+        extra_dir.join("shared/SKILL.md"),
+        "---\nname: shared\ndescription: extra default\n---\nextra body",
+    )
+    .unwrap();
+    std::fs::write(
+        extra_dir.join("extra-only/SKILL.md"),
+        "---\nname: extra-only\ndescription: from extra\n---\nextra only body",
+    )
+    .unwrap();
+
+    let later = temp.path().join("later");
+    std::fs::create_dir_all(later.join("extra-only")).unwrap();
+    std::fs::write(
+        later.join("extra-only/SKILL.md"),
+        "---\nname: extra-only\ndescription: lower priority\n---\nlater",
+    )
+    .unwrap();
+    let loader = SkillLoader::new(vec![user_dir, extra_dir, later]);
+    assert_eq!(loader.skills().len(), 2);
+    assert_eq!(loader.skills()[0].name, "extra-only");
+    assert_eq!(loader.skills()[0].body, "extra only body");
+    assert_eq!(loader.skills()[1].name, "shared");
+    assert_eq!(loader.skills()[1].description, "user override");
+}
+
 #[tokio::test]
 async fn a_stated_preference_rides_along_when_the_words_do_not_match() {
     let (facts, episodes, _chat) = stores().await;

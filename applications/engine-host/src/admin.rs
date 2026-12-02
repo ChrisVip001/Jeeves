@@ -20,73 +20,42 @@ pub async fn schedule_list(pool: &SqlitePool, home: &Path) -> ScheduleListRespon
             Vec::new()
         }
     };
-    let stored = match jeeves_state::ScheduleJobs::new(pool.clone()).list().await {
-        Ok(rows) => rows,
-        Err(e) => {
-            error = Some(format!("the stored jobs could not be read: {e}"));
-            Vec::new()
-        }
-    };
+    let (entries, mut diagnostics) = jeeves_tools::schedules::declarations(home, pool).await;
+    if let Some(why) = error.take() {
+        diagnostics.push(why);
+    }
     let now = chrono::Local::now().naive_local();
-    let mut jobs: Vec<ScheduleJob> = Vec::new();
-    let mut push = |name: String,
-                    cron: String,
-                    prompt: String,
-                    delivery: String,
-                    catch_up: bool,
-                    skill: Option<String>,
-                    run_at: Option<String>| {
-        let row = state.iter().find(|row| row.name == name);
-        let (next_run, next_run_note) = match run_at.as_deref() {
-            Some(at) => (Some(at.to_string()), None),
-            None => match jeeves_kernel::schedule::next_run_at(&cron, now) {
-                Ok(when) => (Some(when), None),
-                Err(why) => (None, Some(why)),
-            },
-        };
-        jobs.push(ScheduleJob {
-            source: if skill.is_some() { "skill" } else { "store" }.to_string(),
-            skill,
-            last_fired_minute: row.and_then(|r| r.last_fired_minute.clone()),
-            claimed_minute: row.and_then(|r| r.claimed_minute.clone()),
-            next_run,
-            next_run_note,
-            name,
-            cron,
-            prompt,
-            delivery,
-            catch_up,
-            run_at,
-        });
-    };
-    for skill in jeeves_memory::skills::loaded_skills(home) {
-        let Some(cron) = skill.schedule.clone() else {
-            continue;
-        };
-        push(
-            skill.name.clone(),
-            cron,
-            format!(
-                "Run skill '{}' once the way it says: {}",
-                skill.name, skill.description
-            ),
-            "outbox".to_string(),
-            true,
-            Some(skill.name.clone()),
-            None,
-        );
-    }
-    for job in stored {
-        push(
-            job.name,
-            job.cron,
-            job.prompt,
-            job.delivery,
-            job.catch_up,
-            None,
-            job.run_at,
-        );
-    }
+    let mut jobs: Vec<_> = entries
+        .into_iter()
+        .map(|entry| {
+            let job = entry.job;
+            let history = state.iter().find(|row| row.name == entry.execution_id);
+            let (next_run, next_run_note) = match (entry.blocked, job.run_at.as_ref()) {
+                (Some(why), _) => (None, Some(why)),
+                (None, Some(at)) => (Some(at.clone()), None),
+                (None, None) => match jeeves_kernel::schedule::next_run_at(&job.cron, now) {
+                    Ok(when) => (Some(when), None),
+                    Err(why) => (None, Some(why)),
+                },
+            };
+            ScheduleJob {
+                execution_id: entry.execution_id,
+                source: entry.source.into(),
+                skill: (entry.source == "skill").then(|| job.name.clone()),
+                last_fired_minute: history.and_then(|r| r.last_fired_minute.clone()),
+                claimed_minute: history.and_then(|r| r.claimed_minute.clone()),
+                next_run,
+                next_run_note,
+                name: job.name,
+                cron: job.cron,
+                prompt: job.prompt,
+                delivery: job.delivery,
+                catch_up: job.catch_up,
+                run_at: job.run_at,
+            }
+        })
+        .collect();
+    let error = (!diagnostics.is_empty()).then(|| diagnostics.join("\n"));
     jobs.sort_by(|left, right| left.name.cmp(&right.name));
     ScheduleListResponse { jobs, error }
 }

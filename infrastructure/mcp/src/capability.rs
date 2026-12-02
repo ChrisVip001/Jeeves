@@ -113,34 +113,25 @@ pub struct McpProbe;
 
 impl CapabilityProbe for McpProbe {
     fn cards(&self, e: &mut ProbeEnv<'_>) -> Vec<CapabilityCard> {
-        let mut seen = std::collections::HashSet::new();
-        let mut out = Vec::new();
-        for path in crate::config::config_paths_for(e.home, e.mcp_extra) {
-            if !path.exists() {
-                continue;
-            }
-            let config = match crate::config::Config::read(&path) {
-                Ok(c) => c,
-                Err(error) => {
-                    let mut c = card(
-                        format!("mcp:{}", path.display()),
-                        CapabilityKind::Mcp,
-                        path.display().to_string(),
-                        "mcp".into(),
-                        e.now,
-                    );
-                    c.state = CapabilityState::Unknown;
-                    c.detail = Some(error);
-                    out.push(c);
-                    continue;
-                }
-            };
-            for spec in config.servers {
-                if spec.name.is_empty() || !seen.insert(spec.name.clone()) {
-                    continue;
-                }
-                out.push(mcp_card(&spec, path.parent().unwrap_or(e.home), e));
-            }
+        let inventory =
+            crate::config::Inventory::read(&crate::config::config_paths_for(e.home, e.mcp_extra));
+        let mut out: Vec<_> = inventory
+            .servers
+            .iter()
+            .filter(|entry| !entry.spec.name.is_empty())
+            .map(|entry| mcp_card(&entry.spec, entry.root(), e))
+            .collect();
+        for (path, error) in inventory.diagnostics {
+            let mut c = card(
+                format!("mcp:{}", path.display()),
+                CapabilityKind::Mcp,
+                path.display().to_string(),
+                "mcp".into(),
+                e.now,
+            );
+            c.state = CapabilityState::Unknown;
+            c.detail = Some(error);
+            out.push(c);
         }
         out
     }
@@ -359,9 +350,13 @@ impl Cards {
             &CalendarProbe,
             &EmailProbe,
         ];
-        let digest = std::fs::read(env.home.join("mcp.json"))
-            .ok()
-            .map(|bytes| jeeves_state::ledger::digest_of(&bytes));
+        let digest = Some(jeeves_state::ledger::digest_of(
+            crate::live::fingerprint_for(
+                env.home,
+                &crate::config::config_paths_for(env.home, env.mcp_extra),
+            )
+            .as_bytes(),
+        ));
         let mut state = self.cache.lock().expect("capability cache lock");
         if state.user_mcp_digest != digest {
             state.cards.clear();

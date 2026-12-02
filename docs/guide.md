@@ -133,13 +133,15 @@ jeeves skill update [index.json or url]              # newer versions only; defa
 jeeves skill export --to claude,codex                # copy to other agents (--project, --force, --names a,b)
 ```
 
-Update validates first, swaps atomically, keeps the old copy in `.backup/` and never downgrades. The layout is `<home>/skills/<name>/SKILL.md` with a lowercase slug name; on a name clash `<home>/skills` wins over `JEEVES_SKILL_DIRS`. After teaching Jeeves a flow in conversation, say "save this as a skill" and it calls `create_skill`. The approval card shows the full SKILL.md draft; a denial, a timeout or a turn with nobody to answer leaves the disk untouched. An existing skill is never overwritten.
+Update validates first, atomically replaces only `SKILL.md` and preserves sibling resources, keeps the old copy in `.backup/` and never downgrades. The layout is `<home>/skills/<name>/SKILL.md` with a lowercase slug name; on a name clash `<home>/skills` wins over `JEEVES_SKILL_DIRS`. After teaching Jeeves a flow in conversation, say "save this as a skill" and it calls `create_skill`. The approval card shows the full SKILL.md draft; a denial, a timeout or a turn with nobody to answer leaves the disk untouched. An existing skill is never overwritten.
 
 The dashboard's **Capabilities** center lists every loaded skill with version, policy and missing dependencies, and lets you add or delete the ones in `<home>/skills/`. Skills from `JEEVES_SKILL_DIRS` are built in and read-only. Installs take effect on the next turn.
 
 ## 8. Schedules
 
 Ask in chat, “At 8 each weekday, send my calendar for the day here.” Review the time, source and destination before activating it. Amend or pause it from the same conversation. [Recurring work](design/main-entry.md#6-recurring-work)
+
+A skill’s cron entry reads its currently installed instructions each time it runs. Model invocation must be enabled and its dependencies present. For history and acknowledgement, use the execution identifier from `schedule/list`. Upgrades preserve the identifier for existing history. If two declarations share ambiguous old history, rename one and reconcile any outstanding occurrence before resuming. A model-based responsibility executes its reviewed skill text. When the installed text changes, open the responsibility, select **Review new version**, read the proposal and confirm the amendment to apply it.
 
 ## 9. Credentials
 

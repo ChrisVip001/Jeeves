@@ -21,7 +21,7 @@
 
 use std::path::{Path, PathBuf};
 
-use jeeves_mcp::config::{self, Config as McpConfig, ServerSpec};
+use jeeves_mcp::config::{self, ServerSpec};
 use jeeves_memory::skills::{self, SkillLoader};
 use serde::Deserialize;
 
@@ -73,13 +73,10 @@ pub struct McpView {
     pub error: Option<String>,
 }
 
-/// One human-controlled switch in the read-only capability inventory.
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, serde::Serialize)]
 pub struct SwitchRow {
-    pub id: &'static str,
-    pub enabled: bool,
-    /// `settings` when `<home>/settings.json` supplied the value, otherwise `env`.
+    #[serde(flatten)]
+    pub state: jeeves_protocol::RuntimeSwitch,
     pub source: &'static str,
 }
 
@@ -98,34 +95,35 @@ pub struct CapabilityView {
 
 /// Merge what ops already reads into one view. The same file precedence as the runtime:
 /// settings overrides the environment, and the user's files win on a same name.
-pub fn inventory(home: &Path) -> CapabilityView {
+pub fn inventory(
+    home: &Path,
+    switches: Vec<jeeves_protocol::RuntimeSwitch>,
+    settings_error: Option<String>,
+) -> CapabilityView {
     let (skills, skill_error) = skill_rows(home);
     let (connectors, mcp_error) = mcp_rows(home);
-    let patch = jeeves_config::load_patch(home);
-    let mut settings = jeeves_config::Settings::from_env();
-    jeeves_config::apply_patch(&patch, &mut settings);
-    let switch = |id, enabled, patch_has_value| SwitchRow {
-        id,
-        enabled,
-        source: if patch_has_value { "settings" } else { "env" },
-    };
+    let switches = switches
+        .into_iter()
+        .map(|state| {
+            let source = if settings_error.is_some() {
+                "unknown"
+            } else if state.saved.is_some() {
+                "settings"
+            } else {
+                "env"
+            };
+            SwitchRow { state, source }
+        })
+        .collect();
+    let errors = [settings_error, skill_error, mcp_error]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
     CapabilityView {
         skills,
         connectors,
-        switches: vec![
-            switch("exec", settings.exec_enabled, patch.exec_enabled.is_some()),
-            switch(
-                "write",
-                settings.write_enabled,
-                patch.write_enabled.is_some(),
-            ),
-            switch(
-                "delegate",
-                settings.delegate_enabled,
-                patch.delegate_enabled.is_some(),
-            ),
-        ],
-        error: skill_error.or(mcp_error),
+        switches,
+        error: (!errors.is_empty()).then(|| errors.join("\n")),
     }
 }
 
@@ -154,7 +152,7 @@ pub struct NameBody {
 
 /// Every skill the loader would see, with where it came from.
 ///
-/// Same scan and same priority as `SkillLoader` (extras first, home last → home wins on
+/// Same scan and same priority as `SkillLoader` (home first, then packs in order, first wins on
 /// a same name), plus the one thing the loader does not care about: **which directory**
 /// a skill came from, because that is what decides "may a human delete this".
 pub fn skill_rows(home: &Path) -> (Vec<SkillRow>, Option<String>) {
@@ -163,94 +161,65 @@ pub fn skill_rows(home: &Path) -> (Vec<SkillRow>, Option<String>) {
 
 /// The pure core: `dirs[0]` is the user's directory, the rest are built-in packs.
 pub fn skill_rows_in(dirs: &[PathBuf]) -> (Vec<SkillRow>, Option<String>) {
-    let mut rows: std::collections::BTreeMap<String, SkillRow> = std::collections::BTreeMap::new();
-    let mut error = None;
-    let Some((user_dir, packs)) = dirs.split_first() else {
-        return (Vec::new(), None);
-    };
-
-    for (dir, builtin) in packs
-        .iter()
-        .map(|dir| (dir.as_path(), true))
-        .chain(std::iter::once((user_dir.as_path(), false)))
-    {
-        let entries = match std::fs::read_dir(dir) {
-            Ok(entries) => entries,
-            Err(why) => {
-                if !builtin && dir.exists() {
-                    error = Some(format!("could not read {}: {why}", dir.display()));
-                }
-                continue;
+    let (discovered, error) = skills::discover_skills_in(dirs);
+    let rows = discovered
+        .into_iter()
+        .map(|entry| {
+            let skill = entry.skill;
+            let folder = skill
+                .path
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| skill.path.clone());
+            SkillRow {
+                name: skill.name,
+                description: skill.description,
+                version: skill.version,
+                schedule: skill.schedule,
+                allow_model_invocation: skill.allow_model_invocation,
+                dependencies: skill.dependencies,
+                source: if entry.builtin { "builtin" } else { "user" }.to_string(),
+                folder: folder.to_string_lossy().to_string(),
             }
-        };
-        let root = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-        for entry in entries.flatten() {
-            let path = entry.path().join("SKILL.md");
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            let Some(skill) = skills::parse_skill_text(&text) else {
-                continue;
-            };
-            let folder = path.parent().unwrap_or(&path).to_path_buf();
-            let canon = folder.canonicalize().unwrap_or_else(|_| folder.clone());
-            if canon == root || canon.file_name().is_some_and(|name| name == "_incoming") {
-                continue;
-            }
-            rows.insert(
-                skill.name.clone(),
-                SkillRow {
-                    name: skill.name,
-                    description: skill.description,
-                    version: skill.version,
-                    schedule: skill.schedule,
-                    allow_model_invocation: skill.allow_model_invocation,
-                    dependencies: skill.dependencies,
-                    source: if builtin { "builtin" } else { "user" }.to_string(),
-                    folder: folder.to_string_lossy().to_string(),
-                },
-            );
-        }
-    }
-    (rows.into_values().collect(), error)
+        })
+        .collect();
+    (rows, error)
 }
 
 /// Every configured MCP server, in the order the runtime connects them.
 pub fn mcp_rows(home: &Path) -> (Vec<McpRow>, Option<String>) {
-    let extra = std::env::var_os("JEEVES_MCP_CONFIG");
-    mcp_rows_in(&config::config_paths_for(home, extra.as_deref()))
+    mcp_rows_in(&jeeves_mcp::live::config_paths(home))
 }
 
 /// The pure core: `paths[0]` is the user's file, the rest are built-in packs.
 /// First file wins on a same name — the merge `McpClient::connect_home` performs,
-/// so a row shown here is a server that actually connects.
+/// this lists configured servers, including ones that are currently offline.
 pub fn mcp_rows_in(paths: &[PathBuf]) -> (Vec<McpRow>, Option<String>) {
-    let mut rows: Vec<McpRow> = Vec::new();
-    let mut error = None;
-    for (index, path) in paths.iter().enumerate() {
-        let source = if index == 0 { "user" } else { "builtin" };
-        if !path.exists() {
-            continue;
-        }
-        match McpConfig::read(path) {
-            Ok(config) => {
-                for spec in &config.servers {
-                    if spec.name.is_empty() || rows.iter().any(|row| row.name == spec.name) {
-                        continue;
-                    }
-                    rows.push(mcp_row_of(spec, source));
-                }
-            }
-            Err(why) => {
-                if index == 0 {
-                    error = Some(why);
+    let inventory = config::Inventory::read(paths);
+    let rows = inventory
+        .servers
+        .iter()
+        .filter(|entry| !entry.spec.name.is_empty())
+        .map(|entry| {
+            mcp_row_of(
+                &entry.spec,
+                if paths.first() == Some(&entry.source) {
+                    "user"
                 } else {
-                    eprintln!("(jeeves) capability hub: {why}");
-                }
-            }
-        }
-    }
-    (rows, error)
+                    "builtin"
+                },
+            )
+        })
+        .collect();
+    let diagnostics = inventory
+        .diagnostics
+        .into_iter()
+        .map(|(_, d)| d)
+        .collect::<Vec<_>>();
+    (
+        rows,
+        (!diagnostics.is_empty()).then(|| diagnostics.join("\n")),
+    )
 }
 
 fn mcp_row_of(spec: &ServerSpec, source: &str) -> McpRow {
@@ -280,19 +249,7 @@ fn mcp_row_of(spec: &ServerSpec, source: &str) -> McpRow {
 /// Remove a skill the human added. Built-in ones are refused by construction: they do
 /// not live under `<home>/skills`, and this only ever deletes there.
 pub fn remove_skill(home: &Path, name: &str) -> Result<String, String> {
-    if !skills::is_slug(name) {
-        return Err(format!(
-            "'{name}' is not a valid skill name (lowercase letters, digits, hyphens) — refusing to touch any directory"
-        ));
-    }
-    let folder = home.join("skills").join(name);
-    if !folder.is_dir() {
-        return Err(format!(
-            "no skill named '{name}' to delete — built-in skills (shipped with Jeeves or JEEVES_SKILL_DIRS) are not managed here"
-        ));
-    }
-    std::fs::remove_dir_all(&folder)
-        .map_err(|why| format!("could not delete {}: {why}", folder.display()))?;
+    skills::remove_user_skill(home, name)?;
     Ok(format!("Deleted skill '{name}'"))
 }
 
@@ -375,15 +332,13 @@ pub fn validate_server(spec: &ServerSpec) -> Result<(), String> {
 }
 
 /// Add or replace one server in `<home>/mcp.json`. Never touches a `JEEVES_MCP_CONFIG`
-/// pack — and says so when a pack already owns that name, because the runtime's
-/// first-wins would make the user's edit silently do nothing.
+/// pack — and says so when creating a new user override would shadow a read-only pack.
 pub fn save_server(
     home: &Path,
     incoming: &ServerSpec,
     create_only: bool,
 ) -> Result<String, String> {
-    let extra = std::env::var_os("JEEVES_MCP_CONFIG");
-    let packs: Vec<PathBuf> = config::config_paths_for(home, extra.as_deref())
+    let packs: Vec<PathBuf> = jeeves_mcp::live::config_paths(home)
         .into_iter()
         .skip(1)
         .collect();
@@ -402,17 +357,6 @@ pub fn save_server_among(
         manifest.load(home)?;
     }
     let name = incoming.name.trim().to_string();
-    for pack in packs {
-        if let Ok(config) = McpConfig::read(pack)
-            && config.servers.iter().any(|spec| spec.name == name)
-        {
-            return Err(format!(
-                "'{name}' is already provided by the built-in config {} — a second copy in user config has no effect (first one wins)",
-                pack.display()
-            ));
-        }
-    }
-
     let path = home.join("mcp.json");
     let mut spec = incoming.clone();
     spec.name = name.clone();
@@ -433,7 +377,19 @@ pub fn save_server_among(
                 spec.tool_switches = std::mem::take(&mut existing.tool_switches);
                 *existing = spec;
             }
-            None => config.servers.push(spec),
+            None => {
+                if let Some(entry) = config::Inventory::read(packs)
+                    .servers
+                    .iter()
+                    .find(|entry| entry.spec.name == name)
+                {
+                    return Err(format!(
+                        "'{name}' belongs to the read-only built-in config {}",
+                        entry.source.display()
+                    ));
+                }
+                config.servers.push(spec);
+            }
         }
         Ok(())
     })?;

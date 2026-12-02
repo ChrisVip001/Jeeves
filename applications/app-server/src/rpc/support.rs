@@ -2,8 +2,8 @@
 pub(super) use jeeves_engine_host::workbench::rpc_error::internal;
 use jeeves_engine_host::workbench::turn;
 pub(super) use jeeves_protocol::{
-    ApprovalLogParams, ApprovalRespondParams, ConfigReadParams, ConfigReadResponse,
-    ConfigWriteParams, ConfigWriteResponse, ErrorObject, MemoryForgetParams, MemoryForgetResponse,
+    ApprovalLogParams, ApprovalRespondParams, ConfigReadParams, ConfigWriteParams,
+    ConfigWriteResponse, ErrorObject, MemoryForgetParams, MemoryForgetResponse,
     MemoryListEpisodesParams, MemoryListEpisodesResponse, MemoryListParams, MemoryListResponse,
     MemoryRememberParams, MemoryRememberResponse, MemorySearchParams, MemorySearchResponse,
     MessageRole, ModelInfo, ModelListParams, ModelListResponse, ModelProfilesParams,

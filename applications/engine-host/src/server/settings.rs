@@ -8,6 +8,59 @@ use sqlx::sqlite::SqlitePool;
 use std::sync::Arc;
 
 impl Server {
+    pub fn config_read(&self) -> jeeves_protocol::ConfigReadResponse {
+        let _guard = self.host.models.read().expect("models lock");
+        let settings = self.settings();
+        let (patch, settings_file_error) = match jeeves_config::read_patch(&settings.home) {
+            Ok(patch) => (patch, None),
+            Err(e) => (
+                SettingsPatch::default(),
+                Some(format!("could not read settings.json: {e}")),
+            ),
+        };
+        let defaults = self.host.startup_switches;
+        let names = self.host.tools.names();
+        let switches = [
+            (
+                "exec",
+                defaults.exec,
+                patch.exec_enabled,
+                settings.exec_enabled,
+                "run_command",
+            ),
+            (
+                "write",
+                defaults.write,
+                patch.write_enabled,
+                settings.write_enabled,
+                "write_file",
+            ),
+            (
+                "delegate",
+                defaults.delegate,
+                patch.delegate_enabled,
+                settings.delegate_enabled,
+                "delegate_task",
+            ),
+        ]
+        .into_iter()
+        .map(
+            |(id, startup_default, saved, enabled, tool)| jeeves_protocol::RuntimeSwitch {
+                id: id.into(),
+                startup_default,
+                saved,
+                enabled,
+                registered: names.contains(&tool),
+            },
+        )
+        .collect();
+        jeeves_protocol::ConfigReadResponse {
+            config: settings.view(),
+            switches,
+            settings_file_error,
+        }
+    }
+
     /// The state-db connection pool (the scheduler's state goes into this same db — one dataset, no separate store). Clone is cheap.
     pub fn state_pool(&self) -> SqlitePool {
         self.engine.pool.clone()

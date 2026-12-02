@@ -166,8 +166,11 @@ async fn jobs_load_from_both_skills_and_the_table() {
 
     let jobs = load_jobs(home, &pool).await;
     let names: Vec<&str> = jobs.iter().map(|j| j.name.as_str()).collect();
-    assert_eq!(names, vec!["weekly-review", "standup"]);
-    let weekly = jobs.iter().find(|j| j.name == "weekly-review").unwrap();
+    assert_eq!(names, vec!["skill.weekly-review", "standup"]);
+    let weekly = jobs
+        .iter()
+        .find(|j| j.name == "skill.weekly-review")
+        .unwrap();
     assert_eq!(weekly.cron, "0 8 * * 1");
     assert!(
         weekly.prompt.contains("summarize the week"),
@@ -842,4 +845,57 @@ async fn a_one_shot_job_loads_with_its_time_and_is_removed_only_for_that_time() 
             .unwrap()
     );
     assert!(load_jobs(dir.path(), &pool).await.is_empty());
+}
+
+#[tokio::test]
+async fn declarations_keep_source_identity_and_hold_ambiguous_legacy_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let pool = pool_in(home).await;
+    jeeves_state::ScheduleJobs::new(pool.clone())
+        .save(&jeeves_state::ScheduleJobRow {
+            name: "morning".into(),
+            cron: "0 8 * * *".into(),
+            prompt: "Stored".into(),
+            delivery: "quiet".into(),
+            catch_up: true,
+            run_at: None,
+        })
+        .await
+        .unwrap();
+    jeeves_memory::skills::install_from_text(
+        home,
+        "---\nname: morning\ndescription: skill declaration\nschedule: 0 8 * * *\n---\nbody",
+    )
+    .unwrap();
+    let jobs = load_jobs(home, &pool).await;
+    assert_eq!(
+        jobs.iter().map(|j| j.name.as_str()).collect::<Vec<_>>(),
+        ["skill.morning", "morning"]
+    );
+    let clock = jeeves_state::Schedules::new(pool.clone());
+    clock.ensure("morning", true, "quiet").await.unwrap();
+    clock.claim("morning", "2026-11-30T08:00").await.unwrap();
+    sqlx::query("DROP TABLE legacy_schedule_owners")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../../infrastructure/state/migrations/0004_schedule_identity.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(load_jobs(home, &pool).await.is_empty());
+    assert_eq!(
+        clock.pending_claim("morning").await.unwrap().as_deref(),
+        Some("2026-11-30T08:00")
+    );
+    jeeves_state::ScheduleJobs::new(pool.clone())
+        .remove("morning")
+        .await
+        .unwrap();
+    assert!(load_jobs(home, &pool).await.is_empty());
+    clock.confirm("morning", "2026-11-30T08:00").await.unwrap();
+    assert_eq!(load_jobs(home, &pool).await[0].name, "skill.morning");
 }

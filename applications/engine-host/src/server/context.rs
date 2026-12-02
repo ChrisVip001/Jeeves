@@ -88,8 +88,26 @@ pub struct SessionControls {
     pub todo: Arc<jeeves_tools::todo::TodoBoard>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct SwitchDefaults {
+    pub exec: bool,
+    pub write: bool,
+    pub delegate: bool,
+}
+
+impl From<&Settings> for SwitchDefaults {
+    fn from(settings: &Settings) -> Self {
+        Self {
+            exec: settings.exec_enabled,
+            write: settings.write_enabled,
+            delegate: settings.delegate_enabled,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct HostConfig {
+    pub(super) startup_switches: SwitchDefaults,
     /// What the host booted with and what it attached: settings, models, tools and executors.
     /// Live and boot settings plus the capacity signal a change raises (see `settings_store.rs`).
     pub settings: server::settings_store::SettingsStore,

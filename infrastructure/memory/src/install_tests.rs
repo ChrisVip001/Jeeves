@@ -181,3 +181,33 @@ async fn update_all_installs_skips_and_reports_failures() {
         "each one needs a sentence fit to show a human"
     );
 }
+
+#[test]
+fn updating_skill_text_preserves_installed_resources() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = install(dir.path(), "weekly-review", GOOD).unwrap();
+    let resource = path.with_file_name("template.md");
+    std::fs::write(&resource, "owned resource").unwrap();
+    install(dir.path(), "weekly-review", &GOOD.replace("1.1.0", "1.2.0")).unwrap();
+    assert_eq!(std::fs::read_to_string(resource).unwrap(), "owned resource");
+}
+
+#[test]
+fn concurrent_new_installs_publish_one_complete_skill() {
+    let home = tempfile::tempdir().unwrap();
+    let barrier = std::sync::Barrier::new(2);
+    let results = std::thread::scope(|s| {
+        let start = || {
+            barrier.wait();
+            crate::skills::install_from_text(home.path(), GOOD)
+        };
+        let a = s.spawn(start);
+        let b = s.spawn(start);
+        [a.join().unwrap(), b.join().unwrap()]
+    });
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+    assert_eq!(
+        std::fs::read_to_string(home.path().join("skills/weekly-review/SKILL.md")).unwrap(),
+        GOOD
+    );
+}

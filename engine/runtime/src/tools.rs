@@ -55,7 +55,7 @@ pub fn tool_ctx(
     facts: &Facts,
     episodes: &Episodes,
     chat: &Chat,
-    home: &std::path::Path,
+    settings: &Settings,
     injected: Injections,
 ) -> ToolCtx {
     ToolCtx {
@@ -69,11 +69,13 @@ pub fn tool_ctx(
         facts: facts.clone(),
         episodes: episodes.clone(),
         chat: chat.clone(),
-        home: home.to_path_buf(),
+        home: settings.home.clone(),
         session_id: injected.session_id,
         cwd: injected.cwd,
         approval: injected.approval,
-        turn_limits: std::sync::Arc::new(jeeves_tools::web::TurnLimits::from_env()),
+        turn_limits: std::sync::Arc::new(jeeves_tools::web::TurnLimits::new(
+            settings.search_max_per_turn,
+        )),
         jobs: injected.jobs,
         computer_use: injected.computer_use,
         on_delta: None,

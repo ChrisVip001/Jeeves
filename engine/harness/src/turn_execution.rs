@@ -233,6 +233,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
             }
         }
     }
+    jeeves_tools::memory_tool::bind_explicit_skills(&mut turn_tools, skill_hits.explicit_bodies);
     let main_chat = host.is_main_session(session_id);
     if chat_operations.unresolved || (main_chat && frame.interaction_tool.is_none()) {
         turn_tools.restrict_to_reads(!chat_operations.unresolved);

@@ -119,27 +119,35 @@ const DEFAULT_SKILLS: [(&str, &str); 2] = [
 pub fn seed_default_skills(home: &Path) -> usize {
     let dir = home.join("skills");
     let marker = dir.join(".seeded");
+    let _guard = match crate::install::lock(home) {
+        Ok(guard) => guard,
+        Err(e) => {
+            eprintln!("(jeeves) starter skills: {e}");
+            return 0;
+        }
+    };
     if marker.exists() {
         return 0;
     }
     let mut written = 0;
+    let mut complete = true;
     for (name, body) in DEFAULT_SKILLS {
         let path = dir.join(name).join("SKILL.md");
-        if path.exists() {
+        if path.exists() || matches!(user_skill_path(&dir, name), Ok(Some(_))) {
             continue;
         }
-        let result =
-            std::fs::create_dir_all(dir.join(name)).and_then(|_| std::fs::write(&path, body));
-        match result {
-            Ok(()) => written += 1,
-            Err(e) => eprintln!("(jeeves) could not write starter skill {name}: {e}"),
+        match crate::install::write_locked(home, name, body, false) {
+            Ok(_) => written += 1,
+            Err(e) => {
+                complete = false;
+                eprintln!("(jeeves) could not write starter skill {name}: {e}");
+            }
         }
     }
-    if std::fs::create_dir_all(&dir)
-        .and_then(|_| std::fs::write(&marker, ""))
-        .is_ok()
-        && written > 0
-    {
+    if complete && let Err(error) = std::fs::write(&marker, "") {
+        eprintln!("(jeeves) could not record starter skill installation: {error}");
+    }
+    if written > 0 {
         eprintln!(
             "(jeeves) first start: added {written} starter skills to {}",
             dir.display()
@@ -196,19 +204,11 @@ impl SkillLoader {
     }
 
     pub fn refresh(&mut self) {
-        self.skills.clear();
-        for dir in &self.dirs {
-            let Ok(entries) = std::fs::read_dir(dir) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path().join("SKILL.md");
-                if let Some(skill) = parse_file(&path) {
-                    self.skills.push(skill);
-                }
-            }
+        let (entries, error) = discover_skills_in(&self.dirs);
+        if let Some(error) = error {
+            eprintln!("(jeeves) {error}");
         }
-        self.skills.sort_by_key(|s| s.name.clone());
+        self.skills = entries.into_iter().map(|entry| entry.skill).collect();
         self.sig = self.scan_sig();
     }
 
@@ -311,10 +311,17 @@ impl SkillLoader {
         if self.scan_sig() != self.sig {
             self.refresh();
         }
-        self.skills
-            .iter()
-            .find(|skill| skill.name == name)
-            .map(|skill| skill.body.clone())
+        self.model_skill(name).map(|skill| skill.body.clone())
+    }
+
+    pub fn model_skill(&self, name: &str) -> Option<&Skill> {
+        let skill = self.skills.iter().find(|s| s.name == name)?;
+        (skill.allow_model_invocation
+            && skill
+                .dependencies
+                .iter()
+                .all(|dependency| self.skills.iter().any(|s| &s.name == dependency)))
+        .then_some(skill)
     }
 
     /// The result of building the skill section.
@@ -351,6 +358,11 @@ impl SkillLoader {
                 ));
             }
         }
+        let explicit_bodies = chosen
+            .iter()
+            .filter_map(|name| self.skills.iter().find(|skill| &skill.name == name))
+            .map(|skill| (skill.name.clone(), skill.body.clone()))
+            .collect();
         let stripped = stripped.trim().to_string();
 
         for skill in self.match_message(&stripped, 2) {
@@ -368,6 +380,7 @@ impl SkillLoader {
         self.record_hits(&chosen);
 
         SkillHits {
+            explicit_bodies,
             section,
             message: if stripped.is_empty() {
                 message.to_string()
@@ -423,6 +436,7 @@ impl SkillLoader {
 /// The result of building the skill section.
 #[derive(Debug, Clone, Default)]
 pub struct SkillHits {
+    pub explicit_bodies: std::collections::HashMap<String, String>,
     /// The section spliced into the system prompt. Empty = no hits; the caller then skips the header.
     pub section: String,
     /// The message with `$skillname` **stripped** (references are for the loader, not the model).
@@ -483,43 +497,132 @@ pub struct LoadedSkill {
     pub dependencies: Vec<String>,
 }
 
-/// All loaded skills, deduped by name; a same-name skill in `home/skills` beats other
-/// directories — same priority as the loader. SKILL.md files sitting directly in the
-/// skills root, or in `_incoming` (install's staging area), don't count as exportable.
-pub fn loaded_skills(home: &Path) -> Vec<LoadedSkill> {
-    let dirs = SkillLoader::dirs_for(home);
-    let mut by_name: std::collections::BTreeMap<String, LoadedSkill> =
+/// One discovered skill together with whether it came from an extra/built-in directory.
+#[derive(Debug, Clone)]
+pub struct DiscoveredSkill {
+    pub skill: Skill,
+    pub builtin: bool,
+}
+
+/// Canonical skill scan across `dirs` (`dirs[0]` is the user's directory, `dirs[1..]` are
+/// extra/built-in packs). The earliest directory wins on the same
+/// name. Root `SKILL.md` files and `_incoming` staging folders are skipped.
+pub fn discover_skills_in(dirs: &[PathBuf]) -> (Vec<DiscoveredSkill>, Option<String>) {
+    discover_matching(dirs, None)
+}
+
+fn discover_matching(
+    dirs: &[PathBuf],
+    wanted: Option<&str>,
+) -> (Vec<DiscoveredSkill>, Option<String>) {
+    let mut by_name: std::collections::BTreeMap<String, DiscoveredSkill> =
         std::collections::BTreeMap::new();
-    for dir in dirs.iter().skip(1).chain(dirs.first()) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            continue;
+    let mut error = None;
+    for (index, dir) in dirs.iter().enumerate() {
+        let builtin = index != 0;
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(why) => {
+                if !builtin && dir.exists() {
+                    error = Some(format!("could not read {}: {why}", dir.display()));
+                }
+                continue;
+            }
         };
-        let root = dir.canonicalize().unwrap_or_else(|_| dir.clone());
-        for entry in entries.flatten() {
-            let path = entry.path().join("SKILL.md");
+        let root = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        let mut folders = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .collect::<Vec<_>>();
+        folders.sort();
+        let mut names = std::collections::BTreeSet::new();
+        for folder in folders {
+            let path = folder.join("SKILL.md");
             let Some(skill) = parse_file(&path) else {
                 continue;
             };
             let folder = skill.path.parent().unwrap_or(&path).to_path_buf();
             let canon = folder.canonicalize().unwrap_or_else(|_| folder.clone());
-            if canon == root || canon.file_name().is_some_and(|n| n == "_incoming") {
+            if wanted.is_some_and(|name| name != skill.name)
+                || canon == root
+                || [&canon, &folder].iter().any(|dir| {
+                    matches!(
+                        dir.file_name().and_then(|n| n.to_str()),
+                        Some("_incoming" | ".backup" | ".staging")
+                    )
+                })
+            {
                 continue;
             }
-            by_name.insert(
-                skill.name.clone(),
-                LoadedSkill {
-                    name: skill.name,
-                    description: skill.description,
-                    folder,
-                    schedule: skill.schedule,
-                    version: skill.version,
-                    allow_model_invocation: skill.allow_model_invocation,
-                    dependencies: skill.dependencies,
-                },
-            );
+            if !names.insert(skill.name.clone()) {
+                let diagnostic = format!(
+                    "Duplicate skill '{}' under {}: using the first folder in name order",
+                    skill.name,
+                    dir.display()
+                );
+                error = Some(
+                    error.map_or(diagnostic.clone(), |prior| format!("{prior}\n{diagnostic}")),
+                );
+                continue;
+            }
+            by_name
+                .entry(skill.name.clone())
+                .or_insert(DiscoveredSkill { skill, builtin });
         }
     }
-    by_name.into_values().collect()
+    (by_name.into_values().collect(), error)
+}
+
+pub(crate) fn user_skill_path(root: &Path, name: &str) -> Result<Option<PathBuf>, String> {
+    let (entries, error) = discover_matching(&[root.to_owned()], Some(name));
+    if let Some(error) = error {
+        return Err(error);
+    }
+    Ok(entries
+        .into_iter()
+        .find(|entry| entry.skill.name == name)
+        .map(|entry| entry.skill.path))
+}
+
+pub fn remove_user_skill(home: &Path, name: &str) -> Result<(), String> {
+    if !is_slug(name) {
+        return Err(format!("'{name}' is not a valid skill name"));
+    }
+    let _guard = crate::install::lock(home)?;
+    let root = home.join("skills");
+    let path = user_skill_path(&root, name)?.ok_or_else(|| {
+        format!("no skill named '{name}' to delete — built-in skills are not managed here")
+    })?;
+    let folder = path.parent().expect("discovered skill folder");
+    std::fs::remove_dir_all(folder)
+        .map_err(|e| format!("could not delete {}: {e}", folder.display()))
+}
+
+/// All loaded skills, deduped by name; a same-name skill in `home/skills` beats other
+/// directories — same priority as the loader. SKILL.md files sitting directly in the
+/// skills root, or in `_incoming` (install's staging area), don't count as exportable.
+pub fn loaded_skills(home: &Path) -> Vec<LoadedSkill> {
+    discover_skills_in(&SkillLoader::dirs_for(home))
+        .0
+        .into_iter()
+        .map(|entry| {
+            let skill = entry.skill;
+            let folder = skill
+                .path
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| skill.path.clone());
+            LoadedSkill {
+                name: skill.name,
+                description: skill.description,
+                folder,
+                schedule: skill.schedule,
+                version: skill.version,
+                allow_model_invocation: skill.allow_model_invocation,
+                dependencies: skill.dependencies,
+            }
+        })
+        .collect()
 }
 
 /// Recursively collects all files of a skill folder (relative path → bytes), skipping
@@ -624,16 +727,8 @@ pub fn install_from_text(home: &Path, text: &str) -> Result<String, String> {
             skill.name
         ));
     }
-    let dest_dir = home.join("skills").join(&skill.name);
-    let dest = dest_dir.join("SKILL.md");
-    if dest.exists() {
-        return Err(format!(
-            "a skill named '{}' already exists — pick another name or delete the old one first.",
-            skill.name
-        ));
-    }
-    std::fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-    std::fs::write(&dest, text).map_err(|e| e.to_string())?;
+    let _guard = crate::install::lock(home)?;
+    let dest = crate::install::write_locked(home, &skill.name, text, false)?;
     Ok(format!(
         "installed '{}' → {}\n  {}",
         skill.name,

@@ -676,7 +676,7 @@ Runtime 进程内直接托管飞书网关（设置 → 渠道连接）；独立�
 
 `command` 走 stdio、`url` 走 Streamable HTTP。`auth_env` 放环境变量**名字**
 （值作 Bearer）；`oauth: true` 走浏览器授权（`jeeves mcp login <名>`），token
-落 `mcp-auth/<名>.json`（0600）。连不上的服务器跳过并警告，Jeeves 照常启动。
+落在声明该服务的配置文件同目录下的 `mcp-auth/<名>.json`（0600）。连不上的服务器跳过并警告，Jeeves 照常启动。
 
 常驻 Runtime 每 15 秒检查一次已配置 MCP 的 OAuth 凭据，剩余 60 秒时开始续期。浏览器授权会记录资源地址和 token 端点。连接改址须重新登录；旧版未绑定地址的凭据仍可在连接时刷新，再登录一次即可开启后台续期。临时服务错误保留原凭据，实际到期后停止使用。服务商返回 `invalid_grant` 时清除 token，能力卡提示重新登录。运行中的连接在下一次请求读取新 token。续期只访问授权服务，日志记录状态变化。
 
@@ -735,9 +735,14 @@ effect 为 `write`，让标准会话每次调用前都征询人。登录、2FA �
 
 ### 发现顺序
 
-一条规则覆盖技能、MCP 服务器和能力中心：`user > pack > builtin`。用户文件或目录先读、同名时胜出，随包配置永远不会盖掉人的选择。写操作正好相反：只有用户自己的 `<home>/skills` 与 `<home>/mcp.json` 可改；名字已被 pack 占用时直接拒绝，绝不静默覆盖。`config_paths_for` 与 `skill_rows_in` 是可单测的纯函数核心，由 `config_paths_put_the_users_file_first` 和 `skill_rows_in_*` 测试钉住。各面的归属见[能力地图](internals/09-capability-map.zh.md#改动该落哪里)。
+常驻和独立宿主都先读工作区，再按声明顺序读 `JEEVES_SKILL_DIRS` 的目录或 `JEEVES_MCP_CONFIG` 的文件。同名时采用第一份定义。同一技能目录内按子目录名排序，配置清单会列出该目录内的重名诊断。管理操作写入工作区自有文件。即使外部包也声明了同名 MCP，已有的工作区覆盖项仍可编辑。
+
+常驻 Runtime 会报告连接错误，并继续提供可用服务。独立通用任务在绑定工具时，要求能够读取 MCP 配置并连接配置的服务。
 
 ## `settings.json`（config/write 的持久化）
+
+新工作区使用进程的启动默认值。两个宿主在启动时发现设置文件损坏或无法读取，都会报告需要修复的文件。若文件在 Runtime 运行期间损坏，配置清单会同时显示读取错误与生效中的开关。每项开关都可核对启动默认值、保存的覆盖值、生效值，以及宿主是否已注册对应工具。
+
 
 dashboard 或协议的 `config/write` 把补丁累计写入 `<home>/settings.json`，
 启动时叠加在环境变量之上。清除模型覆盖：把字段写成空串后提交。校验失败

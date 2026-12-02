@@ -755,7 +755,7 @@ Setup walkthroughs: [guide](guide.md#channels-lark-and-telegram).
 `command` uses stdio and `url` uses Streamable HTTP. `auth_env` holds the
 environment variable **name** (its value is sent as Bearer); `oauth: true`
 uses browser authorization (`jeeves mcp login <name>`) with the token in
-`mcp-auth/<name>.json` (0600). Unreachable servers are skipped with a warning;
+`mcp-auth/<name>.json` (0600) under the directory of the configuration file that supplied that server. Unreachable servers are skipped with a warning;
 Jeeves still starts.
 
 The resident Runtime checks configured MCP OAuth credentials every 15 seconds and starts renewal within 60 seconds of expiry. Browser sign-in binds the resource URL and token endpoint. A changed resource address requires sign-in. Legacy unbound credentials retain on-connect refresh until the next browser sign-in enables background renewal. Temporary service failures preserve the credential until its actual expiry. An `invalid_grant` response clears the tokens and the card requests sign-in. Open connections read the rotated token on their next request. Renewal contacts only the authorization service and logs status changes.
@@ -825,15 +825,14 @@ relay bound to `127.0.0.1` (the default); `--remote` exposes it to the network.
 
 ### Discovery order
 
-One rule covers skills, MCP servers and the capability center: `user > pack > builtin`. The user's
-file or folder is read first and wins on a same name, so a bundled pack can never shadow a
-person's own choice. Writes are the mirror image: only the user's `<home>/skills` and
-`<home>/mcp.json` are editable; a name already owned by a pack is refused rather than silently
-overwritten. `config_paths_for` and `skill_rows_in` are the pure cores, pinned by
-`config_paths_put_the_users_file_first` and `skill_rows_in_*` tests. See the
-[capability map](internals/09-capability-map.md#where-to-change-what) for where each surface lives.
+Both Engine hosts look in the workspace first, then in the directories in `JEEVES_SKILL_DIRS` or the files in `JEEVES_MCP_CONFIG`, in their declared order. The first definition of a name wins. Within one skill directory, folder names break ties in sorted order. The configuration inventory reports ambiguous duplicates in a directory. Management commands write to workspace-owned files. An existing workspace MCP override can be edited even when an external pack also declares that name.
+
+The resident Runtime reports connection errors and continues with available servers. A standalone general task requires a readable MCP configuration and its configured connections when establishing its tool set.
 
 ## `settings.json` (config/write persistence)
+
+A new workspace starts with the process defaults. On startup either host reports an unreadable or malformed settings file and names the file to repair. If the file is damaged while the Runtime is running, the configuration inventory shows the error alongside the effective switches. Each switch reports its startup default, saved override, live value and whether the host registered its tool.
+
 
 `config/write` accumulates patches into `<home>/settings.json`, layered over
 environment variables at boot. To clear a model override, submit an empty

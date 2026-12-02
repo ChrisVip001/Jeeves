@@ -238,12 +238,22 @@ fn saving_a_server_refuses_a_name_the_builtin_pack_owns() {
         url: Some("https://mine/mcp".to_string()),
         ..ServerSpec::default()
     };
-    let refusal = save_server_among(home.path(), &spec, &[pack], false)
+    let refusal = save_server_among(home.path(), &spec, std::slice::from_ref(&pack), false)
         .expect_err("a name a built-in owns is refused");
     assert!(refusal.contains("built-in"), "{refusal}");
     assert!(
         !home.path().join("mcp.json").exists(),
         "a refusal must not touch the disk"
+    );
+    save_server_among(home.path(), &spec, &[], false).unwrap();
+    let updated = ServerSpec {
+        url: Some("https://updated/mcp".into()),
+        ..spec
+    };
+    save_server_among(home.path(), &updated, &[pack], false).unwrap();
+    assert_eq!(
+        mcp_rows_in(&[home.path().join("mcp.json")]).0[0].url,
+        updated.url
     );
 }
 
@@ -354,21 +364,34 @@ fn the_inventory_reports_the_same_rows_and_switch_sources_as_the_runtime() {
     )
     .expect("write the settings patch");
 
-    let view = inventory(home.path());
-    assert!(view.error.is_none(), "{:?}", view.error);
-    assert_eq!(view.skills.len(), 1);
-    assert_eq!(view.skills[0].name, "mine");
-    assert_eq!(view.connectors.len(), 1);
-    assert_eq!(view.connectors[0].name, "fs");
-
-    let by_id: std::collections::BTreeMap<_, _> =
-        view.switches.iter().map(|row| (row.id, row)).collect();
-    assert_eq!(by_id.len(), 3);
-    assert!(by_id["write"].enabled);
-    assert_eq!(by_id["write"].source, "settings");
-    assert_eq!(
-        by_id["exec"].source, "env",
-        "an untouched switch inherits the environment"
+    let view = inventory(
+        home.path(),
+        vec![jeeves_protocol::RuntimeSwitch {
+            id: "write".into(),
+            enabled: false,
+            registered: true,
+            saved: Some(true),
+            startup_default: false,
+        }],
+        None,
     );
-    assert!(by_id.contains_key("delegate"));
+    assert!(view.error.is_none());
+    assert_eq!(view.skills[0].name, "mine");
+    assert_eq!(view.connectors[0].name, "fs");
+    assert!(!view.switches[0].state.enabled);
+    assert!(view.switches[0].state.registered);
+}
+
+#[test]
+fn removal_uses_the_discovered_folder() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("skills/manual-folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("SKILL.md"),
+        "---\nname: custom\ndescription: manual\n---\nbody",
+    )
+    .unwrap();
+    remove_skill(home.path(), "custom").unwrap();
+    assert!(!folder.exists());
 }

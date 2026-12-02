@@ -129,7 +129,7 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
         "Missing durable session policy"
     );
     let public = jeeves_research_pack::evidence_scope::uses_public(pool, id).await?;
-    let client = jeeves_mcp::McpClient::connect_config(home, &model.config).await;
+    let client = jeeves_mcp::McpClient::connect_inventory(&model.config).await;
     let run = cp.run_id.as_deref().context("Missing run")?;
     if let Err(error) = jeeves_research_pack::evidence_scope::resolve(
         pool,
@@ -228,7 +228,7 @@ async fn execute(
         &Facts::new(pool.clone()),
         &Episodes::new(pool.clone()),
         &Chat::new(pool.clone()),
-        home,
+        &model.settings,
         Injections {
             session_id: id.into(),
             cwd: Some(workspace.clone()),

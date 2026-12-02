@@ -131,8 +131,8 @@ pub async fn command(home: &Path, args: &[String]) -> Result<()> {
         }
         ("approve" | "deny", [revision, token]) => {
             let validity = if cmd == "approve" {
-                let mut settings = jeeves_config::Settings::from_env();
-                jeeves_config::apply_patch(&jeeves_config::read_patch(home)?, &mut settings);
+                let settings = jeeves_config::Settings::load_for(home)
+                    .context("could not read settings.json")?;
                 u64::try_from(settings.approval_timeout_secs)
                     .context("negative approval timeout")?
             } else {

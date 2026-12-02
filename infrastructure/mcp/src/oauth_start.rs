@@ -63,25 +63,27 @@ pub fn target(
         .strip_prefix("mcp:")
         .filter(|s| !s.is_empty())
         .ok_or("this connector does not support OAuth initiation")?;
-    for path in config_paths {
-        if !path.exists() {
-            continue;
-        }
-        let config = crate::config::Config::read(&path).map_err(|_| "invalid MCP configuration")?;
-        if let Some(spec) = config.servers.into_iter().find(|s| s.name == name) {
+    let inventory = crate::config::Inventory::read(&config_paths.into_iter().collect::<Vec<_>>());
+    for entry in &inventory.servers {
+        let spec = &entry.spec;
+        if spec.name == name {
             let url = spec
                 .url
+                .clone()
                 .filter(|u| https_url(u))
                 .ok_or("MCP OAuth requires an HTTPS service URL")?;
             if !spec.oauth.unwrap_or(false) {
                 return Err("OAuth is not enabled for this MCP server".into());
             }
             return Ok(Target::Mcp {
-                home: path.parent().unwrap_or(home).to_path_buf(),
+                home: entry.root().to_owned(),
                 name: name.to_string(),
                 url,
             });
         }
+    }
+    if let Some((_, error)) = inventory.diagnostics.into_iter().next() {
+        return Err(error);
     }
     Err("no configured OAuth connector with that id".into())
 }

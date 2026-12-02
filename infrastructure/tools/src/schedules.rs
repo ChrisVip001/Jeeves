@@ -39,6 +39,96 @@ pub fn reserved(home: &Path) -> Vec<String> {
         .collect()
 }
 
+pub struct Declaration {
+    pub job: ScheduleJobRow,
+    pub source: &'static str,
+    pub execution_id: String,
+    pub blocked: Option<String>,
+}
+
+pub async fn declarations(home: &Path, pool: &SqlitePool) -> (Vec<Declaration>, Vec<String>) {
+    let store = ScheduleJobs::new(pool.clone());
+    let owners = match store.legacy_owners().await {
+        Ok(owners) => owners,
+        Err(e) => {
+            return (
+                vec![],
+                vec![format!("Could not resolve schedule history: {e}")],
+            );
+        }
+    };
+    let mut diagnostics = Vec::new();
+    let stored = match store.list().await {
+        Ok(rows) => rows,
+        Err(e) => {
+            diagnostics.push(format!("Could not read stored jobs: {e}"));
+            Vec::new()
+        }
+    };
+    let mut rows = Vec::new();
+    let mut skill_blocks = std::collections::BTreeMap::new();
+    let skills =
+        jeeves_memory::skills::SkillLoader::new(jeeves_memory::skills::SkillLoader::dirs_for(home));
+    for skill in skills.skills() {
+        let Some(cron) = skill.schedule.clone() else {
+            continue;
+        };
+        if skills.model_skill(&skill.name).is_none() {
+            skill_blocks.insert(
+                skill.name.clone(),
+                format!(
+                    "Scheduled skill '{}' requires model invocation and installed dependencies",
+                    skill.name
+                ),
+            );
+        }
+        if let Err(e) = schedule::validate_name(&skill.name) {
+            diagnostics.push(format!("Scheduled skill '{}': {e}", skill.name));
+            continue;
+        }
+        let prompt = format!(
+            "Run ${} once the way it says: {}",
+            skill.name, skill.description
+        );
+        rows.push((
+            "skill",
+            ScheduleJobRow {
+                name: skill.name.clone(),
+                cron,
+                prompt,
+                delivery: "outbox".into(),
+                catch_up: true,
+                run_at: None,
+            },
+        ));
+    }
+    rows.extend(stored.into_iter().map(|job| ("store", job)));
+    let mut counts = std::collections::BTreeMap::new();
+    for (_, job) in &rows {
+        *counts.entry(job.name.clone()).or_insert(0) += 1;
+    }
+    let entries = rows.into_iter().map(|(source, job)| {
+        let legacy = owners.get(&job.name);
+        let owner = legacy.map(|(source, _)| source.as_str());
+        let execution_id = if owner == Some(source) || (source == "store" && owner.is_none()) {
+            job.name.clone()
+        } else {
+            format!("{source}.{}", job.name)
+        };
+        let blocked = if counts[&job.name] > 1 && owner.is_some() {
+            Some(format!("Schedule '{}' has two declarations and legacy history. Rename one declaration before running it.", job.name))
+        } else if legacy.is_some_and(|(owner, pending)| *pending && owner != source) {
+            Some(format!("Check and acknowledge the previous occurrence of '{}' before running the new declaration.", job.name))
+        } else if source == "skill" {
+            skill_blocks.remove(&job.name)
+        } else {
+            None
+        };
+        Declaration { job, source, execution_id, blocked }
+    }).collect();
+    (entries, diagnostics)
+}
+
 /// Validates and stores one job; the answer is a sentence for the panel or the model.
 pub async fn save_job(home: &Path, pool: &SqlitePool, body: &JobBody) -> Result<String, String> {
     let job = schedule::validate(body, &reserved(home), local_now())?;
@@ -74,10 +164,12 @@ pub async fn remove_job(home: &Path, pool: &SqlitePool, name: &str) -> Result<St
     if name.is_empty() {
         return Err("Which one should be deleted? The name is empty".to_string());
     }
-    schedule::refuse_skill_owned(name, &reserved(home))?;
     match ScheduleJobs::new(pool.clone()).remove(name).await {
         Ok(true) => Ok(format!("deleted \"{name}\"")),
-        Ok(false) => Err(format!("there is no stored job \"{name}\"")),
+        Ok(false) => {
+            schedule::refuse_skill_owned(name, &reserved(home))?;
+            Err(format!("there is no stored job \"{name}\""))
+        }
         Err(error) => Err(format!("could not delete the job: {error}")),
     }
 }
@@ -229,38 +321,18 @@ fn list_schedules() -> Tool {
         input_schema: json!({"type": "object", "properties": {}, "required": []}),
         handler: Arc::new(|ctx: ToolCtx, _args: Value| {
             Box::pin(async move {
-                let (stored, error) = match ScheduleJobs::new(ctx.chat.pool()).list().await {
-                    Ok(rows) => (rows, None),
-                    Err(why) => (Vec::new(), Some(format!("the job table could not be read: {why}"))),
+                let (entries, mut diagnostics) = declarations(&ctx.home, &ctx.chat.pool()).await;
+                let mut lines = Vec::new();
+                for entry in entries {
+                    let job = entry.job;
+                    let when = job.run_at.map_or(job.cron, |at| format!("once at {at}"));
+                    if let Some(reason) = entry.blocked { diagnostics.push(reason); }
+                    lines.push(format!("- {} · {when} · {} ({})", job.name, job.prompt.chars().take(60).collect::<String>(),entry.source));
+                }
+                let mut out = if lines.is_empty() { "No scheduled jobs yet.".into() } else {
+                    format!("{} scheduled jobs:\n{}", lines.len(), lines.join("\n"))
                 };
-                let mut lines: Vec<String> = Vec::new();
-                for skill in jeeves_memory::skills::loaded_skills(&ctx.home) {
-                    let Some(cron) = skill.schedule else { continue };
-                    lines.push(format!(
-                        "- {} (comes with a skill) · {cron} · runs that skill's method",
-                        skill.name
-                    ));
-                }
-                for job in stored {
-                    let when = job
-                        .run_at
-                        .map_or(job.cron, |at| format!("once at {at}"));
-                    lines.push(format!(
-                        "- {} · {when} · {}",
-                        job.name,
-                        job.prompt.chars().take(60).collect::<String>()
-                    ));
-                }
-                if lines.is_empty() {
-                    return Ok(
-                        "No scheduled jobs yet. To add one, tell me when (cron) and what.".to_string()
-                    );
-                }
-                let mut out = format!("{} scheduled jobs:\n{}", lines.len(), lines.join("\n"));
-                if let Some(why) = error {
-                    out.push_str(&format!("\nNote: {why}"));
-                }
-                out.push_str("\nJobs fire while the Runtime is up.");
+                for reason in diagnostics { out.push_str(&format!("\nNote: {reason}")); }
                 Ok(out)
             })
         }),

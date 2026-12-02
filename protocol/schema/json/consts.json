@@ -78,6 +78,7 @@
     "RESPONSIBILITY_REGISTER": "responsibility/register",
     "RESPONSIBILITY_REPORTS": "responsibility/reports",
     "RESPONSIBILITY_REVIEWS": "responsibility/reviews",
+    "RESPONSIBILITY_REVIEW_SKILL": "responsibility/reviewSkill",
     "RESPONSIBILITY_SAMPLE": "responsibility/sample",
     "RESPONSIBILITY_SET_PAUSED": "responsibility/setPaused",
     "SCHEDULE_ACKNOWLEDGE": "schedule/acknowledge",

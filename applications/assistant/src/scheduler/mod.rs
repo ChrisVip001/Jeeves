@@ -90,53 +90,38 @@ pub struct Job {
 /// Collects jobs from skills and the `schedule_jobs` table. A table that cannot be read is
 /// reported and treated as empty for this tick: skill jobs must still fire.
 pub async fn load_jobs(home: &Path, pool: &sqlx::SqlitePool) -> Vec<Job> {
-    let mut jobs = Vec::new();
-
-    for skill in jeeves_memory::skills::loaded_skills(home) {
-        if let Some(cron) = skill.schedule {
-            jobs.push(Job {
-                name: skill.name.clone(),
-                cron,
-                prompt: format!(
-                    "Run skill '{name}' once the way it says: {description}",
-                    name = skill.name,
-                    description = skill.description
-                ),
-                catch_up: true,
-                delivery: Delivery::Outbox,
-                run_at: None,
-            });
-        }
+    let (declarations, diagnostics) = jeeves_tools::schedules::declarations(home, pool).await;
+    for message in diagnostics {
+        eprintln!("(jeeves) {message}");
     }
-
-    match jeeves_state::ScheduleJobs::new(pool.clone()).list().await {
-        Ok(rows) => jobs.extend(rows.into_iter().filter_map(|job| {
-            let run_at = match job.run_at.as_deref() {
+    declarations
+        .into_iter()
+        .filter_map(|entry| {
+            if let Some(reason) = entry.blocked {
+                eprintln!("(jeeves) {reason}");
+                return None;
+            }
+            let job = entry.job;
+            let run_at = match job.run_at {
                 None => None,
-                Some(text) => match jeeves_kernel::schedule::parse_run_at(text) {
+                Some(text) => match jeeves_kernel::schedule::parse_run_at(&text) {
                     Some(at) => Some(at),
                     None => {
-                        eprintln!(
-                            "(jeeves) job '{}' has an unreadable run_at '{text}'; skipped until it is saved again",
-                            job.name
-                        );
+                        eprintln!("(jeeves) invalid run_at for {}", job.name);
                         return None;
                     }
                 },
             };
             Some(Job {
-                name: job.name,
+                name: entry.execution_id,
                 cron: job.cron,
                 prompt: job.prompt,
-                catch_up: job.catch_up,
                 delivery: Delivery::parse(&job.delivery),
+                catch_up: job.catch_up,
                 run_at,
             })
-        })),
-        Err(error) => eprintln!("(jeeves) the scheduled-job table could not be read: {error}"),
-    }
-
-    jobs
+        })
+        .collect()
 }
 
 /// Five-field cron match — **implemented in `jeeves-app-server`** and re-exported here.

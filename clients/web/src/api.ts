@@ -575,7 +575,10 @@ export interface McpView {
 export interface SwitchRow {
   id: "exec" | "write" | "delegate";
   enabled: boolean;
-  source: "env" | "settings";
+  registered: boolean;
+  source: "settings" | "env" | "unknown";
+  startupDefault: boolean;
+  saved: boolean | null;
 }
 
 /** `GET /api/capabilities` — what this machine has, in one read. */
@@ -705,6 +708,7 @@ export async function removeMcpServer(name: string): Promise<Outcome> {
 
 
 export interface ScheduleJob {
+  executionId: string;
   name: string;
   cron: string;
   prompt: string;

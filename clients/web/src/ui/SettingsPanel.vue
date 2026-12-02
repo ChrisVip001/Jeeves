@@ -24,7 +24,7 @@ const tabs = [
   { id: "notifications", name: t("审批通知"), icon: Bell },
   { id: "connections", name: t("连接管理"), icon: Plug },
   { id: "inbox", name: t("收件箱"), icon: Inbox },
-  { id: "capabilities", name: t("能力总览"), icon: LayoutGrid },
+  { id: "capabilities", name: t("配置清单"), icon: LayoutGrid },
   { id: "skills", name: t("技能"), icon: Sparkles },
   { id: "mcp", name: t("MCP 连接器"), icon: Cable },
   { id: "memory", name: t("记忆"), icon: Brain },

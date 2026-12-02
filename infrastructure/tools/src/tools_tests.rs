@@ -1095,3 +1095,29 @@ async fn computer_tools_without_a_host_say_so_instead_of_panicking() {
         .await;
     assert!(acted.contains("No desktop window"), "{acted}");
 }
+
+#[tokio::test]
+async fn read_page_respects_explicit_skill_selection_for_one_turn() {
+    use jeeves_memory::skills::{SkillLoader, install_from_text};
+    let ctx = ctx().await;
+    let registry = handlers::build_default();
+    install_from_text(&ctx.home, "---\nname: personal\ndescription: Private steps\nallow-model-invocation: false\n---\nfull personal procedure").unwrap();
+    let mut loader = SkillLoader::new(SkillLoader::dirs_for(&ctx.home));
+    let args = json!({"kind":"skill","name":"personal"});
+    assert!(loader.hits("private steps").section.is_empty());
+    let hits = loader.hits_capped("apply $personal", 1);
+    assert!(!hits.section.contains("full personal procedure"));
+    let mut turn = registry.clone();
+    crate::memory_tool::bind_explicit_skills(&mut turn, hits.explicit_bodies);
+    assert!(
+        turn.execute(ctx.clone(), "read_page", args.clone())
+            .await
+            .contains("full personal procedure")
+    );
+    assert!(
+        !registry
+            .execute(ctx, "read_page", args)
+            .await
+            .contains("full personal procedure")
+    );
+}

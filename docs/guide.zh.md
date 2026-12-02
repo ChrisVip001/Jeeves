@@ -133,13 +133,15 @@ jeeves skill update [index.json 或 url]              # 只更新到更新的版
 jeeves skill export --to claude,codex                # 复制到其他 agent（--project、--force、--names a,b）
 ```
 
-更新先校验、原子替换、旧版本留在 `.backup/`，也从不降级。目录约定是 `<home>/skills/<name>/SKILL.md`，名字为小写 slug；重名时 `<home>/skills` 胜过 `JEEVES_SKILL_DIRS`。在对话里教会 Jeeves 一套流程后，说“把这个存成技能”，它会调用 `create_skill`。审批卡会展示完整的 SKILL.md 草稿；拒绝、超时或没有人可答时都不会落盘，已有技能也从不覆盖。
+更新先校验、原子替换 `SKILL.md` 并保留同目录下的资源、旧版本留在 `.backup/`，也从不降级。目录约定是 `<home>/skills/<name>/SKILL.md`，名字为小写 slug；重名时 `<home>/skills` 胜过 `JEEVES_SKILL_DIRS`。在对话里教会 Jeeves 一套流程后，说“把这个存成技能”，它会调用 `create_skill`。审批卡会展示完整的 SKILL.md 草稿；拒绝、超时或没有人可答时都不会落盘，已有技能也从不覆盖。
 
 设置的**技能**页列出每个已加载的技能及其版本、策略与缺失依赖，并允许添加或删除 `<home>/skills/` 里的技能。来自 `JEEVES_SKILL_DIRS` 的技能是内置的、只读。安装在下一轮生效。
 
 ## 8. 定时
 
 在对话里说：「每个工作日早上 8 点把今天的日历发给我」。查看时间、来源和投递位置后确认。之后可以在同一对话中修改或暂停。见[周期委托](design/main-entry.zh.md#6-周期委托)。
+
+技能的 cron 计划每次触发时读取当前安装的正文，要求允许模型调用且依赖齐全。查询历史、核对触发时使用 `schedule/list` 返回的执行标识。升级会保留已有历史的标识。两份同名声明共用旧历史时，先为其中一份改名，再核对未确认的触发。使用模型的常驻职责执行已审阅的技能正文。安装版本变化后，可在职责卡点「审阅新版本」，核对提案并确认修改后生效。
 
 ## 9. 凭据
 

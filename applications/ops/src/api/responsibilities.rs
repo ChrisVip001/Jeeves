@@ -18,6 +18,18 @@ pub async fn reviews(Extension(app): Extension<Arc<AppServer>>) -> Response {
     )
     .await
 }
+pub async fn review_skill(
+    Extension(app): Extension<Arc<AppServer>>,
+    Json(p): Json<jeeves_protocol::ResponsibilitySkillReviewParams>,
+) -> Response {
+    relay::<jeeves_protocol::ResponsibilityReview>(
+        &app,
+        methods::RESPONSIBILITY_REVIEW_SKILL,
+        json!(p),
+    )
+    .await
+}
+
 pub async fn decide(
     Extension(app): Extension<Arc<AppServer>>,
     Json(p): Json<jeeves_protocol::ResponsibilityDecision>,

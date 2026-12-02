@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::config::{Config, ServerSpec};
+use crate::config::ServerSpec;
 
 /// The narrow host view needed to list and edit MCP tool switches.
 pub trait ConnectorToolHost {
@@ -54,20 +54,19 @@ pub async fn connector_tools<H: ConnectorToolHost>(
     let home = host.home();
     host.refresh(&home).await;
     let remote = host.remote_tool_names(name);
-    for path in host.config_paths(&home) {
-        if !path.exists() {
-            continue;
-        }
-        if let Some(spec) = Config::read(&path)?
-            .servers
-            .into_iter()
-            .find(|s| s.name == name)
-        {
-            return Ok(ConnectorToolsResponse {
-                tools: tools(&spec, path.parent().unwrap_or(&home), &remote)?,
-                editable: path == home.join("mcp.json"),
-            });
-        }
+    let inventory = crate::config::Inventory::read(&host.config_paths(&home));
+    if let Some(entry) = inventory
+        .servers
+        .iter()
+        .find(|entry| entry.spec.name == name)
+    {
+        return Ok(ConnectorToolsResponse {
+            tools: tools(&entry.spec, entry.root(), &remote)?,
+            editable: entry.source == home.join("mcp.json"),
+        });
+    }
+    if let Some((_, error)) = inventory.diagnostics.into_iter().next() {
+        return Err(error);
     }
     Err("MCP connector no longer configured".into())
 }

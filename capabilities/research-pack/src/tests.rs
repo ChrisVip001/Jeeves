@@ -311,3 +311,34 @@ fn restored_follow_up_lineage_is_checked() {
     let legacy = serde_json::from_value::<State>(legacy).unwrap().restore();
     assert_eq!(legacy.status()["coverage"]["total"], 1);
 }
+
+#[test]
+fn registry_and_admission_agree_on_an_installed_research_release() {
+    let home = tempfile::tempdir().unwrap();
+    let (bundled, _) = capability_pack::Pin::admit(home.path(), ID).unwrap();
+    let reg = home.path().join("capability-packs");
+    std::fs::create_dir(&reg).unwrap();
+    let path = reg.join(format!("{ID}.json"));
+    let declaration = json!({"rules":"Reviewed guidance","sources":{}});
+    std::fs::write(
+        &path,
+        json!({"active":"v2","releases":{"v2":declaration}}).to_string(),
+    )
+    .unwrap();
+    assert!(bundled.restore(home.path()).is_err());
+    let (pin, _) = capability_pack::Pin::admit(home.path(), ID).unwrap();
+    let spec = capability_pack::CapabilityPackRegistry::entries(home.path())
+        .into_iter()
+        .collect::<anyhow::Result<Vec<_>>>()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.id == ID)
+        .unwrap();
+    assert_eq!(spec.version, "v2");
+    assert_eq!(json!(pin)["digest"], spec.digest);
+    std::fs::write(&path, json!({"active":"v3","releases":{"v2":declaration,"v3":{"rules":"New guidance","sources":{}}}}).to_string()).unwrap();
+    assert_eq!(
+        pin.restore(home.path()).unwrap().public_rules().unwrap().0,
+        "Reviewed guidance"
+    );
+}

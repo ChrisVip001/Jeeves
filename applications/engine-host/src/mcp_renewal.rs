@@ -1,49 +1,36 @@
 //! Idle, resident credential maintenance. No turn or business tool is dispatched here.
-use jeeves_mcp::{config::Config, oauth::TokenStore, renewal::refresh};
-use std::{
-    collections::{HashMap, HashSet},
-    time::Duration,
-};
+use jeeves_mcp::{config::Inventory, oauth::TokenStore, renewal::refresh};
+use std::{collections::HashMap, time::Duration};
 
 pub async fn run(server: crate::Server) {
     let home = server.home();
     let mut failures = HashMap::new();
     loop {
-        let mut current = HashMap::new();
-        let mut seen = HashSet::new();
-        for path in jeeves_mcp::live::config_paths(&home) {
-            if !path.exists() {
+        let inventory = Inventory::for_home(&home);
+        let mut current: HashMap<_, _> = inventory
+            .diagnostics
+            .into_iter()
+            .map(|(path, error)| (path.display().to_string(), error))
+            .collect();
+        for entry in inventory.servers {
+            let spec = &entry.spec;
+            if spec.oauth != Some(true) || spec.command.is_some() {
                 continue;
             }
-            let Ok(config) = Config::read(&path) else {
-                current.insert(
-                    path.display().to_string(),
-                    "unreadable MCP configuration".to_string(),
-                );
-                continue;
-            };
-            for spec in config.servers {
-                if !seen.insert(spec.name.clone())
-                    || spec.oauth != Some(true)
-                    || spec.command.is_some()
-                {
-                    continue;
-                }
-                let Some(url) = spec.url else { continue };
-                let store = TokenStore::new(path.parent().unwrap_or(&home), &spec.name);
-                match refresh(&store, &url, true).await {
-                    Ok(true) => {
-                        eprintln!("(jeeves) OAuth renewed for {}", spec.name);
-                        server.host.capabilities.invalidate();
-                        if !server.host.mcp.servers().contains(&spec.name) {
-                            server.host.mcp.invalidate();
-                        }
+            let Some(url) = &spec.url else { continue };
+            let store = TokenStore::new(entry.root(), &spec.name);
+            match refresh(&store, url, true).await {
+                Ok(true) => {
+                    eprintln!("(jeeves) OAuth renewed for {}", spec.name);
+                    server.host.capabilities.invalidate();
+                    if !server.host.mcp.servers().contains(&spec.name) {
+                        server.host.mcp.invalidate();
                     }
-                    Err(error) => {
-                        current.insert(spec.name, error);
-                    }
-                    Ok(false) => {}
                 }
+                Err(error) => {
+                    current.insert(spec.name.clone(), error);
+                }
+                Ok(false) => {}
             }
         }
         for (name, error) in &current {

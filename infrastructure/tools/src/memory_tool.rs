@@ -138,3 +138,24 @@ pub fn read_page() -> Tool {
         }),
     }
 }
+
+/// Supply only the skill texts explicitly selected for this turn, within its existing tool view.
+pub fn bind_explicit_skills(registry: &mut crate::ToolRegistry, bodies: HashMap<String, String>) {
+    if bodies.is_empty() {
+        return;
+    }
+    let Some(reader) = registry.tools.get_mut(READ_PAGE) else {
+        return;
+    };
+    let original = reader.handler.clone();
+    reader.handler = Arc::new(move |ctx, args| {
+        if args["kind"] == "skill"
+            && let Some(name) = args["name"].as_str()
+            && let Some(body) = bodies.get(name)
+        {
+            let text = format!("### {name}\n{body}");
+            return Box::pin(async move { Ok(text) });
+        }
+        original(ctx, args)
+    });
+}

@@ -76,9 +76,7 @@ impl LocalProfile {
             profile.origin == ModelOrigin::Byok,
             "standalone execution requires a user-owned model profile"
         );
-        let mut settings = Settings::from_env();
-        settings.home = home.to_owned();
-        jeeves_config::apply_patch(&jeeves_config::read_patch(home)?, &mut settings);
+        let mut settings = Settings::load_for(home).context("could not read settings.json")?;
         apply_profile(profile, home, &mut SecretStore::auto(), &mut settings);
         settings.validate().map_err(anyhow::Error::msg)?;
         let catalog = Catalog::load(home);

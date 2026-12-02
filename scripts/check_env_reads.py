@@ -26,7 +26,6 @@ HOST = {
     "infrastructure/memory/src/skills.rs": "JEEVES_SKILL_DIRS: bundled skill packs",
     "applications/ops/src/client.rs": "JEEVES_WRITE / JEEVES_APPROVAL defaults for the dashboard child",
     "applications/ops/src/lib.rs": "JEEVES_PORT and JEEVES_OPS_TOKEN: the private Runtime listener",
-    "applications/ops/src/capabilities.rs": "JEEVES_MCP_CONFIG bundled packs",
     "applications/ops/src/webhooks.rs": "hook secrets by name (credential)",
     "applications/ops/src/api/files.rs": "HOME for the file picker's starting point",
     "infrastructure/connector/src/config.rs": "connector secrets by name (credential)",

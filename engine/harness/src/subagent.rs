@@ -222,7 +222,7 @@ impl SubagentRunner for Delegated {
                 &facts,
                 &episodes,
                 &chat,
-                &home,
+                &settings,
                 Injections {
                     session_id: child_session.clone(),
                     cwd,

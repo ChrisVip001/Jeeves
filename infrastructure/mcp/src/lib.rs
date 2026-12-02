@@ -41,7 +41,7 @@ use jeeves_tools::{Tool, ToolCtx};
 use serde_json::Value;
 use tokio::sync::Mutex;
 
-use config::{Config, ServerSpec, Transport as TransportSpec};
+use config::{ServerSpec, Transport as TransportSpec};
 use transport::{TIMEOUT, ToolMeta, Transport};
 
 #[cfg(test)]
@@ -313,52 +313,27 @@ impl McpClient {
     /// One broken extra file must not take the others down: its error is collected as a
     /// warning and the rest still connect (same fail-open discipline as one dead server).
     pub async fn connect_home(home: &Path) -> McpClient {
-        let extra = std::env::var_os("JEEVES_MCP_CONFIG");
-        Self::connect_paths(&config::config_paths_for(home, extra.as_deref())).await
+        Self::connect_inventory(&config::Inventory::for_home(home)).await
     }
 
     /// Connect every config file in `paths`, in order; a same-named server in an
     /// earlier file wins (first wins, not last — the user's file comes first).
     async fn connect_paths(paths: &[PathBuf]) -> McpClient {
-        let mut client = McpClient::default();
-        let mut seen = std::collections::HashSet::new();
-        for path in paths {
-            if !path.exists() {
-                continue;
-            }
-            let config = match Config::read(path) {
-                Ok(config) => config,
-                Err(error) => {
-                    client.warnings.push(error);
-                    continue;
-                }
-            };
-            let root = path.parent().unwrap_or(Path::new("."));
-            client.add_config(root, &config, &mut seen).await;
-        }
-        client
+        Self::connect_inventory(&config::Inventory::read(paths)).await
     }
 
-    /// Connect the exact owner configuration whose resolved manifests were admitted for this run.
-    pub async fn connect_config(root: &Path, config: &Config) -> Self {
+    pub async fn connect_inventory(inventory: &config::Inventory) -> Self {
         let mut client = Self::default();
-        client
-            .add_config(root, config, &mut std::collections::HashSet::new())
-            .await;
-        client
-    }
-
-    async fn add_config(
-        &mut self,
-        root: &Path,
-        config: &Config,
-        seen: &mut std::collections::HashSet<String>,
-    ) {
-        for spec in &config.servers {
-            if seen.insert(spec.name.clone()) {
-                self.connect_one(root, spec).await;
-            }
+        client.warnings.extend(
+            inventory
+                .diagnostics
+                .iter()
+                .map(|(_, message)| message.clone()),
+        );
+        for entry in &inventory.servers {
+            client.connect_one(entry.root(), &entry.spec).await;
         }
+        client
     }
 
     async fn connect_one(&mut self, auth_root: &Path, spec: &ServerSpec) {

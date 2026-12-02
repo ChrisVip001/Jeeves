@@ -1,17 +1,6 @@
-//! Skill install and update: fetch → validate → compare versions → stage → backup → atomic swap.
-//!
-//! The order isn't arbitrary; each step guards against one class of accident:
-//!
-//! * **Validate first**: content failing `parse_skill_text` (missing name/description)
-//!   never touches disk — an unparseable skill swaps a working one for a bad file.
-//! * **Stage, then replace**: new content lands in `<home>/skills/.staging/` first;
-//!   the target moves only on success. Mid-way failure leaves junk, not a broken skill.
-//! * **Backup before replace**: the old version moves to `<home>/skills/.backup/<name>-<ts>/`;
-//!   rolling back is one `mv`.
-//! * **No downgrade**: a newer installed version is left alone (unless the user reinstalls).
-//!
-//! Fetching (HTTP vs local file) is injected by the caller — this layer knows nothing
-//! about the network, so tests need no network either.
+//! Parse skill indexes, compare versions and publish approved skill text.
+//! Each update keeps the prior directory in `.backup` and atomically replaces its SKILL.md.
+//! Fetching is injected so local and remote indexes use the same installation path.
 
 use std::path::{Path, PathBuf};
 
@@ -126,14 +115,14 @@ fn numeric(version: &str) -> Option<Vec<u32>> {
         .collect()
 }
 
-/// Installs a skill's body into `<home>/skills/<name>/SKILL.md`.
-///
-/// Returns Err on failed validation without touching a byte on disk.
-///
-/// Fresh installs go through `skills::install_from_text` (same path and validation
-/// as `jeeves skill install`); only **replacing an existing version** takes the staging
-/// + backup + atomic swap below — fresh installs have nothing to protect, replacements do.
+/// Replace the approved skill text atomically, retaining resources and a backup.
 pub fn install(home: &Path, name: &str, content: &str) -> Result<PathBuf, String> {
+    validate_content(name, content)?;
+    let _guard = lock(home)?;
+    write_locked(home, name, content, true)
+}
+
+fn validate_content(name: &str, content: &str) -> Result<(), String> {
     if !is_slug(name) {
         return Err(format!("skill name '{name}' is not a valid slug"));
     }
@@ -147,26 +136,73 @@ pub fn install(home: &Path, name: &str, content: &str) -> Result<PathBuf, String
         ));
     }
 
-    let skills = home.join("skills");
-    if !skills.join(name).exists() {
-        crate::skills::install_from_text(home, content)?;
-        return Ok(skills.join(name).join("SKILL.md"));
+    Ok(())
+}
+
+pub(crate) fn lock(home: &Path) -> Result<std::fs::File, String> {
+    let root = home.join("skills");
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let lock = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join(".install.lock"))
+        .map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    Ok(lock)
+}
+
+pub(crate) fn write_locked(
+    home: &Path,
+    name: &str,
+    content: &str,
+    replace: bool,
+) -> Result<PathBuf, String> {
+    use std::io::Write;
+    let root = home.join("skills");
+    let existing = crate::skills::user_skill_path(&root, name)?;
+    if existing.is_some() && !replace {
+        return Err(format!("a skill named '{name}' already exists"));
     }
-
-    let target = skills.join(name);
-    let staging = skills.join(".staging").join(name);
-    std::fs::create_dir_all(&staging)
-        .map_err(|e| format!("could not create the staging directory: {e}"))?;
-    std::fs::write(staging.join("SKILL.md"), content)
-        .map_err(|e| format!("could not write the staging file: {e}"))?;
-
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let backup = skills.join(".backup").join(format!("{name}-{stamp}"));
-    copy_dir(&target, &backup).map_err(|e| format!("backup failed: {e}"))?;
-    std::fs::remove_dir_all(&target)
-        .map_err(|e| format!("could not remove the old version: {e}"))?;
-    std::fs::rename(&staging, &target).map_err(|e| format!("replace failed: {e}"))?;
-    Ok(target.join("SKILL.md"))
+    if existing.is_none()
+        && root
+            .join(name)
+            .join("SKILL.md")
+            .try_exists()
+            .map_err(|e| e.to_string())?
+    {
+        return Err(format!(
+            "The destination for '{name}' already exists with a different or unreadable declaration"
+        ));
+    }
+    let dest = existing.unwrap_or_else(|| root.join(name).join("SKILL.md"));
+    let folder = dest.parent().expect("skill folder");
+    if folder.is_symlink() || dest.is_symlink() {
+        return Err(format!("cannot write a linked skill: {name}"));
+    }
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let mut staged = tempfile::NamedTempFile::new_in(&root).map_err(|e| e.to_string())?;
+    staged
+        .write_all(content.as_bytes())
+        .map_err(|e| e.to_string())?;
+    if replace && dest.try_exists().map_err(|e| e.to_string())? {
+        let backups = root.join(".backup");
+        std::fs::create_dir_all(&backups).map_err(|e| e.to_string())?;
+        let backup = tempfile::Builder::new()
+            .prefix(&format!("{name}-"))
+            .tempdir_in(&backups)
+            .map_err(|e| e.to_string())?;
+        copy_dir(folder, backup.path()).map_err(|e| format!("backup failed: {e}"))?;
+        let _ = backup.keep();
+        staged
+            .persist(&dest)
+            .map_err(|e| format!("replace failed: {e}"))?;
+    } else {
+        staged
+            .persist_noclobber(&dest)
+            .map_err(|e| format!("could not create skill '{name}': {e}"))?;
+    }
+    Ok(dest)
 }
 
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -174,6 +210,11 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let target = to.join(entry.file_name());
+        if entry.file_type()?.is_symlink() {
+            return Err(std::io::Error::other(
+                "Cannot back up a linked skill resource",
+            ));
+        }
         if entry.file_type()?.is_dir() {
             copy_dir(&entry.path(), &target)?;
         } else {
@@ -185,7 +226,10 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// The locally installed version (reads the SKILL.md frontmatter).
 pub fn installed_version(home: &Path, name: &str) -> Option<String> {
-    let path = home.join("skills").join(name).join("SKILL.md");
+    if !is_slug(name) {
+        return None;
+    }
+    let path = crate::skills::user_skill_path(&home.join("skills"), name).ok()??;
     let text = std::fs::read_to_string(path).ok()?;
     parse_skill_text(&text).and_then(|skill| skill.version)
 }
@@ -229,7 +273,28 @@ where
                 continue;
             }
         };
-        match install(home, &entry.name, &content) {
+        let update = || {
+            validate_content(&entry.name, &content)?;
+            let offered = parse_skill_text(&content).and_then(|skill| skill.version);
+            if offered
+                .as_deref()
+                .is_some_and(|version| version != entry.version)
+            {
+                return Err(format!(
+                    "The index version for '{}' differs from the downloaded version",
+                    entry.name
+                ));
+            }
+            let _guard = lock(home)?;
+            if installed_version(home, &entry.name) != installed {
+                return Err(format!(
+                    "Skill '{}' changed during download; retry the update",
+                    entry.name
+                ));
+            }
+            write_locked(home, &entry.name, &content, true)
+        };
+        match update() {
             Ok(_) => outcomes.push(Outcome::Installed {
                 name: entry.name.clone(),
                 from: installed,

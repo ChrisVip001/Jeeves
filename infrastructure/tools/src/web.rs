@@ -128,18 +128,6 @@ impl TurnLimits {
             .clone();
         result.get_or_try_init(|| fetch).await.cloned()
     }
-
-    /// Read the cap from the environment. Zero/invalid values mean "not configured"
-    /// or "misconfigured" — both fall back to the default (fail-open, like every
-    /// other web knob; the web tools never block startup).
-    pub fn from_env() -> Self {
-        let max = std::env::var("JEEVES_SEARCH_MAX_PER_TURN")
-            .ok()
-            .and_then(|v| v.trim().parse::<u32>().ok())
-            .filter(|v| *v > 0)
-            .unwrap_or(20);
-        Self::new(max)
-    }
 }
 
 fn client() -> Result<reqwest::Client> {

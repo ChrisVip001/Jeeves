@@ -125,7 +125,7 @@ pub fn create_skill() -> Tool {
                 }
                 let text =
                     format!("---\nname: {name}\ndescription: {description}\n---\n\n{body}\n");
-                if jeeves_memory::skills::parse_skill_text(&text).is_none() {
+                if jeeves_memory::skills::parse_skill_text(&text).is_none_or(|skill| skill.name != name) {
                     return Ok("This content failed validation — both name and description are required.".to_string());
                 }
                 let Some(broker) = ctx.approval.clone() else {
@@ -155,8 +155,9 @@ pub fn create_skill() -> Tool {
                         "A skill named '{name}' was created while you were deciding — nothing was overwritten."
                     ));
                 }
-                std::fs::create_dir_all(&dir)?;
-                std::fs::write(&dest, text)?;
+                if let Err(reason) = jeeves_memory::skills::install_from_text(&ctx.home, &text) {
+                    return Ok(reason);
+                }
 
                 Ok(format!(
                     "Skill '{name}' created ({}). It takes effect automatically when a message like \"{description}\" comes up.",

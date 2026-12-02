@@ -25,7 +25,7 @@ impl Server {
             &self.engine.facts,
             &self.engine.episodes,
             &self.engine.chat,
-            &settings.home,
+            &settings,
             Injections {
                 session_id: session_id.to_string(),
                 cwd,

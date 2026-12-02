@@ -22,6 +22,8 @@ On a Mac, [select one window for a task](docs/protocol.md#macos-single-window-op
 
 Open a turn in the memory center to review its recorded tool calls and results. [Memory center](docs/internals/05-memory.md#510-memory-center)
 
+Open **Configuration inventory** to check the running tool switches. A recurring responsibility shows which skill version you approved and offers review when a new version is installed. [Guide](docs/guide.md)
+
 ![The Cowork workspace in the Jeeves macOS app](docs/assets/mac-cowork.png)
 
 Coding tasks can run an approved CLI in a private Git worktree. A parent can integrate completed child checkpoints and run its own final tests. [Coding task protocol](docs/protocol.md)

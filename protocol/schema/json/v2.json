@@ -2251,6 +2251,21 @@
       "properties": {
         "config": {
           "$ref": "#/definitions/SettingsView"
+        },
+        "settingsFileError": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "switches": {
+          "default": [],
+          "description": "Runtime switches and whether the associated tool is registered by this host.",
+          "items": {
+            "$ref": "#/definitions/RuntimeSwitch"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -5647,6 +5662,13 @@
             "null"
           ]
         },
+        "currentSkillSha256": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "delivery": {
           "type": "string"
         },
@@ -5754,6 +5776,24 @@
         "paused"
       ],
       "title": "ResponsibilitySetPausedParams",
+      "type": "object"
+    },
+    "ResponsibilitySkillReviewParams": {
+      "additionalProperties": false,
+      "properties": {
+        "expectedRevision": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expectedRevision",
+        "id"
+      ],
+      "title": "ResponsibilitySkillReviewParams",
       "type": "object"
     },
     "ResponsibilityStatus": {
@@ -6085,6 +6125,35 @@
       "title": "RunView",
       "type": "object"
     },
+    "RuntimeSwitch": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "registered": {
+          "type": "boolean"
+        },
+        "saved": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "startupDefault": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled",
+        "id",
+        "registered",
+        "startupDefault"
+      ],
+      "type": "object"
+    },
     "ScheduleAcknowledgeResponse": {
       "description": "The slot `schedule/acknowledge` released (`YYYY-MM-DDTHH:MM`); absent when nothing was unsettled.",
       "properties": {
@@ -6176,6 +6245,10 @@
         },
         "delivery": {
           "description": "outbox / notify / quiet.",
+          "type": "string"
+        },
+        "executionId": {
+          "default": "",
           "type": "string"
         },
         "lastFiredMinute": {

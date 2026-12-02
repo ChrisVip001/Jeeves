@@ -1169,3 +1169,80 @@ fn dirs_home() -> std::path::PathBuf {
         .map(std::path::PathBuf::from)
         .unwrap_or_default()
 }
+
+#[test]
+fn load_resolved_for_merges_home_and_extra_with_user_winning() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let home = temp.path().join("home");
+    let extra_dir = temp.path().join("extra");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&extra_dir).unwrap();
+
+    std::fs::write(
+        home.join("mcp.json"),
+        json!({"servers": [{"name": "shared", "url": "https://user.example.test/mcp"}]})
+            .to_string(),
+    )
+    .unwrap();
+    let extra_path = extra_dir.join("mcp.json");
+    std::fs::write(
+        &extra_path,
+        json!({
+            "servers": [
+                {"name": "shared", "url": "https://extra.example.test/mcp"},
+                {"name": "pack-only", "url": "https://pack.example.test/mcp"}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let mut merged = config::Inventory::read(&[home.join("mcp.json"), extra_path]);
+    merged.resolve_manifests();
+    assert!(merged.diagnostics.is_empty());
+    assert_eq!(merged.servers[1].root(), extra_dir);
+    assert_eq!(merged.servers.len(), 2);
+    assert_eq!(merged.servers[0].spec.name, "shared");
+    assert_eq!(
+        merged.servers[0].spec.url.as_deref(),
+        Some("https://user.example.test/mcp")
+    );
+    assert_eq!(merged.servers[1].spec.name, "pack-only");
+}
+
+#[test]
+fn external_oauth_binding_uses_the_configuration_origin_and_frozen_manifest() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("owner");
+    let pack = dir.path().join("external");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&pack).unwrap();
+    let paths = [home.join("mcp.json"), pack.join("config.json")];
+    std::fs::write(&paths[1], r#"{"servers":[{"name":"calendar","url":"https://example.test/service","oauth":true,"manifest":"connector.json"}]}"#).unwrap();
+    let sidecar = pack.join("connector.json");
+    std::fs::write(
+        &sidecar,
+        r#"{"category":"other","tools":{"read":{"effect":"read"}}}"#,
+    )
+    .unwrap();
+    let mut inventory = config::Inventory::read(&paths);
+    inventory.resolve_manifests();
+    assert!(
+        inventory.diagnostics.is_empty(),
+        "{:?}",
+        inventory.diagnostics
+    );
+    let frozen = inventory.binding_bytes(&home).unwrap();
+    let crate::oauth_start::Target::Mcp {
+        home: login_root, ..
+    } = crate::oauth_start::target(&home, "mcp:calendar", paths.clone()).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(inventory.servers[0].root(), login_root);
+    std::fs::write(&sidecar, r#"{"category":"other","tools":{}}"#).unwrap();
+    assert_eq!(frozen, inventory.binding_bytes(&home).unwrap());
+    let mut next = config::Inventory::read(&paths);
+    next.resolve_manifests();
+    assert_ne!(frozen, next.binding_bytes(&home).unwrap());
+}

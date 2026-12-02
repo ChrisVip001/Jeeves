@@ -8,7 +8,7 @@
 //!   3. When the process dies, wake everyone in the table; don't let them wait for timeouts.
 //!
 //! **Failures are passed back verbatim**: the `ErrorObject` is what app-server said; no
-//! rewording here. A sentence like "model not configured: missing API key, add it to .env…"
+//! rewording here. A sentence like "model not configured: missing API key, set the credential in the Runtime environment…"
 //! carries the only useful information; "dashboard request failed" would throw it away.
 
 use std::collections::HashMap;

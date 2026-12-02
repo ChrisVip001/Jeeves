@@ -1128,7 +1128,7 @@ export function renderCapabilities(view: CapabilityView): DocumentFragment {
   fragment.append(
     el("p", {
       class: "hint",
-      text: t("这台机器上的能力总览；这里只查看，不在这里修改。"),
+      text: t("此工作区的技能、MCP 连接配置与 Runtime 工具开关。"),
     }),
     el("p", {
       class: "cap-note",
@@ -1162,7 +1162,9 @@ export function renderCapabilities(view: CapabilityView): DocumentFragment {
           }),
         ),
         capMeta([
-          row.source === "settings" ? t("取自设置") : t("取自环境变量"),
+          t("启动默认 {value}", {value: row.startupDefault ? t("已开启") : t("已关闭")}),
+          row.saved === null ? null : t("已保存 {value}", {value: row.saved ? t("已开启") : t("已关闭")}),
+          row.registered ? t("运行时已注册") : t("运行时未注册"),
         ]),
       ),
     );
@@ -1470,7 +1472,7 @@ export function renderSchedules(
             })
           : t("还没跑过"),
         job.claimedMinute !== null
-          ? t("上次被中断，重启时按「错过是否补跑」处理")
+          ? t("上次执行待核对：{id}", {id: job.executionId || job.name})
           : null,
         t("投递 {delivery}", { delivery: job.delivery }),
         job.catchUp ? null : t("错过不补跑"),

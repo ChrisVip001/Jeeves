@@ -37,7 +37,10 @@ pub fn timestamp(ms: i64) -> Result<String, ErrorObject> {
         .ok_or_else(|| internal("invalid stored responsibility timestamp"))
 }
 
-pub fn view(row: ResponsibilityRow) -> Result<ResponsibilityView, ErrorObject> {
+pub fn view(
+    server: &dyn AssistantHost,
+    row: ResponsibilityRow,
+) -> Result<ResponsibilityView, ErrorObject> {
     let status = match row.status.as_str() {
         "active" => ResponsibilityStatus::Active,
         "paused" => ResponsibilityStatus::Paused,
@@ -67,7 +70,9 @@ pub fn view(row: ResponsibilityRow) -> Result<ResponsibilityView, ErrorObject> {
         presentation: if row.clock_owner != "cron" {
             None
         } else {
-            plan(&row)?.as_ref().map(action::presentation)
+            plan(&row)?
+                .as_ref()
+                .map(|plan| action::presentation(server, plan))
         },
         contract: contract(row)?,
     })
@@ -260,7 +265,7 @@ pub async fn register(
     {
         return Err(invalid("responsibility ID already registered"));
     }
-    view(row)
+    view(server, row)
 }
 
 pub async fn amend(
@@ -274,7 +279,7 @@ pub async fn amend(
         .await
         .map_err(internal)?
         .ok_or_else(|| invalid("Responsibility changed or expired. Review its latest version."))?;
-    view(changed)
+    view(server, changed)
 }
 
 async fn stop_notice(server: &dyn AssistantHost, id: &str, status: &str) {
@@ -319,7 +324,7 @@ pub async fn list(
             .await
             .map_err(internal)?
             .into_iter()
-            .map(view)
+            .map(|row| view(server, row))
             .collect::<Result<_, _>>()?,
     })
 }
@@ -346,7 +351,7 @@ pub async fn set_paused(
     if p.paused && changed {
         stop_notice(server, &p.id, "paused").await
     }
-    view(row)
+    view(server, row)
 }
 
 pub async fn tick(server: &dyn AssistantHost, now: DateTime<Utc>) -> Result<(), sqlx::Error> {

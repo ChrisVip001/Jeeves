@@ -74,10 +74,18 @@ impl Pin {
                 .join("capability-packs")
                 .join(format!("{id}.json"))
                 .try_exists()?;
+        Self::from_registration(id, bundled, registration(home, id, bundled)?)
+    }
+
+    fn from_registration(
+        id: &str,
+        bundled: bool,
+        registration: Registration,
+    ) -> Result<(Self, Declaration)> {
         let Registration {
             active,
             mut releases,
-        } = registration(home, id, bundled)?;
+        } = registration;
         ensure!(!active.trim().is_empty(), "Missing active pack version");
         let declaration = releases
             .remove(&active)
@@ -221,11 +229,17 @@ pub struct CapabilityPackRegistry;
 
 impl CapabilityPackRegistry {
     pub fn builtin_specs() -> Vec<CapabilityPackSpec> {
+        let (research, _) = Pin::from_registration(
+            crate::ID,
+            true,
+            serde_json::from_str(crate::REGISTRATION).expect("bundled research registration"),
+        )
+        .expect("bundled research release");
         vec![
             CapabilityPackSpec {
                 id: crate::ID.into(),
-                version: "1.0.0".into(),
-                digest: jeeves_state::ledger::digest_of(crate::REGISTRATION.as_bytes()),
+                version: research.version,
+                digest: research.digest,
                 allowed_tools: vec![
                     "search_web".into(),
                     "fetch_url".into(),
@@ -243,11 +257,51 @@ impl CapabilityPackRegistry {
         ]
     }
 
+    pub fn entries(home: &Path) -> Vec<Result<CapabilityPackSpec>> {
+        let mut ids = std::collections::BTreeSet::from([
+            crate::ID.to_owned(),
+            REVIEWED_DOCUMENT_ID.to_owned(),
+        ]);
+        let mut results = Vec::new();
+        match std::fs::read_dir(home.join("capability-packs")) {
+            Ok(entries) => {
+                for entry in entries {
+                    match entry {
+                        Ok(entry) => {
+                            let path = entry.path();
+                            if path.extension().is_some_and(|ext| ext == "json") {
+                                if let Some(id) = path.file_stem().and_then(|s| s.to_str()) {
+                                    ids.insert(id.to_owned());
+                                } else {
+                                    results.push(Err(anyhow::anyhow!(
+                                        "Invalid pack filename: {}",
+                                        path.display()
+                                    )));
+                                }
+                            }
+                        }
+                        Err(e) => results.push(Err(e.into())),
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => results.push(Err(e.into())),
+        }
+        results.extend(ids.into_iter().map(|id| Self::resolve(home, &id)));
+        results
+    }
+
     pub fn resolve(home: &Path, id: &str) -> Result<CapabilityPackSpec> {
-        if let Some(builtin) = Self::builtin_specs().into_iter().find(|spec| spec.id == id) {
-            return Ok(builtin);
+        let builtin = Self::builtin_specs().into_iter().find(|spec| spec.id == id);
+        if id == REVIEWED_DOCUMENT_ID {
+            return builtin.context("Missing reviewed document specification");
         }
         let (pin, decl) = Pin::admit(home, id)?;
+        if let Some(mut spec) = builtin {
+            spec.version = pin.version;
+            spec.digest = pin.digest;
+            return Ok(spec);
+        }
         let tools = decl
             .sources
             .values()

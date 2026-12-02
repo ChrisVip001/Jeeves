@@ -22,6 +22,8 @@ Mac 源码版可以[在已登录的 Chrome 中打开任务标签页](docs/config
 
 在记忆中心打开某一轮，可查看记录的工具调用和结果。[记忆中心](docs/internals/05-memory.zh.md#510-记忆中心)
 
+打开「配置清单」可核对 Runtime 正在使用的工具开关。常驻职责会显示已批准的技能版本，安装新版后可在职责卡上重新审阅。[使用指南](docs/guide.zh.md)
+
 ![Jeeves macOS 应用中的 Cowork 工作台](docs/assets/mac-cowork.png)
 
 编码任务可在独立 Git 工作目录中运行已获授权的命令行工具。父任务可以合入已完成子任务的检查点，并运行自己的最终测试。[编码任务协议](docs/protocol.zh.md)

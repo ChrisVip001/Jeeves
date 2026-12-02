@@ -313,7 +313,9 @@ pub async fn resume_turn<H: ResumeHost + TurnExecutionHost + Clone>(
             interrupt: Some(interrupt),
             worktree,
             turn_cwd: cwd,
-            tool_limits: Arc::new(jeeves_tools::web::TurnLimits::from_env()),
+            tool_limits: Arc::new(jeeves_tools::web::TurnLimits::new(
+                host.settings().search_max_per_turn,
+            )),
             resume: None,
             steering: Some(steering),
             checkpoint: Some(checkpoint_outlet(
@@ -387,7 +389,9 @@ pub async fn resume_turn<H: ResumeHost + TurnExecutionHost + Clone>(
         interrupt: Some(interrupt.clone()),
         worktree,
         turn_cwd: cwd,
-        tool_limits: Arc::new(jeeves_tools::web::TurnLimits::from_env()),
+        tool_limits: Arc::new(jeeves_tools::web::TurnLimits::new(
+            host.settings().search_max_per_turn,
+        )),
         resume: Some(jeeves_loop::Resume {
             operation_step: row.operation_step,
             round_id: round_id.clone(),

@@ -211,7 +211,10 @@ pub fn preflight(server: &dyn AssistantHost, plan: &ResponsibilityPlan) -> Resul
     (adapter.preflight)(server, &plan.action.config)
 }
 
-pub fn presentation(plan: &ResponsibilityPlan) -> ResponsibilityPresentation {
+pub fn presentation(
+    server: &dyn AssistantHost,
+    plan: &ResponsibilityPlan,
+) -> ResponsibilityPresentation {
     let (action, details, uses_model, blocked) = match find(&plan.action)
         .and_then(|adapter| Ok((adapter, (adapter.describe)(&plan.action.config)?)))
     {
@@ -230,6 +233,7 @@ pub fn presentation(plan: &ResponsibilityPlan) -> ResponsibilityPresentation {
         Err(error) => error.to_string(),
     };
     ResponsibilityPresentation {
+        current_skill_sha256: super::model::current_digest(server, &plan.action),
         trigger: trigger::describe(&plan.trigger),
         action,
         details,

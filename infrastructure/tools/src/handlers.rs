@@ -167,6 +167,9 @@ pub fn memory_tools() -> Vec<Tool> {
                     );
                     match loader.body_of(&name) {
                         Some(body) => Ok(format!("### {name}\n{body}")),
+                        None if loader.skills().iter().any(|skill| skill.name == name) => Ok(format!(
+                            "Skill '{name}' requires explicit user selection or has missing dependencies. See its catalog entry."
+                        )),
                         None => {
                             let known: Vec<String> = loader
                                 .index_text(usize::MAX)

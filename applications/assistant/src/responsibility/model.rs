@@ -47,18 +47,34 @@ fn config(value: &Value) -> Result<Config> {
     Ok(config)
 }
 
-fn available(server: &dyn AssistantHost, name: &str) -> Result<jeeves_memory::skills::LoadedSkill> {
-    jeeves_memory::skills::loaded_skills(&server.home())
-        .into_iter()
-        .find(|skill| skill.allow_model_invocation && skill.name == name)
+fn loader(server: &dyn AssistantHost) -> jeeves_memory::skills::SkillLoader {
+    use jeeves_memory::skills::SkillLoader;
+    SkillLoader::new(SkillLoader::dirs_for(&server.home()))
+}
+
+fn available(server: &dyn AssistantHost, name: &str) -> Result<String> {
+    loader(server)
+        .body_of(name)
         .with_context(|| format!("Skill {name} is not available to this responsibility"))
 }
 
+pub fn current_digest(server: &dyn AssistantHost, action: &ResponsibilityAction) -> Option<String> {
+    if action.kind != "model" {
+        return None;
+    }
+    let name = action.config.get("skill")?.as_str()?;
+    available(server, name)
+        .ok()
+        .map(|body| super::sha256_hex(&body))
+}
+
 pub fn catalog(server: &dyn AssistantHost) -> Value {
+    let loader = loader(server);
     Value::Array(
-        jeeves_memory::skills::loaded_skills(&server.home())
-            .into_iter()
-            .filter(|skill| skill.allow_model_invocation)
+        loader
+            .skills()
+            .iter()
+            .filter(|skill| loader.model_skill(&skill.name).is_some())
             .take(30)
             .map(|skill| json!({"name":skill.name,"description":skill.description}))
             .collect(),
@@ -82,11 +98,7 @@ pub fn pin(
     config.skill_snapshot = if let Some(snapshot) = retained {
         Some(snapshot)
     } else if let Some(skill) = &config.skill {
-        let skill = available(server, skill)?;
-        let text = std::fs::read_to_string(skill.folder.join("SKILL.md"))?;
-        let body = jeeves_memory::skills::parse_skill_text(&text)
-            .context("Could not read skill")?
-            .body;
+        let body = available(server, skill)?;
         ensure!(
             !body.is_empty() && body.len() <= 3500,
             "Choose a skill of at most 3500 bytes"

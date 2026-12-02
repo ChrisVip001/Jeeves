@@ -245,7 +245,9 @@ pub async fn execute_turn<H: TurnExecutionHost>(
         interrupt: Some(interrupt),
         worktree,
         turn_cwd,
-        tool_limits: Arc::new(jeeves_tools::web::TurnLimits::from_env()),
+        tool_limits: Arc::new(jeeves_tools::web::TurnLimits::new(
+            host.settings().search_max_per_turn,
+        )),
         steering: (!channel).then_some(steering),
         resume: None,
         checkpoint: Some(checkpoint),

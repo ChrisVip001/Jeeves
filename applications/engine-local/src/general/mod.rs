@@ -4,7 +4,7 @@ mod approval;
 mod execution;
 
 use anyhow::{Context, Result, bail, ensure};
-use jeeves_mcp::config::Config;
+use jeeves_mcp::config::Inventory;
 use jeeves_runtime::model::LocalProfile;
 use jeeves_runtime::{input, lifecycle, waits};
 use jeeves_state::{Tasks, operations::ToolOperations};
@@ -26,25 +26,24 @@ struct Binding {
 struct Model {
     binding: Binding,
     local: LocalProfile,
-    config: Config,
+    config: Inventory,
 }
 
 impl Model {
     fn open(home: &Path, profile_id: &str) -> Result<Self> {
         let local = LocalProfile::open(home, profile_id, "general-react-v1")?;
-        let mut config = match std::fs::read_to_string(home.join("mcp.json")) {
-            Ok(text) => Config::parse(&text).map_err(anyhow::Error::msg)?,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Config::default(),
-            Err(err) => return Err(err.into()),
-        };
-        for server in &mut config.servers {
-            server.manifest = server
-                .effective_manifest(home)
-                .map_err(anyhow::Error::msg)?
-                .map(jeeves_mcp::manifest::ManifestSource::Inline);
-            server.tool_switches.clear();
+        let mut config = Inventory::for_home(home);
+        config.resolve_manifests();
+        if !config.diagnostics.is_empty() {
+            let reasons = config
+                .diagnostics
+                .iter()
+                .map(|(_, why)| why.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            bail!("Could not establish the MCP configuration for this task: {reasons}");
         }
-        let tools = jeeves_state::ledger::digest_of(&serde_json::to_vec(&config)?);
+        let tools = jeeves_state::ledger::digest_of(&config.binding_bytes(home)?);
         let route = local.route.clone();
         Ok(Self {
             local,
@@ -128,7 +127,7 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
             };
             let model = Model::open(home, profile)?;
             let registry = if evidence_reads.is_some() || pack == public {
-                let client = jeeves_mcp::McpClient::connect_config(home, &model.config).await;
+                let client = jeeves_mcp::McpClient::connect_inventory(&model.config).await;
                 let registry =
                     execution::tool_registry(&client, &model.local.settings, pack == public, None);
                 client.close().await;

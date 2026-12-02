@@ -12,9 +12,7 @@ pub(super) async fn route(
     match method {
         methods::CONFIG_READ => {
             let _p: ConfigReadParams = parse(params, method)?;
-            respond(ConfigReadResponse {
-                config: server.settings().view(),
-            })
+            respond(server.config_read())
         }
 
         methods::CONFIG_WRITE => {

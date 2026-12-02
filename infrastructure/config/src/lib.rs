@@ -308,6 +308,7 @@ pub struct Settings {
     /// `JEEVES_SKILL_BODY_TOKENS`: cap on one selected skill's body. Beyond it the text is
     /// truncated with an honest marker, never silently dropped.
     pub skill_body_tokens: i32,
+    pub search_max_per_turn: u32,
     /// `JEEVES_TOOL_POLICY`: which tool schemas ride on every request.
     ///
     /// * `eager` (default) — every registered tool, as before.
@@ -428,6 +429,7 @@ impl Default for Settings {
             soul_mode: "auto".to_string(),
             skill_index_tokens: 200,
             skill_body_tokens: 1_200,
+            search_max_per_turn: 20,
             tool_policy: "eager".to_string(),
             context_warn_ratio: 85,
             ops_host: "127.0.0.1".to_string(),
@@ -494,6 +496,10 @@ impl Settings {
             retrieval_top_k: env_int("JEEVES_RETRIEVAL_TOP_K", d.retrieval_top_k),
             soul_mode: env("JEEVES_SOUL_MODE").unwrap_or(d.soul_mode),
             skill_index_tokens: env_int("JEEVES_SKILL_INDEX_TOKENS", d.skill_index_tokens),
+            search_max_per_turn: env("JEEVES_SEARCH_MAX_PER_TURN")
+                .and_then(|s| s.trim().parse().ok())
+                .filter(|n| *n > 0)
+                .unwrap_or(d.search_max_per_turn),
             skill_body_tokens: env_int("JEEVES_SKILL_BODY_TOKENS", d.skill_body_tokens),
             tool_policy: env("JEEVES_TOOL_POLICY").unwrap_or(d.tool_policy),
             context_warn_ratio: env_int("JEEVES_CONTEXT_WARN_RATIO", d.context_warn_ratio),
@@ -561,6 +567,19 @@ impl Settings {
                 })
                 .unwrap_or_default(),
         }
+    }
+
+    /// Read runtime parameters from env vars and overlay `<home>/settings.json`.
+    pub fn load_for(home: &std::path::Path) -> std::io::Result<Self> {
+        let mut settings = Self::from_env();
+        settings.home = home.to_owned();
+        settings.with_saved_patch()
+    }
+
+    pub fn with_saved_patch(mut self) -> std::io::Result<Self> {
+        let patch = read_patch(&self.home)?;
+        apply_patch(&patch, &mut self);
+        Ok(self)
     }
 
     /// Ensure home and its subdirectories exist.
@@ -765,12 +784,7 @@ fn check_exec_rules(rules: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Read the saved patch. A missing file or a parse failure both count as "no patch":
-/// a broken config file must not keep Jeeves from starting — env vars still backstop.
-pub fn load_patch(home: &std::path::Path) -> jeeves_settings::SettingsPatch {
-    read_patch(home).unwrap_or_default()
-}
-
+/// A fresh home has no overrides. Surface a damaged or inaccessible file to its caller.
 pub fn read_patch(home: &std::path::Path) -> std::io::Result<jeeves_settings::SettingsPatch> {
     json_file::read(&patch_path(home))
 }
@@ -1000,7 +1014,7 @@ mod config_tests {
             ..Default::default()
         };
         save_patch(dir.path(), &patch).expect("write to disk");
-        let loaded = load_patch(dir.path());
+        let loaded = read_patch(dir.path()).unwrap();
         assert_eq!(loaded.history_turns, Some(20));
     }
 
@@ -1023,11 +1037,42 @@ mod config_tests {
     }
 
     #[test]
-    fn a_corrupt_patch_file_reads_as_no_patch() {
+    fn a_corrupt_patch_is_reported_and_a_missing_patch_is_empty() {
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::write(patch_path(dir.path()), "this is not JSON").expect("write the broken file");
-        assert!(load_patch(dir.path()).is_empty());
-        assert!(load_patch(std::path::Path::new("/definitely/not/here")).is_empty());
+        assert_eq!(
+            read_patch(dir.path()).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        assert!(
+            read_patch(std::path::Path::new("/definitely/not/here"))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn load_for_succeeds_without_settings_json_and_applies_saved_patch() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let fresh = Settings::load_for(dir.path()).unwrap();
+        assert_eq!(fresh.home, dir.path());
+        assert_eq!(fresh.max_tokens, Settings::from_env().max_tokens);
+
+        save_patch(
+            dir.path(),
+            &jeeves_settings::SettingsPatch {
+                max_tokens: Some(2048),
+                ..Default::default()
+            },
+        )
+        .expect("write patch");
+        let overlaid = Settings::load_for(dir.path()).unwrap();
+        assert_eq!(overlaid.max_tokens, 2048);
+        std::fs::write(patch_path(dir.path()), "broken").unwrap();
+        assert_eq!(
+            Settings::load_for(dir.path()).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
     }
 
     #[test]

@@ -8,10 +8,7 @@ so a change lands in the right crate.
 
 ## Why this map exists
 
-Jeeves keeps local-first state, human-controlled switches and one engine behind every shell. A
-capability here is either a declarative file (SKILL.md, mcp.json, webhooks.json, a schedule) or a
-Rust trait injected from `jeeves-tools` and implemented in `jeeves-app-server`. Nothing is loaded
-from a chat message as arbitrary code.
+An Engine **capability pack** supplies versioned task rules and evidence requirements. The workbench **Configuration inventory** (`/api/capabilities`) shows configured skills, MCP connections and Runtime tool switches. The connector RPCs `capability/list` and `capability/probe` report service readiness. Paired devices advertise the operations their executor supports. A skill supplies procedural text for a turn. These names describe different contracts.
 
 ## The nine surfaces
 

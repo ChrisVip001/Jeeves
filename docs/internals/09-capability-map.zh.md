@@ -6,7 +6,7 @@ Jeeves 的运行时由九个面组成：模型、工具、技能、会话、沙�
 
 ## 为什么需要这张地图
 
-Jeeves 坚持本地优先、能力由人类开关、所有外壳共用一个引擎。这里的每一项能力要么是声明式文件（SKILL.md、mcp.json、webhooks.json、schedule），要么是从 `jeeves-tools` 注入、在 `jeeves-app-server` 实现的 Rust trait。聊天消息里的任意代码永远不会被加载执行。
+引擎的**能力包**提供版本化的任务规则与证据要求。工作台的**配置清单**（`/api/capabilities`）展示技能、MCP 连接配置与 Runtime 工具开关。连接器 RPC `capability/list` 和 `capability/probe` 报告服务就绪情况。配对设备声明执行端支持的操作。技能则为回合提供过程说明。
 
 ## 九个面
 

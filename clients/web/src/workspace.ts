@@ -1078,15 +1078,13 @@ function refreshOnReturn(): void {
  */
 async function refreshCapabilities(): Promise<void> {
   const [inventory, skills, mcp, schedules] = await Promise.all([
-    fetchCapabilities().catch(() => null),
+    fetchCapabilities().catch((error: unknown) => ({ skills: [], connectors: [], switches: [], error: String(error) })),
     fetchSkills().catch(() => null),
     fetchMcp().catch(() => null),
     fetchSchedules().catch(() => null),
   ]);
-  if (inventory !== null) {
-    capabilitiesView = inventory;
-    if (!dom.panelCapabilities.hidden) paintCapabilities();
-  }
+  capabilitiesView = inventory;
+  if (!dom.panelCapabilities.hidden) paintCapabilities();
   if (skills !== null) {
     skillsView = skills;
     if (!dom.panelSkills.hidden) paintSkills();

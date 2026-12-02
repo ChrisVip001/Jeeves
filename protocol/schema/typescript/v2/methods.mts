@@ -103,6 +103,7 @@ export const METHODS = {
   USAGE_SUMMARY: "usage/summary",
   APPROVAL_LOG: "approval/log",
   SCHEDULE_LIST: "schedule/list",
+  RESPONSIBILITY_REVIEW_SKILL: "responsibility/reviewSkill",
   RESPONSIBILITY_REVIEWS: "responsibility/reviews",
   RESPONSIBILITY_DECIDE: "responsibility/decide",
   RESPONSIBILITY_EVENT: "responsibility/event",

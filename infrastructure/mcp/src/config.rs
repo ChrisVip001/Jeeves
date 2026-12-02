@@ -74,6 +74,99 @@ impl Config {
     }
 }
 
+#[derive(Debug, Default)]
+pub struct Inventory {
+    pub servers: Vec<ConfiguredServer>,
+    pub diagnostics: Vec<(PathBuf, String)>,
+}
+
+#[derive(Debug)]
+pub struct ConfiguredServer {
+    pub source: PathBuf,
+    pub spec: ServerSpec,
+}
+
+impl ConfiguredServer {
+    pub fn root(&self) -> &Path {
+        self.source.parent().unwrap_or(Path::new("."))
+    }
+}
+
+impl Inventory {
+    pub fn for_home(home: &Path) -> Self {
+        Self::read(&crate::live::config_paths(home))
+    }
+
+    pub fn read(paths: &[PathBuf]) -> Self {
+        let mut inventory = Self::default();
+        let mut seen = std::collections::HashSet::new();
+        for path in paths {
+            let parsed = match std::fs::read_to_string(path) {
+                Ok(text) => Config::parse(&text),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => Err(e.to_string()),
+            };
+            match parsed {
+                Ok(config) => {
+                    for spec in config.servers {
+                        if seen.insert(spec.name.clone()) {
+                            inventory.servers.push(ConfiguredServer {
+                                source: path.clone(),
+                                spec,
+                            });
+                        }
+                    }
+                }
+                Err(e) => inventory
+                    .diagnostics
+                    .push((path.clone(), format!("{}: {e}", path.display()))),
+            }
+        }
+        inventory
+    }
+
+    /// Freeze the manifest that the owner admitted, retaining the OAuth store location.
+    pub fn resolve_manifests(&mut self) {
+        self.servers
+            .retain_mut(|entry| match entry.spec.effective_manifest(entry.root()) {
+                Ok(manifest) => {
+                    entry.spec.manifest = manifest.map(crate::manifest::ManifestSource::Inline);
+                    entry.spec.tool_switches.clear();
+                    true
+                }
+                Err(e) => {
+                    self.diagnostics.push((
+                        entry.source.clone(),
+                        format!("MCP server '{}' skipped: {e}", entry.spec.name),
+                    ));
+                    false
+                }
+            });
+    }
+
+    /// Existing home-only checkpoints use the original serialized Config as their binding.
+    pub fn binding_bytes(&self, home: &Path) -> Result<Vec<u8>, serde_json::Error> {
+        let config = Config {
+            servers: self
+                .servers
+                .iter()
+                .map(|entry| entry.spec.clone())
+                .collect(),
+        };
+        let origins: BTreeMap<_, _> = self
+            .servers
+            .iter()
+            .filter(|entry| entry.spec.oauth == Some(true) && entry.root() != home)
+            .map(|entry| (&entry.spec.name, entry.root()))
+            .collect();
+        if origins.is_empty() {
+            serde_json::to_vec(&config)
+        } else {
+            serde_json::to_vec(&(config, origins))
+        }
+    }
+}
+
 /// Serialize the dashboard and Runtime read-modify-write operations on this home.
 pub fn edit(
     home: &Path,

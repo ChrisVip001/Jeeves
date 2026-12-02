@@ -25,6 +25,22 @@ impl ScheduleJobs {
         Self { pool }
     }
 
+    /// The migration retains the existing occurrence key for pre-upgrade history.
+    pub async fn legacy_owners(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, (String, bool)>, sqlx::Error> {
+        Ok(
+            sqlx::query_as::<_, (String, String, bool)>(
+                "SELECT o.name, o.source, s.claimed_minute IS NOT NULL FROM legacy_schedule_owners o LEFT JOIN schedule_state s ON o.name = s.name",
+            )
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(|(name, source, pending)| (name, (source, pending)))
+            .collect(),
+        )
+    }
+
     /// Adds or replaces one job (the name is the key).
     pub async fn save(&self, job: &ScheduleJobRow) -> Result<(), sqlx::Error> {
         sqlx::query(
@@ -72,7 +88,7 @@ impl ScheduleJobs {
         run_at: &str,
     ) -> Result<bool, sqlx::Error> {
         let done = sqlx::query("DELETE FROM schedule_jobs WHERE name = ? AND run_at = ?")
-            .bind(name)
+            .bind(name.strip_prefix("store.").unwrap_or(name))
             .bind(run_at)
             .execute(conn)
             .await?;

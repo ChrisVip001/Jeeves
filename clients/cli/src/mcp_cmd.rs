@@ -17,14 +17,13 @@ use jeeves_mcp::oauth;
 use jeeves_mcp::server::MemoryServer;
 
 pub async fn run(home: &Path, args: &[String]) -> Result<()> {
-    let config_path = home.join("mcp.json");
     match args.first().map(String::as_str) {
-        None | Some("list") => list(&config_path),
+        None | Some("list") => list(home),
         Some("login") => {
             let name = args
                 .get(1)
                 .ok_or_else(|| anyhow::anyhow!("Usage: jeeves mcp login <server-name>"))?;
-            login(&config_path, home, name).await
+            login(home, name).await
         }
         Some("serve") => serve(home).await,
         Some(other) => anyhow::bail!(
@@ -48,82 +47,50 @@ async fn serve(home: &Path) -> Result<()> {
     .await
 }
 
-fn list(config_path: &Path) -> Result<()> {
-    if !config_path.exists() {
-        println!(
-            "No config file ({}). MCP is not configured — write one and try again.",
-            config_path.display()
+fn inventory(home: &Path) -> jeeves_mcp::config::Inventory {
+    let inventory = jeeves_mcp::config::Inventory::for_home(home);
+    for (_, warning) in &inventory.diagnostics {
+        eprintln!("(jeeves) {warning}");
+    }
+    inventory
+}
+
+fn list(home: &Path) -> Result<()> {
+    let inventory = inventory(home);
+    if inventory.servers.is_empty() {
+        anyhow::ensure!(
+            inventory.diagnostics.is_empty(),
+            "MCP configuration could not be read"
         );
-        return Ok(());
+        println!("No MCP servers are configured.");
     }
-    let text = std::fs::read_to_string(config_path)?;
-    let config: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|e| anyhow::anyhow!("{} is not valid JSON: {e}", config_path.display()))?;
-    let servers = config
-        .get("servers")
-        .and_then(serde_json::Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    if servers.is_empty() {
-        println!("No servers are configured in mcp.json.");
-        return Ok(());
-    }
-    for spec in servers {
-        let name = spec
-            .get("name")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("(no name)");
-        let target = spec
-            .get("url")
-            .and_then(serde_json::Value::as_str)
-            .map(|u| format!("url {u}"))
-            .or_else(|| {
-                spec.get("command")
-                    .and_then(serde_json::Value::as_str)
-                    .map(|c| format!("command {c}"))
-            })
-            .unwrap_or_else(|| "(no target)".to_string());
-        let auth = if spec.get("oauth").and_then(serde_json::Value::as_bool) == Some(true) {
-            "oauth (run jeeves mcp login)".to_string()
+    for entry in inventory.servers {
+        let spec = entry.spec;
+        let target = spec.url.or(spec.command).unwrap_or_default();
+        let auth = if spec.oauth == Some(true) {
+            "oauth"
         } else {
-            spec.get("auth_env")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("none")
-                .to_string()
+            spec.auth_env.as_deref().unwrap_or("none")
         };
-        println!("- {name}  {target}  auth: {auth}");
+        println!(
+            "- {} · {target} · auth {auth} · {}",
+            spec.name,
+            entry.source.display()
+        );
     }
     Ok(())
 }
 
-async fn login(config_path: &Path, home: &Path, name: &str) -> Result<()> {
-    let text = std::fs::read_to_string(config_path)
-        .map_err(|e| anyhow::anyhow!("Could not read {}: {e}", config_path.display()))?;
-    let config: serde_json::Value = serde_json::from_str(&text)?;
-    let spec = config
-        .get("servers")
-        .and_then(serde_json::Value::as_array)
-        .and_then(|servers| {
-            servers
-                .iter()
-                .find(|s| s.get("name").and_then(serde_json::Value::as_str) == Some(name))
-        })
-        .ok_or_else(|| anyhow::anyhow!("There is no server named '{name}' in mcp.json"))?;
-
-    let url = spec
-        .get("url")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "Server '{name}' is not a url server — only remote servers can sign in over OAuth"
-            )
-        })?;
-    if spec.get("oauth").and_then(serde_json::Value::as_bool) != Some(true) {
-        println!(
-            "Note: '{name}' does not set \"oauth\": true in mcp.json; trying the OAuth flow anyway."
-        );
-    }
-
+async fn login(home: &Path, name: &str) -> Result<()> {
+    let target = jeeves_mcp::oauth_start::target(
+        home,
+        &format!("mcp:{name}"),
+        jeeves_mcp::live::config_paths(home),
+    )
+    .map_err(anyhow::Error::msg)?;
+    let jeeves_mcp::oauth_start::Target::Mcp { home, name, url } = target else {
+        anyhow::bail!("Expected an MCP connection");
+    };
     println!("  Opening the authorisation page in the browser…");
     let client = reqwest::Client::new();
     let open_browser = |url: &str| {
@@ -143,12 +110,12 @@ async fn login(config_path: &Path, home: &Path, name: &str) -> Result<()> {
                 .spawn();
         }
     };
-    oauth::sign_in(&client, home, name, url, &open_browser)
+    oauth::sign_in(&client, &home, &name, &url, &open_browser)
         .await
         .map_err(anyhow::Error::msg)?;
     println!(
         "Signed in; the token is stored in {}",
-        oauth::TokenStore::new(home, name).path().display()
+        oauth::TokenStore::new(&home, &name).path().display()
     );
     Ok(())
 }

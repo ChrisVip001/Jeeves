@@ -516,3 +516,77 @@ fn a_cron_slot_is_on_the_minute_regardless_of_approval_time() {
         Some(expected.timestamp_millis())
     );
 }
+
+#[tokio::test]
+async fn reviewing_an_installed_skill_pins_the_exact_text_until_the_owner_accepts() {
+    let home = tempfile::tempdir().unwrap();
+    let server = test_server(&home).await;
+    server.install_provider(jeeves_provider::Resolved {
+        vision: false,
+        provider_id: "mock".into(),
+        client: std::sync::Arc::new(jeeves_provider::mock::Mock::new(vec![])),
+        model: "mock".into(),
+        small_model: "mock".into(),
+        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+    });
+    let skill = |body: &str| format!("---\nname: digest\ndescription: Daily digest\n---\n{body}");
+    jeeves_memory::skills::install_from_text(home.path(), &skill("First revision")).unwrap();
+    let change = reviews::tool(
+        Box::new(server.clone()),
+        "first-review".into(),
+        "Daily digest".into(),
+    );
+    (change.handler)(server.tool_ctx(crate::MAIN_SESSION, None, None), json!({
+        "action":"create", "id":"digest", "fields":{"purpose":"A daily draft","plan":{
+          "trigger":{"kind":"cron","expression":"0 8 * * *","timeZone":"UTC"},
+          "action":{"kind":"model","version":1,"config":{"text":"Draft a digest","skill":"digest"}},
+          "delivery":{"kind":"draft"}
+        }}
+    })).await.unwrap();
+    let decide =
+        |id: String, accept| reviews::decide(&server, ResponsibilityDecision { id, accept });
+    decide("first-review".into(), true).await.unwrap();
+    let path = home.path().join("skills/digest/SKILL.md");
+    std::fs::write(&path, skill("Second revision")).unwrap();
+    let active = || async {
+        list(&server, Utc::now())
+            .await
+            .unwrap()
+            .responsibilities
+            .remove(0)
+    };
+    let duty = active().await;
+    let body = |d: &jeeves_protocol::ResponsibilityView| {
+        d.contract.plan.as_ref().unwrap().action.config["skillSnapshot"]["body"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(body(&duty), "First revision");
+    assert_eq!(
+        duty.presentation.unwrap().current_skill_sha256.unwrap(),
+        sha256_hex("Second revision")
+    );
+    let request = || {
+        reviews::review_skill(
+            &server,
+            jeeves_protocol::ResponsibilitySkillReviewParams {
+                id: "digest".into(),
+                expected_revision: duty.revision,
+            },
+        )
+    };
+    let pending = request().await.unwrap();
+    assert_eq!(body(&active().await), "First revision");
+    decide(pending["id"].as_str().unwrap().into(), false)
+        .await
+        .unwrap();
+    assert_eq!(body(&active().await), "First revision");
+    let pending = request().await.unwrap();
+    std::fs::write(path, skill("Third revision")).unwrap();
+    decide(pending["id"].as_str().unwrap().into(), true)
+        .await
+        .unwrap();
+    assert_eq!(body(&active().await), "Second revision");
+    assert!(request().await.is_err());
+}

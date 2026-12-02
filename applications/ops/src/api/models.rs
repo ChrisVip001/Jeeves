@@ -89,7 +89,18 @@ pub async fn skills(Extension(app): Extension<Arc<AppServer>>) -> Response {
 
 /// `GET /api/capabilities` — the read-only view of skills, connectors and human switches.
 pub async fn capability_inventory(Extension(app): Extension<Arc<AppServer>>) -> Response {
-    Json(capabilities::inventory(app.home())).into_response()
+    match app
+        .request::<jeeves_protocol::ConfigReadResponse>(methods::CONFIG_READ, json!({}))
+        .await
+    {
+        Ok(response) => Json(capabilities::inventory(
+            app.home(),
+            response.switches,
+            response.settings_file_error,
+        ))
+        .into_response(),
+        Err(error) => failed(StatusCode::BAD_GATEWAY, error),
+    }
 }
 
 /// `POST /api/skills/install` — paste a SKILL.md or give a URL.

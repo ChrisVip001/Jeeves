@@ -19,7 +19,11 @@ pub struct McpLive {
 
 /// What the config files say right now (content, so an edit that keeps the mtime still counts).
 pub fn fingerprint(home: &Path) -> String {
-    config_paths(home)
+    fingerprint_for(home, &config_paths(home))
+}
+
+pub(crate) fn fingerprint_for(home: &Path, paths: &[std::path::PathBuf]) -> String {
+    paths
         .iter()
         .map(|path| {
             let mut contents = std::fs::read_to_string(path).unwrap_or_default();
@@ -34,7 +38,7 @@ pub fn fingerprint(home: &Path) -> String {
                     }
                 }
             }
-            contents
+            format!("{}\0{contents}", path.display())
         })
         .collect::<Vec<_>>()
         .join("\u{0}")
