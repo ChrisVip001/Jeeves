@@ -348,7 +348,7 @@ fn removing_from_a_missing_file_says_so() {
 }
 
 #[test]
-fn the_inventory_reports_the_same_rows_and_switch_sources_as_the_runtime() {
+fn the_inventory_shows_the_switch_values_supplied_by_the_runtime() {
     let home = tempfile::tempdir().expect("temp dir");
     let user = home.path().join("skills");
     std::fs::create_dir_all(&user).expect("create the user directory");
@@ -370,16 +370,13 @@ fn the_inventory_reports_the_same_rows_and_switch_sources_as_the_runtime() {
             id: "write".into(),
             enabled: false,
             registered: true,
-            saved: Some(true),
-            startup_default: false,
         }],
-        None,
     );
     assert!(view.error.is_none());
     assert_eq!(view.skills[0].name, "mine");
     assert_eq!(view.connectors[0].name, "fs");
-    assert!(!view.switches[0].state.enabled);
-    assert!(view.switches[0].state.registered);
+    assert!(!view.switches[0].enabled);
+    assert!(view.switches[0].registered);
 }
 
 #[test]

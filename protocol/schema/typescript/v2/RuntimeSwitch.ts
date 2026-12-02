@@ -2,8 +2,6 @@
 
 export type RuntimeSwitch = {
   id: string;
-  startupDefault: boolean;
-  saved: boolean | null;
   enabled: boolean;
   registered: boolean;
 };

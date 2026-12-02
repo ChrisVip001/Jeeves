@@ -700,7 +700,7 @@ async fn the_byok_rescue_switch_reaches_the_fallback_chain_end_to_end() {
 }
 
 #[tokio::test]
-async fn runtime_switches_report_host_defaults_saved_values_and_registration() {
+async fn runtime_switches_report_live_settings_and_registration() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("settings.json"),
@@ -716,8 +716,5 @@ async fn runtime_switches_report_host_defaults_saved_values_and_registration() {
     .unwrap();
     let response = server.config_read();
     let write = response.switches.iter().find(|s| s.id == "write").unwrap();
-    assert!(write.registered && write.startup_default && !write.enabled);
-    assert_eq!(write.saved, Some(false));
-    std::fs::write(dir.path().join("settings.json"), "broken").unwrap();
-    assert!(server.config_read().settings_file_error.is_some());
+    assert!(write.registered && !write.enabled);
 }

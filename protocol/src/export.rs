@@ -181,7 +181,6 @@ macro_rules! protocol_types {
             ResponsibilityContract,
             ResponsibilityReview,
             ResponsibilityDecision,
-            ResponsibilitySkillReviewParams,
             ResponsibilityAmendParams,
             CalendarWindow,
             DigestLayout,
@@ -551,10 +550,6 @@ fn method_entries() -> Vec<(&'static str, &'static str)> {
         ("USAGE_SUMMARY", m::USAGE_SUMMARY),
         ("APPROVAL_LOG", m::APPROVAL_LOG),
         ("SCHEDULE_LIST", m::SCHEDULE_LIST),
-        (
-            "RESPONSIBILITY_REVIEW_SKILL",
-            m::RESPONSIBILITY_REVIEW_SKILL,
-        ),
         ("RESPONSIBILITY_REVIEWS", m::RESPONSIBILITY_REVIEWS),
         ("RESPONSIBILITY_DECIDE", m::RESPONSIBILITY_DECIDE),
         ("RESPONSIBILITY_EVENT", m::RESPONSIBILITY_EVENT),

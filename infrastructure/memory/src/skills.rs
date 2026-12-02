@@ -12,7 +12,6 @@
 //! name+description; no embedding, no magic, the score is computable by hand.
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 /// One parsed skill. `body` is read into the prompt only on a match.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,12 +155,10 @@ pub fn seed_default_skills(home: &Path) -> usize {
     written
 }
 
-/// Scans the skill directories. Rescans automatically on directory changes (new or
-/// edited SKILL.md), so a skill written mid-session by memory(create_skill) applies next turn.
+/// A snapshot of discovered skills for one turn, scheduler tick or management operation.
 pub struct SkillLoader {
-    dirs: Vec<PathBuf>,
+    home: Option<PathBuf>,
     skills: Vec<Skill>,
-    sig: Vec<(PathBuf, SystemTime)>,
 }
 
 impl SkillLoader {
@@ -175,41 +172,22 @@ impl SkillLoader {
         dirs
     }
 
+    pub fn for_home(home: &Path) -> Self {
+        Self::new(Self::dirs_for(home))
+    }
+
     pub fn new(dirs: Vec<PathBuf>) -> Self {
-        let mut loader = Self {
-            dirs,
-            skills: Vec::new(),
-            sig: Vec::new(),
-        };
-        loader.refresh();
-        loader
-    }
-
-    /// Directory fingerprint: each SKILL.md's path + mtime.
-    fn scan_sig(&self) -> Vec<(PathBuf, SystemTime)> {
-        let mut sig = Vec::new();
-        for dir in &self.dirs {
-            let Ok(entries) = std::fs::read_dir(dir) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path().join("SKILL.md");
-                if let Ok(meta) = std::fs::metadata(&path) {
-                    sig.push((path, meta.modified().unwrap_or(SystemTime::UNIX_EPOCH)));
-                }
-            }
-        }
-        sig.sort();
-        sig
-    }
-
-    pub fn refresh(&mut self) {
-        let (entries, error) = discover_skills_in(&self.dirs);
+        let (entries, error) = discover_skills_in(&dirs);
         if let Some(error) = error {
             eprintln!("(jeeves) {error}");
         }
-        self.skills = entries.into_iter().map(|entry| entry.skill).collect();
-        self.sig = self.scan_sig();
+        Self {
+            home: dirs
+                .first()
+                .and_then(|dir| dir.parent())
+                .map(Path::to_owned),
+            skills: entries.into_iter().map(|entry| entry.skill).collect(),
+        }
     }
 
     /// Currently loaded skills (the name + description layer, no bodies).
@@ -218,22 +196,16 @@ impl SkillLoader {
     }
 
     /// Transparent triggering: a hit needs keyword overlap ≥ 2 between the message
-    /// and name+description; the top `max_skills` by overlap win. Rescans first if
-    /// the directories changed.
+    /// and name+description; the top `max_skills` by overlap win.
     ///
     /// Two kinds skip implicit triggering: `allow-model-invocation: false` skills,
     /// and skills with missing dependencies (see `dangling_dependencies`).
-    pub fn match_message(&mut self, message: &str, max_skills: usize) -> Vec<&Skill> {
-        if self.scan_sig() != self.sig {
-            self.refresh();
-        }
-        let loaded: Vec<String> = self.skills.iter().map(|s| s.name.clone()).collect();
+    pub fn match_message(&self, message: &str, max_skills: usize) -> Vec<&Skill> {
         let msg_words: std::collections::HashSet<String> = tokens(message).into_iter().collect();
         let mut scored: Vec<(usize, &Skill)> = self
             .skills
             .iter()
-            .filter(|skill| skill.allow_model_invocation)
-            .filter(|skill| missing_dependency(skill, &loaded).is_none())
+            .filter(|skill| self.can_invoke(skill))
             .map(|skill| {
                 let mut skill_words = tokens(&skill.name);
                 skill_words.extend(tokens(&skill.description));
@@ -265,11 +237,7 @@ impl SkillLoader {
     /// Two marks worth carrying: a skill whose author said "explicit `$name` only", and one
     /// whose dependencies are missing. Offering a skill the model cannot actually use costs
     /// a turn to discover.
-    pub fn index_text(&mut self, max_tokens: usize) -> String {
-        if self.scan_sig() != self.sig {
-            self.refresh();
-        }
-        let loaded: Vec<String> = self.skills.iter().map(|s| s.name.clone()).collect();
+    pub fn index_text(&self, max_tokens: usize) -> String {
         let mut out = String::new();
         let mut spent = 0usize;
         let mut omitted = 0usize;
@@ -278,7 +246,7 @@ impl SkillLoader {
             if !skill.allow_model_invocation {
                 marks.push("explicit $name only".to_string());
             }
-            if let Some(missing) = missing_dependency(skill, &loaded) {
+            if let Some(missing) = self.missing_dependency(skill) {
                 marks.push(format!("needs {missing}"));
             }
             let line = if marks.is_empty() {
@@ -307,25 +275,26 @@ impl SkillLoader {
     }
 
     /// One skill's body, for the `read_page` tool. `None` = no such skill.
-    pub fn body_of(&mut self, name: &str) -> Option<String> {
-        if self.scan_sig() != self.sig {
-            self.refresh();
-        }
-        self.model_skill(name).map(|skill| skill.body.clone())
+    pub fn body_of(&self, name: &str) -> Option<String> {
+        self.skills
+            .iter()
+            .find(|skill| skill.name == name && self.can_invoke(skill))
+            .map(|skill| skill.body.clone())
     }
 
-    pub fn model_skill(&self, name: &str) -> Option<&Skill> {
-        let skill = self.skills.iter().find(|s| s.name == name)?;
-        (skill.allow_model_invocation
-            && skill
-                .dependencies
-                .iter()
-                .all(|dependency| self.skills.iter().any(|s| &s.name == dependency)))
-        .then_some(skill)
+    pub fn can_invoke(&self, skill: &Skill) -> bool {
+        skill.allow_model_invocation && self.missing_dependency(skill).is_none()
+    }
+
+    fn missing_dependency<'a>(&self, skill: &'a Skill) -> Option<&'a String> {
+        skill
+            .dependencies
+            .iter()
+            .find(|dep| !self.skills.iter().any(|s| &s.name == *dep))
     }
 
     /// The result of building the skill section.
-    pub fn hits(&mut self, message: &str) -> SkillHits {
+    pub fn hits(&self, message: &str) -> SkillHits {
         self.hits_capped(message, usize::MAX)
     }
 
@@ -335,11 +304,7 @@ impl SkillLoader {
     /// model a broken procedure and it never learns why. Over the cap, the model is told to
     /// call `read_page` for the rest — which returns the body in full, because a request it
     /// made on purpose is not the same as text forced into every turn.
-    pub fn hits_capped(&mut self, message: &str, body_tokens: usize) -> SkillHits {
-        if self.scan_sig() != self.sig {
-            self.refresh();
-        }
-
+    pub fn hits_capped(&self, message: &str, body_tokens: usize) -> SkillHits {
         let mut chosen: Vec<String> = Vec::new();
         let mut hints: Vec<String> = Vec::new();
         let mut stripped = String::new();
@@ -400,7 +365,7 @@ impl SkillLoader {
         if names.is_empty() {
             return;
         }
-        let Some(home) = self.dirs.first().and_then(|dir| dir.parent()) else {
+        let Some(home) = &self.home else {
             return;
         };
         let Ok(mut file) = std::fs::OpenOptions::new()
@@ -419,15 +384,12 @@ impl SkillLoader {
     }
 
     /// A dependency points at a missing (or uninstalled) skill: returns the missing name.
-    pub fn dangling_dependencies(&mut self) -> Vec<(String, String)> {
-        if self.scan_sig() != self.sig {
-            self.refresh();
-        }
-        let loaded: Vec<String> = self.skills.iter().map(|s| s.name.clone()).collect();
+    pub fn dangling_dependencies(&self) -> Vec<(String, String)> {
         self.skills
             .iter()
             .filter_map(|skill| {
-                missing_dependency(skill, &loaded).map(|missing| (skill.name.clone(), missing))
+                self.missing_dependency(skill)
+                    .map(|missing| (skill.name.clone(), missing.clone()))
             })
             .collect()
     }
@@ -470,31 +432,6 @@ fn cap_body(body: &str, max_tokens: usize) -> String {
         "[body truncated at {max_tokens} tokens — call read_page(kind=skill) for the rest]"
     ));
     out
-}
-
-/// Which of this skill's dependencies is absent.
-fn missing_dependency(skill: &Skill, loaded: &[String]) -> Option<String> {
-    skill
-        .dependencies
-        .iter()
-        .find(|dep| !loaded.iter().any(|name| name == *dep))
-        .cloned()
-}
-
-/// One row of `jeeves skill list`.
-#[derive(Debug, Clone)]
-pub struct LoadedSkill {
-    pub name: String,
-    pub description: String,
-    pub folder: PathBuf,
-    /// Present means this is a scheduled job (see the cli's schedule.rs).
-    pub schedule: Option<String>,
-    /// Present lets `jeeves skill update` recognize versions.
-    pub version: Option<String>,
-    /// The author says "don't let the model auto-use me" (explicit `$skillname` only).
-    pub allow_model_invocation: bool,
-    /// Which skills must be present.
-    pub dependencies: Vec<String>,
 }
 
 /// One discovered skill together with whether it came from an extra/built-in directory.
@@ -598,33 +535,6 @@ pub fn remove_user_skill(home: &Path, name: &str) -> Result<(), String> {
         .map_err(|e| format!("could not delete {}: {e}", folder.display()))
 }
 
-/// All loaded skills, deduped by name; a same-name skill in `home/skills` beats other
-/// directories — same priority as the loader. SKILL.md files sitting directly in the
-/// skills root, or in `_incoming` (install's staging area), don't count as exportable.
-pub fn loaded_skills(home: &Path) -> Vec<LoadedSkill> {
-    discover_skills_in(&SkillLoader::dirs_for(home))
-        .0
-        .into_iter()
-        .map(|entry| {
-            let skill = entry.skill;
-            let folder = skill
-                .path
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| skill.path.clone());
-            LoadedSkill {
-                name: skill.name,
-                description: skill.description,
-                folder,
-                schedule: skill.schedule,
-                version: skill.version,
-                allow_model_invocation: skill.allow_model_invocation,
-                dependencies: skill.dependencies,
-            }
-        })
-        .collect()
-}
-
 /// Recursively collects all files of a skill folder (relative path → bytes), skipping
 /// junk. export uses it both for the "modified on the other side" diff and to copy.
 fn collect_files(folder: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
@@ -656,13 +566,14 @@ fn collect_files(folder: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> 
 /// default** (only `force` overwrites) — it may be their edits in another agent.
 /// Returns line-by-line human-readable output.
 pub fn export_skills(home: &Path, targets: &[(String, PathBuf)], force: bool) -> Vec<String> {
-    let skills = loaded_skills(home);
+    let loader = SkillLoader::for_home(home);
     let mut lines = Vec::new();
     for root in targets.iter().map(|(_, root)| root) {
         let root = root.join("skills");
-        for skill in &skills {
+        for skill in loader.skills() {
+            let folder = skill.path.parent().expect("discovered skill folder");
             let dest = root.join(&skill.name);
-            let same = dest.is_dir() && collect_files(&dest) == collect_files(&skill.folder);
+            let same = dest.is_dir() && collect_files(&dest) == collect_files(folder);
             if same {
                 lines.push(format!("  unchanged   {}", dest.display()));
                 continue;
@@ -677,7 +588,7 @@ pub fn export_skills(home: &Path, targets: &[(String, PathBuf)], force: bool) ->
             if dest.exists() {
                 let _ = std::fs::remove_dir_all(&dest);
             }
-            match copy_dir(&skill.folder, &dest) {
+            match copy_dir(folder, &dest) {
                 Ok(()) => lines.push(format!("  copied      {}", dest.display())),
                 Err(e) => lines.push(format!("  FAILED      {}: {e}", dest.display())),
             }

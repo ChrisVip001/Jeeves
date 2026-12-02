@@ -47,8 +47,6 @@ const DICT: Record<string, string> = {
   "已开启": "On",
   "已关闭": "Off",
   "上次执行待核对：{id}": "Interrupted run awaits review: {id}",
-  "启动默认 {value}": "Startup default: {value}",
-  "已保存 {value}": "Saved: {value}",
   "运行时已注册": "Registered by the runtime",
   "运行时未注册": "Not registered by the runtime",
   "技能与连接器在各自页签里管理；能力开关由 CLI 与配置设置。": "Manage skills and connectors in their own tabs; capability switches come from the CLI and configuration.",

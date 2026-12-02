@@ -4,7 +4,6 @@
  * Server-authored labels and values to display in the owner review.
  */
 export type ResponsibilityPresentation = {
-  currentSkillSha256: string | null;
   trigger: string;
   action: string;
   details: Array<string>;

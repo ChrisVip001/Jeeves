@@ -156,7 +156,7 @@ pub(crate) fn auto_respond(fake: crate::client::client_tests::Fake) {
                     "consolidateEvery": 5, "retrievalTopK": 5,
                     "appleCalendar": false, "googleCalendar": false,
                     "experimental": false, "graphWorkflows": false, "home": "/tmp",
-                }}),
+                }, "switches": []}),
                 _ => json!({"data": []}),
             };
             fake.respond(&id, result).await;

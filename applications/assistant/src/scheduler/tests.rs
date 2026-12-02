@@ -166,11 +166,8 @@ async fn jobs_load_from_both_skills_and_the_table() {
 
     let jobs = load_jobs(home, &pool).await;
     let names: Vec<&str> = jobs.iter().map(|j| j.name.as_str()).collect();
-    assert_eq!(names, vec!["skill.weekly-review", "standup"]);
-    let weekly = jobs
-        .iter()
-        .find(|j| j.name == "skill.weekly-review")
-        .unwrap();
+    assert_eq!(names, vec!["standup", "weekly-review"]);
+    let weekly = jobs.iter().find(|j| j.name == "weekly-review").unwrap();
     assert_eq!(weekly.cron, "0 8 * * 1");
     assert!(
         weekly.prompt.contains("summarize the week"),
@@ -217,50 +214,6 @@ async fn per_job_policy_fields_are_loaded() {
         by("misspelt").delivery,
         Delivery::Outbox,
         "an unknown value falls back"
-    );
-}
-
-#[tokio::test]
-async fn the_legacy_file_is_imported_once_with_the_same_cron() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let home = dir.path();
-    std::fs::write(
-        home.join("schedules.json"),
-        r#"{"jobs":[
-            {"name":"standup","cron":"0 9 * * 1-5","prompt":"what is on today?"},
-            {"name":"ci","cron":"*/15 * * * *","prompt":"look","delivery":"quiet","catch_up":false},
-            {"name":"broken","cron":"0 9 * * 1-5"},
-            {"name":"bad-cron","cron":"99 9 * * *","prompt":"x"}
-        ]}"#,
-    )
-    .unwrap();
-    let pool = pool_in(home).await;
-    let imported = jeeves_tools::schedules::import_legacy_file(home, &pool)
-        .await
-        .expect("import");
-    assert_eq!(
-        imported, 2,
-        "the half-written and the invalid entries are skipped"
-    );
-    assert!(!home.join("schedules.json").exists());
-    assert!(home.join("schedules.json.migrated").exists());
-
-    let jobs = load_jobs(home, &pool).await;
-    let standup = jobs.iter().find(|j| j.name == "standup").expect("standup");
-    assert_eq!(
-        standup.cron, "0 9 * * 1-5",
-        "the same cron before and after"
-    );
-    let ci = jobs.iter().find(|j| j.name == "ci").expect("ci");
-    assert_eq!(ci.delivery, Delivery::Quiet);
-    assert!(!ci.catch_up);
-    assert!(cron_matches(&standup.cron, at(2026, 9, 21, 9, 0)));
-
-    assert_eq!(
-        jeeves_tools::schedules::import_legacy_file(home, &pool)
-            .await
-            .unwrap(),
-        0
     );
 }
 
@@ -848,7 +801,7 @@ async fn a_one_shot_job_loads_with_its_time_and_is_removed_only_for_that_time() 
 }
 
 #[tokio::test]
-async fn declarations_keep_source_identity_and_hold_ambiguous_legacy_history() {
+async fn duplicate_names_stay_blocked_until_the_owner_resolves_the_conflict() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();
     let pool = pool_in(home).await;
@@ -868,34 +821,14 @@ async fn declarations_keep_source_identity_and_hold_ambiguous_legacy_history() {
         "---\nname: morning\ndescription: skill declaration\nschedule: 0 8 * * *\n---\nbody",
     )
     .unwrap();
-    let jobs = load_jobs(home, &pool).await;
-    assert_eq!(
-        jobs.iter().map(|j| j.name.as_str()).collect::<Vec<_>>(),
-        ["skill.morning", "morning"]
-    );
-    let clock = jeeves_state::Schedules::new(pool.clone());
-    clock.ensure("morning", true, "quiet").await.unwrap();
-    clock.claim("morning", "2026-11-30T08:00").await.unwrap();
-    sqlx::query("DROP TABLE legacy_schedule_owners")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::raw_sql(include_str!(
-        "../../../../infrastructure/state/migrations/0004_schedule_identity.sql"
-    ))
-    .execute(&pool)
-    .await
-    .unwrap();
+    let (entries, errors) = jeeves_tools::schedules::declarations(home, &pool).await;
+    assert!(errors.is_empty());
+    assert_eq!(entries.len(), 2);
+    assert!(entries.iter().all(|e| e.blocked.is_some()));
     assert!(load_jobs(home, &pool).await.is_empty());
-    assert_eq!(
-        clock.pending_claim("morning").await.unwrap().as_deref(),
-        Some("2026-11-30T08:00")
-    );
     jeeves_state::ScheduleJobs::new(pool.clone())
         .remove("morning")
         .await
         .unwrap();
-    assert!(load_jobs(home, &pool).await.is_empty());
-    clock.confirm("morning", "2026-11-30T08:00").await.unwrap();
-    assert_eq!(load_jobs(home, &pool).await[0].name, "skill.morning");
+    assert_eq!(load_jobs(home, &pool).await[0].name, "morning");
 }

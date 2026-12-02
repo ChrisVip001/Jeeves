@@ -256,7 +256,6 @@ Mac 窗口控制默认使用系统辅助功能。缺少录屏权限时，点击�
   ```
 
 * 存储的任务：在**工作 → 长期**添加，或直接让 Jeeves 建（`schedule_job`）。任务存在 `state.db` 里；
-  旧的 `<home>/schedules.json` 在启动时一次性导入，并改名为 `schedules.json.migrated`。
 
 通用任务每次触发都在自己的会话里跑完整一轮（`schedule:<任务名>`），所以每条任务带着
 自己的历史与滚动摘要；结果写进 `<home>/outbox/schedule-<名>-<时刻>.md`，

@@ -12,7 +12,7 @@
 const scope = self.registration.scope;
 const cachePrefix = `jeeves:${scope}:`;
 // copy-assets stamps the same entry as index.html so a first install can boot offline.
-const ENTRY = "./main.js?v=mx5rwgxj";
+const ENTRY = "./main.js?v=mx5t5f62";
 const VERSION = `${cachePrefix}v95:${ENTRY}`;
 const CORE = [ENTRY, "./", "./index.html", "./style.css", "./icon.svg", "./manifest.webmanifest"];
 

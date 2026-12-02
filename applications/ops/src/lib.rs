@@ -390,10 +390,6 @@ pub fn router(gate: Gate) -> Router {
             get(api::responsibilities::list).post(api::responsibilities::register),
         )
         .route(
-            "/api/responsibilities/review-skill",
-            post(api::responsibilities::review_skill),
-        )
-        .route(
             "/api/responsibilities/amend",
             post(api::responsibilities::amend),
         )

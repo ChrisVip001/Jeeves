@@ -81,7 +81,6 @@ before the response). Every type is defined in
 | `responsibility/reports` | `ResponsibilityReportsParams` → `ResponsibilityReportsResponse` | last 50 occurrences, delivery states and live approval cards |
 | `responsibility/prepare` | `ResponsibilityContract` → `ResponsibilityContract` | validate and normalize the proposed definition for review |
 | `responsibility/sample` | `ResponsibilityContract` → string | run a read-only preview for the proposed definition |
-| `responsibility/reviewSkill` | `ResponsibilitySkillReviewParams` → `ResponsibilityReview` | propose the currently installed skill for an existing duty at its expected revision |
 | `responsibility/amend` | `ResponsibilityAmendParams` → `ResponsibilityView` | replace a duty at its expected revision and hold outstanding wakes for review |
 | `responsibility/register` | `ResponsibilityContract` → `ResponsibilityView` | human registration of a recurring duty |
 | `responsibility/list` | `{}` → `ResponsibilityListResponse` | list contracts, stop state and last due minute |

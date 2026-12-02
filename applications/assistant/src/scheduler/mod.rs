@@ -6,7 +6,7 @@
 //!   A skill already says "how to do things"; adding a time makes it "do this
 //!   every weekday at 8am" — scheduled jobs need no separate format.
 //! * **The `schedule_jobs` table** (state.db): one-off jobs that don't fit a skill, written by the
-//!   `schedule_job` tool or the capability center. An old `<home>/schedules.json` is imported once.
+//!   `schedule_job` tool or the capability center.
 //!
 //! On trigger it runs **one turn in the same session** (`schedule:<name>`), so each
 //! execution carries the previous context and rolling summary; results go into
@@ -88,7 +88,7 @@ pub struct Job {
 }
 
 /// Collects jobs from skills and the `schedule_jobs` table. A table that cannot be read is
-/// reported and treated as empty for this tick: skill jobs must still fire.
+/// reported and stops admission for this tick.
 pub async fn load_jobs(home: &Path, pool: &sqlx::SqlitePool) -> Vec<Job> {
     let (declarations, diagnostics) = jeeves_tools::schedules::declarations(home, pool).await;
     for message in diagnostics {
@@ -113,7 +113,7 @@ pub async fn load_jobs(home: &Path, pool: &sqlx::SqlitePool) -> Vec<Job> {
                 },
             };
             Some(Job {
-                name: entry.execution_id,
+                name: job.name,
                 cron: job.cron,
                 prompt: job.prompt,
                 delivery: Delivery::parse(&job.delivery),
@@ -216,13 +216,6 @@ pub async fn run(server: Box<dyn AssistantHost>) -> Result<()> {
     let schedules = jeeves_state::Schedules::new(server.pool().clone());
     let mut fired: HashMap<String, String> = HashMap::new();
 
-    match jeeves_tools::schedules::import_legacy_file(&home, server.pool()).await {
-        Ok(0) => {}
-        Ok(count) => eprintln!(
-            "(jeeves) imported {count} job(s) from schedules.json into the state database; the file is now schedules.json.migrated"
-        ),
-        Err(why) => eprintln!("(jeeves) {why}"),
-    }
     let pool = server.pool().clone();
     fire::recover(server.as_ref()).await?;
     let initial = load_jobs(&home, &pool).await;

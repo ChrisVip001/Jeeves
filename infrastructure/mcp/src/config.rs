@@ -80,7 +80,7 @@ pub struct Inventory {
     pub diagnostics: Vec<(PathBuf, String)>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 pub struct ConfiguredServer {
     pub source: PathBuf,
     pub spec: ServerSpec,
@@ -144,26 +144,9 @@ impl Inventory {
             });
     }
 
-    /// Existing home-only checkpoints use the original serialized Config as their binding.
-    pub fn binding_bytes(&self, home: &Path) -> Result<Vec<u8>, serde_json::Error> {
-        let config = Config {
-            servers: self
-                .servers
-                .iter()
-                .map(|entry| entry.spec.clone())
-                .collect(),
-        };
-        let origins: BTreeMap<_, _> = self
-            .servers
-            .iter()
-            .filter(|entry| entry.spec.oauth == Some(true) && entry.root() != home)
-            .map(|entry| (&entry.spec.name, entry.root()))
-            .collect();
-        if origins.is_empty() {
-            serde_json::to_vec(&config)
-        } else {
-            serde_json::to_vec(&(config, origins))
-        }
+    /// Bind the resolved declarations and their configuration origins to the run.
+    pub fn binding_bytes(&self) -> Result<Vec<u8>, serde_json::Error> {
+        serde_json::to_vec(&self.servers)
     }
 }
 

@@ -162,9 +162,7 @@ pub fn memory_tools() -> Vec<Tool> {
             handler: Arc::new(|ctx: ToolCtx, args: Value| {
                 Box::pin(async move {
                     let name = require_str(&args, "name")?;
-                    let mut loader = jeeves_memory::skills::SkillLoader::new(
-                        jeeves_memory::skills::SkillLoader::dirs_for(&ctx.home),
-                    );
+                    let loader = jeeves_memory::skills::SkillLoader::for_home(&ctx.home);
                     match loader.body_of(&name) {
                         Some(body) => Ok(format!("### {name}\n{body}")),
                         None if loader.skills().iter().any(|skill| skill.name == name) => Ok(format!(

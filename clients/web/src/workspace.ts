@@ -14,6 +14,8 @@ const submissions = submissionTracker(accountStorage);
 
 import type {
   AgentTaskView,
+  ScheduleJob,
+  ScheduleListResponse,
   ContextUsage,
   LedgerEntryView,
   LedgerTurnView,
@@ -30,9 +32,7 @@ import type {
   McpServerSpec,
   McpView,
   Outcome,
-  ScheduleJob,
   ScheduleSpec,
-  SchedulesView,
   SkillRow,
   SkillsView,
 } from "./api";
@@ -325,7 +325,7 @@ type PanelId = "capabilities" | "skills" | "mcp" | "memory" | "schedule";
 let capabilitiesView: CapabilityView | null = null;
 let skillsView: SkillsView = { skills: [], error: null };
 let mcpView: McpView = { servers: [], error: null };
-let schedulesView: SchedulesView = { jobs: [], error: null };
+let schedulesView: ScheduleListResponse = { jobs: [], error: null };
 
 function panelOf(id: PanelId): HTMLElement {
   return { capabilities: dom.panelCapabilities, skills: dom.panelSkills, mcp: dom.panelMcp, memory: dom.panelMemory, schedule: dom.panelSchedule }[id];

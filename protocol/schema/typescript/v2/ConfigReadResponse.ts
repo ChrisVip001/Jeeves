@@ -4,9 +4,5 @@ import type { SettingsView } from "./SettingsView";
 
 export type ConfigReadResponse = {
   config: SettingsView;
-  /**
-   * Runtime switches and whether the associated tool is registered by this host.
-   */
   switches: Array<RuntimeSwitch>;
-  settingsFileError: string | null;
 };

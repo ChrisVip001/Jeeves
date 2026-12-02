@@ -176,11 +176,11 @@ fn write_skills(dir: &std::path::Path, count: usize) {
 
 fn skills_per_turn(dir: &std::path::Path) -> (f64, f64) {
     let fresh = median(25, || {
-        let mut loader = jeeves_memory::skills::SkillLoader::new(vec![dir.to_path_buf()]);
+        let loader = jeeves_memory::skills::SkillLoader::new(vec![dir.to_path_buf()]);
         std::hint::black_box(loader.hits_capped("please run skill-7 on this", 1_200));
         std::hint::black_box(loader.index_text(200));
     });
-    let mut kept = jeeves_memory::skills::SkillLoader::new(vec![dir.to_path_buf()]);
+    let kept = jeeves_memory::skills::SkillLoader::new(vec![dir.to_path_buf()]);
     let reused = median(25, || {
         std::hint::black_box(kept.hits_capped("please run skill-7 on this", 1_200));
         std::hint::black_box(kept.index_text(200));

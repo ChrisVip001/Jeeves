@@ -25,11 +25,11 @@ pub async fn schedule_list(pool: &SqlitePool, home: &Path) -> ScheduleListRespon
         diagnostics.push(why);
     }
     let now = chrono::Local::now().naive_local();
-    let mut jobs: Vec<_> = entries
+    let jobs: Vec<_> = entries
         .into_iter()
         .map(|entry| {
             let job = entry.job;
-            let history = state.iter().find(|row| row.name == entry.execution_id);
+            let history = state.iter().find(|row| row.name == job.name);
             let (next_run, next_run_note) = match (entry.blocked, job.run_at.as_ref()) {
                 (Some(why), _) => (None, Some(why)),
                 (None, Some(at)) => (Some(at.clone()), None),
@@ -39,7 +39,6 @@ pub async fn schedule_list(pool: &SqlitePool, home: &Path) -> ScheduleListRespon
                 },
             };
             ScheduleJob {
-                execution_id: entry.execution_id,
                 source: entry.source.into(),
                 skill: (entry.source == "skill").then(|| job.name.clone()),
                 last_fired_minute: history.and_then(|r| r.last_fired_minute.clone()),
@@ -56,7 +55,6 @@ pub async fn schedule_list(pool: &SqlitePool, home: &Path) -> ScheduleListRespon
         })
         .collect();
     let error = (!diagnostics.is_empty()).then(|| diagnostics.join("\n"));
-    jobs.sort_by(|left, right| left.name.cmp(&right.name));
     ScheduleListResponse { jobs, error }
 }
 

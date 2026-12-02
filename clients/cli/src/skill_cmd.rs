@@ -39,7 +39,8 @@ pub async fn run(home: &Path, args: &[String]) -> Result<()> {
 }
 
 fn list(home: &Path) -> Result<()> {
-    let loaded = skills::loaded_skills(home);
+    let loader = skills::SkillLoader::for_home(home);
+    let loaded = loader.skills();
     if loaded.is_empty() {
         println!(
             "No skills yet. Drop a SKILL.md under {}, or jeeves skill install <url>.",

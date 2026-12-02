@@ -104,9 +104,6 @@ impl BackgroundExtension for DefaultAssistant {
                     parse::<ResponsibilityContract>(params, method)?,
                     now,
                 )?),
-                methods::RESPONSIBILITY_REVIEW_SKILL => value(
-                    responsibility::reviews::review_skill(host, parse(params, method)?).await?,
-                ),
                 methods::RESPONSIBILITY_REVIEWS => {
                     value(responsibility::reviews::list(host).await?)
                 }

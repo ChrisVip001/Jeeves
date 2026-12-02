@@ -8,6 +8,8 @@ import type {
   MemoryIndexResponse,
   MemoryLedgerResponse,
   MemoryPageResponse,
+  RuntimeSwitch,
+  ScheduleListResponse,
   ServerNotification,
   SessionCompactResponse,
   SessionCapabilitiesParams,
@@ -571,21 +573,11 @@ export interface McpView {
   error: string | null;
 }
 
-/** One human-controlled capability switch in the read-only inventory. */
-export interface SwitchRow {
-  id: "exec" | "write" | "delegate";
-  enabled: boolean;
-  registered: boolean;
-  source: "settings" | "env" | "unknown";
-  startupDefault: boolean;
-  saved: boolean | null;
-}
-
 /** `GET /api/capabilities` — what this machine has, in one read. */
 export interface CapabilityView {
   skills: SkillRow[];
   connectors: McpRow[];
-  switches: SwitchRow[];
+  switches: RuntimeSwitch[];
   error: string | null;
 }
 
@@ -707,36 +699,12 @@ export async function removeMcpServer(name: string): Promise<Outcome> {
 }
 
 
-export interface ScheduleJob {
-  executionId: string;
-  name: string;
-  cron: string;
-  prompt: string;
-  delivery: string;
-  catchUp: boolean;
-  /** `store` (writable here) or `skill` (read-only here). */
-  source: string;
-  skill: string | null;
-  lastFiredMinute: string | null;
-  claimedMinute: string | null;
-  nextRun: string | null;
-  /** Why `nextRun` is null, when the reason is worth saying. */
-  nextRunNote: string | null;
-  /** Local `YYYY-MM-DD HH:MM` for a one-shot job (removed after it runs); null repeats on `cron`. */
-  runAt: string | null;
-}
-
-export interface SchedulesView {
-  jobs: ScheduleJob[];
-  error: string | null;
-}
-
-export async function fetchSchedules(): Promise<SchedulesView> {
+export async function fetchSchedules(): Promise<ScheduleListResponse> {
   const response = await apiFetch("/api/schedules/jobs", {
     headers: { accept: "application/json" },
   });
   if (!response.ok) throw new ApiError(await errorOf(response));
-  return (await jsonBody(response)) as SchedulesView;
+  return (await jsonBody(response)) as ScheduleListResponse;
 }
 
 export interface ScheduleSpec {

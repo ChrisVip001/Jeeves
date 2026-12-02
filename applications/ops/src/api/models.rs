@@ -93,12 +93,9 @@ pub async fn capability_inventory(Extension(app): Extension<Arc<AppServer>>) -> 
         .request::<jeeves_protocol::ConfigReadResponse>(methods::CONFIG_READ, json!({}))
         .await
     {
-        Ok(response) => Json(capabilities::inventory(
-            app.home(),
-            response.switches,
-            response.settings_file_error,
-        ))
-        .into_response(),
+        Ok(response) => {
+            Json(capabilities::inventory(app.home(), response.switches)).into_response()
+        }
         Err(error) => failed(StatusCode::BAD_GATEWAY, error),
     }
 }

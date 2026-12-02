@@ -224,7 +224,7 @@ fn a_skill_can_opt_out_of_implicit_invocation_and_be_summoned_by_name() {
     )
     .unwrap();
 
-    let mut loader = SkillLoader::new(SkillLoader::dirs_for(&home));
+    let loader = SkillLoader::for_home(&home);
     let implicit = loader.hits("help me plan the quarterly roadmap review");
     assert!(
         implicit.section.is_empty(),
@@ -251,7 +251,7 @@ fn a_reference_to_an_unknown_skill_becomes_a_hint_not_an_error() {
     let home = dir.path().to_path_buf();
     std::fs::create_dir_all(home.join("skills")).unwrap();
 
-    let mut loader = SkillLoader::new(SkillLoader::dirs_for(&home));
+    let loader = SkillLoader::for_home(&home);
     let hits = loader.hits("$nope do something for me");
     assert!(hits.section.is_empty());
     assert_eq!(
@@ -278,7 +278,7 @@ fn a_skill_with_a_missing_dependency_does_not_fire_implicitly() {
     )
     .unwrap();
 
-    let mut loader = SkillLoader::new(SkillLoader::dirs_for(&home));
+    let loader = SkillLoader::for_home(&home);
     let hits = loader.hits("ship the quarterly roadmap release");
     assert!(
         hits.section.is_empty(),
@@ -331,7 +331,7 @@ fn trigger_is_transparent_keyword_overlap() {
     std::fs::create_dir_all(skills.join("weekly-review")).unwrap();
     std::fs::write(skills.join("weekly-review").join("SKILL.md"), SKILL_MD).unwrap();
 
-    let mut loader = SkillLoader::new(vec![skills]);
+    let loader = SkillLoader::new(vec![skills]);
 
     let hit = loader
         .hits("help me do the weekly review of my inbox")
@@ -343,10 +343,10 @@ fn trigger_is_transparent_keyword_overlap() {
 }
 
 #[test]
-fn a_skill_created_mid_session_is_live_next_match() {
+fn a_new_skill_becomes_visible_in_the_next_turn_snapshot() {
     let dir = tempfile::tempdir().expect("temp dir");
     let skills = dir.path().join("skills");
-    let mut loader = SkillLoader::new(vec![skills.clone()]);
+    let loader = SkillLoader::new(vec![skills.clone()]);
     assert!(loader.hits("plan the quarterly roadmap").section.is_empty());
 
     std::fs::create_dir_all(skills.join("roadmap-planning")).unwrap();
@@ -356,7 +356,10 @@ fn a_skill_created_mid_session_is_live_next_match() {
     )
     .unwrap();
 
-    let hit = loader.hits("let us plan the quarterly roadmap now").section;
+    assert!(loader.hits("plan the quarterly roadmap").section.is_empty());
+    let hit = SkillLoader::new(vec![skills])
+        .hits("let us plan the quarterly roadmap now")
+        .section;
     assert!(
         hit.contains("Step one"),
         "a changed catalog has to be rescanned: {hit}"
@@ -611,7 +614,7 @@ async fn malformed_extraction_shapes_release_the_claim_instead_of_losing_history
 fn the_starter_skills_are_seeded_once_and_all_parse() {
     let home = tempfile::tempdir().expect("temp dir");
     assert_eq!(seed_default_skills(home.path()), 2);
-    let loader = SkillLoader::new(SkillLoader::dirs_for(home.path()));
+    let loader = SkillLoader::for_home(home.path());
     assert_eq!(loader.skills().len(), 2, "every starter skill must parse");
     let edited = home.path().join("skills/tidy-folder/SKILL.md");
     std::fs::write(

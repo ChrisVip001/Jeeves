@@ -563,19 +563,18 @@ async fn reviewing_an_installed_skill_pins_the_exact_text_until_the_owner_accept
             .to_owned()
     };
     assert_eq!(body(&duty), "First revision");
-    assert_eq!(
-        duty.presentation.unwrap().current_skill_sha256.unwrap(),
-        sha256_hex("Second revision")
-    );
-    let request = || {
-        reviews::review_skill(
-            &server,
-            jeeves_protocol::ResponsibilitySkillReviewParams {
-                id: "digest".into(),
-                expected_revision: duty.revision,
-            },
-        )
-    };
+    let request =
+        || async {
+            let tool = reviews::tool(
+                Box::new(server.clone()),
+                jeeves_runtime::turn_lifecycle::new_turn_id(),
+                "Update the digest skill".into(),
+            );
+            let text = (tool.handler)(server.tool_ctx(crate::MAIN_SESSION, None, None), json!({
+            "action":"amend","id":"digest","expectedRevision":duty.revision,"refreshSkill":true
+        })).await?;
+            Ok::<serde_json::Value, anyhow::Error>(serde_json::from_str(&text)?)
+        };
     let pending = request().await.unwrap();
     assert_eq!(body(&active().await), "First revision");
     decide(pending["id"].as_str().unwrap().into(), false)

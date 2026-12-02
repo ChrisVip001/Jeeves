@@ -25,22 +25,6 @@ impl ScheduleJobs {
         Self { pool }
     }
 
-    /// The migration retains the existing occurrence key for pre-upgrade history.
-    pub async fn legacy_owners(
-        &self,
-    ) -> Result<std::collections::BTreeMap<String, (String, bool)>, sqlx::Error> {
-        Ok(
-            sqlx::query_as::<_, (String, String, bool)>(
-                "SELECT o.name, o.source, s.claimed_minute IS NOT NULL FROM legacy_schedule_owners o LEFT JOIN schedule_state s ON o.name = s.name",
-            )
-            .fetch_all(&self.pool)
-            .await?
-            .into_iter()
-            .map(|(name, source, pending)| (name, (source, pending)))
-            .collect(),
-        )
-    }
-
     /// Adds or replaces one job (the name is the key).
     pub async fn save(&self, job: &ScheduleJobRow) -> Result<(), sqlx::Error> {
         sqlx::query(
@@ -59,23 +43,6 @@ impl ScheduleJobs {
         .map(|_| ())
     }
 
-    /// Inserts a job only when the name is free (the import path must never overwrite a job that
-    /// was edited after the first import).
-    pub async fn insert_if_absent(&self, job: &ScheduleJobRow) -> Result<bool, sqlx::Error> {
-        let done = sqlx::query(
-            "INSERT OR IGNORE INTO schedule_jobs (name, cron, prompt, delivery, catch_up, run_at) VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&job.name)
-        .bind(&job.cron)
-        .bind(&job.prompt)
-        .bind(&job.delivery)
-        .bind(job.catch_up)
-        .bind(&job.run_at)
-        .execute(&self.pool)
-        .await?;
-        Ok(done.rows_affected() > 0)
-    }
-
     /// Deletes a one-shot job only if it is still the same one-shot time: a person who re-saved the
     /// name for another time (or as a repeating job) keeps the new declaration.
     pub async fn remove_one_shot(&self, name: &str, run_at: &str) -> Result<bool, sqlx::Error> {
@@ -88,7 +55,7 @@ impl ScheduleJobs {
         run_at: &str,
     ) -> Result<bool, sqlx::Error> {
         let done = sqlx::query("DELETE FROM schedule_jobs WHERE name = ? AND run_at = ?")
-            .bind(name.strip_prefix("store.").unwrap_or(name))
+            .bind(name)
             .bind(run_at)
             .execute(conn)
             .await?;

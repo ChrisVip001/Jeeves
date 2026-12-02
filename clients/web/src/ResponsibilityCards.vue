@@ -49,15 +49,6 @@ function describe(c:ResponsibilityContract) {
     c.weeklyReport?phrase("批准后发送给 ","Review before sending to ")+c.weeklyReport.recipient+" · "+c.weeklyReport.taskId:c.digest?phrase("发到主聊天","Deliver in main chat"):null,
     phrase("到期 ","Ends ")+new Date(c.expiresAt).toLocaleString(getLang())].filter(Boolean).join(" · ");
 }
-function reviewedDigest(contract: ResponsibilityContract): string {
-  const snapshot = contract.plan?.action.config.skillSnapshot;
-  if (typeof snapshot !== "object" || !snapshot || !("sha256" in snapshot)) return "";
-  return typeof snapshot.sha256 === "string" ? snapshot.sha256 : "";
-}
-function pendingSkillChange(r: ResponsibilityReview): boolean {
-  const duty = duties.value.find(d => d.contract.id === r.contract.id);
-  return Boolean(duty && r.action === "amend" && reviewedDigest(r.contract) && reviewedDigest(duty.contract) !== reviewedDigest(r.contract));
-}
 const actions:Record<string,string>={create:phrase("启用","Activate"),amend:phrase("确认修改","Apply change"),pause:phrase("暂停","Pause"),resume:phrase("恢复","Resume")};
 async function inspect(id:string) {
   const result=await responsibilityRequest<ResponsibilityReportsResponse>("/reports?id="+encodeURIComponent(id));
@@ -65,9 +56,9 @@ async function inspect(id:string) {
 }
 </script>
 <template>
-  <section v-if="list ? duties.length || error : reviews.length || error || (history && duties.length)" class="duty-cards" :aria-label="phrase('周期委托','Recurring work')">
-    <p v-if="error" role="status">{{ error }}</p>
-    <article v-for="r in list ? reviews.filter(pendingSkillChange) : reviews" :key="r.id">
+  <section v-if="list ? duties.length : reviews.length || error || (history && duties.length)" class="duty-cards" :aria-label="phrase('周期委托','Recurring work')">
+    <p v-if="error && !list" role="status">{{ error }}</p>
+    <article v-for="r in list ? [] : reviews" :key="r.id">
       <strong>{{ r.contract.purpose }}</strong>
       <p>{{ r.request }}</p>
       <template v-if="r.action==='amend' && duties.some(d=>d.contract.id===r.contract.id)">
@@ -90,12 +81,6 @@ async function inspect(id:string) {
       <article v-for="d in duties" :key="d.contract.id">
         <strong>{{ d.contract.purpose }}</strong>
         <p>{{ d.presentation ? [d.presentation.trigger, d.presentation.action, d.presentation.delivery, d.presentation.blocked].filter(Boolean).join(" · ") : describe(d.contract) }} · {{ d.status==='active'?phrase("已启用","Active"):d.status==='paused'?phrase("已暂停","Paused"):phrase("已到期","Expired") }}</p>
-        <template v-if="reviewedDigest(d.contract)">
-          <p>{{ phrase("已审阅技能版本","Reviewed skill") }} · {{ reviewedDigest(d.contract).slice(0,12) }}
-            · {{ phrase("当前安装版本","Installed version") }} · {{ d.presentation?.currentSkillSha256?.slice(0,12) ?? phrase("不可用","Unavailable") }}</p>
-          <button v-if="d.status==='active' && d.presentation?.currentSkillSha256 && d.presentation.currentSkillSha256!==reviewedDigest(d.contract)" :disabled="working"
-            @click="act(()=>responsibilityRequest('/review-skill',{id:d.contract.id,expectedRevision:d.revision}))">{{ phrase("审阅新版本","Review new version") }}</button>
-        </template>
         <p v-if="d.migrationNote" role="status">{{ d.migrationNote }}</p>
         <button :disabled="working" @click="act(()=>inspect(d.contract.id))">{{ phrase("运行记录","Run history") }}</button>
         <pre v-if="samples[d.contract.id]">{{ samples[d.contract.id] }}</pre>

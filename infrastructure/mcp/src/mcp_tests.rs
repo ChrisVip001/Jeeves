@@ -1232,7 +1232,7 @@ fn external_oauth_binding_uses_the_configuration_origin_and_frozen_manifest() {
         "{:?}",
         inventory.diagnostics
     );
-    let frozen = inventory.binding_bytes(&home).unwrap();
+    let frozen = inventory.binding_bytes().unwrap();
     let crate::oauth_start::Target::Mcp {
         home: login_root, ..
     } = crate::oauth_start::target(&home, "mcp:calendar", paths.clone()).unwrap()
@@ -1241,8 +1241,8 @@ fn external_oauth_binding_uses_the_configuration_origin_and_frozen_manifest() {
     };
     assert_eq!(inventory.servers[0].root(), login_root);
     std::fs::write(&sidecar, r#"{"category":"other","tools":{}}"#).unwrap();
-    assert_eq!(frozen, inventory.binding_bytes(&home).unwrap());
+    assert_eq!(frozen, inventory.binding_bytes().unwrap());
     let mut next = config::Inventory::read(&paths);
     next.resolve_manifests();
-    assert_ne!(frozen, next.binding_bytes(&home).unwrap());
+    assert_ne!(frozen, next.binding_bytes().unwrap());
 }

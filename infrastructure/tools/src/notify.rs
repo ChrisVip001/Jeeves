@@ -210,7 +210,7 @@ impl Notifier for Slack {
 }
 
 /// `<home>/notify.json`: `{ "slack": "https://hooks.slack.com/services/…" }`.
-/// Same convention as `mcp.json`/`hooks.json`/`schedules.json`: one file per home,
+/// Same convention as `mcp.json`/`hooks.json`: one file per home,
 /// naturally per-user in hub mode. File missing, `JEEVES_NOTIFY` off, field empty — all
 /// mean no notifier (return None, silently: "not configured" is the norm, not an error).
 pub fn load(home: &Path, enabled: bool) -> Option<Arc<dyn Notifier>> {

@@ -260,8 +260,7 @@ cron (`*`, `*/step`, `a-b`, `a,b`); there is no separate scheduler process. Two 
   ```
 
 * a stored job, made from **Work → Long-term** or by asking Jeeves (`schedule_job`). Jobs live in
-  `state.db`. An old `<home>/schedules.json` is imported once at startup and renamed to
-  `schedules.json.migrated`.
+  `state.db`.
 
 Each generic job runs a full turn in its own session (`schedule:<name>`), so jobs
 carry their own history and rolling summary; the answer lands in

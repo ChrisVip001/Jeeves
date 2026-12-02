@@ -73,13 +73,6 @@ pub struct McpView {
     pub error: Option<String>,
 }
 
-#[derive(Debug, serde::Serialize)]
-pub struct SwitchRow {
-    #[serde(flatten)]
-    pub state: jeeves_protocol::RuntimeSwitch,
-    pub source: &'static str,
-}
-
 /// `GET /api/capabilities` — every capability a person can see on this machine.
 ///
 /// Read-only: the existing `/api/skills` and `/api/mcp` write routes stay the only way to
@@ -89,33 +82,16 @@ pub struct SwitchRow {
 pub struct CapabilityView {
     pub skills: Vec<SkillRow>,
     pub connectors: Vec<McpRow>,
-    pub switches: Vec<SwitchRow>,
+    pub switches: Vec<jeeves_protocol::RuntimeSwitch>,
     pub error: Option<String>,
 }
 
 /// Merge what ops already reads into one view. The same file precedence as the runtime:
 /// settings overrides the environment, and the user's files win on a same name.
-pub fn inventory(
-    home: &Path,
-    switches: Vec<jeeves_protocol::RuntimeSwitch>,
-    settings_error: Option<String>,
-) -> CapabilityView {
+pub fn inventory(home: &Path, switches: Vec<jeeves_protocol::RuntimeSwitch>) -> CapabilityView {
     let (skills, skill_error) = skill_rows(home);
     let (connectors, mcp_error) = mcp_rows(home);
-    let switches = switches
-        .into_iter()
-        .map(|state| {
-            let source = if settings_error.is_some() {
-                "unknown"
-            } else if state.saved.is_some() {
-                "settings"
-            } else {
-                "env"
-            };
-            SwitchRow { state, source }
-        })
-        .collect();
-    let errors = [settings_error, skill_error, mcp_error]
+    let errors = [skill_error, mcp_error]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>();

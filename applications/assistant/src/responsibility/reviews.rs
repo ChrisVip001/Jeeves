@@ -40,25 +40,6 @@ pub fn tool(server: Box<dyn AssistantHost>, turn: String, message: String) -> To
     }
 }
 
-pub async fn review_skill(
-    server: &dyn AssistantHost,
-    params: jeeves_protocol::ResponsibilitySkillReviewParams,
-) -> Result<Value, ErrorObject> {
-    propose(
-        server,
-        &jeeves_runtime::turn_lifecycle::new_turn_id(),
-        "Review the currently installed skill text",
-        Change {
-            action: "amend".into(),
-            id: Some(params.id),
-            fields: None,
-            expected_revision: Some(params.expected_revision),
-            refresh_skill: true,
-        },
-    )
-    .await
-}
-
 async fn propose(
     server: &dyn AssistantHost,
     turn: &str,
@@ -308,7 +289,7 @@ fn preview(
     server: &dyn AssistantHost,
     plan: &jeeves_protocol::ResponsibilityPlan,
 ) -> jeeves_protocol::ResponsibilityPresentation {
-    let mut card = action::presentation(server, plan);
+    let mut card = action::presentation(plan);
     if card.blocked.is_none() {
         card.blocked = action::preflight(server, plan)
             .err()

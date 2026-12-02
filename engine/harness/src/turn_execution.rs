@@ -178,7 +178,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
     );
     let (chat_operations, task_handoff) = (chat_operations?, task_handoff?);
 
-    let mut skill_loader = jeeves_memory::skills::SkillLoader::new(if shared {
+    let skill_loader = jeeves_memory::skills::SkillLoader::new(if shared {
         Vec::new()
     } else {
         jeeves_memory::skills::SkillLoader::dirs_for(&settings.home)

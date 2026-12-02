@@ -141,7 +141,7 @@ The dashboard's **Capabilities** center lists every loaded skill with version, p
 
 Ask in chat, “At 8 each weekday, send my calendar for the day here.” Review the time, source and destination before activating it. Amend or pause it from the same conversation. [Recurring work](design/main-entry.md#6-recurring-work)
 
-A skill’s cron entry reads its currently installed instructions each time it runs. Model invocation must be enabled and its dependencies present. For history and acknowledgement, use the execution identifier from `schedule/list`. Upgrades preserve the identifier for existing history. If two declarations share ambiguous old history, rename one and reconcile any outstanding occurrence before resuming. A model-based responsibility executes its reviewed skill text. When the installed text changes, open the responsibility, select **Review new version**, read the proposal and confirm the amendment to apply it.
+A skill cron job uses the installed instructions at the time it fires. It requires model invocation and installed dependencies. Use the schedule name to inspect history or acknowledge an interrupted occurrence. If two declarations use one name, rename or remove one to resume execution. A responsibility runs its reviewed skill text. To adopt an installed revision, ask in chat to update the duty’s skill and confirm the text on its amendment card.
 
 ## 9. Credentials
 

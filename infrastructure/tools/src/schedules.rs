@@ -32,56 +32,42 @@ fn next_label(cron: &str) -> String {
 
 /// Skill-declared job names: a stored job may not shadow one.
 pub fn reserved(home: &Path) -> Vec<String> {
-    jeeves_memory::skills::loaded_skills(home)
-        .into_iter()
+    jeeves_memory::skills::SkillLoader::for_home(home)
+        .skills()
+        .iter()
         .filter(|skill| skill.schedule.is_some())
-        .map(|skill| skill.name)
+        .map(|skill| skill.name.clone())
         .collect()
 }
 
 pub struct Declaration {
     pub job: ScheduleJobRow,
     pub source: &'static str,
-    pub execution_id: String,
     pub blocked: Option<String>,
 }
 
 pub async fn declarations(home: &Path, pool: &SqlitePool) -> (Vec<Declaration>, Vec<String>) {
     let store = ScheduleJobs::new(pool.clone());
-    let owners = match store.legacy_owners().await {
-        Ok(owners) => owners,
-        Err(e) => {
-            return (
-                vec![],
-                vec![format!("Could not resolve schedule history: {e}")],
-            );
-        }
-    };
     let mut diagnostics = Vec::new();
     let stored = match store.list().await {
         Ok(rows) => rows,
         Err(e) => {
-            diagnostics.push(format!("Could not read stored jobs: {e}"));
-            Vec::new()
+            return (Vec::new(), vec![format!("Could not read stored jobs: {e}")]);
         }
     };
-    let mut rows = Vec::new();
-    let mut skill_blocks = std::collections::BTreeMap::new();
-    let skills =
-        jeeves_memory::skills::SkillLoader::new(jeeves_memory::skills::SkillLoader::dirs_for(home));
+    let mut entries: Vec<_> = stored
+        .into_iter()
+        .map(|job| Declaration {
+            job,
+            source: "store",
+            blocked: None,
+        })
+        .collect();
+    let skills = jeeves_memory::skills::SkillLoader::for_home(home);
     for skill in skills.skills() {
         let Some(cron) = skill.schedule.clone() else {
             continue;
         };
-        if skills.model_skill(&skill.name).is_none() {
-            skill_blocks.insert(
-                skill.name.clone(),
-                format!(
-                    "Scheduled skill '{}' requires model invocation and installed dependencies",
-                    skill.name
-                ),
-            );
-        }
         if let Err(e) = schedule::validate_name(&skill.name) {
             diagnostics.push(format!("Scheduled skill '{}': {e}", skill.name));
             continue;
@@ -90,9 +76,16 @@ pub async fn declarations(home: &Path, pool: &SqlitePool) -> (Vec<Declaration>, 
             "Run ${} once the way it says: {}",
             skill.name, skill.description
         );
-        rows.push((
-            "skill",
-            ScheduleJobRow {
+        let blocked = (!skills.can_invoke(skill)).then(|| {
+            format!(
+                "Scheduled skill '{}' requires model invocation and installed dependencies",
+                skill.name
+            )
+        });
+        entries.push(Declaration {
+            source: "skill",
+            blocked,
+            job: ScheduleJobRow {
                 name: skill.name.clone(),
                 cron,
                 prompt,
@@ -100,32 +93,19 @@ pub async fn declarations(home: &Path, pool: &SqlitePool) -> (Vec<Declaration>, 
                 catch_up: true,
                 run_at: None,
             },
-        ));
+        });
     }
-    rows.extend(stored.into_iter().map(|job| ("store", job)));
-    let mut counts = std::collections::BTreeMap::new();
-    for (_, job) in &rows {
-        *counts.entry(job.name.clone()).or_insert(0) += 1;
+    entries.sort_by(|a, b| a.job.name.cmp(&b.job.name));
+    for group in entries.chunk_by_mut(|a, b| a.job.name == b.job.name) {
+        if group.len() > 1 {
+            for entry in group {
+                entry.blocked = Some(format!(
+                    "Two schedules are named '{}'. Rename one before running them.",
+                    entry.job.name
+                ));
+            }
+        }
     }
-    let entries = rows.into_iter().map(|(source, job)| {
-        let legacy = owners.get(&job.name);
-        let owner = legacy.map(|(source, _)| source.as_str());
-        let execution_id = if owner == Some(source) || (source == "store" && owner.is_none()) {
-            job.name.clone()
-        } else {
-            format!("{source}.{}", job.name)
-        };
-        let blocked = if counts[&job.name] > 1 && owner.is_some() {
-            Some(format!("Schedule '{}' has two declarations and legacy history. Rename one declaration before running it.", job.name))
-        } else if legacy.is_some_and(|(owner, pending)| *pending && owner != source) {
-            Some(format!("Check and acknowledge the previous occurrence of '{}' before running the new declaration.", job.name))
-        } else if source == "skill" {
-            skill_blocks.remove(&job.name)
-        } else {
-            None
-        };
-        Declaration { job, source, execution_id, blocked }
-    }).collect();
     (entries, diagnostics)
 }
 
@@ -172,73 +152,6 @@ pub async fn remove_job(home: &Path, pool: &SqlitePool, name: &str) -> Result<St
         }
         Err(error) => Err(format!("could not delete the job: {error}")),
     }
-}
-
-/// One-time import of the old `<home>/schedules.json` into the table; the file is renamed to
-/// `schedules.json.migrated` so it is never read again. Entries that already exist in the table
-/// win (the import must not undo a later edit). Returns how many jobs came over.
-pub async fn import_legacy_file(home: &Path, pool: &SqlitePool) -> Result<usize, String> {
-    let path = home.join("schedules.json");
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-        Err(error) => return Err(format!("could not read {}: {error}", path.display())),
-    };
-    let value: Value = serde_json::from_str(&text).map_err(|error| {
-        format!(
-            "{} is not valid JSON ({error}); it was left in place, fix it by hand and restart",
-            path.display()
-        )
-    })?;
-    let jobs = ScheduleJobs::new(pool.clone());
-    let mut imported = 0;
-    for entry in value
-        .get("jobs")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default()
-    {
-        let text_of = |key: &str| entry.get(key).and_then(Value::as_str);
-        let (Some(name), Some(cron), Some(prompt)) =
-            (text_of("name"), text_of("cron"), text_of("prompt"))
-        else {
-            continue;
-        };
-        let body = JobBody {
-            name: name.to_string(),
-            cron: cron.to_string(),
-            prompt: prompt.to_string(),
-            delivery: text_of("delivery").unwrap_or("outbox").to_string(),
-            catch_up: entry.get("catch_up").and_then(Value::as_bool),
-            run_at: None,
-        };
-        let valid = match schedule::validate(&body, &[], local_now()) {
-            Ok(valid) => valid,
-            Err(why) => {
-                eprintln!("(jeeves) schedules.json: skipped \"{name}\": {why}");
-                continue;
-            }
-        };
-        let row = ScheduleJobRow {
-            name: valid.name,
-            cron: valid.cron,
-            prompt: valid.prompt,
-            delivery: valid.delivery,
-            catch_up: valid.catch_up,
-            run_at: None,
-        };
-        if jobs
-            .insert_if_absent(&row)
-            .await
-            .map_err(|error| format!("import failed: {error}"))?
-        {
-            imported += 1;
-        }
-    }
-    let migrated = home.join("schedules.json.migrated");
-    std::fs::rename(&path, &migrated)
-        .map_err(|error| format!("imported, but could not rename the file: {error}"))?;
-    Ok(imported)
 }
 
 fn body_from(args: &Value) -> JobBody {

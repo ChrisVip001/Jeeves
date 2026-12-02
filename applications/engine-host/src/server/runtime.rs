@@ -96,7 +96,7 @@ impl Server {
     /// Isolated embedding: the caller must exclusively own the supplied store.
     /// Production entry points use `open` to acquire ownership before recovery.
     pub async fn boot(pool: SqlitePool, settings: Settings) -> Self {
-        Self::boot_owned(pool, (&settings).into(), settings, None, |_| {}).await
+        Self::boot_owned(pool, settings, None, |_| {}).await
     }
 
     /// Configure test doubles before recovered workers clone the server.
@@ -106,12 +106,11 @@ impl Server {
         settings: Settings,
         configure: impl FnOnce(&mut Self),
     ) -> Self {
-        Self::boot_owned(pool, (&settings).into(), settings, None, configure).await
+        Self::boot_owned(pool, settings, None, configure).await
     }
 
     async fn boot_owned(
         pool: SqlitePool,
-        startup_switches: super::context::SwitchDefaults,
         mut settings: Settings,
         execution_owner: Option<Arc<jeeves_state::lock::DaemonLock>>,
         configure: impl FnOnce(&mut Self),
@@ -174,9 +173,7 @@ impl Server {
         let resolved = Arc::new(RwLock::new(resolved));
         jeeves_memory::skills::seed_default_skills(&snapshot.home);
         {
-            let mut loader = jeeves_memory::skills::SkillLoader::new(
-                jeeves_memory::skills::SkillLoader::dirs_for(&snapshot.home),
-            );
+            let loader = jeeves_memory::skills::SkillLoader::for_home(&snapshot.home);
             for (skill, missing) in loader.dangling_dependencies() {
                 eprintln!(
                     "(jeeves) skill '{skill}' depends on '{missing}', which is missing; it takes no part in implicit triggering"
@@ -324,7 +321,6 @@ impl Server {
                 draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             },
             host: HostConfig {
-                startup_switches,
                 browser,
                 permissions,
                 memory_worker: None,
@@ -537,7 +533,6 @@ pub async fn open(settings: &Settings) -> Result<Server> {
 
 /// Open state.db under `settings.home` and assemble with a host customizer.
 pub async fn open_with(settings: &Settings, configure: impl FnOnce(&mut Server)) -> Result<Server> {
-    let defaults = settings.into();
     let settings = settings.clone().with_saved_patch().with_context(|| {
         format!(
             "could not read {}",
@@ -555,5 +550,5 @@ pub async fn open_with(settings: &Settings, configure: impl FnOnce(&mut Server))
     let ownership =
         Arc::new(jeeves_state::lock::acquire(&settings.home).map_err(anyhow::Error::msg)?);
     let pool = jeeves_state::open(&settings.home.join("state.db")).await?;
-    Ok(Server::boot_owned(pool, defaults, settings, Some(ownership), configure).await)
+    Ok(Server::boot_owned(pool, settings, Some(ownership), configure).await)
 }

@@ -140,12 +140,13 @@ fn confirmation_wording_does_not_block_a_verbatim_record_while_context_keeps_gap
 
 #[test]
 fn builtin_packs_exclude_domain_scenarios_while_owner_installed_packs_resolve() {
-    let builtin: Vec<_> = capability_pack::CapabilityPackRegistry::builtin_specs()
+    let home = tempfile::tempdir().unwrap();
+    let builtin: Vec<_> = capability_pack::CapabilityPackRegistry::list(home.path())
+        .unwrap()
         .into_iter()
         .map(|spec| spec.id)
         .collect();
     assert_eq!(builtin, [ID, capability_pack::REVIEWED_DOCUMENT_ID]);
-    let home = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(home.path().join("capability-packs")).unwrap();
     std::fs::write(
         home.path().join("capability-packs/custom-pack.json"),
@@ -327,9 +328,7 @@ fn registry_and_admission_agree_on_an_installed_research_release() {
     .unwrap();
     assert!(bundled.restore(home.path()).is_err());
     let (pin, _) = capability_pack::Pin::admit(home.path(), ID).unwrap();
-    let spec = capability_pack::CapabilityPackRegistry::entries(home.path())
-        .into_iter()
-        .collect::<anyhow::Result<Vec<_>>>()
+    let spec = capability_pack::CapabilityPackRegistry::list(home.path())
         .unwrap()
         .into_iter()
         .find(|p| p.id == ID)

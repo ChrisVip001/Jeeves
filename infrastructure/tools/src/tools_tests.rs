@@ -1102,7 +1102,7 @@ async fn read_page_respects_explicit_skill_selection_for_one_turn() {
     let ctx = ctx().await;
     let registry = handlers::build_default();
     install_from_text(&ctx.home, "---\nname: personal\ndescription: Private steps\nallow-model-invocation: false\n---\nfull personal procedure").unwrap();
-    let mut loader = SkillLoader::new(SkillLoader::dirs_for(&ctx.home));
+    let loader = SkillLoader::for_home(&ctx.home);
     let args = json!({"kind":"skill","name":"personal"});
     assert!(loader.hits("private steps").section.is_empty());
     let hits = loader.hits_capped("apply $personal", 1);

@@ -49,7 +49,7 @@ fn config(value: &Value) -> Result<Config> {
 
 fn loader(server: &dyn AssistantHost) -> jeeves_memory::skills::SkillLoader {
     use jeeves_memory::skills::SkillLoader;
-    SkillLoader::new(SkillLoader::dirs_for(&server.home()))
+    SkillLoader::for_home(&server.home())
 }
 
 fn available(server: &dyn AssistantHost, name: &str) -> Result<String> {
@@ -58,23 +58,13 @@ fn available(server: &dyn AssistantHost, name: &str) -> Result<String> {
         .with_context(|| format!("Skill {name} is not available to this responsibility"))
 }
 
-pub fn current_digest(server: &dyn AssistantHost, action: &ResponsibilityAction) -> Option<String> {
-    if action.kind != "model" {
-        return None;
-    }
-    let name = action.config.get("skill")?.as_str()?;
-    available(server, name)
-        .ok()
-        .map(|body| super::sha256_hex(&body))
-}
-
 pub fn catalog(server: &dyn AssistantHost) -> Value {
     let loader = loader(server);
     Value::Array(
         loader
             .skills()
             .iter()
-            .filter(|skill| loader.model_skill(&skill.name).is_some())
+            .filter(|skill| loader.can_invoke(skill))
             .take(30)
             .map(|skill| json!({"name":skill.name,"description":skill.description}))
             .collect(),

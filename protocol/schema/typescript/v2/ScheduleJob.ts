@@ -5,7 +5,6 @@
  */
 export type ScheduleJob = {
   name: string;
-  executionId: string;
   /**
    * Five-field cron, exactly as declared.
    */

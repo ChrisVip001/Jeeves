@@ -22,7 +22,7 @@ On a Mac, [select one window for a task](docs/protocol.md#macos-single-window-op
 
 Open a turn in the memory center to review its recorded tool calls and results. [Memory center](docs/internals/05-memory.md#510-memory-center)
 
-Open **Configuration inventory** to check the running tool switches. A recurring responsibility shows which skill version you approved and offers review when a new version is installed. [Guide](docs/guide.md)
+Settings shows the current Runtime tool switches under **Configuration inventory**. See the [guide](docs/guide.md) for scheduled skills and reviewed responsibilities.
 
 ![The Cowork workspace in the Jeeves macOS app](docs/assets/mac-cowork.png)
 

@@ -2252,16 +2252,7 @@
         "config": {
           "$ref": "#/definitions/SettingsView"
         },
-        "settingsFileError": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "switches": {
-          "default": [],
-          "description": "Runtime switches and whether the associated tool is registered by this host.",
           "items": {
             "$ref": "#/definitions/RuntimeSwitch"
           },
@@ -2269,7 +2260,8 @@
         }
       },
       "required": [
-        "config"
+        "config",
+        "switches"
       ],
       "title": "ConfigReadResponse",
       "type": "object"
@@ -5662,13 +5654,6 @@
             "null"
           ]
         },
-        "currentSkillSha256": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "delivery": {
           "type": "string"
         },
@@ -5776,24 +5761,6 @@
         "paused"
       ],
       "title": "ResponsibilitySetPausedParams",
-      "type": "object"
-    },
-    "ResponsibilitySkillReviewParams": {
-      "additionalProperties": false,
-      "properties": {
-        "expectedRevision": {
-          "format": "int32",
-          "type": "integer"
-        },
-        "id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "expectedRevision",
-        "id"
-      ],
-      "title": "ResponsibilitySkillReviewParams",
       "type": "object"
     },
     "ResponsibilityStatus": {
@@ -6135,22 +6102,12 @@
         },
         "registered": {
           "type": "boolean"
-        },
-        "saved": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "startupDefault": {
-          "type": "boolean"
         }
       },
       "required": [
         "enabled",
         "id",
-        "registered",
-        "startupDefault"
+        "registered"
       ],
       "type": "object"
     },
@@ -6245,10 +6202,6 @@
         },
         "delivery": {
           "description": "outbox / notify / quiet.",
-          "type": "string"
-        },
-        "executionId": {
-          "default": "",
           "type": "string"
         },
         "lastFiredMinute": {

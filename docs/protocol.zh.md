@@ -79,7 +79,6 @@
 | `responsibility/reports` | `ResponsibilityReportsParams` → `ResponsibilityReportsResponse` | 最近 50 次执行、投递状态和待答审批 |
 | `responsibility/prepare` | `ResponsibilityContract` → `ResponsibilityContract` | 校验并规范化待核对的委托定义 |
 | `responsibility/sample` | `ResponsibilityContract` → string | 只读预览待确认的委托 |
-| `responsibility/reviewSkill` | `ResponsibilitySkillReviewParams` → `ResponsibilityReview` | 按现有职责的预期修订号，就当前安装的技能生成待审修改 |
 | `responsibility/amend` | `ResponsibilityAmendParams` → `ResponsibilityView` | 按期望版本修改委托，未结唤醒转入核对 |
 | `responsibility/register` | `ResponsibilityContract` → `ResponsibilityView` | 由人登记周期性责任 |
 | `responsibility/list` | `{}` → `ResponsibilityListResponse` | 列出契约、状态与上次认领的分钟 |

@@ -43,7 +43,7 @@ impl Model {
                 .join("\n");
             bail!("Could not establish the MCP configuration for this task: {reasons}");
         }
-        let tools = jeeves_state::ledger::digest_of(&config.binding_bytes(home)?);
+        let tools = jeeves_state::ledger::digest_of(&config.binding_bytes()?);
         let route = local.route.clone();
         Ok(Self {
             local,

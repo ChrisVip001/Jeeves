@@ -831,7 +831,7 @@ The resident Runtime reports connection errors and continues with available serv
 
 ## `settings.json` (config/write persistence)
 
-A new workspace starts with the process defaults. On startup either host reports an unreadable or malformed settings file and names the file to repair. If the file is damaged while the Runtime is running, the configuration inventory shows the error alongside the effective switches. Each switch reports its startup default, saved override, live value and whether the host registered its tool.
+A new workspace starts with the process defaults. Both hosts identify unreadable or malformed settings at startup. Configuration inventory shows the live switch value and whether the Runtime registered the tool.
 
 
 `config/write` accumulates patches into `<home>/settings.json`, layered over

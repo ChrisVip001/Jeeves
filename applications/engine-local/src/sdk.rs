@@ -41,17 +41,8 @@ impl EngineSdk {
         self.runtime.pool()
     }
 
-    pub fn capability_packs(&self) -> Vec<CapabilityPackSpec> {
-        CapabilityPackRegistry::entries(&self.home)
-            .into_iter()
-            .filter_map(|entry| match entry {
-                Ok(spec) => Some(spec),
-                Err(e) => {
-                    eprintln!("(jeeves) could not list capability pack: {e:#}");
-                    None
-                }
-            })
-            .collect()
+    pub fn capability_packs(&self) -> Result<Vec<CapabilityPackSpec>> {
+        CapabilityPackRegistry::list(&self.home)
     }
 
     pub fn resolve_pack(&self, id: &str) -> Result<CapabilityPackSpec> {

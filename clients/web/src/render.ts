@@ -7,13 +7,13 @@ import type {
   CapabilityView,
   McpRow,
   McpView,
-  ScheduleJob,
-  SchedulesView,
   SkillRow,
   SkillsView,
 } from "./api";
 import type {
   AgentTaskView,
+  ScheduleJob,
+  ScheduleListResponse,
   ArtifactView,
   AcceptanceView,
   BudgetView,
@@ -1162,8 +1162,6 @@ export function renderCapabilities(view: CapabilityView): DocumentFragment {
           }),
         ),
         capMeta([
-          t("启动默认 {value}", {value: row.startupDefault ? t("已开启") : t("已关闭")}),
-          row.saved === null ? null : t("已保存 {value}", {value: row.saved ? t("已开启") : t("已关闭")}),
           row.registered ? t("运行时已注册") : t("运行时未注册"),
         ]),
       ),
@@ -1394,7 +1392,7 @@ function capMeta(items: (string | null)[]): HTMLElement {
  * tag plus the title attribute say where to go instead.
  */
 export function renderSchedules(
-  view: SchedulesView,
+  view: ScheduleListResponse,
   onAdd: () => void,
   onRemove: (job: ScheduleJob) => void,
 ): DocumentFragment {
@@ -1472,7 +1470,7 @@ export function renderSchedules(
             })
           : t("还没跑过"),
         job.claimedMinute !== null
-          ? t("上次执行待核对：{id}", {id: job.executionId || job.name})
+          ? t("上次执行待核对：{id}", {id: job.name})
           : null,
         t("投递 {delivery}", { delivery: job.delivery }),
         job.catchUp ? null : t("错过不补跑"),

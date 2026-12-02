@@ -44,8 +44,6 @@ pub const HOME_CONTROL: &[&str] = &[
     "connectors.json",
     "webhooks.json",
     "notify.json",
-    "schedules.json",
-    "schedules-state.json",
     "workspaces.json",
     "state.db",
     "connector-auth",
