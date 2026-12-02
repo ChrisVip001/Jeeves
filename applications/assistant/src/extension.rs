@@ -371,21 +371,6 @@ impl EvidenceExtension for DefaultAssistant {
         Some(jeeves_research_pack::research::check)
     }
 
-    fn research_lookup(
-        &self,
-        enabled: bool,
-        message: &str,
-        date: chrono::NaiveDate,
-        tools: &ToolRegistry,
-    ) -> jeeves_harness::turn_execution::ResearchLookup {
-        let policy = jeeves_research_pack::lookup::select(enabled, message, date, tools);
-        jeeves_harness::turn_execution::ResearchLookup {
-            preflight: policy.preflight,
-            prompt: policy.prompt.to_string(),
-            answer: policy.answer,
-        }
-    }
-
     fn prepare_task_pack(
         &self,
         requested: Option<&str>,

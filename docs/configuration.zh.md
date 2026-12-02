@@ -619,7 +619,7 @@ jeeves connector feishu --to ou_xxx --text 正文 [--dry-run]
 | `oauth` | 浏览器授权用的服务商应用：`provider`（`google` / `microsoft`，或自定义 `auth_url`、`token_url`、`scopes`）、`client_id`、可选 `client_secret`（`env:VAR` 或 `SecretStore` 条目名）。邮件必填；日历仅私有日历需要，公开 `.ics` 订阅不填 |
 | 授权 | 在“连接”里点“授权”或运行 `jeeves connector email login` / `jeeves connector calendar login`，在浏览器登录。令牌存于 `<home>/connector-auth/<id>.json`（0600），到期自动刷新；本地回调端口 41767。IMAP 用 XOAUTH2，SMTP 用 XOAUTH2，CalDAV 用 Bearer。不再支持密码，旧的 `username` / `password` 配置会被拒绝加载 |
 
-任务邮件的完整信封保存在本地数据库中。在主聊天说「刚才那个先别发，改成草稿」。若有多个候选，在回复中附上列出的动作 ID 和改为草稿的指令。排队中的邮件会转为一份持久草稿。任务有独立执行会话时，同一事务也把草稿写入任务对话。发送器已领取时，主聊天显示记录的结果。同一任务、账号和信封在重启后仍共用一次发送权。普通聊天直接发件也会持久记录结果。同一调用重放，或在原会话中再次请求发送结果尚未确定的相同信封，都不会触发新发送。
+任务邮件的完整信封保存在本地数据库中。真实发送需要逐次人工审批；拒绝审批即不会发送，而设置 `dry_run: true` 或 `email.live: false` 时只将持久草稿写入 `<home>/outbox/`。同一任务、账号和信封在重启后仍共用一次发送权。普通聊天直接发件也会持久记录结果。同一调用重放，或在原会话中再次请求发送结果尚未确定的相同信封，都不会触发新发送。
 
 IMAP 和 SMTP 的 TLS 连接校验服务器证书与主机名。TLS 初始化或握手失败时返回工具错误，
 不会改用明文重试。

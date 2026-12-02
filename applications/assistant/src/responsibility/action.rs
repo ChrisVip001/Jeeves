@@ -3,8 +3,8 @@ use super::{AssistantHost, digest, trigger};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 use jeeves_protocol::{
-    BudgetView, ResponsibilityAction, ResponsibilityDelivery, ResponsibilityDigest,
-    ResponsibilityPlan, ResponsibilityPresentation,
+    BudgetView, ResponsibilityAction, ResponsibilityDelivery, ResponsibilityPlan,
+    ResponsibilityPresentation,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -48,17 +48,10 @@ struct Reminder {
 }
 
 #[derive(Deserialize)]
-#[serde(untagged)]
-enum DigestSources {
-    Named(Vec<String>),
-    Generic(Vec<super::digest::Source>),
-}
-
-#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Digest {
-    sources: DigestSources,
-    options: ResponsibilityDigest,
+    sources: Vec<super::digest::Source>,
+    options: super::digest::Options,
 }
 
 fn decode<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T> {
@@ -101,83 +94,54 @@ const DIGEST: Adapter = Adapter {
     check_source: None,
     schema: || {
         json!({"type":"object","required":["sources","options"],"properties":{
-        "sources":{"type":"array","minItems":1,"maxItems":8,"items":{"anyOf":[
-          {"enum":["calendar","openTasks","unreadMail"]},
-          {"type":"object","required":["label","tool","args"],"additionalProperties":false,"properties":{"label":{"type":"string"},"tool":{"type":"string"},"args":{"type":"object"}}}
-        ]}},
-        "options":{"type":"object","required":["timeZone","calendarWindow","layout"],"additionalProperties":false,
-          "properties":{"timeZone":{"type":"string"},"calendarWindow":{"enum":["today","tomorrow","thisWeek","nextWeek"]},"layout":{"enum":["paragraphs","list"]}}}
+        "sources":{"type":"array","minItems":1,"maxItems":8,"items":{
+          "type":"object","required":["label","tool","args"],"additionalProperties":false,
+          "properties":{"label":{"type":"string"},"tool":{"type":"string"},"args":{"type":"object"}}
+        }},
+        "options":{"type":"object","required":["layout"],"additionalProperties":false,
+          "properties":{"layout":{"enum":["paragraphs","list"]}}}
     },"additionalProperties":false})
     },
     describe: |value| {
         let config: Digest = decode(value)?;
-        let mut details = match &config.sources {
-            DigestSources::Named(s) => {
-                digest::validate(s, &config.options)?;
-                vec![s.join(", ")]
-            }
-            DigestSources::Generic(s) => {
-                digest::validate_generic(s, &config.options)?;
-                s.iter()
-                    .map(|source| {
-                        format!(
-                            "{}: {} {}",
-                            source.label, source.fetch.tool, source.fetch.args
-                        )
-                    })
-                    .collect()
-            }
-        };
-        details.push(format!("{:?}", config.options.calendar_window));
+        digest::validate(&config.sources)?;
+        let mut details: Vec<String> = config
+            .sources
+            .iter()
+            .map(|source| {
+                format!(
+                    "{}: {} {}",
+                    source.label, source.fetch.tool, source.fetch.args
+                )
+            })
+            .collect();
+        details.push(format!("{:?}", config.options.layout));
         Ok(details)
     },
     preflight: |server, value| {
         let config: Digest = decode(value)?;
-        match &config.sources {
-            DigestSources::Named(s) => digest::preflight(server, s),
-            DigestSources::Generic(s) => digest::preflight_generic(server, s),
-        }
+        digest::preflight(server, &config.sources)
     },
     run: |input, value| {
         Box::pin(async move {
             let config: Digest = decode(value)?;
-            let (count, body) = match &config.sources {
-                DigestSources::Named(sources) => {
-                    ensure!(
-                        input
-                            .budget
-                            .tools
-                            .is_none_or(|n| n as usize >= sources.len()),
-                        "Tool budget does not cover the sources"
-                    );
-                    (
-                        sources.len(),
-                        digest::render(input.server, &config.options, sources, input.at).await?,
-                    )
-                }
-                DigestSources::Generic(sources) => {
-                    ensure!(
-                        input
-                            .budget
-                            .tools
-                            .is_none_or(|n| n as usize >= sources.len()),
-                        "Tool budget does not cover the sources"
-                    );
-                    (
-                        sources.len(),
-                        digest::render_generic(
-                            input.server,
-                            &config.options,
-                            sources,
-                            input.wake_key,
-                        )
-                        .await?,
-                    )
-                }
-            };
+            ensure!(
+                input
+                    .budget
+                    .tools
+                    .is_none_or(|n| n as usize >= config.sources.len()),
+                "Tool budget does not cover the sources"
+            );
+            let body = digest::render(
+                input.server,
+                &config.options,
+                &config.sources,
+                input.wake_key,
+            )
+            .await?;
             Ok(Output {
                 body: Some(body),
-                tools_used: count as i32,
+                tools_used: config.sources.len() as i32,
             })
         })
     },
@@ -316,23 +280,4 @@ pub async fn sample(
     )
     .await??;
     Ok(preview.body.unwrap_or_else(|| "No matching records".into()))
-}
-
-pub fn digest_plan(
-    cron: &str,
-    sources: &[String],
-    options: ResponsibilityDigest,
-) -> ResponsibilityPlan {
-    ResponsibilityPlan {
-        trigger: jeeves_protocol::ResponsibilityTrigger::Cron {
-            expression: cron.into(),
-            time_zone: options.time_zone.clone(),
-        },
-        action: ResponsibilityAction {
-            kind: DIGEST.kind.into(),
-            version: 1,
-            config: json!({"sources":sources,"options":options}),
-        },
-        delivery: ResponsibilityDelivery::Chat,
-    }
 }

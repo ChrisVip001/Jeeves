@@ -163,14 +163,6 @@ pub async fn handoffs_for_operation(
     .await
 }
 
-pub async fn amendment_for_operation(
-    pool: &SqlitePool,
-    operation: &str,
-) -> sqlx::Result<Option<String>> {
-    sqlx::query_scalar("SELECT 'Committed amendment: '||task_id||' v'||revision FROM task_amendments WHERE operation_id=?")
-        .bind(operation).fetch_optional(pool).await
-}
-
 /// The tasks a claimed message committed, across handoffs and amendments.
 pub async fn claimed_tasks(
     pool: &SqlitePool,

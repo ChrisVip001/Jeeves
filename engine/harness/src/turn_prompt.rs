@@ -83,10 +83,11 @@ pub const CONVERSATION_RULES: &str = "Conversation grounding:
 - Respect requests to just listen. Do not present inferred diagnoses or causes of feelings as facts, claim human feelings, or promise continuous availability.";
 
 pub const WEB_LOOKUP_RULES: &str = concat!(
-    "\n\nPublic web lookup: use search_web before answering a question that depends on a specific ",
-    "current service, schedule, price or configuration, even when phrased as advice. ",
-    "Leave private booking details out of queries. Do not send parallel variants of the same search; ",
-    "refine once if results are irrelevant. Never combine facts from separate source rows into one claim.",
+    "\n\nPublic web lookup: use search_web before answering a question that depends on current or ",
+    "external facts, even when phrased as advice. Keep private details out of queries. A search ",
+    "excerpt is a lead; read the source before relying on it. State a fact only if a source read in this ",
+    "turn supports it, and never combine facts from separate records into one claim. Keep the user's hard ",
+    "constraints. If the evidence is insufficient, say what is missing instead of guessing.",
 );
 
 /// Does this model get the thin soul?

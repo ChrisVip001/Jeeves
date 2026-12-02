@@ -529,10 +529,11 @@ async fn a_late_approval_cannot_send_a_task_envelope_converted_to_draft() {
     tokio::time::timeout(Duration::from_secs(3), asked.notified())
         .await
         .unwrap();
-    let reply = jeeves_state::mail_actions::draft(&pool, "owner", Some("mail-task"), "改成草稿")
-        .await
-        .unwrap();
-    assert!(reply.contains("keep this draft"));
+    assert!(
+        jeeves_state::mail_actions::MailAction::draft_task(&pool, "mail-task")
+            .await
+            .unwrap()
+    );
     answer.notify_one();
     let report = tokio::time::timeout(Duration::from_secs(3), sender)
         .await

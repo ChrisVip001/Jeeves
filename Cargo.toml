@@ -38,7 +38,6 @@ rust-version = "1.100"
 license = "MIT"
 
 [workspace.dependencies]
-deunicode = "1.6.2"
 regex = "=1.13.1"
 url = "2"
 # ---- Runtime dependencies: deliberately tiny ---------------------------------

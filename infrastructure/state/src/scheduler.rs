@@ -352,7 +352,7 @@ pub async fn chat_receipt(
     .map_err(Into::into)
 }
 
-pub async fn weekly_source(pool: &SqlitePool, key: &str) -> Result<Option<(i64, String, String)>> {
+pub async fn report_source(pool: &SqlitePool, key: &str) -> Result<Option<(i64, String, String)>> {
     sqlx::query_as(
         "SELECT w.due_ms,r.budget_json,r.purpose FROM authorized_periodic_runs auth
         JOIN wake_inbox w ON w.source_key=auth.wake_key JOIN responsibility_runs a USING(wake_key)

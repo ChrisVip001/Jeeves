@@ -8,7 +8,7 @@ use sqlx::SqlitePool;
 
 mod chat;
 mod feishu;
-mod weekly;
+mod report;
 
 struct Checkpoint<'a> {
     pool: &'a SqlitePool,
@@ -183,7 +183,7 @@ impl PeriodicJob<'_> {
         }
         ensure!(self.revision == 0, "Periodic checkpoint missing");
         if self.research {
-            return weekly::generate(self, identity, destination).await;
+            return report::generate(self, identity, destination).await;
         }
         Run::new(
             execution,

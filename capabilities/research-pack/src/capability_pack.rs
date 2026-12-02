@@ -7,19 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, path::Path};
 
-pub const INVESTMENT_RESEARCH_ID: &str = "investment-research";
 pub const REVIEWED_DOCUMENT_ID: &str = "reviewed-document";
-
-const INVESTMENT_RESEARCH_REGISTRATION: &str = r#"{
-  "active": "1.0.0",
-  "releases": {
-    "1.0.0": {
-      "rules": "Investment research mode: every issuer/ticker metric must bind to a verified source excerpt with period, currency, and exact unit. Separate observed filings from analyst estimates and reject unverified targets.",
-      "maxQuoteChars": 600,
-      "sources": {}
-    }
-  }
-}"#;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,9 +60,6 @@ fn registration(home: &Path, id: &str, bundled: bool) -> Result<Registration> {
             if id == crate::ID {
                 return Ok(serde_json::from_str(crate::REGISTRATION)?);
             }
-            if id == INVESTMENT_RESEARCH_ID {
-                return Ok(serde_json::from_str(INVESTMENT_RESEARCH_REGISTRATION)?);
-            }
             return Err(e).with_context(|| format!("Cannot read capability pack {id}"));
         }
         result => result.with_context(|| format!("Cannot read capability pack {id}"))?,
@@ -84,7 +69,7 @@ fn registration(home: &Path, id: &str, bundled: bool) -> Result<Registration> {
 
 impl Pin {
     pub fn admit(home: &Path, id: &str) -> Result<(Self, Declaration)> {
-        let bundled = matches!(id, crate::ID | INVESTMENT_RESEARCH_ID)
+        let bundled = id == crate::ID
             && !home
                 .join("capability-packs")
                 .join(format!("{id}.json"))
@@ -226,7 +211,7 @@ pub fn select<'a>(
 }
 
 pub fn require_checks(pack: Option<&str>, checks: &mut Vec<jeeves_protocol::AcceptanceView>) {
-    if matches!(pack, Some(crate::ID) | Some(INVESTMENT_RESEARCH_ID)) {
+    if pack == Some(crate::ID) {
         crate::public_research::require_check(checks)
     }
 }
@@ -254,20 +239,6 @@ impl CapabilityPackRegistry {
                 digest: jeeves_state::ledger::digest_of(b"reviewed-document-pack-v1"),
                 allowed_tools: vec!["read_file".into(), "write_file".into()],
                 default_strategy: StrategyKind::Workflow,
-            },
-            CapabilityPackSpec {
-                id: INVESTMENT_RESEARCH_ID.into(),
-                version: "1.0.0".into(),
-                digest: jeeves_state::ledger::digest_of(
-                    INVESTMENT_RESEARCH_REGISTRATION.as_bytes(),
-                ),
-                allowed_tools: vec![
-                    "search_web".into(),
-                    "fetch_url".into(),
-                    "calculator".into(),
-                    "write_file".into(),
-                ],
-                default_strategy: StrategyKind::Hybrid,
             },
         ]
     }

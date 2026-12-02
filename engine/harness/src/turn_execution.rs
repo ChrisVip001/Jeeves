@@ -24,16 +24,6 @@ use jeeves_runtime::{
 use jeeves_tools::ToolRegistry;
 use std::sync::Arc;
 
-/// Research capability decisions are supplied by the host so the engine never links a capability pack.
-pub struct ResearchLookup {
-    pub preflight: Option<jeeves_kernel::evidence::WebPreflight>,
-    pub prompt: String,
-    pub answer: Option<ConstrainedReply>,
-}
-
-pub type ConstrainedReply =
-    Box<dyn Fn(&[jeeves_kernel::evidence::ToolOutcome]) -> String + Send + Sync>;
-
 pub trait TurnExecutionHost: TurnHost {
     fn evidence_only<'a>(
         &'a self,
@@ -48,13 +38,6 @@ pub trait TurnExecutionHost: TurnHost {
     ) -> Option<Arc<dyn jeeves_verification::capability::ChatProcedure>>;
     fn research_scope(&self) -> Option<&dyn jeeves_verification::capability::EvidenceScopeService>;
     fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn>;
-    fn research_lookup(
-        &self,
-        enabled: bool,
-        message: &str,
-        date: chrono::NaiveDate,
-        tools: &ToolRegistry,
-    ) -> ResearchLookup;
 }
 
 /// The output of one full loop.
@@ -361,17 +344,6 @@ pub async fn full_turn<H: TurnExecutionHost>(
     } else {
         capability_note(&settings, tools_available)
     };
-    let search_policy = host.research_lookup(
-        main_chat
-            && !shared
-            && !chat_operations.unresolved
-            && owner_run.is_none()
-            && resume.is_none(),
-        message,
-        chrono::Local::now().date_naive(),
-        &turn_tools,
-    );
-    let mut preflight = search_policy.preflight;
     let prompt_for = |summary: Option<&str>| {
         let mut prompt = build_system(PromptParts {
             soul: &soul,
@@ -389,7 +361,6 @@ pub async fn full_turn<H: TurnExecutionHost>(
         if main_chat && turn_tools.get("search_web").is_some() {
             prompt.tail.push_str(crate::turn_prompt::WEB_LOOKUP_RULES);
         }
-        prompt.tail.push_str(&search_policy.prompt);
         prompt.tail.push_str(&chat_operations.prompt);
         prompt.tail.push_str(&host.permission_note(session_id));
         prompt
@@ -554,8 +525,6 @@ pub async fn full_turn<H: TurnExecutionHost>(
             resume: resume.clone(),
         };
         let reasoning = Reasoning {
-            preflight: preflight.take(),
-            answer: search_policy.answer.as_deref(),
             chat_pack: chat_pack.as_deref(),
             scope: host.research_scope(),
         };

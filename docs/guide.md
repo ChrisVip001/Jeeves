@@ -169,7 +169,7 @@ Everything Jeeves knows lives under one folder, its *home* (`./.jeeves` by defau
 
 Use `/web_research` for a direct reply or `/deep_research` for a task. Put each question on its own line. URLs in the question and separate `source <URL>` lines are required sources. The report lists required sources that lack a complete read. To limit all reads to named pages, put each URL on an `only source <URL>` line. Include the final URL because these grants exclude redirects and search. [Pack operation and recovery](operations.md#standalone-general-tool-tasks)
 
-When you explicitly ask to verify a conclusion, the report can include background excerpts and keeps the conclusion unresolved until a structured check supports it. A fixed merchant checkout price needs a complete, same-scope record (store, SKU, variant, date, conditions and a stated total); a website list price or a promotional rule cannot confirm an in-store total. See [structured document acceptance](protocol.md#structured-document-acceptance).
+When you explicitly ask to verify a conclusion, the report can include background excerpts and keeps the conclusion unresolved until a structured check supports it. See [structured document acceptance](protocol.md#structured-document-acceptance).
 
 ## Going further
 

@@ -18,7 +18,7 @@ const MAX_ITEMS: usize = 4;
 const DESCRIPTION: &str = "Open a durable task thread only for work that must persist: it survives restarts, needs its own working directory, or is measured by checks kept on record. Conversation, advice, progress questions and work that needs a few tools, sources or an approval are handled in the conversation instead. \
 create: one item per independent persistent goal (at most 4), each with a short outcome title and `instruction` copied word for word from the human's current message. acceptance: objectively checkable deliverables, using paths, literal text and commands the human named. goal_draft: one sentence in the human's language saying what must be true when acceptance cannot express it; it takes effect only after the person confirms. after_task_ids: only when the human asks to wait for existing tasks (resolve them with list); report it as waiting, not started. \
 continue: pass a follow-up to an existing task_id once; add acceptance for any newly named file, text or command, since earlier checks do not carry over. Ask if the target task is unclear. \
-draft_email: turn a previously requested send into a draft. cancel: stop a task the human asked to stop. list: the 20 newest tasks in this conversation.";
+cancel: stop a task the human asked to stop. list: the 20 newest tasks in this conversation.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,7 +84,6 @@ enum Call {
     Cancel {
         task_id: String,
     },
-    DraftEmail,
     List,
 }
 
@@ -102,6 +101,35 @@ fn acceptance_schema() -> Value {
     })
 }
 
+/// The shared shape of the `task` tool schema.
+fn input_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["create", "continue", "cancel", "list"]},
+            "items": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "description": "Short summary of the requested outcome in the human's language"},
+                        "instruction": {"type": "string", "description": "Exact contiguous substring of the human's message"},
+                        "documentInputs": {"type":"string","enum":["uploadOnly","additionalContext"],"description":"For a Markdown or JSON deliverable based on an uploaded text file, specify uploadOnly when the uploaded text and copied instruction contain everything needed. For other tasks using an uploaded text file, select additionalContext. For uploadOnly, provide the human-requested file acceptance criteria for the single output."},
+                        "acceptance": acceptance_schema(),
+                        "after_task_ids": {"type":"array","maxItems":8,"uniqueItems":true,"items":{"type":"string"},"description":"Existing task IDs whose verified delivery the human explicitly asked to wait for"},
+                        "goal_draft": {"type": "string", "description": "One sentence naming what must be true for this to count as done; takes effect only after the person confirms it. Omit when acceptance already measures the outcome."}
+                    },
+                    "required": ["title", "instruction"]
+                }
+            },
+            "task_id": {"type": "string"},
+            "acceptance": acceptance_schema(),
+            "instruction": {"type": "string", "description": "continue only: exact substring of the human's message; omit to pass the whole message"}
+        },
+        "required": ["action"]
+    })
+}
+
 /// Build the tool for one interaction. It captures the message it may quote from.
 pub(super) fn build(
     server: Box<dyn AssistantHost>,
@@ -112,31 +140,7 @@ pub(super) fn build(
     Tool {
         name: NAME.into(),
         description: DESCRIPTION.into(),
-        input_schema: json!({
-            "type": "object",
-            "properties": {
-                "action": {"type": "string", "enum": ["create", "continue", "cancel", "list", "draft_email"]},
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "title": {"type": "string", "description": "Short summary of the requested outcome in the human's language"},
-                            "instruction": {"type": "string", "description": "Exact contiguous substring of the human's message"},
-                            "documentInputs": {"type":"string","enum":["uploadOnly","additionalContext"],"description":"For a Markdown or JSON deliverable based on an uploaded text file, specify uploadOnly when the uploaded text and copied instruction contain everything needed. For other tasks using an uploaded text file, select additionalContext. For uploadOnly, provide the human-requested file acceptance criteria for the single output."},
-                            "acceptance": acceptance_schema(),
-                            "after_task_ids": {"type":"array","maxItems":8,"uniqueItems":true,"items":{"type":"string"},"description":"Existing task IDs whose verified delivery the human explicitly asked to wait for"},
-                            "goal_draft": {"type": "string", "description": "One sentence naming what must be true for this to count as done; takes effect only after the person confirms it. Omit when acceptance already measures the outcome."}
-                        },
-                        "required": ["title", "instruction"]
-                    }
-                },
-                "task_id": {"type": "string"},
-                "acceptance": acceptance_schema(),
-                "instruction": {"type": "string", "description": "continue only: exact substring of the human's message; omit to pass the whole message"}
-            },
-            "required": ["action"]
-        }),
+        input_schema: input_schema(),
         handler: Arc::new(move |ctx, args: Value| {
             let (server, p, sink, spans) =
                 (server.clone_host(), p.clone(), sink.clone(), spans.clone());
@@ -169,24 +173,6 @@ async fn run(
     invocation: Option<&str>,
 ) -> Result<String, String> {
     match call {
-        Call::DraftEmail => {
-            if p.source.is_some() {
-                return Err("Use the private main chat to review a mail envelope".into());
-            }
-            let fresh =
-                available_spans(&p.message, [&*p.message], &spans.lock().expect("span lock"))?;
-            let reply = jeeves_state::mail_actions::draft_for_interaction(
-                server.pool(),
-                &p.session_id,
-                p.task_id.as_deref(),
-                Some(&p.message_id),
-                &p.message,
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-            spans.lock().expect("span lock").extend(fresh);
-            Ok(reply)
-        }
         Call::List => {
             let rows = if let Some(source) = &p.source {
                 let ids = jeeves_state::interactions::tasks_from_source(
@@ -608,5 +594,13 @@ mod tests {
         assert!(quoted_checks(follow_up, &[check("review.md")]).is_ok());
         assert!(quoted_checks(follow_up, &[check("other.md")]).is_err());
         assert!(quoted_checks("再用一句话总结。", &[check("review.md")]).is_err());
+    }
+
+    #[test]
+    fn task_tool_schema_exposes_only_generic_task_actions() {
+        let schema = input_schema();
+        let actions = schema["properties"]["action"]["enum"].as_array().unwrap();
+        assert_eq!(actions, &["create", "continue", "cancel", "list"]);
+        assert!(!DESCRIPTION.contains("draft_email"));
     }
 }

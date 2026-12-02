@@ -119,7 +119,7 @@ pub fn contract(row: ResponsibilityRow) -> Result<ResponsibilityContract, ErrorO
 }
 
 pub fn validated_row(
-    mut p: ResponsibilityContract,
+    p: ResponsibilityContract,
     now: DateTime<Utc>,
 ) -> Result<ResponsibilityRow, ErrorObject> {
     let id = p.id.trim();
@@ -150,44 +150,13 @@ pub fn validated_row(
     if wall_ms.is_none() && tokens.is_none() && tools.is_none() {
         return Err(invalid("declare at least one responsibility budget limit"));
     }
-    if let Some(options) = &p.digest {
-        options
-            .time_zone
-            .parse::<chrono_tz::Tz>()
-            .map_err(invalid)?;
-        if p.weekly_report.is_some()
-            || sources
-                .iter()
-                .any(|s| !matches!(*s, "calendar" | "openTasks" | "unreadMail"))
-            || sources
-                .iter()
-                .collect::<std::collections::HashSet<_>>()
-                .len()
-                != sources.len()
-        {
-            return Err(invalid(
-                "A chat digest needs distinct calendar, openTasks or unreadMail sources",
-            ));
-        }
-        if tools.is_some_and(|n| n < sources.len() as i32) {
-            return Err(invalid("The tool budget must cover the selected sources"));
-        }
-    }
-    if let Some(report) = &mut p.weekly_report {
-        report.task_id = report.task_id.trim().to_owned();
-        report.recipient = report.recipient.trim().to_owned();
-        if report.task_id.is_empty() || report.recipient.is_empty() {
-            return Err(invalid(
-                "weeklyReport needs a research taskId and a Feishu recipient",
-            ));
-        }
-        validate_research_sources(sources.iter().copied()).map_err(invalid)?;
+    if p.digest.is_some() || p.weekly_report.is_some() {
+        return Err(invalid(
+            "Use a plan with explicit read tools and delivery instead of legacy digest or weeklyReport",
+        ));
     }
 
     if let Some(plan) = &p.plan {
-        if p.digest.is_some() || p.weekly_report.is_some() {
-            return Err(invalid("Use either a plan or the legacy definition"));
-        }
         action::validate(plan, &p.budget).map_err(invalid)?;
         trigger::validate(&plan.trigger, now, expires_ms).map_err(invalid)?;
     }
@@ -203,19 +172,14 @@ pub fn validated_row(
         next_due_ms: None,
         clock_owner: "cron".into(),
         revision: 1,
-        digest_json: p
-            .digest
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()
-            .map_err(internal)?,
+        digest_json: None,
         id: id.into(),
         purpose: purpose.into(),
         sources_json: serde_json::to_string(&sources).map_err(internal)?,
         cron: cron.into(),
         expires_ms,
-        research_task_id: p.weekly_report.as_ref().map(|r| r.task_id.clone()),
-        feishu_recipient: p.weekly_report.map(|r| r.recipient),
+        research_task_id: None,
+        feishu_recipient: None,
         budget_json: crate::error::normalise_budget(Some(&p.budget))?,
         status: "active".into(),
         last_slot: None,
@@ -249,38 +213,16 @@ pub fn activate(
         trigger::anchor(&mut plan.trigger, now).map_err(invalid)?;
     }
     let mut row = validated_row(contract, now)?;
-    if let (Some(task), Some(recipient)) = (&row.research_task_id, &row.feishu_recipient) {
-        let time_zone = trigger::local_zone().map_err(invalid)?.to_string();
-        row.plan_json = Some(serde_json::json!({
-            "trigger":{"kind":"cron","expression":row.cron,"timeZone":time_zone},
-            "action":{"kind":"verifiedSummary","version":1,"config":{"taskId":task,"lookbackDays":7,"sources":serde_json::from_str::<serde_json::Value>(&row.sources_json).map_err(internal)?}},
-            "delivery":{"kind":"connector","connector":"feishu","recipient":recipient}
-        }).to_string());
-    }
-    if let Some(options) = &row.digest_json {
-        let options: jeeves_protocol::ResponsibilityDigest =
-            serde_json::from_str(options).map_err(internal)?;
-        let sources: Vec<String> = serde_json::from_str(&row.sources_json).map_err(internal)?;
-        row.plan_json = Some(
-            serde_json::to_string(&action::digest_plan(&row.cron, &sources, options))
-                .map_err(internal)?,
-        );
-    }
-    if row.digest_json.is_some() || row.plan_json.is_none() {
-        let clock = match plan(&row)? {
-            Some(plan) => plan.trigger,
-            None => {
-                let zone = trigger::local_zone().map_err(invalid)?.to_string();
-                row.declaration_zone = Some(zone.clone());
-                jeeves_protocol::ResponsibilityTrigger::Cron {
-                    expression: row.cron.clone(),
-                    time_zone: zone,
-                }
-            }
+    if let Some(plan) = plan(&row)? {
+        row.next_due_ms = trigger::first(&plan.trigger, now).map_err(invalid)?;
+    } else {
+        let zone = trigger::local_zone().map_err(invalid)?.to_string();
+        row.declaration_zone = Some(zone.clone());
+        let clock = jeeves_protocol::ResponsibilityTrigger::Cron {
+            expression: row.cron.clone(),
+            time_zone: zone,
         };
         row.next_due_ms = trigger::initial_cron_minute(&clock, now).map_err(invalid)?;
-    } else if let Some(plan) = plan(&row)? {
-        row.next_due_ms = trigger::first(&plan.trigger, now).map_err(invalid)?;
     }
     Ok(row)
 }
@@ -298,30 +240,11 @@ pub async fn sample(
     now: DateTime<Utc>,
 ) -> Result<String, ErrorObject> {
     let checked = prepare(p, now)?;
-    if let Some(plan) = &checked.plan {
-        return action::sample(server, plan, now).await.map_err(invalid);
-    }
-    let options = checked
-        .digest
+    let plan = checked
+        .plan
         .as_ref()
-        .ok_or_else(|| invalid("Select a digest to preview its sources"))?;
-    let deadline = DateTime::parse_from_rfc3339(&checked.expires_at)
-        .map_err(invalid)?
-        .timestamp_millis()
-        - now.timestamp_millis();
-    let limit = checked
-        .budget
-        .wall_ms
-        .map(i64::from)
-        .unwrap_or(deadline)
-        .min(deadline);
-    tokio::time::timeout(
-        std::time::Duration::from_millis(limit as u64),
-        digest::render(server, options, &checked.sources, now),
-    )
-    .await
-    .map_err(|_| invalid("Digest preview deadline reached"))?
-    .map_err(invalid)
+        .ok_or_else(|| invalid("Supply a plan to preview its sources"))?;
+    action::sample(server, plan, now).await.map_err(invalid)
 }
 
 pub async fn register(

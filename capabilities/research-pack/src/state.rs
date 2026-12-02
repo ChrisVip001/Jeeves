@@ -12,7 +12,6 @@ impl State {
             quote_limit: MAX_QUOTE,
             bindings: vec![None; questions.len()],
             questions,
-            price_queries: BTreeMap::new(),
             required_sources: Vec::new(),
             parents: Vec::new(),
             observations: vec![],
@@ -65,16 +64,10 @@ impl State {
         (0..self.questions.len()).filter(move |&i| self.parent(i) == Some(parent))
     }
 
-    /// Whether a non-price question lacks a settled, citable answer.
+    /// Whether a question lacks a settled, citable answer.
     pub(super) fn unresolved(&self, index: usize) -> bool {
-        match self.price_queries.get(&index) {
-            Some(query) => !query.assess(self.observations.iter()).supported(),
-            None => self.binding(index).is_none_or(|b| {
-                b.conflicting
-                    || b.unresolved_gap(sources::requests_verification(&self.questions[index]))
-                        .is_some()
-            }),
-        }
+        self.binding(index)
+            .is_none_or(|b| b.conflicting || b.unresolved_gap().is_some())
     }
 
     pub(super) fn follow_up(&mut self, args: Value) -> Result<()> {
@@ -92,10 +85,6 @@ impl State {
             .checked_sub(1)
             .filter(|&i| i < self.questions.len() && self.parent(i).is_none())
             .context("Choose one of the owner's questions from status")?;
-        ensure!(
-            !self.price_queries.contains_key(&parent),
-            "The host evaluates price questions directly from the observed merchant records"
-        );
         ensure!(
             self.unresolved(parent),
             "This question already has a recorded answer; no follow-up is needed"
@@ -172,14 +161,12 @@ impl State {
         let total = owners.clone().count();
         let resolved = owners.filter(|&i| !self.unresolved(i)).count();
         let open_gaps = (0..self.questions.len())
-            .filter(|&i| !self.price_queries.contains_key(&i) && self.unresolved(i))
+            .filter(|&i| self.unresolved(i))
             .map(|i| {
                 let gap = match self.binding(i) {
                     None => "no excerpt recorded",
                     Some(b) if b.conflicting => "conflicting excerpts",
-                    Some(b) => b
-                        .unresolved_gap(sources::requests_verification(&self.questions[i]))
-                        .unwrap_or_default(),
+                    Some(b) => b.unresolved_gap().unwrap_or_default(),
                 };
                 json!({"question":i+1,"gap":gap,"followUps":self.follow_ups(i).map(|f| f+1).collect::<Vec<_>>()})
             })
@@ -189,14 +176,10 @@ impl State {
             "coverage": {"resolved": resolved, "total": total},
             "openGaps": open_gaps,
             "questions": self.questions.iter().enumerate().map(|(i,text)| {
-                if let Some(query) = self.price_queries.get(&i) {
-                    return json!({"id":i+1,"priceQuery":query,"state":query.assess(self.observations.iter()).state()});
-                }
-                let verification_requested = sources::requests_verification(text);
-                let mut entry = json!({"id":i+1,"question":text,"verificationRequested":verification_requested,"state":match self.binding(i) {
+                let mut entry = json!({"id":i+1,"question":text,"state":match self.binding(i) {
                     None => "unresolved",
                     Some(b) if b.conflicting => "conflicting",
-                    Some(b) if b.unresolved_gap(verification_requested).is_some() => "unresolved",
+                    Some(b) if b.unresolved_gap().is_some() => "unresolved",
                     Some(_) => "excerpt-recorded",
                 }});
                 if let Some(parent) = self.parent(i) {
@@ -240,10 +223,6 @@ impl State {
         }
         let index = input.question - 1;
         ensure!(
-            !self.price_queries.contains_key(&index),
-            "The host evaluates price questions directly from the observed merchant records"
-        );
-        ensure!(
             (1..=3).contains(&input.citations.len()),
             "Supply one to three exact quotes"
         );
@@ -278,25 +257,16 @@ impl State {
 
     pub(super) fn render(&self) -> (String, bool) {
         let mut complete = true;
-        let header = if self.price_queries.is_empty() {
+        let mut parts = vec![
             "Research evidence · quoted excerpts, not an independent verification of the source"
-        } else {
-            "公开研究证据 · 商家报价记录与原文摘录"
-        };
-        let mut parts = vec![header.to_owned()];
+                .to_owned(),
+        ];
         let order = (0..self.questions.len())
             .filter(|&i| self.parent(i).is_none())
             .flat_map(|i| std::iter::once(i).chain(self.follow_ups(i)));
         for index in order {
             let question = &self.questions[index];
             let follow_up = self.parent(index).is_some();
-            if let Some(query) = self.price_queries.get(&index) {
-                parts.push(format!("**门店报价 · {}**", query.title()));
-                let assessment = query.assess(self.observations.iter());
-                complete &= assessment.supported();
-                parts.extend(assessment.render());
-                continue;
-            }
             if follow_up {
                 parts.push(format!("Follow-up · {}", literal(question)));
             } else {
@@ -310,9 +280,7 @@ impl State {
             if binding.conflicting {
                 complete &= follow_up;
                 parts.push("Unresolved: conflicting excerpts.".into());
-            } else if let Some(gap) =
-                binding.unresolved_gap(sources::requests_verification(question))
-            {
+            } else if let Some(gap) = binding.unresolved_gap() {
                 complete &= follow_up;
                 parts.push(format!("Unresolved: {}", literal(gap)));
                 parts.push("Background excerpts".into());

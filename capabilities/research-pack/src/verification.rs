@@ -5,7 +5,6 @@ impl State {
     pub(super) fn check_assignment(&self, request: Request, urls: Option<&[String]>) -> Result<()> {
         ensure!(
             self.questions.starts_with(&request.questions)
-                && self.price_queries == request.price_queries
                 && self
                     .bindings
                     .iter()

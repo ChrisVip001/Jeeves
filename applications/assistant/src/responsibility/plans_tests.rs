@@ -88,24 +88,34 @@ async fn a_plan_stays_in_review_until_a_human_activates_it() {
 }
 
 #[tokio::test]
-async fn a_private_morning_digest_stays_in_the_duty_history() {
+async fn a_private_digest_stays_in_the_duty_history() {
     let home = tempfile::tempdir().unwrap();
-    let server = test_server(&home).await;
-    sqlx::query("INSERT INTO agent_tasks(id,title,status) VALUES('open','Open morning item','pending'),('done','Finished morning item','done')")
-        .execute(&server.engine.pool)
-        .await
-        .unwrap();
+    let mut server = test_server(&home).await;
+    let mut tools = (*server.host.tools).clone();
+    tools.register_with_effect(
+        jeeves_tools::Tool {
+            name: "fixture_items".into(),
+            description: "Read fixture items".into(),
+            input_schema: json!({"type":"object","additionalProperties":false}),
+            handler: std::sync::Arc::new(|_, _| {
+                Box::pin(async move { Ok(json!({"items":["Open item"]}).to_string()) })
+            }),
+        },
+        jeeves_tools::ToolEffect::Read,
+    );
+    server.host.tools = std::sync::Arc::new(tools);
     let proposal = reviews::tool(
         Box::new(server.clone()),
-        "morning-review".into(),
+        "digest-review".into(),
         "每天早上八点把未完成事项整理成私密草稿。".into(),
     );
     let response = (proposal.handler)(
         server.tool_ctx(crate::workbench::MAIN_SESSION, None, None),
-        json!({"action":"create","id":"private-morning","fields":{"purpose":"Private morning digest","plan":{
+        json!({"action":"create","id":"private-digest","fields":{"purpose":"Private digest","plan":{
             "trigger":{"kind":"cron","expression":"0 8 * * *","timeZone":"Asia/Shanghai"},
-            "action":{"kind":"digest","version":1,"config":{"sources":["openTasks"],
-                "options":{"timeZone":"Asia/Shanghai","calendarWindow":"today","layout":"list"}}},
+            "action":{"kind":"digest","version":1,"config":{
+                "sources":[{"label":"Items","tool":"fixture_items","args":{}}],
+                "options":{"layout":"list"}}},
             "delivery":{"kind":"draft"}}}}),
     )
     .await
@@ -120,7 +130,7 @@ async fn a_private_morning_digest_stays_in_the_duty_history() {
             .is_empty()
     );
     let preview = sample(&server, review.contract, Utc::now()).await.unwrap();
-    assert!(preview.contains("Open morning item") && !preview.contains("Finished morning item"));
+    assert!(preview.contains("Open item"));
     reviews::decide(
         &server,
         ResponsibilityDecision {
@@ -131,7 +141,7 @@ async fn a_private_morning_digest_stays_in_the_duty_history() {
     .await
     .unwrap();
     let due =
-        sqlx::query_scalar("SELECT next_due_ms FROM responsibilities WHERE id='private-morning'")
+        sqlx::query_scalar("SELECT next_due_ms FROM responsibilities WHERE id='private-digest'")
             .fetch_one(&server.engine.pool)
             .await
             .unwrap();
@@ -144,7 +154,7 @@ async fn a_private_morning_digest_stays_in_the_duty_history() {
     let (sink, _rx) = crate::workbench::EventSink::channel();
     worker::process(&server, &sink, &work).await.unwrap();
     tick(&server, at).await.unwrap();
-    let runs = worker::reports(&server, "private-morning")
+    let runs = worker::reports(&server, "private-digest")
         .await
         .unwrap()
         .reports;
@@ -436,7 +446,7 @@ fn digest_review_shows_the_reads_behind_each_label() {
             {"label":"Recent mail","tool":"email_read","args":{"limit":5}},
             {"label":"Calendar","tool":"calendar_list","args":{"limit":10}}
         ],
-        "options":{"timeZone":"Asia/Shanghai","calendarWindow":"today","layout":"list"}
+        "options":{"layout":"list"}
     });
     let adapter = super::action::find(&jeeves_protocol::ResponsibilityAction {
         kind: "digest".into(),
@@ -447,6 +457,26 @@ fn digest_review_shows_the_reads_behind_each_label() {
     let details = (adapter.describe)(&config).unwrap();
     assert!(details.contains(&r#"Recent mail: email_read {"limit":5}"#.into()));
     assert!(details.contains(&r#"Calendar: calendar_list {"limit":10}"#.into()));
+}
+
+#[test]
+fn digest_rejects_hardcoded_named_sources() {
+    let adapter = super::action::find(&jeeves_protocol::ResponsibilityAction {
+        kind: "digest".into(),
+        version: 1,
+        config: json!({}),
+    })
+    .unwrap();
+    for named in ["openTasks", "calendar", "unreadMail"] {
+        let config = json!({
+            "sources": [named],
+            "options": {"layout": "list"}
+        });
+        assert!(
+            (adapter.describe)(&config).is_err(),
+            "named source {named} should be rejected"
+        );
+    }
 }
 
 #[test]

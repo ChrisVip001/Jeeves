@@ -1,6 +1,6 @@
 use crate::Server;
 use jeeves_config::Settings;
-use jeeves_harness::turn_execution::{ResearchLookup, TurnExecutionHost};
+use jeeves_harness::turn_execution::TurnExecutionHost;
 use jeeves_protocol::{
     ContextUsage, ErrorObject, RequestId, TurnStartParams, TurnStartedNotification,
 };
@@ -410,18 +410,6 @@ impl TurnExecutionHost for Server {
 
     fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn> {
         self.host.extension.source_check()
-    }
-
-    fn research_lookup(
-        &self,
-        enabled: bool,
-        message: &str,
-        date: chrono::NaiveDate,
-        tools: &ToolRegistry,
-    ) -> ResearchLookup {
-        self.host
-            .extension
-            .research_lookup(enabled, message, date, tools)
     }
 }
 

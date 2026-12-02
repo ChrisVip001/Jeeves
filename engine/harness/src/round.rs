@@ -1,6 +1,5 @@
 //! Bind the model, authorized registry and recovery boundary before entering the general harness.
 use jeeves_config::Settings;
-use jeeves_kernel::evidence::{WebPreflight, evidence::AnswerGate};
 use jeeves_loop::{
     CheckpointSink, Interrupt, LoopResult, Observer, Resume, Steering, budget::RunLimits,
 };
@@ -30,8 +29,6 @@ pub struct Round {
 
 #[derive(Default)]
 pub struct Reasoning<'a> {
-    pub preflight: Option<WebPreflight>,
-    pub answer: Option<AnswerGate<'a>>,
     pub chat_pack: Option<&'a dyn jeeves_verification::capability::ChatProcedure>,
     pub scope: Option<&'a dyn jeeves_verification::capability::EvidenceScopeService>,
 }
@@ -180,13 +177,7 @@ impl Round {
             steering: self.steering,
             resume: self.resume,
         };
-        let mut result = jeeves_loop::run_observed(
-            turn,
-            reasoning.preflight,
-            reasoning.answer,
-            projection.is_some(),
-        )
-        .await?;
+        let mut result = jeeves_loop::run_observed(turn, projection.is_some()).await?;
         let mut verification = None;
         if let Some(session) = projection {
             let (mut report, complete) = session.render().await;

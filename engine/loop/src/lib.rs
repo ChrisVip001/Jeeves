@@ -29,7 +29,7 @@ use serde_json::Value;
 
 pub mod budget;
 mod dispatch;
-use jeeves_kernel::evidence::{ToolOutcome, WebPreflight, WebTool, evidence};
+use jeeves_kernel::evidence::ToolOutcome;
 pub mod guard;
 mod projection;
 
@@ -389,60 +389,22 @@ fn admitted_exchange(
 }
 
 pub async fn run(turn: Turn<'_>) -> Result<LoopResult> {
-    run_with_evidence(turn, None, None).await
-}
-
-/// Preflight reads use normal admission, checkpointing and observation. An answer
-/// gate is independent of preflight; it can also review model-selected reads.
-pub async fn run_with_evidence(
-    turn: Turn<'_>,
-    preflight: Option<WebPreflight>,
-    gate: Option<evidence::AnswerGate<'_>>,
-) -> Result<LoopResult> {
-    run_observed(turn, preflight, gate, false).await
+    run_observed(turn, false).await
 }
 
 /// An external projector may retain observations and supply the owner-facing answer.
-pub async fn run_observed(
-    mut turn: Turn<'_>,
-    preflight: Option<WebPreflight>,
-    gate: Option<evidence::AnswerGate<'_>>,
-    external_projection: bool,
-) -> Result<LoopResult> {
-    let guarded = gate.is_some() || external_projection;
-    if guarded {
+pub async fn run_observed(mut turn: Turn<'_>, external_projection: bool) -> Result<LoopResult> {
+    if external_projection {
         turn.on_text = None;
     }
-    let mut result = run_inner(turn, preflight, guarded, external_projection).await?;
-    if let Some(gate) = gate {
-        if result.interrupted {
-            result.reply.clear();
-        } else if result.stop_reason != StopReason::UncertainEffect {
-            result.reply = gate(&result.tool_calls);
-        }
-    }
-    Ok(result)
+    run_inner(turn, external_projection, external_projection).await
 }
 
 async fn run_inner(
     turn: Turn<'_>,
-    preflight: Option<WebPreflight>,
     answer_guarded: bool,
     retain_reads_on_provider_error: bool,
 ) -> Result<LoopResult> {
-    let preflight = preflight.filter(|preflight| {
-        turn.resume.is_none()
-            && turn.run_limits.is_none()
-            && turn.operations.gateway.contains(preflight.initial.0.name())
-    });
-    let (mut pending, mut refine, mut follow) = match preflight {
-        Some(WebPreflight {
-            initial,
-            refine,
-            follow,
-        }) => (Some(initial), refine, follow),
-        None => (None, None, None),
-    };
     let round_id = turn
         .resume
         .as_ref()
@@ -622,24 +584,8 @@ async fn run_inner(
         if out_of_tokens {
             schemas.clear();
         }
-        let mut preflight = pending
-            .take()
-            .filter(|_| !out_of_tokens && revisions.is_empty());
-        let preflight_tool = preflight.as_ref().map(|(tool, _)| *tool);
         let mut recovered_overflow = false;
         let sampled = loop {
-            if let Some((tool, input)) = preflight.take() {
-                break Some(jeeves_provider::CreateResponse {
-                    stop_reason: StopReason::ToolUse,
-                    usage: Usage::default(),
-                    content: vec![ContentBlock::ToolUse {
-                        id: format!("preflight-{round_id}-{iteration}"),
-                        name: tool.name().into(),
-                        input,
-                        extra: None,
-                    }],
-                });
-            }
             let mut model_messages = request_messages.clone();
             model_messages.extend(revision_message.iter().cloned());
             if out_of_tokens {
@@ -718,9 +664,7 @@ async fn run_inner(
         usage.cache_creation_input_tokens += response.usage.cache_creation_input_tokens;
         last_observed = response.usage.prompt_size().max(0) as usize;
         sent_len = messages.len();
-        if preflight_tool.is_none()
-            && let Some(notify) = &notify
-        {
+        if let Some(notify) = &notify {
             notify(LoopEvent::Llm {
                 iteration,
                 stop_reason: response.stop_reason,
@@ -1030,21 +974,6 @@ async fn run_inner(
                     duration_ms,
                     web_receipt: receipt,
                 };
-                let source = outcome.source_read();
-                if preflight_tool == Some(WebTool::Search)
-                    && let Some(refine) = refine.take()
-                    && source == evidence::SourceRead::Lead
-                    && turn.operations.search_max > 1
-                {
-                    pending = refine(&output).map(|input| (WebTool::Search, input));
-                }
-                if matches!(source, evidence::SourceRead::Read { .. })
-                    && pending.is_none()
-                    && let Some(next) = follow.as_ref().and_then(|follow| follow(&outcome))
-                {
-                    pending = Some((WebTool::Fetch, next));
-                    follow = None;
-                }
                 tool_calls.push(outcome);
                 let verdict = guard.observe(name, input, &output, success);
                 progressed |= !verdict.is_stall();

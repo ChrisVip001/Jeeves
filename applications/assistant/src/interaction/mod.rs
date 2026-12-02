@@ -200,15 +200,6 @@ async fn execute(
     let started = Instant::now();
     let reply = match route {
         Route::Approval(answer) => decision::answer(server, sink, p, answer).await?,
-        Route::PrivateDraft(text) => jeeves_state::mail_actions::draft_for_interaction(
-            server.pool(),
-            &p.session_id,
-            p.task_id.as_deref(),
-            Some(&p.message_id),
-            text,
-        )
-        .await
-        .map_err(internal)?,
         Route::CapabilityTask(cmd) => {
             if server.resolved().is_none() {
                 return Err(invalid("Configure a model before starting research"));

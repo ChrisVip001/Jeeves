@@ -72,26 +72,6 @@ model, development uses GPT-6.2 Sol / high, and the default configuration stays 
 the opt-in check, run `cargo run -p jeeves-provider --example deepseek_intents -- <home> <profile>`
 from the repository root.
 
-When the person says “Hold off on sending that one. Make it a draft,” the Runtime resolves the draft
-request against the selected task or an explicit human reference. A backward reference may use the
-immediately preceding completed private interaction. If several actions fit, the user chooses an
-action ID. The task ID stays fixed across iPhone and Mac. The send action has its own record. If two
-targets fit, the main chat asks the person to choose using distinguishable subjects or task names.
-Recency alone cannot resolve that choice. Both targets stay untouched until the person answers.
-
-The Runtime verifies task ownership, the action's association with that task, current action state
-and permissions. It applies the change only to a unique, still-valid target. Task progress cannot
-establish whether mail was sent or cancelled. Whether the send can be stopped depends on which
-commits first, the draft change or the sender's claim. The reply reflects the durable action record
-and any acceptance receipt. See the [task mail contract](../configuration.md#calendar-and-email).
-
-After comparing prices from a configured read-only quote source, you can ask Jeeves to watch one
-variant for a fixed number of days. The assignment keeps the source, variant and currency. Jeeves
-checks the price plus shipping hourly. You can open the same item in Work on your phone and
-change the threshold. The first verified total strictly below the current threshold returns to the
-original chat with its source. An equal total, unknown shipping or an expired watch produces no
-alert. Watching a price authorizes no purchase.
-
 **Needs your decision** has the highest notification priority. On iPhone, the person answers in the
 main chat, which routes the reply to the waiting task. When a task reaches **Completed**, Jeeves
 notifies once at normal priority and reports in the originating chat. Routine progress stays quiet
@@ -107,9 +87,9 @@ between agreed milestones. System notifications follow the person's iOS settings
 | Documents (slides, spreadsheets, Markdown) | Task thread with source material | A delivered file the person can open, review and revise |
 | Coding | Task thread and workspace | Changes and tests, with confirmation before merging |
 | Long-running work | Task thread | Approach at kickoff, progress at checkpoints and early notice of risks |
-| Monitoring prices or time | Scheduled or event-driven task | An update when the trigger fires |
-| Compare prices | Main chat or task thread | Options with current prices, availability and sources |
-| Place an order | Task thread with a supported, configured purchase channel | Confirm the item, total and payment method before purchase. A successful order returns a receipt. |
+| Monitoring or recurring checks | Scheduled or event-driven work | An update when the trigger or condition fires |
+| Multi-source comparison | Main chat, task thread, or `records.collect` | Matching records and sources without combining separate entries |
+| Authorized external actions | Task thread with a configured connector or tool | Confirm the exact target, parameters and approval card before execution; a completed action returns its receipt. |
 | Video and creative work | Task thread with materials and previews | The person decides on the subject and publication |
 
 Assignments made in chat, explicitly created tasks and resumed runs share delivery criteria. The
@@ -213,9 +193,9 @@ separately; do not treat one as proof of another.
 | Phase | Exit criterion | Evidence |
 |---|---|---|
 | 1 · Deliver in chat | A screenshot question, a sourced comparison and a previewed one-off approval complete in the composer with zero tasks created. A denial leaves the receiver untouched; a successful tool returning text beginning with `Error:` is recorded as successful. | Passed 2026-11-23. `just smoke-interaction --browser chrome`; all eight `just smoke-recovery` scenarios passed. |
-| 2 · Continue across devices | Replay the Web handoff, change the threshold on iPhone and restart. Assert one task, the same variant and shipping basis, the latest threshold and one notification for the qualifying event. A different Feishu chat or sender cannot continue the assignment. | Passed with `just smoke-price-watch --ios-simulator <UDID>`. 1,660 + 40 shipping produced no alert; 1,659 + 40 produced one sourced receipt in the original chat. |
+| 2 · Continue across devices | Replay the Web handoff, amend an active duty or task on iPhone and restart. Assert one task or duty, the latest constraints and one notification for the qualifying event. A different Feishu chat or sender cannot continue the assignment. | Verified in automated cross-device and recovery regressions. |
 | 3 · Recover, account, verify | Interrupt before dispatch, after dispatch and after settlement. With a lost send receipt, reopen the saved report and reconcile only the send. Two provider usage formats stop at the same budget boundary after restart. After compaction and amendment, later requests carry the new constraint and an early source. Wrong JSON, an unsupported citation and a failing test each keep the delivery open for correction. | Passed 2026-11-23 with `just smoke-runtime-contract`. |
-| 4 · Switch clients and storage | Migrate a copy of existing Mac data, then repeat assignment, approval and delivery across self-hosted and isolated hosted Runtimes. Web and iOS share the conversation; Feishu keeps its origin; Mac acts only on the selected window within its grant. | Passed 2026-11-23. `just check`, `just smoke-account`, `just smoke-interaction --browser chrome`, `just smoke-price-watch --ios-simulator <UDID>`, `just smoke-mac-window`. |
+| 4 · Switch clients and storage | Migrate a copy of existing Mac data, then repeat assignment, approval and delivery across self-hosted and isolated hosted Runtimes. Web and iOS share the conversation; Feishu keeps its origin; Mac acts only on the selected window within its grant. | Passed 2026-11-23. `just check`, `just smoke-account`, `just smoke-interaction --browser chrome`, `just smoke-mac-window`. |
 
 A v24 store migrated to schema 4 and reopened with all gateway accounts, tasks, artifacts,
 completions, verification records and approvals preserved. All 26 historical operations without
@@ -235,15 +215,14 @@ shows the confirmed definition and run history. A new account starts with no rec
 
 **Composition.** A trigger can be an exact time, a delay after approval, an interval, a calendar
 schedule or an event from a signed source. Deterministic actions can render reminders, build a
-digest from approved sources with fixed arguments, verify saved evidence or test structured records.
-The read action calls one enabled read-only tool and returns its structured result as text. A digest
-lists several sources, each an approved read-only tool plus arguments, or the earlier named
-calendar/task/mail sources for compatibility. A record action can test the incoming event, the
-latest signed record within a freshness limit, or a record fetched from an approved read-only tool
-on each run. The review card names the exact tool, arguments, comparison, units or fields, and
-destination. For a digest with several read tools, the card shows each tool and its fixed arguments
-alongside its source label. The `capabilities` result lists every available read tool with its input
-schema.
+digest from approved read-only tools with fixed arguments, verify saved evidence or test structured
+records. The `fetch` action calls one enabled read-only tool and returns its structured result as
+text. A `digest` lists several sources, each an approved read-only tool plus arguments and a label.
+A record action can test the incoming event, the latest signed record within a freshness limit, or a
+record fetched from an approved read-only tool on each run. The review card names the exact tool,
+arguments, comparison, units or fields, and destination. For a digest with several read tools, the
+card shows each tool and its fixed arguments alongside its source label. The `capabilities` result
+lists every available read tool with its input schema.
 
 For a one-time or recurring comparison, `records.collect` reads up to three approved sources in
 parallel. Each source specifies its record array by JSON pointer, the conditions that every match
@@ -272,11 +251,9 @@ leaves a review entry. Run history shows blocked, skipped, dispatched and interr
 Previews perform read-only checks and do not advance clocks or event cursors.
 [Runtime protocol](../protocol.md)
 
-**Upgraded duties.** A weekly research report keeps its verified evidence action, seven-day window
-and authorized URLs; the saved recipient becomes a connector destination. A configured morning
-briefing is paused as a proposed private digest until the owner confirms sources, time and
-destination. A price watch is paused; observations, history, threshold revisions and receipts
-remain, and resuming requires a newly confirmed structured rule.
+**Upgraded duties.** Imported legacy contracts stay paused until the owner reviews and confirms an
+explicit `plan` specifying trigger, approved read tools, structured rules, and delivery destination;
+prior observations, run history, and receipts remain intact.
 
 **Acceptance.** `just eval-responsibility` advances a controlled clock over persisted responsibility
 contracts and reopens the same database across restarts.

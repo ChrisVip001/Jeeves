@@ -80,7 +80,7 @@ mod tests {
             id: "def-invest".into(),
             name: "Investment Analyst".into(),
             strategy: StrategyKind::Hybrid,
-            capability_packs: vec!["investment-research".into()],
+            capability_packs: vec!["custom-pack".into()],
             policy_profile: "enterprise-restricted".into(),
             system_prompt: "Analyze filings strictly.".into(),
         };
@@ -245,7 +245,7 @@ mod tests {
             .run_strategy(
                 "task-hybrid-1",
                 "run-hybrid-1",
-                &["investment-research".into()],
+                &["custom-pack".into()],
                 &hybrid,
                 &MockDispatcher {
                     calls: h_calls.clone(),

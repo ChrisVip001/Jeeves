@@ -185,7 +185,7 @@ mod tests {
                 step_seq: 1,
                 checkpoint: None,
                 observations: vec![],
-                available_packs: vec!["investment-research".into()],
+                available_packs: vec!["custom-pack".into()],
             })
             .unwrap();
         match decision {

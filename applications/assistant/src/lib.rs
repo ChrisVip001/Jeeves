@@ -40,7 +40,6 @@ pub struct Approval<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Route<'a, T> {
     Approval(Approval<'a>),
-    PrivateDraft(&'a str),
     FollowUp(&'a str),
     Conversation { may_delegate: bool },
     CapabilityTask(T),
@@ -99,27 +98,6 @@ impl<'a> Intake<'a> {
         }
         if self.task_id.is_some() && !self.may_dispatch {
             return Err("Sender may not dispatch task work".into());
-        }
-        let text = self.message.trim().trim_end_matches(['。', '.', '!', '！']);
-        let command = [
-            "刚才那个先别发，改成草稿",
-            "先别发，改成草稿",
-            "改成草稿",
-            "hold the send and save a draft",
-            "Hold off on sending that one. Make it a draft",
-        ];
-        if self.may_dispatch
-            && command.iter().any(|cmd| {
-                text == *cmd
-                    || text.strip_suffix(cmd).is_some_and(|prefix| {
-                        prefix.trim().starts_with("mail-") && prefix.split_whitespace().count() == 1
-                    })
-            })
-        {
-            if self.channel {
-                return Err("Use the private main chat to review a mail envelope".into());
-            }
-            return Ok(Route::PrivateDraft(text));
         }
         Ok(self.task_id.map_or(
             Route::Conversation {
@@ -202,5 +180,27 @@ mod tests {
             private.route::<()>(|| None),
             Ok(Route::Conversation { may_delegate: true })
         );
+    }
+
+    #[test]
+    fn natural_language_draft_phrases_route_to_the_conversation_instead_of_keyword_matching() {
+        for phrase in [
+            "刚才那个先别发，改成草稿",
+            "hold the send and save a draft",
+            "Hold off on sending that one. Make it a draft.",
+        ] {
+            let request = Intake {
+                message: phrase,
+                task_id: None,
+                channel: false,
+                attachments: false,
+                may_dispatch: true,
+            };
+            assert_eq!(
+                request.route::<()>(|| None),
+                Ok(Route::Conversation { may_delegate: true }),
+                "{phrase}"
+            );
+        }
     }
 }

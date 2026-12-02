@@ -4,19 +4,16 @@
 use jeeves_state::research::ResearchStore;
 pub mod capability_pack;
 pub mod evidence_scope;
-pub mod lookup;
 pub mod public_research;
 pub mod research;
-mod schedule_lookup;
 use anyhow::{Context, Result, ensure};
 use jeeves_kernel::evidence::{WebReceipt, evidence::SourceRead};
 use jeeves_tools::{Tool, ToolEffect, ToolRegistry, web::WebReadCapture};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 use tokio::sync::Mutex;
 
-mod price;
 mod sources;
 mod state;
 mod verification;
@@ -41,7 +38,6 @@ pub const REGISTRATION: &str = include_str!("../public-research.json");
 
 pub struct Request {
     questions: Vec<String>,
-    price_queries: BTreeMap<usize, price::Query>,
     required_sources: Vec<String>,
 }
 
@@ -74,17 +70,9 @@ pub fn command(message: &str, prefix: &str) -> Option<Result<Request>> {
             questions.iter().all(|q| q.chars().count() <= 500),
             "Each research question must have at most 500 characters"
         );
-        let price_queries: BTreeMap<usize, price::Query> = questions
-            .iter()
-            .enumerate()
-            .filter_map(|(i, line)| {
-                price::Query::parse(line).map(|query| query.map(|query| (i, query)))
-            })
-            .collect::<Result<_>>()?;
-        let required_sources = sources::required(&source_lines, &questions, &price_queries)?;
+        let required_sources = sources::required(&source_lines, &questions)?;
         Ok(Request {
             questions: questions.into_iter().map(str::to_owned).collect(),
-            price_queries,
             required_sources,
         })
     })())
@@ -106,8 +94,6 @@ struct State {
     #[serde(skip, default = "default_quote_limit")]
     quote_limit: usize,
     questions: Vec<String>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    price_queries: BTreeMap<usize, price::Query>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     required_sources: Vec<String>,
     /// Parent question index for model-proposed follow-ups; owner questions have none.
@@ -155,10 +141,8 @@ struct Binding {
 }
 
 impl Binding {
-    fn unresolved_gap(&self, verification_requested: bool) -> Option<&str> {
-        self.gap.as_deref().or(verification_requested.then_some(
-            "The recorded excerpts do not independently verify the requested conclusion.",
-        ))
+    fn unresolved_gap(&self) -> Option<&str> {
+        self.gap.as_deref()
     }
 }
 
@@ -228,7 +212,6 @@ impl Session {
         let request = request?;
         let mut state = State::new(request.questions, durable.is_some());
         state.quote_limit = quote_limit;
-        state.price_queries = request.price_queries;
         state.required_sources = request.required_sources;
         state.limit = state.limit.max(state.required_sources.len() as u32);
         let session = Self {

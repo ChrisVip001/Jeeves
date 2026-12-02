@@ -98,22 +98,39 @@ async fn invalid_contract_is_rejected_before_any_write() {
 }
 
 #[tokio::test]
-async fn reviewed_weekly_contract_needs_a_separate_unexpired_registration() {
+async fn legacy_contract_fields_are_rejected_and_expired_plan_is_not_registered() {
     let home = tempfile::tempdir().unwrap();
     let server = boot(&home, Default::default()).await;
     let now = start();
-    let mut request = contract();
-    request.sources = vec!["  https://example.org/report  ".into()];
-    request.weekly_report = Some(jeeves_protocol::FeishuWeeklyReport {
-        task_id: "  research ".into(),
-        recipient: " group ".into(),
+    let mut legacy = contract();
+    legacy.sources = vec!["https://example.org/report".into()];
+    legacy.weekly_report = Some(jeeves_protocol::FeishuWeeklyReport {
+        task_id: "research".into(),
+        recipient: "group".into(),
     });
-    let reviewed = prepare(request, now).unwrap();
-    let report = reviewed.weekly_report.as_ref().unwrap();
-    assert_eq!(report.recipient, "group");
-    assert_eq!(report.task_id, "research");
-    assert_eq!(reviewed.sources, ["https://example.org/report"]);
-    let stored = register(&server, reviewed.clone(), now + Duration::minutes(5)).await;
+    assert_eq!(
+        prepare(legacy, now).unwrap_err().code,
+        codes::INVALID_PARAMS
+    );
+
+    let mut request: ResponsibilityContract = serde_json::from_value(json!({
+        "id":"research-summary",
+        "purpose":"Prepare the fixture report",
+        "expiresAt":"2030-02-05T12:05:00Z",
+        "budget":{"tokens":200,"tools":2},
+        "plan":{
+            "trigger":{"kind":"cron","expression":"* * * * *","timeZone":"UTC"},
+            "action":{"kind":"verifiedSummary","version":1,"config":{
+                "taskId":"research","sources":["https://example.org/report"],"lookbackDays":7
+            }},
+            "delivery":{"kind":"chat"}
+        }
+    }))
+    .unwrap();
+    let reviewed = prepare(request.clone(), now).unwrap();
+    assert!(reviewed.plan.is_some());
+    request.expires_at = (now + Duration::minutes(4)).to_rfc3339();
+    let stored = register(&server, reviewed, now + Duration::minutes(5)).await;
     assert_eq!(stored.unwrap_err().code, codes::INVALID_PARAMS);
     assert!(
         Responsibilities(&server.engine.pool)
@@ -359,15 +376,30 @@ async fn editing_fences_the_old_clock_and_preserves_each_claimed_revision() {
 #[tokio::test]
 async fn private_digest_previews_do_not_consume_the_chat_delivery() {
     let home = tempfile::tempdir().unwrap();
-    let server = boot(&home, Default::default()).await;
-    let mut p = contract();
-    p.sources = vec!["openTasks".into()];
-    p.digest = Some(
-        serde_json::from_value(
-            json!({"timeZone":"Asia/Shanghai","calendarWindow":"today","layout":"paragraphs"}),
-        )
-        .unwrap(),
+    let mut server = boot(&home, Default::default()).await;
+    let mut tools = (*server.host.tools).clone();
+    tools.register_with_effect(
+        jeeves_tools::Tool {
+            name: "fixture_items".into(),
+            description: "Read fixture items".into(),
+            input_schema: json!({"type":"object","additionalProperties":false}),
+            handler: Arc::new(|_, _| Box::pin(async move { Ok(json!({"items":[]}).to_string()) })),
+        },
+        jeeves_tools::ToolEffect::Read,
     );
+    server.host.tools = Arc::new(tools);
+    let p: ResponsibilityContract = serde_json::from_value(json!({
+        "id":"weekly","purpose":"Prepare the fixture report",
+        "expiresAt":"2030-02-05T12:05:00Z","budget":{"tokens":200,"tools":2},
+        "plan":{
+            "trigger":{"kind":"cron","expression":"* * * * *","timeZone":"Asia/Shanghai"},
+            "action":{"kind":"digest","version":1,"config":{
+                "sources":[{"label":"Items","tool":"fixture_items","args":{}}],
+                "options":{"layout":"paragraphs"}}},
+            "delivery":{"kind":"chat"}
+        }
+    }))
+    .unwrap();
     for _ in 0..2 {
         assert!(
             sample(&server, p.clone(), start())
@@ -384,16 +416,21 @@ async fn private_digest_previews_do_not_consume_the_chat_delivery() {
             .is_empty()
     );
     register(&server, p, start()).await.unwrap();
-    tick(&server, start()).await.unwrap();
-    let w = admission::take(&server.engine.pool, start().timestamp_millis())
+    let due: i64 = sqlx::query_scalar("SELECT next_due_ms FROM responsibilities WHERE id='weekly'")
+        .fetch_one(&server.engine.pool)
+        .await
+        .unwrap();
+    let at = DateTime::from_timestamp_millis(due).unwrap();
+    tick(&server, at).await.unwrap();
+    let w = admission::take(&server.engine.pool, due)
         .await
         .unwrap()
         .unwrap();
     let (sink, _rx) = crate::workbench::EventSink::channel();
     worker::process(&server, &sink, &w).await.unwrap();
-    tick(&server, start()).await.unwrap();
+    tick(&server, at).await.unwrap();
     assert!(
-        admission::take(&server.engine.pool, start().timestamp_millis())
+        admission::take(&server.engine.pool, due)
             .await
             .unwrap()
             .is_none()
@@ -412,19 +449,27 @@ async fn private_digest_previews_do_not_consume_the_chat_delivery() {
 #[tokio::test]
 async fn chat_tool_only_proposes_and_each_human_decision_is_bound_to_a_review() {
     let home = tempfile::tempdir().unwrap();
-    let server = boot(&home, Default::default()).await;
+    let mut server = boot(&home, Default::default()).await;
+    let mut tools = (*server.host.tools).clone();
+    tools.register_with_effect(
+        jeeves_tools::Tool {
+            name: "fixture_items".into(),
+            description: "Read fixture items".into(),
+            input_schema: json!({"type":"object","additionalProperties":false}),
+            handler: Arc::new(|_, _| Box::pin(async move { Ok(json!({"items":[]}).to_string()) })),
+        },
+        jeeves_tools::ToolEffect::Read,
+    );
+    server.host.tools = Arc::new(tools);
     let now = Utc::now();
     let ctx = server.tool_ctx("jeeves-main", None, None);
-    let create = reviews::tool(
-        Box::new(server.clone()),
-        "turn-a".into(),
-        "只看未完成事项".into(),
-    );
+    let create = reviews::tool(Box::new(server.clone()), "turn-a".into(), "只看条目".into());
     let plan = |expression: &str| {
         json!({
             "trigger":{"kind":"cron","expression":expression,"timeZone":"Asia/Shanghai"},
-            "action":{"kind":"digest","version":1,"config":{"sources":["openTasks"],
-                "options":{"timeZone":"Asia/Shanghai","calendarWindow":"today","layout":"list"}}},
+            "action":{"kind":"digest","version":1,"config":{
+                "sources":[{"label":"Items","tool":"fixture_items","args":{}}],
+                "options":{"layout":"list"}}},
             "delivery":{"kind":"chat"}
         })
     };

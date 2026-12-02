@@ -574,66 +574,6 @@ async fn a_turn_start_with_the_same_request_id_runs_once_and_replays() {
 }
 
 #[tokio::test]
-async fn main_chat_resolves_an_email_before_dispatch_and_replays_the_answer() {
-    use jeeves_state::{NewTask, Runs, mail_actions::MailAction};
-    let (_home, server, _) = setup().await;
-    let mut actions = Vec::new();
-    for id in ["alpha", "beta"] {
-        server
-            .engine
-            .tasks
-            .create(NewTask {
-                id,
-                session_id: Some(MAIN_SESSION),
-                title: id,
-                goal_condition: None,
-                goal_draft: None,
-                acceptance_json: "[]",
-                budget_json: "{}",
-                cwd: None,
-                max_rounds: 1,
-                tier: None,
-            })
-            .await
-            .unwrap();
-        Runs::new(server.engine.pool.clone())
-            .start(id, id, None, None)
-            .await
-            .unwrap();
-        actions.push(
-            MailAction::queue(server.engine.pool.clone(), id, "local", "fixture body")
-                .await
-                .unwrap()
-                .0,
-        );
-    }
-    let cmd = "刚才那个先别发，改成草稿";
-    let answers = send(&server, cmd, "choose", None).await.unwrap();
-    assert!(
-        serde_json::to_string(&answers)
-            .unwrap()
-            .contains("Which email")
-    );
-    let reference = format!("查看这个发件动作 {}", actions[1].id);
-    send(&server, &reference, "reference", None).await.unwrap();
-    let msg = cmd.to_string();
-    let answers = send(&server, &msg, "hold", None).await.unwrap();
-    let replay = send(&server, &msg, "hold", None).await.unwrap();
-    assert!(
-        serde_json::to_string(&answers)
-            .unwrap()
-            .contains("fixture body")
-    );
-    assert_eq!(
-        serde_json::to_value(replay).unwrap(),
-        serde_json::to_value(answers).unwrap()
-    );
-    assert!(!actions[1].claim().await.unwrap());
-    assert!(actions[0].claim().await.unwrap());
-    assert_eq!(server.engine.tasks.list(10).await.unwrap().len(), 2);
-}
-
-#[tokio::test]
 async fn completed_tasks_older_than_the_first_page_remain_visible() {
     let (_home, server, _) = setup().await;
     for index in 0..102 {

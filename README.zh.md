@@ -58,7 +58,6 @@ just desktop-open      # 已运行时回到原窗口
 
 - **接续中断的任务**。即使在首次模型路由时重启，也会保留原始委托。如果上次模型请求的用量未知，Jeeves 会请你确认是否继续。[任务执行准入](docs/internals/06-app-server.zh.md#任务执行准入)
 - **对话**：可通过终端、网页驾驶舱或聊天网关使用。[飞书对话和审批卡](docs/guide.zh.md#飞书--lark)
-- **核对航班后给选座建议**：主聊天会区分公开航班匹配和你的订单；未核实座位图时不猜具体座位。[核验依据](docs/internals/04-tools.zh.md#网络)
 - **研究公开来源**时可限定允许读取的页面。长期研究恢复后沿用交办规则，报告中的引文可逐条核对。[公开研究](docs/guide.zh.md#13-公开研究)
 - **使用飞书业务能力**：官方 CLI 配合 `feishu-cli` 技能（`just install-feishu-cli`），复用现有命令执行权限和审批
 - **记忆**：语义事实（FTS5、支持中文）、带日期的情景、过程 Skills，完整回合按用户消息在本地检索（[docs/architecture.zh.md](docs/architecture.zh.md)）

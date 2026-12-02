@@ -4,12 +4,11 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Public research sessions, evidence capture, price constraints and flight source adapters"
+description = "Public research sessions and evidence capture"
 
 [dependencies]
 anyhow.workspace = true
 chrono = { workspace = true, features = ["serde"] }
-deunicode.workspace = true
 jeeves-kernel.workspace = true
 jeeves-protocol.workspace = true
 jeeves-state.workspace = true

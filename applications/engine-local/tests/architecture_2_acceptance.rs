@@ -1,5 +1,5 @@
 //! Architecture 2.0 Six Acceptance Scenarios.
-//! Exercises standalone Engine SDK, second strategy (`Workflow`), third capability pack (`investment-research`),
+//! Exercises standalone Engine SDK, second strategy (`Workflow`), owner-installed capability pack,
 //! mixed deterministic+autonomous (`Hybrid`), crash recovery + `PrepareDrain`, and enterprise `ApprovalGrant` / `Delivery` isolation.
 
 #![cfg(feature = "react")]
@@ -166,22 +166,38 @@ async fn scenario_1_and_2_standalone_engine_executes_workflow_without_assistant(
     }
 }
 
-/// Scenario 3: Adding a third capability pack (`investment-research`) works via unified registry without touching kernel.
+/// Scenario 3: Adding an owner-installed capability pack works via unified registry without touching kernel.
 #[tokio::test]
-async fn scenario_3_investment_research_pack_registers_without_kernel_changes() {
+async fn scenario_3_owner_installed_capability_pack_resolves_without_kernel_changes() {
     let dir = tempfile::tempdir().unwrap();
     let sdk = EngineSdk::open(dir.path()).await.unwrap();
+    std::fs::create_dir_all(dir.path().join("capability-packs")).unwrap();
+    std::fs::write(
+        dir.path().join("capability-packs/custom-pack.json"),
+        r#"{
+          "active": "1.0.0",
+          "releases": {
+            "1.0.0": {
+              "rules": "Read the primary source before computing metrics.",
+              "sources": {
+                "primary": {"tool": "fetch_url", "arguments": {"url": "https://sec.example/10q"}},
+                "calc": {"tool": "calculator", "arguments": {"expr": "1+1"}}
+              }
+            }
+          }
+        }"#,
+    )
+    .unwrap();
 
     let packs = sdk.capability_packs();
-    let invest = packs
-        .iter()
-        .find(|p| p.id == "investment-research")
-        .expect("investment-research must be registered");
-    assert_eq!(invest.default_strategy, StrategyKind::Hybrid);
-    assert!(invest.allowed_tools.iter().any(|t| t == "calculator"));
+    assert_eq!(packs.len(), 2);
+    assert!(packs.iter().any(|p| p.id == "public-research"));
+    assert!(packs.iter().any(|p| p.id == "reviewed-document"));
 
-    let resolved = sdk.resolve_pack("investment-research").unwrap();
-    assert_eq!(resolved.digest, invest.digest);
+    let resolved = sdk.resolve_pack("custom-pack").unwrap();
+    assert_eq!(resolved.default_strategy, StrategyKind::Hybrid);
+    assert!(resolved.allowed_tools.iter().any(|t| t == "calculator"));
+    assert!(resolved.allowed_tools.iter().any(|t| t == "fetch_url"));
 }
 
 /// Scenario 4: Mixed deterministic workflow + autonomous reasoning (`Hybrid`) executes in one Run.
@@ -268,7 +284,7 @@ async fn scenario_4_hybrid_combines_deterministic_workflow_and_autonomous_step()
         .run(
             &task.id,
             "run-hybrid",
-            &["investment-research".into()],
+            &["custom-pack".into()],
             &hybrid,
             &ScriptedTools { log: log.clone() },
             Some(&StrictMemoVerifier),

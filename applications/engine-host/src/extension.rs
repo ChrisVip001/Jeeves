@@ -220,20 +220,6 @@ pub trait EvidenceExtension: Send + Sync {
         None
     }
 
-    fn research_lookup(
-        &self,
-        _enabled: bool,
-        _message: &str,
-        _date: chrono::NaiveDate,
-        _tools: &ToolRegistry,
-    ) -> jeeves_harness::turn_execution::ResearchLookup {
-        jeeves_harness::turn_execution::ResearchLookup {
-            preflight: None,
-            prompt: String::new(),
-            answer: None,
-        }
-    }
-
     fn prepare_task_pack(
         &self,
         _requested: Option<&str>,

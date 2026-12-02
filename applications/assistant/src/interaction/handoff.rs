@@ -121,9 +121,6 @@ pub async fn committed_result(
             let ids: Vec<_> = rows.into_iter().map(|(id, _)| id).collect();
             Ok(Some(format!("Committed task handoff: {}", ids.join(", "))))
         }
-        Some("amend_price") => {
-            Ok(jeeves_state::interactions::amendment_for_operation(server.pool(), &op).await?)
-        }
         _ => Ok(None),
     }
 }
