@@ -21,12 +21,14 @@ DEEPSEEK_API_KEY=... just bench-agents \
 
 用 `--suite coding` 运行原代码任务集，`--suite deep-research` 运行冻结资料包研究，
 `--suite all`（默认）运行两组。研究任务交付 `findings.json`，包含逐项状态、值和原文引文。
-判分器根据原始资料包检查必要证据。两个用例分别考查指定时点的政策适用，以及比率、因果归因和来源追溯。
+判分器根据原始资料包检查必要证据。八题覆盖时点政策、观察性比率和溯源、合同抵扣、试验证据和队列重叠、跨时区事件还原、
+资料中的误导指令、双语验收规则，以及长台账对账。资料包均为虚构，用于评估固定资料范围内的研究能力。
 
 研究模型运行使用 macOS 进程沙箱，只授予临时运行目录、系统工具链、选定 agent 可执行文件与本机模型代理。
 专用 agent 安装的其他运行时文件可重复用 `--research-toolchain <path>` 只读授予。不支持该沙箱的平台会拒绝启动研究运行。
 Jeeves 还通过 `turn/start` 获得精确的本地资料授权与一个产物路径。Runtime 在写入审批前对照授权快照
-核验引文，失败引文最多修复一次。报告单列修复请求以及提供方上报的输入和输出 token。判分器和答案位于 agent 进程外。
+核验引文，失败引文最多修复一次。报告单列修复请求以及提供方上报的输入和输出 token。
+证据覆盖检查在 trace 中标记为 `[Jeeves evidence coverage]`，计入总请求和 token。判分器和答案位于 agent 进程外。
 用 `--jeeves-tool-policy deferred` 可验收通用延迟加载，用 `--jeeves-tool-policy coding` 可验收精简的工作区工具表。用同一模型和相同编码任务对比 `eager` 与 `coding`。
 用 `--jeeves-foreground-timeout SECONDS` 可测试更短的前台命令时限。
 

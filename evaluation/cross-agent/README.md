@@ -24,8 +24,10 @@ checker independently. `acceptance.jsonl` records private check timings outside 
 Use `--suite coding` for the original coding set, `--suite deep-research` for frozen source
 packets, or `--suite all` (default) for both. A research task delivers `findings.json` with claim
 status, value and verbatim evidence. The checker verifies the required evidence against the
-original packet. The two cases cover applying policy as of a cutoff and auditing rates, causal
-attribution and source provenance.
+original packet. The eight cases cover policy at a cutoff, observational rates and provenance,
+contract credits, trial evidence and cohort overlap, time-zone reconciliation, misleading source
+instructions, bilingual acceptance rules, and long-ledger reconciliation. The fictional packets
+measure research on a fixed corpus.
 
 Deep Research model runs use the macOS process sandbox, granting the temporary run directory,
 system toolchain, selected agent executable and local model proxy. Additional runtime files
@@ -35,6 +37,8 @@ Jeeves also receives exact local source grants and one permitted result path via
 The Runtime checks each finding's quotation against the authorized snapshot before asking for
 write approval. A single repair request may replace failed quotations. The report counts those
 requests and their provider-reported input and output usage separately.
+Evidence coverage requests carry the `[Jeeves evidence coverage]` marker in their trace
+and are included in overall request and token counts.
 The checker and its answers run outside the agent process. Use `--jeeves-tool-policy deferred`
 to exercise general deferred visibility, or `--jeeves-tool-policy coding` for the compact workspace
 tool table. Compare `eager` and `coding` on the same coding tasks with the same model.

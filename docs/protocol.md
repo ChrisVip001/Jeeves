@@ -129,8 +129,10 @@ metadata. `TurnMeta.routeReason` (optional) says how the model was chosen this t
 
 An owner can send `localSourceScope: {sourcePaths, outputPath?}` with an absolute `cwd` on
 `turn/start` or `interaction/start`. On Unix hosts, the turn snapshots 1–64 selected relative
-UTF-8 text files (50,000 bytes per file and 512 KiB total), refusing links. The model sees only
-the current request and scoped file tools. An optional result can be written to one plain
+UTF-8 text files (512 KiB total), refusing links. The model sees only the current request and
+scoped file tools. For long sources, scoped `read_file` can page through the frozen text using
+`offset` and `limit`, or find lines containing a case-sensitive literal with `query`.
+An optional result can be written to one plain
 filename in `cwd`, subject to the session approval policy and the file-write setting. Channels,
 task follow-ups, and attachments cannot use this scope. Interrupted scoped turns stop for
 review. A new turn requires an explicit source scope.
@@ -141,6 +143,11 @@ entries. The Runtime checks every quote against the selected snapshot, treating 
 as a space. It may request one repair for failed quotes, using only the cited snapshots. Claim
 values, source paths and verified quotes are preserved. An unverified result is withheld before
 write approval. The repaired result follows the same approval policy.
+
+A bounded evidence coverage review can reuse verified citations from the draft for related
+claims, or mark a confirmed null as unverified when the user's requested format calls for it.
+The review sees the request and verified excerpts. It keeps claim values and existing citations
+intact. If the review is unavailable, verbatim verification and write approval still apply.
 
 The optional `latestDelivery` on `task/artifacts` identifies the most recent terminal run and its recorded status, time and summary, including while a revision is running. In `latestDelivery` and the corresponding `session/messages` completion notice, `approvalDecisions` lists each recorded request ID, tool and outcome in decision order for that run. An empty list means no decisions were logged. An absent field means the run could not be identified. The worker’s reply remains available separately. An artifact’s optional `writtenText` is the complete text recorded at the write. A later partial edit clears it.
 

@@ -186,6 +186,7 @@ impl Round {
                 registry,
                 output_ceiling,
                 settings.context_window,
+                turn.user_message.clone(),
             )
         });
         let mut result = jeeves_loop::run_observed(

@@ -1206,3 +1206,67 @@ async fn local_source_view_reads_only_the_frozen_exact_paths() {
             .contains("outside the owner's local source scope")
     );
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn local_source_view_can_find_evidence_in_a_large_authorized_snapshot() {
+    use crate::source_scope::LocalSources;
+
+    let directory = tempfile::tempdir().unwrap();
+    let work = directory.path();
+    let source = work.join("ledger.csv");
+    let row = "UNRELATED,2026-02,warehouse,40\n";
+    let prefix = row.repeat(crate::fs::READ_MAX_BYTES / row.len() + 1);
+    let evidence = "TARGET,2026-09,warehouse,72";
+    std::fs::write(&source, format!("{prefix}{evidence}\n")).unwrap();
+    let scope = jeeves_protocol::LocalSourceScope {
+        source_paths: vec!["ledger.csv".into()],
+        output_path: None,
+        verify_quotes: None,
+    };
+    let sources = LocalSources::bind(work, &scope).unwrap();
+    std::fs::write(&source, "live bytes have changed").unwrap();
+    let view = sources.tools(&handlers::build_default()).unwrap();
+    let ctx = ctx().await;
+    let first = view
+        .execute(ctx.clone(), "read_file", json!({"path":"ledger.csv"}))
+        .await;
+    assert!(
+        first.contains("offset=") && !first.contains(evidence),
+        "{first}"
+    );
+    let found = view
+        .execute(
+            ctx.clone(),
+            "read_file",
+            json!({"path":"ledger.csv", "query":"TARGET"}),
+        )
+        .await;
+    assert!(
+        found.contains(evidence) && !found.contains("UNRELATED"),
+        "{found}"
+    );
+    let last = prefix.lines().count() + 1;
+    let page = view
+        .execute(
+            ctx.clone(),
+            "read_file",
+            json!({"path":"ledger.csv","offset":last,"limit":1}),
+        )
+        .await;
+    assert!(
+        page.contains(evidence) && !page.contains("UNRELATED"),
+        "{page}"
+    );
+    let ungranted = view
+        .execute(
+            ctx,
+            "read_file",
+            json!({"path":"private.csv","query":"TARGET"}),
+        )
+        .await;
+    assert!(
+        ungranted.contains("outside the owner's local source scope"),
+        "{ungranted}"
+    );
+}

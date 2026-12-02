@@ -7,7 +7,7 @@ const REPAIR: &str = r#"{"0":["North,before,200,12","South,before,150,9"]}"#;
 
 async fn run(
     content: serde_json::Value,
-    repair: Option<&str>,
+    reviews: &[&str],
     approved: bool,
 ) -> (Option<serde_json::Value>, Vec<String>, Arc<Mock>) {
     let (_home, server, _) = setup_with_settings(jeeves_config::Settings {
@@ -28,7 +28,7 @@ async fn run(
             "path":"findings.json", "content":content.to_string()
         }),
     )];
-    replies.extend(repair.map(Mock::text));
+    replies.extend(reviews.iter().map(|review| Mock::text(review)));
     replies.push(Mock::text("Done"));
     let model = Arc::new(Mock::new(replies));
     server.install_provider(Resolved {
@@ -98,7 +98,7 @@ async fn local_quote_repair_precedes_approval_and_changes_only_failed_quotes() {
         {"source":"method.txt","quote":"cite measured results"},
     ]);
     for approved in [true, false] {
-        let (output, previews, model) = run(draft.clone(), Some(REPAIR), approved).await;
+        let (output, previews, model) = run(draft.clone(), &[REPAIR], approved).await;
         let [preview] = previews.as_slice() else {
             panic!("expected one approval: {previews:?}")
         };
@@ -142,21 +142,57 @@ async fn local_quote_repair_precedes_approval_and_changes_only_failed_quotes() {
 #[tokio::test]
 async fn quote_repair_is_used_only_when_the_authorized_quote_needs_it() {
     let (output, approval, model) =
-        run(findings("packet.csv", "North,before,200,12"), None, true).await;
+        run(findings("packet.csv", "North,before,200,12"), &[], true).await;
     assert!(output.is_some());
     assert_eq!(approval.len(), 1);
     assert_eq!(model.received.lock().unwrap().len(), 2);
 
-    let (output, approval, model) = run(findings("../private.csv", "unknown"), None, true).await;
+    let (output, approval, model) = run(findings("../private.csv", "unknown"), &[], true).await;
     assert!(output.is_none() && approval.is_empty());
     assert_eq!(model.received.lock().unwrap().len(), 1);
 
     let (output, approval, model) = run(
         findings("packet.csv", "joined or invented"),
-        Some(r#"{"0":["still invented"]}"#),
+        &[r#"{"0":["still invented"]}"#],
         true,
     )
     .await;
     assert!(output.is_none() && approval.is_empty());
     assert_eq!(model.received.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn local_evidence_review_reuses_verified_citations_and_previews_the_exact_delivery() {
+    let mut draft = findings("packet.csv", "North,before,200,12");
+    draft["change"] = json!({"status":"confirmed","value":-4,"evidence":[
+        {"source":"packet.csv","quote":"North,after,200,8"}]});
+    draft["pending"] = json!({"status":"confirmed","value":null,"evidence":[
+        {"source":"method.txt","quote":"cite measured results"}]});
+    let mut expected = draft.clone();
+    expected["change"]["evidence"]
+        .as_array_mut()
+        .unwrap()
+        .push(draft["count"]["evidence"][0].clone());
+    expected["pending"]["status"] = json!("not_verified");
+    let review = r#"{"addEvidence":{"change":[["count",0]]},"markNotVerified":["pending"]}"#;
+    for approved in [true, false] {
+        let (output, approvals, model) = run(draft.clone(), &[review], approved).await;
+        assert_eq!(output, approved.then(|| expected.clone()));
+        assert_eq!(approvals.len(), 1);
+        assert!(approvals[0].contains("not_verified"));
+        let calls = model.received.lock().unwrap();
+        assert_eq!(calls.len(), 3);
+        assert!(
+            calls[1]
+                .system
+                .as_deref()
+                .unwrap()
+                .contains("Jeeves evidence coverage")
+        );
+        assert!(!calls[1].messages[0].text().contains("South,before,150,9"));
+    }
+    let invalid = r#"{"addEvidence":{"change":[["count",19]]},"markNotVerified":["pending"]}"#;
+    let (output, approvals, _) = run(draft.clone(), &[invalid], true).await;
+    assert_eq!(output, Some(draft));
+    assert_eq!(approvals.len(), 1);
 }

@@ -433,7 +433,7 @@ def run_hermes(task: str, work: Path, scratch: Path, model: Model, timeout: floa
         model.sandbox.allow_private_service(private_origin)
     argv = [
         "hermes", "chat", "--safe-mode", "--yolo", "--oneshot", "--format", "stream-json",
-        "--provider", "custom", "--base-url", model.base_url, "--api-key", env[model.key_env],
+        "--provider", "custom", "--base-url", model.base_url, f"--api-key={env[model.key_env]}",
         "--model", model.model, "--query", task,
     ]
     start = time.monotonic()
