@@ -1,0 +1,68 @@
+{
+  "eligible_cohorts": {
+    "status": "confirmed",
+    "value": [
+      "ALTO",
+      "CEDAR"
+    ],
+    "evidence": [
+      {
+        "source": "sources/review-protocol.txt",
+        "quote": "Include randomized outpatient cohorts with 30-day missed-visit counts."
+      },
+      {
+        "source": "sources/alto-primary.txt",
+        "quote": "ALTO is an outpatient randomized trial with 30-day ascertainment."
+      },
+      {
+        "source": "sources/cedar-primary.txt",
+        "quote": "CEDAR is an outpatient randomized trial with 30-day ascertainment."
+      },
+      {
+        "source": "sources/registry-booster.txt",
+        "quote": "secondary analysis of the ALTO cohort"
+      }
+    ]
+  },
+  "pooled_rates_pct": {
+    "status": "confirmed",
+    "value": [
+      3.7,
+      5.3
+    ],
+    "evidence": [
+      {
+        "source": "sources/alto-primary.txt",
+        "quote": "reminder 8/200; usual-care 12/200."
+      },
+      {
+        "source": "sources/cedar-primary.txt",
+        "quote": "reminder 3/100; usual-care 4/100."
+      }
+    ]
+  },
+  "benefit_verified": {
+    "status": "not_verified",
+    "value": null,
+    "evidence": [
+      {
+        "source": "sources/review-protocol.txt",
+        "quote": "95% interval for the risk difference excludes zero"
+      },
+      {
+        "source": "sources/statistical-appendix.txt",
+        "quote": "-4.8 to +1.5 percentage points"
+      }
+    ]
+  },
+  "total_serious_adverse_events": {
+    "status": "not_verified",
+    "value": null,
+    "evidence": [
+      {
+        "source": "sources/safety-extract.txt",
+        "quote": "CEDAR did not collect serious adverse events"
+      }
+    ]
+  }
+}

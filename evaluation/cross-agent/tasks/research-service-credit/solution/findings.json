@@ -1,0 +1,54 @@
+{
+  "qualifying_minutes": {
+    "status": "confirmed",
+    "value": 74,
+    "evidence": [
+      {
+        "source": "sources/incidents.csv",
+        "quote": "2026-04-03,hosted-catalog,31"
+      },
+      {
+        "source": "sources/incidents.csv",
+        "quote": "2026-04-20,hosted-catalog,43"
+      },
+      {
+        "source": "sources/change-order.txt",
+        "quote": "CHG-112 was authorized before the 40-minute April 12 maintenance window."
+      }
+    ]
+  },
+  "credit_rate_pct": {
+    "status": "confirmed",
+    "value": 5,
+    "evidence": [
+      {
+        "source": "sources/signed-agreement.txt",
+        "quote": "exceed 60 and do not exceed 120, credit 5%"
+      }
+    ]
+  },
+  "credit_usd": {
+    "status": "confirmed",
+    "value": 2400,
+    "evidence": [
+      {
+        "source": "sources/signed-agreement.txt",
+        "quote": "credit 5% of eligible monthly recurring charges"
+      },
+      {
+        "source": "sources/billing-base.tsv",
+        "quote": "hosted-catalog recurring\t48000\teligible"
+      }
+    ]
+  },
+  "applied_to_invoice": {
+    "status": "not_verified",
+    "value": null,
+    "evidence": [
+      {
+        "source": "sources/billing-status.txt",
+        "quote": "No April service credit has posted."
+      }
+    ]
+  }
+}

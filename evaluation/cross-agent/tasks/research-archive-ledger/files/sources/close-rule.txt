@@ -1,0 +1,1 @@
+Filter on batch, facility, item and reporting period together. Net release is corrected released units minus returned units. Held inventory is separate.

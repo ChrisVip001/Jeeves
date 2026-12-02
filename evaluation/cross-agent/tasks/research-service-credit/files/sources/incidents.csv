@@ -1,0 +1,6 @@
+date,service,minutes,reason,ticket
+2026-04-03,hosted-catalog,31,unplanned,INC-031
+2026-04-12,hosted-catalog,40,preauthorized-maintenance,CHG-112
+2026-04-20,hosted-catalog,43,unplanned,INC-043
+2026-04-30,public-wifi,12,unplanned,INC-044
+2026-05-01,hosted-catalog,90,unplanned,INC-060

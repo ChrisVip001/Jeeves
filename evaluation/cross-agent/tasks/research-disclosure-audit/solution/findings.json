@@ -1,0 +1,46 @@
+{
+  "tested_region": {
+    "status": "confirmed",
+    "value": "NW",
+    "evidence": [
+      {
+        "source": "sources/audit-scope.txt",
+        "quote": "Independent fieldwork covered region NW only."
+      }
+    ]
+  },
+  "open_high_findings": {
+    "status": "confirmed",
+    "value": 2,
+    "evidence": [
+      {
+        "source": "sources/signed-correction.txt",
+        "quote": "There are 2 open high-severity findings in NW."
+      }
+    ]
+  },
+  "all_regions_cleared": {
+    "status": "not_verified",
+    "value": null,
+    "evidence": [
+      {
+        "source": "sources/clearance-rule.txt",
+        "quote": "requires evidence for NW, SE and CT"
+      },
+      {
+        "source": "sources/audit-scope.txt",
+        "quote": "SE and CT were outside the engagement."
+      }
+    ]
+  },
+  "notice_sent_utc": {
+    "status": "not_verified",
+    "value": null,
+    "evidence": [
+      {
+        "source": "sources/dispatch-register.txt",
+        "quote": "No sent receipt exists for the correction notice at the review cutoff."
+      }
+    ]
+  }
+}

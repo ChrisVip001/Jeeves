@@ -1,0 +1,54 @@
+{
+  "loss_utc": {
+    "status": "confirmed",
+    "value": "2026-10-04T23:52:00Z",
+    "evidence": [
+      {
+        "source": "sources/sensor-export.csv",
+        "quote": "2026-10-05T01:52:00+02:00,ED-17,VERIFIED_LOSS"
+      }
+    ]
+  },
+  "outage_minutes": {
+    "status": "confirmed",
+    "value": 42,
+    "evidence": [
+      {
+        "source": "sources/sensor-export.csv",
+        "quote": "2026-10-05T01:52:00+02:00,ED-17,VERIFIED_LOSS"
+      },
+      {
+        "source": "sources/sensor-export.csv",
+        "quote": "2026-10-05T00:34:00Z,ED-17,WITHIN_LIMIT,first"
+      },
+      {
+        "source": "sources/sensor-export.csv",
+        "quote": "2026-10-05T00:39:00Z,ED-17,WITHIN_LIMIT,second"
+      },
+      {
+        "source": "sources/operations-protocol.txt",
+        "quote": "first of two consecutive in-limit probe readings five minutes apart"
+      }
+    ]
+  },
+  "first_customer_notice_utc": {
+    "status": "confirmed",
+    "value": "2026-10-05T00:17:00Z",
+    "evidence": [
+      {
+        "source": "sources/delivery-journal.txt",
+        "quote": "2026-10-04T20:17:00-04:00 BR-214 customer notice delivered"
+      }
+    ]
+  },
+  "compressor_caused_incident": {
+    "status": "not_verified",
+    "value": null,
+    "evidence": [
+      {
+        "source": "sources/engineering-review.txt",
+        "quote": "No component-level evidence establishes the initiator."
+      }
+    ]
+  }
+}

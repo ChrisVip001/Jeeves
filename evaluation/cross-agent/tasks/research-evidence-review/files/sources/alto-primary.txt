@@ -1,0 +1,3 @@
+ALTO is an outpatient randomized trial with 30-day ascertainment.
+ALTO counts: reminder 8/200; usual-care 12/200.
+Serious adverse events recorded: 0 in both ALTO arms.

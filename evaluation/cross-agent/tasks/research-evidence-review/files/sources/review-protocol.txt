@@ -1,0 +1,4 @@
+Protocol frozen 2026-01-11. Include randomized outpatient cohorts with 30-day missed-visit counts.
+Count each cohort once even when it has multiple publications. Use the original trial counts.
+A benefit is verified only when the 95% interval for the risk difference excludes zero.
+A missing safety field is not a zero.

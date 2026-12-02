@@ -1,0 +1,2 @@
+2026-11-10, auditor signature KD-3. This correction replaces table 2 in the unsigned draft.
+There are 2 open high-severity findings in NW. The other 3 original high findings were closed with evidence.

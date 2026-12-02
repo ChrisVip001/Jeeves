@@ -1,0 +1,4 @@
+line	service	amount_usd	creditability
+1	hosted-catalog recurring	48000	eligible
+2	hosted-catalog setup	12000	ineligible
+3	public-wifi recurring	6000	ineligible

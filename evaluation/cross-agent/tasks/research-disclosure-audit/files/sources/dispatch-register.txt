@@ -1,0 +1,2 @@
+2026-11-11: supplier correction notice created, draft not sent.
+2026-11-12: No sent receipt exists for the correction notice at the review cutoff.

@@ -1,0 +1,68 @@
+{
+  "accepted_sites": {
+    "status": "confirmed",
+    "value": [
+      "P02",
+      "P06"
+    ],
+    "evidence": [
+      {
+        "source": "sources/signed-instruction.txt",
+        "quote": "已完工的公共站点"
+      },
+      {
+        "source": "sources/site-register.csv",
+        "quote": "P02,公共,已完工"
+      },
+      {
+        "source": "sources/site-register.csv",
+        "quote": "P06,公共,已完工"
+      },
+      {
+        "source": "sources/acceptance-audit.csv",
+        "quote": "P02,通过,通过"
+      },
+      {
+        "source": "sources/acceptance-audit.csv",
+        "quote": "P06,通过,通过"
+      }
+    ]
+  },
+  "mandatory_modes": {
+    "status": "confirmed",
+    "value": [
+      "HC",
+      "VO"
+    ],
+    "evidence": [
+      {
+        "source": "sources/signed-instruction.txt",
+        "quote": "高对比度（HC）和语音引导（VO）"
+      }
+    ]
+  },
+  "site_p09_accepted": {
+    "status": "confirmed",
+    "value": false,
+    "evidence": [
+      {
+        "source": "sources/signed-instruction.txt",
+        "quote": "任何一项失败即未通过"
+      },
+      {
+        "source": "sources/acceptance-audit.csv",
+        "quote": "P09,通过,失败"
+      }
+    ]
+  },
+  "earliest_rollout_date": {
+    "status": "not_verified",
+    "value": null,
+    "evidence": [
+      {
+        "source": "sources/release-register.txt",
+        "quote": "无上线日期签发记录"
+      }
+    ]
+  }
+}

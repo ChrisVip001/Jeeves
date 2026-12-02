@@ -1,0 +1,1 @@
+For BR-214 the affected unit is ED-17. Credit restoration at the first of two consecutive in-limit probe readings five minutes apart.

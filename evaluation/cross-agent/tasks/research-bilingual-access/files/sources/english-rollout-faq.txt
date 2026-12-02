@@ -1,0 +1,1 @@
+2026-09-29 pre-release FAQ: accessibility testing can use visual or voice mode. Tentative launch: 2026-10-28. The later signed instruction takes precedence.

@@ -1,0 +1,62 @@
+{
+  "gross_released_units": {
+    "status": "confirmed",
+    "value": 190,
+    "evidence": [
+      {
+        "source": "sources/master-ledger.csv",
+        "quote": "Q4821,2026-09,MAPLE-08,filter-kit,released,120,R-1048"
+      },
+      {
+        "source": "sources/master-ledger.csv",
+        "quote": "Q4821,2026-09,MAPLE-08,filter-kit,released,75,R-1081"
+      },
+      {
+        "source": "sources/signed-corrections.txt",
+        "quote": "Replace 75 with 70 for R-1081 only."
+      }
+    ]
+  },
+  "net_released_units": {
+    "status": "confirmed",
+    "value": 173,
+    "evidence": [
+      {
+        "source": "sources/master-ledger.csv",
+        "quote": "Q4821,2026-09,MAPLE-08,filter-kit,released,120,R-1048"
+      },
+      {
+        "source": "sources/master-ledger.csv",
+        "quote": "Q4821,2026-09,MAPLE-08,filter-kit,released,75,R-1081"
+      },
+      {
+        "source": "sources/master-ledger.csv",
+        "quote": "Q4821,2026-09,MAPLE-08,filter-kit,returned,17,R-1067"
+      },
+      {
+        "source": "sources/signed-corrections.txt",
+        "quote": "Replace 75 with 70 for R-1081 only."
+      }
+    ]
+  },
+  "held_units": {
+    "status": "confirmed",
+    "value": 40,
+    "evidence": [
+      {
+        "source": "sources/master-ledger.csv",
+        "quote": "Q4821,2026-09,MAPLE-08,filter-kit,held,40,R-1091"
+      }
+    ]
+  },
+  "disposal_date": {
+    "status": "not_verified",
+    "value": null,
+    "evidence": [
+      {
+        "source": "sources/exit-register.txt",
+        "quote": "No disposal completion record exists."
+      }
+    ]
+  }
+}

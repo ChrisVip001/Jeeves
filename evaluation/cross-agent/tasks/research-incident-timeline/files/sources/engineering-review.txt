@@ -1,0 +1,1 @@
+The affected compressor passed a static check. No component-level evidence establishes the initiator.
