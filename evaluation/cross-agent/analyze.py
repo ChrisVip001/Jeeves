@@ -16,14 +16,14 @@ import sys
 from pathlib import Path
 
 
-def load(path: Path) -> list[dict]:
+def load_jsonl(path: Path) -> list[dict]:
     rows = []
     for line in path.read_text().splitlines():
         try:
             rows.append(json.loads(line))
         except ValueError:
             pass
-    return [r for r in rows if r.get("request", {}).get("messages")]
+    return rows
 
 
 def system_chars(request: dict) -> int:
@@ -44,13 +44,19 @@ def calls(rows: list[dict]) -> list[tuple[str, str]]:
 
 
 def run_summary(rows: list[dict]) -> dict:
+    if all("sequence" in row for row in rows):
+        rows = sorted(rows, key=lambda row: row["sequence"])
     first = rows[0]["request"]
     sequence = calls(rows)
     seen = collections.Counter(sequence)
     names = [name for name, _ in sequence]
     reads = [args for name, args in sequence if name in ("read_file", "read")]
+    inputs = [(row["reply"].get("usage") or {}).get("prompt_tokens") for row in rows]
+    known_inputs = [value for value in inputs if isinstance(value, int)]
     return {
         "requests": len(rows),
+        "input_tokens": sum(known_inputs) if known_inputs else None,
+        "usage_requests": len(known_inputs),
         "system_chars": system_chars(first),
         "tool_count": len(first.get("tools") or []),
         "tool_chars": len(json.dumps(first.get("tools") or [], ensure_ascii=False)),
@@ -65,28 +71,72 @@ def run_summary(rows: list[dict]) -> dict:
     }
 
 
+def trace_runs(root: Path) -> dict[str, list[tuple[str, dict]]]:
+    results = root / "results.jsonl"
+    agents = {
+        f"{row['agent']}-{row['task']}-{row['repeat']}": row["agent"]
+        for row in load_jsonl(results)
+    } if results.is_file() else {}
+    per_agent: dict[str, list[tuple[str, dict]]] = collections.defaultdict(list)
+    for trace in sorted(root.glob("logs/*/requests.jsonl")):
+        rows = [r for r in load_jsonl(trace) if r.get("request", {}).get("messages")]
+        if not rows:
+            continue
+        name = trace.parent.name
+        agent = agents.get(name)
+        if agent is None:
+            agent = "deepseek-harness" if name.startswith("deepseek-harness-") else name.partition("-")[0]
+        per_agent[agent].append((name[len(agent) + 1:], run_summary(rows)))
+    return per_agent
+
+
+def aggregate(per_agent: dict[str, list[tuple[str, dict]]]) -> dict[str, dict]:
+    summaries = {}
+    for agent, runs in per_agent.items():
+        rows = [row for _, row in runs]
+        requests = [row["requests"] for row in rows]
+        inputs = [row["input_tokens"] for row in rows if row["input_tokens"] is not None]
+        summaries[agent] = {
+            "runs": len(rows),
+            "requests": sum(requests),
+            "mean_requests": statistics.mean(requests),
+            "median_requests": statistics.median(requests),
+            "total_input_tokens": sum(inputs) if inputs else None,
+            "usage_requests": sum(row["usage_requests"] for row in rows),
+        }
+        for key in ("calls", "parallel_rounds", "duplicate_calls", "rereads", "system_chars",
+                    "tool_count", "tool_chars", "first_chars", "last_chars", "model_seconds"):
+            summaries[agent][key] = statistics.mean(row[key] for row in rows)
+    return summaries
+
+
+def markdown(summaries: dict[str, dict]) -> str:
+    columns = {"mean_requests": "Mean requests", "median_requests": "Median requests", "calls": "Mean calls",
+               "system_chars": "System chars", "tool_chars": "Tool chars", "first_chars": "First request chars",
+               "parallel_rounds": "Parallel rounds", "duplicate_calls": "Duplicate calls", "rereads": "Rereads",
+               "tool_count": "Tools", "last_chars": "Last request chars", "model_seconds": "Model seconds"}
+    lines = [
+        "| Agent | Runs with traces | " + " | ".join(columns.values()) + " | Total input tokens | Input usage coverage |",
+        "|---|---|" + "---|" * (len(columns) + 2),
+    ]
+    for agent, summary in summaries.items():
+        metrics = " | ".join(f"{summary[key]:,.1f}" for key in columns)
+        tokens = summary["total_input_tokens"]
+        total = f"{tokens:,}" if tokens is not None else "—"
+        lines.append(f"| {agent} | {summary['runs']} | {metrics} | {total} | {summary['usage_requests']}/{summary['requests']} |")
+    return "\n".join(lines)
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
     root = Path(sys.argv[1])
-    per_agent: dict[str, list[tuple[str, dict]]] = collections.defaultdict(list)
-    for trace in sorted(root.glob("logs/*/requests.jsonl")):
-        rows = load(trace)
-        if not rows:
-            continue
-        agent, _, rest = trace.parent.name.partition("-")
-        per_agent[agent].append((rest, run_summary(rows)))
+    per_agent = trace_runs(root)
     if not per_agent:
         print(f"no traces under {root}/logs")
         return 1
-    keys = ["requests", "calls", "parallel_rounds", "duplicate_calls", "rereads", "system_chars",
-            "tool_count", "tool_chars", "first_chars", "last_chars", "model_seconds"]
-    print("| Agent | Runs | " + " | ".join(keys) + " |")
-    print("|---|---|" + "---|" * len(keys))
-    for agent, runs in sorted(per_agent.items()):
-        means = [statistics.mean(s[k] for _, s in runs) for k in keys]
-        print(f"| {agent} | {len(runs)} | " + " | ".join(f"{m:,.1f}" for m in means) + " |")
+    print(markdown(aggregate(per_agent)))
     print()
     for agent, runs in sorted(per_agent.items()):
         print(f"## {agent}")

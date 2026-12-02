@@ -1,0 +1,4 @@
+Orchard Transit | South depot memo | 2026-10-04
+Nine dispatches were missed in each period at the South depot.
+The South manager notes that the raw count did not fall, and asks the evaluation team to account for different dispatch volumes.
+This is an interpretation of the dispatch dashboard, whose full export appears in the source packet.

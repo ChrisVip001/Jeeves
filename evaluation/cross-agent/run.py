@@ -1,4 +1,4 @@
-"""Cross-agent benchmark: run the same tasks through Jeeves, opencode and pi on the same model.
+"""Run the same tasks through five coding agents on the same model.
 
 Each run copies a task's `files/` into a fresh directory (then runs its `setup.sh` there, if any),
 hands `prompt.md` to one agent, then runs the task's `check.sh` in that directory. The check lives outside the work directory, so the agent
@@ -30,10 +30,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import adapters  # noqa: E402
+import analyze  # noqa: E402
 from trace_proxy import TraceProxy  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-AGENTS = {"jeeves": adapters.run_jeeves, "opencode": adapters.run_opencode, "pi": adapters.run_pi}
+AGENTS = {
+    "jeeves": adapters.run_jeeves,
+    "opencode": adapters.run_opencode,
+    "hermes": adapters.run_hermes,
+    "deepseek-harness": adapters.run_deepseek_harness,
+    "pi": adapters.run_pi,
+}
 
 
 def main() -> int:
@@ -41,10 +48,11 @@ def main() -> int:
     parser.add_argument("--base-url", help="OpenAI-compatible endpoint shared by all agents")
     parser.add_argument("--model")
     parser.add_argument("--key-env", help="name of the env var holding the API key")
+    parser.add_argument("--suite", choices=["coding", "deep-research", "all"], default="all")
     parser.add_argument("--level", choices=["basic", "hard", "all"], default="all")
     parser.add_argument("--self-test", action="store_true", help="validate the tasks' checks, run no agent")
     parser.add_argument("--context-window", type=int, default=128000)
-    parser.add_argument("--agents", default="jeeves,opencode,pi")
+    parser.add_argument("--agents", default=",".join(AGENTS))
     parser.add_argument("--tasks", default="", help="comma-separated task names (default: all)")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--timeout", type=float, default=900, help="seconds per run")
@@ -55,27 +63,32 @@ def main() -> int:
     args = parser.parse_args()
 
     tasks = sorted(p.name for p in (HERE / "tasks").iterdir() if (p / "prompt.md").is_file())
+    if args.suite != "all":
+        tasks = [t for t in tasks if suite(t) == args.suite]
     if args.level != "all":
         tasks = [t for t in tasks if level(t) == args.level]
     if args.tasks:
         wanted = [t.strip() for t in args.tasks.split(",") if t.strip()]
         missing = [t for t in wanted if t not in tasks]
         if missing:
-            parser.error(f"unknown tasks (or not at --level {args.level}): {', '.join(missing)}")
+            parser.error(f"unknown tasks for --suite {args.suite} and --level {args.level}: {', '.join(missing)}")
         tasks = wanted
+    if not tasks:
+        parser.error("no tasks match the selected suite and level")
     if args.self_test:
         return self_test(tasks)
     for name in ("base_url", "model", "key_env"):
         if not getattr(args, name):
             parser.error(f"--{name.replace('_', '-')} is required")
-    if not os.environ.get(args.key_env):
+    api_key = os.environ.pop(args.key_env, "")
+    if not api_key:
         parser.error(f"{args.key_env} is not set")
     agents = [a.strip() for a in args.agents.split(",") if a.strip()]
     unknown = [a for a in agents if a not in AGENTS]
     if unknown:
         parser.error(f"unknown agents: {', '.join(unknown)} (choose from {', '.join(AGENTS)})")
 
-    model = adapters.Model(args.base_url, args.model, args.key_env, args.context_window)
+    model = adapters.Model(args.base_url, args.model, "CROSS_AGENT_PROXY_KEY", args.context_window)
     args.out.mkdir(parents=True, exist_ok=True)
     runs = [(task, agent, n) for task in tasks for agent in agents for n in range(1, args.repeats + 1)]
     print(f"{len(runs)} runs: {len(tasks)} tasks x {len(agents)} agents x {args.repeats} repeats -> {args.out}")
@@ -83,7 +96,7 @@ def main() -> int:
     results = []
     with open(args.out / "results.jsonl", "w") as sink:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-            futures = [pool.submit(run_one, task, agent, n, model, args) for task, agent, n in runs]
+            futures = [pool.submit(run_one, task, agent, n, model, args, api_key) for task, agent, n in runs]
             for future in concurrent.futures.as_completed(futures):
                 row = future.result()
                 results.append(row)
@@ -93,6 +106,8 @@ def main() -> int:
                 print(f"  {row['agent']:9} {row['task']:22} #{row['repeat']} {verdict:4} {row['seconds']:7.1f}s {row['exit']}")
 
     report = summarize(results, agents, tasks, model, args)
+    traces = analyze.aggregate(analyze.trace_runs(args.out))
+    report["traces"] = {agent: traces[agent] for agent in agents if agent in traces}
     (args.out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
     (args.out / "report.md").write_text(markdown(report))
     print()
@@ -100,9 +115,17 @@ def main() -> int:
     return 0
 
 
-def level(task: str) -> str:
+def metadata(task: str) -> dict:
     meta = HERE / "tasks" / task / "meta.json"
-    return json.loads(meta.read_text()).get("level", "basic") if meta.is_file() else "basic"
+    return json.loads(meta.read_text()) if meta.is_file() else {}
+
+
+def level(task: str) -> str:
+    return metadata(task).get("level", "basic")
+
+
+def suite(task: str) -> str:
+    return metadata(task).get("suite", "coding")
 
 
 def prepare(task_dir: Path, work: Path) -> None:
@@ -162,7 +185,7 @@ def self_test(tasks: list[str]) -> int:
     return 1 if bad else 0
 
 
-def run_one(task: str, agent: str, repeat: int, model: adapters.Model, args) -> dict:
+def run_one(task: str, agent: str, repeat: int, model: adapters.Model, args, api_key: str) -> dict:
     task_dir = HERE / "tasks" / task
     scratch = Path(tempfile.mkdtemp(prefix=f"xa-{agent}-", dir="/tmp"))
     work = scratch / "work"
@@ -172,8 +195,8 @@ def run_one(task: str, agent: str, repeat: int, model: adapters.Model, args) -> 
     logs = args.out / "logs" / f"{agent}-{task}-{repeat}"
     logs.mkdir(parents=True, exist_ok=True)
     try:
-        with TraceProxy(model.base_url, logs / "requests.jsonl") as proxy:
-            traced = dataclasses.replace(model, base_url=proxy.base_url)
+        with TraceProxy(model.base_url, logs / "requests.jsonl", api_key) as proxy:
+            traced = dataclasses.replace(model, base_url=proxy.base_url, proxy_key=proxy.client_key)
             if agent == "jeeves":
                 result = runner(prompt, work, scratch, traced, args.timeout, binary=args.jeeves_bin)
             else:
@@ -191,7 +214,10 @@ def run_one(task: str, agent: str, repeat: int, model: adapters.Model, args) -> 
     )
     if not args.keep:
         shutil.rmtree(scratch, ignore_errors=True)
-    row = {"task": task, "agent": agent, "repeat": repeat, "level": level(task), "passed": checked.returncode == 0}
+    row = {
+        "task": task, "agent": agent, "repeat": repeat, "level": level(task), "suite": suite(task),
+        "passed": checked.returncode == 0,
+    }
     row.update(dataclasses.asdict(result))
     row["reply"] = row["reply"][:2000]
     return row
@@ -225,6 +251,7 @@ def summarize(results: list[dict], agents: list[str], tasks: list[str], model, a
         }
     return {
         "model": {"base_url": model.base_url, "model": model.model},
+        "suite": args.suite,
         "repeats": args.repeats,
         "timeout_seconds": args.timeout,
         "tasks": tasks,
@@ -242,6 +269,8 @@ def markdown(report: dict) -> str:
         "| Agent | Pass rate | Basic | Hard | Passed runs | Median time | Mean input tokens | Mean output tokens | Mean tool calls | Exits |",
         "|---|---|---|---|---|---|---|---|---|---|",
     ]
+    if report.get("suite"):
+        lines[2] = f"Suite: {report['suite']}. " + lines[2]
     for agent in agents:
         a = report["agents"][agent]
         exits = ", ".join(f"{k} {v}" for k, v in a["exits"].items())
@@ -249,6 +278,11 @@ def markdown(report: dict) -> str:
             f"| {agent} | {a['pass_rate']:.0%} | {_rate(a, 'basic')} | {_rate(a, 'hard')} | {a['passed']}/{a['runs']} | {a['median_seconds']:.1f}s "
             f"| {a['mean_input_tokens']:.0f} | {a['mean_output_tokens']:.0f} | {a['mean_tool_calls']:.1f} | {exits} |"
         )
+    if report.get("traces"):
+        lines += ["", "## Model traces", "",
+                  "Input tokens sum the provider's reported `prompt_tokens`, including cached input. "
+                  "Usage coverage is the number of recorded requests with that field.", "",
+                  analyze.markdown(report["traces"])]
     lines += ["", "| Task | Level | " + " | ".join(agents) + " |", "|---|---|" + "---|" * len(agents)]
     for task in report["tasks"]:
         cells = []

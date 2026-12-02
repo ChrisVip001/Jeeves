@@ -1,7 +1,7 @@
 """One adapter per agent. Each runs one task in a prepared work directory and returns a RunResult.
 
 Every adapter isolates the agent from the user's own setup: a throwaway config/home directory
-under `scratch`, no session reuse, extensions and MCP off where the agent allows it. All three
+under `scratch`, no session reuse, extensions and MCP off where the agent allows it. All agents
 talk to the same OpenAI-compatible endpoint described by `Model`.
 """
 
@@ -24,6 +24,7 @@ class Model:
     model: str
     key_env: str
     context_window: int = 128000
+    proxy_key: str = "bench-proxy"
 
 
 @dataclass
@@ -38,8 +39,9 @@ class RunResult:
     extra: dict = field(default_factory=dict)
 
 
-def _env(scratch: Path, extra: dict[str, str]) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("JEEVES_", "OPENCODE_", "PI_"))}
+def _env(scratch: Path, model: Model, extra: dict[str, str]) -> dict[str, str]:
+    prefixes = ("JEEVES_", "OPENCODE_", "PI_", "HERMES_", "DSH_")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(prefixes)}
     env.update(
         {
             "XDG_CONFIG_HOME": str(scratch / "xdg-config"),
@@ -49,6 +51,7 @@ def _env(scratch: Path, extra: dict[str, str]) -> dict[str, str]:
         }
     )
     env.update(extra)
+    env[model.key_env] = model.proxy_key
     return env
 
 
@@ -149,6 +152,7 @@ def run_jeeves(task: str, work: Path, scratch: Path, model: Model, timeout: floa
     )
     env = _env(
         scratch,
+        model,
         {
             "PWD": str(work),
             "JEEVES_HOME": str(home),
@@ -271,6 +275,7 @@ def run_opencode(task: str, work: Path, scratch: Path, model: Model, timeout: fl
     }
     env = _env(
         scratch,
+        model,
         {
             "OPENCODE_CONFIG_CONTENT": json.dumps(config),
             "OPENCODE_DISABLE_AUTOUPDATE": "1",
@@ -319,7 +324,7 @@ def run_pi(task: str, work: Path, scratch: Path, model: Model, timeout: float) -
             }
         )
     )
-    env = _env(scratch, {"PI_CODING_AGENT_DIR": str(agent_dir), "PI_OFFLINE": "1"})
+    env = _env(scratch, model, {"PI_CODING_AGENT_DIR": str(agent_dir), "PI_OFFLINE": "1"})
     argv = [
         "pi", "-p", "--mode", "json", "--no-session",
         "--model", f"bench/{model.model}",
@@ -347,4 +352,98 @@ def run_pi(task: str, work: Path, scratch: Path, model: Model, timeout: float) -
                 result.error = str(message.get("errorMessage", "model error"))[:500]
     if result.error and result.exit == "ok":
         result.exit = "error"
+    return result
+
+
+def run_hermes(task: str, work: Path, scratch: Path, model: Model, timeout: float) -> RunResult:
+    home = scratch / "home"
+    home.mkdir()
+    profile = home / ".hermes"
+    env = _env(scratch, model, {"HOME": str(home), "HERMES_HOME": str(profile), "HERMES_SAFE_MODE": "1"})
+    argv = [
+        "hermes", "chat", "--safe-mode", "--yolo", "--oneshot", "--format", "stream-json",
+        "--provider", "custom", "--base-url", model.base_url, "--api-key", env[model.key_env],
+        "--model", model.model, "--query", task,
+    ]
+    start = time.monotonic()
+    deadline = start + timeout
+    with (scratch / "hermes-gateway.log").open("wb") as log:
+        gateway = subprocess.Popen(
+            ["hermes", "gateway", "run", "--no-supervise"],
+            cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+        )
+        try:
+            startup_deadline = min(deadline, start + 60)
+            while not (profile / "gateway.sock").is_socket():
+                if gateway.poll() is not None:
+                    return RunResult(exit=f"exit {gateway.returncode}", seconds=time.monotonic() - start,
+                                     error="Hermes gateway exited before opening its socket")
+                if time.monotonic() >= startup_deadline:
+                    return RunResult(exit="timeout", seconds=time.monotonic() - start,
+                                     error="Hermes gateway did not open its socket")
+                time.sleep(0.1)
+            status, out, _ = _run(argv, work, env, max(0, deadline - time.monotonic()), scratch / "hermes.stderr.log")
+            seconds = time.monotonic() - start
+        finally:
+            _stop(gateway)
+    (scratch / "hermes.stdout.jsonl").write_text(out)
+    result = RunResult(exit=status, seconds=seconds)
+    for event in _jsonl(out):
+        kind = event.get("type")
+        if kind == "tool_use":
+            result.tool_calls += 1
+        elif kind == "result":
+            tokens = event.get("tokens") or {}
+            result.input_tokens = int(tokens.get("input", 0))
+            result.output_tokens = int(tokens.get("output", 0))
+            result.reply = event.get("text", "")
+            result.error = str(event.get("error") or "")[:500]
+            if event.get("exit_code") and result.exit == "ok":
+                result.exit = f"exit {event['exit_code']}"
+    return result
+
+
+def run_deepseek_harness(task: str, work: Path, scratch: Path, model: Model, timeout: float) -> RunResult:
+    home = scratch / "home"
+    home.mkdir()
+    env = _env(scratch, model, {"HOME": str(home), "DSH_HOME": str(home / ".dsh")})
+    patch = scratch / "dsh-bench.patch.yml"
+    disabled = [
+        "agent-instructions", "llm-deepseek", "llm-deepseek-account", "plugin-manager",
+        "mcp-resources", "session-log-deepseek", "tool-skill", "upstream-skills",
+    ]
+    patch.write_text(json.dumps([
+        *({"id": name, "disabled": True} for name in disabled),
+        {"id": "agent-default-model", "config": {"provider": "bench", "model": model.model}},
+        {"id": "llm-pi-ai", "config": {"providers": {"bench": {
+            "api": "openai-completions",
+            "apiKeyEnv": model.key_env,
+            "baseURL": model.base_url,
+            "compat": {"thinkingFormat": "deepseek"},
+            "models": [{"id": model.model, "contextWindow": model.context_window, "maxTokens": 16384}],
+        }}}},
+    ]))
+    argv = [
+        "dsh", "headless", "--patch", str(patch), "--json",
+        "--permission-mode", "workspace-write", "--approval-policy", "never", "--", task,
+    ]
+    status, out, seconds = _run(argv, work, env, timeout, scratch / "deepseek-harness.stderr.log")
+    (scratch / "deepseek-harness.stdout.jsonl").write_text(out)
+    result = RunResult(exit=status, seconds=seconds)
+    for event in _jsonl(out):
+        kind = event.get("type")
+        if kind == "tool_call":
+            result.tool_calls += 1
+        elif kind == "status" and event.get("phase") == "step_end":
+            usage = event.get("usage") or {}
+            result.input_tokens += int(usage.get("inputTokens", 0))
+            result.input_tokens += int(usage.get("cacheReadTokens", 0)) + int(usage.get("cacheWriteTokens", 0))
+            result.output_tokens += int(usage.get("outputTokens", 0))
+        elif kind == "final":
+            result.reply = event.get("text", "")
+            reason = event.get("reason") or {}
+            if reason.get("kind") == "error":
+                result.error = str(reason.get("error", reason))[:500]
+                if result.exit == "ok":
+                    result.exit = "error"
     return result

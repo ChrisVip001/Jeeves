@@ -1,0 +1,4 @@
+Map Orchard scheduling vendor | Release | 2026-10-06
+The scheduling software cut misses by one third, according to the company.
+Every figure in this release is reproduced from the Orchard Transit dashboard.
+The vendor did not collect independent dispatch observations.

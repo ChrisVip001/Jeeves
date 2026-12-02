@@ -1,0 +1,4 @@
+Orchard Transit | Operations notes | 2026-10-05
+A second dispatch supervisor was assigned to both sites at the start of the after window.
+Both sites also switched to the new scheduling software at that time.
+The supervisor shift was introduced as a separate operations decision.

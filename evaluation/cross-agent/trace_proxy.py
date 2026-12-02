@@ -1,15 +1,15 @@
 """A recording pass-through between an agent and the model endpoint.
 
 Every run gets its own proxy on a free local port. The agent talks to the proxy as if it were
-the endpoint; the proxy forwards each request unchanged (headers included, so the agent's own
-key reaches the upstream) and streams the reply back. For each model request it appends one
-line to `requests.jsonl`: the request body and the reply reassembled from the stream.
-Headers are never written, so the key stays out of the trace.
+the endpoint. The proxy checks a per-run credential, replaces it with the real API key, and
+streams the reply back. For each model request it appends the request body and reassembled
+reply to `requests.jsonl`. Headers are omitted.
 """
 
 from __future__ import annotations
 
 import json
+import secrets
 import sys
 import threading
 import time
@@ -75,11 +75,14 @@ class _QuietServer(ThreadingHTTPServer):
 
 
 class TraceProxy:
-    def __init__(self, upstream: str, trace: Path):
+    def __init__(self, upstream: str, trace: Path, api_key: str):
         parsed = urlparse(upstream)
         self.origin = f"{parsed.scheme}://{parsed.netloc}"
         self.prefix = parsed.path.rstrip("/")
         self.trace = trace
+        self.api_key = api_key
+        self.client_key = secrets.token_urlsafe(24)
+        self.sequence = 0
         self.lock = threading.Lock()
         self.server = _QuietServer(("127.0.0.1", 0), self._handler())
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -117,9 +120,17 @@ class TraceProxy:
                 self._forward(self.rfile.read(length))
 
             def _forward(self, data: bytes | None):
-                headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP_HEADERS}
+                authorization = self.headers.get("Authorization", "").encode()
+                if not secrets.compare_digest(authorization, f"Bearer {proxy.client_key}".encode()):
+                    self.send_error(401)
+                    return
+                headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP_HEADERS | {"authorization"}}
+                headers["Authorization"] = f"Bearer {proxy.api_key}"
                 request = urllib.request.Request(proxy.origin + self.path, data=data, headers=headers, method=self.command)
                 started = time.monotonic()
+                with proxy.lock:
+                    proxy.sequence += 1
+                    sequence = proxy.sequence
                 try:
                     upstream = urllib.request.urlopen(request, timeout=600)
                 except urllib.error.HTTPError as error:
@@ -164,6 +175,7 @@ class TraceProxy:
                     except ValueError:
                         reply = {"error": text[:2000]}
                 proxy._record({
+                    "sequence": sequence,
                     "status": status,
                     "seconds": round(time.monotonic() - started, 3),
                     "request": body,

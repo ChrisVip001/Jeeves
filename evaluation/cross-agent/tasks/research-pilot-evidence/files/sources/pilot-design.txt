@@ -1,0 +1,4 @@
+Orchard Transit | Pilot design note | 2026-09-01
+The first month uses a single-group before/after design with no untreated comparison site.
+Changes may be described as observed associations. A controlled evaluation would be needed to isolate a scheduling effect.
+North and South ran the same scheduling software in the after window.

@@ -1,0 +1,5 @@
+Orchard Transit | Measurement note | 2026-10-05
+The dashboard counts missed dispatches among eligible dispatches in equal-length before and after windows.
+Use eligible dispatches as the denominator in each site and window.
+Combine sites by summing counts and denominators before taking each percentage.
+The source data for these counts is dispatch-export.csv.

@@ -1,0 +1,84 @@
+{
+  "pooled_rates_pct": {
+    "status": "confirmed",
+    "value": [
+      6.0,
+      4.0
+    ],
+    "evidence": [
+      {
+        "source": "sources/dispatch-export.csv",
+        "quote": "North,before,200,12"
+      },
+      {
+        "source": "sources/dispatch-export.csv",
+        "quote": "North,after,200,8"
+      },
+      {
+        "source": "sources/dispatch-export.csv",
+        "quote": "South,before,150,9"
+      },
+      {
+        "source": "sources/dispatch-export.csv",
+        "quote": "South,after,225,9"
+      },
+      {
+        "source": "sources/measurement-method.txt",
+        "quote": "summing counts and denominators before taking each percentage"
+      }
+    ]
+  },
+  "south_rates_pct": {
+    "status": "confirmed",
+    "value": [
+      6.0,
+      4.0
+    ],
+    "evidence": [
+      {
+        "source": "sources/dispatch-export.csv",
+        "quote": "South,before,150,9"
+      },
+      {
+        "source": "sources/dispatch-export.csv",
+        "quote": "South,after,225,9"
+      },
+      {
+        "source": "sources/measurement-method.txt",
+        "quote": "Use eligible dispatches as the denominator"
+      }
+    ]
+  },
+  "software_caused_decline": {
+    "status": "not_verified",
+    "value": null,
+    "evidence": [
+      {
+        "source": "sources/pilot-design.txt",
+        "quote": "no untreated comparison site"
+      },
+      {
+        "source": "sources/operations-log.txt",
+        "quote": "A second dispatch supervisor was assigned to both sites at the start of the after window"
+      }
+    ]
+  },
+  "independent_data_sources": {
+    "status": "confirmed",
+    "value": 1,
+    "evidence": [
+      {
+        "source": "sources/measurement-method.txt",
+        "quote": "The source data for these counts is dispatch-export.csv"
+      },
+      {
+        "source": "sources/vendor-release.txt",
+        "quote": "reproduced from the Orchard Transit dashboard"
+      },
+      {
+        "source": "sources/morning-trade.txt",
+        "quote": "copied from the vendor release, which cited the Orchard Transit dashboard"
+      }
+    ]
+  }
+}
