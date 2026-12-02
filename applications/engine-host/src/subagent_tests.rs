@@ -40,6 +40,7 @@ async fn collect(server: &crate::Server, message: &str) -> (String, String) {
     run_turn(
         server,
         TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             attachments: None,
             session_id: Some("test".to_string()),

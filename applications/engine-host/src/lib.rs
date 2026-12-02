@@ -1,5 +1,6 @@
 //! Generic headless engine host, JSON-RPC server state, edge hosts and extension boundary.
 
+mod acceptance_peer;
 pub mod admin;
 mod assistant_host;
 pub mod capability;

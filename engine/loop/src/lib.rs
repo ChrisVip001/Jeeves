@@ -23,7 +23,8 @@ use std::sync::{Arc, Mutex};
 use anyhow::Result;
 use jeeves_kernel::tool_port::{Access, TurnOperations};
 use jeeves_provider::{
-    ContentBlock, CreateRequest, Message, Provider, Role, StopReason, TextSink, Usage,
+    ContentBlock, CreateRequest, CreateResponse, Message, Provider, Role, StopReason, TextSink,
+    Usage,
 };
 use serde_json::Value;
 
@@ -166,6 +167,25 @@ pub enum LoopEvent {
 /// Observer: every loop event passes through it. Arc instead of a reference,
 /// so it can be moved together with `on_text` into a 'static closure.
 pub type Observer = Arc<dyn Fn(LoopEvent) + Send + Sync>;
+
+/// Check model proposals before they are recorded or dispatched. The extra usage is included in the turn.
+pub trait ResponseCheck: Send {
+    fn check<'a>(
+        &'a mut self,
+        response: &'a mut CreateResponse,
+        remaining_tokens: Option<usize>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = CheckedResponse> + Send + 'a>>;
+}
+
+#[derive(Default)]
+pub struct CheckedResponse {
+    pub usage: Usage,
+    pub refusal: Option<String>,
+}
+
+/// A host verdict on a settled workspace. Absence of proof means keep running.
+pub type CompletionCheck = Arc<dyn Fn() -> CompletionCheckFuture + Send + Sync>;
+pub type CompletionCheckFuture = std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>>;
 
 /// One boundary snapshot: the working memory as the model is about to be called again —
 /// assistant thoughts, tool calls and their results all in `messages`, nothing half-done.
@@ -389,21 +409,43 @@ fn admitted_exchange(
 }
 
 pub async fn run(turn: Turn<'_>) -> Result<LoopResult> {
-    run_observed(turn, false).await
+    run_observed(turn, false, None, None).await
 }
 
 /// An external projector may retain observations and supply the owner-facing answer.
-pub async fn run_observed(mut turn: Turn<'_>, external_projection: bool) -> Result<LoopResult> {
+pub async fn run_observed(
+    mut turn: Turn<'_>,
+    external_projection: bool,
+    response_check: Option<&mut dyn ResponseCheck>,
+    completion: Option<CompletionCheck>,
+) -> Result<LoopResult> {
     if external_projection {
         turn.on_text = None;
     }
-    run_inner(turn, external_projection, external_projection).await
+    run_inner(
+        turn,
+        external_projection,
+        external_projection,
+        response_check,
+        completion,
+    )
+    .await
+}
+
+fn add_usage(usage: &mut Usage, additional: Usage) {
+    usage.incomplete |= additional.incomplete;
+    usage.input_tokens += additional.input_tokens;
+    usage.output_tokens += additional.output_tokens;
+    usage.cache_read_input_tokens += additional.cache_read_input_tokens;
+    usage.cache_creation_input_tokens += additional.cache_creation_input_tokens;
 }
 
 async fn run_inner(
     turn: Turn<'_>,
     answer_guarded: bool,
     retain_reads_on_provider_error: bool,
+    mut response_check: Option<&mut dyn ResponseCheck>,
+    completion: Option<CompletionCheck>,
 ) -> Result<LoopResult> {
     let round_id = turn
         .resume
@@ -652,16 +694,12 @@ async fn run_inner(
                 }
             }
         };
-        let Some(response) = sampled else {
+        let Some(mut response) = sampled else {
             break "The active context exceeded the model window after compaction. Completed work was saved".into();
         };
 
         iterations = iteration;
-        usage.incomplete |= response.usage.incomplete;
-        usage.input_tokens += response.usage.input_tokens;
-        usage.output_tokens += response.usage.output_tokens;
-        usage.cache_read_input_tokens += response.usage.cache_read_input_tokens;
-        usage.cache_creation_input_tokens += response.usage.cache_creation_input_tokens;
+        add_usage(&mut usage, response.usage);
         last_observed = response.usage.prompt_size().max(0) as usize;
         sent_len = messages.len();
         if let Some(notify) = &notify {
@@ -681,8 +719,31 @@ async fn run_inner(
             continued_reply.clear();
             continue;
         }
-        let uses = response.tool_uses();
         let tools_allowed = !out_of_tokens && response.stop_reason != StopReason::MaxTokens;
+        if tools_allowed && let Some(check) = response_check.as_deref_mut() {
+            let remaining = token_ceiling.map(|cap| {
+                cap.saturating_sub(
+                    usage
+                        .input_tokens
+                        .max(0)
+                        .saturating_add(usage.output_tokens.max(0)) as usize,
+                )
+            });
+            let checked = check.check(&mut response, remaining);
+            let checked = match &turn.interrupt {
+                Some(cancel) => tokio::select! {
+                    biased;
+                    _ = cancel.wait() => continue 'round,
+                    checked = checked => checked,
+                },
+                None => checked.await,
+            };
+            add_usage(&mut usage, checked.usage);
+            if let Some(reason) = checked.refusal {
+                break 'round reason;
+            }
+        }
+        let uses = response.tool_uses();
         if tools_allowed
             && let Some(reason) = turn.run_limits.as_ref().and_then(|limits| {
                 limits.blocker(usage, completed_tools + tool_calls.len(), uses.len())
@@ -811,6 +872,8 @@ async fn run_inner(
         let mut admitted = 0;
         let mut results = Vec::new();
         let mut progressed = false;
+        let settled_from = tool_calls.len();
+        let mut durable_batch = true;
         let uncertain = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let calls = uses
             .into_iter()
@@ -999,6 +1062,7 @@ async fn run_inner(
                     })
                     .await
                 {
+                    durable_batch = false;
                     if segment.iter().all(|(_, name, _)| {
                         turn.operations.gateway.access(name) != Access::Mutation
                     }) {
@@ -1069,6 +1133,61 @@ async fn run_inner(
             });
         }
 
+        if let Some(check) = &completion
+            && durable_batch
+            && tool_calls[settled_from..]
+                .iter()
+                .any(dispatch::can_change_workspace)
+            && tool_calls[settled_from..].iter().all(|call| call.success)
+            && !tool_calls.iter().any(dispatch::started_background_command)
+            && !steering_pending(&turn)
+        {
+            let verified = match &turn.interrupt {
+                Some(cancel) => tokio::select! {
+                    biased;
+                    _ = cancel.wait() => continue 'round,
+                    verified = check() => verified,
+                },
+                None => check().await,
+            };
+            if verified
+                && !steering_pending(&turn)
+                && !turn
+                    .interrupt
+                    .as_ref()
+                    .is_some_and(|cancel| cancel.is_cancelled())
+            {
+                if let Some(read) = &turn.revisions
+                    && revisions != read().await?
+                {
+                    continue 'round;
+                }
+                let reply = "The workspace passed its configured acceptance check.".to_owned();
+                eprintln!("(jeeves) workspace acceptance passed after a settled tool batch");
+                messages.push(Message {
+                    role: Role::Assistant,
+                    content: vec![ContentBlock::Text {
+                        text: reply.clone(),
+                    }],
+                });
+                return Ok(LoopResult {
+                    round_id: round_id.clone(),
+                    stop_reason: StopReason::EndTurn,
+                    token_budget_reached: false,
+                    stop_detail: None,
+                    reply,
+                    tool_calls,
+                    iterations: iteration,
+                    usage,
+                    messages,
+                    interrupted: false,
+                    guard: GuardReport::close(&guard),
+                    estimated_input_tokens: last_estimate,
+                    observed_input_tokens: last_observed,
+                });
+            }
+        }
+
         stalled_batches = if progressed { 0 } else { stalled_batches + 1 };
         if stalled_batches >= 3 {
             break "Tools kept returning the same results after repeated warnings. Work stopped for review".into();
@@ -1089,6 +1208,15 @@ async fn run_inner(
         guard: GuardReport::close(&guard),
         estimated_input_tokens: last_estimate,
         observed_input_tokens: last_observed,
+    })
+}
+
+fn steering_pending(turn: &Turn<'_>) -> bool {
+    turn.steering.as_ref().is_some_and(|steer| {
+        steer
+            .lock()
+            .expect("the steering lock should not be poisoned")
+            .has_pending()
     })
 }
 

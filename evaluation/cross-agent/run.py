@@ -31,6 +31,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import adapters  # noqa: E402
 import analyze  # noqa: E402
+from acceptance_probe import AcceptanceProbe  # noqa: E402
+from research_sandbox import ResearchSandbox  # noqa: E402
 from trace_proxy import TraceProxy  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -58,6 +60,11 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=900, help="seconds per run")
     parser.add_argument("--jobs", type=int, default=1, help="runs in parallel")
     parser.add_argument("--jeeves-bin", default=shutil.which("jeeves") or "jeeves")
+    parser.add_argument("--jeeves-tool-policy", choices=["eager", "deferred"], default="eager")
+    parser.add_argument("--jeeves-acceptance-stop", action="store_true",
+                        help="offer the unchanged coding checker as a private workspace acceptance peer")
+    parser.add_argument("--research-toolchain", action="append", default=[], type=Path,
+                        help="additional read-only agent installation path for Deep Research")
     parser.add_argument("--out", type=Path, default=Path("cross-agent-results") / time.strftime("%Y%m%d-%H%M%S"))
     parser.add_argument("--keep", action="store_true", help="keep work directories for inspection")
     args = parser.parse_args()
@@ -77,6 +84,10 @@ def main() -> int:
         parser.error("no tasks match the selected suite and level")
     if args.self_test:
         return self_test(tasks)
+    if args.jeeves_acceptance_stop and (sys.platform != "darwin" or any(suite(t) != "coding" for t in tasks)):
+        parser.error("Jeeves acceptance stop requires the macOS checker sandbox and coding tasks")
+    if any(suite(task) == "deep-research" for task in tasks) and sys.platform != "darwin":
+        parser.error("Deep Research model runs require the macOS benchmark sandbox")
     for name in ("base_url", "model", "key_env"):
         if not getattr(args, name):
             parser.error(f"--{name.replace('_', '-')} is required")
@@ -106,8 +117,13 @@ def main() -> int:
                 print(f"  {row['agent']:9} {row['task']:22} #{row['repeat']} {verdict:4} {row['seconds']:7.1f}s {row['exit']}")
 
     report = summarize(results, agents, tasks, model, args)
-    traces = analyze.aggregate(analyze.trace_runs(args.out))
+    trace_runs = analyze.trace_runs(args.out)
+    traces = analyze.aggregate(trace_runs)
     report["traces"] = {agent: traces[agent] for agent in agents if agent in traces}
+    if any(suite(task) == "deep-research" for task in tasks):
+        research = {f"{row['task']}-{row['repeat']}" for row in results if row["suite"] == "deep-research"}
+        report["quote_repairs"] = [row for row in analyze.quote_repairs(trace_runs)
+                                   if row["agent"] == "jeeves" and row["run"] in research]
     (args.out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
     (args.out / "report.md").write_text(markdown(report))
     print()
@@ -128,7 +144,7 @@ def suite(task: str) -> str:
     return metadata(task).get("suite", "coding")
 
 
-def prepare(task_dir: Path, work: Path) -> None:
+def prepare(task_dir: Path, work: Path, *, git: bool = True) -> None:
     """Copy the task's starting files into `work`, run its `setup.sh`, and commit the result."""
     if (task_dir / "files").is_dir():
         shutil.copytree(task_dir / "files", work)
@@ -136,6 +152,8 @@ def prepare(task_dir: Path, work: Path) -> None:
         work.mkdir(parents=True)
     if (task_dir / "setup.sh").is_file():
         subprocess.run(["bash", str(task_dir / "setup.sh")], cwd=work, check=True, capture_output=True)
+    if not git:
+        return
     subprocess.run(["git", "init", "-q"], cwd=work, check=False)
     subprocess.run(["git", "add", "-A"], cwd=work, check=False)
     subprocess.run(
@@ -187,31 +205,45 @@ def self_test(tasks: list[str]) -> int:
 
 def run_one(task: str, agent: str, repeat: int, model: adapters.Model, args, api_key: str) -> dict:
     task_dir = HERE / "tasks" / task
+    research = suite(task) == "deep-research"
     scratch = Path(tempfile.mkdtemp(prefix=f"xa-{agent}-", dir="/tmp"))
+    if research:
+        scratch = scratch.resolve()
     work = scratch / "work"
-    prepare(task_dir, work)
+    prepare(task_dir, work, git=not research)
     prompt = (task_dir / "prompt.md").read_text().strip()
     runner = AGENTS[agent]
     logs = args.out / "logs" / f"{agent}-{task}-{repeat}"
     logs.mkdir(parents=True, exist_ok=True)
     try:
-        with TraceProxy(model.base_url, logs / "requests.jsonl", api_key) as proxy:
-            traced = dataclasses.replace(model, base_url=proxy.base_url, proxy_key=proxy.client_key)
+        with TraceProxy(model.base_url, logs / "requests.jsonl", api_key, model_only=research) as proxy:
+            sandbox = ResearchSandbox(scratch, proxy.base_url, args.research_toolchain) if research else None
+            traced = dataclasses.replace(model, base_url=proxy.base_url, proxy_key=proxy.client_key, sandbox=sandbox)
             if agent == "jeeves":
-                result = runner(prompt, work, scratch, traced, args.timeout, binary=args.jeeves_bin)
+                kwargs = {"binary": args.jeeves_bin, "tool_policy": args.jeeves_tool_policy}
+                if args.jeeves_acceptance_stop:
+                    with AcceptanceProbe(work, task_dir / "check.sh", logs / "acceptance.jsonl") as probe:
+                        result = runner(prompt, work, scratch, traced, args.timeout, **kwargs,
+                                        acceptance_socket=probe.path)
+                else:
+                    result = runner(prompt, work, scratch, traced, args.timeout, **kwargs)
             else:
                 result = runner(prompt, work, scratch, traced, args.timeout)
     except Exception as error:
         result = adapters.RunResult(exit="harness-error", error=str(error)[:500])
     checked = check(task_dir, work)
-    for log in scratch.glob("*.log"):
-        shutil.copy(log, logs / log.name)
-    for log in scratch.glob("*.jsonl"):
-        shutil.copy(log, logs / log.name)
+    for log in [*scratch.glob("*.log"), *scratch.glob("*.jsonl")]:
+        if not log.is_symlink() and log.is_file():
+            shutil.copy(log, logs / log.name)
     (logs / "check.log").write_text(checked.stdout + checked.stderr)
-    (logs / "diff.patch").write_text(
-        subprocess.run(["git", "diff"], cwd=work, capture_output=True, text=True).stdout
-    )
+    if research:
+        findings = work / "findings.json"
+        if checked.returncode == 0:
+            shutil.copyfile(findings, logs / findings.name)
+    else:
+        (logs / "diff.patch").write_text(
+            subprocess.run(["git", "diff"], cwd=work, capture_output=True, text=True).stdout
+        )
     if not args.keep:
         shutil.rmtree(scratch, ignore_errors=True)
     row = {
@@ -252,6 +284,8 @@ def summarize(results: list[dict], agents: list[str], tasks: list[str], model, a
     return {
         "model": {"base_url": model.base_url, "model": model.model},
         "suite": args.suite,
+        "jeeves_tool_policy": args.jeeves_tool_policy,
+        "jeeves_acceptance_stop": args.jeeves_acceptance_stop,
         "repeats": args.repeats,
         "timeout_seconds": args.timeout,
         "tasks": tasks,
@@ -271,6 +305,8 @@ def markdown(report: dict) -> str:
     ]
     if report.get("suite"):
         lines[2] = f"Suite: {report['suite']}. " + lines[2]
+    if report.get("jeeves_acceptance_stop"):
+        lines[2] += " Private workspace acceptance enabled for Jeeves."
     for agent in agents:
         a = report["agents"][agent]
         exits = ", ".join(f"{k} {v}" for k, v in a["exits"].items())
@@ -283,6 +319,10 @@ def markdown(report: dict) -> str:
                   "Input tokens sum the provider's reported `prompt_tokens`, including cached input. "
                   "Usage coverage is the number of recorded requests with that field.", "",
                   analyze.markdown(report["traces"])]
+    if report.get("quote_repairs"):
+        lines += ["", "## Quote repair", "",
+                  "Direct requests sent only to replace failed quotations. Usage is included in the overall totals above.", "",
+                  analyze.markdown_quote_repairs(report["quote_repairs"])]
     lines += ["", "| Task | Level | " + " | ".join(agents) + " |", "|---|---|" + "---|" * len(agents)]
     for task in report["tasks"]:
         cells = []

@@ -173,6 +173,35 @@ pub async fn execute_turn<H: TurnExecutionHost>(
     let task_root = resolve_turn_cwd(&task.as_ref().and_then(|row| row.cwd.clone()))?;
     let worktree = jeeves_runtime::task_worktree::owned(&host.home(), task.as_ref());
     let requested = resolve_turn_cwd(&params.cwd)?;
+    let local_sources = if let Some(scope) = params.local_source_scope {
+        let invalid = |message: String| ErrorObject {
+            code: codes::INVALID_PARAMS,
+            message,
+            data: None,
+        };
+        if !matches!(&origin, Origin::Conversation(_, _))
+            || channel
+            || task.is_some()
+            || params.attachments.is_some()
+        {
+            return Err(invalid(
+                "Local source scope requires an owner turn without a task or attachments".into(),
+            ));
+        }
+        let cwd = requested
+            .clone()
+            .ok_or_else(|| invalid("Local source scope requires cwd".into()))?;
+        Some(
+            tokio::task::spawn_blocking(move || {
+                jeeves_tools::source_scope::LocalSources::bind(&cwd, &scope)
+            })
+            .await
+            .map_err(crate::turn_execution::internal)?
+            .map_err(|error| invalid(format!("Invalid local source scope: {error}")))?,
+        )
+    } else {
+        None
+    };
     if let Some(root) = &worktree {
         jeeves_tools::roots::check_worktree(root, requested.as_deref().unwrap_or(root)).map_err(
             |message| ErrorObject {
@@ -245,6 +274,7 @@ pub async fn execute_turn<H: TurnExecutionHost>(
         interrupt: Some(interrupt),
         worktree,
         turn_cwd,
+        local_sources,
         tool_limits: Arc::new(jeeves_tools::web::TurnLimits::new(
             host.settings().search_max_per_turn,
         )),

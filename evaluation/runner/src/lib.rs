@@ -446,6 +446,7 @@ async fn run_scenario(home: &Path, scenario: &Scenario) -> Result<TurnOutput> {
             None
         };
         let params = TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             session_id: Some(session_id),
             message,
@@ -978,6 +979,7 @@ async fn server_from_env(home: &Path) -> Result<Option<Server>> {
 async fn collect_turn(server: &Server, message: &str) -> Result<TurnOutput> {
     let (sink, mut rx) = EventSink::channel();
     let params = TurnStartParams {
+        local_source_scope: None,
         request_id: None,
         session_id: Some("eval".to_string()),
         message: message.to_string(),

@@ -165,6 +165,7 @@ async fn run(mock: Mock, message: &str) -> Ran {
     let outcome = crate::turn::run_turn(
         &server,
         TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             attachments: None,
             session_id: Some("test".to_string()),
@@ -647,6 +648,7 @@ async fn a_turn_leaves_a_trace_behind() {
     crate::run_turn(
         &server,
         TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             attachments: None,
             session_id: Some("test".to_string()),
@@ -704,6 +706,7 @@ async fn a_context_overflow_is_compacted_and_retried_exactly_once() {
     crate::turn::run_turn(
         &server,
         TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             attachments: None,
             session_id: Some("test".to_string()),
@@ -796,6 +799,7 @@ async fn a_plain_provider_error_is_not_retried() {
     let error = crate::turn::run_turn(
         &server,
         TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             attachments: None,
             session_id: Some("test".to_string()),
@@ -921,6 +925,7 @@ async fn a_rate_limited_call_is_retried_and_reported_in_the_meta() {
     crate::turn::run_turn(
         &server,
         TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             attachments: None,
             session_id: Some("test".to_string()),
@@ -1027,6 +1032,7 @@ async fn run_with_attachments(
     let outcome = crate::turn::run_turn(
         &server,
         TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             attachments,
             session_id: Some("test".to_string()),
@@ -1477,6 +1483,7 @@ async fn a_finished_turn_lands_in_the_ledger() {
     let _ = crate::turn::run_turn(
         &server,
         TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             attachments: None,
             session_id: Some("test".to_string()),

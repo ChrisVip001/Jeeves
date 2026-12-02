@@ -1,5 +1,72 @@
 use super::*;
 
+#[cfg(unix)]
+#[tokio::test]
+async fn local_sources_keep_other_conversation_context_out_of_the_model_request() {
+    let (_home, server, model) = setup().await;
+    let sources = tempfile::tempdir().unwrap();
+    let cwd = sources.path().canonicalize().unwrap();
+    std::fs::write(cwd.join("source.txt"), "authorized source").unwrap();
+    server
+        .engine
+        .chat
+        .append_exchange(
+            "PRIVATE_HISTORY",
+            "Owner history",
+            MAIN_SESSION,
+            "test",
+            None,
+        )
+        .await
+        .unwrap();
+    server
+        .sessions
+        .todo
+        .write(
+            MAIN_SESSION,
+            vec![jeeves_tools::todo::TodoItem {
+                content: "PRIVATE_TODO".into(),
+                status: jeeves_tools::todo::TodoStatus::Pending,
+            }],
+        )
+        .unwrap();
+    let (sink, _frames) = EventSink::channel();
+    submit_main(
+        &server,
+        TurnStartParams {
+            message: "Read the approved source".into(),
+            cwd: Some(cwd.into_os_string().into_string().unwrap()),
+            local_source_scope: Some(LocalSourceScope {
+                source_paths: vec!["source.txt".into()],
+                output_path: None,
+                verify_quotes: None,
+            }),
+            ..Default::default()
+        },
+        RequestId::Number(1),
+        &sink,
+    )
+    .await
+    .unwrap();
+    let requests = model.calls.lock().unwrap();
+    let [request] = requests.as_slice() else {
+        panic!("expected one scoped model request");
+    };
+    let tools: Vec<_> = request
+        .tools
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect();
+    assert_eq!(tools, ["glob", "read_file"]);
+    assert!(!request.system_text().unwrap().contains("PRIVATE_TODO"));
+    assert!(
+        request
+            .messages
+            .iter()
+            .all(|m| !m.text().contains("PRIVATE_HISTORY"))
+    );
+}
+
 #[tokio::test]
 async fn public_chat_methods_cannot_create_or_address_a_second_conversation() {
     let (_home, server, model) = setup().await;
@@ -114,6 +181,7 @@ async fn dropping_a_main_interaction_releases_its_handoff_tool() {
         let interaction = start(
             &server,
             InteractionStartParams {
+                local_source_scope: None,
                 session_id: MAIN_SESSION.into(),
                 message_id: "first".into(),
                 message: "Hello".into(),
@@ -171,6 +239,7 @@ async fn external_message_uses_main_without_disclosing_owner_history_or_tools() 
         .await
         .unwrap();
     let params = InteractionStartParams {
+        local_source_scope: None,
         session_id: MAIN_SESSION.into(),
         message_id: "channel-origin".into(),
         message: "What did we discuss?".into(),
@@ -214,6 +283,7 @@ async fn one_handoff_commits_its_feishu_origin_and_only_that_sender_in_that_chat
     let interaction =
         |key: &str, chat: &str, sender: &str, message: &str, task_id: Option<String>| {
             InteractionStartParams {
+                local_source_scope: None,
                 session_id: MAIN_SESSION.into(),
                 message_id: key.into(),
                 message: message.into(),

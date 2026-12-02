@@ -82,6 +82,7 @@ macro_rules! protocol_types {
             TurnStartParams,
             InteractionSource,
             InteractionStartParams,
+            LocalSourceScope,
             TurnAttachment,
             TurnStartResponse,
             RunResponse,

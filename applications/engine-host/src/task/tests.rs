@@ -300,6 +300,7 @@ async fn a_single_turn_task_closes_done_when_its_turn_ends() {
     crate::turn::run_turn(
         &server,
         TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             attachments: None,
             session_id: Some("default".to_string()),
@@ -642,6 +643,7 @@ async fn drive(server: &Server, session: &str, message: &str, cwd: Option<&str>)
     crate::turn::run_turn(
         server,
         TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             attachments: None,
             session_id: Some(session.to_string()),
@@ -1104,6 +1106,7 @@ async fn an_interrupted_round_suspends_the_task_instead_of_spending_another() {
         crate::turn::run_turn(
             &runner,
             TurnStartParams {
+                local_source_scope: None,
                 request_id: None,
                 attachments: None,
                 session_id: Some("default".to_string()),

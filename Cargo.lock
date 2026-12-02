@@ -1865,6 +1865,7 @@ dependencies = [
  "jeeves-workspace",
  "jsonschema",
  "reqwest",
+ "rustix",
  "serde",
  "serde_json",
  "sqlx",

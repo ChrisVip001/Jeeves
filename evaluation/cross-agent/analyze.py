@@ -15,6 +15,8 @@ import statistics
 import sys
 from pathlib import Path
 
+QUOTE_REPAIR_MARKER = "[Jeeves quote repair]\n"
+
 
 def load_jsonl(path: Path) -> list[dict]:
     rows = []
@@ -53,10 +55,22 @@ def run_summary(rows: list[dict]) -> dict:
     reads = [args for name, args in sequence if name in ("read_file", "read")]
     inputs = [(row["reply"].get("usage") or {}).get("prompt_tokens") for row in rows]
     known_inputs = [value for value in inputs if isinstance(value, int)]
+    repairs = [row for row in rows if any(
+        msg.get("role") == "system" and isinstance(msg.get("content"), str)
+        and msg["content"].startswith(QUOTE_REPAIR_MARKER)
+        for msg in row["request"].get("messages", [])
+    )]
+    repair_usage = [row["reply"].get("usage") or {} for row in repairs]
     return {
         "requests": len(rows),
         "input_tokens": sum(known_inputs) if known_inputs else None,
         "usage_requests": len(known_inputs),
+        "repair_requests": len(repairs),
+        "repair_input_tokens": sum(usage.get("prompt_tokens") or 0 for usage in repair_usage),
+        "repair_output_tokens": sum(usage.get("completion_tokens") or 0 for usage in repair_usage),
+        "repair_usage_requests": sum(all(isinstance(usage.get(key), int) for key in (
+            "prompt_tokens", "completion_tokens",
+        )) for usage in repair_usage),
         "system_chars": system_chars(first),
         "tool_count": len(first.get("tools") or []),
         "tool_chars": len(json.dumps(first.get("tools") or [], ensure_ascii=False)),
@@ -127,6 +141,26 @@ def markdown(summaries: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
+def quote_repairs(per_agent: dict[str, list[tuple[str, dict]]]) -> list[dict]:
+    return [
+        {"agent": agent, "run": name, **{key: value for key, value in row.items() if key.startswith("repair_")}}
+        for agent, runs in per_agent.items() for name, row in runs
+    ]
+
+
+def markdown_quote_repairs(rows: list[dict]) -> str:
+    lines = [
+        "| Agent | Run | Repair requests | Repair input tokens | Repair output tokens | Usage coverage |",
+        "|---|---|---:|---:|---:|---|",
+    ]
+    for row in rows:
+        requests, usage = row["repair_requests"], row["repair_usage_requests"]
+        inputs = f"{row['repair_input_tokens']:,}" if usage or not requests else "—"
+        outputs = f"{row['repair_output_tokens']:,}" if usage or not requests else "—"
+        lines.append(f"| {row['agent']} | {row['run']} | {requests} | {inputs} | {outputs} | {usage}/{requests} |")
+    return "\n".join(lines)
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__)
@@ -137,6 +171,10 @@ def main() -> int:
         print(f"no traces under {root}/logs")
         return 1
     print(markdown(aggregate(per_agent)))
+    repairs = quote_repairs(per_agent)
+    if any(row["repair_requests"] for row in repairs):
+        print("\n## Quote repair\n")
+        print(markdown_quote_repairs(repairs))
     print()
     for agent, runs in sorted(per_agent.items()):
         print(f"## {agent}")

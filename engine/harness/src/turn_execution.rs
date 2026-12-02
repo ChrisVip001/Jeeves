@@ -38,6 +38,9 @@ pub trait TurnExecutionHost: TurnHost {
     ) -> Option<Arc<dyn jeeves_verification::capability::ChatProcedure>>;
     fn research_scope(&self) -> Option<&dyn jeeves_verification::capability::EvidenceScopeService>;
     fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn>;
+    fn completion_check(&self, _cwd: std::path::PathBuf) -> Option<jeeves_loop::CompletionCheck> {
+        None
+    }
 }
 
 /// The output of one full loop.
@@ -75,6 +78,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
         steering,
         ..
     } = frame.clone();
+    let local_scope = frame.local_sources.is_some();
     let settings = host.settings();
     let run = host
         .runs()
@@ -118,6 +122,23 @@ pub async fn full_turn<H: TurnExecutionHost>(
         owner_run,
         "summary",
     );
+    let quote_repair = frame
+        .local_sources
+        .as_ref()
+        .filter(|sources| sources.verified_output().is_some())
+        .map(|sources| {
+            (
+                sources,
+                meter::metered(
+                    host.pool(),
+                    resolved,
+                    session_id,
+                    turn_id,
+                    owner_run,
+                    "quote_repair",
+                ),
+            )
+        });
     let scoped_task = if let Some(run) = &run {
         jeeves_state::task_sources::get(host.pool(), &run.task_id)
             .await
@@ -130,7 +151,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
     } else {
         false
     };
-    if let Some((added, removed)) = host.mcp_refresh(&settings.home).await {
+    if !local_scope && let Some((added, removed)) = host.mcp_refresh(&settings.home).await {
         eprintln!(
             "(jeeves) MCP tools rebuilt between turns: added [{}], removed [{}]",
             added.join(", "),
@@ -146,16 +167,17 @@ pub async fn full_turn<H: TurnExecutionHost>(
         None => false,
     };
     let channel_chat = turn_id.starts_with(jeeves_protocol::CHANNEL_TURN_PREFIX);
-    let chat_pack = if run.is_none() && !channel_chat && host.is_main_session(session_id) {
-        host.chat_pack(&settings.home, message)
-    } else {
-        None
-    };
-    let shared = channel_chat || scoped_task || evidence_only || chat_pack.is_some();
+    let chat_pack =
+        if run.is_none() && !channel_chat && !local_scope && host.is_main_session(session_id) {
+            host.chat_pack(&settings.home, message)
+        } else {
+            None
+        };
+    let shared = channel_chat || scoped_task || evidence_only || local_scope || chat_pack.is_some();
     let (chat_operations, task_handoff, memory_context, dispatch) = tokio::join!(
         jeeves_runtime::turn_chat_operations::context(host, session_id),
         async {
-            if evidence_only {
+            if evidence_only || local_scope {
                 Ok(String::new())
             } else {
                 jeeves_runtime::task_handoff::load(host, turn_id, session_id).await
@@ -209,6 +231,13 @@ pub async fn full_turn<H: TurnExecutionHost>(
     };
     let mut turn_tools = jeeves_runtime::tools::enabled_tools(&current_tools, &settings)
         .session_view_with(host.activation_set(session_id));
+    if let Some(sources) = &frame.local_sources {
+        turn_tools = sources.tools(&turn_tools).map_err(|error| ErrorObject {
+            code: codes::INVALID_PARAMS,
+            message: error.to_string(),
+            data: None,
+        })?;
+    }
     if channel_chat {
         turn_tools = ToolRegistry::new();
     } else if scoped_task {
@@ -235,17 +264,11 @@ pub async fn full_turn<H: TurnExecutionHost>(
     }
     jeeves_tools::memory_tool::bind_explicit_skills(&mut turn_tools, skill_hits.explicit_bodies);
     let main_chat = host.is_main_session(session_id);
-    if chat_operations.unresolved || (main_chat && frame.interaction_tool.is_none()) {
-        turn_tools.restrict_to_reads(!chat_operations.unresolved);
-    }
-    if chat_operations.unresolved {
-        eprintln!(
-            "(jeeves) earlier chat operations need review; this loop permits only proven read tools"
-        );
-    }
-    if settings.tool_policy == "deferred" {
-        turn_tools.defer_all_but_always();
-    }
+    let completion_check = if main_chat && !shared && owner_run.is_none() && resume.is_none() {
+        turn_cwd.clone().and_then(|cwd| host.completion_check(cwd))
+    } else {
+        None
+    };
     host.register_chat_tools(
         &mut turn_tools,
         turn_id,
@@ -254,6 +277,19 @@ pub async fn full_turn<H: TurnExecutionHost>(
         channel_chat,
         frame.interaction_tool,
     );
+    if chat_operations.unresolved || (main_chat && !local_scope && frame.interaction_tool.is_none())
+    {
+        turn_tools.restrict_to_reads(!chat_operations.unresolved);
+    }
+    if chat_operations.unresolved {
+        eprintln!(
+            "(jeeves) earlier chat operations need review; this loop permits only proven read tools"
+        );
+    }
+    let deferred = settings.tool_policy == "deferred" && turn_tools.get("find_tools").is_some();
+    if deferred {
+        turn_tools.defer_all_but_always();
+    }
     let reserve = jeeves_provider::tokens::estimate_text(&soul)
         + jeeves_provider::tokens::estimate_text(&memory_context)
         + jeeves_provider::tokens::estimate_text(&skills)
@@ -268,7 +304,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
         messages: mut history,
         mut summary,
         stats: mut history_stats,
-    } = if resume.is_some() || channel_chat || evidence_only {
+    } = if resume.is_some() || channel_chat || evidence_only || local_scope {
         Loaded::empty()
     } else {
         {
@@ -316,13 +352,15 @@ pub async fn full_turn<H: TurnExecutionHost>(
         })
     };
 
-    let instructions = if !evidence_only && chat_pack.is_none() {
+    let instructions = if !evidence_only && !local_scope && chat_pack.is_none() {
         turn_cwd.as_deref().and_then(crate::agents_md::discover)
     } else {
         None
     };
     let tools_available = !turn_tools.schemas().is_empty();
-    let capabilities = if channel_chat {
+    let capabilities = if local_scope {
+        Some("Use glob to list the authorized local sources and read_file to read them. Use only those sources and the current request. If a result file is authorized, write_file takes its relative filename.".into())
+    } else if channel_chat {
         Some(if frame.interaction_tool.is_some() {
             "Use task for work and refer only to tasks available in the originating chat. For a request to execute a command, hand off the exact request.".into()
         } else {
@@ -341,9 +379,20 @@ pub async fn full_turn<H: TurnExecutionHost>(
         } else {
             "This main chat turn can use its read tools. Task handoff is unavailable for this turn."
         };
-        Some(note.to_string())
+        Some(
+            if deferred && turn_tools.get(host.task_tool_name()).is_some() {
+                format!("{note} Use find_tools to open task or recurring_work when needed.")
+            } else {
+                note.to_string()
+            },
+        )
     } else {
         capability_note(&settings, tools_available)
+    };
+    let todo = if local_scope {
+        None
+    } else {
+        host.todo_render(session_id)
     };
     let prompt_for = |summary: Option<&str>| {
         let mut prompt = build_system(PromptParts {
@@ -354,7 +403,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
             memory_index: Some(memory_index.as_str()),
             skill_index: Some(skill_index.as_str()),
             skills: &skills,
-            todo: host.todo_render(session_id).as_deref(),
+            todo: todo.as_deref(),
             summary,
             instructions: instructions.as_deref(),
             capabilities: capabilities.as_deref(),
@@ -362,7 +411,9 @@ pub async fn full_turn<H: TurnExecutionHost>(
         if main_chat && turn_tools.get("search_web").is_some() {
             prompt.tail.push_str(crate::turn_prompt::WEB_LOOKUP_RULES);
         }
-        prompt.tail.push_str(&chat_operations.prompt);
+        if !local_scope {
+            prompt.tail.push_str(&chat_operations.prompt);
+        }
         prompt.tail.push_str(&host.permission_note(session_id));
         prompt
     };
@@ -524,10 +575,14 @@ pub async fn full_turn<H: TurnExecutionHost>(
             checkpoint: checkpoint.clone(),
             steering: steering.clone(),
             resume: resume.clone(),
+            completion_check: completion_check.clone(),
         };
         let reasoning = Reasoning {
             chat_pack: chat_pack.as_deref(),
             scope: host.research_scope(),
+            local_quote_repair: quote_repair
+                .as_ref()
+                .map(|(sources, repair)| (*sources, repair)),
         };
         let attempt = round
             .execute(
@@ -542,7 +597,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
 
         match attempt {
             Ok(result) => break result,
-            Err(e) if !evidence_only && !retried && is_context_overflow(&e) => {
+            Err(e) if !evidence_only && !local_scope && !retried && is_context_overflow(&e) => {
                 eprintln!("(jeeves) context overflowed; compacting and retrying once");
                 retried = true;
                 let forced = {

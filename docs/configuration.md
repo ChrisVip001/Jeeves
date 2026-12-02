@@ -603,6 +603,7 @@ requires verification, the configured backend chain continues.
 | Variable | Default | Purpose |
 |---|---|---|
 | `JEEVES_PORT` | `7777` | Private Runtime port. Both `just local-up` and a Runtime started by the Mac development app set it to `0` for automatic loopback discovery. The Kubernetes example uses `7777` on the private network |
+| `JEEVES_ACCEPTANCE_SOCKET` | unset | Absolute Unix socket of a trusted local acceptance service. Set only for a Runtime whose ordinary workspace turns the service can fully verify. |
 | `JEEVES_NOTIFY` | off | `1` / `true` / `yes` turns it on; then reads `<home>/notify.json` (`{"slack": "webhook URL"}`) and pushes notifications: **approval requests / background-job finish / goal outcomes**. Completion notices persist before delivery and retry after failures/restarts (see [delivery limits](limitations.md#notifications-and-audit)); approval prompts remain best-effort. Network delivery does not block the turn. The URL is admin-configured, so pointing it at a self-hosted intranet endpoint (ntfy/Gotify — anything accepting `{"text": …}`) is legitimate; no SSRF guard applies
 | `JEEVES_OPS_HOST` | `127.0.0.1` | Private Runtime bind address. The container uses `0.0.0.0` |
 | `JEEVES_OPS_TOKEN` | — | Private bearer credential required on every bind address. Alternatively use an owner-only `<home>/runtime-token` file. The gateway attaches it server-side and browsers use the account session |
@@ -612,6 +613,11 @@ requires verification, the configured backend chain continues.
 | `JEEVES_PERSONAL_BROWSER` | `1` | Open the browser from `just local-up`. Use `0` for an unattended launch after setup |
 | `JEEVES_WEB_GATEWAY_URL` | — | Go gateway URL opened by the Mac development app |
 | `JEEVES_DESKTOP_BINARY` | — | read by debug builds of the desktop shell only: absolute path of the `jeeves` binary to start (default `target/debug/jeeves`) |
+
+The acceptance connection opens at startup. Each request is a JSON string containing the
+workspace path followed by a newline. A peer replies with `1` plus a newline only when its
+checks prove the whole requested outcome for that workspace. A `0` reply continues the turn.
+The Runtime closes a failed or cancelled connection and proceeds without early acceptance.
 
 ## Connectors (`<home>/connectors.json`)
 

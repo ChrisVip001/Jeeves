@@ -60,6 +60,7 @@ async fn run_twice(
         crate::turn::run_turn(
             &server,
             TurnStartParams {
+                local_source_scope: None,
                 request_id: None,
                 attachments: None,
                 session_id: Some("todo-session".to_string()),
@@ -152,6 +153,7 @@ async fn a_session_without_a_list_gets_no_section() {
     crate::turn::run_turn(
         &server,
         TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             attachments: None,
             session_id: Some("clean".to_string()),

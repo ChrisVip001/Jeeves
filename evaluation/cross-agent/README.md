@@ -16,15 +16,27 @@ Useful flags: `--agents jeeves,pi`, `--tasks fix-off-by-one,csv-report`, `--repe
 
 Useful flags also include `--level hard` (or `basic`, `all`).
 
+`--jeeves-acceptance-stop` lets the Runtime finish a coding turn once the existing checker
+passes on a stable workspace snapshot. A separate macOS sandbox runs the checker and sends
+a private pass/fail verdict after a settled tool batch. The final benchmark still runs its
+checker independently. `acceptance.jsonl` records private check timings outside the model trace.
+
 Use `--suite coding` for the original coding set, `--suite deep-research` for frozen source
 packets, or `--suite all` (default) for both. A research task delivers `findings.json` with claim
 status, value and verbatim evidence. The checker verifies the required evidence against the
 original packet. The two cases cover applying policy as of a cutoff and auditing rates, causal
 attribution and source provenance.
 
-Use a disposable guest with the source packet as its only research data when testing source
-confinement. The checker scores the delivered claims. Check the tool trace for out-of-packet
-reads.
+Deep Research model runs use the macOS process sandbox, granting the temporary run directory,
+system toolchain, selected agent executable and local model proxy. Additional runtime files
+can be mounted read-only with repeated `--research-toolchain <path>` flags for dedicated
+agent installations. Research runs refuse to launch on unsupported platforms.
+Jeeves also receives exact local source grants and one permitted result path via `turn/start`.
+The Runtime checks each finding's quotation against the authorized snapshot before asking for
+write approval. A single repair request may replace failed quotations. The report counts those
+requests and their provider-reported input and output usage separately.
+The checker and its answers run outside the agent process. Use `--jeeves-tool-policy deferred`
+to exercise deferred model tool visibility.
 
 Add a task by creating `tasks/<name>/` with `prompt.md`, `check.sh` and usually `files/`.
 Optional: `setup.sh` (runs in the work directory before the agent), `meta.json` with

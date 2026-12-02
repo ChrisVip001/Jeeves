@@ -63,6 +63,7 @@ fn every_notification_variant_has_a_stable_tag() {
 #[test]
 fn params_are_camel_case_on_the_wire() {
     let p = TurnStartParams {
+        local_source_scope: None,
         session_id: None,
         request_id: None,
         message: "hi".into(),

@@ -251,7 +251,7 @@ pub fn find_tools() -> Tool {
                 let opened = activate(&query);
                 if opened.is_empty() {
                     return Ok(format!(
-                        "No additional tool found for \"{query}\". Either the name is off, or that capability is not installed here."
+                        "No hidden tool matched \"{query}\". Try the exact tool name or a different capability keyword."
                     ));
                 }
                 Ok(format!(

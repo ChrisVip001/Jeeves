@@ -63,6 +63,7 @@ pub async fn hook(
         webhooks::HookDispatch::Turn { callback } => {
             let hook_name = hook.name.clone();
             let params = TurnStartParams {
+                local_source_scope: None,
                 request_id: None,
                 session_id: None,
                 message: hook.render(&body),

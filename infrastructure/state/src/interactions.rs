@@ -23,6 +23,16 @@ pub async fn get(pool: &SqlitePool, session: &str, message: &str) -> Result<Rece
     Ok(sqlx::query_as("SELECT input_json,state,result_json,events_json,error FROM interaction_receipts WHERE session_id=? AND message_id=?")
         .bind(session).bind(message).fetch_one(pool).await?)
 }
+
+pub async fn has_local_source_scope(pool: &SqlitePool, session: &str, turn: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM interaction_receipts WHERE session_id=? AND turn_id=? AND json_extract(input_json,'$.localSourceScope') IS NOT NULL)",
+    )
+    .bind(session)
+    .bind(turn)
+    .fetch_one(pool)
+    .await?)
+}
 /// The claimed message retains its start event across a process restart.
 pub async fn record_start(pool: &SqlitePool, session: &str, turn: &str, event: &str) -> Result<()> {
     sqlx::query("UPDATE interaction_receipts SET events_json=json_array(json(?)) WHERE session_id=? AND turn_id=? AND state='claimed' AND events_json IS NULL")

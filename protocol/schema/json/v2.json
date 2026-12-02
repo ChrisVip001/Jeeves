@@ -3871,6 +3871,16 @@
             "null"
           ]
         },
+        "localSourceScope": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LocalSourceScope"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "message": {
           "type": "string"
         },
@@ -4069,6 +4079,36 @@
         "turnId"
       ],
       "title": "LedgerTurnView",
+      "type": "object"
+    },
+    "LocalSourceScope": {
+      "description": "Owner-authorized local research in the selected working directory.",
+      "properties": {
+        "outputPath": {
+          "description": "Optional plain filename in the working directory for the result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sourcePaths": {
+          "description": "Relative paths of the only readable source files. Links are refused.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "verifyQuotes": {
+          "description": "Verify evidence in the output JSON against the selected sources before writing.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sourcePaths"
+      ],
       "type": "object"
     },
     "MailConnectorSecurity": {
@@ -9273,6 +9313,16 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "localSourceScope": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LocalSourceScope"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "message": {

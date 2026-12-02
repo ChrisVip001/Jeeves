@@ -47,6 +47,7 @@ export type * from "./TurnReconcileParams";
 export type * from "./TurnStartParams";
 export type * from "./InteractionSource";
 export type * from "./InteractionStartParams";
+export type * from "./LocalSourceScope";
 export type * from "./TurnAttachment";
 export type * from "./TurnStartResponse";
 export type * from "./RunResponse";

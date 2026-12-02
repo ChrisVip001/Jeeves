@@ -10,12 +10,14 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import select
 import signal
 import socket
 import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from research_sandbox import ResearchSandbox
 
 
 @dataclass
@@ -25,6 +27,7 @@ class Model:
     key_env: str
     context_window: int = 128000
     proxy_key: str = "bench-proxy"
+    sandbox: ResearchSandbox | None = None
 
 
 @dataclass
@@ -41,7 +44,11 @@ class RunResult:
 
 def _env(scratch: Path, model: Model, extra: dict[str, str]) -> dict[str, str]:
     prefixes = ("JEEVES_", "OPENCODE_", "PI_", "HERMES_", "DSH_")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(prefixes)}
+    if model.sandbox:
+        env = {k: os.environ[k] for k in ("PATH", "LANG", "LC_ALL") if k in os.environ}
+        env.update(HOME=str(model.sandbox.home), TMPDIR=str(model.sandbox.tmp))
+    else:
+        env = {k: v for k, v in os.environ.items() if not k.startswith(prefixes)}
     env.update(
         {
             "XDG_CONFIG_HOME": str(scratch / "xdg-config"),
@@ -55,12 +62,16 @@ def _env(scratch: Path, model: Model, extra: dict[str, str]) -> dict[str, str]:
     return env
 
 
-def _run(argv: list[str], cwd: Path, env: dict[str, str], timeout: float, log: Path) -> tuple[str, str, float]:
+def _argv(model: Model, argv: list[str], env: dict[str, str]) -> list[str]:
+    return model.sandbox.wrap(argv, env) if model.sandbox else argv
+
+
+def _run(model: Model, argv: list[str], cwd: Path, env: dict[str, str], timeout: float, log: Path) -> tuple[str, str, float]:
     env = dict(env, PWD=str(cwd))
     start = time.monotonic()
     with open(log, "wb") as err:
         proc = subprocess.Popen(
-            argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, start_new_session=True
+            _argv(model, argv, env), cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, start_new_session=True
         )
         try:
             out, _ = proc.communicate(timeout=timeout)
@@ -122,7 +133,7 @@ class _Socket:
                 return frame.get("result") or {}
 
 
-def run_jeeves(task: str, work: Path, scratch: Path, model: Model, timeout: float, binary: str = "jeeves") -> RunResult:
+def run_jeeves(task: str, work: Path, scratch: Path, model: Model, timeout: float, binary: str = "jeeves", tool_policy: str = "eager", acceptance_socket: Path | None = None) -> RunResult:
     home = scratch / "jeeves-home"
     home.mkdir(parents=True, exist_ok=True)
     (home / "models-catalog.json").write_text(
@@ -163,18 +174,21 @@ def run_jeeves(task: str, work: Path, scratch: Path, model: Model, timeout: floa
             "JEEVES_EXEC": "1",
             "JEEVES_APPROVAL": "on-request",
             "JEEVES_EXEC_TIMEOUT": "300",
+            "JEEVES_TOOL_POLICY": tool_policy,
         },
     )
     result = RunResult()
+    if acceptance_socket is not None:
+        env["JEEVES_ACCEPTANCE_SOCKET"] = str(acceptance_socket)
     start = time.monotonic()
     deadline = start + timeout
     with open(scratch / "jeeves.stderr.log", "wb") as log:
         proc = subprocess.Popen(
-            [binary, "runtime"], cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True
+            _argv(model, [binary, "runtime"], env), cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True
         )
         try:
             conn = _connect(home / "runtime.sock", proc, min(deadline, time.monotonic() + 60))
-            _jeeves_turn(conn, task, work, deadline, result)
+            _jeeves_turn(conn, task, work, deadline, result, scoped=model.sandbox is not None)
         except TimeoutError:
             result.exit = "timeout"
         except Exception as error:
@@ -197,7 +211,7 @@ def _connect(path: Path, proc: subprocess.Popen, deadline: float) -> _Socket:
     raise RuntimeError("jeeves runtime did not open runtime.sock within 60s")
 
 
-def _jeeves_turn(conn: _Socket, task: str, work: Path, deadline: float, result: RunResult) -> None:
+def _jeeves_turn(conn: _Socket, task: str, work: Path, deadline: float, result: RunResult, scoped: bool) -> None:
     conn.call(
         "session/capabilities",
         {"platform": "cli", "transport": "unix-socket", "clientVersion": "cross-agent-bench", "features": ["approval"]},
@@ -206,10 +220,14 @@ def _jeeves_turn(conn: _Socket, task: str, work: Path, deadline: float, result: 
     conn.call("session/main", {}, deadline)
     request = "bench-" + secrets.token_hex(6)
     own_turn = f"interaction-turn-{request}"
-    wanted = conn.send(
-        "turn/start",
-        {"sessionId": "jeeves-main", "message": task, "cwd": str(work), "stream": False, "requestId": request},
-    )
+    params = {"sessionId": "jeeves-main", "message": task, "cwd": str(work), "stream": False, "requestId": request}
+    if scoped:
+        params["localSourceScope"] = {
+            "sourcePaths": sorted(p.relative_to(work).as_posix() for p in (work / "sources").rglob("*") if p.is_file()),
+            "outputPath": "findings.json",
+            "verifyQuotes": True,
+        }
+    wanted = conn.send("turn/start", params)
     while True:
         frame = conn.read(deadline)
         if frame is None:
@@ -228,6 +246,7 @@ def _jeeves_turn(conn: _Socket, task: str, work: Path, deadline: float, result: 
         if kind == "toolStarted":
             result.tool_calls += 1
         elif kind == "approvalRequested":
+            result.extra["approval_requests"] = result.extra.get("approval_requests", 0) + 1
             conn.send(
                 "approval/respond",
                 {
@@ -284,8 +303,12 @@ def run_opencode(task: str, work: Path, scratch: Path, model: Model, timeout: fl
             "OPENCODE_DISABLE_MODELS_FETCH": "1",
         },
     )
-    argv = ["opencode", "run", "--standalone", "--format", "json", "--auto", "-m", f"bench/{model.model}", task]
-    status, out, seconds = _run(argv, work, env, timeout, scratch / "opencode.stderr.log")
+    args = ["--format", "json", "--auto", "-m", f"bench/{model.model}", task]
+    if model.sandbox:
+        status, out, seconds = _run_isolated_opencode(model, args, work, scratch, env, timeout)
+    else:
+        argv = ["opencode", "run", "--standalone", *args]
+        status, out, seconds = _run(model, argv, work, env, timeout, scratch / "opencode.stderr.log")
     (scratch / "opencode.stdout.jsonl").write_text(out)
     result = RunResult(exit=status, seconds=seconds)
     for event in _jsonl(out):
@@ -305,6 +328,36 @@ def run_opencode(task: str, work: Path, scratch: Path, model: Model, timeout: fl
     if result.error and result.exit == "ok":
         result.exit = "error"
     return result
+
+
+def _run_isolated_opencode(
+    model: Model, args: list[str], work: Path, scratch: Path, env: dict[str, str], timeout: float,
+) -> tuple[str, str, float]:
+    start = time.monotonic()
+    env = dict(env, OPENCODE_PASSWORD=secrets.token_urlsafe(24))
+    argv = ["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0", "--stdio"]
+    with (scratch / "opencode-server.log").open("wb") as log:
+        server = subprocess.Popen(
+            _argv(model, argv, env), cwd=work, env=env, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=log, start_new_session=True,
+        )
+        try:
+            if not select.select([server.stdout], [], [], min(timeout, 30))[0]:
+                raise TimeoutError("opencode private service did not report readiness")
+            line = server.stdout.readline(8192)
+            if not line:
+                raise RuntimeError("opencode private service exited before reporting readiness")
+            origin = json.loads(line)["url"]
+            model.sandbox.allow_private_service(origin)
+            status, out, _ = _run(
+                model, ["opencode", "run", "--server", origin, *args], work, env,
+                max(0, timeout - (time.monotonic() - start)), scratch / "opencode.stderr.log",
+            )
+            return status, out, time.monotonic() - start
+        finally:
+            _stop(server)
+            server.stdin.close()
+            server.stdout.close()
 
 
 def run_pi(task: str, work: Path, scratch: Path, model: Model, timeout: float) -> RunResult:
@@ -331,7 +384,7 @@ def run_pi(task: str, work: Path, scratch: Path, model: Model, timeout: float) -
         "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates", "--no-context-files",
         task,
     ]
-    status, out, seconds = _run(argv, work, env, timeout, scratch / "pi.stderr.log")
+    status, out, seconds = _run(model, argv, work, env, timeout, scratch / "pi.stderr.log")
     (scratch / "pi.stdout.jsonl").write_text(out)
     result = RunResult(exit=status, seconds=seconds)
     for event in _jsonl(out):
@@ -360,6 +413,18 @@ def run_hermes(task: str, work: Path, scratch: Path, model: Model, timeout: floa
     home.mkdir()
     profile = home / ".hermes"
     env = _env(scratch, model, {"HOME": str(home), "HERMES_HOME": str(profile), "HERMES_SAFE_MODE": "1"})
+    private_origin = None
+    if model.sandbox:
+        # The managed worker inherits the gateway's profile and connects back to it.
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        private_origin = f"http://127.0.0.1:{port}"
+        profile.mkdir()
+        (profile / "config.yaml").write_text(json.dumps({
+            "webapp": {"enabled": True, "host": "127.0.0.1", "port": port},
+        }))
+        model.sandbox.allow_private_service(private_origin)
     argv = [
         "hermes", "chat", "--safe-mode", "--yolo", "--oneshot", "--format", "stream-json",
         "--provider", "custom", "--base-url", model.base_url, "--api-key", env[model.key_env],
@@ -369,7 +434,7 @@ def run_hermes(task: str, work: Path, scratch: Path, model: Model, timeout: floa
     deadline = start + timeout
     with (scratch / "hermes-gateway.log").open("wb") as log:
         gateway = subprocess.Popen(
-            ["hermes", "gateway", "run", "--no-supervise"],
+            _argv(model, ["hermes", "gateway", "run", "--no-supervise"], env),
             cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
         )
         try:
@@ -382,7 +447,10 @@ def run_hermes(task: str, work: Path, scratch: Path, model: Model, timeout: floa
                     return RunResult(exit="timeout", seconds=time.monotonic() - start,
                                      error="Hermes gateway did not open its socket")
                 time.sleep(0.1)
-            status, out, _ = _run(argv, work, env, max(0, deadline - time.monotonic()), scratch / "hermes.stderr.log")
+            if private_origin and _hermes_service(profile / "gateway.sock", startup_deadline) != private_origin:
+                return RunResult(exit="error", seconds=time.monotonic() - start,
+                                 error="Hermes did not bind the isolated worker port")
+            status, out, _ = _run(model, argv, work, env, max(0, deadline - time.monotonic()), scratch / "hermes.stderr.log")
             seconds = time.monotonic() - start
         finally:
             _stop(gateway)
@@ -401,6 +469,22 @@ def run_hermes(task: str, work: Path, scratch: Path, model: Model, timeout: floa
             if event.get("exit_code") and result.exit == "ok":
                 result.exit = f"exit {event['exit_code']}"
     return result
+
+
+def _hermes_service(path: Path, deadline: float) -> str:
+    while time.monotonic() < deadline:
+        try:
+            control = _Socket(path)
+        except (FileNotFoundError, ConnectionRefusedError):
+            time.sleep(0.1)
+            continue
+        with control.sock:
+            control.sock.sendall(b'{"protocol":1,"verb":"identify","id":1}\n')
+            result = (control.read(deadline) or {}).get("result") or {}
+        if result.get("state") == "ready":
+            return result["api_origin"]
+        time.sleep(0.1)
+    raise TimeoutError("Hermes private service did not report readiness")
 
 
 def run_deepseek_harness(task: str, work: Path, scratch: Path, model: Model, timeout: float) -> RunResult:
@@ -427,7 +511,7 @@ def run_deepseek_harness(task: str, work: Path, scratch: Path, model: Model, tim
         "dsh", "headless", "--patch", str(patch), "--json",
         "--permission-mode", "workspace-write", "--approval-policy", "never", "--", task,
     ]
-    status, out, seconds = _run(argv, work, env, timeout, scratch / "deepseek-harness.stderr.log")
+    status, out, seconds = _run(model, argv, work, env, timeout, scratch / "deepseek-harness.stderr.log")
     (scratch / "deepseek-harness.stdout.jsonl").write_text(out)
     result = RunResult(exit=status, seconds=seconds)
     for event in _jsonl(out):

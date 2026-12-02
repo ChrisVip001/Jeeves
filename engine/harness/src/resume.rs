@@ -313,6 +313,7 @@ pub async fn resume_turn<H: ResumeHost + TurnExecutionHost + Clone>(
             interrupt: Some(interrupt),
             worktree,
             turn_cwd: cwd,
+            local_sources: None,
             tool_limits: Arc::new(jeeves_tools::web::TurnLimits::new(
                 host.settings().search_max_per_turn,
             )),
@@ -389,6 +390,7 @@ pub async fn resume_turn<H: ResumeHost + TurnExecutionHost + Clone>(
         interrupt: Some(interrupt.clone()),
         worktree,
         turn_cwd: cwd,
+        local_sources: None,
         tool_limits: Arc::new(jeeves_tools::web::TurnLimits::new(
             host.settings().search_max_per_turn,
         )),

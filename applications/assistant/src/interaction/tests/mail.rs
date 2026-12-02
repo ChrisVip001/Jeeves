@@ -61,7 +61,7 @@ async fn main_mail_request_writes_one_local_draft_without_creating_a_task() {
 }
 
 #[tokio::test]
-async fn deferred_main_discovery_exposes_the_discovered_mail_tool() {
+async fn deferred_main_discovery_keeps_misses_hidden_and_opens_host_tools() {
     let (home, server, _) = setup_with_settings(jeeves_config::Settings {
         tool_policy: "deferred".into(),
         ..Default::default()
@@ -71,9 +71,24 @@ async fn deferred_main_discovery_exposes_the_discovered_mail_tool() {
     let model = Arc::new(Mock::with_outcomes(vec![
         Mock::context_overflow(),
         Ok(Mock::tool_use(
+            "miss",
+            "find_tools",
+            json!({"query":"qzx_no_such_capability_x91"}),
+        )),
+        Ok(Mock::tool_use(
             "search",
             "find_tools",
             json!({"query":"email_send"}),
+        )),
+        Ok(Mock::tool_use(
+            "task-search",
+            "find_tools",
+            json!({"query":"task"}),
+        )),
+        Ok(Mock::tool_use(
+            "work-search",
+            "find_tools",
+            json!({"query":"recurring_work"}),
         )),
         Ok(Mock::text("工具已检查。")),
     ]));
@@ -85,12 +100,19 @@ async fn deferred_main_discovery_exposes_the_discovered_mail_tool() {
         .await
         .unwrap();
     let received = model.received.lock().unwrap();
-    assert_eq!(received.len(), 3);
-    assert!(
-        received
+    assert_eq!(received.len(), 6);
+    let names = |i: usize| {
+        received[i]
+            .tools
             .iter()
-            .all(|r| r.tools.iter().any(|t| t.name == "task"))
-    );
-    assert!(!received[0].tools.iter().any(|t| t.name == "email_send"));
-    assert!(received[2].tools.iter().any(|t| t.name == "email_send"));
+            .map(|tool| tool.name.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(1), names(2));
+    for name in ["task", "recurring_work", "email_send"] {
+        assert!(!names(0).contains(&name));
+    }
+    assert!(names(3).contains(&"email_send"));
+    assert!(names(4).contains(&"task"));
+    assert!(names(5).contains(&"recurring_work"));
 }

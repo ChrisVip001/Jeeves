@@ -47,6 +47,7 @@ pub mod roots;
 pub mod schedules;
 pub mod search;
 pub mod snapshot;
+pub mod source_scope;
 pub mod subagent;
 pub mod todo;
 mod tool_name;
@@ -383,6 +384,15 @@ impl ToolRegistry {
         self.tools.get(name)
     }
 
+    pub fn registered_name<'a>(&self, name: &'a str) -> Option<std::borrow::Cow<'a, str>> {
+        if self.tools.contains_key(name) {
+            Some(std::borrow::Cow::Borrowed(name))
+        } else {
+            tool_name::resolve(name, self.tools.keys().map(String::as_str))
+                .map(std::borrow::Cow::Owned)
+        }
+    }
+
     pub fn names(&self) -> Vec<&str> {
         self.tools.keys().map(String::as_str).collect()
     }
@@ -443,7 +453,7 @@ impl ToolRegistry {
                 .collect();
             let needle = query.to_lowercase();
             let words: Vec<&str> = needle.split_whitespace().collect();
-            let mut hit: Vec<String> = hidden
+            let hit: Vec<String> = hidden
                 .iter()
                 .filter(|(name, desc)| {
                     words
@@ -452,9 +462,6 @@ impl ToolRegistry {
                 })
                 .map(|(name, _)| name.clone())
                 .collect();
-            if hit.is_empty() {
-                hit = hidden.iter().map(|(name, _)| name.clone()).collect();
-            }
             for name in &hit {
                 set.insert(name.clone());
             }
@@ -570,21 +577,19 @@ impl ToolRegistry {
     }
 
     pub async fn execute_result(&self, mut ctx: ToolCtx, name: &str, args: Value) -> ToolOutput {
-        let repaired = (!self.tools.contains_key(name))
-            .then(|| tool_name::resolve(name, self.tools.keys().map(String::as_str)))
-            .flatten();
-        if let Some(registered) = &repaired {
-            eprintln!(
-                "(jeeves) the model called '{name}'; running the registered tool '{registered}'"
-            );
-        }
-        let name = repaired.as_deref().unwrap_or(name);
-        let Some(tool) = self.tools.get(name) else {
+        let Some(registered) = self.registered_name(name) else {
             return ToolOutput::failure(format!(
                 "Error: no tool named '{name}'. Available: {}",
                 self.names().join(", ")
             ));
         };
+        if registered != name {
+            eprintln!(
+                "(jeeves) the model called '{name}'; running the registered tool '{registered}'"
+            );
+        }
+        let name = registered.as_ref();
+        let tool = &self.tools[name];
 
         if let Some(why) = jeeves_provider::malformed_tool_input(&args) {
             return ToolOutput::failure(format!("Error: {name}: {why}"));

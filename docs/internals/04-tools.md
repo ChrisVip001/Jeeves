@@ -194,7 +194,7 @@ Foreground commands and background jobs start in the resolved working directory,
 
 Execution: stdin is null, stdout and stderr are read concurrently under `JEEVES_EXEC_TIMEOUT` (default 30 s, 1–3600), stdout is streamed as deltas to an observer when one is watching.
 The result includes the exit code and stdout. A non-zero exit marks the call failed. Non-empty stderr appears under `--- stderr ---`.
-A timeout kills the process group. With the network cut (the default) its effects can only be in the writable roots, which the model can inspect, so it is an ordinary failed result (`Error: The command exceeded N seconds and was killed …`, with a hint to inspect the files and to use `background=true` for long runs) and the turn continues.
+A timeout kills the process group and includes the stdout and stderr captured so far, clearly marked as partial and scrubbed of vault values. With the network cut (the default) its effects can only be in the writable roots, which the model can inspect, so it is an ordinary failed result (`Error: The command exceeded N seconds and was killed …`, with a hint to inspect the files and to use `background=true` for long runs) and the turn continues.
 With `JEEVES_EXEC_NETWORK=1`, a timeout, and in every case an unreadable pipe or missing exit code, returns `Error: … outcome is unknown. Reconcile any committed effects …` and notifies the host (`on_uncertain`), which stops the round for reconciliation.
 Output over 8000 characters is replaced by a stub of whole head and tail lines; the full text is first written to
 `<home>/spill/<date>/command-<time>-<pid>.txt` and the stub names the path. A failed spill leaves the stub without a path.
@@ -260,7 +260,7 @@ Results come back in the order asked; one failed child does not fail the batch.
 
 `JEEVES_TOOL_POLICY=eager` (default) sends every schema; `deferred` hides all tools not in `ALWAYS_ON` (`lib.rs`: `run_command`, `write_file`, `edit`, `apply_patch`, `delegate_task`, `todo_write`,
 the browser tools, `find_tools`, `memory`, `read_page`, `read_file`, `glob`, `grep` and the scheduling tools) until activated. `find_tools(query)` activates hidden tools whose name or description contains
-any word of the query (if none match, the whole hidden shelf), and they appear from the next model request. The activation set is per session and held in memory. Hiding a schema changes only what is sent; it grants nothing,
+any word of the query, and they appear from the next model request. A miss leaves the table unchanged. The policy runs after host registrations when discovery is available. The activation set is per session and held in memory. Hiding a schema changes only what is sent; it grants nothing,
 and the switches and approval still apply. There is no tool that calls another tool by name.
 
 ## MCP tools

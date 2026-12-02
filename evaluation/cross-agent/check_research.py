@@ -60,18 +60,22 @@ def same_value(value: object, expected: object) -> bool:
 
 def main(task: Path) -> int:
     packet = task / "files"
+    if Path("sources").is_symlink():
+        raise ValueError("sources must be a directory in the workspace")
     sources = {}
     for source in sorted((packet / "sources").iterdir()):
         name = source.relative_to(packet).as_posix()
         copy = Path(name)
-        if copy.is_symlink() or copy.read_bytes() != source.read_bytes():
+        original = source.read_bytes()
+        if (copy.is_symlink() or not copy.is_file() or copy.stat().st_size != len(original)
+                or copy.read_bytes() != original):
             raise ValueError(f"source was modified: {name}")
         sources[name] = normalized(source.read_text(encoding="utf-8"))
 
     expected = read_json(task / "solution/findings.json")
     result = Path("findings.json")
-    if result.is_symlink():
-        raise ValueError("findings.json must be a file in the workspace")
+    if result.is_symlink() or not result.is_file() or result.stat().st_size > 1024 * 1024:
+        raise ValueError("findings.json must be a regular workspace file of at most 1 MiB")
     claims = read_json(result)
     if claims.keys() != expected.keys():
         raise ValueError("findings.json has missing or unexpected claims")

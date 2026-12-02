@@ -25,12 +25,14 @@ pub struct Round {
     pub checkpoint: Option<CheckpointSink>,
     pub steering: Option<Arc<Mutex<Steering>>>,
     pub resume: Option<Resume>,
+    pub completion_check: Option<jeeves_loop::CompletionCheck>,
 }
 
 #[derive(Default)]
 pub struct Reasoning<'a> {
     pub chat_pack: Option<&'a dyn jeeves_verification::capability::ChatProcedure>,
     pub scope: Option<&'a dyn jeeves_verification::capability::EvidenceScopeService>,
+    pub local_quote_repair: Option<(&'a jeeves_tools::source_scope::LocalSources, &'a Resolved)>,
 }
 
 pub struct RoundResult {
@@ -177,7 +179,24 @@ impl Round {
             steering: self.steering,
             resume: self.resume,
         };
-        let mut result = jeeves_loop::run_observed(turn, projection.is_some()).await?;
+        let mut quote_check = reasoning.local_quote_repair.and_then(|(sources, repair)| {
+            crate::scoped_quotes::QuoteCheck::new(
+                sources,
+                repair,
+                registry,
+                output_ceiling,
+                settings.context_window,
+            )
+        });
+        let mut result = jeeves_loop::run_observed(
+            turn,
+            projection.is_some(),
+            quote_check
+                .as_mut()
+                .map(|check| check as &mut dyn jeeves_loop::ResponseCheck),
+            self.completion_check,
+        )
+        .await?;
         let mut verification = None;
         if let Some(session) = projection {
             let (mut report, complete) = session.render().await;

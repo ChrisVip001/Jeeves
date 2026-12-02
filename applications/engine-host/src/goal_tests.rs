@@ -119,6 +119,7 @@ async fn the_loop_continues_until_the_judge_is_satisfied() {
     crate::turn::run_turn(
         &server,
         TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             attachments: None,
             session_id: Some("goal-session".to_string()),
@@ -210,6 +211,7 @@ async fn running_out_of_rounds_is_reported_honestly() {
     crate::turn::run_turn(
         &server,
         TurnStartParams {
+            local_source_scope: None,
             request_id: None,
             attachments: None,
             session_id: Some("goal-session".to_string()),

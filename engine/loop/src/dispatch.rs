@@ -108,6 +108,15 @@ pub(crate) fn fail_unfinished(
 
 const LOCAL_FILE_MUTATIONS: [&str; 3] = ["write_file", "edit", "apply_patch"];
 
+pub(crate) fn started_background_command(call: &ToolOutcome) -> bool {
+    call.success && call.input["background"] == true
+}
+
+pub(crate) fn can_change_workspace(call: &ToolOutcome) -> bool {
+    call.success
+        && (LOCAL_FILE_MUTATIONS.contains(&call.name.as_str()) || call.name == "run_command")
+}
+
 /// Whether an uncommitted checkpoint boundary can be settled by reading local files back.
 pub(crate) fn local_mutation_confirmed(
     turn: &TurnOperations,

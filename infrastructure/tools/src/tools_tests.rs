@@ -616,6 +616,10 @@ fn deferred_hides_the_shelf_until_find_tools_opens_it() {
         );
     }
 
+    let before_miss = names(&view);
+    assert!(view.activator()("qzx_no_such_capability_x91").is_empty());
+    assert_eq!(names(&view), before_miss);
+
     let opened = view.activator()("draft");
     assert_eq!(
         opened,
@@ -1119,5 +1123,45 @@ async fn read_page_respects_explicit_skill_selection_for_one_turn() {
             .execute(ctx, "read_page", args)
             .await
             .contains("full personal procedure")
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn local_source_view_reads_only_the_frozen_exact_paths() {
+    use crate::source_scope::LocalSources;
+    use std::fs;
+
+    let directory = tempfile::tempdir().unwrap();
+    let work = directory.path().join("work");
+    fs::create_dir(&work).unwrap();
+    fs::write(work.join("approved.txt"), "frozen body").unwrap();
+    fs::write(directory.path().join("private.txt"), "outside canary").unwrap();
+    std::os::unix::fs::symlink(directory.path().join("private.txt"), work.join("link.txt"))
+        .unwrap();
+    fs::hard_link(directory.path().join("private.txt"), work.join("hard.txt")).unwrap();
+
+    let scope = |path: &str| jeeves_protocol::LocalSourceScope {
+        source_paths: vec![path.to_owned()],
+        output_path: None,
+        verify_quotes: None,
+    };
+    for path in ["../private.txt", "link.txt", "hard.txt"] {
+        assert!(LocalSources::bind(&work, &scope(path)).is_err(), "{path}");
+    }
+    let sources = LocalSources::bind(&work, &scope("approved.txt")).unwrap();
+    fs::write(work.join("approved.txt"), "modified after admission").unwrap();
+    let view = sources.tools(&handlers::build_default()).unwrap();
+    assert_eq!(view.names(), ["glob", "read_file"]);
+    let ctx = ctx().await;
+    assert_eq!(
+        view.execute(ctx.clone(), "read_file", json!({"path":"approved.txt"}))
+            .await,
+        "frozen body"
+    );
+    assert!(
+        view.execute(ctx, "read_file", json!({"path":"link.txt"}))
+            .await
+            .contains("outside the owner's local source scope")
     );
 }

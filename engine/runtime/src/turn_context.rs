@@ -26,6 +26,7 @@ pub struct TurnFrame<'a> {
     pub interrupt: Option<Arc<jeeves_loop::Interrupt>>,
     pub worktree: Option<std::path::PathBuf>,
     pub turn_cwd: Option<std::path::PathBuf>,
+    pub local_sources: Option<jeeves_tools::source_scope::LocalSources>,
     pub tool_limits: Arc<jeeves_tools::web::TurnLimits>,
     /// Resume from a checkpoint instead of assembling history (crash recovery).
     pub resume: Option<jeeves_loop::Resume>,

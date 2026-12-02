@@ -16,6 +16,7 @@ READ = re.compile(r"env::var(?:_os|s)?\(\s*(\"[A-Z_]+\"|[a-z_.()]+)?")
 
 # file -> what it reads and why that is the host's, not a tenant's.
 HOST = {
+    "applications/engine-host/src/acceptance_peer.rs": "JEEVES_ACCEPTANCE_SOCKET: trusted workspace acceptance peer connected at boot",
     "infrastructure/mcp/src/live.rs": "MCP hot rebuild: JEEVES_MCP_CONFIG operator-level extra config paths, same as jeeves-mcp",
     "infrastructure/mcp/src/search.rs": "JEEVES_SEARCH_MCP: operator switch",
     "applications/assistant/src/interaction/tests/research_replay/live.rs": "opt-in test fixture uses a dedicated DeepSeek credential from the test process",

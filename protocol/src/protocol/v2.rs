@@ -1802,6 +1802,23 @@ pub struct TurnAttachment {
     pub media_type: Option<String>,
 }
 
+/// Owner-authorized local research in the selected working directory.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub struct LocalSourceScope {
+    /// Relative paths of the only readable source files. Links are refused.
+    pub source_paths: Vec<String>,
+    /// Optional plain filename in the working directory for the result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub output_path: Option<String>,
+    /// Verify evidence in the output JSON against the selected sources before writing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub verify_quotes: Option<bool>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -1818,6 +1835,9 @@ pub struct TurnStartParams {
     /// and relative read_file/list_dir paths resolve against it. Default = process cwd (old behavior).
     #[ts(optional = nullable)]
     pub cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub local_source_scope: Option<LocalSourceScope>,
     /// Images attached to this message, embedded as image content blocks. Requires a
     /// vision-capable provider; a missing or unreadable file fails the turn up front.
     #[ts(optional = nullable)]
@@ -1856,6 +1876,9 @@ pub struct InteractionStartParams {
     pub task_id: Option<String>,
     #[serde(default)]
     pub cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub local_source_scope: Option<LocalSourceScope>,
     #[serde(default)]
     pub attachments: Option<Vec<TurnAttachment>>,
     /// Where the message came from when it is not a local view (a chat group). Absent = the

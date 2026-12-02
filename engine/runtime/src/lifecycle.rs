@@ -31,6 +31,11 @@ pub async fn recovery_owner(
             .await?,
         "Task checkpoint is missing its execution identity; review it before continuing"
     );
+    ensure!(
+        !jeeves_state::interactions::has_local_source_scope(pool, &cp.session_id, &cp.turn_id)
+            .await?,
+        "Interrupted local source turn. Review its effects and submit a new turn with the authorized sources."
+    );
     Ok(None)
 }
 

@@ -321,6 +321,7 @@ impl Server {
                 draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             },
             host: HostConfig {
+                acceptance_peer: crate::acceptance_peer::connect().await,
                 browser,
                 permissions,
                 memory_worker: None,

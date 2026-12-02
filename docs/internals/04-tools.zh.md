@@ -177,7 +177,7 @@ MCP 工具和未知工具永远不算已证明只读。
 
 执行：stdin 为空，stdout 与 stderr 并发读取，受 `JEEVES_EXEC_TIMEOUT`（默认 30 秒，1–3600）约束；有观察者时 stdout 以增量形式推送。
 结果包含退出码与标准输出。非零退出会将调用记为失败。有标准错误输出时，正文在 `--- stderr ---` 下列出。
-超时会杀掉整个进程组。断网时（默认）命令的影响只可能落在可写根目录里，模型能自己查看，所以超时只是一次普通的失败结果（`Error: The command exceeded N seconds and was killed …`，并提示先检查文件、长任务用 `background=true`），回合继续。
+超时会杀掉整个进程组，返回截止当时捕获到的 stdout 和 stderr，标记为部分输出并遮蔽凭据库中的值。断网时（默认）命令的影响只可能落在可写根目录里，模型能自己查看，所以超时只是一次普通的失败结果（`Error: The command exceeded N seconds and was killed …`，并提示先检查文件、长任务用 `background=true`），回合继续。
 开启 `JEEVES_EXEC_NETWORK=1` 时的超时，以及任何情况下管道读不出或没有退出码，返回 `Error: … outcome is unknown. Reconcile any committed effects …` 并通知宿主（`on_uncertain`），本轮停下等待核对。
 超过 8000 字符的输出被替换为由完整首尾行组成的摘要；完整文本先写入
 `<home>/spill/<日期>/command-<时间>-<pid>.txt`，摘要中指明路径。落盘失败时摘要不带路径。
@@ -239,8 +239,8 @@ HTML 由本模块自己的转换器转成文本。正文经 `report::as_external
 ## 延迟加载
 
 `JEEVES_TOOL_POLICY=eager`（默认）发送全部 schema；`deferred` 隐藏所有不在 `ALWAYS_ON`（`lib.rs`：`run_command`、`write_file`、`edit`、`apply_patch`、`delegate_task`、`todo_write`、
-浏览器工具、`find_tools`、`memory`、`read_page`、`read_file`、`glob`、`grep` 与调度工具）里的工具，直到被激活。`find_tools(query)` 激活名称或描述包含查询中任一词的隐藏工具（一个都不匹配时放出整个隐藏货架），
-它们从下一次模型请求起出现。激活集按会话保存在内存中。隐藏 schema 只改变发送的内容，不授予任何权限，开关与审批照常生效。没有按名字调用其他工具的代理工具。
+浏览器工具、`find_tools`、`memory`、`read_page`、`read_file`、`glob`、`grep` 与调度工具）里的工具，直到被激活。`find_tools(query)` 激活名称或描述包含查询中任一词的隐藏工具，
+它们从下一次模型请求起出现。未命中时工具表保持不变。有发现入口时，在宿主注册工具之后应用延迟策略。激活集按会话保存在内存中。隐藏 schema 只改变发送的内容，不授予任何权限，开关与审批照常生效。没有按名字调用其他工具的代理工具。
 
 ## MCP 工具
 

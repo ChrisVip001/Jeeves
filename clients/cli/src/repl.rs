@@ -516,6 +516,7 @@ async fn chat_turn(
     );
     let own_turn = jeeves_protocol::interaction_turn_id(&format!("turn-{request}"), false);
     let params = TurnStartParams {
+        local_source_scope: None,
         session_id: Some(session_id.to_string()),
         request_id: Some(request),
         message: message.to_string(),

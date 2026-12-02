@@ -617,8 +617,9 @@ async fn a_timed_out_command_takes_its_background_children_with_it() {
     let dir = tempfile::tempdir().expect("temp dir");
     let mut limited = policy(&["*"]);
     limited.timeout_secs = 1;
+    limited.secrets = Some(vault(&[("PROBE", "test-vault-capture-should-be-redacted")]));
     let output = execute(
-        "sleep 30 & echo $! > child.pid; wait",
+        "printf 'first measurement completed\\n'; printf 'child still running %s\\n' \"$JEEVES_SECRET_PROBE\" >&2; sleep 30 & echo $! > child.pid; wait",
         &limited,
         &[dir.path().to_path_buf()],
         None,
@@ -644,4 +645,11 @@ async fn a_timed_out_command_takes_its_background_children_with_it() {
             .status();
     }
     assert!(!alive, "the background sleep {pid} outlived the timeout");
+    assert!(output.contains("partial output"), "{output}");
+    assert!(output.contains("first measurement completed"), "{output}");
+    assert!(output.contains("child still running"), "{output}");
+    assert!(
+        !output.contains("test-vault-capture-should-be-redacted"),
+        "{output}"
+    );
 }

@@ -75,12 +75,13 @@ class _QuietServer(ThreadingHTTPServer):
 
 
 class TraceProxy:
-    def __init__(self, upstream: str, trace: Path, api_key: str):
+    def __init__(self, upstream: str, trace: Path, api_key: str, *, model_only: bool = False):
         parsed = urlparse(upstream)
         self.origin = f"{parsed.scheme}://{parsed.netloc}"
         self.prefix = parsed.path.rstrip("/")
         self.trace = trace
         self.api_key = api_key
+        self.model_only = model_only
         self.client_key = secrets.token_urlsafe(24)
         self.sequence = 0
         self.lock = threading.Lock()
@@ -120,6 +121,12 @@ class TraceProxy:
                 self._forward(self.rfile.read(length))
 
             def _forward(self, data: bytes | None):
+                if proxy.model_only and (self.command, urlparse(self.path).path) not in {
+                    ("GET", proxy.prefix + "/models"),
+                    ("POST", proxy.prefix + "/chat/completions"),
+                }:
+                    self.send_error(403)
+                    return
                 authorization = self.headers.get("Authorization", "").encode()
                 if not secrets.compare_digest(authorization, f"Bearer {proxy.client_key}".encode()):
                     self.send_error(401)

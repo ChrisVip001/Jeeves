@@ -124,6 +124,17 @@ you>  /goal 让测试全绿
 
 `TurnStartParams.requestId`（可选，1-120 个 `[A-Za-z0-9_-]` 字符）标明这一轮回答的是哪条消息。同一会话里用同一个 id 再发 `turn/start`，会原样重放第一次那一轮的通知和应答，不再调用模型；同一个 id 配不同的消息或参数会被拒绝。Runtime 将持久回执绑定到执行 ID，会话记录与可重放的答复一起提交。确定性确认的模型和提供方字段为空。任务卡只列出当前消息实际提交的交办。不带 `requestId` 时行为不变。
 
+所有者可在 `turn/start` 或 `interaction/start` 中同时提交绝对 `cwd` 与
+`localSourceScope: {sourcePaths, outputPath?}`。Unix 宿主会快照 1 至 64 个选定的相对路径
+UTF-8 文件（每份最多 50,000 字节，合计最多 512 KiB），并拒绝链接。模型只接收当前请求与限定的文件工具。
+可授权写入 `cwd` 下的一个普通文件名，仍受会话审批和写入开关约束。渠道、事项续办和附件不能使用该范围。
+受限回合中断后会停待复核，另开回合须明确提交资料范围。
+
+带逐字引文的 JSON 产物可在 `localSourceScope` 内设置 `verifyQuotes: true`，并提供 `outputPath`。
+每条结论须包含非空 `evidence` 数组，元素为 `{source, quote}`。Runtime 将连续空白视作一个空格，
+逐条对照授权快照核验引文。失败引文可用其所引快照定向修复一次，数值、来源路径和已通过引文保留原样。
+校验仍失败时，产物在发起写入审批前被拦截。修复通过的产物继续执行原会话审批策略。
+
 `task/artifacts` 的 `latestDelivery` 返回最近一次结束的执行、结果状态、记录时间与摘要。新一轮运行中仍可查看上次回执。`latestDelivery` 与对应的 `session/messages` 完成通知通过 `approvalDecisions` 按决定顺序列出该次执行的请求编号、工具和审批结果。空列表表示本轮没有已记录的决定，字段缺失表示无法关联到具体执行。任务原回复可单独查看。文件的可选 `writtenText` 是写入时记录的完整文本，局部编辑会清除旧文本。
 
 Git 隔离工作树任务在创建时记录基线提交，每次交付结束时保存相对基线的文件快照。旧交付可通过 `task/reviewCapture` 指定任务仓库中的两个完整提交 ID。受文本与快照体积上限影响的文件可能只有路径和变更类型。
@@ -383,7 +394,7 @@ SHA-256 一致；助手文本或不匹配的引文被拒绝。到期时间从原
 
 持久 `(sessionId,messageId)` 回执回放相同的已完成提交；修改输入、失败和未完成提交均拒绝重复派发。部分创建/启动失败逐项说明。连接中断导致结果不明时，先检查任务进展。`task/create` 未指定 `cwd` 时分配独立托管目录，主动绑定已有项目仍受支持。给了 `repo`（人选定的 git 仓库绝对路径）时，任务改为在自己的 worktree `<home>/worktrees/<task-id>`、分支 `jeeves/<task-id>` 里运行，那是它唯一的工作目录；`task/view` 和 `task/get` 报告 `worktreePath` 和 `branch`。`task/create` 还接受 `codeChecks: [{name, argv, after}]`：`after: "final"` 变成 `commandSucceeds` 验收条件；`after: "edit"` 在每次 `edit` / `apply_patch` 之后于任务目录运行（走 exec 门和沙箱，每条 60 秒），最多 4 KB 输出追加到该工具的结果；exec 关闭时结果写明 `[check <name>] not run: exec off`。worktree 在 `task/create` 时建立，已存在则复用，从不自动删除；`repo` 不是 git 仓库、或 `repo` 与 `cwd` 同时给出，都以文本错误拒绝。`task/start` 接受可选图片。
 
-`GET /api/notifications` 在单次提交之外推送鉴权的 `ServerNotification`，用于工作者进度与审批。`POST /api/task` 的 `{action:"artifacts",taskId}` 转接 `task/artifacts`。`session/list` 只返回 `jeeves-main`，事项检查可读取内部执行记录。私聊改稿按用户绑定的任务限定候选动作。回指可使用紧邻的上一条已完成私聊交互中的任务绑定、主题或动作 ID；多个候选时请用户选择。任务工具按创建时间列出当前会话最近的 20 项任务。渠道只可查看同一聊天和发送者交办的事项。私人主对话通过当前会话的工具和审批策略执行当场交办。允许派发的交互在两种工具加载模式下都从首个请求起展示本轮专属的任务委派工具。此前聊天有待核对的操作时，工具表收窄到无条件只读工具，直至人工核对。任务会话中，只读模式拒绝记忆修改，标准模式要求审批，完全访问模式使用已启用的工具。外部记忆 MCP 客户端通过单独启用的记忆服务读写。`turn/start` 进入同一个主交互。同一核心仍运行时可以恢复实时待确认问题；缺失/过期确认不会放行操作。详见 [internals/06-app-server.md](internals/06-app-server.zh.md)。
+`GET /api/notifications` 在单次提交之外推送鉴权的 `ServerNotification`，用于工作者进度与审批。`POST /api/task` 的 `{action:"artifacts",taskId}` 转接 `task/artifacts`。`session/list` 只返回 `jeeves-main`，事项检查可读取内部执行记录。私聊改稿按用户绑定的任务限定候选动作。回指可使用紧邻的上一条已完成私聊交互中的任务绑定、主题或动作 ID；多个候选时请用户选择。任务工具按创建时间列出当前会话最近的 20 项任务。渠道只可查看同一聊天和发送者交办的事项。私人主对话通过当前会话的工具和审批策略执行当场交办。允许派发的交互会注册本轮任务委派工具。eager 模式首轮展示，deferred 模式下有发现入口的会话通过 `find_tools` 打开。此前聊天有待核对的操作时，工具表收窄到无条件只读工具，直至人工核对。任务会话中，只读模式拒绝记忆修改，标准模式要求审批，完全访问模式使用已启用的工具。外部记忆 MCP 客户端通过单独启用的记忆服务读写。`turn/start` 进入同一个主交互。同一核心仍运行时可以恢复实时待确认问题；缺失/过期确认不会放行操作。详见 [internals/06-app-server.md](internals/06-app-server.zh.md)。
 
 ### 实时待确认快照
 

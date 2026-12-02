@@ -718,35 +718,43 @@ pub async fn execute_process(
     let timeout = Duration::from_secs(policy.timeout_secs.max(1) as u64);
     let mut stdout = child.stdout.take().expect("stdout is piped");
     let mut stderr = child.stderr.take().expect("stderr is piped");
+    let mut out = String::new();
+    let mut err = Vec::new();
 
     let collected = tokio::time::timeout(timeout, async {
-        let mut out = String::new();
-        let mut err = String::new();
         let (out_result, err_result) = tokio::join!(
             read_stdout(&mut stdout, &mut out, on_delta.as_ref()),
-            stderr.read_to_string(&mut err)
+            stderr.read_to_end(&mut err)
         );
         let status = child.wait().await;
         if status.is_ok() {
             group.0 = None;
         }
-        (out_result, err_result, status, out, err)
+        (out_result, err_result, status)
     })
     .await;
 
-    let (out_result, err_result, status, out, err) = match collected {
+    let (out_result, err_result, status) = match collected {
         Ok(collected) => collected,
-        Err(_) if !policy.network => {
-            anyhow::bail!(
-                "The command exceeded {} seconds and was killed. Without network access its effects stay inside the writable roots, so inspect them before retrying. For a long run, start it with background=true and follow it with the job tool.",
-                policy.timeout_secs
-            );
-        }
         Err(_) => {
-            return unknown(format!(
+            drop(group);
+            drop(child);
+            let mut reason = format!(
                 "The command exceeded {} seconds and was killed",
                 policy.timeout_secs
-            ));
+            );
+            if !policy.network {
+                reason.push_str(". Without network access its effects stay inside the writable roots, so inspect them before retrying. For a long run, start it with background=true and follow it with the job tool.");
+            }
+            let stderr = String::from_utf8_lossy(&err);
+            if !out.trim().is_empty() || !stderr.trim().is_empty() {
+                reason.push_str("\n--- partial output before timeout ---");
+                reason = command_output(&reason, &out, &stderr, policy);
+            }
+            if policy.network {
+                return unknown(reason);
+            }
+            anyhow::bail!("{reason}");
         }
     };
     if let Err(e) = out_result {
@@ -755,6 +763,10 @@ pub async fn execute_process(
     if let Err(e) = err_result {
         return unknown(format!("Could not read command standard error: {e}"));
     }
+    let err = match std::str::from_utf8(&err) {
+        Ok(text) => text,
+        Err(e) => return unknown(format!("Could not read command standard error: {e}")),
+    };
     let status = match status {
         Ok(status) => status,
         Err(e) => return unknown(format!("Could not collect command status: {e}")),
@@ -763,13 +775,20 @@ pub async fn execute_process(
         return unknown("Command terminated without an exit code".into());
     };
 
-    let mut combined = format!("exit code {code}\n{out}");
+    Ok((
+        code,
+        command_output(&format!("exit code {code}"), &out, err, policy),
+    ))
+}
+
+fn command_output(summary: &str, out: &str, err: &str, policy: &ExecPolicy) -> String {
+    let mut combined = format!("{summary}\n{out}");
     if !err.trim().is_empty() {
         combined.push_str("\n--- stderr ---\n");
-        combined.push_str(&err);
+        combined.push_str(err);
     }
     let combined = scrub(combined, policy);
-    let output = match jeeves_workspace::spill::stub(
+    match jeeves_workspace::spill::stub(
         policy.spill_dir.as_deref(),
         &combined,
         MAX_OUTPUT_CHARS,
@@ -777,8 +796,7 @@ pub async fn execute_process(
     ) {
         Some(stub) => stub.text,
         None => combined,
-    };
-    Ok((code, output))
+    }
 }
 
 /// Kills a foreground command's whole process group when dropped while still armed.

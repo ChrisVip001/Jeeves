@@ -533,6 +533,7 @@ DDG Lite 使用其正常的 POST 搜索表单，优先用系统可用的 `curl` 
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `JEEVES_PORT` | `7777` | 私网 Runtime 端口。`just local-up` 和 Mac 开发版自行启动的 Runtime 设为 `0`，供本机网关自动发现。Kubernetes 示例在私网使用 `7777` |
+| `JEEVES_ACCEPTANCE_SOCKET` | 未设置 | 受信任本地验收服务的绝对 Unix 套接字路径。仅在服务能够完整验证此 Runtime 的普通工作区回合时设置。 |
 | `JEEVES_NOTIFY` | 关 | `1` / `true` / `yes` 才开；开了才读 `<home>/notify.json`（`{"slack": "webhook URL"}`）并往外推通知：**审批请求 / 后台作业收尾 / 目标终局**。完成通知先落盘，失败或重启后重试（见[投递边界](limitations.zh.md#通知与审计)）；批准提示仍为尽力发送。网络投递不阻塞 turn。URL 是管理员配的，指向内网自建端点（ntfy/Gotify 这类收 `{"text": …}` 的）是合法用法，不做 SSRF 护栏
 | `JEEVES_OPS_HOST` | `127.0.0.1` | 私网 Runtime 的监听地址，容器默认使用 `0.0.0.0` |
 | `JEEVES_OPS_TOKEN` | — | 所有监听地址都要求私网 Bearer 凭据。也可提供 `<home>/runtime-token` 文件，权限限所有者。网关在服务端附加凭据，浏览器使用登录会话 |
@@ -542,6 +543,10 @@ DDG Lite 使用其正常的 POST 搜索表单，优先用系统可用的 `curl` 
 | `JEEVES_PERSONAL_BROWSER` | `1` | `just local-up` 自动打开浏览器。完成首次设置后可设为 `0`，用于无人值守启动 |
 | `JEEVES_WEB_GATEWAY_URL` | — | 开发版 Mac App 打开的 Go 网关地址 |
 | `JEEVES_DESKTOP_BINARY` | — | 只有桌面壳的调试构建读：要启动的 `jeeves` 二进制绝对路径（默认 `target/debug/jeeves`） |
+
+验收连接在启动时建立。每次请求发送工作区路径的 JSON 字符串和一个换行符。只有检查能证明
+该工作区达到完整交付条件时，验收服务才返回 `1` 加换行。返回 `0` 则继续执行。连接失败或取消时，
+Runtime 关闭连接并继续按普通回合处理。
 
 ## 连接器（`<home>/connectors.json`）
 

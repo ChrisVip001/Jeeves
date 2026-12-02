@@ -148,6 +148,99 @@ async fn words_added_mid_turn_join_the_next_model_call_and_do_not_rerun_tools() 
 }
 
 #[tokio::test]
+async fn workspace_acceptance_can_end_only_after_a_successful_settled_mutation() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    for (name, succeeds, background, should_finish) in [
+        ("write_file", true, false, true),
+        ("write_file", false, false, false),
+        ("read_file", true, false, false),
+        ("run_command", true, true, false),
+    ] {
+        let mut tools = jeeves_tools::ToolRegistry::new();
+        tools.register_exclusive(jeeves_tools::Tool {
+            name: name.to_owned(),
+            description: "Fixture".into(),
+            input_schema: json!({"type":"object"}),
+            handler: Arc::new(move |_, _| {
+                Box::pin(async move {
+                    anyhow::ensure!(succeeds, "approval denied");
+                    Ok("operation applied".into())
+                })
+            }),
+        });
+        let model = Mock::new(vec![
+            Mock::tool_use("one", name, json!({"background":background})),
+            Mock::text("ordinary reply"),
+        ]);
+        let settled = Arc::new(AtomicBool::new(false));
+        let checks = Arc::new(AtomicUsize::new(0));
+        let checkpoint: crate::CheckpointSink = Arc::new({
+            let settled = settled.clone();
+            move |point| {
+                let settled = settled.clone();
+                Box::pin(async move {
+                    if point.operations.iter().any(|op| op.output.is_some()) {
+                        settled.store(true, Ordering::SeqCst);
+                    }
+                    Ok(())
+                })
+            }
+        });
+        let completion: crate::CompletionCheck = Arc::new({
+            let checks = checks.clone();
+            move || {
+                assert!(settled.load(Ordering::SeqCst));
+                checks.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async { true })
+            }
+        });
+        let result = crate::run_observed(
+            Turn {
+                client: &model,
+                model: "fixture",
+                system_prefix: None,
+                system: String::new(),
+                history: Vec::new(),
+                user_message: "Make the accepted change".into(),
+                user_images: Vec::new(),
+                operations: tools.bind(ctx().await),
+                run_limits: None,
+                context_budget: None,
+                context_window: None,
+                max_tokens: 1024,
+                token_budget: None,
+                tool_result_budget: Default::default(),
+                observer: None,
+                on_text: None,
+                interrupt: None,
+                checkpoint: Some(checkpoint),
+                revisions: None,
+                steering: None,
+                resume: None,
+            },
+            false,
+            None,
+            Some(completion),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            checks.load(Ordering::SeqCst),
+            usize::from(should_finish),
+            "{name}"
+        );
+        assert_eq!(
+            model.received.lock().unwrap().len(),
+            if should_finish { 1 } else { 2 },
+            "{name}"
+        );
+        assert_eq!(result.stop_reason, StopReason::EndTurn);
+        assert_eq!(result.reply.contains("acceptance check"), should_finish);
+    }
+}
+
+#[tokio::test]
 async fn no_tool_call_ends_the_turn_immediately() {
     let mock = Mock::new(vec![Mock::text("fine, noted.")]);
     let tools = handlers::build_default();

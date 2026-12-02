@@ -90,6 +90,7 @@ pub struct SessionControls {
 
 #[derive(Clone)]
 pub struct HostConfig {
+    pub(crate) acceptance_peer: Option<crate::acceptance_peer::AcceptancePeer>,
     /// What the host booted with and what it attached: settings, models, tools and executors.
     /// Live and boot settings plus the capacity signal a change raises (see `settings_store.rs`).
     pub settings: server::settings_store::SettingsStore,

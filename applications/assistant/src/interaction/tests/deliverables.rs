@@ -91,6 +91,7 @@ async fn a_main_chat_deliverable_is_checked_and_repaired_in_the_same_task() {
     start(
         &server,
         InteractionStartParams {
+            local_source_scope: None,
             session_id: MAIN_SESSION.into(),
             message_id: "review".into(),
             message: REQUEST.into(),
@@ -264,6 +265,7 @@ async fn a_main_chat_follow_up_with_its_own_checks_is_verified_in_the_same_task(
     start(
         &server,
         InteractionStartParams {
+            local_source_scope: None,
             session_id: MAIN_SESSION.into(),
             message_id: "follow-up".into(),
             message: format!("{FOLLOW_UP} #{}", task.id),

@@ -76,6 +76,13 @@ async fn start_with_tier(
             "A channel cannot supply a local workspace or attachments",
         ));
     }
+    if p.local_source_scope.is_some()
+        && (p.source.is_some() || p.task_id.is_some() || p.attachments.is_some())
+    {
+        return Err(invalid(
+            "Local source scope requires an owner conversation without a task or attachments",
+        ));
+    }
     if p.session_id != MAIN_SESSION
         || p.message.trim().is_empty()
         || p.message.len() > 64_000
@@ -155,6 +162,7 @@ pub async fn submit_main(
             message_id,
             message: params.message,
             cwd: params.cwd,
+            local_source_scope: params.local_source_scope,
             attachments: params.attachments,
             task_id: None,
             source: None,
@@ -177,6 +185,9 @@ async fn execute(
     tier: Option<String>,
     use_inline_task: bool,
 ) -> Result<(), ErrorObject> {
+    if p.local_source_scope.is_some() {
+        return receipt::conversation(server, p, id, sink, None, tier, false).await;
+    }
     let settings = server.settings();
     let may_dispatch = may_dispatch(&settings.dispatchers, p.source.as_ref())
         || p.source

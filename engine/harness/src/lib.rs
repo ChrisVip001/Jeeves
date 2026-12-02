@@ -10,6 +10,7 @@ mod progress;
 pub mod resume;
 pub mod round;
 pub mod round_ledger;
+mod scoped_quotes;
 pub mod subagent;
 pub mod turn_attachments;
 pub mod turn_capability;

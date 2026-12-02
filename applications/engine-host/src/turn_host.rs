@@ -389,6 +389,10 @@ impl TurnHost for Server {
 }
 
 impl TurnExecutionHost for Server {
+    fn completion_check(&self, cwd: std::path::PathBuf) -> Option<jeeves_loop::CompletionCheck> {
+        self.host.acceptance_peer.as_ref().map(|peer| peer(cwd))
+    }
+
     fn evidence_only<'a>(
         &'a self,
         run_id: &'a str,

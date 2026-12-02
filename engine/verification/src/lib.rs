@@ -1,6 +1,7 @@
 //! Deterministic acceptance and observations derived from workspace evidence and settled operations.
 pub mod capability;
 pub mod observe;
+pub mod source_supports;
 pub mod verify;
 
 #[cfg(test)]

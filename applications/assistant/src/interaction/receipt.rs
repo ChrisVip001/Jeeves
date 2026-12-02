@@ -65,6 +65,7 @@ pub(super) async fn conversation(
         message: p.message.clone(),
         stream: Some(true),
         cwd: p.cwd.clone(),
+        local_source_scope: p.local_source_scope.clone(),
         tier,
         attachments: p.attachments.clone(),
         ..Default::default()
