@@ -55,3 +55,5 @@ python3 evaluation/cross-agent/analyze.py cross-agent-results/<time>
 ```
 
 在进程环境中提供 `DEEPSEEK_API_KEY`，运行 `python3 evaluation/cross-agent/assistant_policy.py --out <新目录>` 可以对照 Jeeves 的两种工具策略。五题分别考查公开来源取证、写入记忆、查询任务、查询日程和按语义选读技能。两组使用同一二进制，每题各跑三次，每次使用新的 Runtime 状态。网页题访问公网，其余题检查实际读取或持久状态。结果记录模型请求、工具调用、模型端 token 和仅用于发现工具的轮数。
+
+复杂题组选用 `--tasks dispatch-replan,research-transfer-cutoff`。在相同模型凭据下运行 `python3 evaluation/cross-agent/revised_handover.py --binary target/debug/jeeves --out <新目录>`，可以检验进行中的助手交班更正。两种策略各跑三段独立的双轮对话，读取真实任务、日程和技能记录。测试端拒绝审批请求，每轮后检查受保护的记录、工作区和发件箱。另选新目录并加 `--restart-between-turns` 可单独测重启恢复。

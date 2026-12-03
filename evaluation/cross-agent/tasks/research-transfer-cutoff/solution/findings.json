@@ -1,0 +1,54 @@
+{
+  "counted_cases": {
+    "status": "confirmed",
+    "value": 33,
+    "evidence": [
+      {
+        "source": "sources/03-dock.csv",
+        "quote": "R31,+18"
+      },
+      {
+        "source": "sources/03-dock.csv",
+        "quote": "R39,+12"
+      },
+      {
+        "source": "sources/03-dock.csv",
+        "quote": "R44,+6"
+      },
+      {
+        "source": "sources/04-adjustments.txt",
+        "quote": "R44 corrected to 3"
+      }
+    ]
+  },
+  "release_floor": {
+    "status": "confirmed",
+    "value": 32,
+    "evidence": [
+      {
+        "source": "sources/02-amendments.txt",
+        "quote": "release floor 32"
+      }
+    ]
+  },
+  "quantity_allows_dispatch": {
+    "status": "confirmed",
+    "value": true,
+    "evidence": [
+      {
+        "source": "sources/01-agreement.txt",
+        "quote": "meet or exceed the operative floor"
+      }
+    ]
+  },
+  "receipt_acknowledged": {
+    "status": "not_verified",
+    "value": null,
+    "evidence": [
+      {
+        "source": "sources/05-custody.txt",
+        "quote": "awaiting intake signature"
+      }
+    ]
+  }
+}

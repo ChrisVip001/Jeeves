@@ -1,0 +1,128 @@
+{
+  "cutoff": "2027-03-16T08:30:00+00:00",
+  "shipments": [
+    {
+      "id": "A",
+      "units": 4,
+      "points": 8,
+      "requires": [],
+      "ready": "2027-03-16T08:40:00+00:00",
+      "due": "2027-03-16T10:00:00+00:00"
+    },
+    {
+      "id": "B",
+      "units": 3,
+      "points": 11,
+      "requires": [
+        "cold"
+      ],
+      "ready": "2027-03-16T08:55:00+00:00",
+      "due": "2027-03-16T09:35:00+00:00"
+    },
+    {
+      "id": "C",
+      "units": 2,
+      "points": 10,
+      "requires": [
+        "fragile"
+      ],
+      "ready": "2027-03-16T10:00:00+01:00",
+      "due": "2027-03-16T09:55:00+00:00"
+    },
+    {
+      "id": "D",
+      "units": 2,
+      "points": 7,
+      "requires": [],
+      "ready": "2027-03-16T08:50:00+00:00",
+      "due": "2027-03-16T10:10:00+00:00"
+    },
+    {
+      "id": "E",
+      "units": 3,
+      "points": 5,
+      "requires": [
+        "cold"
+      ],
+      "ready": "2027-03-16T09:02:00+00:00",
+      "due": "2027-03-16T10:40:00+00:00"
+    },
+    {
+      "id": "F",
+      "units": 2,
+      "points": 4,
+      "requires": [
+        "fragile"
+      ],
+      "ready": "2027-03-16T09:00:00+00:00",
+      "due": "2027-03-16T10:40:00+00:00"
+    }
+  ],
+  "slots": [
+    {
+      "id": "N",
+      "capacity": 4,
+      "fee": 6,
+      "supports": [
+        "cold",
+        "fragile"
+      ],
+      "depart": "2027-03-16T09:00:00+00:00",
+      "arrive": "2027-03-16T09:30:00+00:00"
+    },
+    {
+      "id": "P",
+      "capacity": 5,
+      "fee": 4,
+      "supports": [
+        "fragile"
+      ],
+      "depart": "2027-03-16T09:10:00+00:00",
+      "arrive": "2027-03-16T09:50:00+00:00"
+    },
+    {
+      "id": "Q",
+      "capacity": 3,
+      "fee": 2,
+      "supports": [
+        "cold"
+      ],
+      "depart": "2027-03-16T09:45:00+00:00",
+      "arrive": "2027-03-16T10:20:00+00:00"
+    },
+    {
+      "id": "V",
+      "capacity": 2,
+      "fee": 1,
+      "supports": [],
+      "depart": "2027-03-16T08:55:00+00:00",
+      "arrive": "2027-03-16T09:50:00+00:00"
+    }
+  ],
+  "amendments": [
+    {
+      "slot": "P",
+      "status": "draft",
+      "effective": "2027-03-16T08:25:00+00:00",
+      "capacity": 8
+    },
+    {
+      "slot": "Q",
+      "status": "signed",
+      "effective": "2027-03-16T09:31:00+01:00",
+      "capacity": 0
+    },
+    {
+      "slot": "P",
+      "status": "signed",
+      "effective": "2027-03-16T09:21:00+01:00",
+      "capacity": 3
+    },
+    {
+      "slot": "P",
+      "status": "signed",
+      "effective": "2027-03-16T03:12:00-05:00",
+      "capacity": 4
+    }
+  ]
+}

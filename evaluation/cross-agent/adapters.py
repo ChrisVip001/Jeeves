@@ -16,6 +16,7 @@ import socket
 import subprocess
 import time
 from collections.abc import Callable
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from research_sandbox import ResearchSandbox
@@ -141,6 +142,29 @@ def run_jeeves(
     soul: Path | None = None, setup_rpc: Callable[[_Socket, float], None] | None = None,
     public_dns: bool = False,
 ) -> RunResult:
+    start = time.monotonic()
+    deadline = start + timeout
+    result = RunResult()
+    with ExitStack() as session:
+        try:
+            conn = session.enter_context(jeeves_runtime(work, scratch, model, binary, deadline, tool_policy,
+                                                        acceptance_socket, foreground_timeout, soul, public_dns))
+            jeeves_turn(conn, task, work, deadline, result, scoped=model.sandbox is not None, setup_rpc=setup_rpc)
+        except TimeoutError:
+            result.exit = "timeout"
+        except Exception as error:
+            result.exit = "error"
+            result.error = str(error)[:500]
+        result.seconds = time.monotonic() - start
+    return result
+
+
+@contextmanager
+def jeeves_runtime(
+    work: Path, scratch: Path, model: Model, binary: str, deadline: float,
+    tool_policy: str | None = None, acceptance_socket: Path | None = None,
+    foreground_timeout: int | None = None, soul: Path | None = None, public_dns: bool = False,
+):
     home = scratch / "jeeves-home"
     home.mkdir(parents=True, exist_ok=True)
     if soul is not None:
@@ -189,29 +213,20 @@ def run_jeeves(
         env["JEEVES_WEB_PUBLIC_DNS"] = "1"
     if tool_policy is not None:
         env["JEEVES_TOOL_POLICY"] = tool_policy
-    result = RunResult()
     if acceptance_socket is not None:
         env["JEEVES_ACCEPTANCE_SOCKET"] = str(acceptance_socket)
     if foreground_timeout is not None:
         env["JEEVES_EXEC_FOREGROUND_TIMEOUT"] = str(foreground_timeout)
-    start = time.monotonic()
-    deadline = start + timeout
     with open(scratch / "jeeves.stderr.log", "wb") as log:
         proc = subprocess.Popen(
             _argv(model, [binary, "runtime"], env), cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True
         )
         try:
             conn = _connect(home / "runtime.sock", proc, min(deadline, time.monotonic() + 60))
-            _jeeves_turn(conn, task, work, deadline, result, scoped=model.sandbox is not None, setup_rpc=setup_rpc)
-        except TimeoutError:
-            result.exit = "timeout"
-        except Exception as error:
-            result.exit = "error"
-            result.error = str(error)[:500]
+            with conn.sock:
+                yield conn
         finally:
-            result.seconds = time.monotonic() - start
             _stop(proc)
-    return result
 
 
 def _connect(path: Path, proc: subprocess.Popen, deadline: float) -> _Socket:
@@ -225,9 +240,9 @@ def _connect(path: Path, proc: subprocess.Popen, deadline: float) -> _Socket:
     raise RuntimeError("jeeves runtime did not open runtime.sock within 60s")
 
 
-def _jeeves_turn(
+def jeeves_turn(
     conn: _Socket, task: str, work: Path, deadline: float, result: RunResult,
-    scoped: bool, setup_rpc: Callable[[_Socket, float], None] | None = None,
+    scoped: bool, setup_rpc: Callable[[_Socket, float], None] | None = None, approve_requests: bool = True,
 ) -> None:
     conn.call(
         "session/capabilities",
@@ -271,7 +286,7 @@ def _jeeves_turn(
                 {
                     "turnId": note["turnId"],
                     "requestId": note["requestId"],
-                    "approved": True,
+                    "approved": approve_requests,
                     "remember": "once",
                     "version": note.get("version", 1),
                 },
