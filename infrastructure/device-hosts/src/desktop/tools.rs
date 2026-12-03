@@ -1,7 +1,7 @@
 //! Model-facing computer use, backed by the same window the person selected.
 use crate::desktop::{act_window, observe_window};
 use anyhow::{Result, anyhow};
-use jeeves_tools::{BoxFut, ToolCtx};
+use jeeves_tool_api::{BoxFut, ToolCtx};
 use serde_json::Value;
 use sqlx::SqlitePool;
 use std::sync::Arc;
@@ -20,7 +20,7 @@ impl DesktopTools {
     }
 }
 
-impl jeeves_tools::computer_use::ComputerUseHost for DesktopTools {
+impl jeeves_tool_api::computer_use::ComputerUseHost for DesktopTools {
     fn observe(self: Arc<Self>, ctx: ToolCtx) -> BoxFut {
         let host = self.clone();
         Box::pin(async move {

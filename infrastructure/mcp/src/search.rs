@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::{McpClient, config::ServerSpec};
 use anyhow::{Result, anyhow, ensure};
-use jeeves_tools::Handler;
+use jeeves_tool_api::Handler;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
@@ -121,18 +121,18 @@ fn render(text: &str, args: &Value) -> Result<Option<String>> {
         let Some(url) = row
             .get("url")
             .and_then(Value::as_str)
-            .and_then(jeeves_tools::web::canonical_source_url)
+            .and_then(jeeves_tool_api::web_source::canonical_source_url)
         else {
             continue;
         };
         if let Some(query) = args.get("query").and_then(Value::as_str) {
-            if !jeeves_tools::web::matches_site(query, &url) {
+            if !jeeves_tool_api::web_source::matches_site(query, &url) {
                 continue;
             }
         } else if args
             .get("url")
             .and_then(Value::as_str)
-            .and_then(jeeves_tools::web::canonical_source_url)
+            .and_then(jeeves_tool_api::web_source::canonical_source_url)
             .as_deref()
             != Some(&url)
         {
@@ -159,7 +159,7 @@ fn render(text: &str, args: &Value) -> Result<Option<String>> {
             continue;
         }
         let identity = if search {
-            jeeves_tools::web::search_source_key(&url).unwrap_or_else(|| url.clone())
+            jeeves_tool_api::web_source::search_source_key(&url).unwrap_or_else(|| url.clone())
         } else {
             url.clone()
         };

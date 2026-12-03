@@ -1,15 +1,16 @@
 //! The events that fire outside a tool call, for the harness's turn boundaries.
 //!
 //! `UserPromptSubmit` before a fresh turn routes, `Stop` / `SubagentStop` when a loop wants to
-//! end, and `SubagentStart` before a delegated child runs. The hooks live on the registry, so
-//! every view of it (a turn's table, a subagent's) fires the same set.
+//! end, and `SubagentStart` before a delegated child runs. The host builds one [`Hooks`] and
+//! hands the same `Arc` to the tool registry (tool events) and to the harness (these), so both
+//! fire the same set. `None` everywhere here means no hooks are installed.
 
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use jeeves_tools::{ToolCtx, ToolRegistry};
+use jeeves_tool_api::ToolCtx;
 
 use crate::config::Event;
 use crate::events::Scope;
@@ -22,15 +23,9 @@ use crate::run::Hooks;
 pub type StopHook = Arc<dyn Fn(String, bool) -> StopHookFuture + Send + Sync>;
 pub type StopHookFuture = Pin<Box<dyn Future<Output = Option<String>> + Send>>;
 
-/// The hook engine installed on `registry`, if any.
-pub fn installed(registry: &ToolRegistry) -> Option<Arc<Hooks>> {
-    let hooks: Arc<dyn std::any::Any + Send + Sync> = registry.hooks()?.clone();
-    hooks.downcast::<Hooks>().ok()
-}
-
 /// The Stop hook for this turn, or `None` when no Stop/SubagentStop handler exists.
-pub fn stop_hook(registry: &ToolRegistry, ctx: &ToolCtx) -> Option<StopHook> {
-    let hooks = installed(registry)?;
+pub fn stop_hook(hooks: Option<&Arc<Hooks>>, ctx: &ToolCtx) -> Option<StopHook> {
+    let hooks = hooks?.clone();
     let event = if scope_of(ctx).agent_id.is_some() {
         Event::SubagentStop
     } else {
@@ -59,12 +54,12 @@ pub enum PromptVerdict {
 }
 
 pub async fn user_prompt_submit(
-    registry: &ToolRegistry,
+    hooks: Option<&Hooks>,
     session_id: &str,
     cwd: Option<&Path>,
     prompt: &str,
 ) -> PromptVerdict {
-    let Some(hooks) = installed(registry) else {
+    let Some(hooks) = hooks else {
         return PromptVerdict::Proceed { context: None };
     };
     let scope = Scope {
@@ -91,12 +86,12 @@ pub fn with_context(message: &str, context: Option<&str>) -> String {
 
 /// `SubagentStart`: the context hooks add goes in front of the child's task.
 pub async fn subagent_start(
-    registry: &ToolRegistry,
+    hooks: Option<&Hooks>,
     parent: &ToolCtx,
     agent_id: &str,
     task: String,
 ) -> String {
-    let Some(hooks) = installed(registry) else {
+    let Some(hooks) = hooks else {
         return task;
     };
     let outcome = hooks

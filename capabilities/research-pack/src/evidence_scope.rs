@@ -2,7 +2,7 @@
 use crate::capability_pack::Pin;
 use anyhow::{Result, ensure};
 pub use jeeves_protocol::EvidenceReads;
-use jeeves_tools::evidence::Bindings;
+use jeeves_tool_api::evidence::Bindings;
 use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, SqlitePool};
 use std::path::Path;
@@ -76,7 +76,7 @@ pub async fn save(
     reads: Option<&EvidenceReads>,
     acceptance: &str,
     pack: Option<(&Path, &str)>,
-    registry: &jeeves_tools::ToolRegistry,
+    registry: &jeeves_tool_api::ToolRegistry,
 ) -> Result<()> {
     let checks =
         jeeves_verification::verify::parse_checked(acceptance).map_err(anyhow::Error::msg)?;
@@ -145,7 +145,7 @@ pub async fn resolve(
     pool: &SqlitePool,
     run: &str,
     home: &Path,
-    registry: &jeeves_tools::ToolRegistry,
+    registry: &jeeves_tool_api::ToolRegistry,
 ) -> Result<Option<Scope>> {
     let jeeves_state::task_evidence::StoredScope {
         turn,
@@ -205,7 +205,7 @@ fn verify(
     raw: &str,
     saved: &str,
     home: &Path,
-    registry: &jeeves_tools::ToolRegistry,
+    registry: &jeeves_tool_api::ToolRegistry,
 ) -> Result<Scope> {
     let reads = serde_json::from_str(raw)?;
     let (sources, reads, pack_rules) = match serde_json::from_str(saved)? {
@@ -228,7 +228,7 @@ fn verify(
         }
         Proof::Sources(sources) => (sources, reads, None),
     };
-    jeeves_tools::evidence::verify(&sources, &registry.evidence_bindings(&reads)?)?;
+    jeeves_tool_api::evidence::verify(&sources, &registry.evidence_bindings(&reads)?)?;
     Ok(Scope {
         reads,
         pack_rules,

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::ToolRegistry;
-use serde_json::json;
+use serde_json::{Value, json};
 
 async fn ctx() -> ToolCtx {
     let dir = tempfile::tempdir().expect("temp dir");

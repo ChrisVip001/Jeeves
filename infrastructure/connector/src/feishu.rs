@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use chrono::Utc;
-use jeeves_tools::approval::{ActionGrant, ApprovalRequest};
-use jeeves_tools::{Tool, ToolCtx, require_str};
+use jeeves_tool_api::approval::{ActionGrant, ApprovalRequest};
+use jeeves_tool_api::{Tool, ToolCtx, require_str};
 use serde_json::{Value, json};
 
 use crate::config::FeishuConfig;
@@ -124,7 +124,7 @@ async fn run(
 
 pub enum Delivery {
     /// The approval did not come back as a yes; nothing was sent.
-    Denied(jeeves_tools::approval::ApprovalOutcome),
+    Denied(jeeves_tool_api::approval::ApprovalOutcome),
     Sent {
         message_id: String,
         confirmed: bool,

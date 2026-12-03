@@ -22,6 +22,7 @@ jeeves-memory.workspace = true
 jeeves-protocol.workspace = true
 jeeves-provider.workspace = true
 jeeves-state.workspace = true
+jeeves-tool-api.workspace = true
 jeeves-workspace.workspace = true
 jsonschema.workspace = true
 reqwest.workspace = true

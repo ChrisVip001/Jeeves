@@ -67,6 +67,8 @@ pub struct Delegated {
     pub settings: Arc<RwLock<Settings>>,
     pub resolved: Arc<RwLock<Option<Resolved>>>,
     pub catalog: Arc<jeeves_provider::catalog::Catalog>,
+    /// The lifecycle hooks shared with the parent's registry, for SubagentStart/SubagentStop.
+    pub hooks: Option<Arc<jeeves_hooks::Hooks>>,
 }
 
 /// What gets fed to the subagent this time.
@@ -78,17 +80,31 @@ struct Prompt {
     user_message: String,
 }
 
-/// Run one subagent loop. Extracted because "the structured result failed validation" needs **one
-/// more round**, and that round is identical to the first except for history and instruction.
-async fn run_child(
-    resolved: &Resolved,
-    tools: &ToolRegistry,
-    ctx: jeeves_tools::ToolCtx,
-    prompt: Prompt,
+/// What stays the same across a child's rounds: its model, tool table, hooks and limits.
+struct Child<'a> {
+    resolved: &'a Resolved,
+    tools: &'a ToolRegistry,
+    hooks: Option<&'a Arc<jeeves_hooks::Hooks>>,
     budget: jeeves_loop::budget::ToolResultBudget,
     context_window: u32,
     output_ceiling: i32,
+}
+
+/// Run one subagent loop. Extracted because "the structured result failed validation" needs **one
+/// more round**, and that round is identical to the first except for history and instruction.
+async fn run_child(
+    child: &Child<'_>,
+    ctx: jeeves_tools::ToolCtx,
+    prompt: Prompt,
 ) -> anyhow::Result<jeeves_loop::LoopResult> {
+    let Child {
+        resolved,
+        tools,
+        hooks,
+        budget,
+        context_window,
+        output_ceiling,
+    } = *child;
     let prompt_overhead = jeeves_provider::tokens::estimate_text(&prompt.system)
         + prompt
             .system_prefix
@@ -96,7 +112,7 @@ async fn run_child(
             .map(jeeves_provider::tokens::estimate_text)
             .unwrap_or(0)
         + jeeves_provider::tokens::estimate_tools(&tools.schemas());
-    let stop = jeeves_hooks::stop_hook(tools, &ctx);
+    let stop = jeeves_hooks::stop_hook(hooks, &ctx);
     let turn = jeeves_loop::Turn {
         system_prefix: prompt.system_prefix,
         client: resolved.client.as_ref(),
@@ -155,6 +171,7 @@ impl SubagentRunner for Delegated {
         let episodes = self.episodes.clone();
         let chat = self.chat.clone();
         let catalog = self.catalog.clone();
+        let hooks = self.hooks.clone();
         let cwd = parent.cwd.clone();
         let worktree = parent.worktree.clone();
 
@@ -245,10 +262,17 @@ impl SubagentRunner for Delegated {
                 catalog.output_ceiling(&resolved.provider_id, &resolved.model, settings.max_tokens);
 
             let task =
-                jeeves_hooks::subagent_start(&child_tools, &parent, &child_session, task).await;
+                jeeves_hooks::subagent_start(hooks.as_deref(), &parent, &child_session, task).await;
+            let child = Child {
+                resolved: &resolved,
+                tools: &child_tools,
+                hooks: hooks.as_ref(),
+                budget,
+                context_window,
+                output_ceiling,
+            };
             let result = run_child(
-                &resolved,
-                &child_tools,
+                &child,
                 ctx.clone(),
                 Prompt {
                     system_prefix: system_prefix.clone(),
@@ -256,9 +280,6 @@ impl SubagentRunner for Delegated {
                     history: Vec::new(),
                     user_message: task,
                 },
-                budget,
-                context_window,
-                output_ceiling,
             )
             .await
             .map_err(|e| anyhow::anyhow!("Model call failed: {e}"))?;
@@ -273,8 +294,7 @@ impl SubagentRunner for Delegated {
                             "The previous answer cannot be used as a structured result: {why}\nReply with **only** JSON that matches the schema below (no code fence, no extra explanation):\n{schema}"
                         );
                         let retry = run_child(
-                            &resolved,
-                            &child_tools,
+                            &child,
                             ctx,
                             Prompt {
                                 system_prefix: system_prefix.clone(),
@@ -282,9 +302,6 @@ impl SubagentRunner for Delegated {
                                 history: result.messages.clone(),
                                 user_message: nudge,
                             },
-                            budget,
-                            context_window,
-                            output_ceiling,
                         )
                         .await;
                         match retry {

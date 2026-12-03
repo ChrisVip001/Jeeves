@@ -21,7 +21,7 @@ icalendar = "=0.16.16"
 jeeves-config.workspace = true
 jeeves-protocol.workspace = true
 jeeves-state.workspace = true
-jeeves-tools.workspace = true
+jeeves-tool-api.workspace = true
 lettre = { version = "=0.11.23", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
 mailparse = "=0.18.0"
 rand = "0.9"

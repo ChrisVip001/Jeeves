@@ -5,7 +5,7 @@ pub use calendar_parse::{CalendarEvent, calendar_documents, events_in_range};
 use crate::config::CalendarConfig;
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
-use jeeves_tools::{Tool, ToolCtx, require_str};
+use jeeves_tool_api::{Tool, ToolCtx, require_str};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;

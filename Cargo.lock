@@ -1503,7 +1503,7 @@ dependencies = [
  "jeeves-config",
  "jeeves-protocol",
  "jeeves-state",
- "jeeves-tools",
+ "jeeves-tool-api",
  "lettre",
  "mailparse",
  "rand 0.9.5",
@@ -1531,7 +1531,7 @@ dependencies = [
  "jeeves-protocol",
  "jeeves-provider",
  "jeeves-state",
- "jeeves-tools",
+ "jeeves-tool-api",
  "reqwest",
  "ring",
  "serde",
@@ -1649,7 +1649,7 @@ dependencies = [
  "anyhow",
  "futures-util",
  "jeeves-state",
- "jeeves-tools",
+ "jeeves-tool-api",
  "regex",
  "reqwest",
  "serde",
@@ -1694,7 +1694,7 @@ dependencies = [
  "jeeves-connector",
  "jeeves-protocol",
  "jeeves-state",
- "jeeves-tools",
+ "jeeves-tool-api",
  "jeeves-workspace",
  "reqwest",
  "serde",
@@ -1806,7 +1806,7 @@ dependencies = [
  "jeeves-kernel",
  "jeeves-protocol",
  "jeeves-state",
- "jeeves-tools",
+ "jeeves-tool-api",
  "jeeves-verification",
  "jeeves-workspace",
  "regex",
@@ -1870,6 +1870,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "jeeves-tool-api"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "jeeves-kernel",
+ "jeeves-protocol",
+ "jeeves-provider",
+ "jeeves-state",
+ "jeeves-workspace",
+ "jsonschema",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "jeeves-tools"
 version = "0.18.0"
 dependencies = [
@@ -1883,6 +1901,7 @@ dependencies = [
  "jeeves-protocol",
  "jeeves-provider",
  "jeeves-state",
+ "jeeves-tool-api",
  "jeeves-workspace",
  "jsonschema",
  "reqwest",

@@ -4,8 +4,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use jeeves_tools::approval::{ApprovalBroker, ApprovalFut, ApprovalOutcome, ApprovalRequest};
-use jeeves_tools::{Tool, ToolCtx};
+use jeeves_tool_api::approval::{ApprovalBroker, ApprovalFut, ApprovalOutcome, ApprovalRequest};
+use jeeves_tool_api::{Tool, ToolCtx};
 use serde_json::{Value, json};
 use tempfile::{TempDir, tempdir};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -36,7 +36,7 @@ impl Fixture {
             approval,
             jobs: None,
             computer_use: None,
-            turn_limits: Arc::new(jeeves_tools::web::TurnLimits::default()),
+            turn_limits: Arc::new(jeeves_tool_api::TurnLimits::default()),
             session_id: "test".to_string(),
             facts: jeeves_state::Facts::new(pool.clone()),
             episodes: jeeves_state::Episodes::new(pool.clone()),

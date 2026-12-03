@@ -15,6 +15,7 @@ members = [
     "infrastructure/provider",
     "infrastructure/memory",
     "infrastructure/hooks",
+    "infrastructure/tool-api",
     "infrastructure/tools",
     "infrastructure/mcp",
     "infrastructure/connector",
@@ -89,6 +90,7 @@ jeeves-state = { path = "infrastructure/state" }
 jeeves-provider = { path = "infrastructure/provider" }
 jeeves-memory = { path = "infrastructure/memory" }
 jeeves-hooks = { path = "infrastructure/hooks" }
+jeeves-tool-api = { path = "infrastructure/tool-api" }
 jeeves-tools = { path = "infrastructure/tools" }
 jeeves-mcp = { path = "infrastructure/mcp" }
 jeeves-connector = { path = "infrastructure/connector" }

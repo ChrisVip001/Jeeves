@@ -1,0 +1,33 @@
+[package]
+name = "jeeves-tool-api"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The tool contract: Tool, ToolCtx, ToolRegistry and the seams a host plugs into."
+
+[lib]
+name = "jeeves_tool_api"
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+anyhow.workspace = true
+jeeves-kernel.workspace = true
+jeeves-protocol.workspace = true
+jeeves-provider.workspace = true
+jeeves-state.workspace = true
+jeeves-workspace.workspace = true
+jsonschema.workspace = true
+# URL parsing for page identity and `site:` scopes (`web_source`).
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The per-turn search cell (`web_turn::TurnLimits`).
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

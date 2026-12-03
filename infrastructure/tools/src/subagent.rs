@@ -21,10 +21,10 @@ use crate::{BoxFut, Tool, ToolCtx, require_str};
 
 /// Tool name. The implementer must remove it from the subagent's tool table, so it has
 /// to be a public constant — letting both sides assemble the string invites drift.
-pub const NAME: &str = "delegate_task";
+pub const NAME: &str = jeeves_tool_api::names::DELEGATE_TASK;
 
 /// Session-id prefix of a delegated child loop; hooks tell `SubagentStop` from `Stop` by it.
-pub const SESSION_PREFIX: &str = "subagent:";
+pub const SESSION_PREFIX: &str = jeeves_tool_api::names::SUBAGENT_SESSION_PREFIX;
 
 /// How many subagents one call may fan out.
 ///

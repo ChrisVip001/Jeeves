@@ -4,7 +4,7 @@
 //! Rebuilds are announced on stderr with the tools added and removed; they are never silent.
 
 use crate::McpClient;
-use jeeves_tools::ToolRegistry;
+use jeeves_tool_api::ToolRegistry;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -257,7 +257,10 @@ for line in sys.stdin:
             live.refresh(home).await.unwrap();
             let table = live.apply(&base);
             assert_eq!(table.get("demo_ping").is_some(), enabled);
-            assert_eq!(table.effect("demo_ping"), jeeves_tools::ToolEffect::Write);
+            assert_eq!(
+                table.effect("demo_ping"),
+                jeeves_tool_api::ToolEffect::Write
+            );
         }
         live.close().await;
     }
@@ -274,7 +277,7 @@ for line in sys.stdin:
         std::fs::write(&sidecar, r#"{"category":"other","tools":{"ping":{}}}"#).unwrap();
         let mut base = ToolRegistry::new();
         let live = McpLive::new(McpClient::connect_home(home).await, home, &mut base);
-        use jeeves_tools::ToolEffect;
+        use jeeves_tool_api::ToolEffect;
         assert_eq!(base.effect("fake_ping"), ToolEffect::Write);
         assert!(base.get("fake_ping").is_some());
         std::fs::write(

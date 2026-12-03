@@ -105,17 +105,18 @@ provider             → config, kernel, protocol
 channels             → client, config, protocol
 loop                 → kernel, provider, workspace
 memory               → config, protocol, provider, state
-tools                → kernel, memory, protocol, provider, state, workspace
-connector            → config, protocol, state, tools
-device-hosts         → config, protocol, provider, state, tools
-hooks                → tools
+tool-api             → kernel, protocol, provider, state, workspace
+connector            → config, protocol, state, tool-api
+device-hosts         → config, protocol, provider, state, tool-api
+hooks                → tool-api
+tools                → kernel, memory, protocol, provider, state, tool-api, workspace
+mcp                  → config, connector, protocol, state, tool-api, workspace
 verification         → kernel, protocol, state, tools, workspace
-mcp                  → config, connector, protocol, state, tools, workspace
+ops                  → channels, client, config, connector, mcp, memory, protocol
 packs                → verification
-research-pack        → kernel, protocol, state, tools, verification, workspace
+research-pack        → kernel, protocol, state, tool-api, verification, workspace
 runtime              → config, kernel, loop, memory, protocol, provider, state, tools, verification, workspace
 harness              → config, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
-ops                  → channels, client, config, connector, mcp, memory, protocol
 engine-host          → config, connector, device-hosts, harness, hooks, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
 engine-local         → config, harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
 assistant            → config, connector, engine-host, engine-local, harness, kernel, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
@@ -253,7 +254,14 @@ that file (see [limitations](limitations.md#context)).
 History is compacted before a turn. The active request can also compact earlier exchanges while retaining current instructions and recent tool results.
 [Loop exits and active context](internals/03-model-and-loop.md#314-exits-and-wrap-up)
 
-### Tools (jeeves-tools)
+### Tools (jeeves-tool-api, jeeves-tools)
+
+The tool contract and the built-in tools are separate crates. `jeeves-tool-api` owns the
+shape every tool is written against (`Tool`, `ToolCtx`, `ToolRegistry`) and the seams a host
+plugs into: approval, permissions, resources, jobs, browser, desktop, edit checks and lifecycle
+hooks. `jeeves-tools` holds the built-ins (files, search, exec, web, memory, schedules,
+subagents) and re-exports the contract at its old paths. MCP, connectors, device hosts, hooks
+and the research pack depend on `jeeves-tool-api` as peers, never on the built-ins.
 
 Built-in tools and MCP tools merge into one `ToolRegistry` (the exact inventory is in
 [internals/04-tools.md](internals/04-tools.md) and is checked against the code). The contract:
@@ -265,11 +273,13 @@ going; a tool failure is information the model can correct, not a crash.
 The owner's commands and HTTP endpoints from `<home>/hooks.json`, fired at seven points. All
 hook logic lives in this crate: the config and runner, the tool events (`registry.rs`, which
 implements the registry's `ToolHooks` seam) and the turn events (`turn.rs`: `UserPromptSubmit`,
-`Stop`, the subagent events). `jeeves-tools` defines only the seam (`infrastructure/tools/src/hooks.rs`)
-and does not depend on hooks; `ToolRegistry` holds the installed set, so every view of it and
-every subagent table fires the same hooks. The harness calls `jeeves_hooks` at turn boundaries,
-and the loop only sees a `StopHook` callback. Hooks only tighten: they deny, block, rewrite or
-add context, never approve. See [configuration](configuration.md#lifecycle-hooks-homehooksjson).
+`Stop`, the subagent events). The seam is in the contract crate
+(`infrastructure/tool-api/src/hooks.rs`), so hooks depend on the contract and nothing in the
+tool layer depends on hooks. The host builds one `Hooks` and passes the same `Arc` to the
+registry (tool events, copied into every view and subagent table) and to the harness (turn
+events, through `Round`, `TurnExecutionHost::hooks` and `Delegated`); the loop only sees a
+`StopHook` callback. Hooks only tighten: they deny, block, rewrite or add context, never
+approve. See [configuration](configuration.md#lifecycle-hooks-homehooksjson).
 
 ### Interruption (turn/interrupt)
 

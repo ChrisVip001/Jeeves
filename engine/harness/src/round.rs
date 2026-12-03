@@ -26,6 +26,8 @@ pub struct Round {
     pub steering: Option<Arc<Mutex<Steering>>>,
     pub resume: Option<Resume>,
     pub completion_check: Option<jeeves_loop::CompletionCheck>,
+    /// The lifecycle hooks whose Stop event can send the model back before the turn ends.
+    pub hooks: Option<Arc<jeeves_hooks::Hooks>>,
 }
 
 #[derive(Default)]
@@ -171,7 +173,7 @@ impl Round {
             });
             Some(check)
         });
-        let stop = jeeves_hooks::stop_hook(registry, &ctx);
+        let stop = jeeves_hooks::stop_hook(self.hooks.as_ref(), &ctx);
         let turn = jeeves_loop::Turn {
             revisions,
             system_prefix: self.system_prefix,

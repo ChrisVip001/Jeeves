@@ -8,7 +8,7 @@ pub mod public_research;
 pub mod research;
 use anyhow::{Context, Result, ensure};
 use jeeves_kernel::evidence::{WebReceipt, evidence::SourceRead};
-use jeeves_tools::{Tool, ToolEffect, ToolRegistry, web::WebReadCapture};
+use jeeves_tool_api::{Tool, ToolEffect, ToolRegistry, WebReadCapture};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -265,7 +265,7 @@ impl Session {
                         Some("record" | "context") => session.update(|state| state.record(args)).await?,
                         Some("followup") => session.update(|state| state.follow_up(args)).await?,
                         Some("dismiss") => {
-                            let url = source_url(&jeeves_tools::require_str(&args,"url")?)?;
+                            let url = source_url(&jeeves_tool_api::require_str(&args,"url")?)?;
                             session.update(|state| {
                                 ensure!(!state.required_sources.contains(&url)
                                     && state.leads.contains(&url) && state.eligible(&url),
@@ -308,7 +308,7 @@ impl Session {
                 let session = session.clone();
                 Box::pin(async move {
                     let url = if is_fetch {
-                        Some(source_url(&jeeves_tools::require_str(&args, "url")?)?)
+                        Some(source_url(&jeeves_tool_api::require_str(&args, "url")?)?)
                     } else {
                         None
                     };

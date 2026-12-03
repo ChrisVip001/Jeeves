@@ -77,7 +77,7 @@ impl Gateway for BoundRegistry {
         let Some(root) = self.registry.verification_root(&self.ctx) else {
             return false;
         };
-        let path = super::fs::resolve_against_cwd(&self.ctx, super::fs::expand_tilde(path));
+        let path = crate::paths::resolve_against_cwd(&self.ctx, crate::paths::expand_tilde(path));
         jeeves_workspace::inside_workspace(&path, root).is_ok()
             && super::file_seen::matches_version(&self.ctx.session_id, &path, bytes, sha256)
     }

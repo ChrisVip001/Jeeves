@@ -396,6 +396,10 @@ impl TurnExecutionHost for Server {
         self.host.acceptance_peer.as_ref().map(|peer| peer(cwd))
     }
 
+    fn hooks(&self) -> Option<Arc<jeeves_hooks::Hooks>> {
+        Some(self.host.hooks.clone())
+    }
+
     fn evidence_only<'a>(
         &'a self,
         run_id: &'a str,

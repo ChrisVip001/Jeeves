@@ -22,7 +22,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use jeeves_tools::web::{urldecode, urlencode};
+use jeeves_tool_api::web_source::{urldecode, urlencode};
 
 /// Fixed callback port and path (why: see the module comment).
 pub const CALLBACK_PORT: u16 = 41765;

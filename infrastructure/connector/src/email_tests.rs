@@ -1,5 +1,5 @@
 use super::*;
-use jeeves_tools::approval::{ApprovalBroker, ApprovalFut, ApprovalOutcome};
+use jeeves_tool_api::approval::{ApprovalBroker, ApprovalFut, ApprovalOutcome};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -48,7 +48,7 @@ async fn ctx() -> ToolCtx {
         approval: None,
         jobs: None,
         computer_use: None,
-        turn_limits: Arc::new(jeeves_tools::web::TurnLimits::default()),
+        turn_limits: Arc::new(jeeves_tool_api::TurnLimits::default()),
         session_id: "test".into(),
         facts: jeeves_state::Facts::new(pool.clone()),
         episodes: jeeves_state::Episodes::new(pool.clone()),

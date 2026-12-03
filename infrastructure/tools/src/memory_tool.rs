@@ -16,13 +16,13 @@ use serde_json::{Value, json};
 use crate::{Tool, ToolCtx, require_str};
 
 /// Tool name of the merged memory tool.
-pub const MEMORY: &str = "memory";
+pub const MEMORY: &str = jeeves_tool_api::names::MEMORY;
 /// Tool name of the merged page reader.
 pub const READ_PAGE: &str = "read_page";
 
 /// Actions of `memory` that only read.
 pub fn is_read_action(action: &str) -> bool {
-    matches!(action, "search" | "list")
+    jeeves_tool_api::names::is_memory_read_action(action)
 }
 
 /// Map a `memory` action to the handler that implements it, and the `action` value that
@@ -144,18 +144,16 @@ pub fn bind_explicit_skills(registry: &mut crate::ToolRegistry, bodies: HashMap<
     if bodies.is_empty() {
         return;
     }
-    let Some(reader) = registry.tools.get_mut(READ_PAGE) else {
-        return;
-    };
-    let original = reader.handler.clone();
-    reader.handler = Arc::new(move |ctx, args| {
-        if args["kind"] == "skill"
-            && let Some(name) = args["name"].as_str()
-            && let Some(body) = bodies.get(name)
-        {
-            let text = format!("### {name}\n{body}");
-            return Box::pin(async move { Ok(text) });
-        }
-        original(ctx, args)
+    registry.wrap_handler(READ_PAGE, |original| {
+        Arc::new(move |ctx, args| {
+            if args["kind"] == "skill"
+                && let Some(name) = args["name"].as_str()
+                && let Some(body) = bodies.get(name)
+            {
+                let text = format!("### {name}\n{body}");
+                return Box::pin(async move { Ok(text) });
+            }
+            original(ctx, args)
+        })
     });
 }

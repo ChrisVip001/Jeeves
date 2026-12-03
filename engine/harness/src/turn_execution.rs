@@ -41,6 +41,10 @@ pub trait TurnExecutionHost: TurnHost {
     fn completion_check(&self, _cwd: std::path::PathBuf) -> Option<jeeves_loop::CompletionCheck> {
         None
     }
+    /// The lifecycle hooks the host installed, shared with its tool registry.
+    fn hooks(&self) -> Option<Arc<jeeves_hooks::Hooks>> {
+        None
+    }
 }
 
 /// The output of one full loop.
@@ -571,6 +575,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
             steering: steering.clone(),
             resume: resume.clone(),
             completion_check: completion_check.clone(),
+            hooks: host.hooks(),
         };
         let reasoning = Reasoning {
             delivery_request: owner_request.filter(|_| {

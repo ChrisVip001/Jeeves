@@ -236,7 +236,8 @@ impl Server {
         let mcp = Arc::new(jeeves_mcp::live::McpLive::new(mcp, &boot_home, &mut tools));
         let permissions = crate::permissions::load(pool.clone()).await;
         tools.set_execution_policy(permissions.clone());
-        tools.set_hooks(Arc::new(jeeves_hooks::Hooks::watch(&boot_home)));
+        let hooks = Arc::new(jeeves_hooks::Hooks::watch(&boot_home));
+        tools.set_hooks(hooks.clone());
         tools.set_resources(Arc::new(resources::Mutations::default()));
         let facts = Facts::new(pool.clone());
         let episodes = Episodes::new(pool.clone());
@@ -279,6 +280,7 @@ impl Server {
                 settings: settings.shared(),
                 resolved: resolved.clone(),
                 catalog: catalog.clone(),
+                hooks: Some(hooks.clone()),
             })));
         }
 
@@ -330,6 +332,7 @@ impl Server {
                 settings,
                 resolved,
                 tools: Arc::new(tools),
+                hooks,
                 exec_allow,
                 exec_session_allow,
                 write_approved_dirs,

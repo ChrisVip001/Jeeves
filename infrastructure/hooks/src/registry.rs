@@ -1,4 +1,4 @@
-//! The tool events, as the registry fires them through `jeeves_tools::hooks::ToolHooks`.
+//! The tool events, as the registry fires them through `jeeves_tool_api::hooks::ToolHooks`.
 //!
 //! `PreToolUse` runs after schema validation and before approval; `PostToolUse` /
 //! `PostToolUseFailure` after the handler. What hooks add lands at the end of the tool result
@@ -6,8 +6,8 @@
 
 use serde_json::Value;
 
-use jeeves_tools::ToolCtx;
-use jeeves_tools::hooks::{BeforeCall, HookFut, ToolHooks};
+use jeeves_tool_api::ToolCtx;
+use jeeves_tool_api::hooks::{BeforeCall, HookFut, ToolHooks};
 
 use crate::events::Scope;
 use crate::run::Hooks;
@@ -21,7 +21,7 @@ pub fn scope_of(ctx: &ToolCtx) -> Scope<'_> {
         invocation_id: ctx.invocation_id.as_deref(),
         agent_id: ctx
             .session_id
-            .starts_with(jeeves_tools::subagent::SESSION_PREFIX)
+            .starts_with(jeeves_tool_api::names::SUBAGENT_SESSION_PREFIX)
             .then_some(ctx.session_id.as_str()),
     }
 }

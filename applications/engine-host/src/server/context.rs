@@ -120,6 +120,9 @@ pub struct HostConfig {
     /// MCP connections; ended politely (HTTP `DELETE`) when the stdio loop finishes.
     pub mcp: Arc<jeeves_mcp::live::McpLive>,
     pub tools: Arc<ToolRegistry>,
+    /// The lifecycle hooks, the same `Arc` the registry fires tool events through; the harness
+    /// fires the turn events (UserPromptSubmit, Stop, subagent start/stop) from here.
+    pub hooks: Arc<jeeves_hooks::Hooks>,
     /// Capability cards, cached in memory for 60 seconds each.
     pub capabilities: capability::Cards,
     /// Notifier (M3a): a side path; None when unconfigured.

@@ -68,7 +68,7 @@ pub fn record(session: &str, path: &Path) {
 }
 
 /// Recoverability requires the session's recorded bytes and the same on-disk version.
-pub(crate) fn matches_version(session: &str, path: &Path, bytes: usize, sha256: &str) -> bool {
+pub fn matches_version(session: &str, path: &Path, bytes: usize, sha256: &str) -> bool {
     let known = SEEN
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
@@ -126,7 +126,8 @@ pub fn check_call(
     name: &str,
     args: &serde_json::Value,
 ) -> Result<(), String> {
-    let resolve = |raw: &str| crate::fs::resolve_against_cwd(ctx, crate::fs::expand_tilde(raw));
+    let resolve =
+        |raw: &str| crate::paths::resolve_against_cwd(ctx, crate::paths::expand_tilde(raw));
     match name {
         "write_file" | "edit" => match args.get("path").and_then(serde_json::Value::as_str) {
             Some(raw) => check(&ctx.session_id, &resolve(raw), raw),
@@ -136,14 +137,15 @@ pub fn check_call(
             let Some(text) = args.get("patch").and_then(serde_json::Value::as_str) else {
                 return Ok(());
             };
-            let Ok(ops) = crate::patch::parse(text) else {
+            let Ok(ops) = crate::patch_grammar::parse(text) else {
                 return Ok(());
             };
             ops.iter().try_for_each(|op| match op {
-                crate::patch::Op::Update { path, .. } | crate::patch::Op::Delete { path } => {
+                crate::patch_grammar::Op::Update { path, .. }
+                | crate::patch_grammar::Op::Delete { path } => {
                     check(&ctx.session_id, &resolve(path), path)
                 }
-                crate::patch::Op::Add { .. } => Ok(()),
+                crate::patch_grammar::Op::Add { .. } => Ok(()),
             })
         }
         _ => Ok(()),
@@ -153,7 +155,8 @@ pub fn check_call(
 /// Read back a local file mutation after an uncommitted checkpoint boundary. A write is accepted
 /// only when the bytes or the recorded stamp still match what the handler left on disk.
 pub fn mutation_applied(ctx: &crate::ToolCtx, name: &str, args: &Value) -> bool {
-    let resolve = |raw: &str| crate::fs::resolve_against_cwd(ctx, crate::fs::expand_tilde(raw));
+    let resolve =
+        |raw: &str| crate::paths::resolve_against_cwd(ctx, crate::paths::expand_tilde(raw));
     match name {
         "write_file" => {
             let Some(raw) = args.get("path").and_then(Value::as_str) else {
@@ -174,15 +177,16 @@ pub fn mutation_applied(ctx: &crate::ToolCtx, name: &str, args: &Value) -> bool 
             let Some(text) = args.get("patch").and_then(Value::as_str) else {
                 return false;
             };
-            let Ok(ops) = crate::patch::parse(text) else {
+            let Ok(ops) = crate::patch_grammar::parse(text) else {
                 return false;
             };
             ops.iter().all(|op| match op {
-                crate::patch::Op::Update { path, .. } | crate::patch::Op::Add { path, .. } => {
+                crate::patch_grammar::Op::Update { path, .. }
+                | crate::patch_grammar::Op::Add { path, .. } => {
                     let resolved = resolve(path);
                     unchanged(&ctx.session_id, &resolved)
                 }
-                crate::patch::Op::Delete { path } => !resolve(path).exists(),
+                crate::patch_grammar::Op::Delete { path } => !resolve(path).exists(),
             })
         }
         _ => false,

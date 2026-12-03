@@ -93,17 +93,18 @@ provider             → config, kernel, protocol
 channels             → client, config, protocol
 loop                 → kernel, provider, workspace
 memory               → config, protocol, provider, state
-tools                → kernel, memory, protocol, provider, state, workspace
-connector            → config, protocol, state, tools
-device-hosts         → config, protocol, provider, state, tools
-hooks                → tools
+tool-api             → kernel, protocol, provider, state, workspace
+connector            → config, protocol, state, tool-api
+device-hosts         → config, protocol, provider, state, tool-api
+hooks                → tool-api
+tools                → kernel, memory, protocol, provider, state, tool-api, workspace
+mcp                  → config, connector, protocol, state, tool-api, workspace
 verification         → kernel, protocol, state, tools, workspace
-mcp                  → config, connector, protocol, state, tools, workspace
+ops                  → channels, client, config, connector, mcp, memory, protocol
 packs                → verification
-research-pack        → kernel, protocol, state, tools, verification, workspace
+research-pack        → kernel, protocol, state, tool-api, verification, workspace
 runtime              → config, kernel, loop, memory, protocol, provider, state, tools, verification, workspace
 harness              → config, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
-ops                  → channels, client, config, connector, mcp, memory, protocol
 engine-host          → config, connector, device-hosts, harness, hooks, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
 engine-local         → config, harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
 assistant            → config, connector, engine-host, engine-local, harness, kernel, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
@@ -219,7 +220,13 @@ cli                  → app-server, client, config, connector, engine-local, ev
 会话历史在开始前压缩。执行中的模型请求保留当前指令与最近的工具往来，必要时整理更早的内容。
 [模型循环与执行中压缩](internals/03-model-and-loop.zh.md#314-退出与收尾)
 
-### 工具层（jeeves-tools）
+### 工具层（jeeves-tool-api、jeeves-tools）
+
+工具契约和内置工具是两个 crate。`jeeves-tool-api` 定义所有工具遵循的形状（`Tool`、`ToolCtx`、
+`ToolRegistry`）以及宿主接入的接口：审批、权限、资源、后台任务、浏览器、桌面、编辑后检查和生命周期
+hooks。`jeeves-tools` 放内置工具（文件、搜索、命令、网页、记忆、定时任务、子任务），并在原路径上
+重新导出契约。MCP、连接器、设备宿主、hooks 和 research pack 作为平级能力依赖 `jeeves-tool-api`，
+不依赖内置工具。
 
 内置工具和 MCP 工具合并进同一个 `ToolRegistry`（确切清单见
 [internals/04-tools.md](internals/04-tools.zh.md)，并与代码核对）。契约：`execute` 永不返回 Err。
@@ -229,11 +236,12 @@ cli                  → app-server, client, config, connector, engine-local, ev
 
 主人在 `<home>/hooks.json` 里配置的命令和 HTTP 端点，在七个节点触发。hook 的逻辑全部在这个
 crate 里：配置与执行、工具事件（`registry.rs`，实现工具表的 `ToolHooks` 接口）和 turn 事件
-（`turn.rs`：`UserPromptSubmit`、`Stop` 和子任务事件）。`jeeves-tools` 只定义这个接口
-（`infrastructure/tools/src/hooks.rs`），不依赖 hooks；装好的配置挂在 `ToolRegistry` 上，
-所以它的每个视图和每个子任务的工具表都触发同一套 hooks。harness 在 turn 边界调用
-`jeeves_hooks`，loop 只看到一个 `StopHook` 回调。hook 只能收紧：拒绝、拦截、改写或追加上下文，
-从不批准。见[配置](configuration.zh.md#生命周期-hookshomehooksjson)。
+（`turn.rs`：`UserPromptSubmit`、`Stop` 和子任务事件）。接口定义在契约 crate
+（`infrastructure/tool-api/src/hooks.rs`），所以 hooks 依赖契约，工具层不依赖 hooks。宿主只构造
+一个 `Hooks`，把同一个 `Arc` 交给工具表（工具事件，随每个视图和子任务工具表一起复制）和 harness
+（turn 事件，经 `Round`、`TurnExecutionHost::hooks` 和 `Delegated` 传入）；loop 只看到一个
+`StopHook` 回调。hook 只能收紧：拒绝、拦截、改写或追加上下文，从不批准。
+见[配置](configuration.zh.md#生命周期-hookshomehooksjson)。
 
 ### 打断（turn/interrupt）
 

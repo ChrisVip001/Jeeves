@@ -4,7 +4,7 @@ use crate::{DEEP, QUICK, Session};
 use anyhow::{Context, Result, ensure};
 use jeeves_protocol::EvidenceReads;
 use jeeves_state::research::ResearchStore;
-use jeeves_tools::{ToolRegistry, evidence::Bindings};
+use jeeves_tool_api::{ToolRegistry, evidence::Bindings};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -172,7 +172,7 @@ impl Contract {
         })
     }
     pub fn verify(&self, registry: &ToolRegistry, reads: &EvidenceReads) -> Result<()> {
-        jeeves_tools::evidence::verify(&self.sources, &registry.evidence_bindings(reads)?)
+        jeeves_tool_api::evidence::verify(&self.sources, &registry.evidence_bindings(reads)?)
     }
 }
 

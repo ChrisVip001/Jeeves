@@ -35,8 +35,8 @@ pub use outcome::Outcome;
 pub use registry::scope_of;
 pub use run::Hooks;
 pub use turn::{
-    PromptVerdict, StopHook, StopHookFuture, installed, stop_hook, subagent_start,
-    user_prompt_submit, with_context,
+    PromptVerdict, StopHook, StopHookFuture, stop_hook, subagent_start, user_prompt_submit,
+    with_context,
 };
 
 #[cfg(test)]

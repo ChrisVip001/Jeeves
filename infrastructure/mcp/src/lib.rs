@@ -37,7 +37,7 @@ pub mod transport;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use jeeves_tools::{Tool, ToolCtx};
+use jeeves_tool_api::{Tool, ToolCtx};
 use serde_json::Value;
 use tokio::sync::Mutex;
 
@@ -147,7 +147,11 @@ impl Connection {
     }
 
     /// One try on the current transport.
-    async fn attempt(&self, tool: &str, args: &Value) -> Result<jeeves_tools::ToolOutput, Failure> {
+    async fn attempt(
+        &self,
+        tool: &str,
+        args: &Value,
+    ) -> Result<jeeves_tool_api::ToolOutput, Failure> {
         let mut transport = self.transport.lock().await;
         tokio::time::timeout(TIMEOUT, transport.call_tool(tool, args.clone()))
             .await
@@ -199,7 +203,7 @@ impl Connection {
         &self,
         tool: &str,
         args: Value,
-        notice: Option<jeeves_tools::UncertainSink>,
+        notice: Option<jeeves_tool_api::UncertainSink>,
     ) -> anyhow::Result<String> {
         let now = std::time::Instant::now();
         if let Some(remaining) = self.breaker.lock().await.blocked_for(now) {
@@ -505,11 +509,11 @@ impl McpClient {
 
     /// Install only remote names that do not shadow native authority. Keep exact remote names
     /// for classification even when the model-facing tool name has to be disambiguated.
-    pub fn register_tools(&self, registry: &mut jeeves_tools::ToolRegistry) -> Vec<String> {
+    pub fn register_tools(&self, registry: &mut jeeves_tool_api::ToolRegistry) -> Vec<String> {
         let mut added = Vec::new();
         for (tool, effect, origin) in self.classified_tools() {
             if registry.get(&tool.name).is_some()
-                || jeeves_tools::permissions::proven_read(&tool.name)
+                || jeeves_tool_api::permissions::proven_read(&tool.name)
             {
                 eprintln!(
                     "(jeeves) skipped MCP tool {}: reserved local tool name",
@@ -532,8 +536,8 @@ impl McpClient {
         &self,
     ) -> Vec<(
         Tool,
-        jeeves_tools::ToolEffect,
-        jeeves_tools::evidence::Origin,
+        jeeves_tool_api::ToolEffect,
+        jeeves_tool_api::evidence::Origin,
     )> {
         let mut out = Vec::new();
         let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -584,7 +588,7 @@ impl McpClient {
                 let contract =
                     serde_json::to_vec(&(&server.route, identity, protocol, &tname, &scope))
                         .expect("serializable tool binding");
-                let origin = jeeves_tools::evidence::Origin {
+                let origin = jeeves_tool_api::evidence::Origin {
                     contract: format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(contract)),
                     version: version.into(),
                     artifact: connection

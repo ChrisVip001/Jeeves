@@ -129,19 +129,19 @@ pub fn builtin_tool_effect(tool: &str) -> Option<ToolEffect> {
 }
 
 pub(crate) async fn approve(
-    ctx: &jeeves_tools::ToolCtx,
+    ctx: &jeeves_tool_api::ToolCtx,
     server: &str,
     name: &str,
     effect: ToolEffect,
     scope: Option<&str>,
     args: &serde_json::Value,
 ) -> anyhow::Result<()> {
-    use jeeves_tools::approval::{ActionGrant, ApprovalRequest};
+    use jeeves_tool_api::approval::{ActionGrant, ApprovalRequest};
     let broker = ctx
         .approval
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("MCP {server}/{name} requires human approval"))?;
-    let preview = jeeves_tools::permissions::redact(args.clone()).to_string();
+    let preview = jeeves_tool_api::permissions::redact(args.clone()).to_string();
     anyhow::ensure!(
         preview.len() <= 8192,
         "MCP argument preview is too large for approval"

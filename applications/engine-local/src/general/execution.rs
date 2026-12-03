@@ -217,7 +217,8 @@ async fn execute(
         exec_policy.as_ref(),
     );
     registry.set_execution_policy(policies.clone());
-    registry.set_hooks(Arc::new(jeeves_hooks::Hooks::watch(home)));
+    let hooks = Arc::new(jeeves_hooks::Hooks::watch(home));
+    registry.set_hooks(hooks.clone());
     let owner = Arc::new(Console::new(turn, pool));
     let broker = Arc::new(SessionBroker {
         policies,
@@ -274,6 +275,7 @@ async fn execute(
         model: &model,
         client: &model_client,
         registry: &registry,
+        hooks,
         ctx,
         commands,
     };
@@ -358,6 +360,7 @@ struct LocalRounds<'a> {
     model: &'a jeeves_runtime::model::LocalProfile,
     client: &'a Resolved,
     registry: &'a ToolRegistry,
+    hooks: Arc<jeeves_hooks::Hooks>,
     ctx: jeeves_tools::ToolCtx,
     commands: Option<Arc<dyn jeeves_runtime::CommandRunner>>,
 }
@@ -411,6 +414,7 @@ impl LocalRounds<'_> {
             message,
             resume,
             checkpoint: Some(checkpoint),
+            hooks: Some(self.hooks.clone()),
             ..Default::default()
         };
         round

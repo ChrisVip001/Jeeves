@@ -85,11 +85,7 @@ impl LocalSources {
             self.output.is_none() || registry.get("write_file").is_some(),
             "Writing the selected result requires file writes to be enabled"
         );
-        let mut view = ToolRegistry {
-            policy: registry.policy.clone(),
-            resources: registry.resources.clone(),
-            ..ToolRegistry::default()
-        };
+        let mut view = registry.empty_like();
         let listing = self
             .files
             .keys()

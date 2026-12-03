@@ -26,6 +26,7 @@ use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 
 use crate::Tool;
+pub(crate) use jeeves_tool_api::paths::{expand_tilde, resolve_against_cwd};
 
 /// Max lines per read: 2000.
 pub const READ_MAX_LINES: u32 = 2_000;
@@ -33,39 +34,6 @@ pub const READ_MAX_LINES: u32 = 2_000;
 pub const READ_MAX_BYTES: usize = 50_000;
 /// Max entries in a directory listing. The tree isn't for the model to stroll; 500 is enough.
 pub const LIST_MAX_ENTRIES: usize = 500;
-
-/// `~` expansion: models often write `~/docs/x.md`; unexpanded it's a misleading "not found".
-/// Only `HOME` / `USERPROFILE` are honored; no dependencies.
-/// The base for resolving relative paths (session-level working-directory semantics):
-/// this turn's working directory first; if unset, keep the status quo (process cwd). Absolute paths pass through.
-pub(crate) fn resolve_against_cwd(ctx: &crate::ToolCtx, path: PathBuf) -> PathBuf {
-    if path.is_absolute() {
-        return path;
-    }
-    match &ctx.cwd {
-        Some(base) => base.join(path),
-        None => path,
-    }
-}
-
-pub(crate) fn expand_tilde(path: &str) -> PathBuf {
-    let home = || {
-        std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from)
-    };
-    if path == "~"
-        && let Some(home) = home()
-    {
-        return home;
-    }
-    if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\"))
-        && let Some(home) = home()
-    {
-        return home.join(rest);
-    }
-    PathBuf::from(path)
-}
 
 /// Stream-scan a file: jump to `offset`, collect up to `limit`/the byte cap, count total lines.
 /// One pass does both — even large files never load fully into memory.

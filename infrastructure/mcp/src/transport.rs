@@ -212,7 +212,7 @@ pub async fn call_tool(
     session: &mut impl Rpc,
     tool: &str,
     args: Value,
-) -> Result<jeeves_tools::ToolOutput, String> {
+) -> Result<jeeves_tool_api::ToolOutput, String> {
     let result = session
         .rpc_request("tools/call", json!({"name": tool, "arguments": args}))
         .await?;
@@ -244,11 +244,11 @@ pub async fn call_tool(
         .and_then(Value::as_bool)
         .unwrap_or(false)
     {
-        return Ok(jeeves_tools::ToolOutput::failure(format!(
+        return Ok(jeeves_tool_api::ToolOutput::failure(format!(
             "MCP tool {tool} failed: {joined}"
         )));
     }
-    Ok(jeeves_tools::ToolOutput::success(joined))
+    Ok(jeeves_tool_api::ToolOutput::success(joined))
 }
 
 impl<R, W> StdioSession<R, W>
@@ -268,7 +268,7 @@ where
         &mut self,
         tool: &str,
         args: Value,
-    ) -> Result<jeeves_tools::ToolOutput, String> {
+    ) -> Result<jeeves_tool_api::ToolOutput, String> {
         call_tool(self, tool, args).await
     }
 }
@@ -486,7 +486,7 @@ impl HttpSession {
         &mut self,
         tool: &str,
         args: Value,
-    ) -> Result<jeeves_tools::ToolOutput, String> {
+    ) -> Result<jeeves_tool_api::ToolOutput, String> {
         call_tool(self, tool, args).await
     }
 }
@@ -612,7 +612,7 @@ impl Transport {
         &mut self,
         tool: &str,
         args: Value,
-    ) -> Result<jeeves_tools::ToolOutput, String> {
+    ) -> Result<jeeves_tool_api::ToolOutput, String> {
         match self {
             Transport::Stdio(stdio) => stdio.session.call_tool(tool, args).await,
             Transport::Http(session) => session.call_tool(tool, args).await,

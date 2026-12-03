@@ -245,9 +245,9 @@ impl<'a, H: TurnExecutionHost> InitialExecution<'a, H> {
         }
         let mut message = crate::planning::with_plan(assignment.to_owned(), plan.as_ref());
         if !recovered {
-            let tools = host.current_tools(session_id);
+            let hooks = host.hooks();
             match jeeves_hooks::user_prompt_submit(
-                &tools,
+                hooks.as_deref(),
                 session_id,
                 frame.turn_cwd.as_deref(),
                 assignment,

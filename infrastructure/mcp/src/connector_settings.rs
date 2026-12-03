@@ -11,14 +11,14 @@ use serde_json::{Value, json};
 use std::{io::Write, path::Path};
 
 pub fn register_native(
-    registry: &mut jeeves_tools::ToolRegistry,
+    registry: &mut jeeves_tool_api::ToolRegistry,
     id: &str,
-    tool: jeeves_tools::Tool,
+    tool: jeeves_tool_api::Tool,
 ) {
     let effect = crate::manifest::builtin(id).tools[&tool.name].effect;
     registry.bind_connector(
         tool.name.clone(),
-        jeeves_tools::evidence::Origin {
+        jeeves_tool_api::evidence::Origin {
             contract: id.into(),
             version: String::new(),
             artifact: None,
@@ -35,7 +35,7 @@ pub fn register_native(
 /// Register the configured native connectors at boot, logging what is enabled and why a
 /// connector is missing. Also starts the Feishu user-token renewer when it sends as the user.
 /// `apply` is the silent, per-turn rebuild of the same set.
-pub fn register_configured(tools: &mut jeeves_tools::ToolRegistry, home: &Path) {
+pub fn register_configured(tools: &mut jeeves_tool_api::ToolRegistry, home: &Path) {
     match jeeves_connector::config::load(home) {
         Ok(config) => {
             if let Some(calendar) = config.calendar.clone() {
@@ -106,7 +106,7 @@ pub fn register_configured(tools: &mut jeeves_tools::ToolRegistry, home: &Path) 
 
 /// Rebuild the built-in connector portion of a tool snapshot from the complete validated
 /// configuration. Old snapshots are untouched; invalid config disables all of these tools.
-pub fn apply(home: &Path, base: &jeeves_tools::ToolRegistry) -> jeeves_tools::ToolRegistry {
+pub fn apply(home: &Path, base: &jeeves_tool_api::ToolRegistry) -> jeeves_tool_api::ToolRegistry {
     let mut tools = base.clone();
     for name in ["calendar_list", "email_read", "email_send", "feishu_send"] {
         tools = tools.without(name);
@@ -378,7 +378,7 @@ mod tests {
     #[test]
     fn new_turn_observes_connector_changes_and_held_table_is_unchanged() {
         let dir = tempfile::tempdir().unwrap();
-        let base = jeeves_tools::ToolRegistry::new();
+        let base = jeeves_tool_api::ToolRegistry::new();
         let held = apply(dir.path(), &base);
         save(
             dir.path(),

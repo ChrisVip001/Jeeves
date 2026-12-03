@@ -283,7 +283,7 @@ pub fn build_default_with_web(primary: Option<crate::Handler>) -> crate::ToolReg
     }
     registry.register(crate::web::fetch_url_with_primary(primary));
     let reader = crate::fs::read_file();
-    registry.workspace_reader = Some(reader.handler.clone());
+    registry.set_workspace_reader(reader.handler.clone());
     registry.register(reader);
     registry.register(crate::search::glob_tool());
     registry.register(crate::search::grep_tool());

@@ -32,7 +32,7 @@ HOST = {
     "infrastructure/connector/src/config.rs": "connector secrets by name (credential)",
     "infrastructure/tools/src/exec.rs": "PATH to find the sandbox binary",
     "infrastructure/tools/src/web.rs": "search keys by name (credential) and operator switches",
-    "infrastructure/tools/src/fs.rs": "HOME for ~ expansion",
+    "infrastructure/tool-api/src/paths.rs": "HOME for ~ expansion",
     "protocol/src/export.rs": "schema generator (build tool)",
     "clients/cli/src/main.rs": "CLI entry point",
     "clients/cli/src/skill_cmd.rs": "CLI entry point",

@@ -669,13 +669,13 @@ fn python3() -> Option<std::path::PathBuf> {
         .then(|| std::path::PathBuf::from("python3"))
 }
 
-async fn tool_ctx() -> jeeves_tools::ToolCtx {
+async fn tool_ctx() -> jeeves_tool_api::ToolCtx {
     let dir = tempfile::tempdir().expect("temp dir");
     let pool = jeeves_state::open(&dir.path().join("state.db"))
         .await
         .expect("open the store");
     let _ = dir.keep();
-    jeeves_tools::ToolCtx {
+    jeeves_tool_api::ToolCtx {
         on_uncertain: None,
         resource_lease: None,
         worktree: None,
@@ -687,7 +687,7 @@ async fn tool_ctx() -> jeeves_tools::ToolCtx {
         approval: None,
         jobs: None,
         computer_use: None,
-        turn_limits: std::sync::Arc::new(jeeves_tools::web::TurnLimits::default()),
+        turn_limits: std::sync::Arc::new(jeeves_tool_api::TurnLimits::default()),
         session_id: "test".to_string(),
         facts: jeeves_state::Facts::new(pool.clone()),
         episodes: jeeves_state::Episodes::new(pool.clone()),
@@ -727,7 +727,7 @@ async fn a_real_subprocess_server_registers_working_tools() {
     );
     assert_eq!(client.servers(), vec!["demo"]);
 
-    let mut registry = jeeves_tools::ToolRegistry::new();
+    let mut registry = jeeves_tool_api::ToolRegistry::new();
     client.register_tools(&mut registry);
     assert_eq!(
         registry.names(),
@@ -1151,7 +1151,7 @@ async fn browse_bridge_discovers_tools_and_calls_status() {
     assert!(names.contains(&"browse_status"), "{names:?}");
     assert!(names.contains(&"browse_tabs"), "{names:?}");
 
-    let mut registry = jeeves_tools::ToolRegistry::new();
+    let mut registry = jeeves_tool_api::ToolRegistry::new();
     client.register_tools(&mut registry);
     assert!(registry.get("browse_execute").is_some());
     assert!(registry.get("browse_status").is_some());

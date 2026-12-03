@@ -23,7 +23,7 @@ pub struct BeforeCall {
     pub notes: Vec<String>,
 }
 
-pub trait ToolHooks: std::any::Any + Send + Sync {
+pub trait ToolHooks: Send + Sync {
     /// `PreToolUse`, after schema validation and before approval.
     fn before_call<'a>(
         &'a self,

@@ -52,11 +52,11 @@ pub fn proven_read(name: &str) -> bool {
 /// `search` / `list` and writes for everything else. Only the authorization gate has the
 /// arguments; name-only callers keep the conservative answer (`memory` is not a read).
 pub fn proven_read_call(name: &str, args: &serde_json::Value) -> bool {
-    if name == crate::memory_tool::MEMORY {
+    if name == crate::names::MEMORY {
         return args
             .get("action")
             .and_then(serde_json::Value::as_str)
-            .is_some_and(crate::memory_tool::is_read_action);
+            .is_some_and(crate::names::is_memory_read_action);
     }
     if name == "job" {
         return args
@@ -98,7 +98,7 @@ impl crate::ToolRegistry {
         if include_read_actions {
             for (name, description, fields) in [
                 (
-                    crate::memory_tool::MEMORY,
+                    crate::names::MEMORY,
                     "Search or list stored memories.",
                     &["action", "query", "top_k", "limit"][..],
                 ),

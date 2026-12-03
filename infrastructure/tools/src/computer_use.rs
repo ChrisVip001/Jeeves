@@ -1,12 +1,8 @@
 //! A host-controlled desktop window. Tools own schemas; the Runtime owns the window.
 use crate::{BoxFut, Handler, Tool, ToolCtx};
+pub use jeeves_tool_api::computer_use::ComputerUseHost;
 use serde_json::{Value, json};
 use std::sync::Arc;
-
-pub trait ComputerUseHost: Send + Sync {
-    fn observe(self: Arc<Self>, ctx: ToolCtx) -> BoxFut;
-    fn act(self: Arc<Self>, ctx: ToolCtx, input: Value) -> BoxFut;
-}
 
 fn with_host(
     call: impl Fn(Arc<dyn ComputerUseHost>, ToolCtx, Value) -> BoxFut + Send + Sync + 'static,
