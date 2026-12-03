@@ -217,6 +217,7 @@ async fn execute(
         exec_policy.as_ref(),
     );
     registry.set_execution_policy(policies.clone());
+    registry.set_hooks(Arc::new(jeeves_hooks::Hooks::watch(home)));
     let owner = Arc::new(Console::new(turn, pool));
     let broker = Arc::new(SessionBroker {
         policies,

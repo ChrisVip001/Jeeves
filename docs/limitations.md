@@ -391,6 +391,15 @@ straight from the file header.
   ([recovery](operations.md#schedule-recovery-and-delivery)).
   → `applications/assistant/src/scheduler/`
 
+## Lifecycle hooks
+
+* **Deliberate** — Hooks only tighten. A hook can deny, block or rewrite, but never approve; `allow` and `ask` are ignored, so a broken or hostile hook cannot widen what the session's permission mode allows. → `infrastructure/hooks/src/lib.rs`
+* **Deliberate** — Failures proceed by default. A crashed or slow hook should not stop the owner's work; a guard that must hold sets `"onFailure": "block"` (gate events only). Stop hooks never keep a turn alive on a failure.
+* **Deliberate** — Only `<home>/hooks.json`, no project or per-session layers. A repository cannot ship commands that run when it is opened. Handlers run unsandboxed as the Runtime user, which is why the file sits in `HOME_CONTROL`.
+* **Deliberate** — A Stop hook can send the model back at most 3 times per turn (`MAX_STOP_CONTINUES`), and only while tools are still allowed and the turn's token budget is not spent. → `engine/loop/src/lib.rs`
+* **Not built** — No `SessionStart`/`SessionEnd` (sessions have no lifecycle events to hang them on), `PreCompact`/`PostCompact` (in-loop compaction is a pure projection), `Notification` (covered by `notify.json`) or `PermissionRequest` (approval stays with the human). No `prompt`, `agent` or `mcp_tool` handler types and no async (fire-and-forget) hooks.
+* **Not built** — `PreToolUse` runs once per call before read-before-write and approval. A call later refused by the approval card has still been seen by `PreToolUse`, but no `PostToolUse` fires for it.
+
 ## Business form (task API, webhooks)
 
 * **Deliberate** — `/api/run` and synchronous webhooks wait for the turn to finish; "accept now,

@@ -748,6 +748,57 @@ effect 为 `write`，让标准会话每次调用前都征询人。登录、2FA �
 
 常驻 Runtime 会报告连接错误，并继续提供可用服务。独立通用任务在绑定工具时，要求能够读取 MCP 配置并连接配置的服务。
 
+## 生命周期 hooks（`<home>/hooks.json`）
+
+在引擎到达某个生命周期节点时运行你自己的命令或 HTTP 端点。它和[入站 webhook](#入站-webhookhomewebhooksjson) 不同：webhook 是外部系统发起一个回合，hook 是你的代码在回合内部运行。JSON 约定与 Claude Code 的 hooks 一致，在两边都有的事件上，同一个脚本可以通用。→ `infrastructure/hooks/src/lib.rs`
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "write_file|edit", "hooks": [
+        {"type": "command", "command": "/usr/local/bin/guard", "args": ["--strict"], "timeout": 10, "onFailure": "block"}
+      ]}
+    ],
+    "Stop": [{"hooks": [{"type": "http", "url": "http://127.0.0.1:9000/stop", "headers": {"Authorization": "Bearer x"}}]}]
+  }
+}
+```
+
+### 事件
+
+| 事件 | 触发时机 | 能做什么 |
+|---|---|---|
+| `PreToolUse` | 工具运行前，参数已通过 schema 校验 | 拦截；改写输入；给结果追加上下文 |
+| `PostToolUse` | 工具成功后 | 追加上下文；`block` 的理由会附在结果旁给模型看 |
+| `PostToolUseFailure` | 工具失败后 | 同上 |
+| `UserPromptSubmit` | 新回合路由之前（崩溃恢复时不触发） | 拦截本回合；追加上下文（纯文本 stdout 也算） |
+| `Stop` | 模型给出最终回答时 | 带着理由让模型继续，每回合最多 3 次 |
+| `SubagentStart` | `delegate_task` 子任务运行前 | 给子任务追加上下文（纯文本 stdout 也算） |
+| `SubagentStop` | 子任务给出最终回答时 | 同 `Stop`，作用于子任务 |
+
+只有工具事件有 `matcher`。空、缺省或 `*` 匹配所有工具。只由字母、数字、`_`、`-`、空格、`,` 和 `|` 组成的值是精确的工具名列表。其他值按不锚定的正则处理（如 `^mcp__github__`）。
+
+### 处理器与返回
+
+* `"type": "command"` 直接以 `args` 执行 `command`，不经过 shell；需要 shell 就写 `"/bin/sh", "args": ["-c", "…"]`。事件负载以 JSON 形式从 stdin 传入。工作目录是本回合的目录（任务有 worktree 时用 worktree），否则退回 home；环境里设有 `JEEVES_HOME`。
+* `"type": "http"` 把同样的负载 POST 过去，并带上你配置的 `headers`。2xx 的响应体当作 stdout；其他状态码算失败。
+* `timeout` 单位为秒，范围 1 到 600，默认 60。
+* 负载含 `hook_event_name`、`session_id`、`cwd`。工具事件另加 `tool_name`、`tool_input`、`tool_use_id`；`PostToolUse` 加 `tool_response`，`PostToolUseFailure` 加 `error`；`UserPromptSubmit` 加 `prompt`；停止类事件加 `last_assistant_message` 和 `stop_hook_active`（本回合已有 Stop hook 让模型继续过时为 true）；子任务事件加 `agent_id`，`SubagentStart` 还加 `task`。
+* 退出码 0：stdout 按一个 JSON 对象解析，可用字段有 `decision: "block"` 加 `reason`、`hookSpecificOutput.permissionDecision: "deny"` 加 `permissionDecisionReason`、`hookSpecificOutput.updatedInput`、`hookSpecificOutput.additionalContext`、`systemMessage`（只写日志）。
+* 退出码 2：拦截，stderr 作为理由。
+* 其他退出码、启动失败、超时或非 2xx 响应都算失败：动作照常进行，stderr 写明原因。`PreToolUse` 或 `UserPromptSubmit` 的处理器设了 `"onFailure": "block"` 时，失败改为拦截。
+* 匹配到的处理器并行运行，结果按文件顺序合并：任何一个拦截即拦截；第一个 `updatedInput` 生效；上下文拼接后最多保留 10,000 个字符。
+* 设 `"disableAllHooks": true` 可以不删文件就全部关掉。
+
+### hook 只能收紧
+
+hook 可以阻止或收窄一个动作，不能放宽。`permissionDecision: "allow"` 和 `"ask"` 只记日志、不生效，仍由会话的权限模式和审批卡决定。改写后的输入和其他输入一样，要过 schema 校验、先读后写、策略和审批卡；不再符合 schema 时，这次调用不会运行。
+
+### 配置从哪里来
+
+只读 `<home>/hooks.json`，项目里的任何文件都不读，所以打开一个仓库永远不会运行它的命令。该文件在 `HOME_CONTROL` 中，模型、文件工具和沙箱里的 shell 都写不了它。处理器以 Runtime 用户身份在 exec 沙箱之外运行，和 MCP 服务器一样。启动时文件无效，Runtime 不会启动。运行期间文件内容变化就重新读取：有效的修改从下一个事件起生效；无效的修改保留之前的配置；删掉文件即关闭 hooks。每种情况都会在 stderr 写一行。
+
 ## `settings.json`（config/write 的持久化）
 
 新工作区使用进程的启动默认值。两个宿主在启动时发现设置文件损坏或无法读取，都会报告需要修复的文件。配置清单显示 Runtime 当前的开关值及对应工具的注册状态。

@@ -81,6 +81,7 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 
 <!-- crate-graph:start -->
 ```text
+hooks                → ∅
 kernel               → ∅
 protocol-noop-macros → ∅
 settings             → ∅
@@ -93,7 +94,7 @@ provider             → config, kernel, protocol
 channels             → client, config, protocol
 loop                 → kernel, provider, workspace
 memory               → config, protocol, provider, state
-tools                → kernel, memory, protocol, provider, state, workspace
+tools                → hooks, kernel, memory, protocol, provider, state, workspace
 connector            → config, protocol, state, tools
 device-hosts         → config, protocol, provider, state, tools
 verification         → kernel, protocol, state, tools, workspace
@@ -101,10 +102,10 @@ mcp                  → config, connector, protocol, state, tools, workspace
 packs                → verification
 research-pack        → kernel, protocol, state, tools, verification, workspace
 runtime              → config, kernel, loop, memory, protocol, provider, state, tools, verification, workspace
-harness              → config, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
+harness              → config, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
 ops                  → channels, client, config, connector, mcp, memory, protocol
-engine-host          → config, connector, device-hosts, harness, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
-engine-local         → config, harness (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
+engine-host          → config, connector, device-hosts, harness, hooks, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
+engine-local         → config, harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
 assistant            → config, connector, engine-host, engine-local, harness, kernel, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
 app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, state
 eval-runner          → app-server, config, protocol, provider, state, tools
@@ -223,6 +224,14 @@ cli                  → app-server, client, config, connector, engine-local, ev
 内置工具和 MCP 工具合并进同一个 `ToolRegistry`（确切清单见
 [internals/04-tools.md](internals/04-tools.zh.md)，并与代码核对）。契约：`execute` 永不返回 Err。
 错误以 `Error: …` 文本回给模型，循环继续；工具失败是模型能纠正的信息，不是崩溃。
+
+### 生命周期 hooks（jeeves-hooks）
+
+主人在 `<home>/hooks.json` 里配置的命令和 HTTP 端点，在七个节点触发。加载好的配置挂在
+`ToolRegistry` 上，所以它的每个视图和每个子任务的工具表都触发同一套 hooks。工具事件在
+`execute_result` 内触发；`UserPromptSubmit`、`Stop` 和子任务事件由 harness 触发
+（`engine/harness/src/hooks.rs`），loop 只看到一个 `StopHook` 回调。hook 只能收紧：拒绝、
+拦截、改写或追加上下文，从不批准。见[配置](configuration.zh.md#生命周期-hookshomehooksjson)。
 
 ### 打断（turn/interrupt）
 

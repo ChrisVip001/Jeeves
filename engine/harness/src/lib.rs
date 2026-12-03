@@ -2,6 +2,7 @@
 pub mod agents_md;
 pub mod driver;
 pub mod harness;
+pub mod hooks;
 pub mod judge;
 pub mod measurement;
 pub mod plan;

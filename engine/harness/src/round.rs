@@ -171,6 +171,7 @@ impl Round {
             });
             Some(check)
         });
+        let stop = crate::hooks::stop_hook(registry, &ctx);
         let turn = jeeves_loop::Turn {
             revisions,
             system_prefix: self.system_prefix,
@@ -214,6 +215,7 @@ impl Round {
                 .map(|check| check as &mut dyn jeeves_loop::ResponseCheck),
             self.completion_check,
             delivery,
+            stop,
         )
         .await?;
         let mut verification = None;

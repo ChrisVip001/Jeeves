@@ -269,6 +269,15 @@
   （[恢复](operations.zh.md#定时任务恢复与投递)）。
   → `applications/assistant/src/scheduler/`
 
+## 生命周期 hooks
+
+* **刻意** — hook 只能收紧：可以拒绝、拦截或改写，不能批准。`allow` 和 `ask` 会被忽略，坏掉的或恶意的 hook 也放不宽会话权限模式允许的范围。→ `infrastructure/hooks/src/lib.rs`
+* **刻意** — 默认失败放行：hook 崩溃或太慢不该挡住主人的工作；必须守住的检查设 `"onFailure": "block"`（只限闸门类事件）。Stop hook 失败时绝不让回合继续。
+* **刻意** — 只读 `<home>/hooks.json`，没有项目级或会话级配置：仓库不能夹带一打开就运行的命令。处理器以 Runtime 用户身份在沙箱外运行，所以该文件放在 `HOME_CONTROL` 中。
+* **刻意** — Stop hook 每回合最多让模型继续 3 次（`MAX_STOP_CONTINUES`），而且只在仍允许用工具、token 预算没用完时才生效。→ `engine/loop/src/lib.rs`
+* **未实现** — 没有 `SessionStart`/`SessionEnd`（会话没有可挂靠的生命周期事件）、`PreCompact`/`PostCompact`（回合内压缩是纯投影）、`Notification`（已由 `notify.json` 覆盖）和 `PermissionRequest`（审批留给人）。也没有 `prompt`、`agent`、`mcp_tool` 处理器类型和异步（发出即不管）hook。
+* **未实现** — `PreToolUse` 每次调用只运行一次，在先读后写和审批之前；之后被审批卡拒绝的调用已经被 `PreToolUse` 看到过，但不会触发 `PostToolUse`。
+
 ## 业务形态（任务 API、webhook）
 
 * **刻意** — `/api/run` 和同步 webhook 等回合跑完；「先接受、后投递」是 webhook 的 `callback` 模式。两者都没有作业队列：

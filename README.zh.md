@@ -70,6 +70,7 @@ just desktop-open      # 已运行时回到原窗口
 - **在聊天里审阅周期委托**后再启用。筛选并汇总多个来源的记录时，可核对时间范围、筛选条件和输出字段，并在「工作」查看运行记录。[周期委托](docs/design/main-entry.zh.md#6-周期委托)
 - **花得少一点**：系统提示有可缓存的前缀，[工具可见性策略](docs/configuration.zh.md)可缩小每次请求的工具表
 - **长本事，但你说了算**：技能、MCP 连接器和记忆在设置里，定时任务在**工作 → 长期**，[连接管理](docs/guide.zh.md#连接状态)显示需要你处理的连接，可配置本地邮件/日历及发起支持的 OAuth 授权。可浏览精选目录、接入自定义 MCP 并逐工具启停。常驻运行时自动续期已绑定的 MCP OAuth 登录。MCP 工具的权限可以在[连接器清单](docs/configuration.zh.md#连接器清单)中配置。自己的可以加可以删，内置项只读。
+- **把自己的检查挂进回合**：`<home>/hooks.json` 里的命令或 HTTP 端点会在每次工具调用前后、收到新消息时以及模型想要结束时运行，可以拦截、改写工具输入或追加上下文，但不能放权。（[docs/configuration.zh.md](docs/configuration.zh.md#生命周期-hookshomehooksjson)）
 - **核验交付文件。** 指定输出文件和行格式后，Jeeves 可以核对实际文件，并针对缺项修复一次。[文件交付验收](docs/internals/03-model-and-loop.zh.md#314-退出与收尾)
 - **按项目规矩干活**：从工作目录往上找 `AGENTS.md` / `AGENTS.override.md` / `CLAUDE.md`，拼进每轮尾巴（[docs/internals/06-app-server.zh.md](docs/internals/06-app-server.zh.md)）
 - **在原事项里接着做**：Jeeves 在原事项里持续执行，按目标与验收条件交付。新事项可以等前置事项通过验收后再启动。[长任务如何协作](docs/design/main-entry.zh.md#长任务如何协作)

@@ -243,7 +243,40 @@ impl<'a, H: TurnExecutionHost> InitialExecution<'a, H> {
                 },
             ));
         }
-        let message = crate::planning::with_plan(assignment.to_owned(), plan.as_ref());
+        let mut message = crate::planning::with_plan(assignment.to_owned(), plan.as_ref());
+        if !recovered {
+            let tools = host.current_tools(session_id);
+            match crate::hooks::user_prompt_submit(
+                &tools,
+                session_id,
+                frame.turn_cwd.as_deref(),
+                assignment,
+            )
+            .await
+            {
+                crate::hooks::PromptVerdict::Blocked(reason) => {
+                    let message = format!("A lifecycle hook blocked this message: {reason}");
+                    eprintln!("(jeeves) {message}");
+                    fail_turn(
+                        host,
+                        sink,
+                        turn_id,
+                        run_id.as_deref(),
+                        task.as_ref().map(|task| task.id.as_str()),
+                        &message,
+                    )
+                    .await;
+                    return Err(ErrorObject {
+                        code: jeeves_protocol::codes::INVALID_REQUEST,
+                        message,
+                        data: None,
+                    });
+                }
+                crate::hooks::PromptVerdict::Proceed { context } => {
+                    message = crate::hooks::with_context(&message, context.as_deref());
+                }
+            }
+        }
 
         let retries = Arc::new(AtomicI32::new(0));
         let retry_sink = retry_outlet(sink, turn_id, retries.clone());

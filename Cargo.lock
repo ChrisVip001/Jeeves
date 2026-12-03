@@ -1552,6 +1552,7 @@ dependencies = [
  "jeeves-connector",
  "jeeves-device-hosts",
  "jeeves-harness",
+ "jeeves-hooks",
  "jeeves-kernel",
  "jeeves-loop",
  "jeeves-mcp",
@@ -1579,6 +1580,7 @@ dependencies = [
  "anyhow",
  "jeeves-config",
  "jeeves-harness",
+ "jeeves-hooks",
  "jeeves-kernel",
  "jeeves-loop",
  "jeeves-mcp",
@@ -1622,6 +1624,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "jeeves-config",
+ "jeeves-hooks",
  "jeeves-kernel",
  "jeeves-loop",
  "jeeves-memory",
@@ -1635,6 +1638,19 @@ dependencies = [
  "serde_json",
  "sha2",
  "sqlx",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "jeeves-hooks"
+version = "0.18.0"
+dependencies = [
+ "futures-util",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
 ]
@@ -1859,6 +1875,7 @@ dependencies = [
  "cap-fs-ext",
  "cap-std",
  "chrono",
+ "jeeves-hooks",
  "jeeves-kernel",
  "jeeves-memory",
  "jeeves-protocol",

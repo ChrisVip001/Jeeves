@@ -1,0 +1,30 @@
+[package]
+name = "jeeves-hooks"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lifecycle hooks: the owner's commands and HTTP endpoints on engine events (<home>/hooks.json)."
+
+[lib]
+name = "jeeves_hooks"
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+# Matching handlers of one event run in parallel (join_all).
+futures-util.workspace = true
+# Matchers follow Claude Code's rule: anything beyond a plain name list is a regex.
+regex.workspace = true
+# The `http` handler type.
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The `command` handler type (process), its timeout (time) and stdin (io-util).
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

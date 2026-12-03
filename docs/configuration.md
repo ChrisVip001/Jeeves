@@ -842,6 +842,57 @@ Both Engine hosts look in the workspace first, then in the directories in `JEEVE
 
 The resident Runtime reports connection errors and continues with available servers. A standalone general task requires a readable MCP configuration and its configured connections when establishing its tool set.
 
+## Lifecycle hooks (`<home>/hooks.json`)
+
+Your own commands or HTTP endpoints, run when the engine reaches a lifecycle point. They are separate from [inbound webhooks](#inbound-webhooks-homewebhooksjson): a webhook is an outside system starting a turn, while a hook is your code running inside one. The JSON contract matches Claude Code's hooks, so a script written for those works here on the events both share. → `infrastructure/hooks/src/lib.rs`
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "write_file|edit", "hooks": [
+        {"type": "command", "command": "/usr/local/bin/guard", "args": ["--strict"], "timeout": 10, "onFailure": "block"}
+      ]}
+    ],
+    "Stop": [{"hooks": [{"type": "http", "url": "http://127.0.0.1:9000/stop", "headers": {"Authorization": "Bearer x"}}]}]
+  }
+}
+```
+
+### Events
+
+| Event | Fires | Can |
+|---|---|---|
+| `PreToolUse` | before a tool runs, after its arguments pass the schema | block; rewrite the input; add context to the result |
+| `PostToolUse` | after a tool succeeds | add context; a `block` reason is shown to the model next to the result |
+| `PostToolUseFailure` | after a tool fails | the same |
+| `UserPromptSubmit` | before a new turn routes (not on crash recovery) | block the turn; add context (plain stdout counts) |
+| `Stop` | the model's final answer | send the model back with a reason, at most 3 times per turn |
+| `SubagentStart` | before a `delegate_task` child runs | add context to the child's task (plain stdout counts) |
+| `SubagentStop` | the child's final answer | like `Stop`, for the child |
+
+`matcher` exists only on the tool events. Empty, missing or `*` matches every tool. A value made only of letters, digits, `_`, `-`, spaces, `,` and `|` is an exact list of tool names. Anything else is an unanchored regex (`^mcp__github__`).
+
+### Handlers and replies
+
+* `"type": "command"` runs `command` with `args` directly, without a shell; use `"/bin/sh", "args": ["-c", "…"]` if you need one. The event payload arrives as JSON on stdin. The working directory is the turn's (a task's worktree when it has one), falling back to the home, and `JEEVES_HOME` is set.
+* `"type": "http"` POSTs the same payload, with your `headers`. A 2xx body counts as stdout; any other status is a failure.
+* `timeout` is in seconds, 1 to 600, default 60.
+* The payload carries `hook_event_name`, `session_id` and `cwd`. Tool events add `tool_name`, `tool_input` and `tool_use_id`. `PostToolUse` adds `tool_response`, and `PostToolUseFailure` adds `error`. `UserPromptSubmit` adds `prompt`. The stop events add `last_assistant_message` and `stop_hook_active` (true once a Stop hook already sent the model back this turn). Subagent events add `agent_id`, and `SubagentStart` also adds `task`.
+* Exit 0 means stdout is read as one JSON object: `decision: "block"` with `reason`, `hookSpecificOutput.permissionDecision: "deny"` with `permissionDecisionReason`, `hookSpecificOutput.updatedInput`, `hookSpecificOutput.additionalContext`, and `systemMessage` (logged).
+* Exit 2 blocks, with stderr as the reason.
+* Any other exit code, a spawn error, a timeout or a non-2xx reply is a failure. The action proceeds and stderr says why. `"onFailure": "block"` on a `PreToolUse` or `UserPromptSubmit` handler turns a failure into a block.
+* Matching handlers run in parallel and merge in file order. Any block wins. The first `updatedInput` wins. Contexts are joined and capped at 10,000 characters.
+* Set `"disableAllHooks": true` to switch them all off without deleting the file.
+
+### Hooks can only tighten
+
+A hook can stop or narrow an action, never widen one. `permissionDecision: "allow"` and `"ask"` are logged and ignored, so the session's permission mode and the approval card still decide. A rewritten input goes through schema validation, read-before-write, the policy and the approval card like any other input. If it no longer matches the schema, the call does not run.
+
+### Where it comes from
+
+Only `<home>/hooks.json` is read, and nothing under a project. Opening a repository never runs its commands. The file sits in `HOME_CONTROL`, so the model, the file tools and the sandboxed shell cannot write it. Handlers run as the Runtime user outside the exec sandbox, like MCP servers. An invalid file at startup stops the Runtime. While it runs, the file is re-read when its content changes. A valid edit applies to the next event, an invalid edit keeps the previous set, and a removed file turns hooks off. Each of these prints a stderr line.
+
 ## `settings.json` (config/write persistence)
 
 A new workspace starts with the process defaults. Both hosts identify unreadable or malformed settings at startup. Configuration inventory shows the live switch value and whether the Runtime registered the tool.

@@ -236,6 +236,7 @@ impl Server {
         let mcp = Arc::new(jeeves_mcp::live::McpLive::new(mcp, &boot_home, &mut tools));
         let permissions = crate::permissions::load(pool.clone()).await;
         tools.set_execution_policy(permissions.clone());
+        tools.set_hooks(Arc::new(jeeves_hooks::Hooks::watch(&boot_home)));
         tools.set_resources(Arc::new(resources::Mutations::default()));
         let facts = Facts::new(pool.clone());
         let episodes = Episodes::new(pool.clone());
@@ -544,6 +545,12 @@ pub async fn open_with(settings: &Settings, configure: impl FnOnce(&mut Server))
     if let Err(why) = settings.validate() {
         anyhow::bail!(
             "The configuration has a problem, so Jeeves will not start: {why}\n( fix that variable, or drop the override in <home>/settings.json; the boundary table is in jeeves-config's BOUNDS and docs/configuration.md)"
+        );
+    }
+
+    if let Err(why) = jeeves_hooks::Hooks::load(&settings.home) {
+        anyhow::bail!(
+            "The lifecycle hooks file has a problem, so Jeeves will not start: {why}\n(fix or remove it; the format is in docs/configuration.md, section Lifecycle hooks)"
         );
     }
 

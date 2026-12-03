@@ -233,6 +233,7 @@ async fn workspace_acceptance_can_end_only_after_a_successful_settled_mutation()
             None,
             Some(completion),
             None,
+            None,
         )
         .await
         .unwrap();
@@ -2010,4 +2011,84 @@ async fn write_references_fit_the_context_budget_before_tool_exchanges_are_disca
         block, ContentBlock::ToolResult { tool_use_id, content } if tool_use_id == "read" && content.contains(&background)
     )));
     assert!(jeeves_provider::tokens::estimate_messages(projected) <= limit);
+}
+
+async fn stopped_turn(model: &Mock, stop: crate::StopHook) -> crate::LoopResult {
+    let tools = handlers::build_default();
+    crate::run_observed(
+        Turn {
+            client: model,
+            model: "fixture",
+            system_prefix: None,
+            system: String::new(),
+            history: Vec::new(),
+            user_message: "finish the job".into(),
+            user_images: Vec::new(),
+            operations: tools.bind(ctx().await),
+            run_limits: None,
+            context_budget: None,
+            context_window: None,
+            max_tokens: 1024,
+            token_budget: None,
+            tool_result_budget: Default::default(),
+            observer: None,
+            on_text: None,
+            interrupt: None,
+            checkpoint: None,
+            revisions: None,
+            steering: None,
+            resume: None,
+        },
+        false,
+        None,
+        None,
+        None,
+        Some(stop),
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_stop_hook_sends_the_model_back_with_its_reason() {
+    let model = Mock::new(vec![Mock::text("done?"), Mock::text("tests pass, done.")]);
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let seen = calls.clone();
+    let stop: crate::StopHook = Arc::new(move |reply: String, continued: bool| {
+        seen.lock().unwrap().push((reply, continued));
+        Box::pin(async move { (!continued).then(|| "run the tests first".to_string()) })
+    });
+    let result = stopped_turn(&model, stop).await;
+    assert_eq!(result.reply, "tests pass, done.");
+    assert_eq!(
+        calls.lock().unwrap().as_slice(),
+        [
+            ("done?".to_string(), false),
+            ("tests pass, done.".to_string(), true)
+        ]
+    );
+    let asked = model.received.lock().unwrap();
+    let second = asked[1].messages.last().unwrap();
+    assert!(
+        matches!(&second.content[0], ContentBlock::Text { text } if text.contains("run the tests first")),
+        "{second:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_stop_hook_that_never_lets_go_is_capped() {
+    let replies = (0..=crate::MAX_STOP_CONTINUES)
+        .map(|n| Mock::text(&format!("attempt {n}")))
+        .collect();
+    let model = Mock::new(replies);
+    let stop: crate::StopHook = Arc::new(|_, _| Box::pin(async { Some("keep going".to_string()) }));
+    let result = stopped_turn(&model, stop).await;
+    assert_eq!(
+        result.reply,
+        format!("attempt {}", crate::MAX_STOP_CONTINUES)
+    );
+    assert_eq!(
+        model.received.lock().unwrap().len(),
+        crate::MAX_STOP_CONTINUES as usize + 1
+    );
 }

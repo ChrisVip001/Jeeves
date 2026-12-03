@@ -93,6 +93,7 @@ The arrows show direct production dependencies within the workspace. Names omit 
 
 <!-- crate-graph:start -->
 ```text
+hooks                → ∅
 kernel               → ∅
 protocol-noop-macros → ∅
 settings             → ∅
@@ -105,7 +106,7 @@ provider             → config, kernel, protocol
 channels             → client, config, protocol
 loop                 → kernel, provider, workspace
 memory               → config, protocol, provider, state
-tools                → kernel, memory, protocol, provider, state, workspace
+tools                → hooks, kernel, memory, protocol, provider, state, workspace
 connector            → config, protocol, state, tools
 device-hosts         → config, protocol, provider, state, tools
 verification         → kernel, protocol, state, tools, workspace
@@ -113,10 +114,10 @@ mcp                  → config, connector, protocol, state, tools, workspace
 packs                → verification
 research-pack        → kernel, protocol, state, tools, verification, workspace
 runtime              → config, kernel, loop, memory, protocol, provider, state, tools, verification, workspace
-harness              → config, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
+harness              → config, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
 ops                  → channels, client, config, connector, mcp, memory, protocol
-engine-host          → config, connector, device-hosts, harness, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
-engine-local         → config, harness (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
+engine-host          → config, connector, device-hosts, harness, hooks, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
+engine-local         → config, harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
 assistant            → config, connector, engine-host, engine-local, harness, kernel, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
 app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, state
 eval-runner          → app-server, config, protocol, provider, state, tools
@@ -258,6 +259,15 @@ Built-in tools and MCP tools merge into one `ToolRegistry` (the exact inventory 
 [internals/04-tools.md](internals/04-tools.md) and is checked against the code). The contract:
 `execute` never returns Err. Errors return to the model as `Error: …` text and the loop keeps
 going; a tool failure is information the model can correct, not a crash.
+
+### Lifecycle hooks (jeeves-hooks)
+
+The owner's commands and HTTP endpoints from `<home>/hooks.json`, fired at seven points.
+`ToolRegistry` holds the loaded set, so every view of it and every subagent table fires the
+same hooks. The tool events fire inside `execute_result`. `UserPromptSubmit`, `Stop` and the
+subagent events fire from the harness (`engine/harness/src/hooks.rs`), and the loop only sees a
+`StopHook` callback. Hooks only tighten: they deny, block, rewrite or add context, never
+approve. See [configuration](configuration.md#lifecycle-hooks-homehooksjson).
 
 ### Interruption (turn/interrupt)
 

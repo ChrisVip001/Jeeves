@@ -96,7 +96,8 @@ async fn run_child(
             .map(jeeves_provider::tokens::estimate_text)
             .unwrap_or(0)
         + jeeves_provider::tokens::estimate_tools(&tools.schemas());
-    jeeves_loop::run(jeeves_loop::Turn {
+    let stop = crate::hooks::stop_hook(tools, &ctx);
+    let turn = jeeves_loop::Turn {
         system_prefix: prompt.system_prefix,
         client: resolved.client.as_ref(),
         model: &resolved.model,
@@ -122,8 +123,8 @@ async fn run_child(
         revisions: None,
         steering: None,
         resume: None,
-    })
-    .await
+    };
+    jeeves_loop::run_observed(turn, false, None, None, None, stop).await
 }
 
 /// Squeeze the subagent's conclusion into a "schema-valid JSON string".
@@ -154,8 +155,8 @@ impl SubagentRunner for Delegated {
         let episodes = self.episodes.clone();
         let chat = self.chat.clone();
         let catalog = self.catalog.clone();
-        let cwd = parent.cwd;
-        let worktree = parent.worktree;
+        let cwd = parent.cwd.clone();
+        let worktree = parent.worktree.clone();
 
         Box::pin(async move {
             let Some(resolved) = resolved
@@ -195,7 +196,8 @@ impl SubagentRunner for Delegated {
                 };
 
             let child_session = format!(
-                "subagent:{}-{}",
+                "{}{}-{}",
+                jeeves_tools::subagent::SESSION_PREFIX,
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_millis())
@@ -242,6 +244,8 @@ impl SubagentRunner for Delegated {
             let output_ceiling =
                 catalog.output_ceiling(&resolved.provider_id, &resolved.model, settings.max_tokens);
 
+            let task =
+                crate::hooks::subagent_start(&child_tools, &parent, &child_session, task).await;
             let result = run_child(
                 &resolved,
                 &child_tools,

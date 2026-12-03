@@ -20,6 +20,7 @@ tokio.workspace = true
 jeeves-config.workspace = true
 jeeves-connector.workspace = true
 jeeves-device-hosts.workspace = true
+jeeves-hooks.workspace = true
 jeeves-kernel.workspace = true
 jeeves-harness.workspace = true
 jeeves-loop.workspace = true

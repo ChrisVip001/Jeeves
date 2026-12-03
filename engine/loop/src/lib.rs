@@ -187,6 +187,15 @@ pub struct CheckedResponse {
 pub type CompletionCheck = Arc<dyn Fn() -> CompletionCheckFuture + Send + Sync>;
 pub type CompletionCheckFuture = std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>>;
 
+/// The owner's Stop hook: given the final answer and whether it already sent the model back
+/// this turn, a reason to keep working, or `None` to let the turn end.
+pub type StopHook = Arc<dyn Fn(String, bool) -> StopHookFuture + Send + Sync>;
+pub type StopHookFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>> + Send>>;
+/// How many times a Stop hook may send the model back in one turn. A hook that always says
+/// "continue" must not keep a turn alive forever.
+pub const MAX_STOP_CONTINUES: u32 = 3;
+
 mod delivery;
 pub use delivery::DeliveryCheck;
 
@@ -412,7 +421,7 @@ fn admitted_exchange(
 }
 
 pub async fn run(turn: Turn<'_>) -> Result<LoopResult> {
-    run_observed(turn, false, None, None, None).await
+    run_observed(turn, false, None, None, None, None).await
 }
 
 /// An external projector may retain observations and supply the owner-facing answer.
@@ -422,6 +431,7 @@ pub async fn run_observed(
     response_check: Option<&mut dyn ResponseCheck>,
     completion: Option<CompletionCheck>,
     delivery: Option<DeliveryCheck>,
+    stop: Option<StopHook>,
 ) -> Result<LoopResult> {
     if external_projection {
         turn.on_text = None;
@@ -439,6 +449,7 @@ pub async fn run_observed(
         response_check,
         completion,
         delivery,
+        stop,
     )
     .await?;
     if let Some((sink, observer)) = delayed
@@ -472,6 +483,7 @@ async fn run_inner(
     mut response_check: Option<&mut dyn ResponseCheck>,
     completion: Option<CompletionCheck>,
     mut delivery: Option<DeliveryCheck>,
+    stop: Option<StopHook>,
 ) -> Result<LoopResult> {
     let hold_text = delivery.is_some();
     let round_id = turn
@@ -576,6 +588,7 @@ async fn run_inner(
     let mut continuations = 0u32;
     let mut continued_reply = String::new();
     let mut empty_nudged = false;
+    let mut stop_continues = 0u32;
     let mut final_check_revisions = None;
     let stop_detail = 'round: loop {
         let iteration = iterations.saturating_add(1);
@@ -963,6 +976,43 @@ async fn run_inner(
                         final_check_revisions = None;
                         continue 'round;
                     }
+                }
+            }
+            if let Some(hook) = &stop
+                && tools_allowed
+                && !silent
+                && !out_of_tokens
+                && response.stop_reason == StopReason::EndTurn
+            {
+                let answer = format!("{continued_reply}{}", response.text());
+                let asked = hook(answer, stop_continues > 0);
+                let verdict = match &turn.interrupt {
+                    Some(cancel) => tokio::select! {
+                        biased;
+                        _ = cancel.wait() => continue 'round,
+                        verdict = asked => verdict,
+                    },
+                    None => asked.await,
+                };
+                if steering_pending(&turn) {
+                    continue 'round;
+                }
+                if let Some(reason) = verdict {
+                    if stop_continues < MAX_STOP_CONTINUES {
+                        stop_continues += 1;
+                        eprintln!(
+                            "(jeeves) a Stop hook sent the model back to work ({stop_continues}/{MAX_STOP_CONTINUES}): {reason}"
+                        );
+                        messages.push(Message::user_text(format!(
+                            "A lifecycle hook did not let the turn end yet: {reason}"
+                        )));
+                        continued_reply.clear();
+                        final_check_revisions = None;
+                        continue 'round;
+                    }
+                    eprintln!(
+                        "(jeeves) a Stop hook asked to continue again after {MAX_STOP_CONTINUES} times; the turn ends anyway"
+                    );
                 }
             }
             let reply = if silent {

@@ -23,6 +23,9 @@ use crate::{BoxFut, Tool, ToolCtx, require_str};
 /// to be a public constant — letting both sides assemble the string invites drift.
 pub const NAME: &str = "delegate_task";
 
+/// Session-id prefix of a delegated child loop; hooks tell `SubagentStop` from `Stop` by it.
+pub const SESSION_PREFIX: &str = "subagent:";
+
 /// How many subagents one call may fan out.
 ///
 /// Four, not "unlimited": the cost is one full model loop each, and a batch is meant for "four
