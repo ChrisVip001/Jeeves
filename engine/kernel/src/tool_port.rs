@@ -35,6 +35,10 @@ pub trait Gateway: Send + Sync {
     fn schemas(&self) -> Vec<ToolSchema>;
     fn contains(&self, name: &str) -> bool;
     fn access(&self, name: &str) -> Access;
+    /// Can the current workspace reader recover these exact bytes from this path?
+    fn can_reopen_write(&self, _path: &str, _bytes: usize, _sha256: &str) -> bool {
+        false
+    }
     fn invoke(&self, call: Invocation) -> Observation<'_>;
 }
 

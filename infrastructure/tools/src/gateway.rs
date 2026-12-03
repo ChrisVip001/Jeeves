@@ -12,6 +12,22 @@ struct BoundRegistry {
 }
 
 impl ToolRegistry {
+    /// Root available to local delivery checks through the ordinary workspace reader.
+    pub fn verification_root<'a>(&self, ctx: &'a ToolCtx) -> Option<&'a std::path::Path> {
+        (self.evidence_reads.is_none()
+            && (!self.deferred.contains("read_file")
+                || self
+                    .activated
+                    .lock()
+                    .is_ok_and(|active| active.contains("read_file")))
+            && self
+                .get("read_file")
+                .zip(self.workspace_reader.as_ref())
+                .is_some_and(|(tool, reader)| Arc::ptr_eq(&tool.handler, reader)))
+        .then_some(ctx.cwd.as_deref())
+        .flatten()
+    }
+
     pub fn bind(&self, ctx: ToolCtx) -> TurnOperations {
         let probe_ctx = ctx.clone();
         let mutation_probe: MutationProbe =
@@ -55,6 +71,15 @@ impl Gateway for BoundRegistry {
         } else {
             Access::ConcurrentRead
         }
+    }
+
+    fn can_reopen_write(&self, path: &str, bytes: usize, sha256: &str) -> bool {
+        let Some(root) = self.registry.verification_root(&self.ctx) else {
+            return false;
+        };
+        let path = super::fs::resolve_against_cwd(&self.ctx, super::fs::expand_tilde(path));
+        jeeves_workspace::inside_workspace(&path, root).is_ok()
+            && super::file_seen::matches_version(&self.ctx.session_id, &path, bytes, sha256)
     }
 
     fn invoke(&self, call: Invocation) -> Observation<'_> {

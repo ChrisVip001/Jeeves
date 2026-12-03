@@ -1,6 +1,94 @@
 use jeeves_provider::{ContentBlock, Message, Role, tokens};
 use std::collections::BTreeMap;
 
+const MIN_WRITE_BYTES: usize = 4096;
+
+#[derive(Default)]
+pub(crate) struct WrittenFiles(Vec<WrittenFile>);
+
+struct WrittenFile {
+    message: usize,
+    block: usize,
+    version: jeeves_workspace::FileMeasurement,
+}
+
+impl WrittenFiles {
+    pub fn observe(
+        &mut self,
+        messages: &[Message],
+        outcome: &jeeves_kernel::evidence::ToolOutcome,
+    ) {
+        let Some(path) = outcome.input["path"].as_str() else {
+            return;
+        };
+        if outcome.name == "read_file" && !outcome.success {
+            self.0.retain(|write| write.version.path != path);
+        }
+        if outcome.name != "write_file" || !outcome.success {
+            return;
+        }
+        let Some(text) = outcome.input["content"]
+            .as_str()
+            .filter(|text| text.len() >= MIN_WRITE_BYTES)
+        else {
+            return;
+        };
+        let Some((message, last)) = messages.iter().enumerate().next_back() else {
+            return;
+        };
+        let Some(block) = last.content.iter().position(|block| matches!(block,
+            ContentBlock::ToolUse { id, name, input, .. }
+                if id == &outcome.tool_use_id && name == &outcome.name && input == &outcome.input
+        )) else { return };
+        if last.content.iter().any(|block| {
+            matches!(
+                block,
+                ContentBlock::Thinking { .. }
+                    | ContentBlock::RedactedThinking { .. }
+                    | ContentBlock::ResponseItem { .. }
+                    | ContentBlock::ToolUse { extra: Some(_), .. }
+            )
+        }) {
+            return;
+        }
+        self.0.push(WrittenFile {
+            message,
+            block,
+            version: jeeves_workspace::FileMeasurement::from_bytes(
+                std::path::Path::new(path),
+                text.as_bytes(),
+            ),
+        });
+    }
+
+    pub fn project(
+        &self,
+        messages: &mut [Message],
+        gateway: &dyn jeeves_kernel::tool_port::Gateway,
+    ) -> bool {
+        let mut changed = false;
+        for write in &self.0 {
+            if write.message + 2 >= messages.len() {
+                continue;
+            }
+            let version = &write.version;
+            if !gateway.can_reopen_write(&version.path, version.bytes as usize, &version.sha256) {
+                continue;
+            }
+            if let ContentBlock::ToolUse { input, .. } =
+                &mut messages[write.message].content[write.block]
+            {
+                input["content"] = serde_json::Value::String(format!(
+                    "[Full payload omitted from request history: {} bytes, sha256 {}. Use read_file on this path for the file contents.]",
+                    version.bytes, version.sha256
+                ));
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
 const MAX_FAILURES: usize = 6;
 const MAX_FAILURE_CHARS: usize = 160;
 

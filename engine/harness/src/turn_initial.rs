@@ -250,7 +250,16 @@ impl<'a, H: TurnExecutionHost> InitialExecution<'a, H> {
 
         let dispatched: Result<_, ErrorObject> =
             jeeves_provider::retry::with_note_sink(retry_sink, async {
-                full_turn(host, &resolved, &message, user_images, frame.clone(), None).await
+                full_turn(
+                    host,
+                    &resolved,
+                    &message,
+                    Some(assignment),
+                    user_images,
+                    frame.clone(),
+                    None,
+                )
+                .await
             })
             .await;
 

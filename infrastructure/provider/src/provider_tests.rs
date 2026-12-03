@@ -69,6 +69,7 @@ fn stop_reason_unknown_value_becomes_other() {
 #[test]
 fn openai_conversion_round_trips_tool_calls() {
     let request = CreateRequest {
+        reasoning: Default::default(),
         cache_prefix: None,
         model: "gpt-5.5".to_string(),
         system: Some("You are Jeeves".to_string()),
@@ -396,6 +397,7 @@ async fn a_rate_limit_is_retried_and_announced() {
     let response = crate::retry::with_note_sink(
         sink,
         resolved.client.create(crate::CreateRequest {
+            reasoning: Default::default(),
             cache_prefix: None,
             model: "test-model".to_string(),
             system: None,
@@ -431,6 +433,7 @@ async fn retries_can_be_switched_off() {
     let error = crate::retry::with_note_sink(
         sink,
         resolved.client.create(crate::CreateRequest {
+            reasoning: Default::default(),
             cache_prefix: None,
             model: "test-model".to_string(),
             system: None,
@@ -459,6 +462,7 @@ async fn a_client_error_is_not_retried() {
     let error = crate::retry::with_note_sink(
         sink,
         resolved.client.create(crate::CreateRequest {
+            reasoning: Default::default(),
             cache_prefix: None,
             model: "test-model".to_string(),
             system: None,
@@ -509,6 +513,23 @@ fn built_in_catalog_matches_the_static_table() {
     assert_eq!(catalog.entries().len(), crate::PROVIDERS.len());
     assert!(catalog.lookup("deepseek").is_some());
     assert!(catalog.lookup("ollama").is_some());
+}
+
+#[test]
+fn reasoning_providers_use_their_native_wires() {
+    let catalog = crate::catalog::Catalog::built_in();
+    assert_eq!(
+        catalog.lookup("deepseek").expect("deepseek").wire,
+        crate::Wire::DeepSeek
+    );
+    assert_eq!(
+        catalog.lookup("xai").expect("xai").wire,
+        crate::Wire::Responses
+    );
+    assert_eq!(
+        catalog.lookup("openai").expect("openai").wire,
+        crate::Wire::Responses
+    );
 }
 
 #[test]
@@ -711,6 +732,7 @@ fn a_profile_vision_declaration_beats_the_vendor_default() {
 #[test]
 fn openai_wire_sends_images_as_data_uris_in_array_content() {
     let request = CreateRequest {
+        reasoning: Default::default(),
         cache_prefix: None,
         model: "gpt-5.5".to_string(),
         system: None,
@@ -743,6 +765,7 @@ fn openai_wire_sends_images_as_data_uris_in_array_content() {
     );
 
     let plain = CreateRequest {
+        reasoning: Default::default(),
         cache_prefix: None,
         model: "gpt-5.5".to_string(),
         system: None,
@@ -836,6 +859,7 @@ fn thinking_content_survives_tool_rounds_without_becoming_answer_text() {
     let messages = serde_json::from_str(&serde_json::to_string(&messages).unwrap()).unwrap();
     let request = CreateRequest {
         model: "test".into(),
+        reasoning: Default::default(),
         cache_prefix: None,
         system: None,
         messages,
@@ -857,6 +881,7 @@ fn anthropic_thinking_goes_only_to_the_main_model_and_only_when_it_fits() {
         .with_thinking("big", 2048);
     let request = |model: &str, max_tokens: i32| CreateRequest {
         model: model.to_string(),
+        reasoning: Default::default(),
         cache_prefix: None,
         system: None,
         messages: vec![],
@@ -885,6 +910,11 @@ fn anthropic_thinking_goes_only_to_the_main_model_and_only_when_it_fits() {
             .get("thinking")
             .is_none()
     );
+    let direct = CreateRequest {
+        reasoning: crate::Reasoning::Direct,
+        ..request("big", 16_384)
+    };
+    assert!(client.body_for_test(&direct).get("thinking").is_none());
 }
 
 #[test]
@@ -894,6 +924,7 @@ fn adaptive_anthropic_models_omit_the_legacy_thinking_budget() {
             .with_thinking(model, 2048);
         let request = CreateRequest {
             model: model.to_string(),
+            reasoning: Default::default(),
             cache_prefix: None,
             system: None,
             messages: vec![],
@@ -907,6 +938,7 @@ fn adaptive_anthropic_models_omit_the_legacy_thinking_budget() {
         .with_thinking("claude-sonnet-5-5", 0);
     let helper = client.body_for_test(&CreateRequest {
         model: "claude-haiku-5-5".to_string(),
+        reasoning: Default::default(),
         cache_prefix: None,
         system: None,
         messages: vec![],

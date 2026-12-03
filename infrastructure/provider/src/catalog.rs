@@ -132,7 +132,7 @@ impl CatalogPatch {
         let model = self.model.ok_or("a new provider needs model")?;
         let wire = self
             .wire
-            .ok_or("a new provider needs wire (anthropic or openai)")?;
+            .ok_or("a new provider needs wire (anthropic, openai, deepseek or responses)")?;
         let small_model = self
             .small_model
             .filter(|m| !m.is_empty())

@@ -30,6 +30,7 @@ pub struct Round {
 
 #[derive(Default)]
 pub struct Reasoning<'a> {
+    pub delivery_request: Option<&'a str>,
     pub chat_pack: Option<&'a dyn jeeves_verification::capability::ChatProcedure>,
     pub scope: Option<&'a dyn jeeves_verification::capability::EvidenceScopeService>,
     pub local_quote_repair: Option<(&'a jeeves_tools::source_scope::LocalSources, &'a Resolved)>,
@@ -154,6 +155,22 @@ impl Round {
             )),
             None => None,
         };
+        let delivery = reasoning.delivery_request.and_then(|request| {
+            let root = registry.verification_root(&ctx)?.to_owned();
+            let format = Arc::new(
+                jeeves_verification::delivery_format::DeliveryFormat::from_request(request)?,
+            );
+            let check = jeeves_loop::DeliveryCheck::new(root.clone(), move || {
+                let format = format.clone();
+                let root = root.clone();
+                Box::pin(async move {
+                    tokio::task::spawn_blocking(move || format.inspect(&root))
+                        .await
+                        .map_err(|_| "Workspace delivery check was interrupted".to_string())?
+                })
+            });
+            Some(check)
+        });
         let turn = jeeves_loop::Turn {
             revisions,
             system_prefix: self.system_prefix,
@@ -196,6 +213,7 @@ impl Round {
                 .as_mut()
                 .map(|check| check as &mut dyn jeeves_loop::ResponseCheck),
             self.completion_check,
+            delivery,
         )
         .await?;
         let mut verification = None;

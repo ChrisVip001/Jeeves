@@ -84,6 +84,7 @@ pub async fn consolidate_if_due(
     let known: Vec<i64> = known.iter().map(|row| row.id).collect();
 
     let request = CreateRequest {
+        reasoning: Default::default(),
         cache_prefix: None,
         model: small_model.to_string(),
         system: Some(SUMMARIZER_PROMPT.into()),

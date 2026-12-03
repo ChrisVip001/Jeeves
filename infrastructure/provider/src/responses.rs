@@ -50,7 +50,9 @@ impl Client {
     }
     fn body(&self, request: &CreateRequest) -> Result<Value, ProviderError> {
         let mut body = to_responses(request)?;
-        if let Some((model, effort)) = &self.reasoning
+        if request.reasoning == crate::Reasoning::Direct {
+            body["reasoning"] = json!({"effort":"none"});
+        } else if let Some((model, effort)) = &self.reasoning
             && &request.model == model
         {
             body["reasoning"] = json!({"effort":effort});

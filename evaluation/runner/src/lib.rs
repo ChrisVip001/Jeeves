@@ -455,9 +455,16 @@ async fn run_scenario(home: &Path, scenario: &Scenario) -> Result<TurnOutput> {
             attachments: None,
             tier: None,
         };
+        let request = match task_request {
+            None if params.session_id.as_deref() == Some(MAIN_SESSION) => Some((
+                jeeves_protocol::methods::TURN_START,
+                serde_json::to_value(&params)?,
+            )),
+            other => other,
+        };
         let task_server = server.clone();
         let task = tokio::spawn(async move {
-            if let Some((method, params)) = task_request {
+            if let Some((method, params)) = request {
                 handle(
                     &task_server,
                     JsonRpcRequest {

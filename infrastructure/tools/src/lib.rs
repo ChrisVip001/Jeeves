@@ -220,6 +220,7 @@ pub type Activator = Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
 
 #[derive(Clone, Default)]
 pub struct ToolRegistry {
+    workspace_reader: Option<Handler>,
     evidence_origins: BTreeMap<String, evidence::Origin>,
     evidence_reads: Option<Arc<jeeves_protocol::EvidenceReads>>,
     policy: Option<Arc<dyn permissions::ExecutionPolicy>>,

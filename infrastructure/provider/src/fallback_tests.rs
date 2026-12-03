@@ -32,6 +32,7 @@ fn target(label: &str, mock: &Arc<Mock>, vision: bool) -> Target {
 fn request(model: &str) -> CreateRequest {
     CreateRequest {
         model: model.into(),
+        reasoning: Default::default(),
         cache_prefix: None,
         system: None,
         messages: vec![Message::user_text("hi")],

@@ -174,7 +174,7 @@ async fn local_evidence_review_reuses_verified_citations_and_previews_the_exact_
         .unwrap()
         .push(draft["count"]["evidence"][0].clone());
     expected["pending"]["status"] = json!("not_verified");
-    let review = r#"{"addEvidence":{"change":[["count",0]]},"markNotVerified":["pending"]}"#;
+    let review = r#"{"addEvidence":{"change":[2]},"markNotVerified":["pending"]}"#;
     for approved in [true, false] {
         let (output, approvals, model) = run(draft.clone(), &[review], approved).await;
         assert_eq!(output, approved.then(|| expected.clone()));
@@ -189,9 +189,18 @@ async fn local_evidence_review_reuses_verified_citations_and_previews_the_exact_
                 .unwrap()
                 .contains("Jeeves evidence coverage")
         );
+        let packet: serde_json::Value = serde_json::from_str(&calls[1].messages[0].text()).unwrap();
+        assert!(packet["findings"]["count"].get("evidence").is_none());
+        assert_eq!(packet["citations"][2]["quote"], "North,before,200,12");
+        assert_eq!(calls[1].reasoning, jeeves_provider::Reasoning::Direct);
+        assert_eq!(calls[0].reasoning, jeeves_provider::Reasoning::ModelDefault);
         assert!(!calls[1].messages[0].text().contains("South,before,150,9"));
     }
-    let invalid = r#"{"addEvidence":{"change":[["count",19]]},"markNotVerified":["pending"]}"#;
+    let mut already_marked = draft.clone();
+    already_marked["pending"]["status"] = json!("not_verified");
+    let (output, _, _) = run(already_marked, &[review], true).await;
+    assert_eq!(output, Some(expected.clone()));
+    let invalid = r#"{"addEvidence":{"change":[19]},"markNotVerified":["pending"]}"#;
     let (output, approvals, _) = run(draft.clone(), &[invalid], true).await;
     assert_eq!(output, Some(draft));
     assert_eq!(approvals.len(), 1);

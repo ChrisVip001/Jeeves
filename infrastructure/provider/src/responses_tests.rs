@@ -4,6 +4,7 @@ use crate::{Message, ToolSchema};
 fn request() -> CreateRequest {
     CreateRequest {
         model: "test-model".into(),
+        reasoning: Default::default(),
         cache_prefix: Some("stable".into()),
         system: Some("tail".into()),
         messages: vec![Message::user_text("work")],
@@ -180,4 +181,17 @@ fn configured_reasoning_only_applies_to_its_main_model() {
     assert!(client.body(&request).unwrap().get("reasoning").is_none());
     let client = Client::new("", None, Duration::from_secs(1), 0);
     assert!(client.body(&request).unwrap().get("reasoning").is_none());
+}
+
+#[test]
+fn direct_reasoning_disables_configured_effort_even_for_another_model() {
+    let client = Client::new("", None, Duration::from_secs(1), 0)
+        .with_reasoning("test-model", Some("high".into()));
+    let mut request = request();
+    request.model = "different-small-model".into();
+    request.reasoning = crate::Reasoning::Direct;
+    assert_eq!(
+        client.body(&request).unwrap()["reasoning"]["effort"],
+        "none"
+    );
 }

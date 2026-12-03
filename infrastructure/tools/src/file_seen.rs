@@ -67,6 +67,22 @@ pub fn record(session: &str, path: &Path) {
     seen.insert(key(session, path), now);
 }
 
+/// Recoverability requires the session's recorded bytes and the same on-disk version.
+pub(crate) fn matches_version(session: &str, path: &Path, bytes: usize, sha256: &str) -> bool {
+    let known = SEEN
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .get(&key(session, path))
+        .cloned();
+    let Some(known) = known else { return false };
+    if known.len != bytes as u64 || known.digest.as_deref() != Some(sha256) {
+        return false;
+    }
+    std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() == known.len)
+        && jeeves_workspace::FileMeasurement::read_text_limited(path, known.len)
+            .is_ok_and(|(_, current)| current.sha256 == sha256)
+}
+
 /// Forget the file for this session (it was deleted).
 pub fn forget(session: &str, path: &Path) {
     let mut seen = SEEN.lock().unwrap_or_else(|poison| poison.into_inner());

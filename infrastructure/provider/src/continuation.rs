@@ -3,6 +3,11 @@ use crate::{ContentBlock, Message, ProviderError, Role, Wire};
 use sha2::{Digest, Sha256};
 
 pub(crate) fn fingerprint(provider: &str, wire: Wire, base: &str, model: &str) -> String {
+    let wire = if wire == Wire::DeepSeek {
+        Wire::OpenAi
+    } else {
+        wire
+    };
     let identity = serde_json::to_vec(&(provider, wire, base.trim_end_matches('/'), model))
         .expect("route strings serialize");
     format!("{:x}", Sha256::digest(identity))

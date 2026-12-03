@@ -13,6 +13,7 @@ fn request() -> CreateRequest {
         max_tokens: 16,
         messages: vec![Message::user_text("test")],
         system: None,
+        reasoning: Default::default(),
         cache_prefix: None,
         tools: vec![],
     }

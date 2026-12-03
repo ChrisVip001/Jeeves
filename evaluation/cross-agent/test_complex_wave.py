@@ -45,6 +45,24 @@ class ComplexCases(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "rows disagree"):
             check_handover(note.replace("| B | N |", "| B | HOLD |"), plan, self.base)
 
+    def test_handover_scores_the_shipment_table_independently_of_appendices(self):
+        note = (TASKS / "dispatch-replan/solution/handover.md").read_text()
+        plan = {"assignments": {"A": None, "B": "N", "C": "P", "D": "V", "E": "Q", "F": None},
+                "points": 33, "cost": 13}
+        appendix = "| Slot | Capacity |\n| --- | --- |\n| P | 3 |\n"
+        for text in (appendix + "\n" + note, note + "\n" + appendix):
+            with self.subTest(text=text):
+                check_handover(text, plan, self.base)
+                with self.assertRaisesRegex(ValueError, "wrong effective change"):
+                    check_handover(text.replace("Effective: P ", "Effective: "), plan, self.base)
+        for replacement in ("", "| B | N |\n| B | N |", "| B | HOLD |",
+                            "| B | N |\n\nSeparate table\n\n| Shipment | Slot |\n| --- | --- |"):
+            with self.subTest(replacement=replacement), self.assertRaisesRegex(ValueError, "rows disagree"):
+                check_handover(note.replace("| B | N |", replacement) + "\n" + appendix, plan, self.base)
+        contradictory = note.split("Points:", 1)[0].replace("| B | N |", "| B | HOLD |")
+        with self.assertRaisesRegex(ValueError, "rows disagree"):
+            check_handover(note + "\n" + contradictory, plan, self.base)
+
     def test_duplicate_receipt_and_missing_correction(self):
         task = TASKS / "research-transfer-cutoff"
         sources = {f"sources/{p.name}": normalized(p.read_text()) for p in (task / "files/sources").iterdir()}

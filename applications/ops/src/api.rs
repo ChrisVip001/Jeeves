@@ -66,8 +66,8 @@ pub(crate) mod vault;
 pub use stream::events;
 pub use stream::run;
 pub(crate) use stream::run_headless;
-mod hooks;
-pub use hooks::hook;
+mod webhooks;
+pub use webhooks::webhook;
 
 /// `GET /healthz` — is the Runtime answering? 200 with versions, or 503. A probe asks often,
 /// so this is the cheapest round trip the protocol has (`session/capabilities`), bounded.

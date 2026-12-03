@@ -13,8 +13,10 @@ pub fn validate(caps: Option<&ModelCapabilities>, wire: Wire, model: &str) -> Re
         return Err("Model contextWindow must be positive".into());
     }
     if let Some(effort) = caps.reasoning_effort.as_deref() {
-        if wire != Wire::Responses {
-            return Err("Explicit reasoningEffort currently requires the Responses adapter".into());
+        if !matches!(wire, Wire::Responses | Wire::DeepSeek) {
+            return Err(
+                "Explicit reasoningEffort requires the Responses or DeepSeek adapter".into(),
+            );
         }
         if !["none", "minimal", "low", "medium", "high", "xhigh", "max"].contains(&effort) {
             return Err(
@@ -22,8 +24,9 @@ pub fn validate(caps: Option<&ModelCapabilities>, wire: Wire, model: &str) -> Re
                     .into(),
             );
         }
-        if (model.starts_with("gpt-6-astra") && effort == "none")
-            || (model.starts_with("gpt-6.1-sol") && ["none", "minimal"].contains(&effort))
+        if wire == Wire::Responses
+            && ((model.starts_with("gpt-6-astra") && effort == "none")
+                || (model.starts_with("gpt-6.1-sol") && ["none", "minimal"].contains(&effort)))
         {
             return Err(format!(
                 "Model {model} does not support reasoningEffort {effort}"
@@ -47,7 +50,7 @@ impl Checked {
             if request.model == self.main_model && !self.tools {
                 return Err(ProviderError::Api("This model profile declares tools=false; select a tool-capable profile for agent tasks".into()));
             }
-            if self.wire == Wire::OpenAi
+            if matches!(self.wire, Wire::OpenAi | Wire::DeepSeek)
                 && (request.model.starts_with("gpt-6-astra")
                     || request.model.starts_with("gpt-6.1-sol"))
             {
@@ -135,6 +138,7 @@ mod tests {
         };
         let mut request = CreateRequest {
             model: "main".into(),
+            reasoning: Default::default(),
             cache_prefix: None,
             system: None,
             messages: vec![crate::Message::user_text("work")],
@@ -176,6 +180,8 @@ mod tests {
             ..Default::default()
         };
         assert!(validate(Some(&caps), Wire::Anthropic, "any").is_err());
+        assert!(validate(Some(&caps), Wire::OpenAi, "any").is_err());
+        assert!(validate(Some(&caps), Wire::DeepSeek, "deepseek-v4-pro").is_ok());
         assert!(validate(Some(&caps), Wire::Responses, "gpt-6.1-sol").is_ok());
         caps.reasoning_effort = Some("none".into());
         assert!(validate(Some(&caps), Wire::Responses, "gpt-6-astra").is_err());

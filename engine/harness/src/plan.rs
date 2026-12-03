@@ -80,6 +80,7 @@ pub async fn make(
     let response = resolved
         .client
         .create(CreateRequest {
+            reasoning: Default::default(),
             cache_prefix: None,
             model: resolved.model.clone(),
             system: Some(system.to_string()),

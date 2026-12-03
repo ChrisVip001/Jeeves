@@ -96,6 +96,7 @@ pub async fn roll_forward_with(
     }
 
     let request = CreateRequest {
+        reasoning: Default::default(),
         cache_prefix: None,
         model: model.to_string(),
         system: Some(SUMMARIZER_PROMPT.to_string()),

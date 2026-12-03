@@ -187,6 +187,9 @@ pub struct CheckedResponse {
 pub type CompletionCheck = Arc<dyn Fn() -> CompletionCheckFuture + Send + Sync>;
 pub type CompletionCheckFuture = std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>>;
 
+mod delivery;
+pub use delivery::DeliveryCheck;
+
 /// One boundary snapshot: the working memory as the model is about to be called again —
 /// assistant thoughts, tool calls and their results all in `messages`, nothing half-done.
 #[derive(Debug, Clone)]
@@ -409,7 +412,7 @@ fn admitted_exchange(
 }
 
 pub async fn run(turn: Turn<'_>) -> Result<LoopResult> {
-    run_observed(turn, false, None, None).await
+    run_observed(turn, false, None, None, None).await
 }
 
 /// An external projector may retain observations and supply the owner-facing answer.
@@ -418,18 +421,40 @@ pub async fn run_observed(
     external_projection: bool,
     response_check: Option<&mut dyn ResponseCheck>,
     completion: Option<CompletionCheck>,
+    delivery: Option<DeliveryCheck>,
 ) -> Result<LoopResult> {
     if external_projection {
         turn.on_text = None;
     }
-    run_inner(
+    let delayed = delivery
+        .as_ref()
+        .map(|_| (turn.on_text.clone(), turn.observer.clone()));
+    if delayed.is_some() && (turn.on_text.is_some() || turn.observer.is_some()) {
+        turn.on_text = Some(Arc::new(|_| {}));
+    }
+    let result = run_inner(
         turn,
         external_projection,
         external_projection,
         response_check,
         completion,
+        delivery,
     )
-    .await
+    .await?;
+    if let Some((sink, observer)) = delayed
+        && !result.interrupted
+        && !result.reply.is_empty()
+    {
+        if let Some(sink) = sink {
+            sink(&result.reply);
+        }
+        if let Some(observer) = observer {
+            observer(LoopEvent::Text {
+                delta: result.reply.clone(),
+            });
+        }
+    }
+    Ok(result)
 }
 
 fn add_usage(usage: &mut Usage, additional: Usage) {
@@ -446,7 +471,9 @@ async fn run_inner(
     retain_reads_on_provider_error: bool,
     mut response_check: Option<&mut dyn ResponseCheck>,
     completion: Option<CompletionCheck>,
+    mut delivery: Option<DeliveryCheck>,
 ) -> Result<LoopResult> {
+    let hold_text = delivery.is_some();
     let round_id = turn
         .resume
         .as_ref()
@@ -500,6 +527,7 @@ async fn run_inner(
         )
         .min();
     let mut compaction_reported = false;
+    let mut provider_needed_write_refs = false;
     let completed_tools = if turn.run_limits.is_some() && turn.resume.is_some() {
         messages
             .iter()
@@ -510,6 +538,7 @@ async fn run_inner(
         0
     };
     let mut tool_calls: Vec<ToolOutcome> = Vec::new();
+    let mut written_files = projection::WrittenFiles::default();
     let mut last_estimate = 0usize;
     let mut token_cache = jeeves_provider::tokens::TokenCache::default();
     let system_tokens = jeeves_provider::tokens::estimate_text(&turn.system)
@@ -526,6 +555,9 @@ async fn run_inner(
     let record: TextSink = {
         let streamed = streamed.clone();
         Arc::new(move |delta: &str| {
+            if hold_text {
+                return;
+            }
             streamed
                 .lock()
                 .expect("the streamed lock should not be poisoned")
@@ -577,6 +609,7 @@ async fn run_inner(
             let steered = steered_messages(steering);
             if !steered.is_empty() {
                 final_check_revisions = None;
+                delivery = None;
             }
             messages.extend(steered);
         }
@@ -595,7 +628,8 @@ async fn run_inner(
         {
             final_check_revisions = None;
         }
-        let finalizing = final_check_revisions.is_some();
+        let finalizing = final_check_revisions.is_some()
+            || delivery.as_ref().is_some_and(DeliveryCheck::awaiting_reply);
         let revision_message = (!revisions.is_empty()).then(|| Message::user_text(format!(
             "Owner revisions to this assignment, oldest first. Later instructions supersede earlier ones where they conflict.\n{}",
             serde_json::to_string(&revisions).expect("strings serialize")
@@ -607,12 +641,20 @@ async fn run_inner(
             &turn.tool_result_budget,
             &turn.operations.session_id,
         );
-        let mut projected = trim.trimmed > 0 || revision_message.is_some() || finalizing;
         let revision_tokens =
             jeeves_provider::tokens::estimate_messages(revision_message.as_slice());
-        if let Some(compacted) = context_budget
-            .map(|budget| budget.saturating_sub(revision_tokens))
-            .filter(|limit| token_cache.messages(&request_messages) > *limit)
+        let message_budget = context_budget.map(|budget| budget.saturating_sub(revision_tokens));
+        let over_budget =
+            message_budget.filter(|limit| token_cache.messages(&request_messages) > *limit);
+        let mut tried_write_refs =
+            finalizing || provider_needed_write_refs || over_budget.is_some();
+        let projected_writes = !finalizing
+            && tried_write_refs
+            && written_files.project(&mut request_messages, turn.operations.gateway.as_ref());
+        let mut projected =
+            projected_writes || trim.trimmed > 0 || revision_message.is_some() || finalizing;
+        if let Some(compacted) = over_budget
+            .filter(|limit| !projected_writes || token_cache.messages(&request_messages) > *limit)
             .and_then(|limit| projection::compact(&request_messages, active_from, limit))
         {
             if !compaction_reported {
@@ -662,6 +704,7 @@ async fn run_inner(
                 (fitted as usize).min(remaining.max(16)) as i32
             });
             let request = CreateRequest {
+                reasoning: Default::default(),
                 cache_prefix: turn.system_prefix.clone(),
                 model: turn.model.to_string(),
                 system: Some(turn.system.clone()),
@@ -669,16 +712,38 @@ async fn run_inner(
                 tools: schemas.clone(),
                 max_tokens,
             };
-            let text_observer = if answer_guarded { None } else { notify.clone() };
+            let text_observer = if answer_guarded || hold_text {
+                None
+            } else {
+                notify.clone()
+            };
             match sample(&turn, request, text_observer, record.clone()).await {
                 Some(Ok(response)) => break Some(response),
                 Some(Err(error))
                     if error.is_context_overflow() && (iterations > 0 || turn.resume.is_some()) =>
                 {
+                    if !tried_write_refs {
+                        tried_write_refs = true;
+                        if written_files
+                            .project(&mut request_messages, turn.operations.gateway.as_ref())
+                        {
+                            eprintln!(
+                                "(jeeves) retrying provider overflow with references to verified workspace writes"
+                            );
+                            provider_needed_write_refs = true;
+                            continue;
+                        }
+                    }
                     let current = token_cache.messages(&request_messages);
                     let budget = current / 2;
                     let compacted = (!recovered_overflow)
-                        .then(|| projection::compact(&messages, active_from, budget))
+                        .then(|| {
+                            projection::compact(
+                                &request_messages,
+                                active_start(&request_messages, &turn.user_message),
+                                budget,
+                            )
+                        })
                         .flatten()
                         .filter(|projection| {
                             jeeves_provider::tokens::estimate_messages(projection) < current
@@ -765,6 +830,12 @@ async fn run_inner(
         }
         let uses = response.tool_uses();
         if tools_allowed
+            && let Some(check) = &mut delivery
+            && let Err(reason) = check.admit(&uses)
+        {
+            break 'round reason;
+        }
+        if tools_allowed
             && let Some(reason) = turn.run_limits.as_ref().and_then(|limits| {
                 limits.blocker(usage, completed_tools + tool_calls.len(), uses.len())
             })
@@ -841,6 +912,41 @@ async fn run_inner(
             continue;
         }
         if uses.is_empty() || !tools_allowed {
+            if let Some(check) = &mut delivery
+                && (response.stop_reason == StopReason::EndTurn
+                    || finalizing && response.stop_reason == StopReason::ToolUse)
+                && tool_calls.iter().any(dispatch::can_change_workspace)
+            {
+                let can_repair = !out_of_tokens
+                    && !tool_calls.iter().any(dispatch::started_background_command)
+                    && !tool_calls.iter().any(|call| {
+                        !call.success
+                            && turn.operations.gateway.access(&call.name)
+                                == jeeves_kernel::tool_port::Access::Mutation
+                    });
+                let inspection = check.inspect(can_repair);
+                let verdict = match &turn.interrupt {
+                    Some(cancel) => tokio::select! {
+                        biased;
+                        _ = cancel.wait() => continue 'round,
+                        result = inspection => result,
+                    },
+                    None => inspection.await,
+                };
+                if steering_pending(&turn) {
+                    continue 'round;
+                }
+                match verdict {
+                    delivery::Verdict::Pass => eprintln!("(jeeves) file delivery format verified"),
+                    delivery::Verdict::Incomplete(reason) => break 'round reason,
+                    delivery::Verdict::Repair(reason) => {
+                        eprintln!("(jeeves) file delivery requested one format repair: {reason}");
+                        messages.push(Message::user_text(reason));
+                        final_check_revisions = None;
+                        continue 'round;
+                    }
+                }
+            }
             let reply = if silent {
                 eprintln!(
                     "(jeeves) the model stayed empty after the nudge; ending the turn with a notice"
@@ -1061,6 +1167,7 @@ async fn run_inner(
                     duration_ms,
                     web_receipt: receipt,
                 };
+                written_files.observe(&messages, &outcome);
                 tool_calls.push(outcome);
                 let verdict = guard.observe(name, input, &output, success);
                 progressed |= !verdict.is_stall();
@@ -1160,6 +1267,7 @@ async fn run_inner(
         let settled = &tool_calls[settled_from..];
         let workspace_check = completion
             .as_ref()
+            .filter(|_| delivery.is_none())
             .filter(|_| settled.iter().any(dispatch::can_change_workspace));
         let final_check = completion.is_none()
             && !answer_guarded

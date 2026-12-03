@@ -20,7 +20,7 @@ The Mac development app can [open a task tab in your signed-in Chrome](docs/conf
 
 On a Mac, [select one window for a task](docs/protocol.md#macos-single-window-operation) to press buttons, edit a field, scroll a list or preview a screenshot before sharing it with a screen model.
 
-Open a turn in the memory center to review its recorded tool calls and results. [Memory center](docs/internals/05-memory.md#510-memory-center)
+Open a turn in the memory center to review its full tool calls and results, including file contents represented by a version reference in later model requests. [Memory center](docs/internals/05-memory.md#510-memory-center)
 
 Settings shows the current Runtime tool switches under **Configuration inventory**. See the [guide](docs/guide.md) for scheduled skills and reviewed responsibilities.
 
@@ -70,6 +70,7 @@ Tell Jeeves what you need in your own words — even if the request is still vag
 - **Review recurring work in chat** before activation. Combine records from several sources with the time window, filters and fields shown on the review card, and open the run history in Work. [Recurring work](docs/design/main-entry.md#6-recurring-work)
 - **Stay cheap**: the system prompt has a cacheable prefix, and [tool visibility policies](docs/configuration.md) can keep the request's tool table small
 - **Grow on your say-so**: Settings holds Skills, MCP connectors and memory, and scheduled jobs sit under **Work → Long-term**; the [Connections page](docs/guide.md#connection-status) shows what needs attention, configures local calendar/mail, and starts supported OAuth authorization. Browse the catalog, add a custom MCP connection and switch individual tools on or off. The resident Runtime renews bound MCP OAuth credentials. Configure MCP tool permissions in the [connector manifest](docs/configuration.md#connector-manifests). You add and delete your own entries, bundled ones are read-only.
+- **Verify file delivery.** When you specify a file and a line format, Jeeves can check the saved file and request a targeted correction. [File delivery checks](docs/internals/03-model-and-loop.md#314-exits-and-wrap-up)
 - **Follow the project's rules**: `AGENTS.md` / `AGENTS.override.md` / `CLAUDE.md` are discovered upwards from the working directory and joined into the per-turn tail ([docs/internals/06-app-server.md](docs/internals/06-app-server.md))
 - **Keep assigned work moving**: Jeeves works in the same task until it can deliver or hits a condition that requires it to stop. A new assignment can wait for another task to pass verification. [Working on a long task](docs/design/main-entry.md#working-on-a-long-task)
 - **Be examined**: deterministic and replay evals gate every release; a judge scores answer quality ([docs/internals/08-quality.md](docs/internals/08-quality.md))

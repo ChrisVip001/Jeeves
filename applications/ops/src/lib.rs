@@ -448,7 +448,7 @@ pub fn router(gate: Gate) -> Router {
             gate.clone(),
             authorize,
         ))
-        .route("/api/hook/{name}", post(api::hook))
+        .route("/api/webhook/{name}", post(api::webhook))
         .route(
             "/api/device/report",
             post(api::devices::report).layer(axum::extract::DefaultBodyLimit::max(2048)),

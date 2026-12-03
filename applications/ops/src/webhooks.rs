@@ -46,13 +46,13 @@ const MAX_SEEN: usize = 8192;
 #[serde(deny_unknown_fields)]
 pub struct WebhooksConfig {
     #[serde(default)]
-    pub hooks: Vec<Hook>,
+    pub hooks: Vec<Webhook>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Hook {
-    /// The last path segment: `POST /api/hook/<name>`.
+pub struct Webhook {
+    /// The last path segment: `POST /api/webhook/<name>`.
     pub name: String,
     /// `env:VAR` (read at request time) or a literal. Empty is refused at load — never "open door".
     pub secret: String,
@@ -90,25 +90,25 @@ pub struct Hook {
 /// What an admitted hook actually runs. One place decides the two paths so the HTTP handler
 /// cannot disagree with the config about which one applies.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HookDispatch {
+pub enum WebhookDispatch {
     /// A signed responsibility event: no model turn, the cursor owns deduplication.
     Responsibility { event_type: String },
     /// One headless turn; `callback` means the caller gets 202 and the answer is posted back.
     Turn { callback: Option<String> },
 }
 
-impl Hook {
-    pub fn dispatch(&self) -> HookDispatch {
+impl Webhook {
+    pub fn dispatch(&self) -> WebhookDispatch {
         match self
             .event_type
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            Some(event_type) => HookDispatch::Responsibility {
+            Some(event_type) => WebhookDispatch::Responsibility {
                 event_type: event_type.to_string(),
             },
-            None => HookDispatch::Turn {
+            None => WebhookDispatch::Turn {
                 callback: self.callback_url().map(str::to_string),
             },
         }
@@ -254,7 +254,7 @@ pub fn signature_of(secret: &str, timestamp: &str, body: &str) -> String {
 pub struct Admissions {
     /// Accepted signature → when (for refusing a replay inside the window).
     seen: HashMap<String, Instant>,
-    /// Hook name → (window start, accepted count). Per-process, reset on restart.
+    /// Webhook name → (window start, accepted count). Per-process, reset on restart.
     windows: HashMap<String, (Instant, u32)>,
 }
 
@@ -296,7 +296,7 @@ impl Admissions {
 /// without sleeping.
 pub fn admit(
     admissions: &Mutex<Admissions>,
-    hook: &Hook,
+    hook: &Webhook,
     credential: &Credential<'_>,
     body: &str,
     now_epoch: i64,
@@ -390,7 +390,7 @@ pub fn accepted(name: &str) -> Value {
     json!({ "accepted": true, "hook": name })
 }
 
-pub fn find<'a>(config: &'a WebhooksConfig, name: &str) -> Option<&'a Hook> {
+pub fn find<'a>(config: &'a WebhooksConfig, name: &str) -> Option<&'a Webhook> {
     config.hooks.iter().find(|hook| hook.name == name)
 }
 
@@ -398,8 +398,8 @@ pub fn find<'a>(config: &'a WebhooksConfig, name: &str) -> Option<&'a Hook> {
 mod webhooks_tests {
     use super::*;
 
-    fn sample() -> Hook {
-        Hook {
+    fn sample() -> Webhook {
+        Webhook {
             name: "deploy".to_string(),
             secret: "env:JEEVES_TEST_HOOK_SECRET".to_string(),
             prompt: "handle this deployment event:\n{{payload}}".to_string(),
@@ -414,16 +414,16 @@ mod webhooks_tests {
         }
     }
 
-    fn plain(name: &str, secret: &str) -> Hook {
-        Hook {
+    fn plain(name: &str, secret: &str) -> Webhook {
+        Webhook {
             name: name.to_string(),
             secret: secret.to_string(),
             ..sample()
         }
     }
 
-    fn signed(name: &str, secret: &str) -> Hook {
-        Hook {
+    fn signed(name: &str, secret: &str) -> Webhook {
+        Webhook {
             signature: Some(true),
             ..plain(name, secret)
         }
@@ -480,7 +480,7 @@ mod webhooks_tests {
 
     #[test]
     fn a_missing_env_var_is_not_an_empty_secret() {
-        let hook = Hook {
+        let hook = Webhook {
             secret: "env:JEEVES_DEFINITELY_NOT_SET_12345".to_string(),
             ..sample()
         };
@@ -489,7 +489,7 @@ mod webhooks_tests {
             "unreadable is unreadable — it must not degrade into an empty string and pass"
         );
 
-        let literal = Hook {
+        let literal = Webhook {
             secret: "  s3cret  ".to_string(),
             ..sample()
         };
@@ -618,7 +618,7 @@ mod webhooks_tests {
             Err(Refusal::Unauthorized("X-Jeeves-Secret is wrong"))
         );
 
-        let unreadable = Hook {
+        let unreadable = Webhook {
             secret: "env:JEEVES_DEFINITELY_NOT_SET_67890".to_string(),
             ..plain("plain-unreadable", "x")
         };
@@ -633,7 +633,7 @@ mod webhooks_tests {
     #[test]
     fn the_rate_cap_counts_accepted_requests_and_resets_after_a_minute() {
         let admissions = Mutex::new(Admissions::default());
-        let hook = Hook {
+        let hook = Webhook {
             limit: Some(2),
             ..plain("rate-a", "s3cret-c")
         };
@@ -711,36 +711,36 @@ mod webhooks_tests {
 
     #[test]
     fn dispatch_chooses_the_one_path_the_hook_configured() {
-        assert_eq!(sample().dispatch(), HookDispatch::Turn { callback: None });
+        assert_eq!(sample().dispatch(), WebhookDispatch::Turn { callback: None });
 
-        let callback = Hook {
+        let callback = Webhook {
             callback: Some(" https://example.com/hook ".to_string()),
             ..sample()
         };
         assert_eq!(
             callback.dispatch(),
-            HookDispatch::Turn {
+            WebhookDispatch::Turn {
                 callback: Some("https://example.com/hook".to_string())
             }
         );
 
-        let event = Hook {
+        let event = Webhook {
             event_type: Some(" calendar.updated ".to_string()),
             callback: Some("https://example.com/hook".to_string()),
             ..sample()
         };
         assert_eq!(
             event.dispatch(),
-            HookDispatch::Responsibility {
+            WebhookDispatch::Responsibility {
                 event_type: "calendar.updated".to_string()
             },
             "an event hook never also runs a turn, whatever else is configured"
         );
 
-        let blank = Hook {
+        let blank = Webhook {
             event_type: Some("   ".to_string()),
             ..sample()
         };
-        assert_eq!(blank.dispatch(), HookDispatch::Turn { callback: None });
+        assert_eq!(blank.dispatch(), WebhookDispatch::Turn { callback: None });
     }
 }

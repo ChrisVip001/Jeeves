@@ -416,6 +416,7 @@ pub async fn resume_turn<H: ResumeHost + TurnExecutionHost + Clone>(
         host,
         &resolved,
         &row.user_message,
+        None,
         Vec::new(),
         frame.clone(),
         None,

@@ -64,6 +64,7 @@ pub async fn generate(job: &PeriodicJob<'_>, channel: &str, to: &str) -> Result<
             Duration::from_millis(remaining),
             model.client.create(CreateRequest {
                 model: model.model.clone(),
+                reasoning: Default::default(),
                 cache_prefix: None,
                 system: Some(INSTRUCTIONS.into()),
                 messages: vec![Message::user_text(format!(

@@ -141,7 +141,7 @@ never learns the hook exists:
 }]}
 ```
 
-- `POST /api/hook/<name>`; the `X-Jeeves-Secret` header must match `secret`
+- `POST /api/webhook/<name>`; the `X-Jeeves-Secret` header must match `secret`
   (`env:VAR` is read per request; unreadable = refuse, never degrade to an
   empty string). Wrong or missing is always 401;
 - This route sits **outside** the dashboard token layer on purpose: the calling
@@ -184,7 +184,7 @@ execution are unavailable in event mode.
   ```bash
   BODY='{"status":"failed"}'; TS=$(date +%s)
   SIG=$(printf '%s' "$TS.$BODY" | openssl dgst -sha256 -hmac "$JEEVES_HOOK_SECRET" -r | cut -d' ' -f1)
-  curl -X POST "${RUNTIME_ORIGIN}/api/hook/deploy" \
+  curl -X POST "${RUNTIME_ORIGIN}/api/webhook/deploy" \
     -H "x-jeeves-timestamp: $TS" -H "x-jeeves-signature: $SIG" -d "$BODY"
   ```
 
@@ -893,12 +893,15 @@ estimate; the existing `JEEVES_CONTEXT_WINDOW` runtime override still applies. I
 continues to use the profile's `vision` declaration. These are human declarations, not
 capabilities inferred from a model name or proved by a network probe.
 
-`reasoningEffort` currently requires the Responses adapter. Accepted spellings are `none`,
+`reasoningEffort` requires the Responses or DeepSeek adapter. Accepted spellings are `none`,
 `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; each model may support fewer. Known invalid
 GPT-6 Astra / GPT-6.1 Sol combinations and their Chat Completions function-tool mismatch
 are rejected locally. Unknown model-specific restrictions remain the provider's decision.
 Explicit effort applies only when the request uses this profile's main model, not a different
-`smallModel`. No effort field is sent when omitted. [Official reasoning parameter contract](https://developers.openai.com/api/docs/guides/reasoning#reasoning-effort).
+`smallModel`. No effort field is sent when omitted. A request-local `Reasoning::Direct`
+(evidence-clarification calls) overrides the configured value with `none`. See the
+[OpenAI reasoning contract](https://developers.openai.com/api/docs/guides/reasoning#reasoning-effort)
+and the [DeepSeek reasoning parameters](https://api-docs.deepseek.com/api/create-chat-completion).
 
 Omitting `capabilities` preserves an existing declaration; `{}` replaces it with inherited
 defaults. Unknown capability fields are rejected rather than accepted as inactive switches.

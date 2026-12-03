@@ -33,7 +33,7 @@ fn post(name: &str, secret: Option<&str>, body: &str) -> Request<Body> {
 
 fn post_with(name: &str, headers: &[(&str, &str)], body: &str) -> Request<Body> {
     let mut builder =
-        Request::post(format!("/api/hook/{name}")).header("content-type", "application/json");
+        Request::post(format!("/api/webhook/{name}")).header("content-type", "application/json");
     for (key, value) in headers {
         builder = builder.header(*key, *value);
     }

@@ -176,8 +176,19 @@ impl Usage {
     }
 }
 
+/// Request-local preference for a directly usable answer. DeepSeek sends
+/// `thinking: disabled`, Responses sends `reasoning.effort: none`, and Anthropic
+/// omits its thinking budget; other wires keep their configured behavior.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Reasoning {
+    #[default]
+    ModelDefault,
+    Direct,
+}
+
 #[derive(Debug, Clone)]
 pub struct CreateRequest {
+    pub reasoning: Reasoning,
     pub model: String,
     /// The part of the prompt that does not change within a session — soul, model
     /// identity, the method paragraph. Kept apart from `system` because Anthropic needs an
@@ -395,6 +406,7 @@ pub(crate) fn reject_responses_continuation(request: &CreateRequest) -> Result<(
 pub enum Wire {
     Anthropic,
     OpenAi,
+    DeepSeek,
     Responses,
 }
 
@@ -479,7 +491,7 @@ pub static PROVIDERS: &[ProviderInfo] = &[
     },
     ProviderInfo {
         id: "deepseek",
-        wire: Wire::OpenAi,
+        wire: Wire::DeepSeek,
         key_env: "DEEPSEEK_API_KEY",
         base_url: Some("https://api.deepseek.com"),
         model: "deepseek-v4-pro",
@@ -519,7 +531,7 @@ pub static PROVIDERS: &[ProviderInfo] = &[
     },
     ProviderInfo {
         id: "xai",
-        wire: Wire::OpenAi,
+        wire: Wire::Responses,
         key_env: "XAI_API_KEY",
         base_url: Some("https://api.x.ai/v1"),
         model: "grok-4.7",
@@ -685,7 +697,11 @@ fn resolve_transport(
     let model = settings.model.clone().unwrap_or_else(|| info.model.clone());
     let caps = settings.model_capabilities.as_ref();
     capabilities::validate(caps, info.wire, &model)?;
-    let base_url = settings.base_url.clone().or_else(|| info.base_url.clone());
+    let base_url = settings
+        .base_url
+        .clone()
+        .or_else(|| info.base_url.clone())
+        .or_else(|| (info.wire == Wire::DeepSeek).then(|| openai::DEEPSEEK_BASE.to_owned()));
     let timeout = Duration::from_secs(settings.llm_timeout_secs.max(1) as u64);
 
     let builder = reqwest::Client::builder()
@@ -708,10 +724,19 @@ fn resolve_transport(
             responses::Client::with_http(&api_key, base_url.as_deref(), http, max_retries)
                 .with_reasoning(&model, caps.and_then(|caps| caps.reasoning_effort.clone())),
         ),
-        Wire::OpenAi => Arc::new(
+        Wire::OpenAi | Wire::DeepSeek => Arc::new(
             openai::Client::with_http(&api_key, base_url.as_deref(), http, max_retries)
+                .with_deepseek(info.wire == Wire::DeepSeek)
+                .with_reasoning_effort(
+                    &model,
+                    (info.wire == Wire::DeepSeek)
+                        .then(|| caps.and_then(|caps| caps.reasoning_effort.clone()))
+                        .flatten(),
+                )
                 .with_token_limit_retry(!single_destination)
-                .with_reasoning_content(info.id == "deepseek" || model.starts_with("deepseek-")),
+                .with_reasoning_content(
+                    info.wire == Wire::DeepSeek || model.starts_with("deepseek-"),
+                ),
         ),
     };
 
@@ -723,6 +748,7 @@ fn resolve_transport(
             endpoint: base_url.unwrap_or_else(|| {
                 match info.wire {
                     Wire::Anthropic => anthropic::DEFAULT_BASE,
+                    Wire::DeepSeek => openai::DEEPSEEK_BASE,
                     Wire::Responses | Wire::OpenAi => openai::DEFAULT_BASE,
                 }
                 .into()

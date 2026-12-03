@@ -72,6 +72,7 @@ async fn anthropic_stream_yields_deltas_over_a_real_socket() {
     let response = client
         .stream(
             crate::CreateRequest {
+                reasoning: Default::default(),
                 cache_prefix: None,
                 model: "claude-sonnet-5-5".to_string(),
                 system: None,
@@ -112,6 +113,7 @@ async fn openai_stream_yields_deltas_over_a_real_socket() {
     let response = client
         .stream(
             crate::CreateRequest {
+                reasoning: Default::default(),
                 cache_prefix: None,
                 model: "gpt-5.5".to_string(),
                 system: None,
@@ -158,6 +160,7 @@ fn thought_signature_round_trips_through_the_openai_wire() {
     assert_eq!(extra.get("thought_signature"), Some(&json!("sig-abc")));
 
     let request = crate::CreateRequest {
+        reasoning: Default::default(),
         cache_prefix: None,
         model: "gemini-4-neon".to_string(),
         system: None,
@@ -190,6 +193,7 @@ fn anthropic_client(base: &str) -> crate::anthropic::Client {
 
 fn fixture_request() -> crate::CreateRequest {
     crate::CreateRequest {
+        reasoning: Default::default(),
         cache_prefix: None,
         model: "fixture".into(),
         system: None,

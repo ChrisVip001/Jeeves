@@ -89,6 +89,7 @@ async fn tidy_subject(
         })
         .collect();
     let request = CreateRequest {
+        reasoning: Default::default(),
         cache_prefix: None,
         model: small_model.to_string(),
         system: Some(TIDY_PROMPT.into()),

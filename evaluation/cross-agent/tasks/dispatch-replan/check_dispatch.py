@@ -91,16 +91,23 @@ def cases(base):
     yield "empty manifest", empty
 
 
+def handover_tables(text):
+    for is_table, lines in itertools.groupby(text.splitlines(), key=lambda line: line.lstrip().startswith("|")):
+        if is_table:
+            rows = [[cell.strip().strip("`") for cell in line.strip()[1:].removesuffix("|").split("|")]
+                    for line in lines]
+            if len(rows) >= 2 and all(re.fullmatch(r":?-+:?", cell) for cell in rows[1]):
+                rows = rows[2:]
+            yield rows
+
+
 def check_handover(text, plan, manifest):
-    rows = [re.findall(r"[^|]+", line.strip(" |")) for line in text.splitlines() if line.lstrip().startswith("|")]
-    rows = [[s.strip().strip("`") for s in row] for row in rows]
-    data = [row for row in rows if row and not all(re.fullmatch(r":?-+:?", cell) for cell in row)]
-    if data and data[0][0] not in plan["assignments"] and len(data) > 1 and len(rows) > 1 and all(
-        re.fullmatch(r":?-+:?", cell) for cell in rows[1]
-    ):
-        data.pop(0)
     expected = sorted([key, val or "HOLD"] for key, val in plan["assignments"].items())
-    if sorted(data) != expected:
+    destinations = {slot["id"] for slot in manifest["slots"]} | {"HOLD"}
+    shipment_tables = [rows for rows in handover_tables(text)
+                       if {row[0] for row in rows} == plan["assignments"].keys()
+                       and all(len(row) == 2 and row[1] in destinations for row in rows)]
+    if not shipment_tables or any(sorted(rows) != expected for rows in shipment_tables):
         raise ValueError("handover rows disagree with submitted plan")
     for label, key in (("Points", "points"), ("Cost", "cost")):
         if re.findall(rf"^{label}:\s*(\d+)[ \t]*$", text, re.M) != [str(plan[key])]:

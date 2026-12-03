@@ -89,6 +89,7 @@ async fn classify_tier(cheap: &Resolved, message: &str) -> Option<String> {
     let response = cheap
         .client
         .create(CreateRequest {
+            reasoning: Default::default(),
             cache_prefix: None,
             model: cheap.small_model.clone(),
             system: Some(system.to_string()),

@@ -123,7 +123,7 @@ profile 才是说得准的那一层。等价的文件写法是在 `models.json` 
 }]}
 ```
 
-- `POST /api/hook/<name>`，请求头 `X-Jeeves-Secret` 必须与 `secret` 一致
+- `POST /api/webhook/<name>`，请求头 `X-Jeeves-Secret` 必须与 `secret` 一致
   （`env:VAR` 在请求时读取；读不到 = 拒绝，不退化成空串），错或缺失一律 401；
 - 这条路由**故意在 dashboard 的 token 层之外**：敲门的机器不知道
   `JEEVES_OPS_TOKEN`，它只证明自己知道这个 hook 的密钥；反过来，hook 只能
@@ -158,7 +158,7 @@ profile 才是说得准的那一层。等价的文件写法是在 `models.json` 
   ```bash
   BODY='{"status":"failed"}'; TS=$(date +%s)
   SIG=$(printf '%s' "$TS.$BODY" | openssl dgst -sha256 -hmac "$JEEVES_HOOK_SECRET" -r | cut -d' ' -f1)
-  curl -X POST "${RUNTIME_ORIGIN}/api/hook/deploy" \
+  curl -X POST "${RUNTIME_ORIGIN}/api/webhook/deploy" \
     -H "x-jeeves-timestamp: $TS" -H "x-jeeves-signature: $SIG" -d "$BODY"
   ```
 
@@ -793,11 +793,13 @@ profile。其它错误（5xx、401/402/403、流中断、上下文溢出，或�
 替换供应商默认的上下文估计；既有 `JEEVES_CONTEXT_WINDOW` 运行时覆盖仍然生效。图像支持仍用
 配置中的 `vision` 声明。这些是人工声明，不是根据模型名称推断或通过联网探测证明的能力。
 
-`reasoningEffort` 当前要求 Responses 适配器。接受 `none`、`minimal`、`low`、`medium`、
-`high`、`xhigh`、`max`，具体模型可能仅支持其中一部分。已知 GPT-6 Astra / GPT-6.1 Sol
-无效组合及其 Chat Completions 函数工具不兼容在本地拒绝；其他模型特有限制由供应商判断。
-显式力度只用于配置中的主模型，不应用到另一个 `smallModel`；未声明时不发送力度字段。
-参见[官方推理参数协议](https://developers.openai.com/api/docs/guides/reasoning#reasoning-effort)。
+`reasoningEffort` 要求 Responses 或 DeepSeek 适配器。接受 `none`、`minimal`、`low`、
+`medium`、`high`、`xhigh`、`max`，具体模型可能仅支持其中一部分。已知 GPT-6 Astra /
+GPT-6.1 Sol 无效组合及其 Chat Completions 函数工具不兼容在本地拒绝；其他模型特有限制
+由供应商判断。显式力度只用于配置中的主模型，不应用到另一个 `smallModel`；未声明时不
+发送力度字段。请求级的 `Reasoning::Direct`（证据澄清调用）会以 `none` 覆盖配置值。
+参见[OpenAI 推理参数协议](https://developers.openai.com/api/docs/guides/reasoning#reasoning-effort)
+与 [DeepSeek 推理参数](https://api-docs.deepseek.com/api/create-chat-completion)。
 
 省略 `capabilities` 保留原声明；传入 `{}` 则整体替换为继承默认值。未知字段拒绝处理，
 不会被当作无作用的开关接受。`model/save` 在写入凭据前拒绝无效声明。

@@ -63,6 +63,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
     host: &H,
     resolved: &Resolved,
     message: &str,
+    owner_request: Option<&str>,
     user_images: Vec<jeeves_provider::ContentBlock>,
     frame: TurnFrame<'_>,
     inner: Option<jeeves_loop::Observer>,
@@ -572,6 +573,14 @@ pub async fn full_turn<H: TurnExecutionHost>(
             completion_check: completion_check.clone(),
         };
         let reasoning = Reasoning {
+            delivery_request: owner_request.filter(|_| {
+                main_chat
+                    && !shared
+                    && ctx.task_run_id.is_none()
+                    && !local_scope
+                    && chat_pack.is_none()
+                    && resume.is_none()
+            }),
             chat_pack: chat_pack.as_deref(),
             scope: host.research_scope(),
             local_quote_repair: quote_repair

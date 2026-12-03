@@ -71,11 +71,14 @@ impl Client {
     }
 
     fn body(&self, request: &CreateRequest, stream: bool) -> Value {
-        let thinking = self
-            .thinking
-            .as_ref()
-            .filter(|(model, _)| *model == request.model)
-            .map(|(_, budget)| *budget);
+        let thinking = (request.reasoning != crate::Reasoning::Direct)
+            .then(|| {
+                self.thinking
+                    .as_ref()
+                    .filter(|(model, _)| *model == request.model)
+                    .map(|(_, budget)| *budget)
+            })
+            .flatten();
         let mut body = anthropic_body(request, stream, thinking);
         if request.model == "claude-haiku-5-5"
             && self

@@ -21,6 +21,8 @@ use crate::{
 
 pub(crate) const DEFAULT_BASE: &str = "https://api.openai.com/v1";
 
+pub(crate) const DEEPSEEK_BASE: &str = "https://api.deepseek.com";
+
 pub struct Client {
     http: HttpClient,
     base_url: String,
@@ -28,6 +30,8 @@ pub struct Client {
     /// Max retries on rate limits / transient faults (`JEEVES_LLM_RETRIES`).
     max_retries: u32,
     reasoning_content: bool,
+    deepseek: bool,
+    reasoning_effort: Option<(String, String)>,
     retry_legacy_token_limit: bool,
 }
 
@@ -57,6 +61,11 @@ impl Client {
             api_key: api_key.to_string(),
             max_retries,
             reasoning_content: false,
+            deepseek: base_url.is_some_and(|base| {
+                reqwest::Url::parse(base)
+                    .is_ok_and(|url| url.host_str() == Some("api.deepseek.com"))
+            }),
+            reasoning_effort: None,
             retry_legacy_token_limit: true,
         }
     }
@@ -66,6 +75,17 @@ impl Client {
         self.reasoning_content = enabled;
         self
     }
+    pub(crate) fn with_deepseek(mut self, enabled: bool) -> Self {
+        self.deepseek |= enabled;
+        self
+    }
+
+    /// DeepSeek reasoning effort applies to the main model only; request-local Direct wins.
+    pub(crate) fn with_reasoning_effort(mut self, model: &str, effort: Option<String>) -> Self {
+        self.reasoning_effort = effort.map(|effort| (model.to_string(), effort));
+        self
+    }
+
     pub(crate) fn with_token_limit_retry(mut self, enabled: bool) -> Self {
         self.retry_legacy_token_limit = enabled;
         self
@@ -73,6 +93,16 @@ impl Client {
 
     fn body(&self, request: &CreateRequest) -> Value {
         let mut body = to_openai(request);
+        if self.deepseek {
+            use_native_token_limit(&mut body);
+            if request.reasoning == crate::Reasoning::Direct {
+                body["thinking"] = json!({"type": "disabled"});
+            } else if let Some((model, effort)) = &self.reasoning_effort
+                && &request.model == model
+            {
+                body["reasoning_effort"] = json!(effort);
+            }
+        }
         if self.reasoning_content
             && let Some(messages) = body.get_mut("messages").and_then(Value::as_array_mut)
         {
@@ -112,6 +142,15 @@ impl Client {
     async fn post(&self, body: &Value) -> Result<String, ProviderError> {
         let response = self.send(body).await?;
         response.text().await.map_err(ProviderError::from)
+    }
+}
+
+fn use_native_token_limit(body: &mut Value) {
+    if let Some(value) = body
+        .as_object_mut()
+        .and_then(|object| object.remove("max_completion_tokens"))
+    {
+        body["max_tokens"] = value;
     }
 }
 
@@ -155,7 +194,7 @@ impl Client {
                 && (why.contains("max_completion_tokens") || why.contains("max_tokens")) =>
             {
                 let mut retry = body.clone();
-                retry["max_tokens"] = retry["max_completion_tokens"].take();
+                use_native_token_limit(&mut retry);
                 self.post(&retry).await?
             }
             Err(e) => return Err(e),
@@ -544,4 +583,127 @@ pub fn from_openai(text: &str) -> Result<CreateResponse, ProviderError> {
         usage,
         content,
     })
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    #[test]
+    fn deepseek_uses_its_native_output_budget_without_changing_main_reasoning() {
+        let client = Client::new(
+            "",
+            Some("https://api.deepseek.com"),
+            Duration::from_secs(3),
+            0,
+        );
+        let mut request = CreateRequest {
+            model: "deepseek-flash".into(),
+            reasoning: Default::default(),
+            cache_prefix: None,
+            system: None,
+            messages: vec![crate::Message::user_text("Review the draft")],
+            tools: vec![],
+            max_tokens: 1536,
+        };
+        let body = client.body(&request);
+        assert_eq!(body.get("max_tokens"), Some(&json!(1536)));
+        assert!(body.get("max_completion_tokens").is_none());
+        assert!(body.get("thinking").is_none());
+        request.reasoning = crate::Reasoning::Direct;
+        assert_eq!(
+            client.body(&request)["thinking"],
+            json!({"type":"disabled"})
+        );
+        let other = Client::new("", Some("http://localhost:7810"), Duration::from_secs(3), 0);
+        let generic = other.body(&request);
+        assert!(generic.get("thinking").is_none());
+        assert_eq!(generic["max_completion_tokens"], 1536);
+        let proxy = other.with_deepseek(true).body(&request);
+        assert_eq!(proxy["thinking"], json!({"type":"disabled"}));
+        assert_eq!(proxy["max_tokens"], 1536);
+    }
+
+    #[test]
+    fn deepseek_reasoning_effort_uses_native_field_and_direct_overrides_it() {
+        let client = Client::new(
+            "",
+            Some("https://api.deepseek.com"),
+            Duration::from_secs(3),
+            0,
+        )
+        .with_reasoning_effort("deepseek-v4-pro", Some("high".into()));
+        let mut request = CreateRequest {
+            model: "deepseek-v4-pro".into(),
+            reasoning: Default::default(),
+            cache_prefix: None,
+            system: None,
+            messages: vec![crate::Message::user_text("Work")],
+            tools: vec![],
+            max_tokens: 1536,
+        };
+        assert_eq!(client.body(&request)["reasoning_effort"], "high");
+        assert!(client.body(&request).get("thinking").is_none());
+        request.reasoning = crate::Reasoning::Direct;
+        let direct = client.body(&request);
+        assert_eq!(direct["thinking"], json!({"type":"disabled"}));
+        assert!(direct.get("reasoning_effort").is_none());
+        request.model = "deepseek-flash".into();
+        request.reasoning = Default::default();
+        assert!(client.body(&request).get("reasoning_effort").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_token_field_400_retries_with_the_native_field() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind the port");
+        let addr = listener.local_addr().expect("the local address");
+        tokio::spawn(async move {
+            let mut seen = 0usize;
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buffer = [0u8; 8192];
+                let _ = socket.read(&mut buffer).await;
+                seen += 1;
+                let (status, reason, body) = if seen == 1 {
+                    (
+                        400,
+                        "Bad Request",
+                        "{\"error\":\"unsupported parameter: max_completion_tokens\"}",
+                    )
+                } else {
+                    (
+                        200,
+                        "OK",
+                        "{\"id\":\"c1\",\"object\":\"chat.completion\",\"model\":\"m\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1}}",
+                    )
+                };
+                let response = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+                let _ = socket.flush().await;
+            }
+        });
+        let client = Client::new(
+            "",
+            Some(&format!("http://{addr}")),
+            Duration::from_secs(3),
+            0,
+        );
+        let request = CreateRequest {
+            model: "test-model".into(),
+            reasoning: Default::default(),
+            cache_prefix: None,
+            system: None,
+            messages: vec![crate::Message::user_text("Work")],
+            tools: vec![],
+            max_tokens: 1536,
+        };
+        let response = client.create(request).await.expect("the retried request");
+        assert_eq!(response.text(), "ok");
+    }
 }

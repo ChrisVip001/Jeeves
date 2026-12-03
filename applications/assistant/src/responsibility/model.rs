@@ -174,6 +174,7 @@ pub const ADAPTER: Adapter = Adapter {
                 .client
                 .create(jeeves_provider::CreateRequest {
                     model: metered.model.clone(),
+                    reasoning: Default::default(),
                     cache_prefix: None,
                     system: Some(system.into()),
                     messages: vec![jeeves_provider::Message::user_text(request)],

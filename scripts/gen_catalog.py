@@ -35,11 +35,11 @@ KNOWN: dict[str, tuple[str, str, str | None]] = {
     "openai": ("openai", "responses", "OPENAI_API_KEY"),
     "openrouter": ("openrouter", "openai", "OPENROUTER_API_KEY"),
     "gemini": ("google", "openai", "GEMINI_API_KEY"),
-    "deepseek": ("deepseek", "openai", "DEEPSEEK_API_KEY"),
+    "deepseek": ("deepseek", "deepseek", "DEEPSEEK_API_KEY"),
     "minimax": ("minimax-cn", "anthropic", "MINIMAX_API_KEY"),
     "kimi": ("moonshotai", "anthropic", "MOONSHOT_API_KEY"),
     "glm": ("zai", "anthropic", "ZHIPU_API_KEY"),
-    "xai": ("xai", "openai", "XAI_API_KEY"),
+    "xai": ("xai", "responses", "XAI_API_KEY"),
     "opencode_zen": ("opencode", "openai", "OPENCODE_ZEN_API_KEY"),
     "opencode_go": ("opencode-go", "openai", "OPENCODE_GO_API_KEY"),
     "ollama": ("ollama", "openai", ""),  # a local endpoint needs no key

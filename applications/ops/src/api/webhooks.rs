@@ -1,4 +1,4 @@
-//! Hooks HTTP endpoints.
+//! Inbound webhook HTTP endpoint.
 
 use super::{failed, run_headless};
 use crate::webhooks;
@@ -10,11 +10,11 @@ use axum::response::Response;
 use jeeves_protocol::{ErrorObject, TurnStartParams, codes};
 use serde_json::json;
 
-/// `POST /api/hook/:name` — an inbound webhook runs one turn (see `webhooks.rs` for the fences).
+/// `POST /api/webhook/:name` — an inbound webhook runs one turn (see `crate::webhooks` for the fences).
 ///
 /// Deliberately **outside** the dashboard token layer: a foreign machine proves itself with the
-/// hook's own secret (`X-Jeeves-Secret`), not with a token it was never given.
-pub async fn hook(
+/// webhook's own secret (`X-Jeeves-Secret`), not with a token it was never given.
+pub async fn webhook(
     State(gate): State<crate::Gate>,
     Path(name): Path<String>,
     headers: HeaderMap,
@@ -57,10 +57,10 @@ pub async fn hook(
     }
 
     match hook.dispatch() {
-        webhooks::HookDispatch::Responsibility { event_type } => {
+        webhooks::WebhookDispatch::Responsibility { event_type } => {
             event(&app, &hook.name, &event_type, &body).await
         }
-        webhooks::HookDispatch::Turn { callback } => {
+        webhooks::WebhookDispatch::Turn { callback } => {
             let hook_name = hook.name.clone();
             let params = TurnStartParams {
                 local_source_scope: None,

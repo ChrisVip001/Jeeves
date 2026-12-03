@@ -48,6 +48,16 @@ async fn turn<'a>(
     ctx: jeeves_tools::ToolCtx,
     observer: Option<crate::Observer>,
 ) -> crate::LoopResult {
+    turn_with_context(client, tools, ctx, observer, None).await
+}
+
+async fn turn_with_context<'a>(
+    client: &'a Mock,
+    tools: &'a jeeves_tools::ToolRegistry,
+    ctx: jeeves_tools::ToolCtx,
+    observer: Option<crate::Observer>,
+    context_budget: Option<usize>,
+) -> crate::LoopResult {
     run(Turn {
         system_prefix: None,
         user_images: Vec::new(),
@@ -58,7 +68,7 @@ async fn turn<'a>(
         user_message: "remember that alex likes morning meetings".to_string(),
         operations: tools.bind(ctx),
         run_limits: None,
-        context_budget: None,
+        context_budget,
         context_window: None,
         max_tokens: 1024,
         token_budget: None,
@@ -222,6 +232,7 @@ async fn workspace_acceptance_can_end_only_after_a_successful_settled_mutation()
             false,
             None,
             Some(completion),
+            None,
         )
         .await
         .unwrap();
@@ -1863,4 +1874,140 @@ fn a_resumed_turn_starts_at_its_own_instruction_not_an_identical_older_one() {
     assert_eq!(crate::active_start(&messages, "继续"), 2);
     assert_eq!(crate::active_start(&messages, ""), 0);
     assert_eq!(crate::active_start(&messages, "never said"), 0);
+}
+
+#[tokio::test]
+async fn replaying_a_settled_write_preserves_the_original_and_supports_edits() {
+    let work = tempfile::tempdir().unwrap();
+    let mut context = ctx().await;
+    context.cwd = Some(work.path().to_owned());
+    let original = "first revision — material\n".repeat(240);
+    let mut outcomes: Vec<_> = vec![
+        Mock::tool_use(
+            "saved",
+            "write_file",
+            json!({"path":"draft.txt","content":original}),
+        ),
+        Mock::tool_use("open", "read_file", json!({"path":"draft.txt","limit":2})),
+        Mock::tool_use(
+            "revise",
+            "edit",
+            json!({"path":"draft.txt","old_string":original,"new_string":"second revision\n"}),
+        ),
+        Mock::tool_use(
+            "refused",
+            "write_file",
+            json!({"path":"draft.txt/cannot-be-a-directory","content":original}),
+        ),
+        Mock::text("done"),
+    ]
+    .into_iter()
+    .map(Ok)
+    .collect();
+    outcomes.insert(2, Mock::context_overflow());
+    let mock = Mock::with_outcomes(outcomes);
+    let mut tools = handlers::build_default();
+    tools.register_exclusive(jeeves_tools::fs_write::write_file(Default::default()));
+    tools.register_exclusive(jeeves_tools::fs_write::edit(Default::default()));
+    let result = turn(&mock, &tools, context, None).await;
+    assert_eq!(
+        std::fs::read_to_string(work.path().join("draft.txt")).unwrap(),
+        "second revision\n"
+    );
+    assert!(result.tool_calls[0].success);
+    assert!(result.tool_calls[1].output.contains("first revision"));
+    assert!(result.tool_calls[2].success);
+    assert!(!result.tool_calls[3].success);
+    let argument = |messages: &[Message], id: &str| {
+        messages
+            .iter()
+            .flat_map(|m| &m.content)
+            .find_map(|block| match block {
+                ContentBlock::ToolUse {
+                    id: call, input, ..
+                } if call == id => input["content"].as_str().map(str::to_owned),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let received = mock.received.lock().unwrap();
+    assert_eq!(argument(&received[1].messages, "saved"), original);
+    assert!(argument(&received[2].messages, "saved") == original);
+    let reference = argument(&received[3].messages, "saved");
+    assert!(reference.len() < 240, "the settled body was sent again");
+    assert!(reference.contains("sha256") && reference.contains("read_file"));
+    assert_eq!(argument(&received[5].messages, "refused"), original);
+    assert_eq!(argument(&received[5].messages, "saved"), original);
+    assert_eq!(argument(&result.messages, "saved"), original);
+}
+
+#[tokio::test]
+async fn signed_history_and_writes_without_a_workspace_reader_keep_their_payloads() {
+    for signed in [false, true] {
+        let work = tempfile::tempdir().unwrap();
+        let mut context = ctx().await;
+        context.cwd = Some(work.path().to_owned());
+        let original = "material\n".repeat(600);
+        let mut write = Mock::tool_use(
+            "write",
+            "write_file",
+            json!({"path":"draft.txt","content":original}),
+        );
+        let mut registry = handlers::build_default();
+        if signed {
+            write.content.insert(
+                0,
+                ContentBlock::Thinking {
+                    thinking: "review".into(),
+                    signature: "signed".into(),
+                },
+            );
+        } else {
+            registry = registry.without("read_file");
+        }
+        registry.register_exclusive(jeeves_tools::fs_write::write_file(Default::default()));
+        let model = Mock::new(vec![
+            write,
+            Mock::tool_use("list", "glob", json!({"path":"."})),
+            Mock::text("done"),
+        ]);
+        let result = turn(&model, &registry, context, None).await;
+        assert!(result.tool_calls[0].success);
+        let calls = model.received.lock().unwrap();
+        assert!(calls[2].messages.iter().flat_map(|m| &m.content)
+            .any(|block| matches!(block, ContentBlock::ToolUse { id, input, .. } if id == "write" && input["content"] == original)));
+    }
+}
+
+#[tokio::test]
+async fn write_references_fit_the_context_budget_before_tool_exchanges_are_discarded() {
+    let work = tempfile::tempdir().unwrap();
+    let mut context = ctx().await;
+    context.cwd = Some(work.path().to_owned());
+    let original = "draft ".repeat(1400);
+    let background = "context ".repeat(1200);
+    std::fs::write(work.path().join("background.txt"), &background).unwrap();
+    let model = Mock::new(vec![
+        Mock::tool_use(
+            "save",
+            "write_file",
+            json!({"path":"draft.txt","content":original}),
+        ),
+        Mock::tool_use("read", "read_file", json!({"path":"background.txt"})),
+        Mock::text("done"),
+    ]);
+    let mut registry = handlers::build_default();
+    registry.register_exclusive(jeeves_tools::fs_write::write_file(Default::default()));
+    let limit = jeeves_provider::tokens::estimate_text(&original) + 400;
+    let result = turn_with_context(&model, &registry, context, None, Some(limit)).await;
+    assert!(result.tool_calls.iter().all(|call| call.success));
+    let received = model.received.lock().unwrap();
+    let projected = &received[2].messages;
+    assert!(projected.iter().flat_map(|m| &m.content).any(|block| matches!(
+        block, ContentBlock::ToolUse { id, input, .. } if id == "save" && input["content"].as_str().unwrap().contains("sha256")
+    )));
+    assert!(projected.iter().flat_map(|m| &m.content).any(|block| matches!(
+        block, ContentBlock::ToolResult { tool_use_id, content } if tool_use_id == "read" && content.contains(&background)
+    )));
+    assert!(jeeves_provider::tokens::estimate_messages(projected) <= limit);
 }

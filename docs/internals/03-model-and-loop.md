@@ -20,13 +20,14 @@ Directories: `infrastructure/provider/src/` and `engine/loop/src/`. The loop is 
 
 `PROVIDERS` in `lib.rs` is the compile-time table; each row is a `ProviderInfo`: id, `Wire`, `key_env`, `base_url`, default `model` and `small_model`, an approximate `context_window`, and `vision`. Read the table itself for the current vendors and defaults; do not copy them into prose.
 
-`Wire` has three values, and its only job is to pick the HTTP client:
+`Wire` selects the HTTP client and its request format.
 
 | Wire | Client | Used for |
 |---|---|---|
 | `Anthropic` | `anthropic.rs` | Anthropic and the vendors that expose an Anthropic-compatible endpoint |
 | `Responses` | `responses.rs` | OpenAI |
 | `OpenAi` | `openai.rs` | Chat Completions-compatible gateways, including local Ollama |
+| `DeepSeek` | `openai.rs` | DeepSeek Chat Completions, configured as `deepseek` in the catalog |
 
 An empty `key_env` declares a local keyless endpoint (`needs_key()` is false); `resolve_with` and the Chat Completions client both branch on it.
 
@@ -61,6 +62,8 @@ Two methods only; a smaller interface lets more providers plug in. The futures a
 ## 3.5 The three wires
 
 ### Chat Completions (`openai.rs`)
+
+DeepSeek applies each output ceiling through `max_tokens` and accepts a configured `reasoningEffort` on the main model, like the Responses adapter. Quote repair and evidence coverage request a direct answer, overriding that effort with `thinking: disabled`. The main loop retains the model’s configured reasoning. Coverage review assigns citations from a numbered, deduplicated pool of already verified excerpts to individual findings. The Runtime validates the references before presenting the revised document for write approval.
 
 `to_openai` and `from_openai` are the whole translation, both pure functions.
 
@@ -163,6 +166,10 @@ An interruption is not an error: it returns `Ok(LoopResult { interrupted: true, 
 
 ## 3.14 Exits and wrap-up
 
+In the main conversation, an explicit workspace filename and a quoted line template can define a delivery check. For example, a request to write `notes.md` with a line `Window: SITE START` requires a matching label and at least two fields. An explicitly illustrated one-record-per-line format checks the number of fields. A JSON output may specify required top-level keys. The Runtime uses the owner's message, binds unambiguous references to named outputs and checks the final bytes through the ordinary workspace reader. Values and domain correctness still need their own evidence.
+
+After a workspace operation, the first proposed final reply triggers this read-only check on eligible files up to 1 MiB. A passing result uses the same model request. A mismatch identifies the file and requirement. The model may read the affected files once and propose one batch of edits or writes through the existing permission and approval gates. The Runtime checks them again before releasing the reply. A declined mutation or a second mismatch ends the correction. New steering supersedes the original format check.
+
 The loop delivers a reply when the model requests no tools and there is no pending user input. Cancellation, uncertain effects, exhausted resources, repeated tool batches and provider errors have distinct exit paths. Tool calls from a truncated model response are discarded. A reply cut by the output limit (`MaxTokens`, not the turn's token budget) is continued up to twice: the loop sends a note asking the model to carry on without repeating itself, and the delivered reply joins the pieces. A third cut ends the turn with `MaxTokens`. A reply that ends the turn with no visible text and no tool call (for example only a thinking block) gets one note asking the model to answer; if the next reply is empty too, the turn ends with a fixed line saying the model returned no text, so the person never sees an empty reply.
 
 When the context estimate crosses its threshold, the request keeps the current instructions and recent complete tool exchanges, with excerpts from older messages. Excerpts are budget-truncated, so the compaction note separately retains two kinds of fact deterministically: the source URLs, file paths and receipt ids seen so far, and each tool's latest failure reason that no later success replaced (keyed by tool name; a newer failure of that tool replaces the older one, and a later success clears it). A compacted turn therefore does not retry a call it already knows fails. The full transcript remains available to checkpoint and account for the work. On a provider overflow during execution, the Runtime can retry that request once with less context and the settled tool results.
@@ -195,6 +202,8 @@ That reminder states the move the failure actually calls for, not a generic "tak
 The kind is held over the streak: the causes within one tool's run of failures must agree, and a mixed streak degrades to `Unclassified` rather than advising for whichever error came last. A success of that tool clears the recorded cause.
 
 ## 3.16 Tool-result budget
+
+After a successful workspace write of at least 4 KiB, the next model request still includes the full text. When the active context exceeds its configured budget or the provider reports an overflow, older writes in the same turn can reference their byte length and SHA-256 while the workspace reader can reopen that version. Changed files, failed reads, source-scoped readers, signed messages and resumed history lacking a current-turn receipt retain the original arguments. Checkpoints, the operation ledger and approval records keep the full text.
 
 `run_command` truncates its own output, but MCP tool output is unbounded, which makes tool results the one unattended growth point within a turn. Before each request, `trim_tool_results` checks the total size of results in working memory. When it exceeds the total cap, it stubs eligible results **oldest first** until it fits; the newest `keep_recent` results and `run_command` results are never touched, and only results over the per-result threshold qualify. Limits and defaults are in [configuration](../configuration.md).
 

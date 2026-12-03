@@ -58,6 +58,7 @@ async fn propose(resolved: &Resolved, opening: &str) -> Result<String, String> {
     let response = resolved
         .client
         .create(CreateRequest {
+            reasoning: Default::default(),
             cache_prefix: None,
             model: resolved.small_model.clone(),
             system: Some(SYSTEM.to_string()),
