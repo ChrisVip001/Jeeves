@@ -93,7 +93,6 @@ The arrows show direct production dependencies within the workspace. Names omit 
 
 <!-- crate-graph:start -->
 ```text
-hooks                → ∅
 kernel               → ∅
 protocol-noop-macros → ∅
 settings             → ∅
@@ -106,9 +105,10 @@ provider             → config, kernel, protocol
 channels             → client, config, protocol
 loop                 → kernel, provider, workspace
 memory               → config, protocol, provider, state
-tools                → hooks, kernel, memory, protocol, provider, state, workspace
+tools                → kernel, memory, protocol, provider, state, workspace
 connector            → config, protocol, state, tools
 device-hosts         → config, protocol, provider, state, tools
+hooks                → tools
 verification         → kernel, protocol, state, tools, workspace
 mcp                  → config, connector, protocol, state, tools, workspace
 packs                → verification
@@ -262,12 +262,14 @@ going; a tool failure is information the model can correct, not a crash.
 
 ### Lifecycle hooks (jeeves-hooks)
 
-The owner's commands and HTTP endpoints from `<home>/hooks.json`, fired at seven points.
-`ToolRegistry` holds the loaded set, so every view of it and every subagent table fires the
-same hooks. The tool events fire inside `execute_result`. `UserPromptSubmit`, `Stop` and the
-subagent events fire from the harness (`engine/harness/src/hooks.rs`), and the loop only sees a
-`StopHook` callback. Hooks only tighten: they deny, block, rewrite or add context, never
-approve. See [configuration](configuration.md#lifecycle-hooks-homehooksjson).
+The owner's commands and HTTP endpoints from `<home>/hooks.json`, fired at seven points. All
+hook logic lives in this crate: the config and runner, the tool events (`registry.rs`, which
+implements the registry's `ToolHooks` seam) and the turn events (`turn.rs`: `UserPromptSubmit`,
+`Stop`, the subagent events). `jeeves-tools` defines only the seam (`infrastructure/tools/src/hooks.rs`)
+and does not depend on hooks; `ToolRegistry` holds the installed set, so every view of it and
+every subagent table fires the same hooks. The harness calls `jeeves_hooks` at turn boundaries,
+and the loop only sees a `StopHook` callback. Hooks only tighten: they deny, block, rewrite or
+add context, never approve. See [configuration](configuration.md#lifecycle-hooks-homehooksjson).
 
 ### Interruption (turn/interrupt)
 

@@ -81,7 +81,6 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 
 <!-- crate-graph:start -->
 ```text
-hooks                → ∅
 kernel               → ∅
 protocol-noop-macros → ∅
 settings             → ∅
@@ -94,9 +93,10 @@ provider             → config, kernel, protocol
 channels             → client, config, protocol
 loop                 → kernel, provider, workspace
 memory               → config, protocol, provider, state
-tools                → hooks, kernel, memory, protocol, provider, state, workspace
+tools                → kernel, memory, protocol, provider, state, workspace
 connector            → config, protocol, state, tools
 device-hosts         → config, protocol, provider, state, tools
+hooks                → tools
 verification         → kernel, protocol, state, tools, workspace
 mcp                  → config, connector, protocol, state, tools, workspace
 packs                → verification
@@ -227,11 +227,13 @@ cli                  → app-server, client, config, connector, engine-local, ev
 
 ### 生命周期 hooks（jeeves-hooks）
 
-主人在 `<home>/hooks.json` 里配置的命令和 HTTP 端点，在七个节点触发。加载好的配置挂在
-`ToolRegistry` 上，所以它的每个视图和每个子任务的工具表都触发同一套 hooks。工具事件在
-`execute_result` 内触发；`UserPromptSubmit`、`Stop` 和子任务事件由 harness 触发
-（`engine/harness/src/hooks.rs`），loop 只看到一个 `StopHook` 回调。hook 只能收紧：拒绝、
-拦截、改写或追加上下文，从不批准。见[配置](configuration.zh.md#生命周期-hookshomehooksjson)。
+主人在 `<home>/hooks.json` 里配置的命令和 HTTP 端点，在七个节点触发。hook 的逻辑全部在这个
+crate 里：配置与执行、工具事件（`registry.rs`，实现工具表的 `ToolHooks` 接口）和 turn 事件
+（`turn.rs`：`UserPromptSubmit`、`Stop` 和子任务事件）。`jeeves-tools` 只定义这个接口
+（`infrastructure/tools/src/hooks.rs`），不依赖 hooks；装好的配置挂在 `ToolRegistry` 上，
+所以它的每个视图和每个子任务的工具表都触发同一套 hooks。harness 在 turn 边界调用
+`jeeves_hooks`，loop 只看到一个 `StopHook` 回调。hook 只能收紧：拒绝、拦截、改写或追加上下文，
+从不批准。见[配置](configuration.zh.md#生命周期-hookshomehooksjson)。
 
 ### 打断（turn/interrupt）
 

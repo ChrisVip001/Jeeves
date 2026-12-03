@@ -246,7 +246,7 @@ impl<'a, H: TurnExecutionHost> InitialExecution<'a, H> {
         let mut message = crate::planning::with_plan(assignment.to_owned(), plan.as_ref());
         if !recovered {
             let tools = host.current_tools(session_id);
-            match crate::hooks::user_prompt_submit(
+            match jeeves_hooks::user_prompt_submit(
                 &tools,
                 session_id,
                 frame.turn_cwd.as_deref(),
@@ -254,7 +254,7 @@ impl<'a, H: TurnExecutionHost> InitialExecution<'a, H> {
             )
             .await
             {
-                crate::hooks::PromptVerdict::Blocked(reason) => {
+                jeeves_hooks::PromptVerdict::Blocked(reason) => {
                     let message = format!("A lifecycle hook blocked this message: {reason}");
                     eprintln!("(jeeves) {message}");
                     fail_turn(
@@ -272,8 +272,8 @@ impl<'a, H: TurnExecutionHost> InitialExecution<'a, H> {
                         data: None,
                     });
                 }
-                crate::hooks::PromptVerdict::Proceed { context } => {
-                    message = crate::hooks::with_context(&message, context.as_deref());
+                jeeves_hooks::PromptVerdict::Proceed { context } => {
+                    message = jeeves_hooks::with_context(&message, context.as_deref());
                 }
             }
         }

@@ -14,6 +14,8 @@ doctest = false
 [dependencies]
 # Matching handlers of one event run in parallel (join_all).
 futures-util.workspace = true
+# The registry seam (`ToolHooks`) and the context a tool call carries.
+jeeves-tools.workspace = true
 # Matchers follow Claude Code's rule: anything beyond a plain name list is a regex.
 regex.workspace = true
 # The `http` handler type.
@@ -24,6 +26,8 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+anyhow.workspace = true
+jeeves-state.workspace = true
 tempfile.workspace = true
 
 [lints]

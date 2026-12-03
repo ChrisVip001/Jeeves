@@ -171,7 +171,7 @@ impl Round {
             });
             Some(check)
         });
-        let stop = crate::hooks::stop_hook(registry, &ctx);
+        let stop = jeeves_hooks::stop_hook(registry, &ctx);
         let turn = jeeves_loop::Turn {
             revisions,
             system_prefix: self.system_prefix,

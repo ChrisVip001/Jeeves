@@ -26,7 +26,7 @@ PRODUCTION = {
     "settings": (),
     "protocol": ("protocol-noop-macros", "settings"),
     "kernel": (),
-    "hooks": (),
+    "hooks": ("tools",),
     "workspace": (),
     "engine-host": ("config", "connector", "device-hosts", "harness", "hooks", "kernel", "loop", "mcp", "memory", "protocol", "provider", "runtime", "state", "tools", "verification", "workspace"),
     "assistant": ("config", "connector", "kernel", "engine-host", "engine-local", "harness", "loop", "memory", "mcp", "packs", "protocol", "provider", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
@@ -36,7 +36,7 @@ PRODUCTION = {
     "memory": ("config", "protocol", "provider", "state"),
     "loop": ("kernel", "provider", "workspace"),
     "verification": ("kernel", "protocol", "state", "tools", "workspace"),
-    "tools": ("hooks", "kernel", "memory", "protocol", "provider", "state", "workspace"),
+    "tools": ("kernel", "memory", "protocol", "provider", "state", "workspace"),
     "mcp": ("config", "connector", "protocol", "state", "tools", "workspace"),
     "connector": ("config", "protocol", "state", "tools"),
     "device-hosts": ("config", "protocol", "provider", "state", "tools"),
@@ -52,7 +52,7 @@ PRODUCTION = {
     "eval-runner": ("app-server", "config", "protocol", "provider", "state", "tools"),
     "cli": ("app-server", "client", "config", "connector", "engine-local", "eval-runner", "mcp", "memory", "ops", "protocol", "provider", "state", "tools", "workspace"),
 }
-TEST_ONLY = {"loop": ("state", "tools"), "eval-runner": ("memory",)}
+TEST_ONLY = {"hooks": ("state",), "loop": ("state", "tools"), "eval-runner": ("memory",)}
 errors: list[str] = []
 GRAPH_DOCS = ("docs/architecture.md", "docs/architecture.zh.md")
 GRAPH_START, GRAPH_END = "<!-- crate-graph:start -->", "<!-- crate-graph:end -->"

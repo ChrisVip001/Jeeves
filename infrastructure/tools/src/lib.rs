@@ -33,6 +33,7 @@ pub mod fs;
 pub mod fs_write;
 mod gateway;
 pub mod handlers;
+pub mod hooks;
 pub mod jobs;
 pub mod memory_admin;
 pub mod memory_tool;
@@ -57,10 +58,6 @@ mod write_target;
 #[cfg(test)]
 #[path = "tools_tests.rs"]
 mod tools_tests;
-
-#[cfg(test)]
-#[path = "hooks_tests.rs"]
-mod hooks_tests;
 
 #[cfg(test)]
 #[path = "exec_tests.rs"]
@@ -258,16 +255,16 @@ pub struct ToolRegistry {
     browser_view_only: bool,
     /// The owner's lifecycle hooks (`<home>/hooks.json`). Copied with the registry, so every
     /// view and every subagent table fires the same set. `None` = no hooks installed.
-    hooks: Option<Arc<jeeves_hooks::Hooks>>,
+    hooks: Option<Arc<dyn hooks::ToolHooks>>,
 }
 
 impl ToolRegistry {
     /// Install the owner's lifecycle hooks for this registry and every copy made after it.
-    pub fn set_hooks(&mut self, hooks: Arc<jeeves_hooks::Hooks>) {
+    pub fn set_hooks(&mut self, hooks: Arc<dyn hooks::ToolHooks>) {
         self.hooks = Some(hooks);
     }
     /// The installed lifecycle hooks, for the events that fire outside a tool call.
-    pub fn hooks(&self) -> Option<&Arc<jeeves_hooks::Hooks>> {
+    pub fn hooks(&self) -> Option<&Arc<dyn hooks::ToolHooks>> {
         self.hooks.as_ref()
     }
     pub fn set_execution_policy(&mut self, policy: Arc<dyn permissions::ExecutionPolicy>) {
@@ -674,13 +671,13 @@ impl ToolRegistry {
 
         let mut notes = Vec::new();
         if let Some(hooks) = &self.hooks {
-            let decided = hooks.pre_tool_use(&hook_scope(&ctx), name, &args).await;
-            if let Some(reason) = decided.blocked() {
+            let decided = hooks.before_call(&ctx, name, &args).await;
+            if let Some(reason) = decided.blocked {
                 return ToolOutput::failure(format!(
                     "Error: a lifecycle hook blocked {name}: {reason}"
                 ));
             }
-            notes.extend(decided.context());
+            notes = decided.notes;
             if let Some(rewritten) = decided.input {
                 if let Some(Some(validator)) = self.validators.get(name)
                     && let Err(why) = describe_violations(validator, &rewritten)
@@ -709,16 +706,15 @@ impl ToolRegistry {
             .map(ToString::to_string)
             .unwrap_or_default();
         calibration::observe(name, &args, outcome.is_ok(), &error);
-        if let (Some(hooks), Some(hook_ctx)) = (&self.hooks, hook_ctx) {
-            let reported = outcome.as_deref().map_err(|_| error.as_str());
-            let decided = hooks
-                .post_tool_use(&hook_scope(&hook_ctx), name, &args, reported)
-                .await;
-            if let Some(reason) = decided.blocked() {
-                notes.push(format!("A lifecycle hook flagged this result: {reason}"));
+        let appendix = match (&self.hooks, hook_ctx) {
+            (Some(hooks), Some(hook_ctx)) => {
+                let reported = outcome.as_deref().map_err(|_| error.as_str());
+                hooks
+                    .after_call(&hook_ctx, name, &args, reported, notes)
+                    .await
             }
-            notes.extend(decided.context());
-        }
+            _ => None,
+        };
         let output = match outcome {
             Ok(text) => ToolOutput::success(text),
             Err(_) => ToolOutput::failure(match calibration::hint(name, &args) {
@@ -726,33 +722,14 @@ impl ToolRegistry {
                 None => format!("Error: {name} failed: {error}"),
             }),
         };
-        with_hook_notes(output, &notes)
+        match appendix {
+            Some(appendix) => ToolOutput {
+                text: output.text + &appendix,
+                ..output
+            },
+            None => output,
+        }
     }
-}
-
-/// Where a tool call happened, as lifecycle hooks see it.
-pub fn hook_scope(ctx: &ToolCtx) -> jeeves_hooks::Scope<'_> {
-    jeeves_hooks::Scope {
-        session_id: &ctx.session_id,
-        cwd: ctx.worktree.as_deref().or(ctx.cwd.as_deref()),
-        task_run_id: ctx.task_run_id.as_deref(),
-        invocation_id: ctx.invocation_id.as_deref(),
-        agent_id: ctx
-            .session_id
-            .starts_with(subagent::SESSION_PREFIX)
-            .then_some(ctx.session_id.as_str()),
-    }
-}
-
-/// Append what lifecycle hooks added to a tool result, marked as theirs.
-fn with_hook_notes(mut output: ToolOutput, notes: &[String]) -> ToolOutput {
-    if notes.is_empty() {
-        return output;
-    }
-    output.text.push_str("\n\n<hook-context>\n");
-    output.text.push_str(&notes.join("\n"));
-    output.text.push_str("\n</hook-context>");
-    output
 }
 
 /// Validate a JSON value against a schema; the error is the model-facing sentence (`Ok(())` if valid).

@@ -1646,7 +1646,10 @@ dependencies = [
 name = "jeeves-hooks"
 version = "0.18.0"
 dependencies = [
+ "anyhow",
  "futures-util",
+ "jeeves-state",
+ "jeeves-tools",
  "regex",
  "reqwest",
  "serde",
@@ -1875,7 +1878,6 @@ dependencies = [
  "cap-fs-ext",
  "cap-std",
  "chrono",
- "jeeves-hooks",
  "jeeves-kernel",
  "jeeves-memory",
  "jeeves-protocol",

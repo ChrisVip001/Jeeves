@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
-use crate::{Tool, ToolCtx, ToolRegistry};
+use jeeves_tools::{Tool, ToolCtx, ToolRegistry};
 
 fn ctx(home: &std::path::Path) -> ToolCtx {
     let runtime = tokio::runtime::Handle::current();
@@ -25,7 +25,7 @@ fn ctx(home: &std::path::Path) -> ToolCtx {
         approval: None,
         jobs: None,
         computer_use: None,
-        turn_limits: Arc::new(crate::web::TurnLimits::default()),
+        turn_limits: Arc::new(jeeves_tools::web::TurnLimits::default()),
         session_id: "test".into(),
         facts: jeeves_state::Facts::new(pool.clone()),
         episodes: jeeves_state::Episodes::new(pool.clone()),
@@ -62,11 +62,11 @@ fn hooked(
     config: Value,
     fail: bool,
 ) -> (ToolRegistry, Arc<Mutex<Vec<Value>>>) {
-    std::fs::write(home.join(jeeves_hooks::FILE), config.to_string()).unwrap();
+    std::fs::write(home.join(crate::FILE), config.to_string()).unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mut registry = ToolRegistry::new();
-    registry.register_with_effect(recorder(seen.clone(), fail), crate::ToolEffect::Read);
-    registry.set_hooks(Arc::new(jeeves_hooks::Hooks::load(home).unwrap()));
+    registry.register_with_effect(recorder(seen.clone(), fail), jeeves_tools::ToolEffect::Read);
+    registry.set_hooks(Arc::new(crate::Hooks::load(home).unwrap()));
     (registry, seen)
 }
 

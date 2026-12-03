@@ -96,7 +96,7 @@ async fn run_child(
             .map(jeeves_provider::tokens::estimate_text)
             .unwrap_or(0)
         + jeeves_provider::tokens::estimate_tools(&tools.schemas());
-    let stop = crate::hooks::stop_hook(tools, &ctx);
+    let stop = jeeves_hooks::stop_hook(tools, &ctx);
     let turn = jeeves_loop::Turn {
         system_prefix: prompt.system_prefix,
         client: resolved.client.as_ref(),
@@ -245,7 +245,7 @@ impl SubagentRunner for Delegated {
                 catalog.output_ceiling(&resolved.provider_id, &resolved.model, settings.max_tokens);
 
             let task =
-                crate::hooks::subagent_start(&child_tools, &parent, &child_session, task).await;
+                jeeves_hooks::subagent_start(&child_tools, &parent, &child_session, task).await;
             let result = run_child(
                 &resolved,
                 &child_tools,
