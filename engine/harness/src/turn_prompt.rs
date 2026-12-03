@@ -82,14 +82,6 @@ pub const CONVERSATION_RULES: &str = "Conversation grounding:
 - In history, [tools used: …] lines record calls from earlier turns. Present a result as current only if a call in this turn returned it, and attribute earlier results to the earlier turn. A call that failed without changing anything may be retried; ask again for a denied approval only when the user asks again; when an earlier partial effect is unknown, check it first. When the user asks you to act now, the work stays in this conversation, you have the tool and the target is clear, make the call; the Runtime asks for any approval it needs. If you do not make the call, say it was not run.
 - Respect requests to just listen. Do not present inferred diagnoses or causes of feelings as facts, claim human feelings, or promise continuous availability.";
 
-pub const WEB_LOOKUP_RULES: &str = concat!(
-    "\n\nPublic web lookup: use search_web before answering a question that depends on current or ",
-    "external facts, even when phrased as advice. Keep private details out of queries. A search ",
-    "excerpt is a lead; read the source before relying on it. State a fact only if a source read in this ",
-    "turn supports it, and never combine facts from separate records into one claim. Keep the user's hard ",
-    "constraints. If the evidence is insufficient, say what is missing instead of guessing.",
-);
-
 /// Does this model get the thin soul?
 ///
 /// `auto` treats the hosted vendors as strong and the local ones (ollama / LM Studio) as
@@ -223,10 +215,7 @@ pub fn capability_note(
         missing.join("\n")
     );
     if !settings.exec_enabled {
-        note.push_str(
-            "\nSearching is not on that list: `glob` finds files by name and `grep` finds lines \
-             by content, and neither needs a shell.",
-        );
+        note.push_str("\nFile-name and text searches do not require a shell.");
     }
     if let Some(vault) = vault {
         note.push_str("\n\n");
@@ -250,7 +239,7 @@ fn vault_note(settings: &jeeves_config::Settings) -> Option<String> {
         .map(|n| format!("${}{n}", jeeves_config::vault::ENV_PREFIX))
         .collect();
     Some(format!(
-        "Stored credentials the owner lets commands use: {}. Reference them as environment variables inside run_command (e.g. `curl -H \"Authorization: Bearer $JEEVES_SECRET_NAME\" ...`). You cannot read their values and must never try to print them; the output is scrubbed.",
+        "Stored credentials the owner lets commands use: {}. Reference them as environment variables in authorized shell commands (e.g. `curl -H \"Authorization: Bearer $JEEVES_SECRET_NAME\" ...`). You cannot read their values and must never try to print them; the output is scrubbed.",
         vars.join(", ")
     ))
 }
@@ -306,16 +295,14 @@ pub fn build_system(parts_in: PromptParts<'_>) -> SystemPrompt {
     if let Some(index) = memory_index
         && !index.trim().is_empty()
     {
-        parts.push(format!(
-            "\nMemory library (catalog only — call read_page(kind=memory) for a page):\n{index}"
-        ));
+        parts.push(format!("\nMemory library (catalog):\n{index}"));
     }
     if let Some(index) = skill_index
         && !index.trim().is_empty()
     {
         parts.push(format!(
-                "\nSkills (catalog only — call read_page(kind=skill) for a body when one fits):\n{index}"
-            ));
+            "\nSkills (catalog of available procedures):\n{index}"
+        ));
     }
     if !skills.is_empty() {
         parts.push(format!("\nRelevant skill instructions:\n{skills}"));

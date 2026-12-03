@@ -15,6 +15,7 @@ import signal
 import socket
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from research_sandbox import ResearchSandbox
@@ -135,11 +136,15 @@ class _Socket:
 
 def run_jeeves(
     task: str, work: Path, scratch: Path, model: Model, timeout: float,
-    binary: str = "jeeves", tool_policy: str = "eager",
+    binary: str = "jeeves", tool_policy: str | None = None,
     acceptance_socket: Path | None = None, foreground_timeout: int | None = None,
+    soul: Path | None = None, setup_rpc: Callable[[_Socket, float], None] | None = None,
+    public_dns: bool = False,
 ) -> RunResult:
     home = scratch / "jeeves-home"
     home.mkdir(parents=True, exist_ok=True)
+    if soul is not None:
+        (home / "SOUL.md").write_bytes(soul.read_bytes())
     (home / "models-catalog.json").write_text(
         json.dumps(
             [
@@ -178,9 +183,12 @@ def run_jeeves(
             "JEEVES_EXEC": "1",
             "JEEVES_APPROVAL": "on-request",
             "JEEVES_EXEC_TIMEOUT": "300",
-            "JEEVES_TOOL_POLICY": tool_policy,
         },
     )
+    if public_dns:
+        env["JEEVES_WEB_PUBLIC_DNS"] = "1"
+    if tool_policy is not None:
+        env["JEEVES_TOOL_POLICY"] = tool_policy
     result = RunResult()
     if acceptance_socket is not None:
         env["JEEVES_ACCEPTANCE_SOCKET"] = str(acceptance_socket)
@@ -194,7 +202,7 @@ def run_jeeves(
         )
         try:
             conn = _connect(home / "runtime.sock", proc, min(deadline, time.monotonic() + 60))
-            _jeeves_turn(conn, task, work, deadline, result, scoped=model.sandbox is not None)
+            _jeeves_turn(conn, task, work, deadline, result, scoped=model.sandbox is not None, setup_rpc=setup_rpc)
         except TimeoutError:
             result.exit = "timeout"
         except Exception as error:
@@ -217,13 +225,18 @@ def _connect(path: Path, proc: subprocess.Popen, deadline: float) -> _Socket:
     raise RuntimeError("jeeves runtime did not open runtime.sock within 60s")
 
 
-def _jeeves_turn(conn: _Socket, task: str, work: Path, deadline: float, result: RunResult, scoped: bool) -> None:
+def _jeeves_turn(
+    conn: _Socket, task: str, work: Path, deadline: float, result: RunResult,
+    scoped: bool, setup_rpc: Callable[[_Socket, float], None] | None = None,
+) -> None:
     conn.call(
         "session/capabilities",
         {"platform": "cli", "transport": "unix-socket", "clientVersion": "cross-agent-bench", "features": ["approval"]},
         deadline,
     )
     conn.call("session/main", {}, deadline)
+    if setup_rpc is not None:
+        setup_rpc(conn, deadline)
     request = "bench-" + secrets.token_hex(6)
     own_turn = f"interaction-turn-{request}"
     params = {"sessionId": "jeeves-main", "message": task, "cwd": str(work), "stream": False, "requestId": request}

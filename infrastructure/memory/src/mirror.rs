@@ -72,7 +72,7 @@ pub async fn mirror_facts(facts: &Facts, bundle: &Bundle) -> Result<MirrorReport
 
 /// Build the prompt catalog from eligible pages at read time, never from a stale index.
 pub async fn recall_catalog(facts: &Facts, bundle: &Bundle) -> Result<String> {
-    let mut out = String::from("# Memory catalog\n\n");
+    let mut out = String::new();
     for page in bundle.pages()? {
         if page_is_current(facts, &page).await? {
             out.push_str(&format!(

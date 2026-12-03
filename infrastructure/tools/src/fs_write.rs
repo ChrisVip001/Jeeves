@@ -3,7 +3,7 @@
 //!
 //! **Off by default** (`JEEVES_WRITE=1` registers them; off, the model can't even see the names).
 //! The trust boundary is `crate::roots` — the chosen workspace plus
-//! `JEEVES_EXEC_WRITABLE_ROOTS`, **the same definition the exec sandbox uses**. There is no
+//! configured extra roots and system temporary directories in ordinary turns. There is no
 //! process sandbox here (the write happens in-process), so the containment check is the hard
 //! gate: outside the roots is refused before approval is ever consulted — approval only ever
 //! unlocks a write that is already inside the boundary, never one outside it.
@@ -60,7 +60,7 @@ pub struct WritePolicy {
     /// same cell at startup, and a fresh yes is pushed here at once — an approval that only takes
     /// effect after a restart is not what the click promised.
     ///
-    /// This **never widens the boundary**: `contained` still runs first, so an approved directory
+    /// This **never widens the boundary**: binding the write target runs first, so an approved directory
     /// outside the writable roots unlocks nothing.
     pub approved_dirs: Arc<Mutex<Vec<PathBuf>>>,
 }
@@ -68,29 +68,6 @@ pub struct WritePolicy {
 /// **The single containment rule** — see `jeeves_state::workspace`. Re-exported here so the write
 /// tools and the task verifier cannot drift into two different definitions of "inside".
 pub use jeeves_workspace::inside_workspace;
-
-/// The hard gate: `path` (after symlink resolution) must land inside one of `roots`.
-/// Not configurable, not negotiable — approval is never consulted for an outside path.
-fn contained(path: &Path, roots: &[PathBuf]) -> Result<(), String> {
-    if roots.is_empty() {
-        return Err(
-            "No working directory has been chosen yet: pick a folder in the cockpit first — the working directory is the only writable scope.".to_string(),
-        );
-    }
-    for root in roots {
-        if inside_workspace(path, root).is_ok() {
-            return Ok(());
-        }
-    }
-    let listed = roots
-        .iter()
-        .map(|r| r.display().to_string())
-        .collect::<Vec<_>>()
-        .join(", ");
-    Err(format!(
-        "{path:?} is outside the writable scope ({listed}). write_file / edit may only write files in these directories; to widen it, have the user add the directory to JEEVES_EXEC_WRITABLE_ROOTS, or pick it as the working directory."
-    ))
-}
 
 /// Already covered by a directory someone said yes to ("always allow in this session" / "remember this one")?
 ///
@@ -110,12 +87,14 @@ pub(crate) async fn pass_write_gate(
     path: &Path,
     preview: &str,
     policy: &WritePolicy,
-    roots: &[PathBuf],
+    mounts: &[crate::roots::WriteMount],
+    unlink: bool,
     approval: Option<Arc<dyn ApprovalBroker>>,
-) -> Result<(), String> {
-    contained(path, roots)?;
+) -> Result<crate::write_target::WriteTarget, String> {
+    let target =
+        crate::write_target::WriteTarget::bind(path, mounts, unlink).map_err(|e| e.to_string())?;
     if covered_by_approval(policy, path) || !policy.approval {
-        return Ok(());
+        return Ok(target);
     }
     let Some(broker) = approval else {
         return Err(
@@ -137,7 +116,7 @@ pub(crate) async fn pass_write_gate(
     };
     let outcome = broker.request(request).await;
     if outcome.approved() {
-        Ok(())
+        Ok(target)
     } else {
         Err(outcome.refusal("write"))
     }
@@ -155,12 +134,12 @@ pub(crate) async fn admit(
     path: &Path,
     shown: &str,
     policy: &WritePolicy,
-) -> Result<(), String> {
+) -> Result<crate::write_target::WriteTarget> {
     let approval = ctx.approval.clone();
-    let roots = crate::roots::workspace_roots(ctx, &policy.extra_roots).workspaces;
-    pass_write_gate(tool, path, shown, policy, &roots, approval)
+    let mounts = crate::roots::file_mounts(ctx, &policy.extra_roots);
+    pass_write_gate(tool, path, shown, policy, &mounts, false, approval)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(anyhow::Error::msg)
 }
 
 /// Shared checks for content the model hands us: no NUL bytes (binary in a text tool),
@@ -210,20 +189,7 @@ pub(crate) fn render_change(old: Option<&str>, new: &str) -> String {
     };
     let (old_lines, new_lines): (Vec<&str>, Vec<&str>) =
         (old.lines().collect(), new.lines().collect());
-    let mut prefix = 0;
-    while prefix < old_lines.len()
-        && prefix < new_lines.len()
-        && old_lines[prefix] == new_lines[prefix]
-    {
-        prefix += 1;
-    }
-    let mut suffix = 0;
-    while suffix < old_lines.len() - prefix
-        && suffix < new_lines.len() - prefix
-        && old_lines[old_lines.len() - 1 - suffix] == new_lines[new_lines.len() - 1 - suffix]
-    {
-        suffix += 1;
-    }
+    let (prefix, suffix) = common_edges(&old_lines, &new_lines);
     let removed = &old_lines[prefix..old_lines.len() - suffix];
     let added = &new_lines[prefix..new_lines.len() - suffix];
     if removed.is_empty() && added.is_empty() {
@@ -262,18 +228,46 @@ pub(crate) fn render_change(old: Option<&str>, new: &str) -> String {
     out
 }
 
+fn common_edges<T: PartialEq>(old: &[T], new: &[T]) -> (usize, usize) {
+    let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let suffix = old[prefix..]
+        .iter()
+        .rev()
+        .zip(new[prefix..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    (prefix, suffix)
+}
+
+fn write_summary(old: Option<&str>, new: &str) -> String {
+    let Some(old) = old else {
+        return format!("(new, {} lines)", new.lines().count());
+    };
+    let old: Vec<_> = old.split_inclusive('\n').collect();
+    let new: Vec<_> = new.split_inclusive('\n').collect();
+    let (prefix, suffix) = common_edges(&old, &new);
+    format!(
+        "(was {} lines; changed span @@ -{},{} +{},{} @@)",
+        old.len(),
+        prefix + 1,
+        old.len() - prefix - suffix,
+        prefix + 1,
+        new.len() - prefix - suffix
+    )
+}
+
 /// The `write_file` registered into the tool table. Only registered when `JEEVES_WRITE=1`.
 pub fn write_file(policy: WritePolicy) -> Tool {
     let policy = Arc::new(policy);
     Tool {
         name: "write_file".to_string(),
-        description: "Write a whole piece of text into a file (overwriting it). It may only write inside the working directory and the directories listed in JEEVES_EXEC_WRITABLE_ROOTS; anything else is refused. To change a small stretch of an existing file, use edit (cheaper in tokens)."
+        description: "Create or replace a UTF-8 file. For changes to existing files prefer edit or apply_patch. Writes share the shell’s writable roots."
             .to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "The target file path. ~ is expanded; a missing parent directory is created."},
-                "content": {"type": "string", "description": "The full text to write (UTF-8, 1MB at most, replacing the file)."}
+                "path": {"type": "string", "description": "File path. Missing parent directories are created."},
+                "content": {"type": "string", "description": "Full replacement text, up to 1 MB."}
             },
             "required": ["path", "content"]
         }),
@@ -287,25 +281,11 @@ pub fn write_file(policy: WritePolicy) -> Tool {
                 crate::file_seen::check(&ctx.session_id, &path, &raw)
                     .map_err(|why| anyhow!("{why}"))?;
 
-                if let Err(why) = admit(
-                    &ctx,
-                    "write_file",
-                    &path,
-                    &raw,
-                    &policy,
-                )
-                .await
-                {
-                    return Err(anyhow::anyhow!("{why}"));
-                }
+                let target = admit(&ctx, "write_file", &path, &raw, &policy).await?;
 
                 let old = if path.is_file() {
                     Some(read_text(&path)?)
                 } else {
-                    if let Some(parent) = path.parent() {
-                        std::fs::create_dir_all(parent)
-                            .map_err(|e| anyhow!("Could not create the parent directory {parent:?}: {e}"))?;
-                    }
                     None
                 };
                 if old.as_deref() == Some(content.as_str()) {
@@ -316,17 +296,13 @@ pub fn write_file(policy: WritePolicy) -> Tool {
                     ));
                 }
 
-                std::fs::write(&path, &content).map_err(|e| anyhow!("Could not write {path:?}: {e}"))?;
+                target.write(&content).map_err(|e| anyhow!("Could not write {path:?}: {e}"))?;
                 crate::file_seen::record(&ctx.session_id, &path);
-                let was = old
-                    .as_ref()
-                    .map(|o| format!("(was {} lines)", o.lines().count().max(1)))
-                    .unwrap_or_default();
                 Ok(format!(
-                    "Wrote {path:?}: {} lines / {} bytes{was}\n{}",
-                    content.lines().count().max(1),
+                    "Wrote {path:?}: {} lines / {} bytes {}",
+                    content.lines().count(),
                     content.len(),
-                    render_change(old.as_deref(), &content)
+                    write_summary(old.as_deref(), &content)
                 ))
             })
         }),
@@ -338,14 +314,14 @@ pub fn edit(policy: WritePolicy) -> Tool {
     let policy = Arc::new(policy);
     Tool {
         name: "edit".to_string(),
-        description: "Replace one stretch of a file with another (old_string must appear exactly once in the file: zero or several occurrences are both refused — include a few surrounding lines to make it unique). Copy old_string from read_file without the line-number prefix; differences in line endings, typographic quotes, dashes and trailing whitespace are tolerated and reported, indentation is not. It may only change text files inside the working directory and the directories listed in JEEVES_EXEC_WRITABLE_ROOTS."
+        description: "Replace one unique stretch of existing text. Copy it without read_file line numbers; preserve indentation. Include context to disambiguate."
             .to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "The file to edit (it must already exist). ~ is expanded."},
-                "old_string": {"type": "string", "description": "The text to be replaced; it must appear exactly once and match the file including indentation."},
-                "new_string": {"type": "string", "description": "The replacement text (identical to old_string means no change, and is refused)."}
+                "path": {"type": "string", "description": "Existing file."},
+                "old_string": {"type": "string", "description": "Text to match once."},
+                "new_string": {"type": "string", "description": "Replacement text."}
             },
             "required": ["path", "old_string", "new_string"]
         }),
@@ -371,17 +347,7 @@ pub fn edit(policy: WritePolicy) -> Tool {
                 crate::file_seen::check(&ctx.session_id, &path, &raw)
                     .map_err(|why| anyhow!("{why}"))?;
 
-                if let Err(why) = admit(
-                    &ctx,
-                    "edit",
-                    &path,
-                    &raw,
-                    &policy,
-                )
-                .await
-                {
-                    return Err(anyhow::anyhow!("{why}"));
-                }
+                let target = admit(&ctx, "edit", &path, &raw, &policy).await?;
 
                 let old = read_text(&path)?;
                 let (range, tier) = match locate(&old, &old_string) {
@@ -409,7 +375,7 @@ pub fn edit(policy: WritePolicy) -> Tool {
                         "The matched text already equals new_string — there is nothing to change."
                     ));
                 }
-                std::fs::write(&path, &new_content)
+                target.write(&new_content)
                     .map_err(|e| anyhow!("Could not write {path:?}: {e}"))?;
                 crate::file_seen::record(&ctx.session_id, &path);
                 let note = tier.note().map_or(String::new(), |note| format!(" ({note})"));

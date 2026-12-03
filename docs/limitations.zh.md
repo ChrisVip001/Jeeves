@@ -190,7 +190,7 @@
   → `infrastructure/state/src/facts.rs`（`KINDS`）
 * **刻意** — 临时性表述的过滤是标记词表，不是分类器，遇到不寻常的措辞会漏。
   → `infrastructure/memory/src/consolidation.rs`（`TEMPORARY_MARKERS`）
-* **刻意** — Skill 发现是词法的：ASCII 单词加相邻汉字对，至少两处不同的重合。它不懂同义词；skill 目录仍然留给模型做语义选择。
+* **刻意** — 自然语言的技能选择取决于模型和目录预算内的描述。用户用 `$name` 可以直接选用已安装的技能。
   → `infrastructure/memory/src/skills.rs`
 * **刻意** — 数据库来源的记忆页面在召回时与当前持久事实核对；来源缺失、被更正或带时间边界，整页退出，原始文件仍留在磁盘上。
   有效期针对事实，不针对情景或检查点（[约定](protocol.zh.md#记忆有效期与提炼来源)）。

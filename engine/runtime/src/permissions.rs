@@ -102,10 +102,10 @@ impl Policies {
     pub fn note(&self, session: &str) -> &'static str {
         match self.snapshot(session) {
             Ok(Some((PermissionMode::ReadOnly, _))) => {
-                "\nHuman session policy: read-only. Work in this session or its tasks is read-only. The delegate_task subagent tool is unavailable."
+                "\nHuman session policy: read-only. Work in this session or its tasks is read-only. Subagent delegation is disabled."
             }
             Ok(Some((PermissionMode::Standard, _))) => {
-                "\nHuman session policy: standard. Effects require explicit per-operation human approval. The delegate_task subagent tool is unavailable. Approval is not task completion."
+                "\nHuman session policy: standard. Effects require explicit per-operation human approval. Subagent delegation is disabled. Approval is not task completion."
             }
             Ok(Some((PermissionMode::FullAccess, _))) => {
                 "\nHuman session policy: full access within enabled capabilities, allowed roots and sandbox constraints. Do not infer broader authority."

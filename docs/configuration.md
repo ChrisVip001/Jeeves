@@ -261,7 +261,7 @@ points cannot disagree.
 | `JEEVES_SKILL_BODY_TOKENS` | 64 – 8000 |
 | `JEEVES_CONTEXT_WARN_RATIO` | 50 – 99 |
 
-`JEEVES_APPROVAL` must be `never` or `on-request`, `JEEVES_SOUL_MODE` one of `auto` / `thin` / `full`, `JEEVES_TOOL_POLICY` one of `eager` / `deferred` / `coding`. `JEEVES_EXEC_ALLOW` is checked too: at most 64 rules, each non-empty, no newlines,
+`JEEVES_APPROVAL` must be `never` or `on-request`, `JEEVES_SOUL_MODE` one of `auto` / `thin` / `full`, `JEEVES_TOOL_POLICY` one of `deferred` / `eager`. `JEEVES_EXEC_ALLOW` is checked too: at most 64 rules, each non-empty, no newlines,
 at most 200 characters. An **empty** allowlist is valid — it means "allow
 nothing", which is the default.
 
@@ -305,7 +305,7 @@ nothing", which is the default.
 | `JEEVES_SOUL_MODE` | `auto` | `thin` / `full` / `auto`: how much built-in scaffolding wraps `SOUL.md` |
 | `JEEVES_SKILL_INDEX_TOKENS` | `200` | cap on the always-present skill catalog (name plus one line each) |
 | `JEEVES_SKILL_BODY_TOKENS` | `1200` | cap on one selected skill's body; beyond it, `read_page` returns the rest |
-| `JEEVES_TOOL_POLICY` | `eager` | `deferred` starts with a small general-purpose set. `coding` starts an owner conversation in a local workspace with enabled file, search, and command tools. `find_tools` opens other enabled tools for that session. Calls use the existing authorization and approval rules. |
+| `JEEVES_TOOL_POLICY` | `deferred` | Start with permitted workspace tools, `find_tools`, and explicitly enabled, permitted subagent delegation. The reader accompanies readable catalog entries. Discover other schemas by name or keyword. Set `eager` to include them all from the start. |
 | `JEEVES_CONTEXT_WARN_RATIO` | `85` | percentage of the window at which the meter shows a notice |
 
 The system prompt is two halves: a **stable prefix** (soul plus model identity) and a
@@ -317,11 +317,7 @@ rather than a belief.
 
 `thin` and `full` only decide which built-in text **seeds** `SOUL.md` and which an
 **untouched** default becomes — a soul the user edited is returned as written, in either
-mode. `deferred` never hides a tool a human switched on: `run_command`, `write_file`, `edit`
-and `delegate_task` stay in the table, because a discovery step must not run ahead of
-consent. Activations are per session and in memory: a restart asks the model to search
-again, which is cheap and honest. `find_tools` results are usable from the next model request of
-the same turn.
+mode. Tool activations last for the session in memory and take effect on the next model request.
 
 ## Per-turn tool-result budget
 
@@ -348,7 +344,7 @@ and the context keeps the head and tail — **complete lines only** — plus
 | Variable | Default | Purpose |
 |---|---|---|
 | `JEEVES_EXEC` | `0` | enable the `run_command` tool (off = the model never sees it). A switch saved with `config/write` overrides the variable and applies from the next request |
-| `JEEVES_WRITE` | `0` (`1` in the dashboard) | enable the `write_file` / `edit` / `apply_patch` tools (off = the model never sees them). Writable boundary: **only** this turn's chosen working directory plus `JEEVES_EXEC_WRITABLE_ROOTS`; with no folder chosen nothing can be written |
+| `JEEVES_WRITE` | `0` (`1` in the dashboard) | enable the `write_file` / `edit` / `apply_patch` tools (off = the model never sees them). Writable boundary: the chosen workspace, system temporary directories and configured extra roots in ordinary sessions, or the managed task worktree; with no folder chosen nothing can be written |
 | `JEEVES_DELEGATE` | `0` | enable the `delegate_task` tool (a subagent gets its own context; it cannot delegate again). Also a Settings switch, same override rule |
 | `JEEVES_EXEC_ALLOW` | — | allowlist, comma separated, trailing `*` wildcards (`cargo test,git status,ls *`); a `*` rule covers plain arguments only, never `;`, `&&`, pipes, redirects or `$(...)`. Empty = deny everything |
 | `JEEVES_EXEC_TIMEOUT` | `30` | per-command timeout in seconds |

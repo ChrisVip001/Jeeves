@@ -159,7 +159,7 @@ entries with a `[Stopped at …]` note.
 **`find_symbol`** (`symbol`, `path`) finds exact declaration names; **`repo_map`** (`path`) lists declarations. Both build an ephemeral SQLite FTS5 index from common source extensions, with the same walk and match limits as `grep`, plus a 32 MiB source budget and 30,000 declaration cap. Rebuilding per call reflects uncommitted edits without writing repository files. This is not a syntax parser: declarations can be missed or misidentified.
 
 **Writable scope** (`roots.rs`, one definition shared by the write tools and the `run_command` sandbox): the turn's working
-directory plus `JEEVES_EXEC_WRITABLE_ROOTS`. `<home>` is not a root. Extra roots are dropped when they are the disk root, `<home>`, an ancestor of
+directory, system temporary directories and `JEEVES_EXEC_WRITABLE_ROOTS`. Isolated worktrees omit temporary and extra roots. Temporary access excludes the subtree containing the Runtime home. File mutations bind the authorized root before approval and open the destination relative to it. `<home>` is not a root. Extra roots are dropped when they are the disk root, `<home>`, an ancestor of
 `<home>`, or inside a `HOME_CONTROL` entry (`settings.json`, `hooks.json`, `mcp.json`, `models.json`, `secrets.json`,
 `connectors.json`, `state.db`, `skills`, `memory`, …); the chosen working directory is honored even if it is `<home>`, except the disk root.
 
@@ -168,7 +168,7 @@ before any approval; with no working directory chosen nothing is writable. Only 
 asks once unless its directory was already approved (`write_approved_dirs`, persisted as `JEEVES_WRITE_ALLOW_DIRS`); approval cannot unlock
 an out-of-scope path.
 
-- **`write_file`** (`path`, `content`): replaces the file, creates parent directories, at most 1 000 000 bytes, no NUL bytes; identical content reports "nothing was written".
+- **`write_file`** (`path`, `content`): replaces the file, creates parent directories, at most 1 000 000 bytes, no NUL bytes; identical content reports "nothing was written". Replacements return line and byte counts and the enclosing changed line span. Use `edit` or `apply_patch` for localized changes.
 - **`edit`** (`path`, `old_string`, `new_string`): `old_string` must occur exactly once; zero or several matches are refused. Matching runs in tiers and stops at the first that finds anything: exact bytes; then with CRLF, typographic quotes, dashes and special spaces folded to ASCII; then whole lines with trailing whitespace ignored. Indentation is never ignored. A tolerant match is named in the result, and an LF replacement written into a CRLF region takes CRLF. On a miss the error either says `new_string` is already in the file or shows up to 12 numbered lines of the stretch most `old_string` lines agree on (`edit_match.rs`). The result is a change hunk (3 lines of context, at most 40 lines).
 - **`apply_patch`** (`patch`, at most 512 KB): `*** Begin Patch` format with `Update File` / `Add File` / `Delete File`; context and removed lines match exactly first, then with `edit`'s per-line tolerance; all hunks are resolved in memory first and nothing is written unless every one matches; `Add File` refuses an existing file; unknown section headers are refused.
 - **Stale-file check** (`file_seen.rs`): `read_file` and the three write tools note each file's modification time, size and (up to 8 MiB) content digest per session. Before `edit`, `write_file` or `apply_patch` changes an existing file, a mismatch with that note (an editor, a person or a formatter wrote it since) refuses the write before any approval is asked and tells the model to read the file again. A new timestamp on identical bytes is not a change. A file the session never read or wrote has no note and stays writable.
@@ -194,8 +194,9 @@ Foreground commands and background jobs start in the resolved working directory,
 
 Execution: stdin is null, stdout and stderr are read concurrently under `JEEVES_EXEC_TIMEOUT` (default 30 s, 1–3600), stdout is streamed as deltas to an observer when one is watching.
 Foreground commands also use the [foreground ceiling](../configuration.md).
+The sandbox runs Bash with `pipefail`. A failing pipeline stage remains visible even when the last stage only formats output. Commands can explicitly handle an expected failure.
 The result includes the exit code and stdout. A non-zero exit marks the call failed. Non-empty stderr appears under `--- stderr ---`.
-A timeout kills the process group and includes the stdout and stderr captured so far, clearly marked as partial and scrubbed of vault values. With the network cut (the default) its effects can only be in the writable roots, which the model can inspect, so it is an ordinary failed result (`Error: The command exceeded N seconds and was killed …`, with a hint to inspect the files and to use `background=true` for long runs) and the turn continues.
+A timeout kills the process group and includes the stdout and stderr captured so far, clearly marked as partial and scrubbed of vault values. With the network cut (the default) its effects can only be in the writable roots, which the model can inspect, so it is an ordinary failed result (`Error: The command exceeded N seconds and was killed …`, with a hint to inspect partial effects, reduce the sample for measurements and use a background job when the full operation must finish) and the turn continues.
 With `JEEVES_EXEC_NETWORK=1`, a timeout, and in every case an unreadable pipe or missing exit code, returns `Error: … outcome is unknown. Reconcile any committed effects …` and notifies the host (`on_uncertain`), which stops the round for reconciliation.
 Output over 8000 characters is replaced by a stub of whole head and tail lines; the full text is first written to
 `<home>/spill/<date>/command-<time>-<pid>.txt` and the stub names the path. A failed spill leaves the stub without a path.
@@ -209,7 +210,7 @@ A foreground command can set `final_check: true` when only verification remains.
 The registry (`engine/runtime/src/jobs.rs`, backed by the state database) keeps a 64 KiB ring of output per job.
 
 The `job` tool: `action=output` (`id`, `cursor`, `wait`), `action=list`, `action=kill` (`id`). Reads continue from an absolute `cursor`; when the ring
-overflowed the reply says how many bytes were dropped; `wait=true` waits at most 20 s and then reports the job as still running.
+overflowed the reply says how many bytes were dropped. With `wait=true`, the Runtime waits for settlement up to the effective foreground command deadline. A wait can be interrupted.
 Only the session that started a job can read, list or stop it; another session sees no such job. Output is scrubbed of vault values.
 These controls remain available while the process holds the workspace lease. Other workspace mutations wait for the job to settle.
 When a job ends, the ring's contents are written to `<home>/outbox/jobs/<pid>-<id>.txt`, the exit is logged on stderr, and a notification is sent when a notifier is configured.
@@ -262,10 +263,9 @@ Results come back in the order asked; one failed child does not fail the batch.
 
 ## Deferred loading
 
-`JEEVES_TOOL_POLICY=eager` (default) sends every schema; `deferred` hides all tools not in `ALWAYS_ON` (`lib.rs`: `run_command`, `write_file`, `edit`, `apply_patch`, `delegate_task`, `todo_write`,
-the browser tools, `find_tools`, `memory`, `read_page`, `read_file`, `glob`, `grep` and the scheduling tools) until activated. `find_tools(query)` activates hidden tools whose name or description contains
-any word of the query, and they appear from the next model request. A miss leaves the table unchanged. The policy runs after host registrations when discovery is available. The activation set is per session and held in memory. Hiding a schema changes only what is sent; it grants nothing,
-and the switches and approval still apply. There is no tool that calls another tool by name.
+The default `deferred` policy exposes workspace primitives after host registration and authority checks. Enabling subagents is an explicit choice to delegate, so `delegate_task` is immediately visible wherever the session permits it. A child cannot delegate again. A displayed, readable memory or skill entry also exposes its authorized page reader for this turn. An empty catalog, excluded entry or unrelated child session grants no activation. A view without discovery retains its explicit tools.
+
+`find_tools` lists up to 24 remaining names from this view. Comma-separated exact names open together on the next model request. An unknown member leaves the whole batch unopened. A capability keyword searches the full authorized catalog and opens up to three matches, favoring names over descriptions. Activation persists across turns in the same session. The `eager` policy sends all authorized schemas from the start. Tool-specific instructions travel with the schema on each request.
 
 ## MCP tools
 

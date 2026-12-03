@@ -10,8 +10,7 @@ per-layer implementation tutorial is under `docs/internals/`.
 ## Design principles
 
 1. **Rust owns logic and state.** The agent loop, memory, tools, and the
-   SQLite state store live in Rust; crates are split by responsibility
-   (target: <500 lines per module).
+   SQLite state store live in Rust; crates are split by responsibility.
 2. **The protocol has one definition.** `jeeves-protocol` is the single
    source of truth for the cross-language contract: `ts-rs` emits TypeScript,
    `schemars` emits JSON Schema, and the artifacts are checked in.

@@ -120,9 +120,9 @@ description: Summarize the week and draft the Monday brief
 
 ### How a skill is chosen
 
-Every turn carries a one-line-per-skill catalog (capped by `JEEVES_SKILL_INDEX_TOKENS`); a skill's body enters the prompt only when needed: you name it as `$weekly-review`, its name and description share at least two distinct words with your message (ASCII words of three or more characters, or adjacent Han-character pairs), or the model reads it from the catalog with `read_page` (one body is capped by `JEEVES_SKILL_BODY_TOKENS`). So write the `description` as the trigger. Files a skill references are read only when the model asks. Hits are appended to `<home>/skill-hits.jsonl` and summarized under **Skills** in the dashboard.
+An ordinary conversation shows one catalog line per skill within `JEEVES_SKILL_INDEX_TOKENS`. Describe the outcome in the skill's `description` so the model can choose it from a natural-language request. The model opens the steps through the catalog reader. Naming `$weekly-review` loads its steps immediately, capped at `JEEVES_SKILL_BODY_TOKENS`. Explicit selections and successful model reads appear under **Skills** in the dashboard.
 
-Two optional frontmatter fields set policy: `allow-model-invocation: false` stops a skill from firing on keyword overlap (it loads only when named with `$name`), and `dependencies: a, b` lists skills that must be present, otherwise it does not fire implicitly. `version: 1.2.0` enables updates, and `schedule: 0 8 * * 1` makes the skill a [scheduled job](#8-schedules). Describe the process, never borrow tools: a skill exported to another agent cannot use Jeeves's built-in tools.
+`allow-model-invocation: false` reserves the skill for an explicit `$name`. A missing dependency also prevents the model from opening it on its own. `version: 1.2.0` enables updates, and `schedule: 0 8 * * 1` makes the skill a [scheduled job](#8-schedules). Describe the process, never borrow tools: a skill exported to another agent cannot use Jeeves's built-in tools.
 
 ### Installing, updating and sharing
 

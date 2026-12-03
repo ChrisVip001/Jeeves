@@ -39,7 +39,9 @@ impl Provider for Model {
     fn create(&self, r: CreateRequest) -> Reply<'_> {
         Box::pin(async move {
             self.calls.lock().unwrap().push(r.clone());
-            let is_main = r.tools.iter().any(|t| t.name == "task");
+            let is_main = r.tools.iter().any(|tool| tool.name == "task")
+                || r.system_text()
+                    .is_some_and(|text| text.contains("Deliver the requested result here"));
             let has_result = r.messages.iter().any(|m| {
                 m.content
                     .iter()
@@ -272,8 +274,14 @@ async fn main_chat_keeps_feature_work_in_the_conversation_unless_it_must_persist
     .unwrap();
     let calls = model.calls.lock().unwrap();
     let first = &calls[0];
-    assert!(first.tools.iter().any(|tool| tool.name == "task"));
+    assert!(first.tools.iter().any(|tool| tool.name == "find_tools"));
+    assert!(!first.tools.iter().any(|tool| tool.name == "task"));
     let policy = first.system_text().unwrap();
+    assert!(policy.contains("tidy-folder"), "{policy}");
+    assert!(
+        first.tools.iter().any(|t| t.name == "read_page"),
+        "a catalog entry must be openable on this request"
+    );
     assert!(policy.contains("this includes multi-step work, outside sources and code changes"));
     assert!(policy.contains("only when the work must survive restarts"));
     assert!(!policy.contains("is an assignment"));

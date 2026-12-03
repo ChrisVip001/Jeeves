@@ -60,7 +60,8 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=900, help="seconds per run")
     parser.add_argument("--jobs", type=int, default=1, help="runs in parallel")
     parser.add_argument("--jeeves-bin", default=shutil.which("jeeves") or "jeeves")
-    parser.add_argument("--jeeves-tool-policy", choices=["eager", "deferred", "coding"], default="eager")
+    parser.add_argument("--jeeves-tool-policy", choices=["eager", "deferred"], help="override the Runtime default")
+    parser.add_argument("--jeeves-soul", type=Path, help="seed isolated SOUL.md for persona comparisons")
     parser.add_argument("--jeeves-foreground-timeout", type=int, metavar="SECONDS",
                         help="cap the time a Jeeves foreground tool command can run (1–300)")
     parser.add_argument("--jeeves-acceptance-stop", action="store_true",
@@ -227,6 +228,7 @@ def run_one(task: str, agent: str, repeat: int, model: adapters.Model, args, api
                 kwargs = {
                     "binary": args.jeeves_bin,
                     "tool_policy": args.jeeves_tool_policy,
+                    "soul": args.jeeves_soul,
                     "foreground_timeout": args.jeeves_foreground_timeout,
                 }
                 if args.jeeves_acceptance_stop:
@@ -292,7 +294,8 @@ def summarize(results: list[dict], agents: list[str], tasks: list[str], model, a
     return {
         "model": {"base_url": model.base_url, "model": model.model},
         "suite": args.suite,
-        "jeeves_tool_policy": args.jeeves_tool_policy,
+        "jeeves_tool_policy": args.jeeves_tool_policy or "runtime-default",
+        "jeeves_soul": args.jeeves_soul.name if args.jeeves_soul else "built-in",
         "jeeves_foreground_timeout_seconds": args.jeeves_foreground_timeout,
         "jeeves_acceptance_stop": args.jeeves_acceptance_stop,
         "repeats": args.repeats,

@@ -81,21 +81,21 @@ just desktop-open      # 已运行时回到原窗口
 | `memory` | `action` = save / forget / search / list / update / delete / delete_episode / create_skill |
 | `send_message` | 消息草稿进 outbox，从不真的发送 |
 | `search_web` | 优先 Parallel MCP，有上限地内置兜底；保留来源与相关段落 |
-| `read_page` | 读目录里某一条的全文：记忆库一页或一个技能的完整步骤；默认开 |
+| `read_page` | 直接读取当前目录中的记忆页面或所选技能的完整步骤 |
 | `read_file` | 读文本文件并附行号，可检索和分页读取[授权资料快照](docs/protocol.zh.md#方法一览)；默认开 |
 | `glob` | 列目录，或按文件名模式找文件；默认开 |
 | `grep` | 搜文件内容，返回 `path:line: 文本`；默认开 |
 | `find_symbol` / `repo_map` | 有界 FTS5 代码声明导航；默认开（[详情](docs/internals/04-tools.zh.md#文件读查找写补丁)） |
 | `fetch_url` | 抓取网页：优先 Parallel MCP 提取，本地 HTTP 兜底并校验公开目标 |
-| `job` | 本会话的后台作业持有工作区租约时仍可读、列、停（`action` = output / list / kill）；`JEEVES_EXEC=1` 才有 |
+| `job` | 本会话的后台作业持有工作区租约时仍可查看、等待、列出和停止（`action` = output / list / kill）；`JEEVES_EXEC=1` 才有 |
 | `todo_write` | 维护一张每轮重新注入的待办清单 |
-| `write_file` / `edit` | 写文本文件 / 一次唯一匹配替换（容忍行尾符、引号和行尾空格的差异）；`JEEVES_WRITE=1` 才开，范围限于会话工作目录加 `JEEVES_EXEC_WRITABLE_ROOTS` |
+| `write_file` / `edit` | 写文本文件 / 一次唯一匹配替换（容忍行尾符、引号和行尾空格的差异）；`JEEVES_WRITE=1` 才开，与命令工具共用工作区和临时文件的写入边界 |
 | `apply_patch` | 按补丁跨文件修改，全中才落盘；与 `write_file` 同一范围与审批 |
-| `run_command` | `JEEVES_EXEC=1` 时开放带沙箱和放行表的 shell 命令，可配置[前台时限](docs/configuration.zh.md)，也可作为[最终验证](docs/internals/04-tools.zh.md#run_command) |
+| `run_command` | `JEEVES_EXEC=1` 时开放带沙箱、放行表和 `pipefail` 的 Bash 命令，可配置[前台时限](docs/configuration.zh.md)，也可作为[最终验证](docs/internals/04-tools.zh.md#run_command) |
 | `delegate_task` | 把自成一体的活交给子代理；`JEEVES_DELEGATE=1` 才开 |
 | `browser_observe` / `browser_act` / `browser_batch` | 可选任务浏览器，单次确认、人工接管与有界多步动作；需要安装浏览器组件 |
 | `computer_observe` / `computer_act` | 在人为此任务选定的桌面窗口里观察与操作（[Mac 窗口控制](docs/operations.zh.md#mac-桌面应用)） |
-| `find_tools` | 在延迟加载的工具里搜索，并在本会话里打开命中的工具；默认开 |
+| `find_tools` | 按会话的[工具策略](docs/internals/04-tools.zh.md#延迟加载)发现已授权的工具 |
 | `schedule_job` | 新建或覆盖一个定时任务：名字、五段 cron、一句话；默认开 |
 | `list_schedules` | 列出已声明的任务及其 cron 与提示词；默认开 |
 | `cancel_schedule` | 按名字删掉一个文件声明的任务；默认开 |

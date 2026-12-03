@@ -120,9 +120,9 @@ description: 汇总这一周并起草周一简报
 
 ### 技能怎么被选中
 
-每轮都带一份「一个技能一行」的目录（受 `JEEVES_SKILL_INDEX_TOKENS` 限制）；技能正文只在需要时进入提示：你用 `$weekly-review` 点名，或它的名字加描述与你的消息至少有两个不同的词重合（至少三个字符的 ASCII 词，或相邻的汉字对），或模型看了目录后用 `read_page` 读取（单个正文受 `JEEVES_SKILL_BODY_TOKENS` 限制）。所以把 `description` 写成触发条件。技能引用的文件只在模型要时才读。命中会追加到 `<home>/skill-hits.jsonl`，并在驾驶舱的**技能**下汇总。
+普通会话按 `JEEVES_SKILL_INDEX_TOKENS` 的预算给每个技能一行目录。把技能能达成的结果写进 `description`，模型会结合用户的实际需求选读步骤。用 `$weekly-review` 点名即可直接加载正文，长度受 `JEEVES_SKILL_BODY_TOKENS` 限制。显式点名和模型成功选读都会计入驾驶舱的**技能**统计。
 
-两个可选的 frontmatter 字段设策略：`allow-model-invocation: false` 让技能不因关键词重合而触发（只有用 `$name` 点名才加载），`dependencies: a, b` 列出必须存在的技能，缺了就不会隐式触发。`version: 1.2.0` 开启更新，`schedule: 0 8 * * 1` 让技能本身成为[定时任务](#8-定时)。描述过程，别借工具：导出到别的 agent 后，Jeeves 的内置工具并不存在。
+设置 `allow-model-invocation: false` 后，只有用户用 `$name` 点名才能使用。依赖缺失也会阻止模型自行读取。`version: 1.2.0` 开启更新，`schedule: 0 8 * * 1` 让技能本身成为[定时任务](#8-定时)。描述过程，别借工具：导出到别的 agent 后，Jeeves 的内置工具并不存在。
 
 ### 安装、更新与分发
 

@@ -272,9 +272,7 @@ straight from the file header.
 * **Deliberate** — Temporary-statement filtering is a marker list, not a classifier, and will
   miss unusual phrasing.
   → `infrastructure/memory/src/consolidation.rs` (`TEMPORARY_MARKERS`)
-* **Deliberate** — Skill discovery is lexical: ASCII words and adjacent Han-character pairs,
-  with at least two distinct overlaps. It does not understand synonyms; the skill catalog stays
-  available to the model for semantic selection.
+* **Deliberate** — Natural-language skill selection depends on the model and the descriptions that fit in the catalog budget. An explicit `$name` selects an installed skill directly.
   → `infrastructure/memory/src/skills.rs`
 * **Deliberate** — Database-backed memory pages are checked against current durable facts at
   recall time; a missing, corrected or bounded source excludes the whole page, while raw files

@@ -39,9 +39,7 @@ write approval. A single repair request may replace failed quotations. The repor
 requests and their provider-reported input and output usage separately.
 Evidence coverage requests carry the `[Jeeves evidence coverage]` marker in their trace
 and are included in overall request and token counts.
-The checker and its answers run outside the agent process. Use `--jeeves-tool-policy deferred`
-to exercise general deferred visibility, or `--jeeves-tool-policy coding` for the compact workspace
-tool table. Compare `eager` and `coding` on the same coding tasks with the same model.
+The checker and its answers run outside the agent process. By default Jeeves uses its Runtime tool policy. Use `--jeeves-tool-policy eager` for a full-schema control, or `--jeeves-soul PATH` to seed the same isolated Runtime with a different system persona. Leave the task prompt and checker in place for paired comparisons.
 Use `--jeeves-foreground-timeout SECONDS` to test a shorter foreground command deadline.
 
 Add a task by creating `tasks/<name>/` with `prompt.md`, `check.sh` and usually `files/`.
@@ -66,3 +64,5 @@ Summarize a run directory with:
 ```bash
 python3 evaluation/cross-agent/analyze.py cross-agent-results/<time>
 ```
+
+Run `python3 evaluation/cross-agent/assistant_policy.py --out <new-directory>` with `DEEPSEEK_API_KEY` in the process environment. This paired Jeeves experiment measures public-source research, memory writes, task and schedule lookup, and selecting a skill by meaning. Each policy uses the same binary and fresh Runtime state three times per question. The public case uses the live web. The four local cases check source reads or durable state. Each result records provider tokens, requests, calls and rounds spent only on discovery.

@@ -147,6 +147,11 @@ async fn run_case(case: Case) {
     tools.register(fetch_url_with_primary(Some(adapter)));
     server.host.tools = Arc::new(tools);
     let model = Arc::new(Mock::streaming(vec![
+        Mock::tool_use(
+            "open-search",
+            "find_tools",
+            json!({"query":"search_web, fetch_url"}),
+        ),
         Mock::tool_use("search", "search_web", json!({"query":case.query})),
         Mock::tool_use("fetch", "fetch_url", json!({"url":case.url()})),
         Mock::text(&case.reply()),
@@ -163,7 +168,7 @@ async fn run_case(case: Case) {
     let web: Vec<_> = events
         .iter()
         .filter_map(|event| match event {
-            ServerNotification::ToolCompleted(call) => Some(call),
+            ServerNotification::ToolCompleted(call) if call.tool != "find_tools" => Some(call),
             _ => None,
         })
         .collect();
@@ -173,7 +178,27 @@ async fn run_case(case: Case) {
     assert!(web.iter().all(|call| call.status == ToolStatus::Ok));
     {
         let requests = model.received.lock().unwrap();
-        assert_eq!(requests.len(), 3);
+        assert_eq!(requests.len(), 4);
+        let first = requests[0].system_text().unwrap();
+        for hidden in [
+            "use search_web",
+            "call read_page",
+            "Use task with",
+            "Use recurring_work",
+        ] {
+            assert!(
+                !first.contains(hidden),
+                "instruction for hidden tool: {hidden}"
+            );
+        }
+        let search = requests[1]
+            .tools
+            .iter()
+            .find(|t| t.name == "search_web")
+            .unwrap();
+        assert!(search.description.contains("private details"));
+        assert!(!requests[0].tools.iter().any(|t| t.name == "search_web"));
+        assert!(requests[1].tools.iter().any(|t| t.name == "search_web"));
         assert_eq!(asked(&requests[0]), case.ask);
         let fetch = requests[1]
             .tools
@@ -199,9 +224,9 @@ async fn run_case(case: Case) {
                     if tool_use_id == id && content.contains(text))
                 })
         };
-        assert!(saw(&requests[1], "search", &case.excerpt));
-        assert!(!saw(&requests[1], "search", &case.evidence));
-        assert!(saw(&requests[2], "fetch", &case.evidence));
+        assert!(saw(&requests[2], "search", &case.excerpt));
+        assert!(!saw(&requests[2], "search", &case.evidence));
+        assert!(saw(&requests[3], "fetch", &case.evidence));
     }
     let replies: Vec<_> = events
         .iter()

@@ -181,16 +181,9 @@ and reads optional `schedule` (a cron line; the scheduler turns skills that have
   and a `SKILL.md` directly in a root.
 - Starter skills: `seed_default_skills` (called at runtime start) writes `summarize-document`, `tidy-folder` (from `jeeves-memory/default-skills/`) unless `<home>/skills/.seeded` exists,
   skipping any name already present, then writes the marker.
-- Hot reload: `SkillLoader` compares the modification times of every `SKILL.md` before each use and rescans on change.
-- Triggering (`match_message`): lowercase tokens are ASCII alphanumeric runs of length 3 or more, plus adjacent
-  Han-character bigrams. A skill fires when its name + description tokens overlap the message tokens in at least 2
-  entries; the top 2 by overlap are taken. Skills with `allow-model-invocation: false` or a missing dependency are excluded.
-- `hits_capped(message, body_tokens)` is the single entry point per turn. It extracts `$skill-name` references
-  (explicit loads, which bypass the invocation flag and dependency check), builds `### name\nbody` sections with each
-  body cut at `JEEVES_SKILL_BODY_TOKENS` (default 1200; the tail points to `read_page(kind=skill)`), returns the message with
-  references stripped (only the model's copy; the persisted history keeps the original), and a hint line for each
-  reference naming no skill. Each chosen skill appends a line to `<home>/skill-hits.jsonl`, which feeds the skill statistics.
-- `index_text(max_tokens)`: one line `- name — description` per skill (marked `explicit $name only` or `needs <dep>`
+- Each turn takes a fresh catalog snapshot. Ordinary messages supply metadata. The model selects a procedure by its description and opens its body through the reader. Successful reads require model invocation permission and installed dependencies.
+- `hits_capped` resolves explicit `$name` selections, passes a bounded body in the system text, and binds the full selected text to this turn's authorized reader. Unknown selections produce a hint. Statistics count explicit selections and successful model reads.
+- `catalog(max_tokens)`: one line `- name — description` per skill (marked `explicit $name only` or `needs <dep>`
   where relevant), limited by `JEEVES_SKILL_INDEX_TOKENS` (default 200) with an "N more skills not listed" tail.
 - `is_slug`: lowercase ASCII letters, digits and `-`, not starting or ending with `-`. It is the one naming rule
   for `create_skill`, `install_from_text`, `install` and the update path.

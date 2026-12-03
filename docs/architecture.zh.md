@@ -9,7 +9,7 @@
 ## 设计原则
 
 1. **Rust 持有逻辑与状态。** agent 循环、记忆、工具和 SQLite 状态库都在 Rust 里；
-   crate 按职责拆分（目标：每个模块 <500 行）。
+   crate 按职责拆分。
 2. **协议只有一份定义。** `jeeves-protocol` 是跨语言契约的唯一来源：`ts-rs` 生成
    TypeScript，`schemars` 生成 JSON Schema，生成物入库。
 3. **一个引擎，多个外壳。** `jeeves-app-server` 组装执行策略并提供宿主适配器，是每个 `state.db` 的唯一执行 Runtime。记忆 MCP 可独立开库读写记忆。私网 HTTP API（`jeeves-ops`）把它作为子进程拉起，经 stdio 说换行分隔的 JSON-RPC；

@@ -97,6 +97,44 @@ async fn write_file_creates_a_file_and_reports_it() {
     );
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn ordinary_scratch_writes_still_require_approval_and_report_only_the_changed_span() {
+    let scratch = tempfile::tempdir_in("/tmp").unwrap();
+    let path = scratch.path().join("test.py");
+    let reg = {
+        let mut reg = ToolRegistry::new();
+        reg.register(write_file(WritePolicy {
+            approval: true,
+            ..Default::default()
+        }));
+        reg
+    };
+    let denied = Fake::answering(false);
+    let mut ctx = test_ctx(Some(denied.clone())).await;
+    let args = |content: &str| json!({"path": path, "content": content});
+    let refusal = reg
+        .execute(ctx.clone(), "write_file", args("first\nold\nlast\n"))
+        .await;
+    assert!(refusal.starts_with("Error:"), "{refusal}");
+    assert_eq!(denied.seen.lock().unwrap().len(), 1);
+    assert!(!path.exists());
+    ctx.approval = Some(Fake::answering(true));
+    let created = reg
+        .execute(ctx.clone(), "write_file", args("first\nold\nlast\n"))
+        .await;
+    assert!(created.starts_with("Wrote"), "{created}");
+    let changed = reg
+        .execute(ctx, "write_file", args("first\nnew text\nlast\n"))
+        .await;
+    assert!(changed.contains("@@ -2,1 +2,1 @@"), "{changed}");
+    assert!(!changed.contains("new text"));
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        "first\nnew text\nlast\n"
+    );
+}
+
 #[tokio::test]
 async fn writing_identical_content_skips_the_disk() {
     let ctx = test_ctx(None).await;
@@ -111,6 +149,26 @@ async fn writing_identical_content_skips_the_disk() {
         .execute(ctx.clone(), "write_file", args("the same content\n"))
         .await;
     assert!(again.contains("content is unchanged"), "{again}");
+}
+
+#[cfg(unix)]
+#[test]
+fn bound_temporary_writes_keep_protected_files_outside_the_grant() {
+    use crate::{roots::write_mounts, write_target::WriteTarget};
+    let temp = tempfile::tempdir_in("/tmp").unwrap();
+    let runtime = tempfile::tempdir_in("/tmp").unwrap();
+    let protected = runtime.path().join("settings.json");
+    std::fs::write(&protected, "original").unwrap();
+    let mounts = write_mounts(&[], runtime.path(), true);
+    assert!(WriteTarget::bind(&protected, &mounts, false).is_err());
+    let path = temp.path().join("draft");
+    let target = WriteTarget::bind(&path, &mounts, false).unwrap();
+    std::os::unix::fs::symlink(&protected, &path).unwrap();
+    assert!(target.write("changed").is_err());
+    std::fs::remove_file(&path).unwrap();
+    std::fs::hard_link(&protected, &path).unwrap();
+    assert!(target.write("changed").is_err());
+    assert_eq!(std::fs::read_to_string(protected).unwrap(), "original");
 }
 
 #[tokio::test]
@@ -406,7 +464,8 @@ async fn an_approved_directory_stops_asking() {
 
 #[tokio::test]
 async fn an_approved_directory_cannot_widen_the_boundary() {
-    let ctx = test_ctx(Some(Fake::answering(true))).await;
+    let mut ctx = test_ctx(Some(Fake::answering(true))).await;
+    ctx.worktree = ctx.cwd.as_ref().map(|p| p.canonicalize().unwrap());
     let outside = tempfile::tempdir().expect("another directory");
     let mut reg = ToolRegistry::new();
     let approved: Arc<Mutex<Vec<std::path::PathBuf>>> = Default::default();

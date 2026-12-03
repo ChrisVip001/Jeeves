@@ -91,6 +91,37 @@ async fn a_job_runs_reads_and_lands_in_the_outbox() {
 }
 
 #[tokio::test]
+async fn a_job_wait_uses_the_command_budget() {
+    if !jeeves_tools::exec::sandbox_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let pool = jeeves_state::open(&dir.path().join("state.db"))
+        .await
+        .unwrap();
+    let jobs = Jobs::new(
+        ExecPolicy {
+            timeout_secs: 1,
+            ..Default::default()
+        },
+        dir.path().into(),
+        jeeves_state::Jobs::new(pool),
+    );
+    let id = jobs.spawn("owner", "sleep 8", None).await.unwrap();
+    let observation = tokio::time::timeout(
+        std::time::Duration::from_secs(4),
+        jobs.output("owner", &id, 0, true),
+    )
+    .await;
+    jobs.kill("owner", &id).await.unwrap();
+    let observation = observation
+        .expect("wait should respect the 1-second budget")
+        .unwrap();
+    assert!(observation.running);
+    assert_eq!(observation.exit_code, None);
+}
+
+#[tokio::test]
 async fn another_session_cannot_touch_the_job() {
     if !jeeves_tools::exec::sandbox_available() {
         return;

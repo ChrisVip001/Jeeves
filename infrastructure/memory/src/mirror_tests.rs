@@ -169,10 +169,10 @@ async fn stale_pages_are_excluded_immediately_without_waiting_for_the_worker() {
         .unwrap();
     assert!(!super::page_is_current(&facts, &page).await.unwrap());
     assert!(
-        !super::recall_catalog(&facts, &bundle)
+        super::recall_catalog(&facts, &bundle)
             .await
             .unwrap()
-            .contains("alex")
+            .is_empty()
     );
     facts.set_validity(first.id, None, None).await.unwrap();
     assert!(super::page_is_current(&facts, &page).await.unwrap());

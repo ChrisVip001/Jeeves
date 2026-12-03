@@ -108,7 +108,7 @@ pub fn read_page() -> Tool {
     let inner = Arc::new(std::mem::take(&mut inner));
     Tool {
         name: READ_PAGE.to_string(),
-        description: "Read the full text behind a catalog line in the system prompt. kind=memory reads a memory-library page (name = the page name, without .md) with its sources; kind=skill reads a skill's full steps (name = the skill name)."
+        description: "Open a skill or memory page from the catalog. kind=memory reads a memory-library page (name = the page name, without .md) with its sources; kind=skill reads a skill's full steps (name = the skill name)."
             .to_string(),
         input_schema: json!({
             "type": "object",

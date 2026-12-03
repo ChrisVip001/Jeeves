@@ -596,7 +596,7 @@ async fn reading_a_memory_page_carries_its_sources() {
 #[test]
 fn deferred_hides_the_shelf_until_find_tools_opens_it() {
     let mut view = handlers::build_default().session_view();
-    view.defer_except(crate::ALWAYS_ON);
+    let activate = view.configure_discovery("deferred", &[]).unwrap();
     let names = |registry: &ToolRegistry| -> Vec<String> {
         registry
             .schemas()
@@ -609,7 +609,10 @@ fn deferred_hides_the_shelf_until_find_tools_opens_it() {
         !names(&view).contains(&"send_message".to_string()),
         "a tool not activated under deferred must not enter the request"
     );
-    for always in ["find_tools", "memory", "read_page", "read_file"] {
+    for hidden in ["memory", "read_page", "schedule_job"] {
+        assert!(!names(&view).contains(&hidden.to_string()));
+    }
+    for always in ["find_tools", "glob", "grep", "read_file"] {
         assert!(
             names(&view).contains(&always.to_string()),
             "{always} is an always-on tool and must not be hidden"
@@ -617,10 +620,17 @@ fn deferred_hides_the_shelf_until_find_tools_opens_it() {
     }
 
     let before_miss = names(&view);
-    assert!(view.activator()("qzx_no_such_capability_x91").is_empty());
+    assert!(activate("qzx_no_such_capability_x91").is_empty());
     assert_eq!(names(&view), before_miss);
 
-    let opened = view.activator()("draft");
+    let mut other = view.session_view();
+    let activate_other = other.configure_discovery("deferred", &[]).unwrap();
+    assert_eq!(activate_other("memory"), ["memory"]);
+    assert_eq!(activate_other("memory"), ["memory"]);
+    assert!(!names(&other).contains(&"read_page".to_string()));
+    assert_eq!(names(&view), before_miss);
+
+    let opened = activate("draft");
     assert_eq!(
         opened,
         vec!["send_message".to_string()],
@@ -630,6 +640,57 @@ fn deferred_hides_the_shelf_until_find_tools_opens_it() {
         names(&view).contains(&"send_message".to_string()),
         "once opened, it should appear in the tool table next round"
     );
+}
+
+#[test]
+fn discovery_can_open_authorized_names_together_without_partial_activation() {
+    let mut view = handlers::build_default().without("send_message");
+    let activate = view.configure_discovery("deferred", &[]).unwrap();
+    let catalog = |v: &ToolRegistry| {
+        v.schemas()
+            .into_iter()
+            .find(|s| s.name == "find_tools")
+            .unwrap()
+            .description
+    };
+    assert!(catalog(&view).contains("read_page"));
+    assert!(!catalog(&view).contains("send_message"));
+    let before = view.schemas();
+    assert!(activate("memory, send_message").is_empty());
+    assert_eq!(before, view.schemas());
+    assert_eq!(activate("memory, read_page"), ["memory", "read_page"]);
+    assert!(!catalog(&view).contains("read_page"));
+}
+
+#[test]
+fn context_readers_use_the_current_grant_and_do_not_activate_the_next_turn() {
+    let mut view = handlers::build_default().session_view();
+    let visible = |v: &ToolRegistry| v.schemas().iter().any(|s| s.name == "read_page");
+    view.configure_discovery("deferred", &["read_page"]);
+    assert!(visible(&view));
+    let mut restricted = view.without("read_page");
+    let find = restricted
+        .configure_discovery("deferred", &["read_page"])
+        .unwrap();
+    assert!(!visible(&restricted));
+    assert!(find("read_page").is_empty());
+    view.configure_discovery("deferred", &[]);
+    assert!(!visible(&view));
+}
+
+#[test]
+fn discovery_keeps_fully_visible_views_complete() {
+    let mut view = handlers::build_default().session_view();
+    assert!(view.configure_discovery("deferred", &[]).is_some());
+    let mut restricted = view.without("find_tools");
+    assert!(restricted.configure_discovery("deferred", &[]).is_none());
+    assert_eq!(restricted.schemas().len(), restricted.names().len());
+    assert!(view.configure_discovery("eager", &[]).is_none());
+    assert_eq!(view.schemas().len(), view.names().len());
+
+    let mut core = ToolRegistry::new();
+    core.register(handlers::find_tools());
+    assert!(core.configure_discovery("deferred", &[]).is_none());
 }
 
 #[tokio::test]

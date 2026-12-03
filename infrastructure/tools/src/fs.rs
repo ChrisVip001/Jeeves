@@ -134,22 +134,22 @@ pub fn read_file() -> Tool {
     let cache: Arc<Mutex<HashMap<String, u64>>> = Arc::new(Mutex::new(HashMap::new()));
     Tool {
         name: "read_file".to_string(),
-        description: "Read a text file with line numbers, one page at a time (2000 lines / 50KB by default, and it never splits a line). When the reply says [Use offset=N to continue.], carry on with that offset. Reading the same stretch twice in one session returns a \"not changed\" placeholder — you already have it, so do not read it again."
+        description: "Read numbered text, paged at 2,000 lines or 50 KB. Continue at the returned offset. Unchanged repeat reads return a marker."
             .to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "The file path. ~ is expanded; a relative path is relative to Jeeves's working directory."
+                    "description": "File path, relative to the workspace or absolute."
                 },
                 "offset": {
                     "type": "integer",
-                    "description": "Which line to start at (1-based, default 1). For a continuation, use the value from the previous page's footer."
+                    "description": "First line, 1-based."
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "How many lines at most (default and ceiling 2000)."
+                    "description": "Maximum lines (up to 2000)."
                 }
             },
             "required": ["path"]

@@ -52,6 +52,7 @@ pub mod subagent;
 pub mod todo;
 mod tool_name;
 pub mod web;
+mod write_target;
 
 #[cfg(test)]
 #[path = "tools_tests.rs"]
@@ -192,32 +193,18 @@ impl Tool {
     }
 }
 
-/// Tools that stay visible under the general-purpose deferred policy.
-///
-/// Two reasons to be on this list. The gated ones (`run_command`, `write_file`, `edit`,
-/// `delegate_task`) are capabilities a human switched on — burying them behind a discovery
-/// step would make the switch look broken, and hiding them behind a *different* search than
-/// the switch is how a permission model rots. The rest are the handful every turn plausibly
-/// needs; deferring them costs more in discovery turns than it saves in schema tokens.
-pub const ALWAYS_ON: &[&str] = &[
-    "run_command",
-    "write_file",
-    "edit",
+/// Direct workspace operations and owner-enabled delegation in the authorized view.
+const CORE_TOOLS: &[&str] = &[
     "apply_patch",
-    "delegate_task",
-    "todo_write",
-    "browser_observe",
-    "browser_act",
-    "browser_batch",
+    subagent::NAME,
+    "edit",
     "find_tools",
-    "memory",
-    "read_page",
-    "read_file",
     "glob",
     "grep",
-    "schedule_job",
-    "list_schedules",
-    "cancel_schedule",
+    "job",
+    "read_file",
+    "run_command",
+    "write_file",
 ];
 
 /// One session's deferred-tool activation set (`JEEVES_TOOL_POLICY=deferred`).
@@ -397,16 +384,6 @@ impl ToolRegistry {
         self.tools.keys().map(String::as_str).collect()
     }
 
-    /// Start with these schemas and defer other registered tools until discovery.
-    pub fn defer_except(&mut self, direct: &[&str]) {
-        self.deferred = self
-            .tools
-            .keys()
-            .filter(|name| !direct.contains(&name.as_str()))
-            .cloned()
-            .collect();
-    }
-
     /// A per-session copy: same tools, fresh activation set.
     ///
     /// Per session on purpose — "I showed the model the calendar schema" is a fact about
@@ -427,13 +404,30 @@ impl ToolRegistry {
         view
     }
 
-    /// Hand `find_tools` the ability to activate, without giving it the whole registry.
+    /// Apply the schema policy to this authorized view and bind discovery if it has tools to hide.
     ///
-    /// Matching is deliberately plain: lowercase substring of the query in the name or the
-    /// description. A semantic search over twelve tool descriptions would need a model call
-    /// to save a few hundred tokens — the trade is backwards, and "why did this not match"
-    /// must stay answerable by reading the code.
-    pub fn activator(&self) -> Activator {
+    /// Readers for supplied context stay visible for this turn only. Exact names win; otherwise prefer name matches and
+    /// open at most three schemas per request.
+    pub fn configure_discovery(
+        &mut self,
+        policy: &str,
+        context_tools: &[&str],
+    ) -> Option<Activator> {
+        self.deferred.clear();
+        if policy != "deferred" || self.get("find_tools").is_none() {
+            return None;
+        }
+        self.deferred.extend(
+            self.tools
+                .keys()
+                .filter(|name| {
+                    !CORE_TOOLS.contains(&name.as_str()) && !context_tools.contains(&name.as_str())
+                })
+                .cloned(),
+        );
+        if self.deferred.is_empty() {
+            return None;
+        }
         let catalogue: Vec<(String, String)> = self
             .tools
             .values()
@@ -441,30 +435,55 @@ impl ToolRegistry {
             .collect();
         let deferred = self.deferred.clone();
         let activated = self.activated.clone();
-        Arc::new(move |query: &str| {
+        Some(Arc::new(move |query: &str| {
             let Ok(mut set) = activated.lock() else {
                 return Vec::new();
             };
-            let hidden: Vec<&(String, String)> = catalogue
+            let needle = query.trim().to_lowercase();
+            if needle.contains(',')
+                || catalogue
+                    .iter()
+                    .any(|(name, _)| name.eq_ignore_ascii_case(&needle))
+            {
+                let names: Option<std::collections::BTreeSet<_>> = needle
+                    .split(',')
+                    .map(|part| {
+                        catalogue
+                            .iter()
+                            .find(|(name, _)| name.eq_ignore_ascii_case(part.trim()))
+                            .map(|(name, _)| name.clone())
+                    })
+                    .collect();
+                let Some(names) = names else {
+                    return Vec::new();
+                };
+                set.extend(names.intersection(&deferred).cloned());
+                return names.into_iter().collect();
+            }
+            let words: std::collections::BTreeSet<_> = needle.split_whitespace().collect();
+            let mut ranked: Vec<_> = catalogue
                 .iter()
                 .filter(|(name, _)| deferred.contains(name) && !set.contains(name))
-                .collect();
-            let needle = query.to_lowercase();
-            let words: Vec<&str> = needle.split_whitespace().collect();
-            let hit: Vec<String> = hidden
-                .iter()
-                .filter(|(name, desc)| {
-                    words
+                .filter_map(|(name, desc)| {
+                    let lower_name = name.to_lowercase();
+                    let names = words
                         .iter()
-                        .any(|word| name.to_lowercase().contains(word) || desc.contains(word))
+                        .filter(|word| lower_name.contains(**word))
+                        .count();
+                    let descriptions = words.iter().filter(|word| desc.contains(**word)).count();
+                    (names + descriptions > 0)
+                        .then_some((std::cmp::Reverse((names, descriptions)), name))
                 })
-                .map(|(name, _)| name.clone())
                 .collect();
-            for name in &hit {
-                set.insert(name.clone());
-            }
+            ranked.sort_unstable();
+            let hit: Vec<_> = ranked
+                .into_iter()
+                .take(3)
+                .map(|(_, name)| name.clone())
+                .collect();
+            set.extend(hit.iter().cloned());
             hit
-        })
+        }))
     }
 
     /// Schemas visible to the model, including tools activated in this session.
@@ -477,7 +496,27 @@ impl ToolRegistry {
         self.tools
             .values()
             .filter(|tool| !self.deferred.contains(&tool.name) || activated.contains(&tool.name))
-            .map(Tool::schema)
+            .map(|tool| {
+                let mut schema = tool.schema();
+                if schema.name == "find_tools" {
+                    let mut hidden = self.deferred.difference(&activated);
+                    let listed: Vec<_> = hidden.by_ref().take(24).map(String::as_str).collect();
+                    if listed.is_empty() {
+                        schema.description =
+                            "All authorized schemas are already visible.".to_string();
+                    } else {
+                        schema.description.push_str(" Available to open: ");
+                        schema.description.push_str(&listed.join(", "));
+                        let remaining = hidden.count();
+                        if remaining > 0 {
+                            schema
+                                .description
+                                .push_str(&format!(" (+{remaining} more; search by keyword)"));
+                        }
+                    }
+                }
+                schema
+            })
             .collect()
     }
 

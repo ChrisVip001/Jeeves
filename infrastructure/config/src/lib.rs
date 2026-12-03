@@ -317,11 +317,7 @@ pub struct Settings {
     pub search_max_per_turn: u32,
     /// `JEEVES_TOOL_POLICY`: which tool schemas are visible before discovery.
     ///
-    /// * `eager` (default) — every registered tool, as before.
-    /// * `deferred` — start with the general-purpose tool set.
-    /// * `coding` — start owner conversations in a local workspace with the enabled
-    ///   coding tools. Other turns use eager visibility.
-    ///
+    /// `deferred` starts with authorized workspace primitives; `eager` exposes all enabled tools.
     /// `find_tools` can expose additional enabled tools without changing authorization.
     pub tool_policy: String,
     /// `JEEVES_CONTEXT_WARN_RATIO`: percentage of the window at which the turn emits a
@@ -439,7 +435,7 @@ impl Default for Settings {
             skill_index_tokens: 200,
             skill_body_tokens: 1_200,
             search_max_per_turn: 20,
-            tool_policy: "eager".to_string(),
+            tool_policy: "deferred".to_string(),
             context_warn_ratio: 85,
             ops_host: "127.0.0.1".to_string(),
             ops_token: None,
@@ -652,9 +648,9 @@ impl Settings {
                 self.soul_mode
             ));
         }
-        if !matches!(self.tool_policy.as_str(), "eager" | "deferred" | "coding") {
+        if !matches!(self.tool_policy.as_str(), "eager" | "deferred") {
             return Err(format!(
-                "JEEVES_TOOL_POLICY must be eager / deferred / coding, got '{}'",
+                "JEEVES_TOOL_POLICY must be eager / deferred, got '{}'",
                 self.tool_policy
             ));
         }

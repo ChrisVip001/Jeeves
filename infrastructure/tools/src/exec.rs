@@ -343,44 +343,35 @@ fn which(program: &str) -> bool {
 pub(crate) fn sandbox_argv(
     backend: Sandbox,
     command: &str,
-    writable: &[PathBuf],
+    mounts: &[crate::roots::WriteMount],
     network: bool,
-    isolated: bool,
 ) -> Vec<String> {
-    let roots: Vec<PathBuf> = writable
-        .iter()
-        .map(|root| root.canonicalize().unwrap_or_else(|_| root.clone()))
-        .collect();
+    let shell = ["/bin/bash", "-o", "pipefail", "-c", command].map(String::from);
     match backend {
         Sandbox::Seatbelt => {
             let mut profile = String::from("(version 1)\n(allow default)\n(deny file-write*)\n");
-            for root in &roots {
+            for mount in mounts {
+                let action = if mount.access != crate::roots::WriteAccess::Protected {
+                    "allow"
+                } else {
+                    "deny"
+                };
                 profile.push_str(&format!(
-                    "(allow file-write* (subpath {}))\n",
-                    serde_json::Value::String(root.to_string_lossy().into_owned())
+                    "({action} file-write* (subpath {}))\n",
+                    serde_json::Value::String(mount.path.to_string_lossy().into_owned())
                 ));
             }
             profile.push_str("(allow file-write-data (literal \"/dev/null\"))\n");
-            if !isolated {
-                for tmp in ["/tmp", "/private/tmp"] {
-                    profile.push_str(&format!("(allow file-write* (subpath \"{tmp}\"))\n"));
-                }
-                profile.push_str(&format!(
-                    "(allow file-write* (subpath \"{}\"))\n",
-                    std::env::temp_dir().display()
-                ));
-            }
             if !network {
                 profile.push_str("(deny network*)\n");
             }
-            vec![
+            let mut argv = vec![
                 "/usr/bin/sandbox-exec".to_string(),
                 "-p".to_string(),
                 profile,
-                "/bin/sh".to_string(),
-                "-c".to_string(),
-                command.to_string(),
-            ]
+            ];
+            argv.extend(shell);
+            argv
         }
         Sandbox::Bubblewrap => {
             let mut args = vec![
@@ -393,21 +384,23 @@ pub(crate) fn sandbox_argv(
                 "/proc".to_string(),
                 "--die-with-parent".to_string(),
             ];
-            if !isolated {
-                args.extend(["--bind", "/tmp", "/tmp"].map(String::from));
-            }
-            for root in &roots {
-                args.push("--bind".to_string());
-                args.push(root.display().to_string());
-                args.push(root.display().to_string());
+            for mount in mounts {
+                args.push(
+                    if mount.access != crate::roots::WriteAccess::Protected {
+                        "--bind"
+                    } else {
+                        "--ro-bind"
+                    }
+                    .to_string(),
+                );
+                args.push(mount.path.display().to_string());
+                args.push(mount.path.display().to_string());
             }
             if !network {
                 args.push("--unshare-net".to_string());
             }
             args.push("--".to_string());
-            args.push("/bin/sh".to_string());
-            args.push("-c".to_string());
-            args.push(command.to_string());
+            args.extend(shell);
             let mut argv = vec!["bwrap".to_string()];
             argv.extend(args);
             argv
@@ -496,7 +489,8 @@ fn spawn(
     } else {
         roots = crate::roots::resolve_roots(writable, &policy.extra_roots, &policy.home).workspaces;
     }
-    let argv = sandbox_argv(backend, command, &roots, policy.network, isolated.is_some());
+    let mounts = crate::roots::write_mounts(&roots, &policy.home, isolated.is_none());
+    let argv = sandbox_argv(backend, command, &mounts, policy.network);
     let mut command_builder = if supervised {
         const SUPERVISE: &str = r#"
 exec 3<&0
@@ -744,7 +738,7 @@ pub async fn execute_process(
                 policy.timeout_secs
             );
             if !policy.network {
-                reason.push_str(". Without network access its effects stay inside the writable roots, so inspect them before retrying. For a long run, start it with background=true and follow it with the job tool.");
+                reason.push_str(". Inspect partial effects before retrying. For a measurement, try a smaller input or narrower scope first. Use background=true and job only if the full operation needs to run to completion.");
             }
             let stderr = String::from_utf8_lossy(&err);
             if !out.trim().is_empty() || !stderr.trim().is_empty() {
@@ -857,20 +851,20 @@ pub fn run_command(policy: ExecPolicy, foreground_timeout_secs: Option<i64>) -> 
     let policy = Arc::new(policy);
     Tool {
         name: "run_command".to_string(),
-        description: "Run a shell command on the user's machine (sandboxed: it may only write the working directory and the temp directory). Good for checking state, running tests, read-only git. A refused command comes back with the reason — adjust to it, or ask the user to widen JEEVES_EXEC_ALLOW."
+        description: "Run a sandboxed shell command. Writes use the workspace and its authorized temporary and extra roots. Isolated tasks write only in their worktree."
             .to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
-                "command": {"type": "string", "description": "The shell command to run"},
-                "cwd": {"type": "string", "description": "Working directory (default: this turn's workspace, or the Runtime directory if none is bound)"},
+                "command": {"type": "string", "description": "Shell command."},
+                "cwd": {"type": "string", "description": "Working directory within the bound workspace."},
                 "background": {
                     "type": "boolean",
-                    "description": "Run it in the background (default false = this turn waits for it). Good for anything taking minutes: you get a job id immediately, then the job tool: action=output for progress, action=list for all of them, action=kill to stop one. Sandbox and approval rules are identical to the foreground."
+                    "description": "Start a long-running command as a job. Default: wait in foreground."
                 },
                 "final_check": {
                     "type": "boolean",
-                    "description": "Set true on the last foreground test or benchmark once only verification remains. Exit 0 lets you read the output and answer with tools off. Failure keeps tools available."
+                    "description": "Final foreground verification: exit 0 lets you review output and reply with tools off; failure keeps tools available."
                 }
             },
             "required": ["command"]

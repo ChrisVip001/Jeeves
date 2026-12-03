@@ -332,7 +332,7 @@ async fn run_scenario(home: &Path, scenario: &Scenario) -> Result<TurnOutput> {
             .settings
             .tool_policy
             .clone()
-            .unwrap_or_else(|| "eager".to_string()),
+            .unwrap_or_else(|| jeeves_config::Settings::default().tool_policy),
         skill_index_tokens: scenario.settings.skill_index_tokens.unwrap_or(200),
         skill_body_tokens: scenario.settings.skill_body_tokens.unwrap_or(1_200),
         context_warn_ratio: scenario.settings.context_warn_ratio.unwrap_or(85),

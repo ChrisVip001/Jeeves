@@ -274,12 +274,12 @@ pub fn apply_patch(policy: WritePolicy) -> Tool {
     let policy = Arc::new(policy);
     Tool {
         name: "apply_patch".to_string(),
-        description: "Change files by patch: several files and several places at once, and it lands only if every hunk matches (one mismatch and nothing changes). Format: `*** Begin Patch` / `*** Update File: path` / `@@` / lines starting with space, - or + / `*** Add File: path` (every line starting with +) / `*** Delete File: path` / `*** End Patch`. To change a small stretch use edit; to rewrite a whole file use write_file. The writable scope is the same as edit's."
+        description: "Apply matching hunks across files. Wrap in *** Begin Patch / *** End Patch. Use *** Update File: path, @@ and space/-/+ lines; *** Add File: path with + lines; or *** Delete File: path."
             .to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
-                "patch": {"type": "string", "description": "The whole patch (512KB at most). Context lines must match the file character for character."}
+                "patch": {"type": "string", "description": "Patch text (up to 512 KB)."}
             },
             "required": ["patch"]
         }),
@@ -347,35 +347,21 @@ pub fn apply_patch(policy: WritePolicy) -> Tool {
                 }
 
                 let approval = ctx.approval.clone();
-                let roots = crate::roots::workspace_roots(&ctx, &policy.extra_roots).workspaces;
-                for (path, _, _) in &planned {
-                    if let Err(why) = pass_write_gate(
-                        "apply_patch",
-                        path,
-                        &format!("{} files", planned.len()),
-                        &policy,
-                        &roots,
-                        approval.clone(),
-                    )
-                    .await
-                    {
-                        return Err(anyhow::anyhow!("{why}"));
-                    }
+                let mounts = crate::roots::file_mounts(&ctx, &policy.extra_roots);
+                let mut targets = Vec::new();
+                for (path, _, new) in &planned {
+                    targets.push(pass_write_gate("apply_patch", path, &format!("{} files", planned.len()),
+                        &policy, &mounts, new.is_none(), approval.clone()).await.map_err(anyhow::Error::msg)?);
                 }
 
                 let mut report = Vec::new();
-                for (path, old, new) in &planned {
+                for ((path, old, new), target) in planned.iter().zip(targets) {
                     match (old, new) {
                         (Some(old), Some(new)) if old == new => {
                             report.push(format!("{}: content unchanged, nothing written", path.display()));
                         }
                         (_, Some(new)) => {
-                            if let Some(parent) = path.parent()
-                                && !parent.is_dir() {
-                                    std::fs::create_dir_all(parent)
-                                        .map_err(|e| anyhow!("Could not create the parent directory {parent:?}: {e}"))?;
-                                }
-                            std::fs::write(path, new)
+                            target.write(new)
                                 .map_err(|e| anyhow!("Could not write {path:?}: {e}"))?;
                             crate::file_seen::record(&ctx.session_id, path);
                             report.push(format!(
@@ -391,7 +377,7 @@ pub fn apply_patch(policy: WritePolicy) -> Tool {
                             report.push(render_change(old.as_deref(), new));
                         }
                         (_, None) => {
-                            std::fs::remove_file(path)
+                            target.remove()
                                 .map_err(|e| anyhow!("Could not delete {path:?}: {e}"))?;
                             crate::file_seen::forget(&ctx.session_id, path);
                             report.push(format!("Deleted {}", path.display()));

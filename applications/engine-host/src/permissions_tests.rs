@@ -58,6 +58,36 @@ async fn mode(
 }
 
 #[tokio::test]
+async fn delegation_schema_requires_both_the_switch_and_session_authority() {
+    use jeeves_runtime::turn_host::TurnHost;
+    let (_dir, server, _) = fixture().await;
+    let visible = || {
+        let mut tools =
+            jeeves_runtime::tools::enabled_tools(&server.current_tools("s"), &server.settings());
+        tools.configure_discovery("deferred", &[]);
+        tools.schemas().iter().any(|s| s.name == "delegate_task")
+    };
+    assert!(!visible());
+    server
+        .host
+        .settings
+        .update(|settings| settings.delegate_enabled = true);
+    assert!(visible());
+    mode(&server, PermissionMode::Standard, 0, false)
+        .await
+        .unwrap();
+    assert!(!visible());
+    mode(&server, PermissionMode::FullAccess, 1, true)
+        .await
+        .unwrap();
+    assert!(visible());
+    mode(&server, PermissionMode::ReadOnly, 2, false)
+        .await
+        .unwrap();
+    assert!(!visible());
+}
+
+#[tokio::test]
 async fn readonly_is_enforced_at_registry_even_for_unclassified_tools() {
     let (_dir, server, called) = fixture().await;
     mode(&server, PermissionMode::ReadOnly, 0, false)

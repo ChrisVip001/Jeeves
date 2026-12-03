@@ -98,6 +98,7 @@ async fn delegated_model_requests_use_the_same_output_policy() {
             "delegate_task",
             json!({"task": "Return a short finding."}),
         ),
+        Mock::tool_use("child-discovery", "find_tools", json!({"query":"memory"})),
         Mock::text("The child completed the review."),
         Mock::text("The review is complete."),
     ]));
@@ -128,7 +129,24 @@ async fn delegated_model_requests_use_the_same_output_policy() {
                 .is_some_and(|system| system.contains("You are a subagent:"))
         })
         .expect("the child model was called");
+    assert!(requests[0].tools.iter().any(|t| t.name == "delegate_task"));
+    assert!(!child.tools.iter().any(|t| t.name == "delegate_task"));
     assert!(child.max_tokens > 2048);
+    assert!(child.tools.iter().any(|t| t.name == "find_tools"));
+    assert!(!child.tools.iter().any(|t| t.name == "memory"));
+    assert!(requests.iter().any(|r| {
+        r.system_text()
+            .is_some_and(|p| p.contains("You are a subagent:"))
+            && r.tools.iter().any(|t| t.name == "memory")
+    }));
+    assert!(
+        !requests
+            .last()
+            .unwrap()
+            .tools
+            .iter()
+            .any(|t| t.name == "memory")
+    );
     let input = jeeves_provider::tokens::estimate_messages(&child.messages)
         + jeeves_provider::tokens::estimate_text(&child.system_text().unwrap_or_default())
         + jeeves_provider::tokens::estimate_tools(&child.tools);
@@ -1611,8 +1629,8 @@ fn the_system_prompt_carries_the_catalog_not_the_pages() {
         "the catalog has to go in: {with}"
     );
     assert!(
-        with.contains("read_page"),
-        "the model has to be told to read pages on demand: {with}"
+        !with.contains("read_page"),
+        "reader instructions belong to the visible schema: {with}"
     );
     assert!(
         !with.contains("Alice likes"),
@@ -1790,7 +1808,7 @@ fn the_prompt_says_what_the_machine_cannot_do() {
         "the point is \"if you cannot, say so\": {note}"
     );
     assert!(
-        note.contains("`glob`") && note.contains("`grep`"),
+        note.contains("File-name and text searches"),
         "no shell is not no search: {note}"
     );
 

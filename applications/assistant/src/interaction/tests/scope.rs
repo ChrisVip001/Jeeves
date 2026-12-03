@@ -3,11 +3,7 @@ use super::*;
 #[cfg(unix)]
 #[tokio::test]
 async fn local_sources_keep_other_conversation_context_out_of_the_model_request() {
-    let (_home, server, model) = setup_with_settings(jeeves_config::Settings {
-        tool_policy: "coding".into(),
-        ..Default::default()
-    })
-    .await;
+    let (_home, server, model) = setup().await;
     let sources = tempfile::tempdir().unwrap();
     let cwd = sources.path().canonicalize().unwrap();
     std::fs::write(cwd.join("source.txt"), "authorized source").unwrap();
@@ -73,11 +69,10 @@ async fn local_sources_keep_other_conversation_context_out_of_the_model_request(
 
 #[cfg(unix)]
 #[tokio::test]
-async fn coding_tool_policy_scopes_workspace_requests_and_keeps_write_approval() {
+async fn default_discovery_works_with_and_without_a_workspace_and_keeps_write_approval() {
     use jeeves_provider::mock::Mock;
 
     let (_home, server, _) = setup_with_settings(jeeves_config::Settings {
-        tool_policy: "coding".into(),
         approval: "on-request".into(),
         approval_timeout_secs: 5,
         ..Default::default()
@@ -149,7 +144,8 @@ async fn coding_tool_policy_scopes_workspace_requests_and_keeps_write_approval()
     let [general, workspace, discovered, _] = requests.as_slice() else {
         panic!("expected one general request and three workspace requests");
     };
-    assert!(general.tools.iter().any(|tool| tool.name == "task"));
+    assert!(!general.tools.iter().any(|tool| tool.name == "task"));
+    assert!(general.tools.iter().any(|tool| tool.name == "find_tools"));
     assert_eq!(
         workspace
             .tools
@@ -163,6 +159,7 @@ async fn coding_tool_policy_scopes_workspace_requests_and_keeps_write_approval()
             "glob",
             "grep",
             "read_file",
+            "read_page",
             "write_file"
         ]
     );

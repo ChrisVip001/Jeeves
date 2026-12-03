@@ -172,7 +172,10 @@ impl SubagentRunner for Delegated {
                 .expect("the settings lock should not be poisoned")
                 .clone();
             let home: PathBuf = settings.home.clone();
-            let child_tools = host.child_tools(&tools, &home, &settings, readonly);
+            let mut child_tools = host
+                .child_tools(&tools, &home, &settings, readonly)
+                .session_view();
+            let discovery = child_tools.configure_discovery(&settings.tool_policy, &[]);
             let (system_prefix, prompt_tail) = host.system_prompt(
                 &home,
                 &settings,
@@ -233,6 +236,7 @@ impl SubagentRunner for Delegated {
             );
 
             ctx.worktree = worktree;
+            ctx.activate = discovery;
             let budget = tool_result_budget(&settings);
             let context_window = settings.context_window.unwrap_or(resolved.context_window());
             let output_ceiling =

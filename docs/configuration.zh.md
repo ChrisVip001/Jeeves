@@ -228,7 +228,7 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 | `JEEVES_SKILL_BODY_TOKENS` | 64 – 8000 |
 | `JEEVES_CONTEXT_WARN_RATIO` | 50 – 99 |
 
-`JEEVES_APPROVAL` 只能是 `never` 或 `on-request`，`JEEVES_SOUL_MODE` 只能是 `auto` / `thin` / `full`，`JEEVES_TOOL_POLICY` 只能是 `eager` / `deferred` / `coding`。`JEEVES_EXEC_ALLOW` 也在校验范围内：最多 64 条、每条非空、不含换行、不超 200 字符。
+`JEEVES_APPROVAL` 只能是 `never` 或 `on-request`，`JEEVES_SOUL_MODE` 只能是 `auto` / `thin` / `full`，`JEEVES_TOOL_POLICY` 只能是 `deferred` / `eager`。`JEEVES_EXEC_ALLOW` 也在校验范围内：最多 64 条、每条非空、不含换行、不超 200 字符。
 **空表是合法的** —— 它表示「什么都不放行」，而那正是默认。
 
 ## 核心变量
@@ -271,7 +271,7 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 | `JEEVES_SOUL_MODE` | `auto` | `thin` / `full` / `auto`：包在 `SOUL.md` 外面的内置脚手架有多少 |
 | `JEEVES_SKILL_INDEX_TOKENS` | `200` | 常驻的技能目录上限（名字 + 一句话） |
 | `JEEVES_SKILL_BODY_TOKENS` | `1200` | 单个被选中技能的正文上限；超出部分由 `read_page` 取 |
-| `JEEVES_TOOL_POLICY` | `eager` | `deferred` 从较小的通用工具集开始。`coding` 在所有者的本地工作区对话中先提供已启用的文件、搜索和命令工具。用 `find_tools` 可在当前会话打开其他已启用的工具。执行沿用现有权限和审批规则。 |
+| `JEEVES_TOOL_POLICY` | `deferred` | 默认提供已授权的工作区工具和 `find_tools`。用户开启且会话允许的子代理从首轮可用。本轮目录展示了可读取的条目时同时提供阅读工具。其余工具可按名称或关键词发现。设为 `eager` 可从首轮发送全部工具。 |
 | `JEEVES_CONTEXT_WARN_RATIO` | `85` | 占用率到这个百分比时，分层条给一句提示 |
 
 系统提示分成两半：**稳定前缀**（灵魂 + 模型身份）与每轮的尾巴（日粒度时间、待办、
@@ -280,9 +280,7 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 `cache_creation_input_tokens`，命中率是个数字，不是一种信念。
 
 `thin` / `full` 只决定**内置文本**往 `SOUL.md` 里写哪一份、以及「用户没动过的默认值」
-变成哪一份 —— 用户改过的 SOUL 在两种模式下都原样返回。`deferred` 永远不会藏起人已经
-打开的工具：`run_command`、`write_file`、`edit`、`delegate_task` 常驻工具表，因为
-「先发现再授权」是反的。激活集合按会话放在内存里：重启后让模型重新找一次，便宜且诚实。`find_tools` 打开的工具在同一回合的下一次模型请求即可使用。
+变成哪一份。用户编辑过的 SOUL 在两种模式下都会原样返回。发现的工具按会话保存在内存中，从下一次模型请求起可用。
 
 ## 轮内工具结果预算
 
@@ -312,7 +310,7 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `JEEVES_EXEC` | `0` | 开启 `run_command` 工具（关着 = 模型看不见它）。通过 `config/write` 保存的开关优先于环境变量，下一次请求起生效 |
-| `JEEVES_WRITE` | `0`（驾驶舱默认 `1`） | 开启 `write_file` / `edit` / `apply_patch` 工具（关着 = 模型看不见它们）。可写范围**只有**本轮选的工作目录与 `JEEVES_EXEC_WRITABLE_ROOTS`；没选目录一处也写不了 |
+| `JEEVES_WRITE` | `0`（驾驶舱默认 `1`） | 开启 `write_file` / `edit` / `apply_patch` 工具（关着 = 模型看不见它们）。可写范围为普通会话选定的工作目录、系统临时目录和显式额外目录，隔离任务仅限其工作树；没选目录一处也写不了 |
 | `JEEVES_DELEGATE` | `0` | 开启 `delegate_task` 工具（子代理有自己的上下文，且不能再派生）。设置页也有开关，优先级规则同上 |
 | `JEEVES_EXEC_ALLOW` | — | 放行表，逗号分隔，支持末尾 `*` 通配（`cargo test,git status,ls *`）；`*` 规则只覆盖普通参数，不覆盖 `;`、`&&`、管道、重定向或 `$(...)`。空 = 全部拒绝 |
 | `JEEVES_EXEC_TIMEOUT` | `30` | 单条命令的超时（秒） |

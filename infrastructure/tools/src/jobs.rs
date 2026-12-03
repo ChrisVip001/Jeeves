@@ -220,16 +220,16 @@ pub fn job(jobs: Option<std::sync::Arc<dyn JobRegistry>>) -> Tool {
     let kill = job_kill(jobs);
     Tool {
         name: "job".to_string(),
-        description: "Work with background jobs started by run_command(background=true). action=output reads a job's output (leave cursor off the first time, then pass back the cursor from the previous reply; wait=true waits a bounded while for a running job). action=list shows this session's jobs. action=kill stops a job and its process group."
+        description: "List this session’s background jobs, read output, or stop a process group. For more output pass the returned cursor."
             .to_string(),
         input_schema: json!({
             "type": "object",
             "required": ["action"],
             "properties": {
                 "action": { "type": "string", "enum": ["output", "list", "kill"] },
-                "id": { "type": "string", "description": "output / kill: the job id" },
-                "cursor": { "type": "integer", "minimum": 0, "description": "output: where to carry on from" },
-                "wait": { "type": "boolean", "description": "output: wait a while if it has not finished" }
+                "id": { "type": "string", "description": "Job ID for output or kill." },
+                "cursor": { "type": "integer", "minimum": 0, "description": "Output continuation offset." },
+                "wait": { "type": "boolean", "description": "Wait up to the foreground limit for completion." }
             }
         }),
         handler: std::sync::Arc::new(move |ctx: crate::ToolCtx, args: Value| {

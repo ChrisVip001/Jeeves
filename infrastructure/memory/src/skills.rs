@@ -5,12 +5,9 @@
 //!
 //! Progressive disclosure, the parts that really matter:
 //!   1. every skill's frontmatter is always scanned (cheap);
-//!   2. a skill's **body** enters the prompt only when it matches the message;
+//!   2. an explicit `$name` supplies the body; otherwise the model chooses from the catalog;
 //!   3. files a skill references are read only when the model asks for them.
 //!
-//! Triggering is **transparent** — keyword overlap between the message and
-//! name+description; no embedding, no magic, the score is computable by hand.
-
 use std::path::{Path, PathBuf};
 
 /// One parsed skill. `body` is read into the prompt only on a match.
@@ -65,39 +62,6 @@ fn parse_file(path: &Path) -> Option<Skill> {
     let mut skill = parse_skill_text(&text)?;
     skill.path = path.to_path_buf();
     Some(skill)
-}
-
-/// Shared lexical matching: ASCII words and adjacent Han-character pairs.
-/// No dictionary dependency; this is discovery, not semantic understanding.
-fn tokens(text: &str) -> Vec<String> {
-    let lower = text.to_lowercase();
-    let mut out = Vec::new();
-    let mut run = String::new();
-    let mut previous_han = None;
-    for c in lower.chars() {
-        let han = matches!(c as u32, 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0x20000..=0x323af);
-        if han {
-            if let Some(previous) = previous_han {
-                out.push(format!("{previous}{c}"));
-            }
-            previous_han = Some(c);
-        } else {
-            previous_han = None;
-        }
-        if c.is_ascii_alphanumeric() {
-            run.push(c);
-        } else if !run.is_empty() {
-            if run.chars().count() >= 3 {
-                out.push(std::mem::take(&mut run));
-            } else {
-                run.clear();
-            }
-        }
-    }
-    if run.chars().count() >= 3 {
-        out.push(run);
-    }
-    out
 }
 
 /// The starter pack: a few useful skills every new home gets once.
@@ -155,6 +119,13 @@ pub fn seed_default_skills(home: &Path) -> usize {
     written
 }
 
+/// The displayed entries and whether any of those entries permits a model-selected read.
+#[derive(Default)]
+pub struct SkillCatalog {
+    pub text: String,
+    pub has_readable_entry: bool,
+}
+
 /// A snapshot of discovered skills for one turn, scheduler tick or management operation.
 pub struct SkillLoader {
     home: Option<PathBuf>,
@@ -195,50 +166,13 @@ impl SkillLoader {
         &self.skills
     }
 
-    /// Transparent triggering: a hit needs keyword overlap ≥ 2 between the message
-    /// and name+description; the top `max_skills` by overlap win.
-    ///
-    /// Two kinds skip implicit triggering: `allow-model-invocation: false` skills,
-    /// and skills with missing dependencies (see `dangling_dependencies`).
-    pub fn match_message(&self, message: &str, max_skills: usize) -> Vec<&Skill> {
-        let msg_words: std::collections::HashSet<String> = tokens(message).into_iter().collect();
-        let mut scored: Vec<(usize, &Skill)> = self
-            .skills
-            .iter()
-            .filter(|skill| self.can_invoke(skill))
-            .map(|skill| {
-                let mut skill_words = tokens(&skill.name);
-                skill_words.extend(tokens(&skill.description));
-                let skill_words: std::collections::HashSet<_> = skill_words.into_iter().collect();
-                let overlap = skill_words
-                    .iter()
-                    .filter(|w| msg_words.contains(*w))
-                    .count();
-                (overlap, skill)
-            })
-            .filter(|(overlap, _)| *overlap >= 2)
-            .collect();
-        scored.sort_by_key(|(overlap, _)| std::cmp::Reverse(*overlap));
-        scored
-            .into_iter()
-            .take(max_skills)
-            .map(|(_, s)| s)
-            .collect()
-    }
-
-    /// The catalog that rides along on every turn: one line per skill, `name — description`,
-    /// until the token budget runs out.
-    ///
-    /// Why a catalog and not keyword triggering alone: overlap scoring only fires when the
-    /// user happens to use the words in the description. A model that can *see* the shelf
-    /// picks the right folder even when the phrasing is new. The budget is the guard rail —
-    /// a catalog nobody prunes becomes the context problem it was meant to solve.
+    /// The model selects applicable procedures from their names and descriptions within a token budget.
     ///
     /// Two marks worth carrying: a skill whose author said "explicit `$name` only", and one
     /// whose dependencies are missing. Offering a skill the model cannot actually use costs
     /// a turn to discover.
-    pub fn index_text(&self, max_tokens: usize) -> String {
-        let mut out = String::new();
+    pub fn catalog(&self, max_tokens: usize) -> SkillCatalog {
+        let mut catalog = SkillCatalog::default();
         let mut spent = 0usize;
         let mut omitted = 0usize;
         for skill in &self.skills {
@@ -265,13 +199,16 @@ impl SkillLoader {
                 continue;
             }
             spent += cost;
-            out.push_str(&line);
-            out.push('\n');
+            catalog.has_readable_entry |= marks.is_empty();
+            catalog.text.push_str(&line);
+            catalog.text.push('\n');
         }
         if omitted > 0 {
-            out.push_str(&format!("({omitted} more skills not listed)\n"));
+            catalog
+                .text
+                .push_str(&format!("({omitted} more skills not listed)\n"));
         }
-        out
+        catalog
     }
 
     /// One skill's body, for the `read_page` tool. `None` = no such skill.
@@ -280,6 +217,13 @@ impl SkillLoader {
             .iter()
             .find(|skill| skill.name == name && self.can_invoke(skill))
             .map(|skill| skill.body.clone())
+    }
+
+    /// Record a model-selected catalog read only after its invocation and dependency checks succeed.
+    pub fn open_for_model(&self, name: &str) -> Option<String> {
+        let body = self.body_of(name)?;
+        self.record_hits(&[name.to_string()]);
+        Some(body)
     }
 
     pub fn can_invoke(&self, skill: &Skill) -> bool {
@@ -301,9 +245,7 @@ impl SkillLoader {
     /// Same, with a ceiling on one body's text (`JEEVES_SKILL_BODY_TOKENS`).
     ///
     /// Truncation is by whole lines and always says so: a body cut mid-sentence teaches the
-    /// model a broken procedure and it never learns why. Over the cap, the model is told to
-    /// call `read_page` for the rest — which returns the body in full, because a request it
-    /// made on purpose is not the same as text forced into every turn.
+    /// model a broken procedure. An explicit selection authorizes the full body for this turn.
     pub fn hits_capped(&self, message: &str, body_tokens: usize) -> SkillHits {
         let mut chosen: Vec<String> = Vec::new();
         let mut hints: Vec<String> = Vec::new();
@@ -316,7 +258,9 @@ impl SkillLoader {
             };
             let name = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_');
             if self.skills.iter().any(|skill| skill.name == name) {
-                chosen.push(name.to_string());
+                if !chosen.iter().any(|selected| selected == name) {
+                    chosen.push(name.to_string());
+                }
             } else {
                 hints.push(format!(
                     "The user referred to ${name}, but no skill is named '{name}'."
@@ -330,12 +274,6 @@ impl SkillLoader {
             .collect();
         let stripped = stripped.trim().to_string();
 
-        for skill in self.match_message(&stripped, 2) {
-            if !chosen.iter().any(|name| name == &skill.name) {
-                chosen.push(skill.name.clone());
-            }
-        }
-
         let section = chosen
             .iter()
             .filter_map(|name| self.skills.iter().find(|skill| &skill.name == name))
@@ -347,7 +285,7 @@ impl SkillLoader {
         SkillHits {
             explicit_bodies,
             section,
-            message: if stripped.is_empty() {
+            message: if stripped.is_empty() || (chosen.is_empty() && hints.is_empty()) {
                 message.to_string()
             } else {
                 stripped
@@ -410,9 +348,7 @@ pub struct SkillHits {
 /// Cut one skill body at a whole-line boundary when it exceeds `max_tokens`, and say so.
 ///
 /// Whole lines, not characters: a procedure cut mid-sentence teaches a broken recipe and
-/// never says why. The marker names the tool that returns the rest — and `read_page`
-/// deliberately does not apply this cap, because text the model asked for on purpose is not
-/// the same as text forced into every turn.
+/// never says why. The catalog reader can return the full selected body.
 fn cap_body(body: &str, max_tokens: usize) -> String {
     if max_tokens == usize::MAX || jeeves_provider::tokens::estimate_text(body) <= max_tokens {
         return body.to_string();
@@ -428,9 +364,7 @@ fn cap_body(body: &str, max_tokens: usize) -> String {
         out.push_str(line);
         out.push('\n');
     }
-    out.push_str(&format!(
-        "[body truncated at {max_tokens} tokens — call read_page(kind=skill) for the rest]"
-    ));
+    out.push_str(&format!("[body truncated at {max_tokens} tokens]"));
     out
 }
 
@@ -689,24 +623,4 @@ pub fn raw_url(url: &str) -> String {
         return format!("{}/raw", url.trim_end_matches('/'));
     }
     url.to_string()
-}
-
-#[cfg(test)]
-mod lexical_tests {
-    use super::*;
-
-    fn overlap(message: &str, description: &str) -> usize {
-        let message: std::collections::HashSet<_> = tokens(message).into_iter().collect();
-        let description: std::collections::HashSet<_> = tokens(description).into_iter().collect();
-        message.intersection(&description).count()
-    }
-
-    #[test]
-    fn chinese_skills_are_discoverable_without_english_aliases() {
-        assert!(overlap("帮我整理会议纪要", "整理会议纪要并提取待办") >= 2);
-        assert_eq!(overlap("今天心情不好", "整理会议纪要"), 0);
-        assert_eq!(overlap("会议", "会议会议会议"), 1);
-        assert_eq!(overlap("会，议", "会议"), 0);
-        assert_eq!(overlap("Review PULL request", "pull request review"), 3);
-    }
 }

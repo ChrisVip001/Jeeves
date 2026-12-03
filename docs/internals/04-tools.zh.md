@@ -145,14 +145,14 @@ MCP 工具和未知工具永远不算已证明只读。
 
 **`find_symbol`**（`symbol`、`path`）按声明名精确查找；**`repo_map`**（`path`）列出声明。两者对常见源码扩展名建立临时 SQLite FTS5 索引，沿用 `grep` 的遍历和匹配上限，另有 32 MiB 源码读取及 30,000 条声明上限。每次调用重建可反映未提交编辑，不写仓库文件。这不是语法解析器：可能漏报或误报声明。
 
-**可写范围**（`roots.rs`，写入工具与 `run_command` 沙箱共用的同一定义）：本轮工作目录加 `JEEVES_EXEC_WRITABLE_ROOTS`。`<home>` 不是可写根。
+**可写范围**（`roots.rs`，写入工具与 `run_command` 沙箱共用的同一定义）：普通会话使用工作目录、系统临时目录和 `JEEVES_EXEC_WRITABLE_ROOTS`。隔离任务只使用工作树。临时目录中存放 Runtime home 的子树受保护。文件工具在审批前绑定根目录，落盘时相对它打开目标。`<home>` 不是可写根。
 额外根如果是磁盘根、`<home>`、`<home>` 的祖先，或位于某个 `HOME_CONTROL` 条目内（`settings.json`、`hooks.json`、`mcp.json`、`models.json`、`secrets.json`、
 `connectors.json`、`state.db`、`skills`、`memory` 等），就会被丢弃；人选定的工作目录即使是 `<home>` 也予以认可，唯独磁盘根除外。
 
 **写入门**（`fs_write.rs`）：解析符号链接后的路径必须落在某个根内，否则在任何审批之前就拒绝；没选工作目录时什么都写不了。
 通过后，在 `JEEVES_APPROVAL=on-request` 下每次写入都问一次，除非其目录已被批准（`write_approved_dirs`，持久化为 `JEEVES_WRITE_ALLOW_DIRS`）；批准不能解锁范围之外的路径。
 
-- **`write_file`**（`path`、`content`）：覆盖文件，创建父目录，最多 1 000 000 字节，不含 NUL 字节；内容相同则报告“nothing was written”。
+- **`write_file`**（`path`、`content`）：覆盖文件，创建父目录，最多 1 000 000 字节，不含 NUL 字节；内容相同则报告“nothing was written”。整份覆盖返回行数、字节数和包住全部变化的行范围。局部修改优先用 `edit` 或 `apply_patch`。
 - **`edit`**（`path`、`old_string`、`new_string`）：`old_string` 必须恰好出现一次，零次或多次都拒绝。匹配分层进行，在第一个有结果的层停下：先按字节精确匹配；再把 CRLF、弯引号、各种破折号和特殊空格折成 ASCII 后匹配；最后按整行匹配并忽略行尾空白。缩进从不忽略。宽松层命中时结果会写明，写进 CRLF 区域的 LF 替换文本会改用 CRLF。未命中时，错误信息要么指出 `new_string` 已在文件中，要么列出 `old_string` 多数行对得上的那段文件，最多 12 行并带行号（`edit_match.rs`）。结果是变更片段（3 行上下文，最多 40 行）。
 - **`apply_patch`**（`patch`，最多 512 KB）：`*** Begin Patch` 格式，含 `Update File` / `Add File` / `Delete File`；上下文行和删除行先精确匹配，再按 `edit` 的逐行宽松规则匹配；所有片段先在内存中解析，只有全部匹配才写盘；`Add File` 遇到已存在的文件会拒绝；未知的段标题会拒绝。
 - **过期文件检查**（`file_seen.rs`）：`read_file` 和三个写工具按会话记下每个文件的修改时间、大小和内容摘要（8 MiB 以内）。`edit`、`write_file` 或 `apply_patch` 修改已有文件之前，若与记录不符（此后编辑器、用户或格式化工具写过它），就在请求审批之前拒绝写入，并请模型重新读取。只改了时间戳、字节完全相同不算改动。本会话从未读写过的文件没有记录，照常可写。
@@ -177,8 +177,9 @@ MCP 工具和未知工具永远不算已证明只读。
 
 执行：stdin 为空，stdout 与 stderr 并发读取，受 `JEEVES_EXEC_TIMEOUT`（默认 30 秒，1–3600）约束；有观察者时 stdout 以增量形式推送。
 前台命令还受[前台时限](../configuration.zh.md)约束。
+沙箱使用启用 `pipefail` 的 Bash。管道末端只格式化输出时，上游失败仍会反映在退出状态里。命令可以显式处理预期失败。
 结果包含退出码与标准输出。非零退出会将调用记为失败。有标准错误输出时，正文在 `--- stderr ---` 下列出。
-超时会杀掉整个进程组，返回截止当时捕获到的 stdout 和 stderr，标记为部分输出并遮蔽凭据库中的值。断网时（默认）命令的影响只可能落在可写根目录里，模型能自己查看，所以超时只是一次普通的失败结果（`Error: The command exceeded N seconds and was killed …`，并提示先检查文件、长任务用 `background=true`），回合继续。
+超时会杀掉整个进程组，返回截止当时捕获到的 stdout 和 stderr，标记为部分输出并遮蔽凭据库中的值。断网时（默认）命令的影响只可能落在可写根目录里，模型能自己查看，所以超时只是一次普通的失败结果（`Error: The command exceeded N seconds and was killed …`，并提示检查已落盘的结果，测量优先缩小样本，确需完整运行时才转后台），回合继续。
 开启 `JEEVES_EXEC_NETWORK=1` 时的超时，以及任何情况下管道读不出或没有退出码，返回 `Error: … outcome is unknown. Reconcile any committed effects …` 并通知宿主（`on_uncertain`），本轮停下等待核对。
 超过 8000 字符的输出被替换为由完整首尾行组成的摘要；完整文本先写入
 `<home>/spill/<日期>/command-<时间>-<pid>.txt`，摘要中指明路径。落盘失败时摘要不带路径。
@@ -191,7 +192,7 @@ MCP 工具和未知工具永远不算已证明只读。
 `run_command` 带 `background=true` 时过同样的门，然后 `JobRegistry::spawn_guarded` 启动任务并返回 id。
 注册表（`engine/runtime/src/jobs.rs`，以状态库为底）为每个任务保留 64 KiB 的输出环。
 
-`job` 工具：`action=output`（`id`、`cursor`、`wait`）、`action=list`、`action=kill`（`id`）。读取从绝对 `cursor` 继续；环溢出时回复会说明丢了多少字节；`wait=true` 最多等 20 秒，然后报告任务仍在运行。
+`job` 工具：`action=output`（`id`、`cursor`、`wait`）、`action=list`、`action=kill`（`id`）。读取从绝对 `cursor` 继续，环溢出时说明丢了多少字节。设置 `wait=true` 后，Runtime 在实际前台命令时限内等待作业结算。等待可中断。
 只有启动任务的会话能读取、列出或停止它；其他会话看到的是没有这个任务。输出会擦除保险库里的值。
 进程持有工作区租约时，所属会话仍可查看和停止任务。其他工作区写操作须等任务结束。
 任务结束时，环中内容写入 `<home>/outbox/jobs/<pid>-<id>.txt`，退出信息记到 stderr，配置了通知器时还会发送通知。
@@ -242,9 +243,9 @@ HTML 由本模块自己的转换器转成文本。正文经 `report::as_external
 
 ## 延迟加载
 
-`JEEVES_TOOL_POLICY=eager`（默认）发送全部 schema；`deferred` 隐藏所有不在 `ALWAYS_ON`（`lib.rs`：`run_command`、`write_file`、`edit`、`apply_patch`、`delegate_task`、`todo_write`、
-浏览器工具、`find_tools`、`memory`、`read_page`、`read_file`、`glob`、`grep` 与调度工具）里的工具，直到被激活。`find_tools(query)` 激活名称或描述包含查询中任一词的隐藏工具，
-它们从下一次模型请求起出现。未命中时工具表保持不变。有发现入口时，在宿主注册工具之后应用延迟策略。激活集按会话保存在内存中。隐藏 schema 只改变发送的内容，不授予任何权限，开关与审批照常生效。没有按名字调用其他工具的代理工具。
+默认策略 `deferred` 在宿主注册及权限筛选后显示工作区工具。用户开启子代理表达了委派意愿，允许委派的会话从首轮即可看到 `delegate_task`。子代理不能再次委派。本轮展示了可读取的记忆或技能条目时，对应的已授权阅读工具也从首轮可用。空目录、被排除的条目和其他会话不会激活阅读工具。没有发现入口的受限视图显示其显式授权的工具。
+
+`find_tools` 列出当前最多 24 个待发现的名称。以逗号分隔的精确名称可一次打开，下一次模型请求即可使用。有任一名称不匹配时整批不生效。关键词检索覆盖完整的授权目录，名称命中优先，每次最多打开三项。已发现工具在同一会话跨回合保留。`eager` 从首轮发送全部已授权的 schema。操作说明随每个请求实际发送的 schema 出现。
 
 ## MCP 工具
 

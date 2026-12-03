@@ -26,26 +26,19 @@ use std::sync::{Arc, Mutex};
 use jeeves_tools::exec::ExecPolicy;
 use jeeves_tools::jobs::{JobFut, JobId, JobRead, JobRegistry, JobSummary};
 use tokio::io::AsyncReadExt;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 /// Capacity of the output ring (bytes). 64 KiB is enough to watch progress without reaching memory.
 const RING_BYTES: usize = 64 * 1024;
-/// Longest wait for `wait=true`: shorter than a tool call should take; if the wait fails, say honestly it is still running.
-const WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// An opaque handle kept alive for the lifetime of checked background execution.
 pub type ExecutionOwner = Arc<dyn Send + Sync>;
-
-struct Status {
-    running: bool,
-    exit_code: Option<i32>,
-}
 
 struct Job {
     owner: String,
     command: String,
     ring: Arc<Mutex<Ring>>,
-    status: Arc<Mutex<Status>>,
+    completion: watch::Receiver<Option<i32>>,
     /// Stop it: wake the task waiting on the child process so it can kill (the child belongs to that task).
     killer: Option<oneshot::Sender<oneshot::Sender<()>>>,
 }
@@ -54,6 +47,7 @@ struct Job {
 pub struct Jobs {
     execution_owner: Option<ExecutionOwner>,
     policy: ExecPolicy,
+    observation_timeout: std::time::Duration,
     home: std::path::PathBuf,
     jobs: Arc<Mutex<HashMap<JobId, Job>>>,
     rows: Arc<jeeves_state::Jobs>,
@@ -68,9 +62,11 @@ pub struct Jobs {
 
 impl Jobs {
     pub fn new(policy: ExecPolicy, home: std::path::PathBuf, rows: jeeves_state::Jobs) -> Self {
+        let observation_timeout = std::time::Duration::from_secs(policy.timeout_secs.max(1) as u64);
         Self {
             execution_owner: None,
             policy,
+            observation_timeout,
             home,
             jobs: Arc::new(Mutex::new(HashMap::new())),
             rows: Arc::new(rows),
@@ -78,6 +74,16 @@ impl Jobs {
             notify: None,
             delivery_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
+    }
+
+    /// Bound a requested wait by the same ceiling as a foreground tool command.
+    pub fn with_foreground_timeout(mut self, seconds: Option<i64>) -> Self {
+        if let Some(seconds) = seconds {
+            self.observation_timeout = self
+                .observation_timeout
+                .min(std::time::Duration::from_secs(seconds.max(1) as u64));
+        }
+        self
     }
 
     /// Live job handles and their settlement tasks retain checked-runtime ownership.
@@ -218,6 +224,7 @@ impl JobRegistry for Jobs {
         let table = self.jobs.clone();
         let rows = self.rows.clone();
         let policy = self.policy.clone();
+        let observation_timeout = self.observation_timeout;
         Box::pin(async move {
             let scrub = |mut read: JobRead| {
                 read.text = jeeves_tools::exec::scrub(read.text, &policy);
@@ -228,9 +235,9 @@ impl JobRegistry for Jobs {
                 let jobs = table.lock().expect("the jobs lock should not be poisoned");
                 jobs.get(&id)
                     .filter(|job| job.owner == owner)
-                    .map(|job| (job.ring.clone(), job.status.clone()))
+                    .map(|job| (job.ring.clone(), job.completion.clone()))
             };
-            let (ring, status) = match found {
+            let (ring, mut completion) = match found {
                 Some(handles) => handles,
                 None => {
                     return Self::read_from_ledger(&rows, &owner, &id, cursor)
@@ -240,27 +247,14 @@ impl JobRegistry for Jobs {
             };
 
             if wait {
-                let deadline = std::time::Instant::now() + WAIT_LIMIT;
-                loop {
-                    let running = status
-                        .lock()
-                        .expect("the status lock should not be poisoned")
-                        .running;
-                    if !running || std::time::Instant::now() >= deadline {
-                        break;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                }
+                let _ =
+                    tokio::time::timeout(observation_timeout, completion.wait_for(Option::is_some))
+                        .await;
             }
-
-            let running = status
-                .lock()
-                .expect("the status lock should not be poisoned")
-                .running;
-            let exit_code = status
-                .lock()
-                .expect("the status lock should not be poisoned")
-                .exit_code;
+            if completion.has_changed().is_err() && completion.borrow().is_none() {
+                return Err("Background job stopped without confirming settlement".into());
+            }
+            let exit_code = *completion.borrow();
             let (text, cursor, lossy, dropped) = {
                 let ring = ring.lock().expect("the ring lock should not be poisoned");
                 let (text, cursor, lossy) = ring.read_from(cursor);
@@ -269,7 +263,7 @@ impl JobRegistry for Jobs {
             Ok(scrub(JobRead {
                 text,
                 cursor,
-                running,
+                running: exit_code.is_none(),
                 lossy,
                 dropped,
                 exit_code,
@@ -285,7 +279,7 @@ impl JobRegistry for Jobs {
             let killer = {
                 let mut jobs = table.lock().expect("the jobs lock should not be poisoned");
                 let job = Self::owned(&mut jobs, &owner, &id)?;
-                if !job.status.lock().expect("status lock").running {
+                if job.completion.borrow().is_some() {
                     return Ok(false);
                 }
                 job.killer.take()
@@ -313,15 +307,12 @@ impl JobRegistry for Jobs {
             .iter()
             .filter(|(_, job)| job.owner == owner)
             .map(|(id, job)| {
-                let status = job
-                    .status
-                    .lock()
-                    .expect("the status lock should not be poisoned");
+                let exit_code = *job.completion.borrow();
                 JobSummary {
                     id: id.clone(),
                     command: job.command.clone(),
-                    running: status.running,
-                    exit_code: status.exit_code,
+                    running: exit_code.is_none(),
+                    exit_code,
                     bytes: job
                         .ring
                         .lock()
@@ -405,10 +396,7 @@ impl Jobs {
                 .map_err(|e| format!("Cannot allocate job: {e}"))?;
 
             let ring = Arc::new(Mutex::new(Ring::new(RING_BYTES)));
-            let status = Arc::new(Mutex::new(Status {
-                running: true,
-                exit_code: None,
-            }));
+            let (settle, completion) = watch::channel(None);
 
             let log_dir = home.join("jobs");
             let _ = std::fs::create_dir_all(&log_dir);
@@ -481,14 +469,12 @@ impl Jobs {
             let (killer, killed) = oneshot::channel::<oneshot::Sender<()>>();
             let keepalive = child.stdin.take();
             let watched_ring = ring.clone();
-            let watched_status = status.clone();
             let watched_command = command.clone();
             let watched_home = home.clone();
             let watched_id = job_id.clone();
             let watched_rows = rows.clone();
             tokio::spawn(async move {
                 let _execution_owner = execution_owner;
-                let _mutation_lease = lease;
                 let (exit, stop) = tokio::select! {
                     exit = child.wait() => (exit, None),
                     request = killed => {
@@ -541,10 +527,6 @@ impl Jobs {
                         "(jeeves) the closing of job {watched_id} was not written to the ledger: {e}"
                     );
                 }
-                if let Some(notifier) = &notifier {
-                    let _delivery = delivery_lock.lock().await;
-                    crate::job_delivery::deliver(&watched_rows, notifier.as_ref()).await;
-                }
                 let bytes = watched_ring
                     .lock()
                     .expect("the ring lock should not be poisoned")
@@ -562,15 +544,16 @@ impl Jobs {
                         );
                     }
                 }
-                {
-                    let mut status = watched_status.lock().expect("status lock");
-                    status.exit_code = Some(code);
-                    status.running = false;
-                }
+                drop(lease);
+                settle.send_replace(Some(code));
                 if let Some(Ok(ack)) = stop {
                     let _ = ack.send(());
                 }
                 eprintln!("(jeeves) background job {watched_id} finished (exit code {code})");
+                if let Some(notifier) = &notifier {
+                    let _delivery = delivery_lock.lock().await;
+                    crate::job_delivery::deliver(&watched_rows, notifier.as_ref()).await;
+                }
             });
 
             table
@@ -582,7 +565,7 @@ impl Jobs {
                         owner,
                         command,
                         ring,
-                        status,
+                        completion,
                         killer: Some(killer),
                     },
                 );

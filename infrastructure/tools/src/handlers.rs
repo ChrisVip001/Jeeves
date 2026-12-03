@@ -163,14 +163,14 @@ pub fn memory_tools() -> Vec<Tool> {
                 Box::pin(async move {
                     let name = require_str(&args, "name")?;
                     let loader = jeeves_memory::skills::SkillLoader::for_home(&ctx.home);
-                    match loader.body_of(&name) {
+                    match loader.open_for_model(&name) {
                         Some(body) => Ok(format!("### {name}\n{body}")),
                         None if loader.skills().iter().any(|skill| skill.name == name) => Ok(format!(
                             "Skill '{name}' requires explicit user selection or has missing dependencies. See its catalog entry."
                         )),
                         None => {
                             let known: Vec<String> = loader
-                                .index_text(usize::MAX)
+                                .catalog(usize::MAX).text
                                 .lines()
                                 .filter_map(|line| line.strip_prefix("- "))
                                 .filter_map(|rest| rest.split(" — ").next())
@@ -226,17 +226,16 @@ pub fn memory_tools() -> Vec<Tool> {
 /// Widens the session's tool table (`JEEVES_TOOL_POLICY=deferred`).
 ///
 /// The model sees `find_tools` plus the tools every turn needs; everything else is one
-/// search away. It is a **token** knob: nothing becomes permitted here, and a switch-gated
-/// tool never hides (`ALWAYS_ON`), so discovery cannot outrun consent.
+/// search away. Discovery only changes the schema view of tools already authorized for this session.
 pub fn find_tools() -> Tool {
     Tool {
         name: "find_tools".to_string(),
-        description: "When a capability is missing from the tool table, use this to find it by keyword and open it (usable from your next call). E.g. \"calendar\", \"email\", \"spreadsheet\", \"screenshot\"."
+        description: "Open authorized tools for the next request. Supply comma-separated exact names together, or search by capability keyword."
             .to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "What capability to look for, e.g. \"calendar event\""}
+                "query": {"type": "string", "description": "Exact tool names separated by commas, or one capability search."}
             },
             "required": ["query"]
         }),
@@ -251,7 +250,7 @@ pub fn find_tools() -> Tool {
                 let opened = activate(&query);
                 if opened.is_empty() {
                     return Ok(format!(
-                        "No hidden tool matched \"{query}\". Try the exact tool name or a different capability keyword."
+                        "No match for \"{query}\". Use exact names for a comma-separated list, or a single capability keyword."
                     ));
                 }
                 Ok(format!(

@@ -31,7 +31,7 @@ async fn main_mail_request_writes_one_local_draft_without_creating_a_task() {
     send(&server, INSTRUCTION, "draft", None).await.unwrap();
     {
         let received = model.calls.lock().unwrap();
-        for tool in ["task", "email_send", "write_file"] {
+        for tool in ["find_tools", "write_file"] {
             assert!(received[0].tools.iter().any(|t| t.name == tool));
         }
         assert!(
@@ -61,12 +61,8 @@ async fn main_mail_request_writes_one_local_draft_without_creating_a_task() {
 }
 
 #[tokio::test]
-async fn deferred_main_discovery_keeps_misses_hidden_and_opens_host_tools() {
-    let (home, server, _) = setup_with_settings(jeeves_config::Settings {
-        tool_policy: "deferred".into(),
-        ..Default::default()
-    })
-    .await;
+async fn default_main_discovery_keeps_misses_hidden_and_opens_host_tools() {
+    let (home, server, _) = setup().await;
     configure_mail(home.path());
     let model = Arc::new(Mock::with_outcomes(vec![
         Mock::context_overflow(),
@@ -115,4 +111,45 @@ async fn deferred_main_discovery_keeps_misses_hidden_and_opens_host_tools() {
     assert!(names(3).contains(&"email_send"));
     assert!(names(4).contains(&"task"));
     assert!(names(5).contains(&"recurring_work"));
+}
+
+#[tokio::test]
+async fn eager_main_discovery_reports_that_the_tool_table_is_complete() {
+    let (_home, server, _) = setup_with_settings(jeeves_config::Settings {
+        tool_policy: "eager".into(),
+        ..Default::default()
+    })
+    .await;
+    let model = Arc::new(Mock::new(vec![
+        Mock::tool_use("lookup", "find_tools", json!({"query":"task"})),
+        Mock::text("工具已检查。"),
+    ]));
+    server.install_provider(Resolved {
+        client: model.clone(),
+        ..server.resolved().unwrap()
+    });
+    send(&server, "有哪些任务工具？", "discover", None)
+        .await
+        .unwrap();
+    let received = model.received.lock().unwrap();
+    let [first, next] = received.as_slice() else {
+        panic!("expected one tool lookup and its result");
+    };
+    assert!(first.tools.iter().any(|tool| tool.name == "task"));
+    let result = next
+        .messages
+        .iter()
+        .flat_map(|m| &m.content)
+        .find_map(|block| match block {
+            jeeves_provider::ContentBlock::ToolResult {
+                tool_use_id,
+                content,
+            } if tool_use_id == "lookup" => Some(content),
+            _ => None,
+        })
+        .expect("lookup result");
+    assert!(
+        result.contains("tool table is already complete"),
+        "{result}"
+    );
 }

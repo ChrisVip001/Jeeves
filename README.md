@@ -81,21 +81,21 @@ Tell Jeeves what you need in your own words — even if the request is still vag
 | `memory` | `action` = save / forget / search / list / update / delete / delete_episode / create_skill |
 | `send_message` | message drafts into the outbox; never actually sends |
 | `search_web` | Parallel MCP first, bounded built-in fallback; source URLs and excerpts |
-| `read_page` | read the full text behind a catalog line: a memory-library page or a skill's steps; on by default |
+| `read_page` | open a memory page or the steps of a selected skill directly from the displayed catalog |
 | `read_file` | read a text file with line numbers; search and page through [authorized source snapshots](docs/protocol.md#methods); on by default |
 | `glob` | list a directory, or find files by name pattern; on by default |
 | `grep` | search file contents, returning `path:line: text`; on by default |
 | `find_symbol` / `repo_map` | bounded FTS5 code declaration navigation; on by default ([details](docs/internals/04-tools.md#files-read-find-write-patch)) |
 | `fetch_url` | fetch a page: Parallel MCP extraction first, local HTTP fallback with public-target validation |
-| `job` | read, list and stop this session's jobs while they hold the workspace lease (`action` = output / list / kill); needs `JEEVES_EXEC=1` |
+| `job` | read, wait for, list and stop this session's jobs while they hold the workspace lease (`action` = output / list / kill); needs `JEEVES_EXEC=1` |
 | `todo_write` | keep a per-session todo list, re-injected every turn |
-| `write_file` / `edit` | write a text file / one unique-match replacement (tolerates line-ending, quote and trailing-space drift); off unless `JEEVES_WRITE=1`, limited to the session's working directory plus `JEEVES_EXEC_WRITABLE_ROOTS` |
+| `write_file` / `edit` | write a text file / one unique-match replacement (tolerates line-ending, quote and trailing-space drift); off unless `JEEVES_WRITE=1`, uses the shell’s workspace and temporary write boundaries |
 | `apply_patch` | apply a patch across files, all or nothing; same boundary and approval as `write_file` |
-| `run_command` | sandboxed, allowlisted shell commands when `JEEVES_EXEC=1`, with an optional [foreground deadline](docs/configuration.md) and [final verification](docs/internals/04-tools.md#run_command) |
+| `run_command` | sandboxed, allowlisted Bash commands with `pipefail` when `JEEVES_EXEC=1`, with a configurable [foreground deadline](docs/configuration.md) and [final verification](docs/internals/04-tools.md#run_command) |
 | `delegate_task` | hand self-contained jobs to subagents; off unless `JEEVES_DELEGATE=1` |
 | `browser_observe` / `browser_act` / `browser_batch` | optional task browser with once-only approval, human takeover and bounded multi-step actions; needs the browser components installed |
 | `computer_observe` / `computer_act` | observe and act in the desktop window a person selected for this task ([Mac window controls](docs/operations.md#mac-desktop-app)) |
-| `find_tools` | search the deferred tool shelf and open what it finds for this session; on by default |
+| `find_tools` | discover authorized tools for the session under its [tool policy](docs/internals/04-tools.md#deferred-loading) |
 | `schedule_job` | create or replace a scheduled job: name, five-field cron, one prompt; on by default |
 | `list_schedules` | list declared jobs with cron and prompt; on by default |
 | `cancel_schedule` | delete a file-declared job by name; on by default |

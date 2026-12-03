@@ -166,18 +166,18 @@ pub(crate) fn display_path(root: &Path, path: &Path) -> String {
 pub fn glob_tool() -> Tool {
     Tool {
         name: "glob".to_string(),
-        description: "List a directory or find files by name pattern. With no `pattern`, it lists `path` (directories first, then files with sizes, 500 entries at most) — use that first to check a path. With a `pattern`: `**` spans directories, `*` and `?` stay inside one, and a pattern with no `/` matches the file name at any depth (`*.rs` = every Rust file). Skips .git, node_modules, target, dist, build and other dependency trees. Use it to locate a file; use grep to find where something is written."
+        description: "List a directory (up to 500 entries) or find files by pattern. Skips dependency and build trees."
             .to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
                 "pattern": {
                     "type": "string",
-                    "description": "The pattern, e.g. `**/*.ts`, `src/**/mod.rs`, `*.toml`. Leave it out to list `path` instead."
+                    "description": "Glob: ** spans directories; a bare filename pattern matches at any depth."
                 },
                 "path": {
                     "type": "string",
-                    "description": "The directory to search from (default: the working directory). ~ is expanded."
+                    "description": "Directory, default workspace."
                 }
             },
             "required": []
@@ -244,30 +244,30 @@ async fn execute_glob(ctx: &crate::ToolCtx, args: &Value) -> Result<String> {
 pub fn grep_tool() -> Tool {
     Tool {
         name: "grep".to_string(),
-        description: "Search file contents and return `path:line: text` for every match. With `context`, each match also brings the lines around it (`path-N- text`), overlapping ranges merge — one call then replaces a grep followed by read_file. Matching is plain text, not a regex; for patterns this cannot express, run_command (JEEVES_EXEC=1) has the real thing. Skips .git, node_modules, target, dist, build, binary files and anything over 2 MB. Use it to find where something is defined or used."
+        description: "Find literal text in files. Returns path, line number and optional context. Skips binary, build and dependency files and files over 2 MB."
             .to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
                 "pattern": {
                     "type": "string",
-                    "description": "The text to look for, e.g. `fn main` or `context_window`."
+                    "description": "Literal search text."
                 },
                 "path": {
                     "type": "string",
-                    "description": "The directory to search (default: the working directory). ~ is expanded."
+                    "description": "Directory, default workspace."
                 },
                 "glob": {
                     "type": "string",
-                    "description": "Only search files whose name matches this pattern, e.g. `*.rs`."
+                    "description": "Optional filename glob."
                 },
                 "ignore_case": {
                     "type": "boolean",
-                    "description": "Match case-insensitively (default false)."
+                    "description": "Ignore case (default false)."
                 },
                 "context": {
                     "type": "integer",
-                    "description": "Lines to show before and after each match (0–20, default 0). Saves a read_file when you need the neighbourhood, not just the line."
+                    "description": "Surrounding lines, 0–20."
                 }
             },
             "required": ["pattern"]

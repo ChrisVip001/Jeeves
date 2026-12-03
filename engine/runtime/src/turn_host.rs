@@ -39,7 +39,6 @@ pub trait TurnHost: TaskHost + SettlementHost + TurnStores + Send + Sync + 'stat
     fn notifier(&self) -> Option<Arc<dyn Notifier>>;
 
     fn is_main_session(&self, session_id: &str) -> bool;
-    fn task_tool_name(&self) -> &'static str;
 
     fn active_profile(&self) -> Option<String>;
     fn resolve_profile(&self, id: &str) -> Result<Resolved, String>;
@@ -81,7 +80,7 @@ pub trait TurnHost: TaskHost + SettlementHost + TurnStores + Send + Sync + 'stat
         approval: Option<Arc<dyn ApprovalBroker>>,
     ) -> ToolCtx;
     fn install_edit_checks(&self, ctx: &mut ToolCtx);
-    fn current_tools(&self) -> ToolRegistry;
+    fn current_tools(&self, session_id: &str) -> ToolRegistry;
     fn mcp_refresh<'a>(
         &'a self,
         home: &'a Path,

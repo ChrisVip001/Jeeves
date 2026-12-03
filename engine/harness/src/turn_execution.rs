@@ -21,19 +21,8 @@ use jeeves_runtime::{
     },
     turn_host::{BoxFuture, TurnHost},
 };
-use jeeves_tools::{ALWAYS_ON, ToolRegistry};
+use jeeves_tools::ToolRegistry;
 use std::sync::Arc;
-
-const CODING_TOOLS: &[&str] = &[
-    "apply_patch",
-    "edit",
-    "find_tools",
-    "glob",
-    "grep",
-    "read_file",
-    "run_command",
-    "write_file",
-];
 
 pub trait TurnExecutionHost: TurnHost {
     fn evidence_only<'a>(
@@ -169,7 +158,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
             removed.join(", ")
         );
     }
-    let current_tools = host.current_tools();
+    let current_tools = host.current_tools(session_id);
     let evidence_only = match &run {
         Some(r) => {
             host.evidence_only(&r.id, &settings.home, &current_tools)
@@ -218,7 +207,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
     });
     let skill_hits = skill_loader.hits_capped(message, settings.skill_body_tokens.max(1) as usize);
     let skills = skill_hits.section;
-    let skill_index = skill_loader.index_text(settings.skill_index_tokens.max(1) as usize);
+    let skill_catalog = skill_loader.catalog(settings.skill_index_tokens.max(1) as usize);
     let prompt_message = if skill_hits.hints.is_empty() {
         skill_hits.message.clone()
     } else {
@@ -273,6 +262,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
             }
         }
     }
+    let explicit_skill = !skill_hits.explicit_bodies.is_empty();
     jeeves_tools::memory_tool::bind_explicit_skills(&mut turn_tools, skill_hits.explicit_bodies);
     let main_chat = host.is_main_session(session_id);
     let completion_check = if main_chat && !shared && owner_run.is_none() && resume.is_none() {
@@ -297,21 +287,27 @@ pub async fn full_turn<H: TurnExecutionHost>(
             "(jeeves) earlier chat operations need review; this loop permits only proven read tools"
         );
     }
-    let discovery_available = turn_tools.get("find_tools").is_some();
-    let deferred = discovery_available && settings.tool_policy == "deferred";
-    if deferred {
-        turn_tools.defer_except(ALWAYS_ON);
-    } else if discovery_available
-        && settings.tool_policy == "coding"
-        && main_chat
-        && frame.interaction_tool.is_some()
-        && !shared
-        && owner_run.is_none()
-        && resume.is_none()
-        && turn_cwd.is_some()
-    {
-        turn_tools.defer_except(CODING_TOOLS);
-    }
+    let memory_index = if shared {
+        String::new()
+    } else {
+        jeeves_memory::mirror::recall_catalog(
+            host.facts(),
+            &jeeves_memory::bundle::Bundle::new(&settings.home),
+        )
+        .await
+        .unwrap_or_else(|error| {
+            eprintln!("(jeeves) memory catalog unavailable: {error}");
+            String::new()
+        })
+    };
+
+    let catalog_tools: &[&str] =
+        if skill_catalog.has_readable_entry || !memory_index.is_empty() || explicit_skill {
+            &[jeeves_tools::memory_tool::READ_PAGE]
+        } else {
+            &[]
+        };
+    let discovery = turn_tools.configure_discovery(&settings.tool_policy, catalog_tools);
     let reserve = jeeves_provider::tokens::estimate_text(&soul)
         + jeeves_provider::tokens::estimate_text(&memory_context)
         + jeeves_provider::tokens::estimate_text(&skills)
@@ -360,20 +356,6 @@ pub async fn full_turn<H: TurnExecutionHost>(
             }
         }
     };
-    let memory_index = if shared {
-        String::new()
-    } else {
-        jeeves_memory::mirror::recall_catalog(
-            host.facts(),
-            &jeeves_memory::bundle::Bundle::new(&settings.home),
-        )
-        .await
-        .unwrap_or_else(|error| {
-            eprintln!("(jeeves) memory catalog unavailable: {error}");
-            String::new()
-        })
-    };
-
     let instructions = if !evidence_only && !local_scope && chat_pack.is_none() {
         turn_cwd.as_deref().and_then(crate::agents_md::discover)
     } else {
@@ -381,33 +363,26 @@ pub async fn full_turn<H: TurnExecutionHost>(
     };
     let tools_available = !turn_tools.schemas().is_empty();
     let capabilities = if local_scope {
-        Some("Use glob to list the authorized local sources and read_file to read them. Use only those sources and the current request. If a result file is authorized, write_file takes its relative filename.".into())
+        Some("Use only the authorized local sources and the current request. Refer to an authorized output by its relative filename.".into())
     } else if channel_chat {
         Some(if frame.interaction_tool.is_some() {
-            "Use task for work and refer only to tasks available in the originating chat. For a request to execute a command, hand off the exact request.".into()
+            "Hand off work within the originating chat and refer only to its tasks. For a request to execute a command, hand off the exact request.".into()
         } else {
             "Answer only the current message. The sender has no task dispatch permission.".into()
         })
     } else if scoped_task {
         Some("Work in this task's isolated directory. Report results for the chat that requested this work.".into())
     } else if main_chat && tools_available {
-        let note = if turn_tools.get(host.task_tool_name()).is_some() {
+        let note = if frame.interaction_tool.is_some() && !chat_operations.unresolved {
             concat!(
                 "Deliver the requested result here using the enabled tools and per-action approval; this includes multi-step work, outside sources and code changes. ",
-                "Use task with the human's exact words only when the work must survive restarts, needs its own workspace, or needs checks kept on record; continue an identified task instead of creating a duplicate. ",
-                "Use recurring_work for scheduled or event-driven duties. ",
-                "A task inherits this session's permissions and queues work; report a send only on its receipt."
+                "Hand off the human's exact words only when the work must survive restarts, needs its own workspace, or needs checks kept on record. Continue identified tasks. ",
+                "Scheduled or event-driven duties need owner review. A queued task inherits this session's permissions; report a send only on its receipt."
             )
         } else {
             "This main chat turn can use its read tools. Task handoff is unavailable for this turn."
         };
-        Some(
-            if deferred && turn_tools.get(host.task_tool_name()).is_some() {
-                format!("{note} Use find_tools to open task or recurring_work when needed.")
-            } else {
-                note.to_string()
-            },
-        )
+        Some(note.to_owned())
     } else {
         capability_note(&settings, tools_available)
     };
@@ -423,16 +398,13 @@ pub async fn full_turn<H: TurnExecutionHost>(
             provider: &resolved.provider_id,
             memory: &memory_context,
             memory_index: Some(memory_index.as_str()),
-            skill_index: Some(skill_index.as_str()),
+            skill_index: Some(skill_catalog.text.as_str()),
             skills: &skills,
             todo: todo.as_deref(),
             summary,
             instructions: instructions.as_deref(),
             capabilities: capabilities.as_deref(),
         });
-        if main_chat && turn_tools.get("search_web").is_some() {
-            prompt.tail.push_str(crate::turn_prompt::WEB_LOOKUP_RULES);
-        }
         if !local_scope {
             prompt.tail.push_str(&chat_operations.prompt);
         }
@@ -454,7 +426,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
             ),
             (
                 "skills",
-                jeeves_provider::tokens::estimate_text(&skill_index)
+                jeeves_provider::tokens::estimate_text(&skill_catalog.text)
                     + jeeves_provider::tokens::estimate_text(&skills),
             ),
             (
@@ -515,7 +487,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
     };
     ctx.task_run_id = run.map(|run| run.id);
     host.install_edit_checks(&mut ctx);
-    ctx.activate = Some(turn_tools.activator());
+    ctx.activate = discovery;
 
     let tool_started: jeeves_loop::Observer = {
         let sink = sink.clone_box();

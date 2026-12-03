@@ -276,8 +276,9 @@ async fn add_file_refuses_to_overwrite() {
 }
 
 #[tokio::test]
-async fn a_patch_outside_the_workspace_is_refused_before_anything_is_written() {
-    let ctx = test_ctx().await;
+async fn an_isolated_patch_outside_the_workspace_is_refused_before_anything_is_written() {
+    let mut ctx = test_ctx().await;
+    ctx.worktree = ctx.cwd.as_ref().map(|p| p.canonicalize().unwrap());
     let outside = tempfile::tempdir().expect("another directory");
     let mut reg = ToolRegistry::new();
     reg.register_exclusive(apply_patch(WritePolicy::default()));

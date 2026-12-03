@@ -230,27 +230,45 @@ async fn a_refused_command_never_reaches_the_shell() {
 fn the_sandbox_is_offline_unless_asked_otherwise() {
     let roots = vec![PathBuf::from("/tmp/jeeves-work")];
 
-    let seatbelt = sandbox_argv(Sandbox::Seatbelt, "echo hi", &roots, false, false);
+    let mounts = crate::roots::write_mounts(&roots, std::path::Path::new(""), true);
+    let seatbelt = sandbox_argv(Sandbox::Seatbelt, "echo hi", &mounts, false);
     assert!(
         seatbelt.iter().any(|arg| arg.contains("(deny network*)")),
         "the seatbelt profile has to carry the no-network rule: {seatbelt:?}"
     );
-    let online = sandbox_argv(Sandbox::Seatbelt, "echo hi", &roots, true, false);
+    let online = sandbox_argv(Sandbox::Seatbelt, "echo hi", &mounts, true);
     assert!(
         !online.iter().any(|arg| arg.contains("network")),
         "with the network explicitly on, that rule should not be there: {online:?}"
     );
 
-    let bwrap = sandbox_argv(Sandbox::Bubblewrap, "echo hi", &roots, false, false);
+    let bwrap = sandbox_argv(Sandbox::Bubblewrap, "echo hi", &mounts, false);
     assert!(
         bwrap.contains(&"--unshare-net".to_string()),
         "bwrap has to drop the network namespace: {bwrap:?}"
     );
-    let bwrap_online = sandbox_argv(Sandbox::Bubblewrap, "echo hi", &roots, true, false);
+    let bwrap_online = sandbox_argv(Sandbox::Bubblewrap, "echo hi", &mounts, true);
     assert!(
         !bwrap_online.contains(&"--unshare-net".to_string()),
         "with the network on it should not unshare: {bwrap_online:?}"
     );
+}
+
+#[tokio::test]
+async fn a_display_pipeline_preserves_the_failed_commands_exit_code() {
+    if !sandbox_available() {
+        return;
+    }
+    let output = execute(
+        "sh -c 'printf FAILED; exit 7' | tail -1",
+        &policy(&["*"]),
+        &[],
+        None,
+        None,
+    )
+    .await;
+    assert!(output.starts_with("Error: exit code 7"), "{output}");
+    assert!(output.contains("FAILED"), "{output}");
 }
 
 #[test]
@@ -260,7 +278,8 @@ fn extra_writable_roots_reach_both_sandboxes() {
         PathBuf::from("/tmp/jeeves-cache"),
     ];
 
-    let seatbelt = sandbox_argv(Sandbox::Seatbelt, "echo hi", &roots, false, false);
+    let mounts = crate::roots::write_mounts(&roots, std::path::Path::new(""), true);
+    let seatbelt = sandbox_argv(Sandbox::Seatbelt, "echo hi", &mounts, false);
     let profile = seatbelt
         .iter()
         .find(|arg| arg.contains("(version 1)"))
@@ -268,12 +287,48 @@ fn extra_writable_roots_reach_both_sandboxes() {
     assert!(profile.contains("/tmp/jeeves-work"), "{profile}");
     assert!(profile.contains("/tmp/jeeves-cache"), "{profile}");
 
-    let bwrap = sandbox_argv(Sandbox::Bubblewrap, "echo hi", &roots, false, false);
-    let joined = bwrap.join(" ");
+    let bwrap = sandbox_argv(Sandbox::Bubblewrap, "echo hi", &mounts, false);
+    let cache = crate::roots::resolve(&roots[1]);
     assert!(
-        joined.contains("--bind /tmp/jeeves-cache /tmp/jeeves-cache"),
-        "{joined}"
+        bwrap.windows(3).any(|args| args[0] == "--bind"
+            && args[1] == cache.to_string_lossy()
+            && args[1] == args[2]),
+        "{bwrap:?}"
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn system_scratch_never_grants_the_runtime_home_to_a_command() {
+    if !sandbox_available() {
+        return;
+    }
+    let temp = tempfile::tempdir_in("/tmp").unwrap();
+    let home = temp.path().join("runtime");
+    let work = temp.path().join("work");
+    std::fs::create_dir(&home).unwrap();
+    std::fs::create_dir(&work).unwrap();
+    let mut p = policy(&["*"]);
+    p.home = home.clone();
+    let good = execute(
+        "echo ok > result",
+        &p,
+        std::slice::from_ref(&work),
+        None,
+        None,
+    )
+    .await;
+    assert!(good.starts_with("exit code 0"), "{good}");
+    let bad = execute(
+        "echo forbidden > ../runtime/settings.json",
+        &p,
+        &[work],
+        None,
+        None,
+    )
+    .await;
+    assert!(bad.starts_with("Error:"), "{bad}");
+    assert!(!home.join("settings.json").exists());
 }
 
 #[tokio::test]
@@ -490,7 +545,10 @@ async fn an_offline_timeout_is_a_failed_result_not_an_unknown_outcome() {
         "{result}"
     );
     assert!(!result.contains("outcome is unknown"), "{result}");
-    assert!(result.contains("background=true"), "{result}");
+    assert!(
+        result.find("smaller input").unwrap() < result.find("background=true").unwrap(),
+        "{result}"
+    );
 }
 
 #[tokio::test]
@@ -553,9 +611,8 @@ fn isolated_linux_profile_binds_only_the_task_worktree() {
     let args = sandbox_argv(
         Sandbox::Bubblewrap,
         "true",
-        std::slice::from_ref(&root),
+        &crate::roots::write_mounts(std::slice::from_ref(&root), &root, false),
         false,
-        true,
     );
     let mounts: Vec<_> = args.windows(3).filter(|w| w[0] == "--bind").collect();
     assert_eq!(mounts.len(), 1);

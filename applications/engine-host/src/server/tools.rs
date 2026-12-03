@@ -190,6 +190,7 @@ pub async fn builtin_tools(
         ));
         let ledger = jeeves_state::Jobs::new(pool.clone());
         let jobs_impl = jobs::Jobs::new(policy, settings.home.clone(), ledger)
+            .with_foreground_timeout(settings.exec_foreground_timeout_secs)
             .with_notifier(notifier.clone())
             .with_execution_owner(execution_owner.map(|owner| owner as ExecutionOwner));
         jobs_impl.reconcile().await;
@@ -207,7 +208,7 @@ pub async fn builtin_tools(
             write_approved_dirs.clone(),
         );
         eprintln!(
-            "(jeeves) file tools enabled: write_file / edit / apply_patch (coding tasks write only their worktree; ordinary turns use their working directory + extra roots; with no directory picked nothing can be written; on-request mode asks outside previously approved directories)"
+            "(jeeves) file tools enabled: write_file / edit / apply_patch (isolated tasks write only their worktree; ordinary turns use their working directory, system temporary directories and configured extra roots; with no directory picked nothing can be written; on-request mode asks outside previously approved directories)"
         );
     }
     jeeves_mcp::connector_settings::register_configured(&mut tools, &settings.home);

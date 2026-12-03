@@ -155,14 +155,9 @@
   最后插入 home 目录，使本地技能在重名时胜出，并跳过 `_incoming` 以及直接放在根目录下的 `SKILL.md`。
 - 起步技能：`seed_default_skills`（运行时启动时调用）写入 `summarize-document`、
   `tidy-folder`（来自 `jeeves-memory/default-skills/`），除非 `<home>/skills/.seeded` 已存在；已存在的同名技能跳过，随后写下该标记。
-- 热加载：`SkillLoader` 每次使用前比较所有 `SKILL.md` 的修改时间，变化则重新扫描。
-- 触发（`match_message`）：小写词元是长度 3 及以上的 ASCII 字母数字连续段，外加相邻汉字二元组。技能的名称 + 描述词元与
-  消息词元至少重合 2 个时触发；按重合数取前 2 个。`allow-model-invocation: false` 或依赖缺失的技能被排除。
-- `hits_capped(message, body_tokens)` 是每回合的唯一入口。它提取 `$skill-name` 引用（显式加载，绕过调用开关和依赖检查），
-  构造 `### name\nbody` 段落，每个正文按 `JEEVES_SKILL_BODY_TOKENS`（默认 1200）截断（尾部提示用 `read_page(kind=skill)` 读其余），
-  返回去掉引用的消息（只影响给模型的副本；持久化的历史保留原文），并为每个不指向任何技能的引用返回一行提示。
-  每个被选中的技能向 `<home>/skill-hits.jsonl` 追加一行，供技能统计使用。
-- `index_text(max_tokens)`：每个技能一行 `- name — description`（视情况标注 `explicit $name only` 或 `needs <dep>`），
+- 每轮读取新的目录快照。普通消息携带技能元数据，模型按描述选择并打开正文。模型自行读取需要作者允许调用且依赖齐全。
+- `hits_capped` 解析显式的 `$name` 引用，将有长度上限的正文加入系统提示，完整正文绑定到本轮已授权的阅读工具。未知引用返回提示。统计记录显式点名及模型成功读取。
+- `catalog(max_tokens)`：每个技能一行 `- name — description`（视情况标注 `explicit $name only` 或 `needs <dep>`），
   受 `JEEVES_SKILL_INDEX_TOKENS`（默认 200）限制，超出的以 “N more skills not listed” 收尾。
 - `is_slug`：小写 ASCII 字母、数字和 `-`，且不以 `-` 开头或结尾。它是 `create_skill`、`install_from_text`、`install`
   和更新路径共用的唯一命名规则。

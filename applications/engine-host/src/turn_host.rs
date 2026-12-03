@@ -49,10 +49,6 @@ impl TurnHost for Server {
         session_id == self.host.extension.main_session_id()
     }
 
-    fn task_tool_name(&self) -> &'static str {
-        self.host.extension.task_tool_name()
-    }
-
     fn active_profile(&self) -> Option<String> {
         self.host.models.read().expect("models lock").active.clone()
     }
@@ -140,9 +136,16 @@ impl TurnHost for Server {
         )));
     }
 
-    fn current_tools(&self) -> ToolRegistry {
+    fn current_tools(&self, session_id: &str) -> ToolRegistry {
         let settings: Settings = self.settings();
-        crate::connector_settings::apply(&settings.home, &self.host.mcp.apply(&self.host.tools))
+        let tools = crate::connector_settings::apply(
+            &settings.home,
+            &self.host.mcp.apply(&self.host.tools),
+        );
+        match self.host.permissions.snapshot(session_id) {
+            Ok(None | Some((jeeves_protocol::PermissionMode::FullAccess, _))) => tools,
+            _ => tools.without(jeeves_tools::subagent::NAME),
+        }
     }
 
     fn mcp_refresh<'a>(

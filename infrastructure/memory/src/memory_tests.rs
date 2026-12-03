@@ -225,6 +225,8 @@ fn a_skill_can_opt_out_of_implicit_invocation_and_be_summoned_by_name() {
     .unwrap();
 
     let loader = SkillLoader::for_home(&home);
+    assert!(!loader.catalog(1000).has_readable_entry);
+    assert!(loader.open_for_model("weekly-review").is_none());
     let implicit = loader.hits("help me plan the quarterly roadmap review");
     assert!(
         implicit.section.is_empty(),
@@ -279,6 +281,7 @@ fn a_skill_with_a_missing_dependency_does_not_fire_implicitly() {
     .unwrap();
 
     let loader = SkillLoader::for_home(&home);
+    assert!(loader.open_for_model("deploy").is_none());
     let hits = loader.hits("ship the quarterly roadmap release");
     assert!(
         hits.section.is_empty(),
@@ -325,44 +328,64 @@ fn skill_frontmatter_must_carry_name_and_description() {
 }
 
 #[test]
-fn trigger_is_transparent_keyword_overlap() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let skills = dir.path().join("skills");
-    std::fs::create_dir_all(skills.join("weekly-review")).unwrap();
-    std::fs::write(skills.join("weekly-review").join("SKILL.md"), SKILL_MD).unwrap();
-
-    let loader = SkillLoader::new(vec![skills]);
-
-    let hit = loader
-        .hits("help me do the weekly review of my inbox")
-        .section;
-    assert!(hit.contains("Pull last week's episodes"), "{hit}");
-
-    let miss = loader.hits("what is 2+2").section;
-    assert!(miss.is_empty(), "nothing should fire: {miss}");
+fn ordinary_requests_offer_skill_metadata_and_only_explicit_selection_injects_steps() {
+    let home = tempfile::tempdir().unwrap();
+    seed_default_skills(home.path());
+    let loader = SkillLoader::for_home(home.path());
+    let bug = include_str!("../../../evaluation/cross-agent/tasks/cross-module-bug/prompt.md");
+    for request in [
+        bug,
+        "The document lists decisions, open questions, duplicates and old installers. Fix the parser.",
+        "Do not summarize this document or tidy my Downloads folder. Just count its rows.",
+        "summarize this document",
+        "tidy my Downloads folder",
+        "帮我整理下载目录",
+    ] {
+        let hits = loader.hits(request);
+        assert!(hits.section.is_empty(), "{request}");
+        assert_eq!(hits.message, request);
+    }
+    assert!(!loader.catalog(1).has_readable_entry);
+    assert!(loader.catalog(1000).has_readable_entry);
+    let catalog = loader.catalog(1000).text;
+    for name in ["summarize-document", "tidy-folder"] {
+        assert!(catalog.contains(name));
+        assert!(loader.open_for_model(name).is_some());
+        assert!(
+            loader
+                .hits(&format!("${name} please"))
+                .section
+                .contains(&format!("### {name}"))
+        );
+    }
+    let truncated = loader.hits_capped("$tidy-folder please", 1);
+    assert!(truncated.section.contains("body truncated"));
+    assert!(!truncated.section.contains("call read_page"));
+    assert!(truncated.explicit_bodies["tidy-folder"].contains("Stop and ask"));
 }
 
 #[test]
 fn a_new_skill_becomes_visible_in_the_next_turn_snapshot() {
-    let dir = tempfile::tempdir().expect("temp dir");
+    let dir = tempfile::tempdir().unwrap();
     let skills = dir.path().join("skills");
     let loader = SkillLoader::new(vec![skills.clone()]);
-    assert!(loader.hits("plan the quarterly roadmap").section.is_empty());
-
     std::fs::create_dir_all(skills.join("roadmap-planning")).unwrap();
     std::fs::write(
-        skills.join("roadmap-planning").join("SKILL.md"),
-        "---\nname: roadmap-planning\ndescription: plan the quarterly roadmap and milestones\n---\nStep one.",
+        skills.join("roadmap-planning/SKILL.md"),
+        "---\nname: roadmap-planning\ndescription: 整理会议纪要并提取待办\n---\nStep one.",
     )
     .unwrap();
-
-    assert!(loader.hits("plan the quarterly roadmap").section.is_empty());
-    let hit = SkillLoader::new(vec![skills])
-        .hits("let us plan the quarterly roadmap now")
-        .section;
+    assert!(!loader.catalog(500).text.contains("roadmap-planning"));
+    let next = SkillLoader::new(vec![skills]);
+    assert!(next.catalog(500).text.contains("整理会议纪要并提取待办"));
+    assert_eq!(
+        next.open_for_model("roadmap-planning").as_deref(),
+        Some("Step one.")
+    );
     assert!(
-        hit.contains("Step one"),
-        "a changed catalog has to be rescanned: {hit}"
+        std::fs::read_to_string(dir.path().join("skill-hits.jsonl"))
+            .unwrap()
+            .contains("roadmap-planning")
     );
 }
 

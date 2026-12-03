@@ -91,6 +91,82 @@ pub fn workspace_roots(ctx: &ToolCtx, extra: &[PathBuf]) -> WriteRoots {
     resolve_roots(std::slice::from_ref(cwd), extra, &ctx.home)
 }
 
+/// Ordered OS mount rules, also used for in-process admission. A specific workspace
+/// can be granted beneath a protected Runtime directory if the owner selected it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WriteAccess {
+    Temporary,
+    Protected,
+    Workspace,
+}
+
+pub(crate) struct WriteMount {
+    pub path: PathBuf,
+    pub access: WriteAccess,
+}
+
+pub(crate) fn write_mounts(
+    workspaces: &[PathBuf],
+    home: &Path,
+    shared_temp: bool,
+) -> Vec<WriteMount> {
+    let mut mounts = Vec::new();
+    if shared_temp && cfg!(unix) {
+        let home = resolve(home);
+        for root in system_temp_roots() {
+            mounts.push(WriteMount {
+                path: root.clone(),
+                access: WriteAccess::Temporary,
+            });
+            if let Ok(relative) = home.strip_prefix(root) {
+                let protected = relative
+                    .iter()
+                    .next()
+                    .map_or_else(|| root.clone(), |first| root.join(first));
+                mounts.push(WriteMount {
+                    path: protected,
+                    access: WriteAccess::Protected,
+                });
+            }
+        }
+    }
+    mounts.extend(workspaces.iter().map(|path| WriteMount {
+        path: resolve(path),
+        access: WriteAccess::Workspace,
+    }));
+    mounts
+}
+
+fn system_temp_roots() -> &'static [PathBuf] {
+    static ROOTS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+    ROOTS.get_or_init(|| {
+        let mut roots: Vec<PathBuf> = Path::new("/tmp").canonicalize().ok().into_iter().collect();
+        if Path::new("/usr/bin/sandbox-exec").is_file()
+            && let Ok(output) = std::process::Command::new("/usr/bin/getconf")
+                .arg("DARWIN_USER_TEMP_DIR")
+                .output()
+            && output.status.success()
+            && let Ok(path) = std::str::from_utf8(&output.stdout)
+            && let Ok(real) = Path::new(path.trim()).canonicalize()
+            && real.is_dir()
+            && !is_disk_root(&real)
+            && !roots.contains(&real)
+        {
+            roots.push(real);
+        }
+        roots
+    })
+}
+
+pub(crate) fn file_mounts(ctx: &ToolCtx, extra: &[PathBuf]) -> Vec<WriteMount> {
+    let allowed = workspace_roots(ctx, extra);
+    write_mounts(
+        &allowed.workspaces,
+        &ctx.home,
+        !allowed.is_empty() && ctx.worktree.is_none(),
+    )
+}
+
 /// A task root is canonical at allocation. A renamed root must not redirect a later write.
 pub fn check_worktree(root: &Path, cwd: &Path) -> Result<(), String> {
     if root.canonicalize().ok().as_deref() != Some(root) {
@@ -175,7 +251,7 @@ fn is_disk_root(path: &Path) -> bool {
 /// recursively and append the last component. Plain `canonicalize` fails on a missing file,
 /// and falling back to the literal text would compare `/var/…` against `/private/var/…` and
 /// let a control-plane path through on macOS.
-fn resolve(path: &Path) -> PathBuf {
+pub(crate) fn resolve(path: &Path) -> PathBuf {
     if let Ok(real) = path.canonicalize() {
         return real;
     }
