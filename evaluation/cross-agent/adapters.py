@@ -19,6 +19,8 @@ from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
+
 from research_sandbox import ResearchSandbox
 
 
@@ -30,6 +32,7 @@ class Model:
     context_window: int = 128000
     proxy_key: str = "bench-proxy"
     sandbox: ResearchSandbox | None = None
+    upstream_url: str | None = None
 
 
 @dataclass
@@ -174,7 +177,7 @@ def jeeves_runtime(
             [
                 {
                     "id": "bench",
-                    "wire": "openai",
+                    "wire": "deepseek" if urlsplit(model.upstream_url or model.base_url).hostname == "api.deepseek.com" else "openai",
                     "key_env": model.key_env,
                     "base_url": model.base_url,
                     "model": model.model,

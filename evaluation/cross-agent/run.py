@@ -223,7 +223,7 @@ def run_one(task: str, agent: str, repeat: int, model: adapters.Model, args, api
     try:
         with TraceProxy(model.base_url, logs / "requests.jsonl", api_key, model_only=research) as proxy:
             sandbox = ResearchSandbox(scratch, proxy.base_url, args.research_toolchain) if research else None
-            traced = dataclasses.replace(model, base_url=proxy.base_url, proxy_key=proxy.client_key, sandbox=sandbox)
+            traced = dataclasses.replace(model, upstream_url=model.base_url, base_url=proxy.base_url, proxy_key=proxy.client_key, sandbox=sandbox)
             if agent == "jeeves":
                 kwargs = {
                     "binary": args.jeeves_bin,

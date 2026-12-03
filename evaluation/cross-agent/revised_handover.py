@@ -126,7 +126,7 @@ def collect_turns(args, key, dest, work, home, policy, setup):
     trace = dest / "requests.jsonl"
     runs = []
     with TraceProxy(args.base_url, trace, key, model_only=True) as proxy, ExitStack() as session:
-        model = Model(proxy.base_url, args.model, "CROSS_AGENT_PROXY_KEY", proxy_key=proxy.client_key)
+        model = Model(proxy.base_url, args.model, "CROSS_AGENT_PROXY_KEY", proxy_key=proxy.client_key, upstream_url=args.base_url)
         conn = None
         for phase, prompt in enumerate(PROMPTS):
             start = time.monotonic()

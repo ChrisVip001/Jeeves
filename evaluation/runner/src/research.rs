@@ -84,6 +84,7 @@ async fn ask(
 ) -> Result<String> {
     let response = client
         .create(CreateRequest {
+            reasoning: Default::default(),
             cache_prefix: None,
             model: model.to_string(),
             system: Some(system.to_string()),

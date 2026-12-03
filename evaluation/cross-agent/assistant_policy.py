@@ -182,6 +182,7 @@ def run_case(args, api_key, spec):
                 args.model,
                 "BENCH_PROXY_KEY",
                 proxy_key=proxy.client_key,
+                upstream_url=args.base_url,
             )
             run = run_jeeves(
                 CASES[case],
