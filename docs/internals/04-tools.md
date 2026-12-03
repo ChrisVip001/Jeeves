@@ -144,7 +144,7 @@ is reported as excluded); `kind=skill` returns the skill body. Details of the bu
 ## Files: read, find, write, patch
 
 **`read_file`** (`path`, `offset` 1-based, `limit`): pages of at most 2000 lines / 50 000 bytes, cut on line boundaries,
-with `[Use offset=N to continue.]`. Re-reading the same range in the same session returns an "unchanged" placeholder.
+with `[Use offset=N to continue.]`. An explicit reread returns the current text of the requested range, including after context compaction. The model request can reference an identical result from the same read arguments when that result remains in its visible history.
 `~` is expanded; relative paths resolve against the turn's working directory. A non-UTF-8 file is refused with a pointer.
 
 **`glob`** (`pattern`, `path`): with a pattern, matching paths (`**` crosses directories, `*` and `?` stay within one, a

@@ -1,6 +1,51 @@
 use jeeves_provider::{ContentBlock, Message, Role, tokens};
 use std::collections::BTreeMap;
 
+/// Reference a repeated observation only if its exact text and read arguments are still present.
+pub(crate) fn reference_duplicate_reads(messages: &mut [Message]) -> bool {
+    let mut reads = std::collections::HashMap::new();
+    let mut first = std::collections::HashSet::new();
+    let mut replacements = Vec::new();
+    for (m, message) in messages.iter().enumerate() {
+        for (b, block) in message.content.iter().enumerate() {
+            match block {
+                ContentBlock::ToolUse {
+                    id, name, input, ..
+                } if name == "read_file" => {
+                    reads.insert(id.as_str(), input);
+                }
+                ContentBlock::ToolResult {
+                    tool_use_id,
+                    content,
+                } => {
+                    let Some(input) = reads.get(tool_use_id.as_str()) else {
+                        continue;
+                    };
+                    let Some((_, suffix)) = content.rsplit_once("\n\n[Showing lines ") else {
+                        continue;
+                    };
+                    let Some((lines, _)) = suffix.split_once(']') else {
+                        continue;
+                    };
+                    if !first.insert((*input, content.as_str())) {
+                        replacements.push((m, b, format!(
+                            "[File unchanged since last read: lines {lines} are identical. Content omitted — use what you already have.]"
+                        )));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let changed = !replacements.is_empty();
+    for (m, b, reference) in replacements {
+        if let ContentBlock::ToolResult { content, .. } = &mut messages[m].content[b] {
+            *content = reference;
+        }
+    }
+    changed
+}
+
 const MIN_WRITE_BYTES: usize = 4096;
 
 #[derive(Default)]
@@ -286,6 +331,44 @@ mod projection_tests {
                 content: content.into(),
             }],
         }
+    }
+
+    #[test]
+    fn a_read_reference_requires_the_same_observation_in_the_current_request() {
+        let full = format!(
+            "{}\n\n[Showing lines 1–30 of 30]",
+            "an observed source line\n".repeat(30)
+        );
+        let messages = vec![
+            call("first", "read_file"),
+            result("first", &full),
+            call("again", "read_file"),
+            result("again", &full),
+        ];
+        let mut visible = messages.clone();
+        assert!(reference_duplicate_reads(&mut visible));
+        assert_eq!(visible[1].content, messages[1].content);
+        assert!(
+            matches!(&visible[3].content[0], ContentBlock::ToolResult { content, .. } if content.contains("lines 1–30 of 30 are identical") && !content.contains(&full))
+        );
+
+        let mut compacted = messages[2..].to_vec();
+        assert!(!reference_duplicate_reads(&mut compacted));
+        assert_eq!(compacted[1].content, messages[3].content);
+
+        let mut other_query = messages.clone();
+        if let ContentBlock::ToolUse { input, .. } = &mut other_query[2].content[0] {
+            input["query"] = json!("a different source query");
+        }
+        assert!(!reference_duplicate_reads(&mut other_query));
+
+        let mut changed = vec![
+            messages[0].clone(),
+            messages[1].clone(),
+            messages[2].clone(),
+            result("again", &full.replace("source", "changed")),
+        ];
+        assert!(!reference_duplicate_reads(&mut changed));
     }
 
     #[test]

@@ -83,7 +83,7 @@ just desktop-open      # 已运行时回到原窗口
 | `send_message` | 消息草稿进 outbox，从不真的发送 |
 | `search_web` | 优先 Parallel MCP，有上限地内置兜底；保留来源与相关段落 |
 | `read_page` | 直接读取当前目录中的记忆页面或所选技能的完整步骤 |
-| `read_file` | 读文本文件并附行号，可检索和分页读取[授权资料快照](docs/protocol.zh.md#方法一览)；默认开 |
+| `read_file` | 按页读取或重读文件正文，附行号 |
 | `glob` | 列目录，或按文件名模式找文件；默认开 |
 | `grep` | 搜文件内容，返回 `path:line: 文本`；默认开 |
 | `find_symbol` / `repo_map` | 有界 FTS5 代码声明导航；默认开（[详情](docs/internals/04-tools.zh.md#文件读查找写补丁)） |

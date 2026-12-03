@@ -711,7 +711,10 @@ mod webhooks_tests {
 
     #[test]
     fn dispatch_chooses_the_one_path_the_hook_configured() {
-        assert_eq!(sample().dispatch(), WebhookDispatch::Turn { callback: None });
+        assert_eq!(
+            sample().dispatch(),
+            WebhookDispatch::Turn { callback: None }
+        );
 
         let callback = Webhook {
             callback: Some(" https://example.com/hook ".to_string()),

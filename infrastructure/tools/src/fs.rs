@@ -6,14 +6,10 @@
 //! so these two tools are **registered by default and skip the gate**. Searching a tree
 //! (`glob` / `grep`) lives in `search.rs`: same no-gate rule, different job.
 //!
-//! Two designs:
-//!
-//! * **Paged-resume protocol**: dual caps — 2000 lines, 50KB, cut on **line boundaries**,
+//! **Paged-resume protocol**: dual caps — 2000 lines, 50KB, cut on **line boundaries**,
 //!   never mid-line; truncation appends `[Use offset=N to continue.]` so the model can
 //!   page by itself instead of guessing at the cut part.
-//! * **Unchanged-content short circuit**: re-reading the same slice of the same file in the
-//!   same chat session returns an "unchanged" placeholder — repeat reads of one file are the
-//!   model's most common waste. Task rounds can start with fresh working memory, so they always receive the requested slice.
+//! Each explicit read returns the requested slice even when earlier observations have left the model context.
 //!
 //! Error paths (all follow the "tool errors are `Error:` text" contract):
 //!
@@ -22,12 +18,9 @@
 //!   `run_command` (that door has its own gate);
 //! * mid-read IO error → error out; never present half the content as a good result.
 
-use std::collections::HashMap;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 use std::io::BufRead;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
@@ -131,11 +124,11 @@ fn scan_lines(path: PathBuf, offset: u32, limit: u32) -> Result<(Vec<String>, u6
 }
 
 pub fn read_file() -> Tool {
-    let cache: Arc<Mutex<HashMap<String, u64>>> = Arc::new(Mutex::new(HashMap::new()));
     Tool {
         name: "read_file".to_string(),
-        description: "Read numbered text, paged at 2,000 lines or 50 KB. Continue at the returned offset. Unchanged repeat reads return a marker."
-            .to_string(),
+        description:
+            "Read numbered text, paged at 2,000 lines or 50 KB. Continue at the returned offset. Unchanged repeat reads return a marker."
+                .to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -154,18 +147,11 @@ pub fn read_file() -> Tool {
             },
             "required": ["path"]
         }),
-        handler: Arc::new(move |ctx, args| {
-            let cache = cache.clone();
-            Box::pin(async move { execute_read(&ctx, &args, &cache).await })
-        }),
+        handler: Arc::new(|ctx, args| Box::pin(async move { execute_read(&ctx, &args).await })),
     }
 }
 
-async fn execute_read(
-    ctx: &crate::ToolCtx,
-    args: &Value,
-    cache: &Mutex<HashMap<String, u64>>,
-) -> Result<String> {
+async fn execute_read(ctx: &crate::ToolCtx, args: &Value) -> Result<String> {
     let raw = crate::require_str(args, "path")?;
     let mut path = resolve_against_cwd(ctx, expand_tilde(&raw));
     let offset = crate::opt_u32(args, "offset", 1)?.max(1);
@@ -220,24 +206,6 @@ async fn execute_read(
         }
     }
 
-    if ctx.task_run_id.is_some() {
-        return Ok(out);
-    }
-    let mut hasher = DefaultHasher::new();
-    out.hash(&mut hasher);
-    let digest = hasher.finish();
-    let key = format!("{}|{}|{offset}|{limit}", ctx.session_id, path.display());
-    let mut map = cache
-        .lock()
-        .expect("the read_file cache lock should not be poisoned");
-    if map.get(&key) == Some(&digest) {
-        return Ok(format!(
-            "[File unchanged since last read: lines {from}–{last_shown} of {total} \
-             are identical. Content omitted — use what you already have.]"
-        ));
-    }
-    map.insert(key, digest);
-    drop(map);
     Ok(out)
 }
 

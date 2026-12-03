@@ -165,7 +165,7 @@ async fn a_directory_is_redirected_to_glob() {
 }
 
 #[tokio::test]
-async fn rereading_the_same_range_returns_a_placeholder() {
+async fn rereading_a_range_recovers_the_text_without_prior_model_history() {
     let registry = registry();
     let ctx = ctx().await;
     let file = ctx.home.join("memo.md");
@@ -175,13 +175,9 @@ async fn rereading_the_same_range_returns_a_placeholder() {
     assert!(first.contains("alpha"), "{first}");
 
     let second = run(&registry, &ctx, "read_file", json!({"path": file})).await;
-    assert!(
-        second.contains("File unchanged since last read"),
-        "the second time it should get a placeholder: {second}"
-    );
-    assert!(
-        !second.contains("alpha"),
-        "the stub must not repeat the content: {second}"
+    assert_eq!(
+        second, first,
+        "an explicit read must recover the file slice"
     );
 
     let third = run(
@@ -202,7 +198,7 @@ async fn rereading_the_same_range_returns_a_placeholder() {
 }
 
 #[tokio::test]
-async fn the_read_cache_is_per_session() {
+async fn different_sessions_receive_the_requested_text() {
     let registry = registry();
     let ctx = ctx().await;
     let file = ctx.home.join("s.md");

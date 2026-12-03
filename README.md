@@ -83,7 +83,7 @@ Tell Jeeves what you need in your own words — even if the request is still vag
 | `send_message` | message drafts into the outbox; never actually sends |
 | `search_web` | Parallel MCP first, bounded built-in fallback; source URLs and excerpts |
 | `read_page` | open a memory page or the steps of a selected skill directly from the displayed catalog |
-| `read_file` | read a text file with line numbers; search and page through [authorized source snapshots](docs/protocol.md#methods); on by default |
+| `read_file` | Read or revisit a paged range of numbered file contents |
 | `glob` | list a directory, or find files by name pattern; on by default |
 | `grep` | search file contents, returning `path:line: text`; on by default |
 | `find_symbol` / `repo_map` | bounded FTS5 code declaration navigation; on by default ([details](docs/internals/04-tools.md#files-read-find-write-patch)) |

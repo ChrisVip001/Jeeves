@@ -644,8 +644,14 @@ async fn run_inner(
         let revision_tokens =
             jeeves_provider::tokens::estimate_messages(revision_message.as_slice());
         let message_budget = context_budget.map(|budget| budget.saturating_sub(revision_tokens));
-        let over_budget =
-            message_budget.filter(|limit| token_cache.messages(&request_messages) > *limit);
+        let over_budget = message_budget.filter(|limit| {
+            if token_cache.messages(&request_messages) <= *limit {
+                return false;
+            }
+            let mut visible = request_messages.clone();
+            !projection::reference_duplicate_reads(&mut visible)
+                || token_cache.messages(&visible) > *limit
+        });
         let mut tried_write_refs =
             finalizing || provider_needed_write_refs || over_budget.is_some();
         let projected_writes = !finalizing
@@ -666,28 +672,37 @@ async fn run_inner(
             request_messages = compacted;
             projected = true;
         }
-        let mut schemas = if finalizing {
+        let schemas = if finalizing {
             Vec::new()
         } else {
             turn.operations.gateway.schemas()
         };
-        let next_input = if projected {
-            token_cache.messages(&request_messages)
-                + revision_tokens
-                + system_tokens
-                + token_cache.tools(&schemas)
-        } else {
-            let appended = token_cache.messages(messages.get(sent_len..).unwrap_or_default());
-            budget::next_input_tokens(last_observed, appended, last_estimate)
-        };
-        let out_of_tokens = budget::should_wrap_up(turn.token_budget, spent, next_input);
-        if out_of_tokens {
-            schemas.clear();
-        }
+        let appended = token_cache.messages(messages.get(sent_len..).unwrap_or_default());
+        let incremental_estimate =
+            budget::next_input_tokens(last_observed, appended, last_estimate);
+        let mut out_of_tokens;
         let mut recovered_overflow = false;
         let sampled = loop {
             let mut model_messages = request_messages.clone();
+            let referenced_reads = projection::reference_duplicate_reads(&mut model_messages);
             model_messages.extend(revision_message.iter().cloned());
+            let estimate =
+                token_cache.messages(&model_messages) + system_tokens + token_cache.tools(&schemas);
+            let next_input = if projected
+                || referenced_reads
+                || recovered_overflow
+                || provider_needed_write_refs
+            {
+                estimate
+            } else {
+                incremental_estimate
+            };
+            out_of_tokens = budget::should_wrap_up(turn.token_budget, spent, next_input);
+            let tools = if out_of_tokens {
+                Vec::new()
+            } else {
+                schemas.clone()
+            };
             if out_of_tokens {
                 model_messages.push(Message {
                     role: Role::User,
@@ -696,8 +711,11 @@ async fn run_inner(
                     }],
                 });
             }
-            last_estimate =
-                token_cache.messages(&model_messages) + system_tokens + token_cache.tools(&schemas);
+            last_estimate = if out_of_tokens {
+                token_cache.messages(&model_messages) + system_tokens
+            } else {
+                estimate
+            };
             let fitted = budget::fit_output(turn.max_tokens, turn.context_window, last_estimate);
             let max_tokens = token_ceiling.map_or(fitted, |cap| {
                 let remaining = cap.saturating_sub(spent).saturating_sub(last_estimate);
@@ -709,7 +727,7 @@ async fn run_inner(
                 model: turn.model.to_string(),
                 system: Some(turn.system.clone()),
                 messages: model_messages,
-                tools: schemas.clone(),
+                tools,
                 max_tokens,
             };
             let text_observer = if answer_guarded || hold_text {
