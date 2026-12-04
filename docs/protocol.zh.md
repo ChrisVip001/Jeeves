@@ -103,6 +103,8 @@
 `i32`（`i64` 会被 ts-rs 映射成 `bigint`，与 `JSON.parse` 的 `number`
 运行时不符）；分页列表方法（`memory/list`、`session/list`、`session/messages`）用 `cursor`/`limit`，返回 `data` + `nextCursor`。
 
+从协议修订版 2 起，消息、事实和记忆事件的 ID 使用规范十进制字符串，覆盖 SQLite 有符号 64 位整数的完整范围。设置事实有效期或查询来源时，将返回的事实 ID 原样传入 `factId`。对历史消息排序时按整数值比较。
+
 ### 目标循环的用法
 
 目标是澄清后的结果，不一定是持久对象。在对话内完成的目标不会进入本协议；只有需要持久任务线程的目标，才存为任务行的 `goalCondition`，所以协议里没有

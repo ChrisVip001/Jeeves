@@ -2,6 +2,7 @@
 import { onMounted, ref, watch } from "vue";
 import type { AgentTaskView, SessionMessagesResponse } from "./types";
 import type { TaskCenter } from "./useTasks";
+import { compareRowIds } from "../protocol";
 import { stripToolFold } from "../markdown";
 import { useUiText } from "./translate";
 const t = useUiText();
@@ -27,13 +28,13 @@ async function read(older: boolean) {
     if (!older) activeInputs.value = page.activeInputs ?? [];
     const rows = [...page.data];
     // Catch up across every missed page before joining the existing transcript.
-    while (!older && newest !== undefined && page.nextCursor && (page.data.at(-1)?.id ?? 0) > newest) {
+    while (!older && newest !== undefined && page.nextCursor && compareRowIds(page.nextCursor, newest) > 0) {
       page = await props.center.messages(session, page.nextCursor);
       rows.push(...page.data);
     }
     if (older || newest === undefined) cursor.value = page.nextCursor;
     messages.value = [...new Map([...messages.value, ...rows].map(m => [m.id, m])).values()]
-      .sort((a, b) => a.id - b.id);
+      .sort((a, b) => compareRowIds(a.id, b.id));
   } catch (e) { error.value = String(e); }
   finally {
     loading.value = false;

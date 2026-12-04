@@ -2,7 +2,7 @@
 import type { MemoryObservation } from "./MemoryObservation";
 
 export type MemoryProvenanceResponse = {
-  factId: number;
+  factId: string;
   validFrom: string | null;
   validUntil: string | null;
   /**

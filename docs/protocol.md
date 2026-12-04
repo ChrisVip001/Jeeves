@@ -106,6 +106,8 @@ camelCase; integers are `i32` only (`i64` maps to ts-rs `bigint` while
 `JSON.parse` yields `number` — a runtime mismatch); paged list methods (`memory/list`, `session/list`, `session/messages`) take
 `cursor`/`limit` and return `data` + `nextCursor`.
 
+In wire revision 2, message, fact and episode IDs are canonical decimal strings over the full SQLite signed 64-bit range. Pass the returned fact ID unchanged as `factId` to set validity or read provenance. Compare message IDs numerically when ordering history.
+
 ### Using the goal loop
 
 A goal is a clarified outcome, not necessarily a persisted object. A goal that runs inside the conversation never reaches this protocol. Only a goal that needs a durable task thread is stored as `goalCondition` on the task row, which is why there is no `goal/set` / `goal/view` method — a human writes it through

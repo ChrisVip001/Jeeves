@@ -21,7 +21,7 @@ pub use crate::settings::{ModelCapabilities, SettingsPatch, SettingsView};
 use crate::{JsonSchema, TS};
 
 /// Incompatible wire revisions use distinct integers, independently of the application release.
-pub const PROTOCOL_VERSION: i32 = 1;
+pub const PROTOCOL_VERSION: i32 = 2;
 
 pub fn check_protocol_version(client: i32, server: i32) -> Result<(), crate::ErrorObject> {
     if client == server {
@@ -1531,7 +1531,7 @@ pub struct TurnMeta {
 
 #[crate::wire]
 pub struct Fact {
-    pub id: i32,
+    pub id: String,
     pub subject: String,
     pub content: String,
     /// `user` (told directly) or `consolidation` (distilled from conversations).
@@ -1544,7 +1544,7 @@ pub struct Fact {
 
 #[crate::wire]
 pub struct Episode {
-    pub id: i32,
+    pub id: String,
     /// ISO 8601 date.
     pub happened_at: String,
     pub summary: String,
@@ -1585,9 +1585,9 @@ pub enum MessageRole {
 /// (gone on refresh); this one makes "refresh, switch devices, look back later" possible.
 #[crate::wire]
 pub struct Message {
-    /// The chat_log row number. **Also the cursor**: it is `session/messages`' cursor.
+    /// The decimal chat_log row ID, also used as the session/messages cursor.
     /// Row numbers over timestamps: both rows of one turn are written in the same second, so timestamps cannot order them.
-    pub id: i32,
+    pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub source: Option<String>,
@@ -2578,14 +2578,14 @@ pub enum ServerNotification {
 /// Human-only replacement of a fact's validity window. Null removes a bound.
 #[crate::wire]
 pub struct MemoryValidityParams {
-    pub fact_id: i32,
+    pub fact_id: String,
     pub valid_from: Option<String>,
     pub valid_until: Option<String>,
 }
 
 #[crate::wire]
 pub struct MemoryProvenanceParams {
-    pub fact_id: i32,
+    pub fact_id: String,
 }
 
 /// References describe extraction context, not independent evidence of truth.
@@ -2603,7 +2603,7 @@ pub struct MemoryObservation {
 
 #[crate::wire]
 pub struct MemoryProvenanceResponse {
-    pub fact_id: i32,
+    pub fact_id: String,
     pub valid_from: Option<String>,
     pub valid_until: Option<String>,
     /// `human` or `consolidation`; absent for an unbounded legacy claim.

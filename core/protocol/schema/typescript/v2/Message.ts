@@ -12,10 +12,10 @@ import type { TurnMeta } from "./TurnMeta";
  */
 export type Message = {
   /**
-   * The chat_log row number. **Also the cursor**: it is `session/messages`' cursor.
+   * The decimal chat_log row ID, also used as the session/messages cursor.
    * Row numbers over timestamps: both rows of one turn are written in the same second, so timestamps cannot order them.
    */
-  id: number;
+  id: string;
   source?: string | null;
   /**
    * Original task for a decision or completion notice in its owner's chat.

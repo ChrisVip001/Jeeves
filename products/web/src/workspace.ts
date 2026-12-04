@@ -26,6 +26,7 @@ import type {
   TurnCompletedNotification,
   TurnView,
 } from "./protocol";
+import { compareRowIds } from "./protocol";
 import type {
   CapabilityView,
   McpRow,
@@ -161,7 +162,7 @@ const reading = new Map<string, number>();
 /** Cursor for paging back through older messages. `null` = already at the earliest. */
 let olderCursor: string | null = null;
 let historySession = "";
-let newestHistoryId = 0;
+let newestHistoryId: string | undefined;
 let readingNotices = false;
 
 
@@ -2166,7 +2167,7 @@ async function loadHistory(
   const nodes = [...page.data].reverse().map(historyRow);
   if (cursor === null) {
     historySession = sessionId;
-    newestHistoryId = page.data[0]?.id ?? 0;
+    newestHistoryId = page.data[0]?.id;
   }
 
   if (cursor === null) {
@@ -2195,11 +2196,13 @@ async function appendTaskNotices(): Promise<void> {
     let latest = from;
     do {
       const page = await fetchMessages(session, cursor);
-      latest = Math.max(latest, page.data[0]?.id ?? 0);
+      const first = page.data[0]?.id;
+      if (first !== undefined && (latest === undefined || compareRowIds(first, latest) > 0)) latest = first;
       for (const row of page.data) {
-        if (row.id > from && (taskNotice(row) || row.source?.startsWith("responsibility:"))) notices.push(row);
+        if ((from === undefined || compareRowIds(row.id, from) > 0) && (taskNotice(row) || row.source?.startsWith("responsibility:"))) notices.push(row);
       }
-      cursor = (page.data.at(-1)?.id ?? 0) > from ? page.nextCursor : null;
+      cursor = page.nextCursor;
+      if (cursor !== null && from !== undefined && compareRowIds(cursor, from) <= 0) break;
     } while (cursor);
     if (busy || current !== session || historySession !== session || from !== newestHistoryId) return;
     const followingLatest = nearBottom();

@@ -4,7 +4,7 @@ use jeeves_protocol::MessageRole;
 
 pub(super) fn to_fact(row: jeeves_state::FactRow) -> jeeves_protocol::Fact {
     jeeves_protocol::Fact {
-        id: narrow(row.id),
+        id: row.id.to_string(),
         subject: row.subject,
         content: row.content,
         source: row.source,
@@ -15,7 +15,7 @@ pub(super) fn to_fact(row: jeeves_state::FactRow) -> jeeves_protocol::Fact {
 
 pub(super) fn to_episode(row: jeeves_state::EpisodeRow) -> jeeves_protocol::Episode {
     jeeves_protocol::Episode {
-        id: narrow(row.id),
+        id: row.id.to_string(),
         happened_at: row.happened_at,
         summary: row.summary,
         created_at: iso_opt(row.created_at),
@@ -44,7 +44,7 @@ pub(super) fn to_message(row: jeeves_state::MessageRow) -> Option<jeeves_protoco
         _ => return None,
     };
     Some(jeeves_protocol::Message {
-        id: narrow(row.id),
+        id: row.id.to_string(),
         source: match row.source.as_str() {
             "task_decision" | "task_completion" => Some(row.source),
             key if key.starts_with("responsibility:") => Some(row.source),

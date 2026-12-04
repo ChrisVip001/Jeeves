@@ -6,6 +6,15 @@ fn count(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
+fn fact_id(text: &str) -> Result<i64, ErrorObject> {
+    text.parse::<i64>()
+        .ok()
+        .filter(|id| id.to_string() == text)
+        .ok_or_else(|| {
+            jeeves_protocol::errors::invalid("factId must be a canonical decimal 64-bit row ID")
+        })
+}
+
 pub(super) async fn route(
     server: &Server,
     method: &str,
@@ -71,30 +80,24 @@ pub(super) async fn route(
 
         methods::MEMORY_VALIDITY => {
             let p: jeeves_protocol::MemoryValidityParams = parse(params, method)?;
+            let id = fact_id(&p.fact_id)?;
             let changed = server
                 .engine
                 .facts
-                .set_validity(
-                    i64::from(p.fact_id),
-                    p.valid_from.as_deref(),
-                    p.valid_until.as_deref(),
-                )
+                .set_validity(id, p.valid_from.as_deref(), p.valid_until.as_deref())
                 .await
                 .map_err(internal)?;
             respond(jeeves_protocol::MemoryValidityResponse { changed })
         }
         methods::MEMORY_PROVENANCE => {
             let p: jeeves_protocol::MemoryProvenanceParams = parse(params, method)?;
-            let (valid_from, valid_until) = server
-                .engine
-                .facts
-                .validity(i64::from(p.fact_id))
-                .await
-                .map_err(internal)?;
+            let id = fact_id(&p.fact_id)?;
+            let (valid_from, valid_until) =
+                server.engine.facts.validity(id).await.map_err(internal)?;
             let observations = server
                 .engine
                 .facts
-                .observations_detailed(i64::from(p.fact_id))
+                .observations_detailed(id)
                 .await
                 .map_err(internal)?
                 .into_iter()
@@ -115,7 +118,7 @@ pub(super) async fn route(
                 validity_origin: server
                     .engine
                     .facts
-                    .validity_origin(i64::from(p.fact_id))
+                    .validity_origin(id)
                     .await
                     .map_err(internal)?,
                 observations,

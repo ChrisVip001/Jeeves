@@ -264,6 +264,14 @@ def protocol_smoke(base, home):
         return request(base, '/api/task', {'action': 'create', 'sessionId': session, 'title': title})['task']['id']
     known, corrupt = create("Stored run history"), create("Unknown stored status")
     with sqlite3.connect(Path(home) / 'state.db') as db:
+        task_session = 'task-work:row-id-boundary'
+        db.execute("INSERT INTO task_dispatch(task_id,session_id,turn_id,message,state) VALUES(?,?,?,'boundary','finished')",
+                   (known, task_session, 'row-id-boundary'))
+        db.executemany("INSERT INTO chat_log(id,session_id,role,content) VALUES(?,?,?,?)",
+                       [(2**53, task_session, 'user', 'Boundary request'),
+                        (2**53 + 1, task_session, 'assistant', 'Boundary reply')])
+        db.execute("INSERT INTO task_completions(task_id,session_id,title,is_goal,status,reason,notify_requested) VALUES(?,?,'Boundary receipt',0,'done','fixture',0)",
+                   (known, session))
         for status in ('running', 'waiting', 'suspended', 'completed', 'failed', 'cancelled', 'unknown'):
             db.execute("INSERT INTO task_runs(id, task_id, status) VALUES(?,?,?)",
                        ('fixture-' + status, corrupt if status == 'unknown' else known, status))

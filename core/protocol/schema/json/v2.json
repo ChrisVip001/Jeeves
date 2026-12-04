@@ -3615,8 +3615,7 @@
           "type": "string"
         },
         "id": {
-          "format": "int32",
-          "type": "integer"
+          "type": "string"
         },
         "summary": {
           "type": "string"
@@ -3707,8 +3706,7 @@
           ]
         },
         "id": {
-          "format": "int32",
-          "type": "integer"
+          "type": "string"
         },
         "kind": {
           "description": "What this fact is **about**: `user` / `feedback` / `project` / `reference` / `fact` (fallback). Anything that resists classification lands on `fact`.",
@@ -4479,8 +4477,7 @@
     "MemoryProvenanceParams": {
       "properties": {
         "factId": {
-          "format": "int32",
-          "type": "integer"
+          "type": "string"
         }
       },
       "required": [
@@ -4492,8 +4489,7 @@
     "MemoryProvenanceResponse": {
       "properties": {
         "factId": {
-          "format": "int32",
-          "type": "integer"
+          "type": "string"
         },
         "observations": {
           "items": {
@@ -4663,8 +4659,7 @@
       "description": "Human-only replacement of a fact's validity window. Null removes a bound.",
       "properties": {
         "factId": {
-          "format": "int32",
-          "type": "integer"
+          "type": "string"
         },
         "validFrom": {
           "type": [
@@ -4718,9 +4713,8 @@
           "type": "string"
         },
         "id": {
-          "description": "The chat_log row number. **Also the cursor**: it is `session/messages`' cursor. Row numbers over timestamps: both rows of one turn are written in the same second, so timestamps cannot order them.",
-          "format": "int32",
-          "type": "integer"
+          "description": "The decimal chat_log row ID, also used as the session/messages cursor. Row numbers over timestamps: both rows of one turn are written in the same second, so timestamps cannot order them.",
+          "type": "string"
         },
         "meta": {
           "anyOf": [

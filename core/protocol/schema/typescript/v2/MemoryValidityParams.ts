@@ -4,7 +4,7 @@
  * Human-only replacement of a fact's validity window. Null removes a bound.
  */
 export type MemoryValidityParams = {
-  factId: number;
+  factId: string;
   validFrom: string | null;
   validUntil: string | null;
 };

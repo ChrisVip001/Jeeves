@@ -57,6 +57,12 @@ try {
   await page.waitForFunction(() => !document.querySelector("#send").disabled);
   assert.equal(await page.locator("#input").inputValue(), draft);
   assert.ok(!requests.some(p => p.endsWith("/interaction")));
+  await page.locator('[data-notice-id="9007199254740994"] button').click();
+  await page.locator("#work-history-toggle").click();
+  const lines = page.locator(".task-transcript ol li > div");
+  await lines.nth(1).waitFor();
+  assert.deepEqual(await lines.allTextContents(), ["Boundary request", "Boundary reply"]);
+  console.log("PASS adjacent 64-bit message IDs through main-chat receipt and ordered task transcript");
   console.log("PASS workbench through Go gateway: discovery, version refusal, six run states, corrupt history, blocked boot and preserved unsent draft");
 } finally {
   await browser.close();

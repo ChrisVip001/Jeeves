@@ -3,10 +3,10 @@ import { test } from "node:test";
 import { useTasks } from "../src/ui/useTasks.ts";
 import type { AgentTaskView } from "../src/ui/types.ts";
 import { taskNoticeHeading } from "../src/render.ts";
-import type { Message } from "../src/protocol.ts";
+import { compareRowIds, type Message } from "../src/protocol.ts";
 
 test("a main-chat receipt describes its own run even when the text claims success", () => {
-  const receipt: Message = { id: 1, source: "task_completion", role: "assistant", content: "done", at: "", meta: null };
+  const receipt: Message = { id: "1", source: "task_completion", role: "assistant", content: "done", at: "", meta: null };
   for (const [receiptStatus, expected] of [
     ["produced_unverified", "已生成，待验收"], ["failed", "执行失败"],
     ["cancelled", "已取消"], ["done", "验收通过"], [undefined, "任务回执"],
@@ -391,4 +391,10 @@ test("selecting a historical run loads that run's recorded artifacts and receipt
   assert.equal(center.state.selectedRuns.multi, "run-1");
   assert.equal(center.state.deliveries.multi?.summary, "Run 1 receipt");
   assert.equal(center.state.artifacts.multi?.[0]?.writtenText, "# V1");
+});
+
+test("transcript order and polling distinguish adjacent 64-bit row IDs", () => {
+  const ordered = ["-1", "9", "10", "2147483647", "2147483648", "9007199254740992", "9007199254740993", "9223372036854775807"];
+  assert.deepEqual([...ordered].reverse().sort(compareRowIds), ordered);
+  assert.equal(compareRowIds("9007199254740993", "9007199254740993"), 0);
 });

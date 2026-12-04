@@ -22,8 +22,7 @@ async fn human_memory_validity_and_provenance_round_trip() {
         .unwrap();
     let (sink, _) = crate::EventSink::channel();
     let id = jeeves_protocol::RequestId::Number(1);
-    let params =
-        serde_json::json!({"factId":row.id,"validFrom":null,"validUntil":"2000-01-01T00:00:00Z"});
+    let params = serde_json::json!({"factId":row.id.to_string(),"validFrom":null,"validUntil":"2000-01-01T00:00:00Z"});
     let result = super::dispatch(
         &server,
         jeeves_protocol::methods::MEMORY_VALIDITY,
@@ -46,7 +45,7 @@ async fn human_memory_validity_and_provenance_round_trip() {
             .unwrap()
             .is_empty()
     );
-    let params = serde_json::json!({"factId":row.id});
+    let params = serde_json::json!({"factId":row.id.to_string()});
     let result = super::dispatch(
         &server,
         jeeves_protocol::methods::MEMORY_PROVENANCE,
@@ -92,7 +91,7 @@ async fn human_memory_validity_and_provenance_round_trip() {
         .await
         .unwrap()
         .unwrap();
-    let params = serde_json::json!({"factId": temporary.id});
+    let params = serde_json::json!({"factId": temporary.id.to_string()});
     let result = super::dispatch(
         &server,
         jeeves_protocol::methods::MEMORY_PROVENANCE,
