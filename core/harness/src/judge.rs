@@ -3,6 +3,7 @@ use jeeves_model::{ContentBlock, CreateRequest, Message, Resolved};
 use serde_json::{Value, json};
 
 /// How many characters of transcript the judge may read at most (a cheap model, but not free).
+pub(crate) const JUDGE_EXCHANGES: usize = 8;
 const JUDGE_TRANSCRIPT_CHARS: usize = 8_000;
 /// The judge's output cap: it should only return one JSON.
 const JUDGE_MAX_TOKENS: i32 = 512;
@@ -109,7 +110,7 @@ pub(crate) fn judge_transcript(
     if record.chars().count() > JUDGE_TRANSCRIPT_CHARS {
         return Err("Assignment and current reply exceed the goal judge's evidence limit".into());
     }
-    for start in (history.len().saturating_sub(8)..history.len()).rev() {
+    for start in (history.len().saturating_sub(JUDGE_EXCHANGES)..history.len()).rev() {
         let candidate = encode(start);
         if candidate.chars().count() > JUDGE_TRANSCRIPT_CHARS {
             break;

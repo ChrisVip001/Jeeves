@@ -386,7 +386,7 @@ SHA-256 一致；助手文本或不匹配的引文被拒绝。到期时间从原
 ## 主交互入口
 
 
-`session/main`（无参数）幂等打开 `jeeves-main`，返回 `SessionNewResponse`；仅首次创建初始化标准权限。`interaction/start` 使用生成的 `InteractionStartParams`：`sessionId`、稳定 `messageId`、人的 `message`，可选 `taskId`、`cwd`、图片 `attachments`。返回 `TurnStartResponse` 与既有通知。Web 对应鉴权的 `GET /api/session/main` 与 `POST /api/interaction`（SSE）。驾驶舱和网关 HTTP 客户端支持跨网络分块的多行 SSE 事件，兼容 LF、CRLF 和 CR 换行。
+`session/main`（无参数）幂等打开 `jeeves-main`，返回 `SessionNewResponse`；首次创建时，会话与标准权限在同一事务中提交。再次打开保留已有策略，包括空策略。`interaction/start` 使用生成的 `InteractionStartParams`：`sessionId`、稳定 `messageId`、人的 `message`，可选 `taskId`、`cwd`、图片 `attachments`。返回 `TurnStartResponse` 与既有通知。Web 对应鉴权的 `GET /api/session/main` 与 `POST /api/interaction`（SSE）。驾驶舱和网关 HTTP 客户端支持跨网络分块的多行 SSE 事件，兼容 LF、CRLF 和 CR 换行。
 
 查询会话失败时，客户端可用 `session/main` 重新取得主会话 ID。
 

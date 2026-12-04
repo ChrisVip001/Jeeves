@@ -19,7 +19,6 @@ async fn run_twice(
     let pool = jeeves_state::open(&home.join("state.db"))
         .await
         .expect("open the store");
-    let _ = dir.keep();
 
     let mock = Arc::new(Mock::new(vec![
         Mock::tool_use(
@@ -42,14 +41,12 @@ async fn run_twice(
         },
     )
     .await;
-    server.set_resolved(Some(Resolved {
-        context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
-        vision: false,
-        provider_id: "mock".to_string(),
-        client: mock.clone(),
-        model: "test-model".to_string(),
-        small_model: "test-small".to_string(),
-    }));
+    server.set_resolved(Some(Resolved::scripted(
+        mock.clone(),
+        "test-model",
+        "test-small",
+        jeeves_model::DEFAULT_CONTEXT_WINDOW,
+    )));
 
     let mut tools_first = String::new();
     let mut system_second = String::new();
@@ -130,7 +127,6 @@ async fn a_session_without_a_list_gets_no_section() {
     let pool = jeeves_state::open(&home.join("state.db"))
         .await
         .expect("open the store");
-    let _ = dir.keep();
     let mock = Arc::new(Mock::new(vec![Mock::text("fine.")]));
     let server = Server::boot(
         pool,
@@ -140,14 +136,12 @@ async fn a_session_without_a_list_gets_no_section() {
         },
     )
     .await;
-    server.set_resolved(Some(Resolved {
-        context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
-        vision: false,
-        provider_id: "mock".to_string(),
-        client: mock.clone(),
-        model: "test-model".to_string(),
-        small_model: "test-small".to_string(),
-    }));
+    server.set_resolved(Some(Resolved::scripted(
+        mock.clone(),
+        "test-model",
+        "test-small",
+        jeeves_model::DEFAULT_CONTEXT_WINDOW,
+    )));
 
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     crate::turn::run_turn(

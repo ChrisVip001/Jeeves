@@ -13,14 +13,12 @@ use jeeves_protocol::{RequestId, ServerNotification, TurnStartParams};
 use crate::{EventSink, Server};
 
 fn resolved_with(mock: Arc<Mock>) -> Resolved {
-    Resolved {
-        context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
-        vision: false,
-        provider_id: "mock".to_string(),
-        client: mock,
-        model: "test-model".to_string(),
-        small_model: "test-small".to_string(),
-    }
+    Resolved::scripted(
+        mock,
+        "test-model",
+        "test-small",
+        jeeves_model::DEFAULT_CONTEXT_WINDOW,
+    )
 }
 
 async fn server(mock: Arc<Mock>, goal_max_rounds: i32) -> (Server, tempfile::TempDir) {

@@ -80,6 +80,24 @@ pub struct NewTask<'a> {
     pub tier: Option<&'a str>,
 }
 
+impl<'a> NewTask<'a> {
+    /// The caller supplies the round cap. Goal, workspace, acceptance and budget overrides are optional.
+    pub fn new(id: &'a str, title: &'a str, max_rounds: i32) -> Self {
+        Self {
+            id,
+            title,
+            max_rounds,
+            session_id: None,
+            goal_condition: None,
+            goal_draft: None,
+            cwd: None,
+            tier: None,
+            acceptance_json: "[]",
+            budget_json: "{}",
+        }
+    }
+}
+
 sqlite_store! {
     /// The task store. Clone is cheap (one pool handle).
     Tasks

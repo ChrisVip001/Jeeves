@@ -525,14 +525,12 @@ fn a_cron_slot_is_on_the_minute_regardless_of_approval_time() {
 async fn reviewing_an_installed_skill_pins_the_exact_text_until_the_owner_accepts() {
     let home = tempfile::tempdir().unwrap();
     let server = test_server(&home).await;
-    server.install_provider(jeeves_model::Resolved {
-        vision: false,
-        provider_id: "mock".into(),
-        client: std::sync::Arc::new(jeeves_model::mock::Mock::new(vec![])),
-        model: "mock".into(),
-        small_model: "mock".into(),
-        context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
-    });
+    server.install_provider(jeeves_model::Resolved::scripted(
+        std::sync::Arc::new(jeeves_model::mock::Mock::new(vec![])),
+        "mock",
+        "mock",
+        jeeves_model::DEFAULT_CONTEXT_WINDOW,
+    ));
     let skill = |body: &str| format!("---\nname: digest\ndescription: Daily digest\n---\n{body}");
     jeeves_memory::skills::install_from_text(home.path(), &skill("First revision")).unwrap();
     let change = reviews::tool(

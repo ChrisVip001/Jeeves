@@ -49,7 +49,15 @@ impl Server {
             .update(&params)
             .await
             .map_err(invalid)?;
-        self.host.browser.pause_owner(&params.session_id).await;
+        self.publish_permission(&params.session_id, sink).await
+    }
+
+    pub(crate) async fn publish_permission(
+        &self,
+        session_id: &str,
+        sink: &dyn crate::host::EventOutlet,
+    ) -> Result<SessionPermissionResponse, ErrorObject> {
+        self.host.browser.pause_owner(session_id).await;
         let turns = self
             .active_turns(None)
             .into_iter()
@@ -57,13 +65,13 @@ impl Server {
                 self.host
                     .permissions
                     .owner(session)
-                    .is_ok_and(|owner| owner == params.session_id)
+                    .is_ok_and(|owner| owner == session_id)
             });
         for (turn_id, _, _) in turns {
             self.sessions.approvals.drop_turn(&turn_id);
         }
 
-        let view = self.permission_view(&params.session_id).await?;
+        let view = self.permission_view(session_id).await?;
         sink.notification(jeeves_protocol::ServerNotification::PermissionChanged(
             view.clone(),
         ));

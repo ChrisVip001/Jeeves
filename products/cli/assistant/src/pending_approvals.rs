@@ -7,12 +7,11 @@ pub async fn list(
     server: &dyn AssistantHost,
     session: &str,
 ) -> Result<ApprovalPendingResponse, ErrorObject> {
-    if server
+    if !server
         .chat()
-        .session(session)
+        .session_exists(session)
         .await
         .map_err(invalid)?
-        .is_none()
     {
         return Err(invalid("Conversation no longer exists"));
     }

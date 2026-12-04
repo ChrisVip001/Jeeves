@@ -13,16 +13,8 @@ async fn task_with_auto_route() -> (Server, Arc<Mock>, TurnStartParams) {
         .engine
         .tasks
         .create(NewTask {
-            id: "task",
             session_id: Some("fixture"),
-            title: "check",
-            acceptance_json: "[]",
-            goal_condition: None,
-            goal_draft: None,
-            budget_json: "{}",
-            max_rounds: 1,
-            cwd: None,
-            tier: None,
+            ..NewTask::new("task", "check", 1)
         })
         .await
         .unwrap();

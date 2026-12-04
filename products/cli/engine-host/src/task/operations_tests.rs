@@ -20,28 +20,13 @@ async fn fixture() -> (tempfile::TempDir, Server, Arc<Mock>) {
     let model = Arc::new(Mock::new(vec![Mock::text(
         "The confirmed effect is retained. Produced.",
     )]));
-    server.install_provider(Resolved {
-        client: model.clone(),
-        model: "test".into(),
-        small_model: "test".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(model.clone(), "test", "test", 100_000));
     server
         .engine
         .tasks
         .create(jeeves_state::NewTask {
-            id: "task",
             session_id: Some("chat"),
-            title: "transaction",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 3,
-            tier: None,
+            ..jeeves_state::NewTask::new("task", "transaction", 3)
         })
         .await
         .unwrap();

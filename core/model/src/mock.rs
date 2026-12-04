@@ -18,6 +18,25 @@ use crate::{
 /// overflow → compact → retry" must be scriptable.
 pub type MockOutcome = Result<CreateResponse, ProviderError>;
 
+impl crate::Resolved {
+    /// A scripted provider with the exact model names and budget used by the scenario.
+    pub fn scripted(
+        client: std::sync::Arc<dyn Provider>,
+        model: &str,
+        small_model: &str,
+        context_window: u32,
+    ) -> Self {
+        Self {
+            provider_id: "mock".into(),
+            client,
+            model: model.into(),
+            small_model: small_model.into(),
+            vision: false,
+            context_window,
+        }
+    }
+}
+
 pub struct Mock {
     /// Queued responses pop in order; empty means an error — "the model said more than the
     /// test expected" then surfaces immediately instead of silently reusing the last entry.

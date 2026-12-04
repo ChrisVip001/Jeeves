@@ -231,26 +231,59 @@ async fn session_list_pages_only_the_main_conversation() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn reopening_a_partially_initialized_main_session_restores_only_the_missing_policy() -> anyhow::Result<()> {
+async fn concurrent_main_session_initialization_preserves_the_selected_policy() -> anyhow::Result<()>
+{
     use jeeves_protocol::{PermissionMode, SessionPermissionSetParams};
 
     let home = tempfile::tempdir()?;
     let pool = jeeves_state::open(&home.path().join("state.db")).await?;
-    jeeves_state::Chat::new(pool.clone()).create_session(crate::MAIN_SESSION, Some("Custom title"), None).await?;
-    let server = crate::Server::boot(pool, jeeves_config::Settings {
-        home: home.path().into(), provider: "test-unconfigured".into(), ..Default::default()
-    }).await;
+    let server = crate::Server::boot(
+        pool,
+        jeeves_config::Settings {
+            home: home.path().into(),
+            provider: "test-unconfigured".into(),
+            ..Default::default()
+        },
+    )
+    .await;
     let (sink, _) = crate::EventSink::channel();
-    let (one, two) = tokio::join!(crate::main_session(&server, &sink), crate::main_session(&server, &sink));
+    let (one, two) = tokio::join!(
+        crate::main_session(&server, &sink),
+        crate::main_session(&server, &sink)
+    );
     assert!(one.is_ok() && two.is_ok());
     let policy = server.permission_view(crate::MAIN_SESSION).await.unwrap();
-    assert_eq!((policy.mode, policy.revision), (Some(PermissionMode::Standard), 1));
-    server.set_permission(SessionPermissionSetParams {
-        session_id: crate::MAIN_SESSION.into(), mode: PermissionMode::ReadOnly, expected_revision: 1, confirm_full_access: false
-    }, &sink).await.unwrap();
+    assert_eq!(
+        (policy.mode, policy.revision),
+        (Some(PermissionMode::Standard), 1)
+    );
+    server
+        .set_permission(
+            SessionPermissionSetParams {
+                session_id: crate::MAIN_SESSION.into(),
+                mode: PermissionMode::ReadOnly,
+                expected_revision: 1,
+                confirm_full_access: false,
+            },
+            &sink,
+        )
+        .await
+        .unwrap();
     crate::main_session(&server, &sink).await.unwrap();
     let policy = server.permission_view(crate::MAIN_SESSION).await.unwrap();
-    assert_eq!((policy.mode, policy.revision), (Some(PermissionMode::ReadOnly), 2));
-    assert_eq!(server.engine.chat.session(crate::MAIN_SESSION).await?.unwrap().title, "Custom title");
+    assert_eq!(
+        (policy.mode, policy.revision),
+        (Some(PermissionMode::ReadOnly), 2)
+    );
+    assert_eq!(
+        server
+            .engine
+            .chat
+            .session(crate::MAIN_SESSION)
+            .await?
+            .unwrap()
+            .title,
+        "Jeeves"
+    );
     Ok(())
 }

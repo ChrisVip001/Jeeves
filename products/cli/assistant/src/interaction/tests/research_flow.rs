@@ -41,14 +41,12 @@ fn install(server: &mut Server, responses: Vec<CreateResponse>) -> Arc<Mutex<Vec
     tools.register(search_web_with_primary(Some(handler.clone())));
     tools.register(bound_fetch_fixture(handler));
     server.host.tools = Arc::new(tools);
-    server.install_provider(Resolved {
-        client: Arc::new(Mock::streaming(responses)),
-        model: "fixture".into(),
-        small_model: "fixture".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 32_000,
-    });
+    server.install_provider(Resolved::scripted(
+        Arc::new(Mock::streaming(responses)),
+        "fixture",
+        "fixture",
+        32_000,
+    ));
     calls
 }
 

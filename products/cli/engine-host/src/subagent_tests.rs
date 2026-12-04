@@ -24,14 +24,12 @@ async fn server_with(
         ..Default::default()
     };
     let server = crate::open(&settings).await.expect("assemble");
-    server.install_provider(Resolved {
-        context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
-        vision: false,
-        provider_id: "mock".to_string(),
-        client: Arc::new(Mock::new(responses)),
-        model: "test-model".to_string(),
-        small_model: "test-model".to_string(),
-    });
+    server.install_provider(Resolved::scripted(
+        Arc::new(Mock::new(responses)),
+        "test-model",
+        "test-model",
+        jeeves_model::DEFAULT_CONTEXT_WINDOW,
+    ));
     (server, dir)
 }
 

@@ -9,18 +9,7 @@ async fn restart_requires_attention_and_old_instance_cannot_update_replacement()
         .await
         .unwrap();
     jeeves_state::Tasks::new(pool.clone())
-        .create(jeeves_state::NewTask {
-            id: "browser-test",
-            session_id: None,
-            title: "fixture",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
-        })
+        .create(jeeves_state::NewTask::new("browser-test", "fixture", 1))
         .await
         .unwrap();
     let host = BrowserHost::new(
@@ -97,18 +86,7 @@ async fn restart_requires_attention_and_old_instance_cannot_update_replacement()
 
 async fn task(pool: &sqlx::SqlitePool, id: &str) {
     jeeves_state::Tasks::new(pool.clone())
-        .create(jeeves_state::NewTask {
-            id,
-            session_id: None,
-            title: "fixture",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
-        })
+        .create(jeeves_state::NewTask::new(id, "fixture", 1))
         .await
         .unwrap();
 }

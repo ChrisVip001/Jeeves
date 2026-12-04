@@ -21,28 +21,13 @@ async fn fixture(
     )
     .await;
     let mock = Arc::new(Mock::new(replies));
-    server.install_provider(Resolved {
-        client: mock.clone(),
-        model: "test".into(),
-        small_model: "test".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(mock.clone(), "test", "test", 100_000));
     server
         .engine
         .tasks
         .create(jeeves_state::NewTask {
-            id: "task",
             session_id: Some("chat"),
-            title: "work",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
+            ..jeeves_state::NewTask::new("task", "work", 1)
         })
         .await
         .unwrap();

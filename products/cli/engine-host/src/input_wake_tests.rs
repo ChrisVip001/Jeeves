@@ -65,28 +65,13 @@ pub(super) async fn fixture() -> (tempfile::TempDir, Server, Arc<InputModel>) {
     )
     .await;
     let model = Arc::new(InputModel::default());
-    server.install_provider(Resolved {
-        client: model.clone(),
-        model: "test".into(),
-        small_model: "test".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(model.clone(), "test", "test", 100_000));
     server
         .engine
         .tasks
         .create(jeeves_state::NewTask {
-            id: "input-task",
             session_id: Some("chat"),
-            title: "prepare meeting report",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 3,
-            tier: None,
+            ..jeeves_state::NewTask::new("input-task", "prepare meeting report", 3)
         })
         .await
         .unwrap();
@@ -374,14 +359,7 @@ async fn a_received_input_survives_restart_and_resumes_the_original_draft() {
     )
     .await;
     let model = Arc::new(InputModel::default());
-    server.install_provider(Resolved {
-        client: model.clone(),
-        model: "test".into(),
-        small_model: "test".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(model.clone(), "test", "test", 100_000));
     wait_status(&server, jeeves_state::TaskStatus::Done).await;
     assert_eq!(
         server

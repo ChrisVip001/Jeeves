@@ -45,21 +45,33 @@ impl Chat {
             .execute(&self.pool).await?.rows_affected())
     }
 
+    /// A late or repeated failure cannot reopen a completed batch or extend an active backoff.
+    pub async fn mark_consolidation_failed(&self, ids: &[i64]) -> Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "UPDATE chat_log SET consolidated=0, consolidation_claimed_at=NULL,
+                 consolidation_next_at=datetime('now', printf('+%d seconds', min(3600, 60 << max(0,min(6,consolidation_tries))))),
+                 consolidation_tries=consolidation_tries+1
+             WHERE id IN (SELECT value FROM json_each(?))
+               AND (consolidation_claimed_at IS NOT NULL OR
+                    (consolidated=0 AND (consolidation_next_at IS NULL OR consolidation_next_at <= datetime('now'))))",
+        )
+        .bind(sqlx::types::Json(ids)).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Clear admission markers only after every derived write has completed.
     pub async fn complete_consolidation(&self, ids: &[i64]) -> Result<()> {
         anyhow::ensure!(ids.len() <= 4096, "Too many consolidation source rows");
         if ids.is_empty() {
             return Ok(());
         }
-        let sql = format!(
-            "UPDATE chat_log SET consolidation_claimed_at=NULL WHERE id IN ({})",
-            vec!["?"; ids.len()].join(",")
-        );
-        let mut query = sqlx::query(&sql);
-        for id in ids {
-            query = query.bind(id);
-        }
-        query.execute(&self.pool).await?;
+        sqlx::query("UPDATE chat_log SET consolidation_claimed_at=NULL WHERE consolidation_claimed_at IS NOT NULL AND id IN (SELECT value FROM json_each(?))")
+            .bind(sqlx::types::Json(ids)).execute(&self.pool).await?;
         Ok(())
     }
 }

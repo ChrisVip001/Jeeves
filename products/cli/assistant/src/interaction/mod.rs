@@ -16,35 +16,7 @@ pub async fn main_session(
     server: &dyn AssistantHost,
     sink: &dyn EventOutlet,
 ) -> Result<SessionNewResponse, ErrorObject> {
-    let lock = server.session_write_lock("main-session-init");
-    let _guard = lock.lock().await;
-    let existed = server
-        .chat()
-        .session(MAIN_SESSION)
-        .await
-        .map_err(internal)?
-        .is_some();
-    server
-        .chat()
-        .create_session(MAIN_SESSION, Some("Jeeves"), None)
-        .await
-        .map_err(internal)?;
-    if !existed {
-        server
-            .set_permission(
-                SessionPermissionSetParams {
-                    session_id: MAIN_SESSION.into(),
-                    mode: PermissionMode::Standard,
-                    expected_revision: 0,
-                    confirm_full_access: false,
-                },
-                sink,
-            )
-            .await?;
-    }
-    Ok(SessionNewResponse {
-        session_id: MAIN_SESSION.into(),
-    })
+    jeeves_engine_host::headless::ensure_main_session(server, sink, internal).await
 }
 
 pub async fn start(
@@ -132,12 +104,7 @@ async fn start_with_tier(
     }
     result
 }
-pub fn require_main(session: Option<&str>) -> Result<&'static str, ErrorObject> {
-    match session.map(str::trim) {
-        None | Some("" | MAIN_SESSION) => Ok(MAIN_SESSION),
-        _ => Err(invalid("Jeeves has one conversation. Use session/main.")),
-    }
-}
+pub use jeeves_engine_host::headless::require_main;
 
 pub async fn submit_main(
     server: &dyn AssistantHost,

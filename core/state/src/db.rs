@@ -36,19 +36,6 @@ pub async fn open_layer(path: &Path, tenant: bool) -> Result<SqlitePool> {
         .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal);
 
     let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(options.clone())
-        .await
-        .with_context(|| format!("could not open database {}", absolute.display()))?;
-
-    let applied = applied_version(&pool).await?;
-    let target = known_schema_version();
-    if applied > target {
-        anyhow::bail!("database schema {applied} is newer than supported schema {target}");
-    }
-    MIGRATOR.run(&pool).await.context("migrations failed")?;
-    pool.close().await;
-    Ok(SqlitePoolOptions::new()
         .max_connections(8)
         .after_connect(move |conn, _| {
             Box::pin(async move {
@@ -68,7 +55,15 @@ pub async fn open_layer(path: &Path, tenant: bool) -> Result<SqlitePool> {
             })
         })
         .connect_with(options)
-        .await?)
+        .await
+        .with_context(|| format!("could not open database {}", absolute.display()))?;
+    let applied = applied_version(&pool).await?;
+    let target = known_schema_version();
+    if applied > target {
+        anyhow::bail!("database schema {applied} is newer than supported schema {target}");
+    }
+    MIGRATOR.run(&pool).await.context("migrations failed")?;
+    Ok(pool)
 }
 
 async fn applied_version(pool: &SqlitePool) -> Result<i64> {

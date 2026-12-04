@@ -23,6 +23,9 @@ pub mod tool;
 pub mod worker;
 
 #[cfg(test)]
+mod test_support;
+
+#[cfg(test)]
 #[path = "memory_tests.rs"]
 mod memory_tests;
 

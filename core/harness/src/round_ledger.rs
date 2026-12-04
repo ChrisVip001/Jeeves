@@ -123,7 +123,7 @@ impl<'a> RoundLedger<'a> {
             return Ok(Vec::new());
         }
         Chat::new(self.pool.clone())
-            .session_history(self.session)
+            .recent_exchanges(self.session, crate::judge::JUDGE_EXCHANGES + 1)
             .await
     }
 

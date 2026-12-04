@@ -21,28 +21,18 @@ async fn fixture() -> (Server, Arc<Mock>, tempfile::TempDir) {
         Mock::text("Command started."),
         Mock::text("Verified the completed result."),
     ]));
-    server.set_resolved(Some(Resolved {
-        context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
-        vision: false,
-        provider_id: "mock".into(),
-        client: mock.clone(),
-        model: "test".into(),
-        small_model: "test".into(),
-    }));
+    server.set_resolved(Some(Resolved::scripted(
+        mock.clone(),
+        "test",
+        "test",
+        jeeves_model::DEFAULT_CONTEXT_WINDOW,
+    )));
     server
         .engine
         .tasks
         .create(jeeves_state::NewTask {
-            id: "waiting-task",
-            title: "work",
             session_id: Some("s"),
-            goal_condition: None,
-            goal_draft: None,
-            cwd: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            max_rounds: 2,
-            tier: None,
+            ..jeeves_state::NewTask::new("waiting-task", "work", 2)
         })
         .await
         .unwrap();
@@ -193,16 +183,8 @@ async fn boot_restores_a_committed_wait_and_continues_after_the_job_finished() {
     let tasks = jeeves_state::Tasks::new(pool.clone());
     tasks
         .create(jeeves_state::NewTask {
-            id: "waiting-task",
-            title: "recover",
             session_id: Some("s"),
-            goal_condition: None,
-            goal_draft: None,
-            cwd: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            max_rounds: 2,
-            tier: None,
+            ..jeeves_state::NewTask::new("waiting-task", "recover", 2)
         })
         .await
         .unwrap();
@@ -261,14 +243,12 @@ async fn boot_restores_a_committed_wait_and_continues_after_the_job_finished() {
     )
     .await;
     let mock = Arc::new(Mock::new(vec![Mock::text("Verified after restart.")]));
-    server.set_resolved(Some(Resolved {
-        context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
-        vision: false,
-        provider_id: "mock".into(),
-        client: mock.clone(),
-        model: "test".into(),
-        small_model: "test".into(),
-    }));
+    server.set_resolved(Some(Resolved::scripted(
+        mock.clone(),
+        "test",
+        "test",
+        jeeves_model::DEFAULT_CONTEXT_WINDOW,
+    )));
     wait_for_status(&server, jeeves_state::TaskStatus::Done).await;
     assert_eq!(mock.received.lock().unwrap().len(), 1);
     assert_eq!(
@@ -354,16 +334,8 @@ async fn disabling_exec_after_restart_reconciles_running_jobs_instead_of_waiting
     let tasks = jeeves_state::Tasks::new(pool.clone());
     tasks
         .create(jeeves_state::NewTask {
-            id: "waiting-task",
-            title: "recover",
             session_id: Some("s"),
-            goal_condition: None,
-            goal_draft: None,
-            cwd: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            max_rounds: 2,
-            tier: None,
+            ..jeeves_state::NewTask::new("waiting-task", "recover", 2)
         })
         .await
         .unwrap();

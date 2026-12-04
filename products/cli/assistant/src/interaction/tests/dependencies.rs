@@ -173,12 +173,10 @@ async fn the_model_cannot_add_a_prerequisite_missing_from_the_assignment() {
 }
 
 fn install(server: &Server, responses: Vec<CreateResponse>) {
-    server.install_provider(Resolved {
-        client: Arc::new(Mock::streaming(responses)),
-        model: "fixture".into(),
-        small_model: "fixture".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 32_000,
-    });
+    server.install_provider(Resolved::scripted(
+        Arc::new(Mock::streaming(responses)),
+        "fixture",
+        "fixture",
+        32_000,
+    ));
 }

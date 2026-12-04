@@ -99,16 +99,11 @@ pub async fn admit(pool: &SqlitePool, task: &Task, run: &str, binding: &RunBindi
     Tasks::insert(
         &mut tx,
         NewTask {
-            id: &task.id,
             session_id: task.conversation.as_ref().map(|c| c.session_id.as_str()),
-            title: &task.title,
             goal_condition: task.goal_condition.as_deref(),
-            goal_draft: None,
-            acceptance_json: "[]",
             budget_json: &budget,
             cwd: task.cwd.as_deref(),
-            max_rounds: 8,
-            tier: None,
+            ..NewTask::new(&task.id, &task.title, 8)
         },
         None,
     )

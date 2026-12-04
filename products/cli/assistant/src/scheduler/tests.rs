@@ -98,14 +98,12 @@ async fn firing_runs_a_turn_and_writes_the_reply_to_the_outbox() {
     })
     .await
     .expect("assemble");
-    server.install_provider(Resolved {
-        vision: false,
-        provider_id: "mock".to_string(),
-        client: Arc::new(Mock::new(vec![Mock::text("check-in done.")])),
-        model: "test".to_string(),
-        small_model: "test-small".to_string(),
-        context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
-    });
+    server.install_provider(Resolved::scripted(
+        Arc::new(Mock::new(vec![Mock::text("check-in done.")])),
+        "test",
+        "test-small",
+        jeeves_model::DEFAULT_CONTEXT_WINDOW,
+    ));
 
     let job = job("tick", "* * * * *");
     super::fire(&server, &job, at(2026, 9, 21, 9, 0))
@@ -335,14 +333,7 @@ async fn an_uncertain_trigger_is_not_replayed_and_requires_explicit_review() {
         ),
         Mock::text("Must not be reached"),
     ]));
-    server.install_provider(Resolved {
-        vision: false,
-        provider_id: "mock".into(),
-        client: mock.clone(),
-        model: "test".into(),
-        small_model: "test".into(),
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(mock.clone(), "test", "test", 100_000));
     let job = job("uncertain", "* * * * *");
     let error = super::fire(&server, &job, at(2026, 11, 13, 8, 0))
         .await
@@ -498,14 +489,7 @@ mod gap_reconcile_tests {
                 .map(|_| jeeves_model::mock::Mock::text("Brief ready."))
                 .collect(),
         ));
-        server.install_provider(Resolved {
-            client: model.clone(),
-            model: "test".into(),
-            small_model: "test".into(),
-            provider_id: "mock".into(),
-            vision: false,
-            context_window: 100_000,
-        });
+        server.install_provider(Resolved::scripted(model.clone(), "test", "test", 100_000));
         (home, server, model)
     }
 
@@ -564,16 +548,8 @@ mod gap_reconcile_tests {
             .engine
             .tasks
             .create(jeeves_state::NewTask {
-                id: "other-task",
                 session_id: Some("schedule:brief"),
-                title: "unrelated owner",
-                acceptance_json: "[]",
-                goal_condition: None,
-                goal_draft: None,
-                budget_json: "{}",
-                max_rounds: 1,
-                cwd: None,
-                tier: None,
+                ..jeeves_state::NewTask::new("other-task", "unrelated owner", 1)
             })
             .await
             .unwrap();

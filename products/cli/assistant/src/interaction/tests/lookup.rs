@@ -27,16 +27,8 @@ async fn main_task_list_finds_older_owned_work_among_newer_unrelated_tasks() {
             .engine
             .tasks
             .create(jeeves_state::NewTask {
-                id: &format!("other-{index}"),
                 session_id: Some("another-conversation"),
-                title: "Unrelated fixture",
-                goal_condition: None,
-                goal_draft: None,
-                acceptance_json: "[]",
-                budget_json: "{}",
-                cwd: None,
-                max_rounds: 1,
-                tier: None,
+                ..jeeves_state::NewTask::new(&format!("other-{index}"), "Unrelated fixture", 1)
             })
             .await
             .unwrap();

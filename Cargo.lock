@@ -2021,6 +2021,7 @@ version = "0.18.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "futures-util",
  "jeeves-kernel",
  "jeeves-workspace",
  "serde",

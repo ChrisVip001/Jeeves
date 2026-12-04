@@ -20,16 +20,8 @@ async fn fixture(unknown: bool) -> (tempfile::TempDir, Server, jeeves_state::Che
         .engine
         .tasks
         .create(jeeves_state::NewTask {
-            id: "task",
             session_id: Some("chat"),
-            title: "known recovery usage",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 3,
-            tier: None,
+            ..jeeves_state::NewTask::new("task", "known recovery usage", 3)
         })
         .await
         .unwrap();
@@ -155,16 +147,8 @@ async fn foreign_checkpoint_usage_cannot_charge_another_execution() {
         .engine
         .tasks
         .create(jeeves_state::NewTask {
-            id: "other",
             session_id: Some("other-chat"),
-            title: "unrelated",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 3,
-            tier: None,
+            ..jeeves_state::NewTask::new("other", "unrelated", 3)
         })
         .await
         .unwrap();

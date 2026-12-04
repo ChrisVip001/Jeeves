@@ -37,14 +37,12 @@ async fn server(mock: Arc<Mock>) -> Server {
     let _ = dir.keep();
 
     let server = Server::boot(pool, settings).await;
-    server.set_resolved(Some(Resolved {
-        context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
-        vision: false,
-        provider_id: "mock".to_string(),
-        client: mock,
-        model: "test-model".to_string(),
-        small_model: "test-small".to_string(),
-    }));
+    server.set_resolved(Some(Resolved::scripted(
+        mock,
+        "test-model",
+        "test-small",
+        jeeves_model::DEFAULT_CONTEXT_WINDOW,
+    )));
     server
 }
 
@@ -511,7 +509,6 @@ async fn config_write_lands_in_memory_and_survives_a_reboot() {
     let pool = jeeves_state::open(&home.join("state.db"))
         .await
         .expect("open the store");
-    let _ = dir.keep();
     let settings = Settings {
         home: home.clone(),
         ..Settings::default()
@@ -557,7 +554,6 @@ async fn config_write_cannot_smuggle_a_model_or_a_key_in() {
     let pool = jeeves_state::open(&home.join("state.db"))
         .await
         .expect("open the store");
-    let _ = dir.keep();
     let server = Server::boot(
         pool,
         Settings {
@@ -597,7 +593,6 @@ async fn a_bad_patch_is_rejected_without_touching_anything() {
     let pool = jeeves_state::open(&home.join("state.db"))
         .await
         .expect("open the store");
-    let _ = dir.keep();
     let settings = Settings {
         home: home.clone(),
         ..Settings::default()
@@ -1033,7 +1028,6 @@ async fn run_with_attachments(
         home: dir.path().to_path_buf(),
         ..Settings::default()
     };
-    let _ = dir.keep();
     let server = Server::boot(pool, settings).await;
     server.set_resolved(Some(Resolved {
         context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,

@@ -7,16 +7,9 @@ async fn checkpoint_admission_records_the_round_before_work_can_start() {
     let tasks = Tasks::new(pool.clone());
     tasks
         .create(NewTask {
-            id: "task",
             session_id: Some("chat"),
-            title: "work",
             goal_condition: Some("finish work"),
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 3,
-            tier: None,
+            ..NewTask::new("task", "work", 3)
         })
         .await
         .unwrap();

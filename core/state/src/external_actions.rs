@@ -165,16 +165,8 @@ mod tests {
     async fn add(pool: &SqlitePool, id: &str) -> ExternalAction {
         crate::Tasks::new(pool.clone())
             .create(crate::NewTask {
-                id,
                 session_id: Some("main"),
-                title: id,
-                goal_condition: None,
-                goal_draft: None,
-                acceptance_json: "[]",
-                budget_json: "{}",
-                cwd: None,
-                max_rounds: 1,
-                tier: None,
+                ..crate::NewTask::new(id, id, 1)
             })
             .await
             .unwrap();

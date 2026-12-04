@@ -72,16 +72,8 @@ mod tests {
             .engine
             .tasks
             .create(jeeves_state::NewTask {
-                id: "cal-task",
                 session_id: Some("cal-chat"),
-                title: "calendar fixture",
-                goal_condition: None,
-                goal_draft: None,
-                acceptance_json: "[]",
-                budget_json: "{}",
-                cwd: None,
-                max_rounds: 3,
-                tier: None,
+                ..jeeves_state::NewTask::new("cal-task", "calendar fixture", 3)
             })
             .await
             .unwrap();

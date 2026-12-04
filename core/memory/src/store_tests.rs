@@ -7,12 +7,7 @@ use crate::bundle::Bundle;
 use crate::mirror::{mirror_facts, reindex_from_pages};
 use crate::store::{Change, Outcome, apply};
 
-async fn home(name: &str) -> (Facts, Bundle) {
-    let dir = tempfile::tempdir().expect("temp dir").keep().join(name);
-    std::fs::create_dir_all(&dir).unwrap();
-    let pool = jeeves_state::open(&dir.join("state.db")).await.unwrap();
-    (Facts::new(pool), Bundle::new(&dir))
-}
+use crate::test_support::bundle_store;
 
 fn pages(bundle: &Bundle) -> Vec<(String, String)> {
     bundle
@@ -36,8 +31,8 @@ fn pages(bundle: &Bundle) -> Vec<(String, String)> {
 
 #[tokio::test]
 async fn apply_and_the_old_path_leave_the_same_pages() {
-    let (new_facts, new_bundle) = home("parity_new").await;
-    let (old_facts, old_bundle) = home("parity_old").await;
+    let (_home, new_facts, new_bundle) = bundle_store("parity_new").await;
+    let (_home, old_facts, old_bundle) = bundle_store("parity_old").await;
 
     let Outcome::Remembered { row: tea, .. } = apply(
         &new_facts,
@@ -108,7 +103,7 @@ async fn apply_and_the_old_path_leave_the_same_pages() {
 
 #[tokio::test]
 async fn a_write_reaches_the_page_at_once() {
-    let (facts, bundle) = home("apply_now").await;
+    let (_home, facts, bundle) = bundle_store("apply_now").await;
     apply(
         &facts,
         &bundle,
@@ -131,7 +126,7 @@ async fn a_write_reaches_the_page_at_once() {
 
 #[tokio::test]
 async fn forgetting_a_subject_removes_its_page() {
-    let (facts, bundle) = home("apply_forget").await;
+    let (_home, facts, bundle) = bundle_store("apply_forget").await;
     apply(
         &facts,
         &bundle,
@@ -156,7 +151,7 @@ async fn forgetting_a_subject_removes_its_page() {
 
 #[tokio::test]
 async fn a_pending_hand_edit_is_taken_before_the_write() {
-    let (facts, bundle) = home("apply_race").await;
+    let (_home, facts, bundle) = bundle_store("apply_race").await;
     apply(
         &facts,
         &bundle,
@@ -195,7 +190,7 @@ async fn a_pending_hand_edit_is_taken_before_the_write() {
 
 #[tokio::test]
 async fn a_page_with_prose_is_never_overwritten_by_a_write() {
-    let (facts, bundle) = home("apply_prose").await;
+    let (_home, facts, bundle) = bundle_store("apply_prose").await;
     apply(
         &facts,
         &bundle,
@@ -331,7 +326,7 @@ async fn the_index_rebuilds_from_pages_under_the_same_ids() {
 
 #[tokio::test]
 async fn a_deleted_fact_is_not_restored_from_a_page_that_still_lists_it() {
-    let (facts, bundle) = home("reindex_suppressed").await;
+    let (_home, facts, bundle) = bundle_store("reindex_suppressed").await;
     let Outcome::Remembered { row, .. } = apply(
         &facts,
         &bundle,

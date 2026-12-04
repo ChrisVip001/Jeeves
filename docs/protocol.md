@@ -429,7 +429,7 @@ Post `{"action":"runs","taskId":"…"}` to `/api/task` for the same history as `
 ## Main human interaction
 
 
-`session/main` (null params) idempotently opens `jeeves-main`, returning `SessionNewResponse`; only first creation initializes standard permissions. `interaction/start` accepts generated `InteractionStartParams`: `sessionId`, stable `messageId`, human `message`, optional `taskId`, `cwd`, and image `attachments`. It returns `TurnStartResponse` with normal notifications. Web uses authenticated `GET /api/session/main` and `POST /api/interaction` (SSE). The dashboard and gateway HTTP client read multi-line SSE events across network chunks and accept LF, CRLF, and CR line endings.
+`session/main` (null params) idempotently opens `jeeves-main`, returning `SessionNewResponse`; first creation commits the session and its standard policy together. Reopening preserves the existing policy, including an unset one. `interaction/start` accepts generated `InteractionStartParams`: `sessionId`, stable `messageId`, human `message`, optional `taskId`, `cwd`, and image `attachments`. It returns `TurnStartResponse` with normal notifications. Web uses authenticated `GET /api/session/main` and `POST /api/interaction` (SSE). The dashboard and gateway HTTP client read multi-line SSE events across network chunks and accept LF, CRLF, and CR line endings.
 
 Clients can call `session/main` to recover the main conversation ID when a session lookup fails.
 

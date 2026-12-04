@@ -6,7 +6,7 @@ use jeeves_config::Settings;
 use jeeves_model::{Resolved, catalog::Catalog};
 use jeeves_protocol::{
     AgentTaskView, ApprovalRequestedNotification, ErrorObject, SessionPermissionResponse,
-    SessionPermissionSetParams, TaskActionParams, TaskCreateParams, TaskEnvelope, TurnStartParams,
+    TaskActionParams, TaskCreateParams, TaskEnvelope, TurnStartParams,
 };
 use jeeves_runtime::permissions::Policies;
 use jeeves_state::{Artifacts, Episodes, Facts, Steps, Tasks, completions::Completions};
@@ -280,13 +280,13 @@ impl AssistantHost for Server {
         Box::pin(Server::permission_view(self, session))
     }
 
-    fn set_permission<'a>(
+    fn publish_permission<'a>(
         &'a self,
-        params: SessionPermissionSetParams,
+        session: &'a str,
         sink: &'a dyn EventOutlet,
     ) -> Pin<Box<dyn Future<Output = Result<SessionPermissionResponse, ErrorObject>> + Send + 'a>>
     {
-        Box::pin(Server::set_permission(self, params, sink))
+        Box::pin(Server::publish_permission(self, session, sink))
     }
 
     fn reserve_durable_turn<'a>(

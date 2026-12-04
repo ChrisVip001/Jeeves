@@ -8,16 +8,9 @@ async fn a_goal_draft_only_becomes_the_condition_through_a_confirmation() {
     let pool = crate::open(&home.path().join("state.db")).await.unwrap();
     let tasks = Tasks::new(pool.clone());
     let new = |id| NewTask {
-        id,
         session_id: Some("chat"),
-        title: "work",
-        goal_condition: None,
         goal_draft: Some("every duty names its team"),
-        acceptance_json: "[]",
-        budget_json: "{}",
-        cwd: None,
-        max_rounds: 3,
-        tier: None,
+        ..NewTask::new(id, "work", 3)
     };
     tasks.create(new("accepted")).await.unwrap();
     tasks.create(new("declined")).await.unwrap();
@@ -55,16 +48,9 @@ async fn a_confirmed_goal_is_never_replaced_by_a_draft() {
     let tasks = Tasks::new(pool.clone());
     tasks
         .create(NewTask {
-            id: "task",
             session_id: Some("chat"),
-            title: "work",
             goal_condition: Some("the human's own condition"),
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 3,
-            tier: None,
+            ..NewTask::new("task", "work", 3)
         })
         .await
         .unwrap();

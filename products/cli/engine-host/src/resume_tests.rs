@@ -29,14 +29,12 @@ async fn server_with_path(mock: Option<Arc<Mock>>) -> (Server, std::path::PathBu
     let _ = dir.keep();
     let server = Server::boot(pool, settings).await;
     if let Some(mock) = mock {
-        server.set_resolved(Some(Resolved {
-            context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
-            vision: false,
-            provider_id: "mock".to_string(),
-            client: mock,
-            model: "test-model".to_string(),
-            small_model: "test-small".to_string(),
-        }));
+        server.set_resolved(Some(Resolved::scripted(
+            mock,
+            "test-model",
+            "test-small",
+            jeeves_model::DEFAULT_CONTEXT_WINDOW,
+        )));
     }
     (server, home)
 }
@@ -430,16 +428,12 @@ async fn recovered_task_must_pass_acceptance_before_done() {
             .engine
             .tasks
             .create(jeeves_state::NewTask {
-                id: "recovered-report",
                 session_id: Some("test"),
-                title: "write the report",
                 goal_condition: goal,
-                goal_draft: None,
                 acceptance_json: r#"[{"kind":"fileExists","path":"report.md"}]"#,
                 budget_json: budget,
                 cwd: home.to_str(),
-                max_rounds: 1,
-                tier: None,
+                ..jeeves_state::NewTask::new("recovered-report", "write the report", 1)
             })
             .await
             .expect("the task");
@@ -576,16 +570,9 @@ async fn recovered_goal_uses_the_shared_driver_until_satisfied() {
         .engine
         .tasks
         .create(jeeves_state::NewTask {
-            id: "resume-goal",
             session_id: Some("test"),
-            title: "two halves",
             goal_condition: Some("finish both halves"),
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 2,
-            tier: None,
+            ..jeeves_state::NewTask::new("resume-goal", "two halves", 2)
         })
         .await
         .unwrap();
@@ -696,16 +683,9 @@ async fn recovery_uses_the_checkpoint_round_cap_instead_of_a_stale_task_counter(
         .engine
         .tasks
         .create(jeeves_state::NewTask {
-            id: "round-cap",
             session_id: Some("test"),
-            title: "work",
             goal_condition: Some("finish work"),
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 2,
-            tier: None,
+            ..jeeves_state::NewTask::new("round-cap", "work", 2)
         })
         .await
         .unwrap();
@@ -941,16 +921,8 @@ async fn a_failed_recovery_admission_emits_no_started_or_resumed_event() {
         .engine
         .tasks
         .create(jeeves_state::NewTask {
-            id: "t",
             session_id: Some("test"),
-            title: "resume",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
+            ..jeeves_state::NewTask::new("t", "resume", 1)
         })
         .await
         .unwrap();

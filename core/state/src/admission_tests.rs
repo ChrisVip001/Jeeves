@@ -8,16 +8,8 @@ async fn fixture() -> (tempfile::TempDir, sqlx::SqlitePool) {
     let pool = crate::open(&home.path().join("state.db")).await.unwrap();
     Tasks::new(pool.clone())
         .create(NewTask {
-            id: "t",
             session_id: Some("owner"),
-            title: "task",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
+            ..NewTask::new("t", "task", 1)
         })
         .await
         .unwrap();

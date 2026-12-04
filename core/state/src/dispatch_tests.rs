@@ -16,16 +16,8 @@ async fn fixture() -> (tempfile::TempDir, sqlx::SqlitePool, Tasks, TaskDispatch)
 async fn add(tasks: &Tasks, id: &str) {
     tasks
         .create(NewTask {
-            id,
             session_id: Some("chat"),
-            title: id,
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
+            ..NewTask::new(id, id, 1)
         })
         .await
         .unwrap();

@@ -1,8 +1,8 @@
 use crate::host::{AssistantHost, EventOutlet};
 use jeeves_protocol::{
     ApprovalPendingResponse, ApprovalRespondParams, ApprovalRespondResponse, ErrorObject,
-    InteractionStartParams, PermissionMode, ReceiptApproval, RequestId, ServerNotification,
-    SessionNewResponse, SessionPermissionSetParams, TurnStartParams, TurnStartedNotification,
+    InteractionStartParams, ReceiptApproval, RequestId, ServerNotification, SessionNewResponse,
+    TurnStartParams, TurnStartedNotification,
 };
 use serde_json::Value;
 
@@ -104,31 +104,21 @@ pub async fn main_session(
     server: &dyn AssistantHost,
     sink: &dyn EventOutlet,
 ) -> Result<SessionNewResponse, ErrorObject> {
-    let lock = server.session_write_lock("main-session-init");
-    let _guard = lock.lock().await;
-    let existed = server
-        .chat()
-        .session(MAIN_SESSION)
+    ensure_main_session(server, sink, invalid).await
+}
+
+pub async fn ensure_main_session(
+    server: &dyn AssistantHost,
+    sink: &dyn EventOutlet,
+    storage_error: fn(anyhow::Error) -> ErrorObject,
+) -> Result<SessionNewResponse, ErrorObject> {
+    if server
+        .policies()
+        .initialize(MAIN_SESSION, "Jeeves")
         .await
-        .map_err(invalid)?
-        .is_some();
-    server
-        .chat()
-        .create_session(MAIN_SESSION, Some("Jeeves"), None)
-        .await
-        .map_err(invalid)?;
-    if !existed {
-        server
-            .set_permission(
-                SessionPermissionSetParams {
-                    session_id: MAIN_SESSION.into(),
-                    mode: PermissionMode::Standard,
-                    expected_revision: 0,
-                    confirm_full_access: false,
-                },
-                sink,
-            )
-            .await?;
+        .map_err(storage_error)?
+    {
+        server.publish_permission(MAIN_SESSION, sink).await?;
     }
     Ok(SessionNewResponse {
         session_id: MAIN_SESSION.into(),

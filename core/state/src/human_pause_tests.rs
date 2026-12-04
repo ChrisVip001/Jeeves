@@ -7,16 +7,8 @@ async fn checkpoint_writes_cannot_clear_human_pause_authority() {
     let tasks = Tasks::new(pool.clone());
     tasks
         .create(NewTask {
-            id: "task",
             session_id: Some("chat"),
-            title: "work",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
+            ..NewTask::new("task", "work", 1)
         })
         .await
         .unwrap();
@@ -49,21 +41,7 @@ async fn a_failed_pause_transition_does_not_leave_a_hidden_fence() {
     let home = tempfile::tempdir().unwrap();
     let pool = crate::open(&home.path().join("state.db")).await.unwrap();
     let tasks = Tasks::new(pool.clone());
-    tasks
-        .create(NewTask {
-            id: "task",
-            session_id: None,
-            title: "work",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
-        })
-        .await
-        .unwrap();
+    tasks.create(NewTask::new("task", "work", 1)).await.unwrap();
     tasks.set_running("task", "turn").await.unwrap();
     sqlx::query("CREATE TRIGGER fail_pause BEFORE INSERT ON task_completions BEGIN SELECT RAISE(FAIL,'injected pause failure'); END").execute(&pool).await.unwrap();
     assert!(tasks.suspend("task", Some("Human pause")).await.is_err());
@@ -82,16 +60,8 @@ async fn continuation_failure_keeps_the_pause_and_original_boundary() {
         let tasks = Tasks::new(pool.clone());
         tasks
             .create(NewTask {
-                id: "task",
                 session_id: Some("chat"),
-                title: "work",
-                goal_condition: None,
-                goal_draft: None,
-                acceptance_json: "[]",
-                budget_json: "{}",
-                cwd: None,
-                max_rounds: 1,
-                tier: None,
+                ..NewTask::new("task", "work", 1)
             })
             .await
             .unwrap();

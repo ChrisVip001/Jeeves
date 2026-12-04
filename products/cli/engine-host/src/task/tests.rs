@@ -42,14 +42,12 @@ async fn boot_with(mock: Option<Arc<Mock>>, plan_enabled: bool) -> (Server, Path
     )
     .await;
     if let Some(mock) = mock {
-        server.set_resolved(Some(Resolved {
-            context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
-            vision: false,
-            provider_id: "mock".to_string(),
-            client: mock,
-            model: "test-model".to_string(),
-            small_model: "test-small".to_string(),
-        }));
+        server.set_resolved(Some(Resolved::scripted(
+            mock,
+            "test-model",
+            "test-small",
+            jeeves_model::DEFAULT_CONTEXT_WINDOW,
+        )));
     }
     (server, home)
 }

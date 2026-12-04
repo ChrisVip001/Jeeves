@@ -3,7 +3,7 @@ use jeeves_config::Settings;
 use jeeves_model::{Resolved, catalog::Catalog};
 use jeeves_protocol::{
     AgentTaskView, ApprovalRequestedNotification, ErrorObject, SessionPermissionResponse,
-    SessionPermissionSetParams, TaskActionParams, TaskCreateParams, TaskEnvelope, TurnStartParams,
+    TaskActionParams, TaskCreateParams, TaskEnvelope, TurnStartParams,
 };
 pub use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::permissions::Policies;
@@ -129,9 +129,9 @@ pub trait AssistantHost: Send + Sync + 'static {
         &'a self,
         session: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<SessionPermissionResponse, ErrorObject>> + Send + 'a>>;
-    fn set_permission<'a>(
+    fn publish_permission<'a>(
         &'a self,
-        params: SessionPermissionSetParams,
+        session: &'a str,
         sink: &'a dyn EventOutlet,
     ) -> Pin<Box<dyn Future<Output = Result<SessionPermissionResponse, ErrorObject>> + Send + 'a>>;
     /// Wait for an execution slot for durable work, keeping its claim while waiting. The slot is

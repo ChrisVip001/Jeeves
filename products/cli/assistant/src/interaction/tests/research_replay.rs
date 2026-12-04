@@ -105,14 +105,12 @@ fn install(
     tools.register(fetch_url_with_primary(Some(adapter)));
     server.host.tools = Arc::new(tools);
     let model = Arc::new(Mock::streaming(responses));
-    server.install_provider(Resolved {
-        client: model.clone(),
-        model: "fixture".into(),
-        small_model: "fixture".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 32_000,
-    });
+    server.install_provider(Resolved::scripted(
+        model.clone(),
+        "fixture",
+        "fixture",
+        32_000,
+    ));
     (log, model)
 }
 

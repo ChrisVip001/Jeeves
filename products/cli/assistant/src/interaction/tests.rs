@@ -155,14 +155,12 @@ async fn setup_with_settings(
     )
     .await;
     let model = Arc::new(Model::default());
-    server.install_provider(Resolved {
-        client: model.clone(),
-        model: "fixture".into(),
-        small_model: "fixture".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 32000,
-    });
+    server.install_provider(Resolved::scripted(
+        model.clone(),
+        "fixture",
+        "fixture",
+        32000,
+    ));
     let (sink, _) = EventSink::channel();
     main_session(&server, &sink).await.unwrap();
     (home, server, model)
@@ -594,16 +592,8 @@ async fn completed_tasks_older_than_the_first_page_remain_visible() {
             .engine
             .tasks
             .create(jeeves_state::NewTask {
-                id: &id,
                 session_id: Some(MAIN_SESSION),
-                title: "Archived fixture",
-                goal_condition: None,
-                goal_draft: None,
-                acceptance_json: "[]",
-                budget_json: "{}",
-                cwd: None,
-                max_rounds: 1,
-                tier: None,
+                ..jeeves_state::NewTask::new(&id, "Archived fixture", 1)
             })
             .await
             .unwrap();

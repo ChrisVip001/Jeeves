@@ -13,16 +13,8 @@ async fn fixture() -> (
     let pool = crate::open(&home.path().join("state.db")).await.unwrap();
     Tasks::new(pool.clone())
         .create(NewTask {
-            id: "task",
             session_id: Some("chat"),
-            title: "work",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 3,
-            tier: None,
+            ..NewTask::new("task", "work", 3)
         })
         .await
         .unwrap();

@@ -66,16 +66,9 @@ pub async fn fire(server: &dyn AssistantHost, job: &Job, at: NaiveDateTime) -> R
     Tasks::insert(
         &mut tx,
         NewTask {
-            id: &key,
             session_id: Some(&session),
-            title: &job.prompt,
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
             cwd: cwd.as_deref().and_then(std::path::Path::to_str),
-            max_rounds: 1,
-            tier: None,
+            ..NewTask::new(&key, &job.prompt, 1)
         },
         None,
     )

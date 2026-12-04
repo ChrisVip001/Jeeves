@@ -203,16 +203,8 @@ async fn final_smtp_reply_controls_the_reopened_receipt() {
         let db = ctx.home.join("state.db");
         jeeves_state::Tasks::new(pool.clone())
             .create(jeeves_state::NewTask {
-                id: "mail",
                 session_id: Some("main"),
-                title: "Synthetic mail",
-                goal_condition: None,
-                goal_draft: None,
-                acceptance_json: "[]",
-                budget_json: "{}",
-                cwd: None,
-                max_rounds: 1,
-                tier: None,
+                ..jeeves_state::NewTask::new("mail", "Synthetic mail", 1)
             })
             .await
             .unwrap();
@@ -391,16 +383,8 @@ async fn a_late_approval_cannot_send_a_task_envelope_converted_to_draft() {
     let pool = ctx.chat.pool();
     jeeves_state::Tasks::new(pool.clone())
         .create(jeeves_state::NewTask {
-            id: "mail-task",
             session_id: Some("owner"),
-            title: "Fixture memo",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
+            ..jeeves_state::NewTask::new("mail-task", "Fixture memo", 1)
         })
         .await
         .unwrap();

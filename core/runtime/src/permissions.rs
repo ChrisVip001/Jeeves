@@ -121,11 +121,10 @@ impl Policies {
         write_enabled: bool,
         delegate_enabled: bool,
     ) -> Result<SessionPermissionResponse, String> {
-        if chat
-            .session(session)
+        if !chat
+            .session_exists(session)
             .await
             .map_err(|error| error.to_string())?
-            .is_none()
         {
             return Err("Session not found".into());
         }
@@ -152,6 +151,33 @@ impl Policies {
             legacy,
         })
     }
+    /// Keep the durable change and the in-memory policy publication together if the caller
+    /// disconnects while SQLite is committing.
+    pub async fn initialize(
+        self: &Arc<Self>,
+        session: &'static str,
+        title: &'static str,
+    ) -> anyhow::Result<bool> {
+        let policies = Arc::clone(self);
+        tokio::spawn(async move {
+            let _guard = policies.updates.lock().await;
+            let created =
+                jeeves_state::session_permissions::initialize(&policies.pool, session, title)
+                    .await?;
+            if created {
+                let mut rows = policies
+                    .rows
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Permission state unavailable"))?;
+                rows.as_mut()
+                    .ok_or_else(|| anyhow::anyhow!("Permission state unavailable"))?
+                    .insert(session.to_owned(), (PermissionMode::Standard, 1));
+            }
+            Ok(created)
+        })
+        .await?
+    }
+
     pub async fn update(&self, params: &SessionPermissionSetParams) -> Result<(), String> {
         let _guard = self.updates.lock().await;
         if self.owner(&params.session_id)? != params.session_id {

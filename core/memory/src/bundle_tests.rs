@@ -3,18 +3,17 @@
 
 use crate::bundle::{Bundle, Page};
 
-fn temp_bundle(name: &str) -> Bundle {
+fn temp_bundle(name: &str) -> (tempfile::TempDir, Bundle) {
     let dir = tempfile::tempdir().expect("temp dir");
     let root = dir.path().join(name);
-    let _ = dir.keep();
     let bundle = Bundle::from_root(&root);
     bundle.ensure().expect("create the store");
-    bundle
+    (dir, bundle)
 }
 
 #[test]
 fn a_page_round_trips() {
-    let bundle = temp_bundle("page_roundtrip");
+    let (_home, bundle) = temp_bundle("page_roundtrip");
     let mut page = Page::new(
         "alex",
         "person",
@@ -37,7 +36,7 @@ fn a_page_round_trips() {
 
 #[test]
 fn the_catalog_is_regenerated_from_the_pages() {
-    let bundle = temp_bundle("page_index");
+    let (_home, bundle) = temp_bundle("page_index");
     bundle
         .write(&Page::new(
             "alex",
@@ -76,7 +75,7 @@ fn the_catalog_is_regenerated_from_the_pages() {
 
 #[test]
 fn the_digest_follows_a_hand_edit() {
-    let bundle = temp_bundle("page_handedit");
+    let (_home, bundle) = temp_bundle("page_handedit");
     bundle
         .write(&Page::new(
             "alex",
@@ -106,7 +105,7 @@ fn the_digest_follows_a_hand_edit() {
 
 #[test]
 fn removing_a_page_leaves_a_trail() {
-    let bundle = temp_bundle("page_remove");
+    let (_home, bundle) = temp_bundle("page_remove");
     bundle
         .write(&Page::new("gone", "fact", "Gone", "gone", "", "the body"))
         .expect("write");
@@ -130,7 +129,7 @@ fn removing_a_page_leaves_a_trail() {
 
 #[test]
 fn one_broken_page_does_not_hide_the_rest() {
-    let bundle = temp_bundle("page_broken");
+    let (_home, bundle) = temp_bundle("page_broken");
     bundle
         .write(&Page::new(
             "good",
@@ -154,7 +153,7 @@ fn one_broken_page_does_not_hide_the_rest() {
 
 #[test]
 fn slug_validation_refuses_traversal() {
-    let bundle = temp_bundle("page_slug");
+    let (_home, bundle) = temp_bundle("page_slug");
     for bad in [
         "../etc/passwd",
         "a/b",
@@ -185,7 +184,7 @@ fn slug_validation_refuses_traversal() {
 
 #[test]
 fn a_page_file_starts_with_its_type() {
-    let bundle = temp_bundle("page_shape");
+    let (_home, bundle) = temp_bundle("page_shape");
     bundle
         .write(&Page::new(
             "alex",

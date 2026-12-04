@@ -230,14 +230,12 @@ async fn parent_final_command_measures_the_integrated_files() {
         repo(),
     );
     let server = fixture(home.path(), shared.path()).await;
-    server.install_provider(Resolved {
-        client: std::sync::Arc::new(Mock::new(vec![Mock::text("complete"); 12])),
-        model: "fixture".into(),
-        small_model: "fixture".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(
+        std::sync::Arc::new(Mock::new(vec![Mock::text("complete"); 12])),
+        "fixture",
+        "fixture",
+        100_000,
+    ));
     for (required, expected) in [("both", "done"), ("missing", "needs_attention")] {
         let p = rpc(&server,"task/create",json!({"repo":repo.path(),"title":"verify","maxRounds":1,"codeChecks":[{"name":"combined","argv":["test","-f",required],"after":"final"}]})).await.unwrap();
         let parent = &p["task"]["id"];

@@ -20,7 +20,7 @@ pub mod completion_tests;
 #[cfg(test)]
 pub mod pending_approval_tests;
 
-pub const MAIN_SESSION: &str = "jeeves-main";
+pub use jeeves_engine_host::MAIN_SESSION;
 
 pub struct Intake<'a> {
     pub message: &'a str,

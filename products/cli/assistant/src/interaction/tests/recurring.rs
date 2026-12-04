@@ -90,14 +90,12 @@ async fn check_collection(scenario: Scenario) {
         ),
         Mock::text("请审阅两处报价来源和筛选条件。"),
     ]));
-    server.install_provider(Resolved {
-        client: model.clone(),
-        model: "fixture".into(),
-        small_model: "fixture".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 32000,
-    });
+    server.install_provider(Resolved::scripted(
+        model.clone(),
+        "fixture",
+        "fixture",
+        32000,
+    ));
     send(
         &server,
         "请把两家供应商低于100元的报价汇总到这里，先让我确认。",

@@ -437,16 +437,9 @@ impl Server {
                     .engine
                     .tasks
                     .create(jeeves_state::NewTask {
-                        id: &id,
                         session_id: Some(session_id),
-                        title: condition,
                         goal_condition: Some(condition),
-                        goal_draft: None,
-                        acceptance_json: "[]",
-                        budget_json: "{}",
-                        cwd: None,
-                        max_rounds,
-                        tier: None,
+                        ..jeeves_state::NewTask::new(&id, condition, max_rounds)
                     })
                     .await
                 {

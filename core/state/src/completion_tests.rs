@@ -7,16 +7,8 @@ async fn a_failed_notice_insert_rolls_back_the_task_transition() {
     let tasks = Tasks::new(pool.clone());
     tasks
         .create(NewTask {
-            id: "task",
             session_id: Some("chat"),
-            title: "work",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
+            ..NewTask::new("task", "work", 1)
         })
         .await
         .unwrap();
@@ -51,16 +43,8 @@ async fn task_and_exact_run_completion_commit_or_rollback_together() {
     let tasks = Tasks::new(pool.clone());
     tasks
         .create(NewTask {
-            id: "task",
             session_id: Some("jeeves-main"),
-            title: "work",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
+            ..NewTask::new("task", "work", 1)
         })
         .await
         .unwrap();
@@ -181,16 +165,9 @@ async fn a_model_judged_goal_without_acceptance_is_produced_unverified() {
     let tasks = Tasks::new(pool.clone());
     tasks
         .create(NewTask {
-            id: "goal",
             session_id: Some("chat"),
-            title: "research",
             goal_condition: Some("Prepare a useful research summary"),
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 3,
-            tier: None,
+            ..NewTask::new("goal", "research", 3)
         })
         .await
         .unwrap();
@@ -238,16 +215,8 @@ async fn cockpit_delivery_reports_the_decisions_of_each_run_in_both_receipts() {
     let completions = Completions::new(pool.clone());
     tasks
         .create(NewTask {
-            id: "cockpit",
             session_id: Some("jeeves-main"),
-            title: "驾驶舱交付验收",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
+            ..NewTask::new("cockpit", "驾驶舱交付验收", 1)
         })
         .await
         .unwrap();

@@ -120,14 +120,12 @@ async fn a_task_delivers_past_chat_step_limits_without_a_follow_up() {
     responses.push(Mock::text("All sources were reviewed."));
     responses.push(Mock::text("Rechecked: every source was read."));
     let model = Arc::new(Mock::new(responses));
-    server.install_provider(Resolved {
-        client: model.clone(),
-        model: "fixture".into(),
-        small_model: "fixture".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(
+        model.clone(),
+        "fixture",
+        "fixture",
+        100_000,
+    ));
     let created = rpc(
         &server,
         "task/create",
@@ -197,14 +195,7 @@ async fn queued_task_and_conversation_run_independently() {
     )
     .await;
     let model = Arc::new(BlockingModel::default());
-    server.install_provider(Resolved {
-        client: model.clone(),
-        model: "test".into(),
-        small_model: "test".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(model.clone(), "test", "test", 100_000));
     std::fs::write(home.path().join("contract-proof.txt"), "proof").unwrap();
     let created = rpc(
         &server,
@@ -305,16 +296,8 @@ async fn recovery_waits_for_a_live_channel_and_never_resubmits_claimed_work() {
     for id in ["pending-task", "unknown-task"] {
         tasks
             .create(jeeves_state::NewTask {
-                id,
                 session_id: Some("chat"),
-                title: id,
-                goal_condition: None,
-                goal_draft: None,
-                acceptance_json: "[]",
-                budget_json: "{}",
-                cwd: None,
-                max_rounds: 1,
-                tier: None,
+                ..jeeves_state::NewTask::new(id, id, 1)
             })
             .await
             .unwrap();
@@ -340,14 +323,7 @@ async fn recovery_waits_for_a_live_channel_and_never_resubmits_claimed_work() {
     let mock = Arc::new(jeeves_model::mock::Mock::new(vec![
         jeeves_model::mock::Mock::text("Produced."),
     ]));
-    server.install_provider(Resolved {
-        client: mock.clone(),
-        model: "test".into(),
-        small_model: "test".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(mock.clone(), "test", "test", 100_000));
     assert_eq!(
         server
             .engine
@@ -414,14 +390,7 @@ async fn a_queued_pause_survives_until_explicit_resume() {
     let model = Arc::new(jeeves_model::mock::Mock::new(vec![
         jeeves_model::mock::Mock::text("Produced."),
     ]));
-    server.install_provider(Resolved {
-        client: model.clone(),
-        model: "test".into(),
-        small_model: "test".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(model.clone(), "test", "test", 100_000));
     let lock = server.session_write_lock("background-task-worker");
     let guard = lock.lock().await;
     let created = rpc(
@@ -470,14 +439,7 @@ async fn unavailable_task_ledger_stops_before_any_model_request() {
     )
     .await;
     let mock = Arc::new(jeeves_model::mock::Mock::new(vec![]));
-    server.install_provider(Resolved {
-        client: mock.clone(),
-        model: "test".into(),
-        small_model: "test".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(mock.clone(), "test", "test", 100_000));
     sqlx::query("ALTER TABLE agent_tasks RENAME TO unavailable_tasks")
         .execute(&pool)
         .await
@@ -514,30 +476,15 @@ async fn human_control_wins_while_recovery_waits_for_the_worker() {
         )
         .await;
         let mock = Arc::new(jeeves_model::mock::Mock::new(vec![]));
-        server.install_provider(Resolved {
-            client: mock.clone(),
-            model: "test".into(),
-            small_model: "test".into(),
-            provider_id: "mock".into(),
-            vision: false,
-            context_window: 100_000,
-        });
+        server.install_provider(Resolved::scripted(mock.clone(), "test", "test", 100_000));
         let lock = server.session_write_lock("background-task-worker");
         let guard = lock.lock().await;
         server
             .engine
             .tasks
             .create(jeeves_state::NewTask {
-                id: "recover",
                 session_id: Some("chat"),
-                title: "recover",
-                goal_condition: None,
-                goal_draft: None,
-                acceptance_json: "[]",
-                budget_json: "{}",
-                cwd: None,
-                max_rounds: 1,
-                tier: None,
+                ..jeeves_state::NewTask::new("recover", "recover", 1)
             })
             .await
             .unwrap();
@@ -652,14 +599,7 @@ async fn boot_with_workers(workers: i32, replies: usize) -> (tempfile::TempDir, 
             .map(|_| jeeves_model::mock::Mock::text("Produced."))
             .collect(),
     ));
-    server.install_provider(Resolved {
-        client: model,
-        model: "test".into(),
-        small_model: "test".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(model, "test", "test", 100_000));
     (home, server)
 }
 
@@ -731,16 +671,8 @@ async fn an_expired_lease_without_a_checkpoint_goes_to_review_once() {
         .engine
         .tasks
         .create(jeeves_state::NewTask {
-            id: "stuck",
             session_id: Some("chat"),
-            title: "stuck",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
+            ..jeeves_state::NewTask::new("stuck", "stuck", 1)
         })
         .await
         .unwrap();
@@ -775,16 +707,8 @@ async fn a_held_task_is_not_resumed_by_crash_recovery() {
         .engine
         .tasks
         .create(jeeves_state::NewTask {
-            id: "held",
             session_id: Some("chat"),
-            title: "held",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
+            ..jeeves_state::NewTask::new("held", "held", 1)
         })
         .await
         .unwrap();

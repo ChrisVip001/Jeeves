@@ -166,3 +166,24 @@ async fn episode_receipts_survive_human_deletion_and_canonicalize_source_order()
     );
     assert!(episodes.recent(10).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_late_failure_cannot_requeue_committed_memory_or_double_the_backoff() {
+    let (_home, pool, chat, _, _) = fixture().await;
+    let rows = chat.claim_unconsolidated().await.unwrap();
+    let first = rows[0].0;
+    let second = rows[1].0;
+    chat.complete_consolidation(&[first]).await.unwrap();
+    chat.mark_consolidation_failed(&[first, second, second])
+        .await
+        .unwrap();
+    chat.mark_consolidation_failed(&[first, second])
+        .await
+        .unwrap();
+    let states: Vec<(i64, i64)> =
+        sqlx::query_as("SELECT consolidated,consolidation_tries FROM chat_log ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(states, [(1, 0), (0, 1)]);
+}

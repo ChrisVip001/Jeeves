@@ -156,14 +156,12 @@ async fn run_case(case: Case) {
         Mock::tool_use("fetch", "fetch_url", json!({"url":case.url()})),
         Mock::text(&case.reply()),
     ]));
-    server.install_provider(Resolved {
-        client: model.clone(),
-        model: "fixture".into(),
-        small_model: "fixture".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 32000,
-    });
+    server.install_provider(Resolved::scripted(
+        model.clone(),
+        "fixture",
+        "fixture",
+        32000,
+    ));
     let events = send(&server, &case.ask, &case.id, None).await.unwrap();
     let web: Vec<_> = events
         .iter()

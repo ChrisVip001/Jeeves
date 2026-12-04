@@ -27,6 +27,7 @@ impl MemoryMeter for NoMeter {
 async fn fixtures(
     name: &str,
 ) -> (
+    tempfile::TempDir,
     Deps,
     std::path::PathBuf,
     Arc<std::sync::RwLock<Option<Resolved>>>,
@@ -34,7 +35,6 @@ async fn fixtures(
     let dir = tempfile::tempdir().expect("temporary directory");
     let home = dir.path().join(name);
     std::fs::create_dir_all(&home).expect("create the directory");
-    let _ = dir.keep();
     let pool = jeeves_state::open(&home.join("state.db"))
         .await
         .expect("open the store");
@@ -43,14 +43,12 @@ async fn fixtures(
         home: home.clone(),
         ..Settings::default()
     };
-    let resolved = Arc::new(std::sync::RwLock::new(Some(Resolved {
-        context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
-        vision: false,
-        provider_id: "mock".to_string(),
-        client: Arc::new(Mock::new(Vec::new())),
-        model: "test-model".to_string(),
-        small_model: "test-small".to_string(),
-    })));
+    let resolved = Arc::new(std::sync::RwLock::new(Some(Resolved::scripted(
+        Arc::new(Mock::new(Vec::new())),
+        "test-model",
+        "test-small",
+        jeeves_model::DEFAULT_CONTEXT_WINDOW,
+    ))));
 
     let deps = Deps {
         chat: jeeves_state::Chat::new(pool.clone()),
@@ -61,12 +59,12 @@ async fn fixtures(
         meter: Arc::new(NoMeter),
         owner: None,
     };
-    (deps, home, resolved)
+    (dir, deps, home, resolved)
 }
 
 #[tokio::test]
 async fn the_worker_mirrors_and_then_stops() {
-    let (deps, home, _resolved) = fixtures("worker_mirror").await;
+    let (_home, deps, home, _resolved) = fixtures("worker_mirror").await;
     deps.facts
         .add("alex", "likes morning meetings", "user", "user")
         .await
@@ -94,7 +92,7 @@ async fn the_worker_mirrors_and_then_stops() {
 
 #[tokio::test]
 async fn without_a_model_the_worker_stays_quiet() {
-    let (deps, _home, resolved) = fixtures("worker_no_model").await;
+    let (_home, deps, _, resolved) = fixtures("worker_no_model").await;
     *resolved.write().expect("lock") = None;
     deps.facts
         .add("alex", "one sentence", "user", "user")
@@ -131,7 +129,7 @@ fn pending_facts_are_taken_once() {
 
 #[tokio::test]
 async fn correcting_an_existing_fact_refreshes_generated_memory_without_a_count_change() {
-    let (deps, home, _) = fixtures("worker_correction").await;
+    let (_home, deps, home, _) = fixtures("worker_correction").await;
     let (fact, _) = deps
         .facts
         .add("alex", "prefers the old time", "user", "user")
@@ -152,7 +150,7 @@ async fn correcting_an_existing_fact_refreshes_generated_memory_without_a_count_
 
 #[tokio::test]
 async fn existing_memory_can_be_projected_without_a_model() {
-    let (deps, home, resolved) = fixtures("worker_offline_projection").await;
+    let (_home, deps, home, resolved) = fixtures("worker_offline_projection").await;
     *resolved.write().unwrap() = None;
     deps.facts
         .add("alex", "local memory works offline", "user", "user")
@@ -171,7 +169,7 @@ async fn existing_memory_can_be_projected_without_a_model() {
 
 #[tokio::test]
 async fn a_hand_edit_after_a_quiet_tick_is_still_taken() {
-    let (deps, home, resolved) = fixtures("worker_quiet_then_edit").await;
+    let (_home, deps, home, resolved) = fixtures("worker_quiet_then_edit").await;
     *resolved.write().unwrap() = None;
     let (fact, _) = deps
         .facts

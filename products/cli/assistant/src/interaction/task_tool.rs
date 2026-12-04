@@ -558,13 +558,11 @@ pub(super) async fn continue_task(
 async fn task_context(server: &dyn AssistantHost, session: &str) -> Result<String, String> {
     let history = server
         .chat()
-        .session_history(session)
+        .recent_exchanges(session, 2)
         .await
         .map_err(|e| e.to_string())?;
-    let mut recent: Vec<_> = history
+    let recent: Vec<_> = history
         .into_iter()
-        .rev()
-        .take(2)
         .map(|(user, assistant)| {
             json!({
                 "user": user.chars().take(2000).collect::<String>(),
@@ -572,7 +570,6 @@ async fn task_context(server: &dyn AssistantHost, session: &str) -> Result<Strin
             })
         })
         .collect();
-    recent.reverse();
     if recent.is_empty() {
         Ok(String::new())
     } else {

@@ -15,12 +15,11 @@ use jeeves_engine_host::extension::{
 };
 use jeeves_protocol::{
     ApprovalPendingResponse, ApprovalRespondParams, ApprovalRespondResponse, ErrorObject,
-    ReceiptApproval, RequestId, ResponsibilityAmendParams, ResponsibilityContract,
-    ResponsibilityDecision, ResponsibilityEvent, ResponsibilityReportsParams,
-    ResponsibilitySetPausedParams, SessionNewResponse, TurnStartParams, TurnStartedNotification,
-    methods,
+    RequestId, ResponsibilityAmendParams, ResponsibilityContract, ResponsibilityDecision,
+    ResponsibilityEvent, ResponsibilityReportsParams, ResponsibilitySetPausedParams,
+    SessionNewResponse, TurnStartParams, TurnStartedNotification, methods,
 };
-use jeeves_state::{CheckpointRow, TaskRow, completions::ReceiptApproval as StateReceiptApproval};
+use jeeves_state::{CheckpointRow, TaskRow};
 use jeeves_tools::ToolRegistry;
 use serde::Serialize;
 use serde_json::Value;
@@ -199,10 +198,6 @@ impl ConversationExtension for DefaultAssistant {
         }
     }
 
-    fn main_session_id(&self) -> &'static str {
-        interaction::MAIN_SESSION
-    }
-
     fn task_tool_name(&self) -> &'static str {
         interaction::task_tool::NAME
     }
@@ -253,23 +248,12 @@ impl ConversationExtension for DefaultAssistant {
         Box::pin(interaction::submit_main(server, params, id, sink))
     }
 
-    fn approval_decisions(
-        &self,
-        rows: Option<Vec<StateReceiptApproval>>,
-    ) -> Option<Vec<ReceiptApproval>> {
-        completion_delivery::approval_decisions(rows)
-    }
-
     fn main_session<'a>(
         &'a self,
         server: &'a dyn AssistantHost,
         sink: &'a dyn EventOutlet,
     ) -> BoxFuture<'a, Result<SessionNewResponse, ErrorObject>> {
         Box::pin(interaction::main_session(server, sink))
-    }
-
-    fn require_main(&self, session: Option<&str>) -> Result<&'static str, ErrorObject> {
-        interaction::require_main(session)
     }
 
     fn approvals_list<'a>(

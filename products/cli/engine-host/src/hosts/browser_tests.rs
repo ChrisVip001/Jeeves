@@ -6,18 +6,7 @@ use serde_json::json;
 
 async fn task(pool: &sqlx::SqlitePool, id: &str) {
     jeeves_state::Tasks::new(pool.clone())
-        .create(jeeves_state::NewTask {
-            id,
-            session_id: None,
-            title: "fixture",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
-        })
+        .create(jeeves_state::NewTask::new(id, "fixture", 1))
         .await
         .unwrap();
 }

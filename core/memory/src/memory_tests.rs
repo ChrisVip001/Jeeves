@@ -11,18 +11,7 @@ use super::retrieve_context;
 use super::skills::{SkillLoader, parse_skill_text, seed_default_skills};
 use jeeves_state::{Chat, Episodes, Facts};
 
-async fn stores() -> (Facts, Episodes, Chat) {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let pool = jeeves_state::open(&dir.path().join("state.db"))
-        .await
-        .expect("open the store");
-    let _ = dir.keep();
-    (
-        Facts::new(pool.clone()),
-        Episodes::new(pool.clone()),
-        Chat::new(pool),
-    )
-}
+use crate::test_support::stores;
 
 #[test]
 fn extract_json_picks_the_braces() {
@@ -40,7 +29,7 @@ fn extract_json_picks_the_braces() {
 
 #[tokio::test]
 async fn retrieve_context_formats_facts_and_episodes() {
-    let (facts, episodes, _chat) = stores().await;
+    let (_home, facts, episodes, _chat) = stores().await;
     facts
         .add("alex", "Alex prefers morning meetings", "user", "user")
         .await
@@ -62,7 +51,7 @@ async fn retrieve_context_formats_facts_and_episodes() {
 
 #[tokio::test]
 async fn retrieve_context_is_empty_when_nothing_matches() {
-    let (facts, episodes, _chat) = stores().await;
+    let (_home, facts, episodes, _chat) = stores().await;
     let text = retrieve_context(&facts, &episodes, "??? ", 4)
         .await
         .unwrap();
@@ -71,7 +60,7 @@ async fn retrieve_context_is_empty_when_nothing_matches() {
 
 #[tokio::test]
 async fn consolidation_waits_until_enough_exchanges() {
-    let (facts, episodes, chat) = stores().await;
+    let (_home, facts, episodes, chat) = stores().await;
     chat.append_exchange("hi", "hello", "default", "cli", None)
         .await
         .unwrap();
@@ -89,7 +78,7 @@ async fn consolidation_waits_until_enough_exchanges() {
 
 #[tokio::test]
 async fn consolidation_distills_facts_and_marks_rows() {
-    let (facts, episodes, chat) = stores().await;
+    let (_home, facts, episodes, chat) = stores().await;
     for i in 0..6 {
         chat.append_exchange(
             &format!("msg{i}"),
@@ -128,7 +117,7 @@ async fn consolidation_distills_facts_and_marks_rows() {
 
 #[tokio::test]
 async fn consolidation_drops_temporary_statements_but_keeps_facts() {
-    let (facts, episodes, chat) = stores().await;
+    let (_home, facts, episodes, chat) = stores().await;
     for i in 0..6 {
         chat.append_exchange(&format!("m{i}"), &format!("r{i}"), "default", "cli", None)
             .await
@@ -154,7 +143,7 @@ async fn consolidation_drops_temporary_statements_but_keeps_facts() {
 
 #[tokio::test]
 async fn consolidation_failure_keeps_the_log() {
-    let (facts, episodes, chat) = stores().await;
+    let (_home, facts, episodes, chat) = stores().await;
     for i in 0..6 {
         chat.append_exchange(
             &format!("msg{i}"),
@@ -391,7 +380,7 @@ fn a_new_skill_becomes_visible_in_the_next_turn_snapshot() {
 
 #[tokio::test]
 async fn two_concurrent_consolidations_only_run_the_model_once() {
-    let (facts, episodes, chat) = stores().await;
+    let (_home, facts, episodes, chat) = stores().await;
     chat.append_exchange(
         "alex likes morning meetings",
         "noted",
@@ -432,7 +421,6 @@ async fn a_failed_consolidation_releases_its_claim() {
     let pool = jeeves_state::open(&dir.path().join("state.db"))
         .await
         .expect("open the store");
-    let _ = dir.keep();
     let facts = Facts::new(pool.clone());
     let episodes = Episodes::new(pool.clone());
     let chat = Chat::new(pool.clone());
@@ -513,7 +501,7 @@ the body
 
 #[tokio::test]
 async fn consolidation_cannot_resurrect_a_deleted_or_corrected_fact() {
-    let (facts, episodes, chat) = stores().await;
+    let (_home, facts, episodes, chat) = stores().await;
     let (deleted, _) = facts
         .add("alex", "Prefers mornings", "user", "user")
         .await
@@ -548,7 +536,7 @@ async fn consolidation_cannot_resurrect_a_deleted_or_corrected_fact() {
 
 #[tokio::test]
 async fn consolidation_keeps_explicit_temporary_states_out_of_durable_memory() {
-    let (facts, episodes, chat) = stores().await;
+    let (_home, facts, episodes, chat) = stores().await;
     chat.append_exchange(
         "I feel exhausted today.",
         "I hear you.",
@@ -699,7 +687,7 @@ fn skill_loader_deduplicates_with_user_dir_winning_and_skips_incoming() {
 
 #[tokio::test]
 async fn a_stated_preference_rides_along_when_the_words_do_not_match() {
-    let (facts, episodes, _chat) = stores().await;
+    let (_home, facts, episodes, _chat) = stores().await;
     facts
         .add("user", "prefers green tea", "user", "fact")
         .await
@@ -772,7 +760,7 @@ fn a_task_id_or_workspace_path_marks_a_receipt() {
 
 #[tokio::test]
 async fn consolidation_keeps_task_receipts_out_of_memory() {
-    let (facts, episodes, chat) = stores().await;
+    let (_home, facts, episodes, chat) = stores().await;
     for i in 0..6 {
         chat.append_exchange(
             &format!("msg{i}"),

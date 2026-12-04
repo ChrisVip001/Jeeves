@@ -77,16 +77,10 @@ pub(super) async fn start(
     Tasks::insert(
         &mut tx,
         NewTask {
-            id,
             session_id: Some(id),
-            title: goal,
             goal_condition: condition,
-            goal_draft: None,
             acceptance_json: acceptance,
-            budget_json: "{}",
-            cwd: None,
-            max_rounds,
-            tier: None,
+            ..NewTask::new(id, goal, max_rounds)
         },
         None,
     )

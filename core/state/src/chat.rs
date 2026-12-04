@@ -1,11 +1,6 @@
-//! The raw conversation log, and the metadata row that names a session (migration 0018).
-//!
-//! Before 0018 a session was only a tag on chat_log: no name, no working directory, and an
-//! empty session did not exist anywhere. Now `sessions` holds exactly those two things a tag
-//! cannot carry, while chat_log stays the body of the conversation. A session is created by
-//! `session/new` (empty, named) or implicitly by the first message written into it.
-
+//! Conversation history and session metadata. A session may exist before its first message.
 use anyhow::Result;
+use futures_util::TryStreamExt;
 use sqlx::sqlite::SqlitePool;
 
 /// One row of chat_log. The body of session history.
@@ -38,7 +33,7 @@ pub struct SessionRow {
     pub started_at: Option<String>,
     pub last_at: Option<String>,
     /// The working directory this session works in: the root of what it may write. `None` = not
-    /// chosen yet, which means write tools refuse every write (see `jeeves_infra::tools::fs_write`).
+    /// chosen yet.
     pub cwd: Option<String>,
 }
 
@@ -204,66 +199,49 @@ impl Chat {
         self.claim_consolidation(1).await
     }
 
-    /// Distillation failed: **hand the claim back** and schedule into the future with exponential backoff.
-    ///
-    /// Claiming marks first and processes after, so on failure `consolidated` must be reset
-    /// to zero — otherwise the logs are marked "distilled" while nothing was written: real
-    /// data loss. 1 min start, doubling, 1 hour cap: a never-distillable record must not be
-    /// retried every turn, nor abandoned (the model may just be flaky right now).
-    pub async fn mark_consolidation_failed(&self, ids: &[i64]) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
-        if let Some(id) = ids.first() {
-            sqlx::query("UPDATE chat_log SET id=id WHERE id=?")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-        }
-        for id in ids {
-            let tries: i64 =
-                sqlx::query_scalar("SELECT consolidation_tries FROM chat_log WHERE id = ?")
-                    .bind(id)
-                    .fetch_optional(&mut *tx)
-                    .await?
-                    .unwrap_or(0);
-            let backoff = (60i64 * 2i64.pow(tries.min(6) as u32)).min(3_600);
-            sqlx::query(
-                "UPDATE chat_log
-                 SET consolidation_tries = consolidation_tries + 1,
-                     consolidation_next_at = datetime('now', ?),
-                     consolidated = 0,
-                     consolidation_claimed_at = NULL
-                 WHERE id = ?",
-            )
-            .bind(format!("+{backoff} seconds"))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        }
-        tx.commit().await?;
-        Ok(())
-    }
-
     /// An old session's (user, assistant) turns in order — rebuilds working memory on switch-back.
     pub async fn session_history(&self, session_id: &str) -> Result<Vec<(String, String)>> {
-        let rows = sqlx::query_as::<_, (String, String)>(
-            "SELECT role, content FROM chat_log WHERE session_id = ? ORDER BY id",
-        )
-        .bind(session_id)
-        .fetch_all(&self.pool)
-        .await?;
+        self.recent_exchanges(session_id, usize::MAX).await
+    }
 
+    /// Return the latest complete exchanges in chronological order. Consecutive user
+    /// inputs belong to the first assistant reply after them. Ignore orphan replies and
+    /// the unfinished user input at the end of a transcript.
+    pub async fn recent_exchanges(
+        &self,
+        session_id: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, String)>> {
+        let mut rows = sqlx::query_as::<_, (String, String)>(
+            "SELECT role, content FROM chat_log WHERE session_id=? AND role IN ('user','assistant') ORDER BY id DESC",
+        ).bind(session_id).fetch(&self.pool);
         let mut pairs = Vec::new();
-        let mut pending: Vec<String> = Vec::new();
-        for (role, content) in rows {
-            match role.as_str() {
-                "user" => pending.push(content),
-                "assistant" if !pending.is_empty() => {
-                    pairs.push((pending.join("\n\n"), content));
-                    pending.clear();
+        let mut users = Vec::new();
+        let mut answer = None;
+        while pairs.len() < limit {
+            let previous_answer = match rows.try_next().await? {
+                Some((role, content)) if role == "user" => {
+                    if answer.is_some() {
+                        users.push(content);
+                    }
+                    continue;
                 }
-                _ => {}
+                Some((_, content)) => Some(content),
+                None => None,
+            };
+            if let Some(reply) = answer.take()
+                && !users.is_empty()
+            {
+                users.reverse();
+                pairs.push((users.join("\n\n"), reply));
+                users.clear();
             }
+            if previous_answer.is_none() {
+                break;
+            }
+            answer = previous_answer;
         }
+        pairs.reverse();
         Ok(pairs)
     }
 
@@ -368,14 +346,13 @@ impl Chat {
     /// walk from new to old; arranging it for humans on screen is the display layer's job.
     ///
     /// `before` means "only rows earlier than this id"; absent = the newest page.
-    /// Defaulting to `i64::MAX` instead of two SQL strings: `id < ?` is one expression,
-    /// avoiding the `(? IS NULL OR ...)` shape that binds twice.
     pub async fn messages(
         &self,
         session_id: &str,
         before: Option<i64>,
         limit: u32,
     ) -> Result<Vec<MessageRow>> {
+        let upper_bound = if before.is_some() { "<" } else { "<=" };
         sqlx::query_as::<_, MessageRow>(
             &format!("SELECT {} AS approval_decisions, m.id, m.role, m.content, m.source, m.created_at AS at, m.meta,
                     CASE WHEN m.notice_key IS NOT NULL AND m.source IN ('task_decision','task_completion')
@@ -384,7 +361,7 @@ impl Chat {
                FROM chat_log m
                LEFT JOIN task_completions c ON m.source='task_completion'
                     AND c.id=CAST(m.notice_key AS INTEGER) AND c.task_id=m.task_id AND c.session_id=m.session_id
-              WHERE m.session_id = ? AND m.id < ?
+              WHERE m.session_id = ? AND m.id {upper_bound} ?
               ORDER BY m.id DESC
               LIMIT ?", crate::completions::RECEIPT_APPROVALS, crate::completions::RECEIPT_STATUS),
         )
@@ -407,6 +384,15 @@ impl Chat {
         Ok(rows.into_iter().map(SessionRow::from).collect())
     }
 
+    pub async fn session_exists(&self, id: &str) -> Result<bool> {
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?)")
+                .bind(id)
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
+
     /// One session's metadata. `None` = no such session (never created, or the id is a typo).
     pub async fn session(&self, id: &str) -> Result<Option<SessionRow>> {
         let row = sqlx::query_as::<_, RawSession>(&format!("{SESSION_COLUMNS} WHERE s.id = ?"))
@@ -417,7 +403,7 @@ impl Chat {
     }
 
     /// Create a session row. Idempotent: an existing row is **kept**, and only its empty fields
-    /// are filled in — `session/new` called twice with the same id must not rename anything.
+    /// are filled in. Creating the same session twice preserves a human-selected name.
     /// `last_at` is set so a brand-new empty session sorts as "just now".
     pub async fn create_session(
         &self,

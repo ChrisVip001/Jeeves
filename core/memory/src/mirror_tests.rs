@@ -1,24 +1,13 @@
 //! Mirror tests: the two promises — one page per subject, and manual edits survive.
 
-use jeeves_state::Facts;
-
 use crate::bundle::Bundle;
 use crate::mirror::mirror_facts;
 
-async fn fixtures(name: &str) -> (Facts, Bundle) {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let home = dir.path().join(name);
-    std::fs::create_dir_all(&home).expect("create the directory");
-    let _ = dir.keep();
-    let pool = jeeves_state::open(&home.join("state.db"))
-        .await
-        .expect("open the store");
-    (Facts::new(pool), Bundle::new(&home))
-}
+use crate::test_support::bundle_store;
 
 #[tokio::test]
 async fn a_subject_becomes_one_page() {
-    let (facts, bundle) = fixtures("mirror_subject").await;
+    let (_home, facts, bundle) = bundle_store("mirror_subject").await;
     let (first, _) = facts
         .add("alex", "likes morning meetings", "user", "user")
         .await
@@ -60,7 +49,7 @@ async fn a_subject_becomes_one_page() {
 
 #[tokio::test]
 async fn a_hand_edited_page_is_not_overwritten() {
-    let (facts, bundle) = fixtures("mirror_handedit").await;
+    let (_home, facts, bundle) = bundle_store("mirror_handedit").await;
     facts
         .add("alex", "likes morning meetings", "user", "user")
         .await
@@ -98,7 +87,7 @@ async fn a_hand_edited_page_is_not_overwritten() {
 
 #[tokio::test]
 async fn an_empty_store_writes_nothing() {
-    let (facts, bundle) = fixtures("mirror_empty").await;
+    let (_home, facts, bundle) = bundle_store("mirror_empty").await;
     let report = mirror_facts(&facts, &bundle).await.expect("the mirror");
     assert_eq!(report.written, 0);
     assert!(bundle.pages().expect("list").is_empty());
@@ -106,7 +95,7 @@ async fn an_empty_store_writes_nothing() {
 
 #[tokio::test]
 async fn a_chinese_subject_gets_a_stable_slug() {
-    let (facts, bundle) = fixtures("mirror_cjk").await;
+    let (_home, facts, bundle) = bundle_store("mirror_cjk").await;
     facts
         .add("张伟", "works in Shanghai", "user", "user")
         .await
@@ -128,7 +117,7 @@ async fn a_chinese_subject_gets_a_stable_slug() {
 
 #[tokio::test]
 async fn an_existing_untracked_page_is_never_claimed_as_generated_content() {
-    let (facts, bundle) = fixtures("mirror_untracked").await;
+    let (_home, facts, bundle) = bundle_store("mirror_untracked").await;
     bundle.ensure().unwrap();
     let page = crate::bundle::Page::new(
         "alex",
@@ -151,7 +140,7 @@ async fn an_existing_untracked_page_is_never_claimed_as_generated_content() {
 
 #[tokio::test]
 async fn stale_pages_are_excluded_immediately_without_waiting_for_the_worker() {
-    let (facts, bundle) = fixtures("stale_recall").await;
+    let (_home, facts, bundle) = bundle_store("stale_recall").await;
     let (first, _) = facts
         .add("alex", "likes tea", "user", "user")
         .await
@@ -197,7 +186,7 @@ fn edit_page(bundle: &Bundle, slug: &str, from: &str, to: &str) {
 
 #[tokio::test]
 async fn every_bullet_carries_an_invisible_trailer() {
-    let (facts, bundle) = fixtures("sync_trailer").await;
+    let (_home, facts, bundle) = bundle_store("sync_trailer").await;
     let (row, _) = facts
         .add("alex", "likes tea", "user", "user")
         .await
@@ -217,7 +206,7 @@ async fn every_bullet_carries_an_invisible_trailer() {
 
 #[tokio::test]
 async fn rewriting_a_line_updates_that_fact_and_the_old_wording_stays_gone() {
-    let (facts, bundle) = fixtures("sync_update").await;
+    let (_home, facts, bundle) = bundle_store("sync_update").await;
     let (row, _) = facts
         .add("alex", "likes tea", "user", "user")
         .await
@@ -252,7 +241,7 @@ async fn rewriting_a_line_updates_that_fact_and_the_old_wording_stays_gone() {
 
 #[tokio::test]
 async fn deleting_a_line_deletes_the_fact_and_the_mirror_does_not_write_it_back() {
-    let (facts, bundle) = fixtures("sync_delete").await;
+    let (_home, facts, bundle) = bundle_store("sync_delete").await;
     facts
         .add("alex", "likes tea", "user", "user")
         .await
@@ -287,7 +276,7 @@ async fn deleting_a_line_deletes_the_fact_and_the_mirror_does_not_write_it_back(
 
 #[tokio::test]
 async fn a_new_line_becomes_a_fact_said_by_the_user() {
-    let (facts, bundle) = fixtures("sync_add").await;
+    let (_home, facts, bundle) = bundle_store("sync_add").await;
     facts
         .add("alex", "likes tea", "user", "user")
         .await
@@ -312,7 +301,7 @@ async fn a_new_line_becomes_a_fact_said_by_the_user() {
 
 #[tokio::test]
 async fn deleting_every_line_removes_the_page() {
-    let (facts, bundle) = fixtures("sync_empty").await;
+    let (_home, facts, bundle) = bundle_store("sync_empty").await;
     facts
         .add("alex", "likes tea", "user", "user")
         .await
@@ -339,7 +328,7 @@ async fn deleting_every_line_removes_the_page() {
 
 #[tokio::test]
 async fn a_page_with_prose_keeps_its_text_while_its_facts_sync() {
-    let (facts, bundle) = fixtures("sync_prose").await;
+    let (_home, facts, bundle) = bundle_store("sync_prose").await;
     facts
         .add("alex", "likes tea", "user", "user")
         .await
@@ -373,7 +362,7 @@ async fn a_page_with_prose_keeps_its_text_while_its_facts_sync() {
 
 #[tokio::test]
 async fn a_page_without_trailers_is_matched_by_text() {
-    let (facts, bundle) = fixtures("sync_legacy").await;
+    let (_home, facts, bundle) = bundle_store("sync_legacy").await;
     let (row, _) = facts
         .add("alex", "likes tea", "user", "user")
         .await
@@ -415,7 +404,7 @@ async fn a_page_without_trailers_is_matched_by_text() {
 
 #[tokio::test]
 async fn untracked_human_pages_stay_out_of_the_facts() {
-    let (facts, bundle) = fixtures("sync_untracked").await;
+    let (_home, facts, bundle) = bundle_store("sync_untracked").await;
     bundle.ensure().unwrap();
     let page = crate::bundle::Page::new(
         "notes",

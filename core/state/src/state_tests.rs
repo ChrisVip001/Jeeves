@@ -7,7 +7,7 @@ use crate::{Chat, Episodes, Facts, NewTask, TaskStatus, Tasks};
 
 #[tokio::test]
 async fn latest_task_prefers_open_but_never_hides_a_finished_one() {
-    let pool = temp_db("task_latest").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let tasks = Tasks::new(pool);
 
     tasks
@@ -53,30 +53,22 @@ async fn latest_task_prefers_open_but_never_hides_a_finished_one() {
 
 fn bare_task<'a>(id: &'a str, session: &'a str, title: &'a str) -> NewTask<'a> {
     NewTask {
-        id,
         session_id: Some(session),
-        title,
-        goal_condition: None,
-        goal_draft: None,
-        acceptance_json: "[]",
-        budget_json: "{}",
-        cwd: None,
-        max_rounds: 3,
-        tier: None,
+        ..NewTask::new(id, title, 3)
     }
 }
 
-async fn temp_db(name: &str) -> SqlitePool {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join(name);
-    let pool = crate::open(&path).await.expect("open the database");
-    let _ = dir.keep();
-    pool
+pub(super) async fn temp_db<T>(build: impl FnOnce(SqlitePool) -> T) -> (tempfile::TempDir, T) {
+    let home = tempfile::tempdir().expect("temp dir");
+    let pool = crate::open(&home.path().join("state.db"))
+        .await
+        .expect("open the database");
+    (home, build(pool))
 }
 
 #[tokio::test]
 async fn a_duplicate_fact_is_not_stored_twice() {
-    let facts = Facts::new(temp_db("dedup.db").await);
+    let (_home, facts) = temp_db(Facts::new).await;
 
     let (first, is_new) = facts
         .add("alex", "likes morning meetings", "user", "user")
@@ -122,7 +114,7 @@ async fn a_duplicate_fact_is_not_stored_twice() {
 
 #[tokio::test]
 async fn context_observations_pair_measured_with_estimated() {
-    let chat = Chat::new(temp_db("context.db").await);
+    let (_home, chat) = temp_db(Chat::new).await;
     assert_eq!(
         chat.context_factor("s").await.unwrap(),
         None,
@@ -149,7 +141,7 @@ async fn context_observations_pair_measured_with_estimated() {
 
 #[tokio::test]
 async fn fact_kinds_are_normalised_at_the_write_entry() {
-    let facts = Facts::new(temp_db("kinds.db").await);
+    let (_home, facts) = temp_db(Facts::new).await;
     facts
         .add("a", "a misshapen category", "user", "PREFERENCE")
         .await
@@ -170,7 +162,7 @@ async fn fact_kinds_are_normalised_at_the_write_entry() {
 
 #[tokio::test]
 async fn failed_consolidation_rows_are_backed_off() {
-    let chat = Chat::new(temp_db("backoff.db").await);
+    let (_home, chat) = temp_db(Chat::new).await;
     chat.append_exchange("m", "r", "default", "cli", None)
         .await
         .unwrap();
@@ -190,7 +182,7 @@ async fn failed_consolidation_rows_are_backed_off() {
 
 #[tokio::test]
 async fn open_creates_the_schema() {
-    let pool = temp_db("schema.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let tables: Vec<String> =
         sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
             .fetch_all(&pool)
@@ -206,7 +198,7 @@ async fn open_creates_the_schema() {
 
 #[tokio::test]
 async fn facts_search_finds_by_keyword() {
-    let pool = temp_db("facts.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let facts = Facts::new(pool);
     facts
         .add("alex", "Alex prefers morning meetings", "user", "user")
@@ -227,7 +219,7 @@ async fn facts_search_finds_by_keyword() {
 
 #[tokio::test]
 async fn search_never_errors_on_junk_input() {
-    let pool = temp_db("junk.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let facts = Facts::new(pool);
     facts
         .add("alex", "Alex prefers morning meetings", "user", "user")
@@ -246,7 +238,7 @@ async fn search_never_errors_on_junk_input() {
 
 #[tokio::test]
 async fn deleting_a_fact_keeps_the_index_in_sync() {
-    let pool = temp_db("delete.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let facts = Facts::new(pool);
     facts
         .add("alex", "Alex prefers morning meetings", "user", "user")
@@ -264,7 +256,7 @@ async fn deleting_a_fact_keeps_the_index_in_sync() {
 
 #[tokio::test]
 async fn episodes_search_and_recent() {
-    let pool = temp_db("episodes.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let eps = Episodes::new(pool);
     eps.add("2026-09-01", "planned the Acme demo with Alex")
         .await
@@ -284,7 +276,7 @@ async fn episodes_search_and_recent() {
 
 #[tokio::test]
 async fn chat_log_round_trip_and_consolidation_marking() {
-    let pool = temp_db("chat.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let chat = Chat::new(pool);
     chat.append_exchange("hi", "hello", "default", "cli", None)
         .await
@@ -313,7 +305,7 @@ async fn chat_log_round_trip_and_consolidation_marking() {
 
 #[tokio::test]
 async fn sessions_are_just_labels_on_the_chat_log() {
-    let pool = temp_db("sessions.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let chat = Chat::new(pool);
     chat.append_exchange("first topic", "a", "s1", "cli", None)
         .await
@@ -341,7 +333,7 @@ async fn sessions_are_just_labels_on_the_chat_log() {
 
 #[tokio::test]
 async fn an_empty_session_is_listed_with_its_name_and_working_directory() {
-    let pool = temp_db("sessions_empty.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let chat = Chat::new(pool);
     chat.create_session("s1", Some("release check"), Some("/tmp/jeeves-work"))
         .await
@@ -356,7 +348,7 @@ async fn an_empty_session_is_listed_with_its_name_and_working_directory() {
 
 #[tokio::test]
 async fn update_renames_and_clears_back_to_the_first_message() {
-    let pool = temp_db("sessions_update.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let chat = Chat::new(pool);
     chat.append_exchange("the first line", "answer", "s1", "cli", None)
         .await
@@ -390,7 +382,7 @@ async fn update_renames_and_clears_back_to_the_first_message() {
 
 #[tokio::test]
 async fn creating_twice_keeps_the_name_that_is_already_there() {
-    let pool = temp_db("sessions_idem.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let chat = Chat::new(pool);
     chat.create_session("s1", Some("the original name"), None)
         .await
@@ -414,7 +406,7 @@ async fn creating_twice_keeps_the_name_that_is_already_there() {
 
 #[tokio::test]
 async fn messages_page_backwards_from_the_newest() {
-    let pool = temp_db("messages.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let chat = Chat::new(pool);
     for round in 1..=2 {
         chat.append_exchange(
@@ -472,7 +464,7 @@ async fn messages_page_backwards_from_the_newest() {
 
 #[tokio::test]
 async fn a_chinese_question_finds_facts_that_share_its_words() {
-    let pool = temp_db("cjk.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let facts = Facts::new(pool.clone());
     facts
         .add("阿明", "对花生过敏", "user", "user")
@@ -509,7 +501,7 @@ async fn a_chinese_question_finds_facts_that_share_its_words() {
 
 #[tokio::test]
 async fn a_rollup_only_moves_forward() {
-    let chat = Chat::new(temp_db("rollup.db").await);
+    let (_home, chat) = temp_db(Chat::new).await;
 
     assert!(
         chat.save_rollup("s", 5, "summary of the first five turns")
@@ -549,7 +541,7 @@ async fn a_rollup_only_moves_forward() {
 
 #[tokio::test]
 async fn the_pool_waits_for_locks_and_uses_wal() {
-    let pool = temp_db("pragmas.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
 
     let busy_timeout: i64 = sqlx::query_scalar("PRAGMA busy_timeout")
         .fetch_one(&pool)
@@ -574,7 +566,7 @@ async fn the_pool_waits_for_locks_and_uses_wal() {
 async fn checkpoints_keep_the_newest_working_memory_open() {
     use crate::Checkpoints;
 
-    let checkpoints = Checkpoints::new(temp_db("checkpoints.db").await);
+    let (_home, checkpoints) = temp_db(Checkpoints::new).await;
 
     checkpoints
         .save(
@@ -635,7 +627,7 @@ async fn checkpoints_keep_the_newest_working_memory_open() {
 
 #[tokio::test]
 async fn the_follow_up_queue_is_fifo_per_session_and_pops_once() {
-    let pool = temp_db("session_queue").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let queue = crate::Queue::new(pool);
 
     assert_eq!(
@@ -697,7 +689,7 @@ fn entry(kind: &'static str, text: &str) -> crate::NewEntry {
 
 #[tokio::test]
 async fn a_turn_round_trips_in_append_order() {
-    let ledger = crate::Ledger::new(temp_db("ledger_roundtrip").await);
+    let (_home, ledger) = temp_db(crate::Ledger::new).await;
     let entries = vec![
         entry("user", "take a look at this error for me"),
         entry("assistant", "read the log first"),
@@ -726,7 +718,7 @@ async fn a_turn_round_trips_in_append_order() {
 
 #[tokio::test]
 async fn appending_the_same_turn_twice_writes_once() {
-    let ledger = crate::Ledger::new(temp_db("ledger_idempotent").await);
+    let (_home, ledger) = temp_db(crate::Ledger::new).await;
     let entries = vec![entry("user", "only this one sentence")];
 
     let append = || ledger.append("s1", "t1", &entries, "only this one sentence");
@@ -753,7 +745,7 @@ async fn appending_the_same_turn_twice_writes_once() {
 
 #[tokio::test]
 async fn editing_a_row_breaks_the_turn_digest() {
-    let ledger = crate::Ledger::new(temp_db("ledger_tamper").await);
+    let (_home, ledger) = temp_db(crate::Ledger::new).await;
     ledger
         .append(
             "s1",
@@ -778,7 +770,7 @@ async fn editing_a_row_breaks_the_turn_digest() {
 
 #[tokio::test]
 async fn a_folded_turn_is_declared_as_such() {
-    let ledger = crate::Ledger::new(temp_db("ledger_folded").await);
+    let (_home, ledger) = temp_db(crate::Ledger::new).await;
     ledger
         .append(
             "s1",
@@ -803,7 +795,7 @@ async fn a_folded_turn_is_declared_as_such() {
 
 #[tokio::test]
 async fn claiming_pending_turns_has_one_winner() {
-    let ledger = crate::Ledger::new(temp_db("ledger_claim").await);
+    let (_home, ledger) = temp_db(crate::Ledger::new).await;
     for turn in ["t1", "t2"] {
         ledger
             .append("s1", turn, &[entry("user", "…")], "…")
@@ -836,7 +828,7 @@ async fn claiming_pending_turns_has_one_winner() {
 
 #[tokio::test]
 async fn a_fact_carries_its_freshness() {
-    let facts = Facts::new(temp_db("facts_freshness").await);
+    let (_home, facts) = temp_db(Facts::new).await;
     let (fact, is_new) = facts
         .add("alex", "likes morning meetings", "user", "user")
         .await
@@ -877,7 +869,7 @@ async fn a_fact_carries_its_freshness() {
 
 #[tokio::test]
 async fn backfilling_marks_history_as_folded() {
-    let pool = temp_db("ledger_backfill").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let chat = Chat::new(pool.clone());
     chat.append_exchange_for(
         "old question one",
@@ -989,7 +981,7 @@ async fn an_unrecognized_incremental_database_is_refused_without_changing_its_hi
 
 #[tokio::test]
 async fn concurrent_queue_drains_claim_an_instruction_only_once() {
-    let queue = crate::Queue::new(temp_db("queue_concurrent_claim").await);
+    let (_home, queue) = temp_db(crate::Queue::new).await;
     queue.push("s", "first").await.unwrap();
     queue.push("s", "second").await.unwrap();
     let (a, b) = tokio::join!(queue.pop("s"), queue.pop("s"));
@@ -1003,20 +995,12 @@ async fn concurrent_queue_drains_claim_an_instruction_only_once() {
 
 #[tokio::test]
 async fn reopening_an_interrupted_run_preserves_spend_and_refuses_terminal_runs() {
-    let pool = temp_db("run_reopen").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let tasks = crate::Tasks::new(pool.clone());
     tasks
         .create(crate::NewTask {
-            id: "task-reopen",
-            title: "resume",
             session_id: Some("s"),
-            goal_condition: None,
-            goal_draft: None,
-            cwd: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            max_rounds: 1,
-            tier: None,
+            ..crate::NewTask::new("task-reopen", "resume", 1)
         })
         .await
         .unwrap();
@@ -1042,21 +1026,10 @@ async fn reopening_an_interrupted_run_preserves_spend_and_refuses_terminal_runs(
 
 #[tokio::test]
 async fn recovered_round_charges_only_new_work_and_accounting_rolls_back_together() {
-    let pool = temp_db("round_accounting").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let tasks = crate::Tasks::new(pool.clone());
     tasks
-        .create(crate::NewTask {
-            id: "account-task",
-            title: "accounting",
-            session_id: None,
-            goal_condition: None,
-            goal_draft: None,
-            cwd: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            max_rounds: 2,
-            tier: None,
-        })
+        .create(crate::NewTask::new("account-task", "accounting", 2))
         .await
         .unwrap();
     let runs = crate::Runs::new(pool.clone());
@@ -1127,21 +1100,13 @@ async fn recovered_round_charges_only_new_work_and_accounting_rolls_back_togethe
 
 #[tokio::test]
 async fn jobs_bind_to_the_exact_host_run_and_reject_cross_session_binding() {
-    let pool = temp_db("job_run_binding").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let tasks = crate::Tasks::new(pool.clone());
     for id in ["older", "newer"] {
         tasks
             .create(crate::NewTask {
-                id,
-                title: id,
                 session_id: Some("s"),
-                goal_condition: None,
-                goal_draft: None,
-                cwd: None,
-                acceptance_json: "[]",
-                budget_json: "{}",
-                max_rounds: 1,
-                tier: None,
+                ..crate::NewTask::new(id, id, 1)
             })
             .await
             .unwrap();
@@ -1179,7 +1144,7 @@ async fn jobs_bind_to_the_exact_host_run_and_reject_cross_session_binding() {
 
 #[tokio::test]
 async fn job_outcome_and_completion_event_commit_together() {
-    let pool = temp_db("job_completion_atomic").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let jobs = crate::Jobs::new(pool.clone());
     jobs.record_started_with_delivery("job", "s", "echo", "log", None, true, Some("target"))
         .await
@@ -1215,20 +1180,12 @@ async fn job_outcome_and_completion_event_commit_together() {
 
 #[tokio::test]
 async fn durable_job_waits_roll_back_bad_dependencies_and_honor_human_pause() {
-    let pool = temp_db("durable_job_waits").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let tasks = crate::Tasks::new(pool.clone());
     tasks
         .create(crate::NewTask {
-            id: "wait-task",
-            title: "wait",
             session_id: Some("s"),
-            goal_condition: None,
-            goal_draft: None,
-            cwd: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            max_rounds: 2,
-            tier: None,
+            ..crate::NewTask::new("wait-task", "wait", 2)
         })
         .await
         .unwrap();
@@ -1352,7 +1309,7 @@ async fn a_baseline_database_can_be_reopened() {
 
 #[tokio::test]
 async fn events_since_pages_filters_and_survives_a_bad_cursor() {
-    let pool = temp_db("events_since.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let events = crate::Events::new(pool);
 
     let (rows, next) = events.since(0, None, 10).await.unwrap();
@@ -1407,7 +1364,7 @@ async fn database_path_with_url_punctuation_is_a_literal_filename() {
 
 #[tokio::test]
 async fn a_generated_title_lands_only_on_an_unnamed_session_after_its_first_reply() {
-    let pool = temp_db("sessions_generated_title.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let chat = Chat::new(pool);
     assert_eq!(chat.untitled_opening("s1").await.unwrap(), None);
     chat.append_exchange(
@@ -1490,7 +1447,7 @@ async fn run_and_turn_lookups_use_an_index() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn cjk_search_ranks_the_best_match_even_when_newer_rows_crowd_it() {
-    let pool = temp_db("cjk-rank.db").await;
+    let (_home, pool) = temp_db(std::convert::identity).await;
     let facts = Facts::new(pool.clone());
     let episodes = Episodes::new(pool.clone());
     facts
@@ -1569,4 +1526,73 @@ async fn memory_layers_isolate_recall_mutation_and_suppression_in_one_database()
             .await?
     );
     Ok(())
+}
+
+#[tokio::test]
+async fn initial_policy_and_session_commit_together_and_preserve_existing_sessions() {
+    use crate::session_permissions::{initialize, load};
+    let (_home, pool) = temp_db(std::convert::identity).await;
+    let chat = Chat::new(pool.clone());
+    sqlx::query("CREATE TRIGGER reject_initial_policy BEFORE INSERT ON session_permissions BEGIN SELECT RAISE(ABORT,'fixture'); END")
+        .execute(&pool).await.unwrap();
+    assert!(initialize(&pool, "new", "Default").await.is_err());
+    assert!(!chat.session_exists("new").await.unwrap());
+    sqlx::query("DROP TRIGGER reject_initial_policy")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(initialize(&pool, "new", "Default").await.unwrap());
+    chat.create_session("unnamed", None, None).await.unwrap();
+    chat.create_session("named", Some("Custom"), None)
+        .await
+        .unwrap();
+    for (id, title) in [("unnamed", "Default"), ("named", "Custom")] {
+        assert!(!initialize(&pool, id, "Default").await.unwrap());
+        assert_eq!(chat.session(id).await.unwrap().unwrap().title, title);
+    }
+    assert_eq!(load(&pool).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn bounded_history_preserves_exchange_boundaries_and_the_last_possible_row() {
+    let (_home, pool) = temp_db(std::convert::identity).await;
+    let chat = Chat::new(pool.clone());
+    let rows = [
+        ("assistant", "orphan"),
+        ("user", "u1"),
+        ("assistant", "a1"),
+        ("assistant", "extra"),
+        ("user", "u2"),
+        ("user", "steer"),
+        ("assistant", "a2"),
+        ("user", "u3"),
+        ("assistant", "a3"),
+        ("user", "pending"),
+    ];
+    for (role, text) in rows {
+        sqlx::query("INSERT INTO chat_log(session_id,role,content) VALUES('s',?,?)")
+            .bind(role)
+            .bind(text)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let expected = [
+        ("u1".into(), "a1".into()),
+        ("u2\n\nsteer".into(), "a2".into()),
+        ("u3".into(), "a3".into()),
+    ];
+    for limit in [0usize, 1, 2, 3, 4, usize::MAX] {
+        assert_eq!(
+            chat.recent_exchanges("s", limit).await.unwrap(),
+            expected[expected.len().saturating_sub(limit)..]
+        );
+    }
+    sqlx::query("INSERT INTO chat_log(id,session_id,role,content) VALUES(?,'s','user','last')")
+        .bind(i64::MAX)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(chat.messages("s", None, 1).await.unwrap()[0].id, i64::MAX);
+    assert!(chat.messages("s", Some(i64::MAX), 1).await.unwrap()[0].id < i64::MAX);
 }

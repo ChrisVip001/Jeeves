@@ -44,14 +44,7 @@ async fn a_completion_notice_observes_the_committed_task_outcome() {
         Mock::text("Produced."),
         Mock::text(r#"{"ok":true,"impossible":false,"reason":"measured"}"#),
     ]));
-    server.install_provider(Resolved {
-        client: mock,
-        model: "test".into(),
-        small_model: "test".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(mock, "test", "test", 100_000));
     let task = server
         .set_task_goal("chat", Some("finish the authorized work"))
         .await
@@ -101,14 +94,7 @@ async fn failed_completion_commit_cannot_return_a_successful_turn() {
         Mock::text("Produced."),
         Mock::text(r#"{"ok":true,"impossible":false,"reason":"measured"}"#),
     ]));
-    server.install_provider(Resolved {
-        client: mock,
-        model: "test".into(),
-        small_model: "test".into(),
-        provider_id: "mock".into(),
-        vision: false,
-        context_window: 100_000,
-    });
+    server.install_provider(Resolved::scripted(mock, "test", "test", 100_000));
     let task = server
         .set_task_goal("chat", Some("finish the authorized work"))
         .await
@@ -180,16 +166,8 @@ async fn task_delivery_survives_enqueue_failure_and_destination_changes() {
     let tasks = jeeves_state::Tasks::new(pool.clone());
     tasks
         .create(jeeves_state::NewTask {
-            id: "task",
             session_id: Some("chat"),
-            title: "work",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
+            ..jeeves_state::NewTask::new("task", "work", 1)
         })
         .await
         .unwrap();
@@ -298,16 +276,8 @@ async fn a_crash_after_local_enqueue_reuses_the_same_queue_file_after_restart() 
     let tasks = jeeves_state::Tasks::new(pool.clone());
     tasks
         .create(jeeves_state::NewTask {
-            id: "fixture",
             session_id: Some("main"),
-            title: "Fixture",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 1,
-            tier: None,
+            ..jeeves_state::NewTask::new("fixture", "Fixture", 1)
         })
         .await
         .unwrap();

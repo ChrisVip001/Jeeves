@@ -9,16 +9,9 @@ async fn receipts_bind_versions_roll_back_with_checks_and_follow_reverted_conten
     let acceptance = r#"[{"kind":"fileExists","path":"report.md"}]"#;
     tasks
         .create(NewTask {
-            id: "task",
             session_id: Some("jeeves-main"),
-            title: "report",
-            goal_condition: None,
-            goal_draft: None,
             acceptance_json: acceptance,
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 3,
-            tier: None,
+            ..NewTask::new("task", "report", 3)
         })
         .await
         .unwrap();

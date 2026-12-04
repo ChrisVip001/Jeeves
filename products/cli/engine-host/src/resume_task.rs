@@ -21,16 +21,8 @@ async fn fixture(budget: &str) -> (Server, CheckpointRow) {
         .engine
         .tasks
         .create(jeeves_state::NewTask {
-            id: "t1",
-            session_id: None,
-            title: "overnight",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
             budget_json: budget,
-            cwd: None,
-            max_rounds: 5,
-            tier: None,
+            ..jeeves_state::NewTask::new("t1", "overnight", 5)
         })
         .await
         .unwrap();

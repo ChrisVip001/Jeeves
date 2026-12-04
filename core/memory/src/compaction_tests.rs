@@ -10,22 +10,7 @@ fn pairs(n: usize) -> Vec<(String, String)> {
         .collect()
 }
 
-async fn stores() -> (
-    jeeves_state::Facts,
-    jeeves_state::Episodes,
-    jeeves_state::Chat,
-) {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let pool = jeeves_state::open(&dir.path().join("state.db"))
-        .await
-        .expect("open the store");
-    let _ = dir.keep();
-    (
-        jeeves_state::Facts::new(pool.clone()),
-        jeeves_state::Episodes::new(pool.clone()),
-        jeeves_state::Chat::new(pool),
-    )
-}
+use crate::test_support::stores;
 
 #[test]
 fn the_waterline_only_reports_turns_newly_pushed_out() {
@@ -108,7 +93,7 @@ fn the_summary_section_is_omitted_when_empty() {
 
 #[tokio::test]
 async fn refresh_persists_the_waterline_so_the_next_turn_does_not_recompute() {
-    let (facts, episodes, chat) = stores().await;
+    let (_home, facts, episodes, chat) = stores().await;
     let _ = (facts, episodes);
     let mock = Mock::new(vec![Mock::text("the first version of the summary.")]);
 
@@ -162,7 +147,7 @@ fn the_token_budget_decides_how_many_turns_survive() {
 
 #[tokio::test]
 async fn unreadable_rollup_does_not_trigger_a_paid_recomputation() {
-    let (_, _, chat) = stores().await;
+    let (_home, _, _, chat) = stores().await;
     chat.pool().close().await;
     let mock = Mock::new(vec![Mock::text("unexpected call")]);
     assert!(

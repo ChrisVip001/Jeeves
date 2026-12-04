@@ -391,16 +391,8 @@ async fn run_ctx(fixture: &Fixture, broker: Arc<dyn ApprovalBroker>) -> ToolCtx 
     let pool = ctx.chat.pool();
     jeeves_state::Tasks::new(pool.clone())
         .create(jeeves_state::NewTask {
-            id: "task-1",
             session_id: Some("test"),
-            title: "t",
-            goal_condition: None,
-            goal_draft: None,
-            acceptance_json: "[]",
-            budget_json: "{}",
-            cwd: None,
-            max_rounds: 10,
-            tier: None,
+            ..jeeves_state::NewTask::new("task-1", "t", 10)
         })
         .await
         .expect("task");
