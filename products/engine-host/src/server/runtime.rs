@@ -2,8 +2,8 @@ use super::context::{EngineHandles, HostConfig, SessionControls};
 use crate::{BuiltinTools, EventSink, Server, builtin_tools, memory_worker, models, resources};
 use anyhow::{Context, Result};
 use jeeves_config::Settings;
-use jeeves_harness::subagent::{Delegated, SubagentHost};
 use jeeves_provider::Resolved;
+use jeeves_runtime::subagent::{Delegated, SubagentHost};
 use jeeves_state::{Chat, Episodes, Facts};
 use jeeves_tools::ToolRegistry;
 use sqlx::sqlite::SqlitePool;
@@ -294,6 +294,11 @@ impl Server {
         ));
         let mut server = Self {
             engine: EngineHandles {
+                runtime: Arc::new(jeeves_runtime::runtime_engine::RuntimeEngine::from_store(
+                    pool.clone(),
+                    execution_owner.clone(),
+                    settings.boot().approval_timeout_secs,
+                )),
                 facts,
                 episodes,
                 chat,

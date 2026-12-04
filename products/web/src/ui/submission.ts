@@ -1,4 +1,4 @@
-import type { InteractionStartParams } from "../../../../protocol/schema/typescript/v2/InteractionStartParams";
+import type { InteractionStartParams } from "../../../../core/protocol/schema/typescript/v2/InteractionStartParams";
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 /** Keep a message identity across ambiguous failures/reloads without storing its text. */
 export function submissionTracker(storage: Store) {

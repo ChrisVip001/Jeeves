@@ -7,7 +7,7 @@ use jeeves_provider::{ContentBlock, Message, Resolved, TextSink};
 use jeeves_tools::{ToolCtx, ToolRegistry};
 use std::sync::{Arc, Mutex};
 
-pub use jeeves_runtime::context_budget::budget_tokens;
+pub use jeeves_context::budget_tokens;
 
 #[derive(Default)]
 pub struct Round {
@@ -150,7 +150,7 @@ impl Round {
             )
             .max(1024);
         let revisions = match &ctx.task_run_id {
-            Some(run) => Some(jeeves_runtime::revisions::reader(
+            Some(run) => Some(revision_reader(
                 self.task_store
                     .ok_or_else(|| anyhow::anyhow!("A task round requires its operation ledger"))?,
                 run.clone(),
@@ -191,7 +191,7 @@ impl Round {
             token_budget: usize::try_from(settings.turn_token_budget)
                 .ok()
                 .filter(|n| *n > 0),
-            tool_result_budget: jeeves_runtime::tools::tool_result_budget(settings),
+            tool_result_budget: jeeves_loop::budget::tool_result_budget(settings),
             observer: self.observer,
             on_text: self.on_text,
             interrupt: self.interrupt,
@@ -244,4 +244,12 @@ impl Round {
             verification,
         })
     }
+}
+
+fn revision_reader(pool: sqlx::SqlitePool, run: String) -> jeeves_loop::RevisionReader {
+    Arc::new(move || {
+        let pool = pool.clone();
+        let run = run.clone();
+        Box::pin(async move { jeeves_state::amendments::list(&pool, &run).await })
+    })
 }

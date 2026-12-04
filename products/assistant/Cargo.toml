@@ -7,6 +7,9 @@ license.workspace = true
 description = "Assistant product domain: intake, delegation, interactions, approvals, responsibilities, scheduling and deliverables"
 
 [dependencies]
+jeeves-exec-workflow.workspace = true
+jeeves-exec-hybrid.workspace = true
+jeeves-personal-ops.workspace = true
 anyhow.workspace = true
 base64 = "0.22"
 chrono.workspace = true
@@ -22,7 +25,7 @@ jeeves-config.workspace = true
 jeeves-connector.workspace = true
 jeeves-kernel.workspace = true
 jeeves-engine-local.workspace = true
-jeeves-autonomous.workspace = true
+jeeves-exec-autonomous.workspace = true
 jeeves-loop.workspace = true
 jeeves-mcp.workspace = true
 jeeves-memory.workspace = true

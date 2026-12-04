@@ -1,0 +1,19 @@
+[agent]
+id = "jeeves"
+version = "1"
+
+[execution]
+mode = "autonomous"
+allowed_modes = ["hybrid"]
+max_steps = 8
+
+[execution.effects]
+deliver_document = "workflows/reviewed-document.json"
+email_send = "workflows/email.json"
+feishu_send = "workflows/feishu.json"
+
+[capabilities]
+list = ["personal-ops"]
+
+[verification]
+verifiers = ["receiver-readback"]

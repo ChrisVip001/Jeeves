@@ -167,7 +167,10 @@ def custom_connector(base, session, home):
         asks = [e for e in events if e['type'] == 'approvalRequested']
         if disabled:
             assert not asks and not (Path(home) / 'commits').exists()
-            assert any('Custom tool unavailable.' in str(e) for e in events)
+            assert any(
+                e.get('tool') == 'find_tools' and 'No match for "custom_commit"' in e.get('output', '')
+                for e in events
+            ), events
         else:
             assert len(asks) == 1, {
                 'approvalCount': len(asks),
@@ -247,7 +250,7 @@ def seed_mail_followups(base, home):
         with sqlite3.connect(Path(home) / 'state.db') as db:
             db.execute("INSERT INTO task_dispatch(task_id,session_id,turn_id,message,state) VALUES(?,?,?,?, 'finished')",
                        (task['id'], f'task-work:{label}', f'fixture:{label}', task['title']))
-            db.execute("INSERT INTO mail_actions(id,task_id,account,envelope,state) VALUES(?,?,?,?,'queued')",
+            db.execute("INSERT INTO external_actions(id,task_id,account,envelope,state) VALUES(?,?,?,?,'queued')",
                        (f'mail-{label}', task['id'], 'fixture', json.dumps({'subject': label, 'body': f'{label} fixture body'})))
     return tasks
 
@@ -437,7 +440,7 @@ def run(port=0, hold=False, mail_followup=False, protocol=False):
                     if action == "verify" and mail_followup:
                         import sqlite3
                         with sqlite3.connect(Path(home) / 'state.db') as db:
-                            assert db.execute("SELECT id,state FROM mail_actions WHERE account='fixture' ORDER BY id").fetchall() == [
+                            assert db.execute("SELECT id,state FROM external_actions WHERE account='fixture' ORDER BY id").fetchall() == [
                                 ('mail-review', 'queued'), ('mail-travel', 'draft')]
 
         finally:

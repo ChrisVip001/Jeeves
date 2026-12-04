@@ -1,4 +1,5 @@
 //! The conversational autonomous strategy shared by the Jeeves workbench and its hosts.
+pub mod policy;
 pub mod resume;
 pub mod turn_attachments;
 pub mod turn_capability;

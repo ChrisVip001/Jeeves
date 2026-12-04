@@ -5,9 +5,9 @@ use jeeves_protocol::{ContextUsage, ErrorObject};
 use serde_json::Value;
 
 #[cfg(test)]
-pub use jeeves_memory::center::preview_of;
+pub use jeeves_context::usage::usage_of;
 #[cfg(test)]
-pub use jeeves_runtime::context_usage::usage_of;
+pub use jeeves_memory::center::preview_of;
 
 impl MemoryCenterHost for crate::Server {
     fn home(&self) -> std::path::PathBuf {
@@ -54,7 +54,7 @@ impl CompactHost for crate::Server {
         turn: &str,
         run: Option<&str>,
     ) -> jeeves_provider::Resolved {
-        jeeves_runtime::meter::metered(
+        jeeves_provider::meter::metered(
             &self.engine.pool,
             resolved,
             session_id,

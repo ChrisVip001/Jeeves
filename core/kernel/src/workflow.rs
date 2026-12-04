@@ -88,6 +88,8 @@ enum WorkflowVersion {
 pub struct Run {
     #[serde(default)]
     workflow: WorkflowVersion,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph: Option<DeliveryGraph>,
     pub execution_id: String,
     pub assignment: Assignment,
     pub revision: i64,
@@ -97,6 +99,12 @@ pub struct Run {
     pub reviews: Vec<Review>,
     pub operation: Option<Operation>,
     pub phase: Phase,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct DeliveryGraph {
+    pub binding: String,
+    pub cursor: Option<crate::domain::CheckpointEnvelope>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -179,6 +187,7 @@ impl Run {
         }
         Ok(Self {
             workflow: WorkflowVersion::DocumentV1,
+            graph: None,
             execution_id,
             assignment,
             revision: 0,
@@ -291,6 +300,11 @@ impl Run {
 
     async fn transition(&mut self, journal: &impl Journal, phase: Phase) -> Result<()> {
         let previous = self.revision;
+        if phase == Phase::AwaitingApproval
+            && let Some(graph) = &mut self.graph
+        {
+            graph.cursor = None;
+        }
         self.phase = phase;
         self.revision += 1;
         journal.save(self, previous).await
@@ -364,7 +378,7 @@ impl Run {
         self.transition(journal, phase).await
     }
 
-    async fn reconcile(&mut self, journal: &impl Journal, inbox: &impl Inbox) -> Result<()> {
+    pub async fn reconcile(&mut self, journal: &impl Journal, inbox: &impl Inbox) -> Result<()> {
         let op = self.prepared()?;
         match inbox.receipt(op).await? {
             Some(receipt) => {
@@ -376,8 +390,47 @@ impl Run {
                 );
                 self.transition(journal, Phase::Delivered(receipt)).await
             }
+            None if self.graph.is_some() => anyhow::bail!(
+                "No receiver evidence for the dispatched document; reconcile the original operation"
+            ),
             None => self.transition(journal, Phase::AwaitingApproval).await,
         }
+    }
+
+    /// Journal the dispatch intent before handing an approved immutable operation to its receiver.
+    pub async fn publish_reviewed(
+        &mut self,
+        journal: &impl Journal,
+        inbox: &impl Inbox,
+        clock: impl Fn() -> Result<u64>,
+    ) -> Result<()> {
+        ensure!(
+            self.phase == Phase::Approved,
+            "Delivery requires a current approval"
+        );
+        let grant = self
+            .reviews
+            .last()
+            .ok_or_else(|| anyhow::anyhow!("missing approval"))?;
+        ensure!(
+            grant.allowed
+                && grant.digest == self.prepared()?.digest()
+                && grant.revision + 1 == self.revision,
+            "approval does not match dispatch"
+        );
+        let validity = grant.decided_at..grant.valid_until;
+        if !validity.contains(&clock()?) {
+            return self.transition(journal, Phase::AwaitingApproval).await;
+        }
+        let intent =
+            crate::effect::DispatchIntent::record(self.transition(journal, Phase::Dispatched))
+                .await?;
+        if !validity.contains(&clock()?) {
+            return self.transition(journal, Phase::AwaitingApproval).await;
+        }
+        let (sent, _) = intent.invoke(inbox.publish(self.prepared()?)).await;
+        sent?;
+        Ok(())
     }
 
     /// Drive until external input is required. Reload the durable run after any error.
@@ -400,33 +453,11 @@ impl Run {
                     .await?
                 }
                 Phase::Approved => {
-                    let grant = self
-                        .reviews
-                        .last()
-                        .ok_or_else(|| anyhow::anyhow!("missing approval"))?;
-                    ensure!(
-                        grant.allowed
-                            && grant.digest == self.prepared()?.digest()
-                            && grant.revision + 1 == self.revision,
-                        "approval does not match dispatch"
-                    );
-                    let validity = grant.decided_at..grant.valid_until;
-                    if !validity.contains(&clock()?) {
-                        return self.transition(journal, Phase::AwaitingApproval).await;
+                    self.publish_reviewed(journal, inbox, &clock).await?;
+                    if self.phase == Phase::Dispatched {
+                        return self.reconcile(journal, inbox).await;
                     }
-                    let intent = crate::effect::DispatchIntent::record(
-                        self.transition(journal, Phase::Dispatched),
-                    )
-                    .await?;
-                    if !validity.contains(&clock()?) {
-                        return self.transition(journal, Phase::AwaitingApproval).await;
-                    }
-                    let (sent, attempt) = intent.invoke(inbox.publish(self.prepared()?)).await;
-                    sent?;
-                    return attempt
-                        .confirm(self.reconcile(journal, inbox))
-                        .await
-                        .map_err(anyhow::Error::msg);
+                    return Ok(());
                 }
                 Phase::Dispatched => return self.reconcile(journal, inbox).await,
                 _ => return Ok(()),

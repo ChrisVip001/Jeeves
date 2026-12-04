@@ -12,6 +12,10 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+jeeves-harness.workspace = true
+jeeves-security.workspace = true
+jeeves-hooks.workspace = true
+jeeves-context.workspace = true
 anyhow.workspace = true
 base64 = "0.22"
 cap-fs-ext = "4.0.3"

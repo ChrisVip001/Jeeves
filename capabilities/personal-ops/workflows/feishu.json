@@ -1,0 +1,8 @@
+{
+  "start": "approval",
+  "nodes": {
+    "approval": {"kind":"approval", "tool":"post_message", "input":"envelope", "next":"readback"},
+    "readback": {"kind":"action", "tool":"read_message", "input":"envelope", "next":"finish"},
+    "finish": {"kind":"finish", "summary":"The channel returned the submitted message"}
+  }
+}

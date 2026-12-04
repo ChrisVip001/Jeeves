@@ -2,12 +2,12 @@
 use crate::approvals::{ApprovalOrigin, ApprovalRelay, BoxFuture, RelayDeps};
 use crate::bridge::JeevesBridge;
 use crate::lark::{LarkAdapter, LarkOptions};
-use crate::lark_inbox::LarkInbox;
 use crate::reports::{ChannelNotice, ReportDeps, TaskReporter};
 use crate::telegram::{TelegramAdapter, TelegramOptions};
 use anyhow::Result;
 use jeeves_client::{HttpRuntimeClient, RuntimeClient, StdioRuntimeClient};
 use jeeves_protocol::{ApprovalRequestedNotification, InteractionSource};
+use jeeves_state::channel_inbox::ChannelInbox;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -105,7 +105,10 @@ pub async fn run_lark(
     mut stop_rx: watch::Receiver<bool>,
     on_log: Arc<dyn Fn(&str) + Send + Sync>,
 ) -> Result<()> {
-    let inbox = LarkInbox::for_account(&home, &options.app_id).await?;
+    let inbox = ChannelInbox::new(
+        jeeves_state::open(&home.join("state.db")).await?,
+        &options.app_id,
+    );
     let bridge = Arc::new(JeevesBridge::new(runtime));
     let adapter = LarkAdapter::new(
         options.clone(),

@@ -10,10 +10,10 @@ use crate::channel::{
     ChannelCapabilities, ChannelProbe, ChannelTarget, OutboundMessage, ProbeState, SendReceipt,
 };
 use crate::lark::api::{LarkHttp, LarkMention};
-use crate::lark_inbox::LarkInbox;
 use crate::shared::{Allowlist, ApprovalReply, parse_approval_reply, split_message};
 use anyhow::{Result, bail};
 use jeeves_protocol::{ApprovalRequestedNotification, InteractionSource, TaskWakeParams};
+use jeeves_state::channel_inbox::ChannelInbox;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -47,7 +47,7 @@ pub struct LarkAdapter {
     allow: Allowlist,
     dispatchers: HashSet<String>,
     pub(crate) http: LarkHttp,
-    pub(crate) inbox: LarkInbox,
+    pub(crate) inbox: ChannelInbox,
     pub(crate) service: AtomicI32,
     seq: AtomicU64,
     stopped: AtomicBool,
@@ -63,7 +63,7 @@ pub struct LarkAdapter {
 impl LarkAdapter {
     pub fn new(
         options: LarkOptions,
-        inbox: LarkInbox,
+        inbox: ChannelInbox,
         bridge: Arc<JeevesBridge>,
         on_log: Arc<dyn Fn(&str) + Send + Sync>,
     ) -> Arc<Self> {

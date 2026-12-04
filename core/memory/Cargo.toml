@@ -12,6 +12,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+jeeves-tool-api.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 futures-util.workspace = true

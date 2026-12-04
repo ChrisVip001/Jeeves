@@ -28,7 +28,7 @@ pub async fn generate(job: &PeriodicJob<'_>, channel: &str, to: &str) -> Result<
     let settings = job.server.settings();
     let resolved = jeeves_provider::resolve_single_attempt(&settings, job.server.catalog())
         .map_err(anyhow::Error::msg)?;
-    let model = jeeves_runtime::meter::metered(
+    let model = jeeves_provider::meter::metered(
         pool,
         &resolved,
         crate::MAIN_SESSION,

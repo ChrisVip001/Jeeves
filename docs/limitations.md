@@ -30,12 +30,12 @@ sandbox for hostile commands.
   freeze the server. `model/save` reports the real landing spot (`keychain` / `file`).
   → `core/config/src/models.rs` (`SecretStore`, `KEYCHAIN_TIMEOUT_SECS`)
 * **Boundary** — Platform-assigned profiles (`origin: platform`) point at the platform model proxy
-  and carry a tenant token, so their requests reserve monthly quota there (`platform/control-plane/meter.go`).
+  and carry a tenant token, so their requests reserve monthly quota there (`products/agent-server/control-plane/meter.go`).
   BYOK and local profiles use their own base URL and their own credential; they never reach the
   proxy and never consume platform quota — the person's vendor bills them instead. Attribution is
   structural (endpoint + credential), so no extra header is needed. The proxy rejects any request
   without a valid tenant token, so a BYOK profile cannot silently spend platform quota.
-  → `platform/control-plane/provisioning.go`, `platform/control-plane/meter.go`, `core/config/src/models.rs`
+  → `products/agent-server/control-plane/provisioning.go`, `products/agent-server/control-plane/meter.go`, `core/config/src/models.rs`
 * **Boundary** — A platform profile is locked: `model/save` refuses to rewrite its provider, model,
   endpoint or credentials and `model/remove` refuses to delete it; switching to it is allowed.
   When quota is exhausted the platform proxy answers 429 with "额度用完，请充值或配置自己的模型".
@@ -44,7 +44,7 @@ sandbox for hostile commands.
   a network error, never on 5xx, 401/402/403, a broken stream or after visible text. With the switch
   off, switching is manual. A rescue profile is marked as such in the fallback chain, so ordinary
   explicit `fallback` entries keep the broader switchable rule.
-  → `core/provider/src/fallback.rs`, `products/engine-host/src/route.rs`
+  → `core/model/src/fallback.rs`, `products/engine-host/src/route.rs`
 * **Boundary** — The platform may serve several capability lines (language, multimodal,
   video-understanding, video-generation, decision). A turn with a video attachment is routed to
   the platform `video-understanding` profile **only when a platform profile is active**; a BYOK/local
@@ -61,7 +61,7 @@ sandbox for hostile commands.
 * **Deliberate** — The model catalog (`<home>/models-catalog.json`) is read once at boot; a
   new entry needs a restart. Broken rows cost one stderr line each and are skipped; a broken
   file falls back to the built-in table.
-  → `core/provider/src/catalog.rs`
+  → `core/model/src/catalog.rs`
 
 ## Notifications and sync
 
@@ -176,7 +176,7 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   → `core/mcp/src/server.rs`, `oauth.rs`
 * **Deliberate** — Model calls are retried only for 429/5xx/network, at most `JEEVES_LLM_RETRIES`
   times (default 2) inside a 30-second budget, and never by switching provider.
-  → `core/provider/src/retry.rs`
+  → `core/model/src/retry.rs`
 * **Deliberate** — The sandbox is Unix-only (macOS `sandbox-exec`, Linux `bubblewrap`). On
   native Windows the `jeeves` binary refuses to boot (exit 2) with the reasons printed; WSL2 is
   the supported route (see the matrix in [operations.md](operations.md)). CI keeps a Windows job
@@ -189,7 +189,7 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   refused), is not persisted (no `subagent:*` rows in `session/list`), streams no internal
   events, cannot spawn subagents and does not get the todo list or project conventions. The
   parent sees one tool call and its conclusion.
-  → `core/harness/src/subagent.rs`
+  → `core/runtime/src/subagent.rs`
 * **Deliberate** — Batched subagents (`tasks`, at most 4) are read-only: their tool table
   carries no `run_command` / `write_file` / `edit` / `apply_patch`, because the one-write-at-a-time
   barrier cannot reach concurrent loops. Single delegations get the full table.
@@ -226,7 +226,7 @@ a profile's `fallback` list in `model-routes.json` names backup profiles tried i
 main provider's own retries fail on 429/5xx/401/402/403, a network error, or a stream that breaks
 before any text; it never fires after text was shown, on context overflow, or on other 4xx. If a
 route resolves to no usable profile at all, the turn falls back to the active profile and says so.
-→ `core/provider/src/fallback.rs`, `products/engine-host/src/route.rs`
+→ `core/model/src/fallback.rs`, `products/engine-host/src/route.rs`
 
 * **Deliberate** — A declared `tier` beats `fixed` mode. When `model-routes.json` has no entry
   for that tier it falls through to the active profile, and `TurnMeta.routeReason` says so
@@ -247,11 +247,11 @@ straight from the file header.
   → `execution/autonomous/src/turn_attachments.rs`, `history.rs`
 * **Deliberate** — Images over 4096 px on a side are refused rather than downscaled; sending
   them in pieces is the right move, and auto-slicing would need an image crate.
-  → `core/provider/src/image_meta.rs` (`MAX_EDGE`)
+  → `core/model/src/image_meta.rs` (`MAX_EDGE`)
 * **Deliberate** — `vision` follows the vendor's catalog row by default and errs toward
   `false`. A declaration on the profile (`--vision` on `/model add`, or `"vision": true` in
   `models.json`) wins.
-  → `core/config/src/models.rs`, `core/provider/src/lib.rs`
+  → `core/config/src/models.rs`, `core/model/src/lib.rs`
 
 ## Memory
 
@@ -302,7 +302,7 @@ straight from the file header.
 * **Deliberate** — Token counts are estimated with a tiktoken encoding applied across
   providers. The estimate decides when to compact, never what is billed; the provider's
   reported `usage` is authoritative. Calibration is a ratio clamped to 0.5–2.0.
-  → `core/provider/src/tokens.rs`, `core/state/src/chat.rs` (`context_factor`)
+  → `core/model/src/tokens.rs`, `core/state/src/chat.rs` (`context_factor`)
 * **Deliberate** — The per-turn tool-result budget only touches individually large results; many
   medium results overflowing the cap are left alone (one stderr line).
   → `core/loop/src/budget.rs`
@@ -323,18 +323,13 @@ straight from the file header.
   initial execution in a separate work session. Local workers (1–8, default 1) need a live process and
   a configured model; it is not an always-online or distributed scheduler
   ([independent execution](protocol.md#independent-task-execution)).
-* **Gap** — Only `feishu_send` and `email_send` write receipts. Feishu claims a `feishu_message` receipt
-  after a live send and reads the message back (`GET /im/v1/messages/{id}`): `confirmed` when Feishu returns
-  it, `failed` otherwise. Email claims `email_message` and confirms from SMTP acceptance, fails on a
-  permanent SMTP rejection, and leaves an unknown post-DATA outcome claimed without retrying. Outside a
-  task run both send but write no receipt and say so. Other tools write no receipts.
-  → `core/state/src/receipts.rs`, `core/connector/src/{feishu,email}.rs`
+* Feishu and email persist the approved operation before sending. Feishu confirms the returned message ID and text, plus the conversation for chat targets. Email confirms the matching provider sent copy through IMAP. In a task, a missing readback leaves its receipt claimed. Outside a task the same checks record evidence against the original invocation. Recovery can retry a read without repeating the send.
 * **Boundary** — "Done" is decided by facts, not by the model: `fileExists`, `fileContains`,
   `jsonEquals`, `toolsOk`, `receiptConfirmed`, `commandSucceeds` and `sourceSupports` are checked after every round and a
   failing condition skips the judge. A command check that did not run (exec off, no sandbox, refused) is
   reported as `skipped:` and counts as not met. Anything else ("the report is good") is not accepted as a condition. `fileContains` is
   a plain substring, never a regex.
-  → `core/verification/src/verify.rs`
+  → `core/verify/src/verify.rs`
 * **Boundary** — Budgets are checked once per round, before the next model call, so a single
   round can overshoot a cap; the ledger reports the overshoot instead of pretending to cut
   mid-call. Budgets are not provider billing reservations.
@@ -359,17 +354,17 @@ straight from the file header.
   bounded exponential backoff (2 retries, 500ms→8s); other 4xx surface at once. Message sends are
   deliberately NOT retried — a resend would duplicate an action the human approved once — and
   there is still no general rate limiting. Bulk third-party calls remain out of scope.
-  → `core/connector/src/retry.rs`, `feishu.rs`
+  → `core/connectors/src/retry.rs`, `feishu.rs`
 * **Boundary** — Feishu sends as the app (`tenant_access_token`) by default; acting as a person
   needs one browser authorization (`jeeves connector feishu login`). The flow has no PKCE and the
   callback is fixed at `127.0.0.1:41766/callback`, which must be registered in the console.
   Renewal rotates the refresh token, so a long-lived app-server renews ten minutes before
   expiry; with every process stopped nothing renews and an expired refresh token needs a new
   login.
-  → `core/connector/src/feishu_oauth.rs`
+  → `core/connectors/src/feishu_oauth.rs`
 * **Deliberate** — Connector allowlists are exact matches: no wildcards, no regex, no domain
   suffix entries. Only the human edits them, and a change takes effect on the next turn.
-  → `core/connector/src/config.rs`
+  → `core/connectors/src/config.rs`
 * **Boundary** — Calendar support is read-only CalDAV/ICS. TZIDs must resolve through the IANA
   database; a custom `VTIMEZONE` definition is not interpreted. Recurrence expansion covers
   `RRULE` and `EXDATE`; `RECURRENCE-ID` overrides and `EXRULE` are ignored. Email reads UNSEEN
@@ -377,7 +372,7 @@ straight from the file header.
   each body. Sending is plain text; attachments are not supported. Email sending has no automatic
   retry (unlike the idempotent Feishu token request), so an uncertain SMTP result is reported rather
   than replayed.
-  → `core/connector/src/{calendar,email}.rs`
+  → `core/connectors/src/{calendar,email}.rs`
 * **Gap** — The Lark gateway has never been pointed at the real platform; it is tested against
   fakes only. Voice gateways do not exist.
   → `products/channels/src/`
@@ -427,10 +422,10 @@ straight from the file header.
   Real-model evals are separate commands that never block a release: `jeeves judge` scores a single
   turn 0-10 by rubric, and `jeeves research` grades an unseen-source research brief with citation,
   review-decoding and overall scores kept separate. Both need a key and skip honestly without one.
-  → `evaluation/runner/src/`, `evaluation/evals/`
+  → `products/cli/eval-driver/src/`, `evals/`
 * **Deliberate** — Scenarios that need something the machine may lack (python3, a shell, a
   working sandbox) declare `prereq` and are counted as skipped, never as passed.
-  → `evaluation/evals/deterministic/code-edit-checks.jsonl`
+  → `evals/deterministic/code-edit-checks.jsonl`
 
 ## Crash recovery and accounting
 

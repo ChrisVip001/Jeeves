@@ -24,16 +24,16 @@
   `model/save` 如实报告落点（`keychain` / `file`）。
   → `core/config/src/models.rs`（`SecretStore`、`KEYCHAIN_TIMEOUT_SECS`）
 * **边界** — 平台分配的 profile（`origin: platform`）指向平台模型代理并携带租户 token，请求会在代理处预留月度额度
-  （`platform/control-plane/meter.go`）。自带与本地 profile 使用自己的 base URL 和凭据，从不经过代理，也从不消耗平台额度——费用由用户的
+  （`products/agent-server/control-plane/meter.go`）。自带与本地 profile 使用自己的 base URL 和凭据，从不经过代理，也从不消耗平台额度——费用由用户的
   服务商结算。归属是结构性的（端点 + 凭据），不需要额外请求头；代理会拒绝没有有效租户 token 的请求，所以 BYOK profile 无法
   静默消耗平台额度。
-  → `platform/control-plane/provisioning.go`、`platform/control-plane/meter.go`、`core/config/src/models.rs`
+  → `products/agent-server/control-plane/provisioning.go`、`products/agent-server/control-plane/meter.go`、`core/config/src/models.rs`
 * **边界** — 平台 profile 是锁定的：`model/save` 拒绝改写它的 provider、模型、端点或凭据，`model/remove` 拒绝删除它；
   切换到它是允许的。额度耗尽时平台代理返回 429，文案为"额度用完，请充值或配置自己的模型"。可选的 `settings.json`
   开关 `modelAutoSwitchToByok`（默认 false，仅限人工）允许**当轮**回退到用户某个带密钥的 BYOK profile——且只在
   HTTP 429 或网络错误时触发，绝不在 5xx、401/402/403、流中断或已显示文本之后触发。开关关闭时只能手动切换。
   救援 profile 在 fallback 链里带专门标记，因此普通显式 `fallback` 条目仍沿用较宽的切换规则。
-  → `core/provider/src/fallback.rs`、`products/engine-host/src/route.rs`
+  → `core/model/src/fallback.rs`、`products/engine-host/src/route.rs`
 * **边界** — 平台可以提供多条能力线（语言、多模态、视频理解、视频生成、决策）。带视频附件的回合**仅在平台 profile
   处于活动状态时**才会路由到平台的 `video-understanding` profile；活动 profile 是 BYOK/本地时绝不重定向到消耗额度的平台线。
   视频附件以绝对路径传给模型，绝不当图片解码。活动 BYOK 模型缺少能力时直接明确拒绝（图片为"你的模型看不了图"，
@@ -44,7 +44,7 @@
   模型不能切换模型：`model/*` 仅限人工，模型看不到密钥。
 * **刻意** — 模型目录（`<home>/models-catalog.json`）启动时读一次；新增条目需要重启。坏行各花一行 stderr 并被跳过；
   文件整体损坏则退回内置表。
-  → `core/provider/src/catalog.rs`
+  → `core/model/src/catalog.rs`
 
 ## 通知与同步
 
@@ -121,7 +121,7 @@
   → `core/mcp/src/server.rs`、`oauth.rs`
 * **刻意** — 模型调用只对 429/5xx/网络错误重试，最多 `JEEVES_LLM_RETRIES` 次（默认 2），在 30 秒预算内，
   且从不靠切换 provider 来重试。
-  → `core/provider/src/retry.rs`
+  → `core/model/src/retry.rs`
 * **刻意** — 沙箱仅限 Unix（macOS `sandbox-exec`、Linux `bubblewrap`）。原生 Windows 上 `jeeves` 二进制拒绝启动（退出码 2）
   并打印原因；WSL2 是受支持的路径（见 [operations.md](operations.zh.md) 的矩阵）。CI 的 Windows 任务只做构建和单元测试。
   → `products/cli/src/main.rs`（`windows_blocker`）、`.github/workflows/ci.yml`
@@ -130,7 +130,7 @@
 
 * **刻意** — 子智能体没有审批通道（父级会询问的地方，子级直接被拒绝）、不持久化（`session/list` 里没有 `subagent:*`）、
   不流式输出内部事件、不能再派生子智能体，也拿不到 todo 清单和项目约定。父级只看到一次工具调用和它的结论。
-  → `core/harness/src/subagent.rs`
+  → `core/runtime/src/subagent.rs`
 * **刻意** — 批量子智能体（`tasks`，最多 4 个）是只读的：它们的工具表里没有 `run_command` / `write_file` / `edit` /
   `apply_patch`，因为「一次一个写」的屏障管不到并发循环。单个委派拿到完整工具表。
   → `core/tools/src/lib.rs`（`ToolRegistry::readonly`）
@@ -158,7 +158,7 @@
 `model-routes.json` 里 profile 的 `fallback` 列表按顺序给出备选 profile，仅在主 provider 自身重试后仍遇到
 429/5xx/401/402/403、网络错误或流在出现任何文本前断开时启用；已经向用户显示文本后、上下文溢出或其他 4xx 不启用。
 若路由解析不到任何可用 profile，回合退回当前 profile 并明说。
-→ `core/provider/src/fallback.rs`、`products/engine-host/src/route.rs`
+→ `core/model/src/fallback.rs`、`products/engine-host/src/route.rs`
 
 * **刻意** — 声明的 `tier` 优先于 `fixed` 模式。`model-routes.json` 中没有该档位条目时，退到当前 profile，
   并由 `TurnMeta.routeReason` 明说，而不是藏起来。
@@ -173,10 +173,10 @@
 * **未做** — 附件在会话恢复时不会重放：`chat_log` 存的是消息文本，所以恢复后的会话是描述图片而不是重新展示它。
   → `execution/autonomous/src/turn_attachments.rs`、`history.rs`
 * **刻意** — 任一边超过 4096 像素的图片被拒绝而不是缩小；分片发送才是正确做法，自动切片需要引入图像库。
-  → `core/provider/src/image_meta.rs`（`MAX_EDGE`）
+  → `core/model/src/image_meta.rs`（`MAX_EDGE`）
 * **刻意** — `vision` 默认跟随厂商目录行，宁可偏向 `false`。profile 上的声明（`/model add` 的 `--vision`，或
   `models.json` 里的 `"vision": true`）优先。
-  → `core/config/src/models.rs`、`core/provider/src/lib.rs`
+  → `core/config/src/models.rs`、`core/model/src/lib.rs`
 
 ## 记忆
 
@@ -211,7 +211,7 @@
   → `products/engine-host/src/memory_center.rs`、`agents_md.rs`
 * **刻意** — token 数用一种 tiktoken 编码跨 provider 估算。估算决定何时压缩，从不决定计费；以 provider 报告的 `usage` 为准。
   校准是一个比值，限制在 0.5–2.0。
-  → `core/provider/src/tokens.rs`、`core/state/src/chat.rs`（`context_factor`）
+  → `core/model/src/tokens.rs`、`core/state/src/chat.rs`（`context_factor`）
 * **刻意** — 每回合工具结果预算只处理单个很大的结果；许多中等结果合起来超出上限则不动它们（只打一行 stderr）。
   → `core/loop/src/budget.rs`
 * **刻意** — 运行时对模型和对人都说英文。数据保持写入时的语言（模型输出、会话标题、任务文本、记忆页面、`AGENTS.md`、手改的
@@ -223,14 +223,10 @@
 * **边界** — 会话可命名并绑定工作目录。会话元数据不记录所有者、可见性和状态。在 `sessions` 表出现之前创建的会话工作目录为空。[会话存储](../core/state/src/chat.rs)
 * **边界** — 创建本身不执行任务。仅限人工的 `task/start` 在独立工作会话里排入一次首次执行。本地 worker（1–8 个，默认 1 个）需要进程存活且已配置模型；
   它不是全天在线或分布式的调度器（[独立任务执行](protocol.zh.md#独立任务执行)）。
-* **未做** — 只有 `feishu_send` 与 `email_send` 写回执：飞书真实发送后记 `claimed` 的 `feishu_message` 回执，
-  再读回消息（`GET /im/v1/messages/{id}`），飞书返回则为 `confirmed`，否则为 `failed`。邮件记
-  `email_message`：SMTP 接受则 `confirmed`，永久拒绝则 `failed`，DATA 之后结果未知则保留 `claimed` 且不重试。
-  不在任务运行里时两者都发送但不写回执，并在结果里说明。其他工具不写回执。
-  → `core/state/src/receipts.rs`、`core/connector/src/{feishu,email}.rs`
+* 飞书与邮件都在发送前持久化已批准的操作。飞书核对远端消息 ID、正文及群目标的会话，邮件通过 IMAP 核对已发送副本。任务中的操作缺少回读时保留待确认回执，普通对话将相同的证据记在原调用上。恢复时可以重新读取服务端，发送权只消费一次。
 * **边界** — 「完成」由事实而不是模型决定：`fileExists`、`fileContains`、`jsonEquals`、`toolsOk`、`receiptConfirmed`、`commandSucceeds`、`sourceSupports` 每轮之后检查，
   条件不满足就跳过判断器。没有运行的命令检查（exec 关闭、没有沙箱、被拒绝）报 `skipped:`，算未满足。其他（「报告写得好」）不被接受为条件。`fileContains` 是纯子串，不是正则。
-  → `core/verification/src/verify.rs`
+  → `core/verify/src/verify.rs`
 * **边界** — 预算每轮检查一次，在下一次模型调用之前，所以单轮可能超出上限；账本如实报告超出，而不是假装在调用中途切断。
   预算不是 provider 计费的预留。
   → `core/runtime/src/contract.rs`
@@ -247,18 +243,18 @@
 ## 连接器与网关
 
 * **边界** — 飞书 token 请求（幂等）会对网络错误、429 与 5xx 做有界指数退避重试（最多 2 次，500ms→8s）；其他 4xx 立即上报。发消息刻意不重试——重发会重复人只批准过一次的动作——且仍没有通用限流。大批量第三方调用不在范围内。
-  → `core/connector/src/retry.rs`、`feishu.rs`
+  → `core/connectors/src/retry.rs`、`feishu.rs`
 * **边界** — 飞书默认以应用身份（`tenant_access_token`）发送；以个人身份行事需要一次浏览器授权
   （`jeeves connector feishu login`）。该流程没有 PKCE，回调固定为 `127.0.0.1:41766/callback`，必须在控制台登记。
   续期会轮换 refresh token，所以长驻的 app-server 在到期前十分钟续期；所有进程都停了就没人续期，refresh token 过期后需要重新登录。
-  → `core/connector/src/feishu_oauth.rs`
+  → `core/connectors/src/feishu_oauth.rs`
 * **刻意** — 连接器允许名单都是精确匹配：没有通配符、正则或域名后缀条目。只有人能改，改动在下一回合生效。
-  → `core/connector/src/config.rs`
+  → `core/connectors/src/config.rs`
 * **边界** — 日历是只读 CalDAV/ICS。TZID 必须能由 IANA 数据库解析，自定义 `VTIMEZONE` 定义不被解释。
   重复展开覆盖 `RRULE` 与 `EXDATE`；`RECURRENCE-ID` 覆盖实例和 `EXRULE` 被忽略。邮件只读取 UNSEEN
   邮件的纯文本，不保存附件，每封正文最多保留 16,000 字符。发送是纯文本，不支持附件。邮件发送没有自动重试
   （不同于幂等的飞书 token 请求），所以 SMTP 结果未知时只报告，不重放。
-  → `core/connector/src/{calendar,email}.rs`
+  → `core/connectors/src/{calendar,email}.rs`
 * **未做** — Lark 网关从未对接过真实平台，只对假服务测试过。语音网关不存在。
   → `products/channels/src/`
 
@@ -299,9 +295,9 @@
 * **刻意** — 确定性评测对着脚本化 provider 跑（无密钥、无网络）。真模型评测是两个单独的命令，分数从不阻塞发布：
   `jeeves judge` 用 rubric 给单轮打 0-10 分；`jeeves research` 在未见过的材料上评测研究简报，把引文、审查解码与综合质量
   分开计分。两者都需要密钥，无密钥时诚实跳过。
-  → `evaluation/runner/src/`、`evaluation/evals/`
+  → `products/cli/eval-driver/src/`、`evals/`
 * **刻意** — 需要机器上可能没有的东西（python3、shell、可用沙箱）的场景声明 `prereq`，被计为跳过，绝不计为通过。
-  → `evaluation/evals/deterministic/code-edit-checks.jsonl`
+  → `evals/deterministic/code-edit-checks.jsonl`
 
 ## 崩溃恢复与记账
 

@@ -660,13 +660,7 @@ The Runtime closes a failed or cancelled connection and proceeds without early a
 | `base_url` | for self-hosted Lark; defaults to `https://open.feishu.cn` |
 | `as` | Feishu sending identity: `app` (default) or `user` (needs `jeeves connector feishu login` first) |
 
-The human's own commands (the terminal sends without an approval card — the person
-typing is the approval):
-
-```bash
-jeeves connector list
-jeeves connector feishu --to ou_xxx --text text [--dry-run]
-```
+Use `jeeves connector list` to inspect the configuration. Request a message in a Jeeves conversation to review its exact destination and text. The Runtime verifies the remote message after sending.
 
 The model-side tool is `feishu_send`, registered only when the connector is
 configured and its allowlist is non-empty. Unknown keys in `connectors.json` are rejected
@@ -717,7 +711,7 @@ sessions and batches. `email_read` uses `BODY.PEEK[]`, so reading mail does not 
 seen. `email_send` declares `send`: Standard sessions defer to its per-recipient card,
 and Full Access does not remove that card. A scoped action grant is consumed when it
 matches; an approval persists the grant, and a `once` grant is revoked in the same
-operation. SMTP acceptance confirms the receipt. An explicit 4xx or 5xx reply records failure and its code. A missing or incomplete final reply leaves the task receipt unconfirmed and requires reconciliation before another send.
+operation. After SMTP accepts the message, the Hybrid workflow reads the sent copy through IMAP. Confirmation requires the original Message-ID, sender, recipients, subject and body. If the provider does not expose a matching sent copy, the same operation remains open for readback. An explicit 4xx or 5xx reply records failure and its code. A missing or incomplete final reply leaves the task receipt unconfirmed and requires reconciliation before another send.
 
 The Connections settings form saves one validated calendar or email section atomically, without replacing other sections. Use an HTTPS calendar URL without embedded credentials, query or fragment. An authenticated service root (such as `https://caldav.icloud.com/`) discovers principal, calendar home and up to eight calendar collections using read-only PROPFIND, followed by REPORT. Malformed discovery items or failed REPORT items are read errors, not successful empty or partial results. An authenticated CalDAV service now uses only the OAuth bearer token. iCloud offers app-specific passwords and no OAuth, so it can no longer be attached as a private calendar (a public `.ics` feed still works). `jeeves connector calendar test` uses the real read path, displaying only an event count for seven days. For mail, only TLS or STARTTLS can be saved in Settings. A client secret accepts only an `env:VAR` or `vault:NAME` reference. An empty mail recipient list permits reading only; an explicit live switch still requires per-send approval. Connector tools are rebuilt for each new turn and newly started subagent, while in-flight tables stay unchanged. Changes to Feishu's identity/renewer setup still need a restart. A tool without a declared effect is treated as `write`, never `read`.
 

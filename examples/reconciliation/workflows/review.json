@@ -1,0 +1,8 @@
+{
+  "start": "compare",
+  "nodes": {
+    "compare": {"kind":"action", "tool":"compare_ledgers", "next":"deliver"},
+    "deliver": {"kind":"approval", "tool":"publish_review", "input":"report", "next":"finish"},
+    "finish": {"kind":"finish", "summary":"Reconciliation verified"}
+  }
+}

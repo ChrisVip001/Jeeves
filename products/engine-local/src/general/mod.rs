@@ -5,7 +5,7 @@ mod execution;
 
 use anyhow::{Context, Result, bail, ensure};
 use jeeves_mcp::config::Inventory;
-use jeeves_runtime::model::LocalProfile;
+use jeeves_provider::model::LocalProfile;
 use jeeves_runtime::{input, lifecycle, waits};
 use jeeves_state::{Tasks, operations::ToolOperations};
 use serde::{Deserialize, Serialize};
@@ -84,6 +84,11 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
         Err(error) => {
             return Err(anyhow::Error::new(error).context("Another process owns this run"));
         }
+    };
+    let _scope = if matches!(cmd.as_str(), "start" | "drive" | "resume") {
+        Some(jeeves_state::lock::acquire(&dir).map_err(anyhow::Error::msg)?)
+    } else {
+        None
     };
     let pool = jeeves_state::open(&dir.join("state.db")).await?;
     match (cmd.as_str(), rest) {

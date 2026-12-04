@@ -18,7 +18,6 @@ cap-fs-ext = "4.0.3"
 cap-std = "4.0.3"
 chrono.workspace = true
 jeeves-kernel.workspace = true
-jeeves-memory.workspace = true
 jeeves-protocol.workspace = true
 jeeves-provider.workspace = true
 jeeves-state.workspace = true

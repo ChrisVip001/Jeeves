@@ -17,6 +17,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 #[derive(Clone)]
 pub struct EngineHandles {
+    pub runtime: Arc<jeeves_runtime::runtime_engine::RuntimeEngine>,
     /// Handles into the one store: the pool and every typed table handle.
     pub pool: SqlitePool,
     /// Long tasks (migration 0014, rebuilt in 0017): identity, status, acceptance, budget,

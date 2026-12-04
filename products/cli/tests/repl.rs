@@ -43,7 +43,7 @@ impl Resident {
             .expect("spawn jeeves runtime");
         let socket = home.join("home").join("runtime.sock");
         let deadline = Instant::now() + Duration::from_secs(60);
-        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
+        while !Self::ready(&socket) {
             assert!(
                 Instant::now() < deadline,
                 "the Runtime never opened {}",
@@ -52,6 +52,21 @@ impl Resident {
             std::thread::sleep(Duration::from_millis(50));
         }
         Self { child, socket }
+    }
+    fn ready(socket: &Path) -> bool {
+        let probe = || -> std::io::Result<bool> {
+            let mut stream = std::os::unix::net::UnixStream::connect(socket)?;
+            stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+            writeln!(
+                stream,
+                r#"{{"jsonrpc":"2.0","id":1,"method":"config/read","params":{{}}}}"#
+            )?;
+            let mut response = String::new();
+            BufReader::new(stream).read_line(&mut response)?;
+            Ok(serde_json::from_str::<serde_json::Value>(&response)
+                .is_ok_and(|reply| reply["id"] == 1 && reply["result"].is_object()))
+        };
+        probe().unwrap_or(false)
     }
 }
 

@@ -12,6 +12,8 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+jeeves-planner.workspace = true
+jeeves-context.workspace = true
 anyhow.workspace = true
 base64 = "0.22"
 chrono.workspace = true
@@ -19,10 +21,8 @@ jeeves-config.workspace = true
 jeeves-hooks.workspace = true
 jeeves-kernel.workspace = true
 jeeves-loop.workspace = true
-jeeves-memory.workspace = true
 jeeves-protocol.workspace = true
 jeeves-provider.workspace = true
-jeeves-runtime.workspace = true
 jeeves-state.workspace = true
 jeeves-tools.workspace = true
 jeeves-verification.workspace = true

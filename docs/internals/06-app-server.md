@@ -14,9 +14,9 @@ English | [简体中文](06-app-server.zh.md)
 | `core/runtime/src/` | jobs and bounded output ring, permissions, approval bridge, ledger writer, project-instruction discovery, waits, task service, resume timing |
 | `products/assistant/src/` | main conversation, document delivery, pending approvals, recurring responsibilities and the scheduler (`assistant` feature, default on) |
 | `core/memory/src/worker.rs` | background memory worker and memory-center views |
-| `core/connector/src/`, `core/mcp/src/` | connector settings, MCP tool switches and OAuth target resolution |
+| `core/connectors/src/`, `core/mcp/src/` | connector settings, MCP tool switches and OAuth target resolution |
 
-The deterministic half lives in `core/verification/src/` and `core/harness/src/`: `verify.rs` (acceptance checks), `observe.rs` (what a round did), `plan.rs`, `paths.rs` (the one containment rule shared by write tools and acceptance), plus the pure cron and schedule helpers. That crate holds no `Server` and calls no JSON-RPC, so fact judgments are testable alone.
+The deterministic half lives in `core/verify/src/` and `core/harness/src/`: `verify.rs` (acceptance checks), `observe.rs` (what a round did), `plan.rs`, `paths.rs` (the one containment rule shared by write tools and acceptance), plus the pure cron and schedule helpers. That crate holds no `Server` and calls no JSON-RPC, so fact judgments are testable alone.
 
 ## Server and boot
 

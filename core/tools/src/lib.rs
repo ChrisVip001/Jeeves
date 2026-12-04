@@ -23,15 +23,12 @@ pub mod fs;
 pub mod fs_write;
 pub mod handlers;
 pub mod jobs;
-pub mod memory_admin;
-pub mod memory_tool;
 pub mod messages;
 pub mod notify;
 mod notify_queue;
 pub mod patch;
 pub mod report;
 pub mod roots;
-pub mod schedules;
 pub mod search;
 pub mod snapshot;
 pub mod source_scope;
@@ -39,10 +36,6 @@ pub mod subagent;
 pub mod todo;
 pub mod web;
 mod write_target;
-
-#[cfg(test)]
-#[path = "tools_tests.rs"]
-mod tools_tests;
 
 #[cfg(test)]
 #[path = "exec_tests.rs"]

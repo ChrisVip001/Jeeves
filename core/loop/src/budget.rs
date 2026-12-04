@@ -315,3 +315,12 @@ fn name_of<'a>(
     };
     names.get(id).map(String::as_str)
 }
+
+/// The in-turn tool-result budget (`JEEVES_TOOL_RESULT_*`). Turn and subagent share one policy — the subagent inherits the parent's discipline.
+pub fn tool_result_budget(settings: &jeeves_config::Settings) -> ToolResultBudget {
+    ToolResultBudget {
+        total_chars: settings.tool_result_total_chars.max(0) as usize,
+        per_result_chars: settings.tool_result_max_chars.max(0) as usize,
+        keep_recent: settings.tool_result_keep_recent.max(0) as usize,
+    }
+}

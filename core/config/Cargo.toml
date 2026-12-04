@@ -12,7 +12,10 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
-jeeves-settings = { workspace = true }
+anyhow.workspace = true
+jeeves-kernel.workspace = true
+toml = { version = "0.8.23", default-features = false, features = ["parse"] }
+jeeves-protocol = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

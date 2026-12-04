@@ -1,0 +1,14 @@
+[agent]
+id = "reconciliation"
+version = "1"
+
+[execution]
+mode = "workflow"
+allowed_modes = ["autonomous", "hybrid"]
+max_steps = 6
+
+[capabilities]
+list = ["reconciliation"]
+
+[verification]
+verifiers = ["ledger-review"]

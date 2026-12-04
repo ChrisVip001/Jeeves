@@ -5,9 +5,9 @@ use self::assessment::assess;
 use crate::measurement::RoundCtx;
 use crate::progress::Progress;
 pub use crate::round_ledger::RoundLedger;
+use jeeves_kernel::domain::TaskDecision;
 use jeeves_loop::LoopResult;
 use jeeves_provider::Resolved;
-use jeeves_runtime::settlement::TaskDecision;
 use jeeves_verification::verify::CommandRunner;
 use std::{future::Future, path::PathBuf, sync::Arc, time::Instant};
 /// A run that did real work but has no mechanical checks gets one round to compare its result

@@ -77,6 +77,15 @@ pub struct BuiltinTools {
 
 /// Built-in tools, plus MCP tools configured in `<home>/mcp.json`.
 ///
+pub(crate) fn personal_tools(primary: Option<jeeves_tools::Handler>) -> jeeves_tools::ToolRegistry {
+    let mut tools = jeeves_tools::handlers::build_default_with_web(primary);
+    jeeves_memory::tool::register(&mut tools);
+    for tool in jeeves_personal_ops::schedules::schedule_tools() {
+        tools.register(tool);
+    }
+    tools
+}
+
 /// An unreachable MCP server only leaves a warning on stderr and Jeeves starts as usual —
 /// a misconfigured server must not keep the whole assistant from starting (the same rule as
 /// "a tool execution failure must not crash a turn"). Managed search connects lazily on a web
@@ -96,7 +105,7 @@ pub async fn builtin_tools(
     .await;
     let primary = jeeves_mcp::search::handler(&settings.home);
     let search_enabled = primary.is_some();
-    let mut tools = jeeves_tools::handlers::build_default_with_web(primary);
+    let mut tools = personal_tools(primary);
     if browser.available() {
         let host: Arc<dyn jeeves_tools::browser::BrowserHost> = browser.clone();
         tools.register_exclusive(jeeves_tools::browser::browser_observe(host.clone()));
@@ -211,7 +220,11 @@ pub async fn builtin_tools(
             "(jeeves) file tools enabled: write_file / edit / apply_patch (isolated tasks write only their worktree; ordinary turns use their working directory, system temporary directories and configured extra roots; with no directory picked nothing can be written; on-request mode asks outside previously approved directories)"
         );
     }
-    jeeves_mcp::connector_settings::register_configured(&mut tools, &settings.home);
+    jeeves_mcp::connector_settings::register_configured(
+        &mut tools,
+        &settings.home,
+        crate::connector_settings::effect_plan,
+    );
     jeeves_tools::exec::prune_spill(&settings.home, 7);
 
     let mcp = jeeves_mcp::McpClient::connect_home(&settings.home).await;
@@ -237,3 +250,7 @@ pub async fn builtin_tools(
         mcp,
     }
 }
+
+#[cfg(test)]
+#[path = "tool_composition_tests.rs"]
+mod composition_tests;

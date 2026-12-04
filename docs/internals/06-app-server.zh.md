@@ -14,9 +14,9 @@
 | `core/runtime/src/` | 后台作业与有界输出环、权限、批准桥、账本写入、项目约定发现、等待、任务服务、恢复时长 |
 | `products/assistant/src/` | 主对话、文档交付、实时待批、周期职责与调度器（`assistant` feature，默认开） |
 | `core/memory/src/worker.rs` | 后台记忆 worker 与记忆中心视图 |
-| `core/connector/src/`、`core/mcp/src/` | 连接器设置、MCP 工具开关与 OAuth 目标解析 |
+| `core/connectors/src/`、`core/mcp/src/` | 连接器设置、MCP 工具开关与 OAuth 目标解析 |
 
-确定性的一半在 `core/verification/src/` 与 `core/harness/src/`：`verify.rs`（验收检查）、`observe.rs`（一轮做了什么）、`plan.rs`、`paths.rs`（写工具与验收共用的唯一包含规则），以及纯函数的 cron / schedule。那个 crate 不持有 `Server`、不碰 JSON-RPC，事实判断可以单独测试。
+确定性的一半在 `core/verify/src/` 与 `core/harness/src/`：`verify.rs`（验收检查）、`observe.rs`（一轮做了什么）、`plan.rs`、`paths.rs`（写工具与验收共用的唯一包含规则），以及纯函数的 cron / schedule。那个 crate 不持有 `Server`、不碰 JSON-RPC，事实判断可以单独测试。
 
 ## Server 与启动
 

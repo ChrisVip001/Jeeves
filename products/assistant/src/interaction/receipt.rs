@@ -74,7 +74,7 @@ pub(super) async fn conversation(
         .execute_conversation_turn(
             params,
             sink,
-            jeeves_autonomous::turn_entry::ConversationTurn {
+            jeeves_exec_autonomous::turn_entry::ConversationTurn {
                 message_id: &p.message_id,
                 channel: p.source.is_some(),
                 use_inline_task: use_inline_task && p.source.is_none(),

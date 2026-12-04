@@ -31,7 +31,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PROTOCOL_CRATE = "jeeves-protocol"
-GENERATED_ROOT = REPO_ROOT / "protocol" / "schema"
+GENERATED_ROOT = REPO_ROOT / "core" / "protocol" / "schema"
 TEST_NAME = "export_tests::write_schema_fixtures"
 
 # The two Python SDK artefacts: v2.py is 63 types, consts.py is the two constant tables.

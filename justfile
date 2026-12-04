@@ -33,6 +33,7 @@ check-env-reads:
 # fails when code drifts past them: no engine→shell dependency, no platform
 # cfg outside the two OS-capability adapters, no shell importing another shell.
 check-architecture:
+    {{ python }} {{ justfile_directory() }}/scripts/test_architecture_edges.py
     {{ python }} {{ justfile_directory() }}/scripts/check_architecture.py
 
 # The codebase is the agent's long-term memory: a stale `//` becomes the next
@@ -118,8 +119,8 @@ smoke-recovery: build
 
 # ---- Evals: the diamond before a release --------------------------------------------------
 # Deterministic eval: scripted models + assertions, offline 0/1. **Must pass 100%** —
-# this is the release gate: exit 0 = releasable. Cases live in evaluation/evals/deterministic/.
-# Cases load from relative `evaluation/evals/…` paths, so eval/judge run from the repo root.
+# this is the release gate: exit 0 = releasable. Cases live in evals/deterministic/.
+# Cases load from relative `evals/…` paths, so eval/judge run from the repo root.
 eval: build
     cd {{ justfile_directory() }} && cargo run -q --manifest-path {{ root }}/Cargo.toml --bin jeeves -- eval
 
@@ -130,7 +131,7 @@ eval-replay: build
     cd {{ justfile_directory() }} && cargo run -q --manifest-path {{ root }}/Cargo.toml --bin jeeves -- eval --replay
 
 # Long-task benchmarks: same scripted harness, asks "did autonomous task work get better or
-# worse". **Records, never blocks** — exit 0 even when cases fail. Cases live in evaluation/evals/long/.
+# worse". **Records, never blocks** — exit 0 even when cases fail. Cases live in evals/long/.
 bench: build
     cd {{ justfile_directory() }} && {{ root }}/target/debug/jeeves bench
 
@@ -138,7 +139,7 @@ bench: build
 # Needs a real OpenAI-compatible endpoint and all three agents installed; records only, never blocks.
 # Cross-agent benchmark: Jeeves, opencode and pi solve the same tasks on the same model.
 bench-agents *args: build
-    cd {{ justfile_directory() }} && python3 {{ root }}/evaluation/cross-agent/run.py --jeeves-bin {{ root }}/target/debug/jeeves {{args}}
+    cd {{ justfile_directory() }} && python3 {{ root }}/evals/cross-agent/run.py --jeeves-bin {{ root }}/target/debug/jeeves {{args}}
 
 # judge: a real model answers one turn; a small judge model scores 0-10 by rubric. Needs a key;
 # the score doesn't block releases — it answers "how good", not "can we ship".
@@ -147,7 +148,7 @@ judge: build
 
 # research-quality: real model researches unseen sources, a separate review round is decoded,
 # and an independent judge scores the brief — each failure mode scored on its own. Needs a key;
-# recorded only, never blocks a release. Cases live in evaluation/evals/research/.
+# recorded only, never blocks a release. Cases live in evals/research/.
 eval-research: build
     cd {{ justfile_directory() }} && cargo run -q --manifest-path {{ root }}/Cargo.toml --bin jeeves -- research
 
@@ -190,12 +191,12 @@ smoke-web *args: gateway-build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-web.py {{args}}
 
 go-check:
-    test -z "$(gofmt -l platform/internal/cloudkit platform/control-plane/*.go platform/gateway)"
+    test -z "$(gofmt -l products/agent-server/cloudkit products/agent-server/control-plane/*.go products/agent-server/gateway)"
     go vet ./...
     go test -race ./...
 
 gateway-build: dashboard-build
-    go build -o {{ root }}/target/jeeves-gateway ./platform/gateway
+    go build -o {{ root }}/target/jeeves-gateway ./products/agent-server/gateway
 
 local-up: gateway-build
     cd {{ root }} && cargo build --bin jeeves
@@ -327,7 +328,7 @@ desktop-device-build origin: desktop-window-helper
     set -euo pipefail
     target=$(rustc -vV | sed -n 's/^host: //p')
     mkdir -p products/desktop/src-tauri/binaries
-    CGO_ENABLED=0 go build -o "products/desktop/src-tauri/binaries/jeeves-device-$target" ./platform/gateway
+    CGO_ENABLED=0 go build -o "products/desktop/src-tauri/binaries/jeeves-device-$target" ./products/agent-server/gateway
     cp target/debug/jeeves-window "products/desktop/src-tauri/binaries/jeeves-window-$target"
     cd products/desktop/src-tauri
     JEEVES_PUBLIC_ORIGIN="{{origin}}" cargo tauri build --bundles app --features cloud-device --config cloud-device.conf.json
@@ -360,5 +361,5 @@ desktop-build-browser: browser-runtime
 
 smoke-browser:
     cd {{ root }} && cargo build --bin jeeves
-    PLAYWRIGHT_BROWSERS_PATH="{{ justfile_directory() }}/products/desktop/src-tauri/browser-runtime/browsers" JEEVES_BROWSER_REQUIRED=1 node --test core/device-hosts/browser-worker/test/*.test.ts
+    PLAYWRIGHT_BROWSERS_PATH="{{ justfile_directory() }}/products/desktop/src-tauri/browser-runtime/browsers" JEEVES_BROWSER_REQUIRED=1 node --test products/browser-worker/test/*.test.ts
     {{ python }} {{ justfile_directory() }}/scripts/smoke-browser.py

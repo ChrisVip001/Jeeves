@@ -43,7 +43,7 @@ def gateway(runtime, home, token=RUNTIME_TOKEN, mail_fixture=None):
             control = free_address()
             control_key = secrets.token_hex(32)
             binary = home / 'control-plane'
-            subprocess.run(['go', 'build', '-o', binary, './platform/control-plane'], cwd=ROOT, check=True)
+            subprocess.run(['go', 'build', '-o', binary, './products/agent-server/control-plane'], cwd=ROOT, check=True)
             control_env = {k:v for k,v in env.items() if not k.startswith(('CP_', 'GW_'))}
             control_env.update(CP_DEVELOPMENT='1', CP_ADDR=control,
                                CP_DATABASE_URL='sqlite:'+str(home / 'control.sqlite'),

@@ -1,0 +1,6 @@
+id = "personal-ops"
+version = "1"
+[provides]
+tools = ["deliver_document", "read_document_receipt", "smtp_submit", "read_sent_copy", "post_message", "read_message"]
+workflows = ["workflows/reviewed-document.json", "workflows/email.json", "workflows/feishu.json"]
+verifiers = ["receiver-readback"]

@@ -32,7 +32,7 @@ pub(super) async fn assess<H: RoundHost>(
         match ctx.ledger.current_task(id).await {
             Ok(Some(fresh)) => {
                 goal_condition = fresh.goal_condition.clone();
-                if let Err(over) = jeeves_runtime::contract::budget_remaining(&fresh) {
+                if let Err(over) = jeeves_verification::budget::budget_remaining(&fresh) {
                     eprintln!("(jeeves) task {id} stopped on its budget: {over}");
                     if let Err(e) = ctx.ledger.record_budget_stop(id, &over).await {
                         eprintln!("(jeeves) budget event not recorded: {e}");

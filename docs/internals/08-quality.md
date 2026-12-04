@@ -6,19 +6,19 @@ This layer has no product features. It decides whether the fail-open and never-r
 other chapters are actually true. Layers are ordered cheapest first; deterministic evals passing 100%
 is the release gate.
 
-Locations: `evaluation/runner/`, `evaluation/evals/`, `scripts/`, `justfile`, `.github/workflows/ci.yml`.
+Locations: `products/cli/eval-driver/`, `evals/`, `scripts/`, `justfile`, `.github/workflows/ci.yml`.
 
 ## 8.1 Layers
 
 | Layer | Location | Shape | Blocks |
 |---|---|---|---|
 | Unit tests | each Rust crate, `npm test` and `go test ./...` | in-process, offline | yes |
-| Deterministic eval | `evaluation/evals/deterministic/*.jsonl` | a scripted model drives the real `run_turn` | yes (exit 0 = releasable) |
-| Replay eval | `evaluation/evals/replay/*.jsonl` | recorded dialogue plus an expected event sequence, same runner | yes |
-| Long-task benchmark | `evaluation/evals/long/tasks.jsonl` | same harness, asks whether autonomous task work got better | never |
-| Cross-agent benchmark | `evaluation/cross-agent/` | Five agents solve the same tasks on the same model; an outside check script decides | never |
-| Judge | `evaluation/evals/judge/quality.jsonl` | a real model answers, a judge model scores 0-10 | never |
-| Research quality | `evaluation/evals/research/quality.jsonl` | real model, unseen sources; citation / review / overall scored separately | never |
+| Deterministic eval | `evals/deterministic/*.jsonl` | a scripted model drives the real `run_turn` | yes (exit 0 = releasable) |
+| Replay eval | `evals/replay/*.jsonl` | recorded dialogue plus an expected event sequence, same runner | yes |
+| Long-task benchmark | `evals/long/tasks.jsonl` | same harness, asks whether autonomous task work got better | never |
+| Cross-agent benchmark | `evals/cross-agent/` | Five agents solve the same tasks on the same model; an outside check script decides | never |
+| Judge | `evals/judge/quality.jsonl` | a real model answers, a judge model scores 0-10 | never |
+| Research quality | `evals/research/quality.jsonl` | real model, unseen sources; citation / review / overall scored separately | never |
 | Smoke | `scripts/smoke*` | real processes, real stdio and HTTP | release gate runs a subset |
 | Coverage | `cargo llvm-cov` in CI | line-coverage floor of 60% | yes |
 
@@ -28,8 +28,8 @@ not gates, because a real model's output is unstable.
 
 ## 8.2 Deterministic Eval
 
-Entry: `jeeves eval [path]` (default `evaluation/evals/deterministic`; `just eval`). Implementation:
-`evaluation/runner/src/` (`scenario.rs`, `lib.rs`, `jsonl.rs`, `report.rs`).
+Entry: `jeeves eval [path]` (default `evals/deterministic`; `just eval`). Implementation:
+`products/cli/eval-driver/src/` (`scenario.rs`, `lib.rs`, `jsonl.rs`, `report.rs`).
 
 ### Scenario format
 
@@ -95,13 +95,13 @@ under the home, and exits with the number of failures. A report write failure on
 
 One case pins one behavior. Choose assertions by intent: behavior with `reply_*` and `tools_used`,
 wiring with `prompt_contains`, safety boundaries with `tool_output_contains`. Add `prereq` for anything
-the machine may lack. Run `jeeves eval evaluation/evals/deterministic/<file>.jsonl`; the line must be a single line
+the machine may lack. Run `jeeves eval evals/deterministic/<file>.jsonl`; the line must be a single line
 of JSON.
 
 ## 8.3 Replay Eval
 
-Entry: `jeeves eval --replay [path]` (default `evaluation/evals/replay`; `just eval-replay`). Implementation:
-`evaluation/runner/src/replay.rs`.
+Entry: `jeeves eval --replay [path]` (default `evals/replay`; `just eval-replay`). Implementation:
+`products/cli/eval-driver/src/replay.rs`.
 
 A replay line has `id`, `schemaVersion`, `recorded.turns[]` (`say`, `replies`, `approval`, `cwd`) and
 `expect`, plus optional `settings`, `files`, `prereq`, `task`. It is converted into the same
@@ -119,7 +119,7 @@ The five files each pin one boundary: `compaction`, `approval` (silence becomes 
 
 ## 8.4 Long-Task Benchmark
 
-Entry: `jeeves bench [path]` (default `evaluation/evals/long`; `just bench`). Cases use the deterministic format.
+Entry: `jeeves bench [path]` (default `evals/long`; `just bench`). Cases use the deterministic format.
 Two numbers stay separate: task success (cases that reach the outcome their file declares) and
 interrupt recovery (the subset tagged `recovery`). It records and always exits 0; its report lands in
 `eval_report_long.json` besides the shared files.
@@ -127,10 +127,10 @@ interrupt recovery (the subset tagged `recovery`). It records and always exits 0
 ### Cross-agent benchmark
 
 Entry: `just bench-agents --base-url <url> --model <id> --key-env <VAR>` (runs
-`evaluation/cross-agent/run.py`). The [benchmark README](../../evaluation/cross-agent/README.md)
+`evals/cross-agent/run.py`). The [benchmark README](../../evals/cross-agent/README.md)
 lists CLI prerequisites. All agents use the same model on one OpenAI-compatible endpoint.
 
-- Each task under `evaluation/cross-agent/tasks/<name>/` has `prompt.md` (the instruction),
+- Each task under `evals/cross-agent/tasks/<name>/` has `prompt.md` (the instruction),
   `check.sh` (run in the work directory afterwards; exit 0 is a pass) and usually `files/` (the
   starting directory). Optional: `setup.sh` runs in the work directory before the agent starts
   (for example to build a git history), `meta.json` sets `{"level": "hard"}` (default `basic`),
@@ -143,7 +143,7 @@ lists CLI prerequisites. All agents use the same model on one OpenAI-compatible 
   history, a slow function to speed up under a time limit, several bugs spread over modules, and
   business-day arithmetic around holidays.
 - `--suite deep-research` selects frozen source packets scored by claim, uncertainty and verbatim
-  evidence. See the [benchmark README](../../evaluation/cross-agent/README.md) for the corpus
+  evidence. See the [benchmark README](../../evals/cross-agent/README.md) for the corpus
   and runner options.
 - `--self-test` runs no agent and needs no key. For every task it checks that `check.sh` fails on
   the untouched start and passes with `solution/`. Run it after adding or editing a task.
@@ -166,12 +166,12 @@ lists CLI prerequisites. All agents use the same model on one OpenAI-compatible 
   `analyze.py <out>` compares request counts, first-request size, repeated calls and per-run
   tool sequences. Provider token totals sum `prompt_tokens`, including cached input, for requests
   that report usage.
-- `evaluation/cross-agent/fake_model.py` is a scripted endpoint for checking the adapters without a
+- `evals/cross-agent/fake_model.py` is a scripted endpoint for checking the adapters without a
   key; it only writes `smoke.txt`, so every task fails against it.
 
 ## 8.5 Judge
 
-Entry: `jeeves judge [path]` (default `evaluation/evals/judge`; `just judge`). Cases carry `message` and
+Entry: `jeeves judge [path]` (default `evals/judge`; `just judge`). Cases carry `message` and
 `judge.criteria`. A real provider resolved from the environment answers one turn; a grader model
 scores it against a fixed rubric and returns JSON `{"score": 0-10, "reason": …}`. The grader should not
 be the model under test; `JEEVES_JUDGE_MODEL` overrides the default. A score outside 0-10 fails judging
@@ -180,7 +180,7 @@ instead of entering the average. Without an API key the whole group is skipped a
 
 ## 8.6 Research Quality
 
-Entry: `jeeves research [path]` (default `evaluation/evals/research`; `just eval-research`). Each dimension now scores on its own, on unseen sources:
+Entry: `jeeves research [path]` (default `evals/research`; `just eval-research`). Each dimension now scores on its own, on unseen sources:
 
 - **citation** — for each source, at least one of its named verbatim snippets must appear in the
   brief; a source the model quoted from a different sentence still counts. Machine-checked, never

@@ -1,5 +1,6 @@
 use crate::Server;
 use anyhow::Result;
+use jeeves_config::PatchFields;
 use jeeves_config::Settings;
 use jeeves_protocol::{SettingsPatch, SettingsView};
 use jeeves_provider::Resolved;

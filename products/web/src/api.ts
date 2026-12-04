@@ -37,8 +37,8 @@ import type {
   TurnFollowUpResponse,
   TurnListResponse,
 } from "./protocol";
-import { PROTOCOL_VERSION } from "../../../protocol/schema/typescript/v2/version.mts";
-import { jsonEvents } from "../../../protocol/typescript/event-stream.mts";
+import { PROTOCOL_VERSION } from "../../../core/protocol/schema/typescript/v2/version.mts";
+import { jsonEvents } from "../../../core/protocol/typescript/event-stream.mts";
 import { t } from "./i18n.ts";
 import { hostedBase, loginPage } from "./hosted.ts";
 

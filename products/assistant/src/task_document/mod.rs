@@ -1,6 +1,7 @@
 //! The owner workbench's single-source document task. Engine checkpoints own execution.
 mod approval;
 mod controls;
+mod graph;
 mod settlement;
 pub use approval::{answer, pending};
 pub(super) use controls::{activate_goal, cancel, resume};
@@ -138,7 +139,7 @@ impl Input {
         goal: &str,
     ) -> Result<()> {
         let turn = format!("{PREFIX}{id}");
-        let run = Run::new(
+        let mut run = Run::new(
             turn.clone(),
             Assignment {
                 id: id.into(),
@@ -152,6 +153,7 @@ impl Input {
                 destination: self.destination.clone(),
             },
         )?;
+        run.graph = Some(graph::bind()?);
         jeeves_state::workbench::insert_document(conn, id, &serde_json::to_string(&run)?).await?;
         jeeves_state::admission::TaskRunAdmission {
             task_id: id,
@@ -348,7 +350,6 @@ async fn drive(server: &dyn AssistantHost, sink: &dyn EventOutlet, id: &str) -> 
         drop(slot);
         control.lock().await
     } else {
-        run.drive(&journal, &inbox, None, clock).await?;
         held
     };
     if !server
@@ -359,6 +360,7 @@ async fn drive(server: &dyn AssistantHost, sink: &dyn EventOutlet, id: &str) -> 
     {
         return Ok(());
     }
+    graph::drive(&mut run, &journal, &inbox, clock).await?;
     match &run.phase {
         Phase::AwaitingApproval => {
             settlement::check_proposal(&task, &run)?;

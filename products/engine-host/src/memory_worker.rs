@@ -11,7 +11,7 @@ struct RuntimeMemoryMeter {
 
 impl MemoryMeter for RuntimeMemoryMeter {
     fn metered(&self, resolved: &Resolved, purpose: &str, turn_id: &str) -> Resolved {
-        jeeves_runtime::meter::metered(&self.pool, resolved, purpose, turn_id, None, "memory")
+        jeeves_provider::meter::metered(&self.pool, resolved, purpose, turn_id, None, "memory")
     }
 
     fn new_turn_id(&self) -> String {

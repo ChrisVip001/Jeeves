@@ -4,8 +4,8 @@
 
 `jeeves app-server` 在 stdin/stdout 上说**换行分隔的 JSON-RPC 2.0**：一行一个
 请求，应答与通知混序写出（通知先于应答）。所有类型定义在
-`protocol/src/protocol/v2.rs` 和 `protocol/src/rpc.rs`，并生成 TypeScript
-（`protocol/schema/typescript/v2/`）。
+`core/protocol/src/protocol/v2.rs` 和 `core/protocol/src/rpc.rs`，并生成 TypeScript
+（`core/protocol/schema/typescript/v2/`）。
 **改协议必须跑 `just write-app-server-schema`。**
 
 ## 方法一览
@@ -57,7 +57,7 @@
 | `session/permission/set` | `SessionPermissionSetParams` → `SessionPermissionResponse` | 人工修改会话策略；`expectedRevision` 必须匹配，提升完全访问须显式确认 |
 | `session/main` | 无 → `SessionNewResponse` | 幂等打开常驻的 `jeeves-main` 会话 |
 | `session/list` | `SessionListParams` → `SessionListResponse` | 唯一公开会话 |
-| `session/get` | `SessionGetParams` → `SessionGetResponse` | 单个会话的元数据，与 `session/list` 共用 [SessionSummary](../protocol/schema/typescript/v2/SessionSummary.ts) |
+| `session/get` | `SessionGetParams` → `SessionGetResponse` | 单个会话的元数据，与 `session/list` 共用 [SessionSummary](../core/protocol/schema/typescript/v2/SessionSummary.ts) |
 | `session/update` | `SessionUpdateParams` → `SessionUpdateResponse` | 改名 / 改工作目录（`null` = 不动，`""` = 清空）。未命名会话在首轮对话后可能得到一个生成的短标题；这里设的名字永远不会被替换 |
 | `session/messages` | `SessionMessagesParams` → `SessionMessagesResponse` | 会话消息按从新到旧分页。任务最新页的可选字段 `activeInputs` 列出尚未归入历史的本轮指令与已接收的补充 |
 | `memory/search` | `MemorySearchParams` → `MemorySearchResponse` | facts + episodes 关键词检索 |
@@ -182,7 +182,7 @@ turnStarted → retry* → textDelta* → toolStarted → toolDelta* → toolCom
 
 ## 客户端
 
-* Rust：`jeeves-client`（`products/client/src/lib.rs`）—— `StdioRuntimeClient::spawn` 以子进程拉起
+* Rust：`jeeves-client`（`core/protocol/client/src/lib.rs`）—— `StdioRuntimeClient::spawn` 以子进程拉起
   `jeeves app-server`，`StdioRuntimeClient::connect_socket` 经 Unix socket 接入正在运行的 Runtime，`HttpRuntimeClient` 连 `jeeves-ops`；通知按判别式 `type` 分发。聊天渠道和终端 CLI 都用它。
 * `jeeves runtime` 监听 `<home>/runtime.sock`（权限 0600，停止时删除），分帧与 stdio 相同。本机可同时连多个客户端；
   每个客户端都收到全部通知，响应沿用各自的请求 id。访问靠文件属主控制，所以不需要 token，所有方法都可调用。

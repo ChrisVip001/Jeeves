@@ -35,8 +35,8 @@ a second engine.
 ## Multi-tenancy
 
 A tenant has one workspace with a Rust Runtime started on demand. The ingress forwards client
-traffic to the [Go unified gateway](../platform/gateway/README.md), which owns user
-accounts, sessions and Runtime routing. The private [Go control plane](../platform/control-plane/README.md)
+traffic to the [Go unified gateway](../products/agent-server/gateway/README.md), which owns user
+accounts, sessions and Runtime routing. The private [Go control plane](../products/agent-server/control-plane/README.md)
 reconciles one Pod and one persistent volume per tenant and meters platform model usage. The
 Runtime retains chat, tasks, checkpoints, memory and outputs in its own `JEEVES_HOME`. A source
 installation runs the same gateway and Runtime on loopback through `just local-up`.
@@ -75,15 +75,15 @@ Cargo, Go and npm use their workspace or module manifests at the repository root
 
 | Source | Responsibility |
 | --- | --- |
-| [platform/gateway/](../platform/gateway/README.md) | Public Go entry for sign-in, account sessions, workspace routing and device pairing. Serves the Web build. |
-| [platform/control-plane/](../platform/control-plane/README.md) | Private Go service for tenant provisioning, resource limits and hosted model metering. |
-| [platform/internal/cloudkit/](../platform/internal/cloudkit) | Shared Go code for HTTP, persistence and Runtime endpoints. |
+| [products/agent-server/gateway/](../products/agent-server/gateway/README.md) | Public Go entry for sign-in, account sessions, workspace routing and device pairing. Serves the Web build. |
+| [products/agent-server/control-plane/](../products/agent-server/control-plane/README.md) | Private Go service for tenant provisioning, resource limits and hosted model metering. |
+| [products/agent-server/cloudkit/](../products/agent-server/cloudkit) | Shared Go code for HTTP, persistence and Runtime endpoints. |
 | [core/](../core) · [execution/](../execution) · [profiles/](../profiles) · [capabilities/](../capabilities) · [products/](../products) | Rust execution engine, persistent state, capability packs, workbench host (`engine-host`), assistant product (`assistant`), JSON-RPC host (`app-server`), private HTTP API (`ops`), CLI and eval runner. |
-| [protocol/](../protocol) | Rust wire types, checked-in JSON Schema and TypeScript bindings, plus shared TypeScript event transport helpers. |
+| [protocol/](../core/protocol) | Rust wire types, checked-in JSON Schema and TypeScript bindings, plus shared TypeScript event transport helpers. |
 | [products/web/](../products/web) · [products/desktop/](../products/desktop) | Browser and iOS PWA workbench, plus the Tauri Mac device app and source-development shell. |
-| [products/client/src/](../products/client/src) | `jeeves-client`: the Rust Runtime RPC clients (HTTP/SSE to `jeeves-ops`, stdio to `jeeves app-server`) shared by the channels and the terminal REPL. |
+| [core/protocol/client/src/](../core/protocol/client/src) | `jeeves-client`: the Rust Runtime RPC clients (HTTP/SSE to `jeeves-ops`, stdio to `jeeves app-server`) shared by the channels and the terminal REPL. |
 | [products/channels/src/](../products/channels/src) | `jeeves-channels`: Feishu and Telegram adapters that drive a Runtime through `jeeves-client`. |
-| [core/device-hosts/browser-worker/](../core/device-hosts/browser-worker) | Task browser worker launched and supervised by the Runtime. |
+| [products/browser-worker/](../products/browser-worker) | Task browser worker launched and supervised by the Runtime. |
 
 Inside `products/app-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` re-exporting the advisory state lock from `jeeves_state::lock`. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in the corresponding Core, execution, or adapter crates; routes parse protocol params, call those modules and wrap the response without holding business state. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
 
@@ -91,22 +91,20 @@ Inside `products/app-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-
 
 The [**Jeeves target architecture**](architecture-target.zh.md) is the design baseline. This page's implementation map and dependency graph describe what exists today rather than redefining that target. The target is one reusable execution foundation, multiple execution modes, composable capabilities, and independent product entry points. Each data scope has its own `JEEVES_HOME`, `state.db`, and executing Runtime. Sharing a Runtime means sharing its implementation, not sharing a process or database across products or tenants.
 
-The following comparison uses the architecture separation branch as its baseline (remote commit `ef49b8a`). Directory layout and interface presence do not establish that the migration is complete.
+The source baseline for milestones M0–M3 is `9fd564d`. Current boundaries are checked from locked Cargo metadata.
 
-| Target | Current implementation | Remaining work |
+| Area | Implemented | Subsequent work |
 | --- | --- | --- |
-| **Core and dependency direction** | The current check prohibits Core and protocol from depending on upper layers. Execution modes, packs, and the profile binding library use Core contracts. This is not the target order inside Core. | Edges such as `harness → runtime` and `tools → memory` point against the target order and require lower-level contracts or narrower ports first. Protocol remains at the repository root, model adapters live in `core/provider`, and security, context, and planning responsibilities span multiple crates. The runner in `evaluation/runner` depends on `app-server`; split the reusable evaluation framework from product integration cases. |
-| **State and data isolation** | Hosted tenants already get separate Runtimes and persistent volumes. Hosts use `jeeves-state` for tasks, runs, approvals, operations, and settlement receipts, with an execution lock per database. | Inventory standalone document execution, capability data, receipts, and materialized files such as documents and memory. Make State Engine ownership and migration boundaries explicit. A separate tenant Runtime does not establish Profile-controlled personal versus tenant-wide memory. |
-| **Security and verification** | Session policy, sandboxing, approvals, and audit are distributed across Runtime, tool code, and hosts. The standalone strategy entry checks the bound tool scope and calls `ToolDispatcher::authorize` before dispatch. General verification and research evidence checks exist. | Consolidate authorization and audit behind `Security::authorize`. Actual grants are the upper bound; a Profile may only constrain them. The standalone entry takes a single `VerifierContract` rather than resolving and composing general and specialist verifiers by Profile ID. |
-| **Runtime, Harness, and Execution** | There are two paths. Personal chat and standalone general work share `Round::execute`. Reconciliation uses `RuntimeEngine::submit/drive`, which pins profile, strategy, packs, verifier, and tool scope, takes proposals from `ExecutionStrategy::plan_step`, and currently supports durable step or tool caps. | Shared task, run, and receipt stores do not imply unified execution semantics. The target Runtime drives `ExecutionMode::advance` and modes call the one-turn Harness through `RunContext`. Today's code-assembled sequence and bounded hybrid investigation lack a data-driven workflow graph, a common step state, and per-node goals, acceptance, and time/token budgets. Personal external actions have not all migrated to Hybrid. |
-| **Capabilities and Profiles** | Research packs pin versions and digests and authorize evidence sources. The reconciliation pack has independent domain verification. `profiles/agent` is a Rust binding prototype. The product supplies already resolved modes, packs, grants, and a verifier. | Introduce the target `capability.toml`, `CapabilityRegistry`, and data-only `profiles/<id>.toml`. Move parsing, strict validation, and binding to Core Config. Add explicit-command precedence, dynamic discovery, and `user > pack > builtin` selection without overriding actual grants. Extract research, coding, computer use, and personal operations as packs. Other industry packs remain reserved. |
-| **Products and independent acceptance** | The reconciliation Agent does not link the existing assistant, `engine-host`, `engine-local`, or `app-server`. The personal chain still contains edges such as `assistant → engine-host / engine-local`, `app-server → assistant / engine-host`, and `cli → app-server`. `AssistantExtension` is still a product extension seam. The Go gateway and control plane remain under `platform/`. | Extract reusable contracts, clients, and runtime ports from product hosts so personal and specialist products compose independently. Consolidate the Agent Server deployment entry against the target and update build, deployment, and checks together. Moving directories alone is not decoupling. |
+| Core | Protocol owns wire fields. Config parses profiles. State owns model usage, authorization, operations and checkpoints. Model, Security, Context and Planner have separate responsibilities. Harness depends on these lower layers. | The remaining physical directory changes and product extraction follow the later milestones. |
+| Execution | Autonomous, Workflow and Hybrid implement Runtime’s advance interface. The personal conversation supplies a Harness turn. Durable graph runs advance one checkpoint at a time and pin the pack, profile, strategy and verifier. | Product-neutral route hosting and full profile-driven assembly extend beyond the current product adapters. |
+| Capabilities | The personal and reconciliation profiles select components from TOML. Reconciliation loads its graphs from the pack. Personal document delivery, email and Feishu each select a Hybrid graph from the profile. They freeze the proposed content and check the receiver after approval and dispatch. | M4 expands profile fields and discovery. M5 extracts the four complete capability packs. |
+| State and products | A scope owns its SQLite database and execution lock. The independent inbox commits received documents separately so recovery can read receiver evidence. The reference product links no personal host. | Deployment, gateway and device acceptance follow the product milestone. |
 
 ### Migration order and acceptance
 
-1. **Pin the execution contracts before moving dependencies.** Define `ExecutionMode`, `RunContext`, Security, Verifier, and state ownership. Preserve the personal main-chat entry and shared Mac Cowork and read-only iOS task views. Keep baseline checks and target constraints distinct; existing edges slated for migration are not target guarantees.
-2. **Unify a real call path.** Connect a personal open-ended task and an independent specialist task to the same Runtime contract, then wire a workflow graph, capability manifest, data-only Profile, and separate verifiers. Exercise the approval, execution, readback, and uncertain-outcome reconciliation path with both a personal external operation and an independent task. Recovery must not replay an external write.
-3. **Close gaps with build and behavior evidence.** The independent specialist Agent must keep existing product hosts out of its dependency graph, build on its own, and run across processes. Verify that Workflow makes no model call, Hybrid constrains its agent step's tools and budget, scopes do not share state, and checkpoint recovery does not replay confirmed operations. The existing reconciliation reference was built and exercised across processes, but it used a scripted model; this is not acceptance of the complete target, live-model quality, or all production paths.
+M0–M3 establish the shared Runtime, three execution modes and durable approval and readback paths. The reference product exercises both branches of each mode in separate processes. Its opt-in live Hybrid test records provider usage and checks one received artifact. The personal host exercises conversation follow-ups and approved document, email and Feishu delivery with controlled receivers.
+
+M4–M7 cover the full profile and skill model, the four complete capability packs, independent product packaging, hosted routing and device acceptance.
 
 ## Crate dependency graph
 
@@ -116,37 +114,40 @@ The arrows show direct production dependencies within the workspace. Names omit 
 ```text
 kernel               → ∅
 protocol-noop-macros → ∅
-settings             → ∅
 workspace            → ∅
-config               → settings
-profiles             → kernel
-protocol             → protocol-noop-macros, settings
+protocol             → protocol-noop-macros
 reconciliation       → kernel
 state                → kernel, workspace
-strategies           → kernel
 client               → protocol
-provider             → config, kernel, protocol
-channels             → client, config, protocol
-loop                 → kernel, provider, workspace
-memory               → config, protocol, provider, state
+config               → kernel, protocol
+security             → protocol, state
+channels             → client, protocol, state
+provider             → config, kernel, protocol, state
+context              → config, protocol, provider
+loop                 → config, kernel, provider, workspace
+planner              → provider
 tool-api             → kernel, protocol, provider, state, workspace
-connector            → config, protocol, state, tool-api
+connector            → config, kernel, protocol, state, tool-api
 device-hosts         → config, protocol, provider, state, tool-api
 hooks                → tool-api
-tools                → kernel, memory, protocol, provider, state, tool-api, workspace
+memory               → config, protocol, provider, state, tool-api
+tools                → kernel, protocol, provider, state, tool-api, workspace
 mcp                  → config, connector, protocol, state, tool-api, workspace
+personal-ops         → kernel, memory, state, tool-api
 verification         → kernel, protocol, state, tools, workspace
+harness              → config, context, hooks, kernel, loop, planner, protocol, provider, state, tools, verification
 ops                  → channels, client, config, connector, mcp, memory, protocol
 packs                → verification
 research-pack        → kernel, protocol, state, tool-api, verification, workspace
-runtime              → config, kernel, loop, memory, protocol, provider, state, tools, verification, workspace
-harness              → config, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
-reconciliation-agent → kernel, profiles, provider, reconciliation, runtime, strategies
-autonomous           → config, harness, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
-engine-local         → config, harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
-engine-host          → autonomous, config, connector, device-hosts, harness, hooks, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
-assistant            → autonomous, config, connector, engine-host, engine-local, kernel, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
-app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, state
+runtime              → config, context, harness, hooks, kernel, loop, memory, protocol, provider, security, state, tools, verification, workspace
+exec-autonomous      → config, context, harness, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
+exec-hybrid          → kernel, runtime
+exec-workflow        → kernel, runtime
+engine-host          → config, connector, context, device-hosts, exec-autonomous, exec-hybrid, exec-workflow, harness, hooks, kernel, loop, mcp, memory, personal-ops, protocol, provider, runtime, state, tools, verification, workspace
+engine-local         → config, exec-autonomous (optional), harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state, tools (optional), verification (optional)
+reconciliation-agent → config, exec-autonomous, exec-hybrid, exec-workflow, kernel, provider, reconciliation, runtime
+assistant            → config, connector, engine-host, engine-local, exec-autonomous, exec-hybrid, exec-workflow, kernel, loop, mcp, memory, packs, personal-ops, protocol, provider, research-pack, runtime, state, tools, verification, workspace
+app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, runtime, state
 eval-runner          → app-server, config, protocol, provider, state, tools
 cli                  → app-server, client, config, connector, engine-local, eval-runner, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
@@ -176,9 +177,9 @@ The reasoning loop receives a turn-scoped operation gateway with tool schemas, r
 
 The document pack selects a single-file contract and verifies the proposed bytes before human review. The host independently reads and checks the received workspace file.
 
-The public research pack owns question parsing, observed page bodies, citation validation and report rendering. The shared ReAct adapter opens its registered procedure for both hosts. Quick replies use an in-memory session. Durable reports keep evidence per Run, with an explicit parent link for a requested continuation of incomplete work. The loop exposes observation and output controls to its caller. [Registered procedure](../capabilities/research-pack/src/public_research.rs) · [Run evidence schema](../core/state/migrations/0001_init.sql)
+The public research pack owns question parsing, observed page bodies, citation validation and report rendering. The shared ReAct adapter opens its registered procedure for both hosts. Quick replies use an in-memory session. Durable reports keep evidence per Run, with an explicit parent link for a requested continuation of incomplete work. The loop exposes observation and output controls to its caller. [Registered procedure](../capabilities/deep-research/src/public_research.rs) · [Run evidence schema](../core/state/migrations/0001_init.sql)
 
-For registered research procedures, the shared ReAct adapter resolves a versioned declaration, binds its digest at admission, and projects only its owner-authorized source calls. The shared task driver checks mapped evidence against Run operations before final delivery. Topic-specific rules and source mappings live in the installed declaration. [Pack registration](../capabilities/research-pack/src/capability_pack.rs) · [Evidence verification](../capabilities/research-pack/src/evidence_scope.rs)
+For registered research procedures, the shared ReAct adapter resolves a versioned declaration, binds its digest at admission, and projects only its owner-authorized source calls. The shared task driver checks mapped evidence against Run operations before final delivery. Topic-specific rules and source mappings live in the installed declaration. [Pack registration](../capabilities/deep-research/src/capability_pack.rs) · [Evidence verification](../capabilities/deep-research/src/evidence_scope.rs)
 
 Dependencies point one way and never cycle. `jeeves-eval-runner` drives the core through the same
 public API (`Server`, `run_turn`, `install_provider`) as every client: whatever an eval can
@@ -338,7 +339,7 @@ Protocol details: [protocol.md](protocol.md#main-human-interaction).
 ### Evaluation (jeeves-eval-runner)
 
 Deterministic evals drive the same `run_turn` in-process with a scripted model: offline, 0/1,
-reproducible, scenarios in `evaluation/evals/deterministic/*.jsonl`. **Every applicable case outside a declared known gap must pass**
+reproducible, scenarios in `evals/deterministic/*.jsonl`. **Every applicable case outside a declared known gap must pass**
 (the exit code of `jeeves eval`). A broken case setup fails the gate even when marked as a known gap. Report storage is best effort. The judge has a real model answer and a cheaper model grade
 0-10 against a rubric; scores are reported and never block a release. Reports land in
 `eval_report.json`, history appends to `eval_runs.jsonl`.

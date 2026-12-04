@@ -90,7 +90,8 @@ pub struct Job {
 /// Collects jobs from skills and the `schedule_jobs` table. A table that cannot be read is
 /// reported and stops admission for this tick.
 pub async fn load_jobs(home: &Path, pool: &sqlx::SqlitePool) -> Vec<Job> {
-    let (declarations, diagnostics) = jeeves_tools::schedules::declarations(home, pool).await;
+    let (declarations, diagnostics) =
+        jeeves_personal_ops::schedules::declarations(home, pool).await;
     for message in diagnostics {
         eprintln!("(jeeves) {message}");
     }

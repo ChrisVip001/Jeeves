@@ -613,7 +613,7 @@ async fn recovered_goal_uses_the_shared_driver_until_satisfied() {
     jeeves_harness::planning::record(
         &server.engine.steps,
         "resume-goal",
-        &jeeves_harness::plan::Plan {
+        &jeeves_harness::planning::Plan {
             version: 2,
             steps: vec!["Use the restored evidence ledger".into()],
         },

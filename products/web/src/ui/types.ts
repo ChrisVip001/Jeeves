@@ -1,5 +1,5 @@
-import type * as V2 from "../../../../protocol/schema/typescript/v2/index";
-export type { ModelInfo } from "../../../../protocol/schema/typescript/v2/index";
+import type * as V2 from "../../../../core/protocol/schema/typescript/v2/index";
+export type { ModelInfo } from "../../../../core/protocol/schema/typescript/v2/index";
 export interface LarkConfig {
   enabled: boolean;
   appId: string;
@@ -62,4 +62,4 @@ export type {
   CheckView,
   PermissionMode,
   SessionPermissionResponse,
-} from "../../../../protocol/schema/typescript/v2/index";
+} from "../../../../core/protocol/schema/typescript/v2/index";

@@ -1,7 +1,7 @@
 //! Workbench facade over the shared checkpoint recovery engine.
 use jeeves_runtime::events::EventOutlet;
 
-pub use jeeves_autonomous::resume::{reconcile, resume_turn};
+pub use jeeves_exec_autonomous::resume::{reconcile, resume_turn};
 
 #[cfg(test)]
 pub use jeeves_runtime::resume_timing::{age_minutes, humanize};

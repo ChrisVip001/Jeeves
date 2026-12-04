@@ -107,9 +107,14 @@ class Provider(BaseHTTPRequestHandler):
                 self.chunk({}, 'tool_calls')
             elif approval_review:
                 self.chunk({'content': 'Fixture review complete.'}, 'stop')
-            elif 'custom-connector-fixture' in user and not tool_result:
+            elif 'custom-connector-fixture' in user and (
+                not tool_result or messages[-1].get('tool_call_id') == 'fixture-discover-custom'
+            ):
                 if any(t['function']['name'] == 'custom_commit' for t in body.get('tools', [])):
                     self.chunk({'tool_calls': [{'index': 0, 'id': 'fixture-custom', 'type': 'function', 'function': {'name': 'custom_commit', 'arguments': '{"value":"synthetic"}'}}]})
+                    self.chunk({}, 'tool_calls')
+                elif not tool_result and any(t['function']['name'] == 'find_tools' for t in body.get('tools', [])):
+                    self.chunk({'tool_calls': [{'index': 0, 'id': 'fixture-discover-custom', 'type': 'function', 'function': {'name': 'find_tools', 'arguments': '{"query":"custom_commit"}'}}]})
                     self.chunk({}, 'tool_calls')
                 else:
                     self.chunk({'content': 'Custom tool unavailable.'}, 'stop')

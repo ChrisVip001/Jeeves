@@ -1,40 +1,43 @@
 [workspace]
 resolver = "2"
 members = [
-    "protocol",
-    "protocol/noop-macros",
-    "protocol/settings",
+    "core/protocol",
+    "core/protocol/noop-macros",
     "core/kernel",
     "core/loop",
-    "core/verification",
+    "core/verify",
     "core/runtime",
+    "core/security",
+    "core/context",
+    "core/planner",
     "core/harness",
     "core/config",
     "core/workspace",
     "core/state",
-    "core/provider",
+    "core/model",
     "core/memory",
     "core/hooks",
     "core/tool-api",
     "core/tools",
     "core/mcp",
-    "core/connector",
-    "core/device-hosts",
-    "execution/strategies",
+    "core/connectors",
+    "capabilities/computer-use",
+    "execution/workflow",
+    "execution/hybrid",
     "execution/autonomous",
-    "profiles/agent",
-    "capabilities/reconciliation",
-    "products/reconciliation-agent",
+    "examples/reconciliation",
+    "examples/reconciliation-agent",
+    "capabilities/personal-ops",
     "capabilities/packs",
-    "capabilities/research-pack",
+    "capabilities/deep-research",
     "products/engine-host",
     "products/assistant",
     "products/ops",
-    "products/client",
+    "core/protocol/client",
     "products/channels",
     "products/engine-local",
     "products/app-server",
-    "evaluation/runner",
+    "products/cli/eval-driver",
     "products/cli",
 ]
 
@@ -81,39 +84,42 @@ tiktoken-rs = { version = "0.12", default-features = false }
 
 # Outside test builds `#[derive(TS)]` / `#[derive(JsonSchema)]` become empty macros, so the
 # protocol crate need not carry ts-rs / schemars into the shipped binary.
-jeeves-protocol-noop-macros = { path = "protocol/noop-macros" }
-jeeves-settings = { path = "protocol/settings" }
-jeeves-protocol = { path = "protocol" }
+jeeves-protocol-noop-macros = { path = "core/protocol/noop-macros" }
+jeeves-protocol = { path = "core/protocol" }
 jeeves-kernel = { path = "core/kernel" }
 jeeves-loop = { path = "core/loop" }
-jeeves-verification = { path = "core/verification" }
+jeeves-verification = { path = "core/verify" }
 jeeves-runtime = { path = "core/runtime" }
+jeeves-security = { path = "core/security" }
+jeeves-context = { path = "core/context" }
+jeeves-planner = { path = "core/planner" }
 jeeves-harness = { path = "core/harness" }
 jeeves-config = { path = "core/config" }
 jeeves-workspace = { path = "core/workspace" }
 jeeves-state = { path = "core/state" }
-jeeves-provider = { path = "core/provider" }
+jeeves-provider = { path = "core/model" }
 jeeves-memory = { path = "core/memory" }
 jeeves-hooks = { path = "core/hooks" }
 jeeves-tool-api = { path = "core/tool-api" }
 jeeves-tools = { path = "core/tools" }
 jeeves-mcp = { path = "core/mcp" }
-jeeves-connector = { path = "core/connector" }
+jeeves-connector = { path = "core/connectors" }
 jeeves-channels = { path = "products/channels" }
-jeeves-client = { path = "products/client" }
-jeeves-device-hosts = { path = "core/device-hosts" }
-jeeves-autonomous = { path = "execution/autonomous" }
-jeeves-strategies = { path = "execution/strategies" }
-jeeves-profiles = { path = "profiles/agent" }
-jeeves-reconciliation = { path = "capabilities/reconciliation" }
+jeeves-client = { path = "core/protocol/client" }
+jeeves-device-hosts = { path = "capabilities/computer-use" }
+jeeves-exec-autonomous = { path = "execution/autonomous" }
+jeeves-exec-workflow = { path = "execution/workflow" }
+jeeves-exec-hybrid = { path = "execution/hybrid" }
+jeeves-reconciliation = { path = "examples/reconciliation" }
+jeeves-personal-ops = { path = "capabilities/personal-ops" }
 jeeves-packs = { path = "capabilities/packs" }
-jeeves-research-pack = { path = "capabilities/research-pack" }
+jeeves-research-pack = { path = "capabilities/deep-research" }
 jeeves-engine-host = { path = "products/engine-host" }
 jeeves-assistant = { path = "products/assistant" }
 jeeves-ops = { path = "products/ops" }
 jeeves-engine-local = { path = "products/engine-local" }
 jeeves-app-server = { path = "products/app-server" }
-jeeves-eval-runner = { path = "evaluation/runner" }
+jeeves-eval-runner = { path = "products/cli/eval-driver" }
 
 # HTTP client: it only ever talks to LLM APIs. rustls rather than native-tls, which drops the
 # system OpenSSL build dependency. Keep bundled and platform trust roots so the runtime can use

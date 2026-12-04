@@ -25,8 +25,8 @@
 ## 多租户
 
 每个租户有一个工作区，按需启动 Rust Runtime。云入口将请求交给
-[Go 统一网关](../platform/gateway/README.zh.md)，由网关处理用户账号、会话和 Runtime 路由。
-私网中的 [Go 控制面](../platform/control-plane/README.zh.md)为每个租户协调一个 Pod 和一块持久卷，并计量平台模型用量。
+[Go 统一网关](../products/agent-server/gateway/README.zh.md)，由网关处理用户账号、会话和 Runtime 路由。
+私网中的 [Go 控制面](../products/agent-server/control-plane/README.zh.md)为每个租户协调一个 Pod 和一块持久卷，并计量平台模型用量。
 聊天、事项、检查点、记忆和交付留在 Runtime 的 `JEEVES_HOME`。源码个人部署可通过 `just local-up`
 在回环地址运行相同的网关和 Runtime。
 
@@ -62,15 +62,15 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 
 | 源码目录 | 职责 |
 | --- | --- |
-| [platform/gateway/](../platform/gateway/README.zh.md) | Go 统一入口，负责登录、账号会话、工作区路由和设备配对，并提供 Web 构建产物。 |
-| [platform/control-plane/](../platform/control-plane/README.zh.md) | 私网 Go 服务，负责租户实例、资源限制和托管模型计量。 |
-| [platform/internal/cloudkit/](../platform/internal/cloudkit) | Go 服务共用的 HTTP、存储和 Runtime 端点代码。 |
+| [products/agent-server/gateway/](../products/agent-server/gateway/README.zh.md) | Go 统一入口，负责登录、账号会话、工作区路由和设备配对，并提供 Web 构建产物。 |
+| [products/agent-server/control-plane/](../products/agent-server/control-plane/README.zh.md) | 私网 Go 服务，负责租户实例、资源限制和托管模型计量。 |
+| [products/agent-server/cloudkit/](../products/agent-server/cloudkit) | Go 服务共用的 HTTP、存储和 Runtime 端点代码。 |
 | [core/](../core) · [execution/](../execution) · [profiles/](../profiles) · [capabilities/](../capabilities) · [products/](../products) | Rust 执行引擎、持久状态、能力包、工作台宿主（`engine-host`）、助手产品（`assistant`）、JSON-RPC 宿主（`app-server`）、私网 HTTP API（`ops`）、CLI 和评测运行器。 |
-| [protocol/](../protocol) | Rust 协议类型、入库的 JSON Schema 和 TypeScript 绑定，以及共用的 TS 事件传输辅助代码。 |
+| [protocol/](../core/protocol) | Rust 协议类型、入库的 JSON Schema 和 TypeScript 绑定，以及共用的 TS 事件传输辅助代码。 |
 | [products/web/](../products/web) · [products/desktop/](../products/desktop) | 浏览器与 iOS PWA 工作台，以及 Tauri Mac 设备客户端和源码开发外壳。 |
-| [products/client/src/](../products/client/src) | `jeeves-client`：Rust 版 Runtime RPC 客户端（HTTP/SSE 连 `jeeves-ops`，stdio 连 `jeeves app-server`），由渠道和终端 REPL 共用。 |
+| [core/protocol/client/src/](../core/protocol/client/src) | `jeeves-client`：Rust 版 Runtime RPC 客户端（HTTP/SSE 连 `jeeves-ops`，stdio 连 `jeeves app-server`），由渠道和终端 REPL 共用。 |
 | [products/channels/src/](../products/channels/src) | `jeeves-channels`：飞书、Telegram 适配器，经 `jeeves-client` 驱动 Runtime。 |
-| [core/device-hosts/browser-worker/](../core/device-hosts/browser-worker) | 由 Runtime 启动和管理的任务浏览器执行器。 |
+| [products/browser-worker/](../products/browser-worker) | 由 Runtime 启动和管理的任务浏览器执行器。 |
 
 `products/app-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 重导出 `jeeves_state::lock` 中 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余由相应的 Core、执行或适配 crate 提供；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
 
@@ -78,22 +78,20 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 
 [**Jeeves 目标架构**](architecture-target.zh.md)是设计基准。本页的模块图和依赖图描述现有实现，不应反过来定义目标。目标是一套执行底座、多个执行模式、可组合的能力包和独立的产品入口。每个数据域（scope）拥有独立的 `JEEVES_HOME`、`state.db` 和执行 Runtime。共享 Runtime 指复用实现，不是多个产品、多个租户共用进程或数据库。
 
-下表以架构拆分分支的实现为基线（远程提交 `ef49b8a`）。目录拆分或接口存在不等于已经迁移。
+下表以架构拆分分支的实现为基线（远程提交 `9fd564d`）。目录拆分或接口存在不等于已经迁移。
 
-| 目标 | 当前做到哪一步 | 还要对齐的内容 |
+| 范围 | 当前实现 | 后续工作 |
 | --- | --- | --- |
-| **Core 与依赖方向** | 当前检查禁止 Core 与公共协议反向依赖上层，执行模式、能力包和 Profile 绑定代码只依赖 Core 契约。但这不等于已满足目标的 Core 内部顺序。 | 例如 `harness → runtime`、`tools → memory` 与目标顺序相反。应先拆出更底层的契约和窄端口，再反转依赖。Protocol 仍在仓库顶层，模型在 `core/provider`，安全、上下文、Planner 等仍分散在多个 crate 中。评测器在 `evaluation/runner`，目前依赖 `app-server`，需把通用评测框架与产品集成用例拆开。 |
-| **State 与数据隔离** | 托管部署已按租户提供独立 Runtime 和持久卷。现有宿主用 `jeeves-state` 保存任务、运行、审批、操作和结算回执，并对同一数据库加执行锁。 | 盘点独立文档执行、能力数据、回执和文档、记忆等落盘路径，明确 State Engine 的权威记录和迁移边界。不能把已有单租户运行推断为 Profile 支持个人/租户两级记忆。该能力尚未闭环。 |
-| **Security 与 Verification** | 现有会话权限、沙箱、审批和审计分散在 Runtime、工具及宿主。独立策略入口在派发前检查绑定的工具范围，并经 `ToolDispatcher::authorize` 授权。通用验证与研究证据检查已有实现。 | 收敛到统一的 `Security::authorize` 和审计入口，以真实授权为上限，Profile 只能收紧范围。独立入口使用单个 `VerifierContract`，尚不是按 Profile ID 组合通用及领域验证器的机制。 |
-| **Runtime、Harness 与 Execution** | 当前有两条入口。个人聊天与独立通用任务复用 `Round::execute`，对账 Agent 走 `RuntimeEngine::submit/drive`。后者固定 Profile、策略、能力包、验证器及工具范围，由 `ExecutionStrategy::plan_step` 提议下一步，现阶段支持持久化的步数或工具调用上限。 | 两条路径共用部分任务、运行和回执存储，不等于已经统一运行语义。目标是由 Runtime 统一驱动 `ExecutionMode::advance`，模式经 `RunContext` 调用单回合 Harness。现有流程是代码组装的顺序节点，Hybrid 可走受限调查分支，仍缺数据化有向图、统一步骤状态和节点级目标、验收、时间/令牌预算。个人外部操作也尚未全部迁入 Hybrid。 |
-| **Capabilities 与 Profiles** | 研究包已有版本与摘要绑定、证据授权；对账包实现了独立领域验证。`profiles/agent` 是 Rust 绑定原型，产品传入已经解析的模式、能力包、授权和验证器。 | 目标是 `capability.toml`、`CapabilityRegistry` 和纯数据的 `profiles/<id>.toml`。把解析、严格校验和绑定移到 Core Config，补齐显式命令优先、动态发现、`user > pack > builtin` 加载规则。覆盖只能替换获准的实现或配置，不得扩大已授权范围。按研究、编码、计算机操作、个人运维提取能力，其他行业包仍为预留。 |
-| **Products 与独立验收** | 独立对账 Agent 不链接现有个人助理、`engine-host`、`engine-local` 或 `app-server`。个人链路仍有 `assistant → engine-host / engine-local`、`app-server → assistant / engine-host`、`cli → app-server` 等依赖，`AssistantExtension` 仍是该产品的挂载接口。Go 网关和控制面仍在 `platform/`。 | 将公共契约、客户端和运行端口从产品宿主中提取出来，让个人与专业 Agent 各自完成装配，不需要借用另一个产品。按目标收拢 Agent Server 的部署入口，迁路径时同步更新构建、部署和检查，不用改目录名代替解耦。 |
+| Core | Protocol 管线类型，Config 解析 Profile，State 管理模型计量、授权审计、操作与检查点。模型适配、安全、上下文和规划各有归属，Harness 依赖下层。 | 其余物理目录调整和产品拆分随后续阶段落地。 |
+| 执行 | Autonomous、Workflow、Hybrid 进入 Runtime 的 advance 接口。个人主聊传入完整 Harness Turn。持久图逐节点推进，绑定能力包、Profile、策略及验证器。 | 通用路由宿主和完整 Profile 装配还涉及产品适配层。 |
+| 能力 | 个人和对账 Profile 由 TOML 选择组件。对账从包中加载图。个人文档、邮件和飞书按 Profile 选择 Hybrid 图，冻结内容并在批准、执行后核对接收方证据。 | M4 扩展 Profile 字段与发现，M5 整理四个完整能力包。 |
+| 状态与产品 | 数据作用域有独立 SQLite 与执行锁。独立收件箱自行提交交付，恢复可回读接收方证据。对账产品的构建依赖中没有个人宿主。 | 部署、网关和设备验收随产品阶段完成。 |
 
 ### 迁移顺序与验收
 
-1. **先锁定运行契约，再调依赖。** 明确 `ExecutionMode`、`RunContext`、Security、Verifier 和状态归属。保持个人聊天入口，以及 iOS 任务只读与 Mac Cowork 共用任务内容。把当前边界测试与目标约束分开，待迁移的依赖不得被描述为已有保证。
-2. **统一一条实际调用链。** 将个人开放任务与独立专业任务接到同一个 Runtime 契约上，再把工作流图、能力 manifest、纯数据 Profile 和单独的验证器接入。以个人外部操作与一个独立任务一起验收审批、执行、回读及结果未知时的核对，不允许因恢复而重跑外部写入。
-3. **用编译和行为关闭差距。** 独立专业 Agent 的依赖树不得出现既有产品宿主，并要完成独立编译和跨进程运行。验收 Workflow 不调用模型、Hybrid 只给 Agent 步骤开放获准工具与预算、不同 scope 不共享状态、检查点恢复不重放已经确认的操作。当前对账样例已有编译和跨进程验证，但模型节点用的是脚本模型，不能视为目标架构、真实模型质量或全部生产链路已经验收。
+M0–M3 建立了共享 Runtime、三种模式以及持久化审批和回读流程。对账产品用独立进程验证各模式的两个分支，另有可选的真实模型 Hybrid 用例记录用量并核对唯一产物。个人宿主验证原事项追问，并通过可控接收端验证批准后的文档、邮件和飞书投递。
+
+M4–M7 负责完整 Profile 与 Skill 规则、四个完整能力包、产品独立打包、托管路由及设备验收。
 
 ## crate 依赖图
 
@@ -103,37 +101,40 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 ```text
 kernel               → ∅
 protocol-noop-macros → ∅
-settings             → ∅
 workspace            → ∅
-config               → settings
-profiles             → kernel
-protocol             → protocol-noop-macros, settings
+protocol             → protocol-noop-macros
 reconciliation       → kernel
 state                → kernel, workspace
-strategies           → kernel
 client               → protocol
-provider             → config, kernel, protocol
-channels             → client, config, protocol
-loop                 → kernel, provider, workspace
-memory               → config, protocol, provider, state
+config               → kernel, protocol
+security             → protocol, state
+channels             → client, protocol, state
+provider             → config, kernel, protocol, state
+context              → config, protocol, provider
+loop                 → config, kernel, provider, workspace
+planner              → provider
 tool-api             → kernel, protocol, provider, state, workspace
-connector            → config, protocol, state, tool-api
+connector            → config, kernel, protocol, state, tool-api
 device-hosts         → config, protocol, provider, state, tool-api
 hooks                → tool-api
-tools                → kernel, memory, protocol, provider, state, tool-api, workspace
+memory               → config, protocol, provider, state, tool-api
+tools                → kernel, protocol, provider, state, tool-api, workspace
 mcp                  → config, connector, protocol, state, tool-api, workspace
+personal-ops         → kernel, memory, state, tool-api
 verification         → kernel, protocol, state, tools, workspace
+harness              → config, context, hooks, kernel, loop, planner, protocol, provider, state, tools, verification
 ops                  → channels, client, config, connector, mcp, memory, protocol
 packs                → verification
 research-pack        → kernel, protocol, state, tool-api, verification, workspace
-runtime              → config, kernel, loop, memory, protocol, provider, state, tools, verification, workspace
-harness              → config, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
-reconciliation-agent → kernel, profiles, provider, reconciliation, runtime, strategies
-autonomous           → config, harness, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
-engine-local         → config, harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
-engine-host          → autonomous, config, connector, device-hosts, harness, hooks, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
-assistant            → autonomous, config, connector, engine-host, engine-local, kernel, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
-app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, state
+runtime              → config, context, harness, hooks, kernel, loop, memory, protocol, provider, security, state, tools, verification, workspace
+exec-autonomous      → config, context, harness, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
+exec-hybrid          → kernel, runtime
+exec-workflow        → kernel, runtime
+engine-host          → config, connector, context, device-hosts, exec-autonomous, exec-hybrid, exec-workflow, harness, hooks, kernel, loop, mcp, memory, personal-ops, protocol, provider, runtime, state, tools, verification, workspace
+engine-local         → config, exec-autonomous (optional), harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state, tools (optional), verification (optional)
+reconciliation-agent → config, exec-autonomous, exec-hybrid, exec-workflow, kernel, provider, reconciliation, runtime
+assistant            → config, connector, engine-host, engine-local, exec-autonomous, exec-hybrid, exec-workflow, kernel, loop, mcp, memory, packs, personal-ops, protocol, provider, research-pack, runtime, state, tools, verification, workspace
+app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, runtime, state
 eval-runner          → app-server, config, protocol, provider, state, tools
 cli                  → app-server, client, config, connector, engine-local, eval-runner, mcp, memory, ops, protocol, provider, state, tools, workspace
 ```
@@ -149,9 +150,9 @@ cli                  → app-server, client, config, connector, engine-local, ev
 
 文档能力包选择单文件验收契约，并在人工审批前校验正文。收件后宿主独立读回工作区文件并执行验收。
 
-公共研究包负责解析问题、记录网页正文、校验引文并生成报告。工作台与独立程序通过共享 ReAct 适配器打开已注册的流程。快速答复使用内存会话，长期任务按 Run 保存证据，只有明确续办未完成的研究才会关联上一次运行。执行循环向调用方提供观察记录和输出控制。[注册流程](../capabilities/research-pack/src/public_research.rs) · [运行证据表结构](../core/state/migrations/0001_init.sql)
+公共研究包负责解析问题、记录网页正文、校验引文并生成报告。工作台与独立程序通过共享 ReAct 适配器打开已注册的流程。快速答复使用内存会话，长期任务按 Run 保存证据，只有明确续办未完成的研究才会关联上一次运行。执行循环向调用方提供观察记录和输出控制。[注册流程](../capabilities/deep-research/src/public_research.rs) · [运行证据表结构](../core/state/migrations/0001_init.sql)
 
-对于注册的研究流程，共享 ReAct 适配器在准入时解析版本声明、绑定摘要，只向模型提供用户授权且由声明映射的调用。共享任务驱动在交付前按原 Run 的操作记录核实映射来源。各主题的规则与来源映射保存在已安装的声明中。[能力包注册](../capabilities/research-pack/src/capability_pack.rs) · [来源核验](../capabilities/research-pack/src/evidence_scope.rs)
+对于注册的研究流程，共享 ReAct 适配器在准入时解析版本声明、绑定摘要，只向模型提供用户授权且由声明映射的调用。共享任务驱动在交付前按原 Run 的操作记录核实映射来源。各主题的规则与来源映射保存在已安装的声明中。[能力包注册](../capabilities/deep-research/src/capability_pack.rs) · [来源核验](../capabilities/deep-research/src/evidence_scope.rs)
 
 工作台在任务准入时固定该次运行的执行策略。工作台的两类策略在同一事务里写入任务、运行、开始事件和各自的检查点。启动恢复从同一份数据库快照选取工作，主聊天和协议审批均按运行记录找到执行方。通用 ReAct 工具调用和审阅后交付都经过 Engine 的派发准入和结果确认。通用工具逐项保存观察结果，审阅交付保留获准的内容和收件方证据。两类任务在同一事务中结算任务、运行事件和所有者回执，提交后再唤醒依赖任务。
 
@@ -293,7 +294,7 @@ Web、Mac 开发外壳和已连接的聊天渠道使用常驻的 `jeeves-main` �
 ### 评测（jeeves-eval-runner）
 
 确定性评测在进程内用脚本化模型驱动同一个 `run_turn`：离线、0/1、可复现，场景在
-`evaluation/evals/deterministic/*.jsonl`。**除已声明的已知缺口，所有适用用例都必须通过**（`jeeves eval` 的退出码）。即使用例标记了已知缺口，准备或执行出错仍会导致门禁失败。报告写盘失败会输出提示。judge 让真模型
+`evals/deterministic/*.jsonl`。**除已声明的已知缺口，所有适用用例都必须通过**（`jeeves eval` 的退出码）。即使用例标记了已知缺口，准备或执行出错仍会导致门禁失败。报告写盘失败会输出提示。judge 让真模型
 作答、由更便宜的模型按评分细则打 0-10 分；分数只报告，不阻塞发布。报告落在
 `eval_report.json`，历史追加到 `eval_runs.jsonl`。
 

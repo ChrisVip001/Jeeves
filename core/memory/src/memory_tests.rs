@@ -332,7 +332,7 @@ fn ordinary_requests_offer_skill_metadata_and_only_explicit_selection_injects_st
     let home = tempfile::tempdir().unwrap();
     seed_default_skills(home.path());
     let loader = SkillLoader::for_home(home.path());
-    let bug = include_str!("../../../evaluation/cross-agent/tasks/cross-module-bug/prompt.md");
+    let bug = include_str!("../../../evals/cross-agent/tasks/cross-module-bug/prompt.md");
     for request in [
         bug,
         "The document lists decisions, open questions, duplicates and old installers. Fix the parser.",

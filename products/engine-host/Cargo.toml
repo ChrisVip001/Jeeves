@@ -10,6 +10,10 @@ description = "Generic headless engine host, JSON-RPC workbench state, edge host
 test-support = []
 
 [dependencies]
+jeeves-exec-hybrid.workspace = true
+jeeves-exec-workflow.workspace = true
+jeeves-personal-ops.workspace = true
+jeeves-context.workspace = true
 anyhow.workspace = true
 base64 = "0.22"
 chrono.workspace = true
@@ -22,7 +26,7 @@ jeeves-connector.workspace = true
 jeeves-device-hosts.workspace = true
 jeeves-hooks.workspace = true
 jeeves-kernel.workspace = true
-jeeves-autonomous.workspace = true
+jeeves-exec-autonomous.workspace = true
 jeeves-harness.workspace = true
 jeeves-loop.workspace = true
 jeeves-mcp.workspace = true

@@ -1,6 +1,6 @@
 import { reactive } from "vue";
 import { errorText } from "../api.ts";
-import type * as V2 from "../../../../protocol/schema/typescript/v2/index";
+import type * as V2 from "../../../../core/protocol/schema/typescript/v2/index";
 export interface BrowserActions {
   list(sessionId: string): Promise<V2.BrowserListResponse>;
   start(params: V2.BrowserStartParams): Promise<V2.BrowserSessionView>;

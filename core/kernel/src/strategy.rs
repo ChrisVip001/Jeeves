@@ -20,6 +20,7 @@ pub struct StrategyInput {
     pub step_seq: i64,
     pub checkpoint: Option<CheckpointEnvelope>,
     pub observations: Vec<Observation>,
+    pub verification: Option<VerificationVerdict>,
     pub available_packs: Vec<String>,
     pub approved_operation: Option<String>,
     pub external_input: Option<serde_json::Value>,
@@ -35,6 +36,7 @@ pub enum StrategyDecision {
         checkpoint: CheckpointEnvelope,
     },
     AwaitApproval {
+        routes: ApprovalRoutes,
         checkpoint: CheckpointEnvelope,
         operation: Operation,
         reason: String,
@@ -57,9 +59,15 @@ pub enum StrategyDecision {
 }
 
 /// Pluggable execution strategy implemented by every Harness (`ReAct`, `Workflow`, `Hybrid`, ...).
-pub trait ExecutionStrategy: Send + Sync {
+pub trait ModeIdentity: Send + Sync {
     fn kind(&self) -> StrategyKind;
     fn revision(&self) -> String;
+}
+
+pub trait StepPolicy: ModeIdentity {
+    fn needs_verdict(&self, _input: &StrategyInput) -> Result<bool> {
+        Ok(false)
+    }
     fn plan_step(&self, input: &StrategyInput) -> Result<StrategyDecision>;
 }
 
@@ -136,14 +144,15 @@ mod tests {
 
     struct EchoWorkflow;
 
-    impl ExecutionStrategy for EchoWorkflow {
+    impl ModeIdentity for EchoWorkflow {
         fn revision(&self) -> String {
             "echo-v1".into()
         }
         fn kind(&self) -> StrategyKind {
             StrategyKind::Workflow
         }
-
+    }
+    impl StepPolicy for EchoWorkflow {
         fn plan_step(&self, input: &StrategyInput) -> Result<StrategyDecision> {
             let op = Operation {
                 id: "op-1".into(),
@@ -190,6 +199,7 @@ mod tests {
                 goal: task.title.clone(),
                 step_seq: 1,
                 checkpoint: None,
+                verification: None,
                 observations: vec![],
                 available_packs: vec!["custom-pack".into()],
                 approved_operation: None,
@@ -226,8 +236,16 @@ pub struct RunBinding {
     pub max_steps: u32,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalRoutes {
+    pub denied: Option<serde_json::Value>,
+    pub expired: Option<serde_json::Value>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApprovalRequest {
+    pub routes: ApprovalRoutes,
+    pub expires_at_ms: i64,
     pub revision: i64,
     pub operation: Operation,
     pub fingerprint: String,

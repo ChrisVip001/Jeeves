@@ -584,12 +584,7 @@ Runtime 关闭连接并继续按普通回合处理。
 | `base_url` | 飞书自建/私有部署时改这里，默认 `https://open.feishu.cn` |
 | `as` | 飞书发送身份：`app`（默认）或 `user`（需先 `jeeves connector feishu login`） |
 
-人的两个命令（终端直接发不弹审批卡 —— 敲命令的人就是批准人）：
-
-```bash
-jeeves connector list
-jeeves connector feishu --to ou_xxx --text 正文 [--dry-run]
-```
+运行 `jeeves connector list` 可查看配置。在 Jeeves 会话中请求发送消息，核准收件方和正文后，Runtime 会读回并核对远端消息。
 
 模型侧工具是 `feishu_send`，只在连接器启用且白名单非空时注册。
 `connectors.json` 里的未知键会被拒绝（`allow_recipents` 这种笔误不能悄悄变成「谁都不许」）。
@@ -636,7 +631,7 @@ IMAP 和 SMTP 的 TLS 连接校验服务器证书与主机名。TLS 初始化或
 `calendar_list`、`email_read` 声明 `read` 效果，在只读会话和批处理里直接可用。
 `email_read` 使用 `BODY.PEEK[]`，读信不会把邮件标成已读。`email_send` 声明 `send`：
 Standard 会话交给它按收件人发卡，Full Access 也不会跳过这张卡。匹配的作用域授权会被
-消费；人工批准会持久化授权，`once` 在同一操作里立即作废。SMTP 接受即确认回执。明确的 4xx 或 5xx 拒收会记录失败及状态码。
+消费；人工批准会持久化授权，`once` 在同一操作里立即作废。SMTP 接受后，Hybrid 工作流通过 IMAP 回读已发送副本，核对原 Message-ID、发件人、收件人、主题和正文。服务端未提供匹配的副本时，保留原操作等待核对。明确的 4xx 或 5xx 拒收会记录失败及状态码。
 最终回复丢失或不完整时，回执保留为未确认，需先核对再决定是否重发。
 
 连接管理表单每次完整校验并原子保存一个日历或邮件段落，保留其他段落。日历 URL 必须使用 HTTPS，不含内嵌凭据、查询参数或片段。配置带认证的服务根地址（例如 `https://caldav.icloud.com/`）可通过只读 PROPFIND 自动发现主体、日历主页及最多八个日历集合，然后用 REPORT 查询。畸形的发现条目或 REPORT 中的失败条目属于读取错误，不得当作成功的空结果或不完整结果。带认证的 CalDAV 现在只走 OAuth 的 Bearer 令牌；iCloud 只提供 App 专用密码、没有 OAuth，因此不能再作为私有日历接入（公开 `.ics` 订阅仍可用）。`jeeves connector calendar test` 走真实读取路径，仅显示未来七天事件条数。设置页仅允许 TLS 或 STARTTLS 邮件连接。客户端密钥只接受 `env:VAR` 或 `vault:NAME` 引用。邮件白名单为空只允许读取；明确打开真实发送开关后仍需逐次审批。连接器工具在新回合和新启动的子智能体重建，进行中的工具表不变。飞书身份/后台续期配置的变更仍需重启。未声明 effect 的工具一律按 `write` 处理，绝不按 `read` 放行。

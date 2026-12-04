@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chromium } from "../node_modules/playwright/index.mjs";
-import { PROTOCOL_VERSION } from "../protocol/schema/typescript/v2/version.mts";
+import { PROTOCOL_VERSION } from "../core/protocol/schema/typescript/v2/version.mts";
 
 const [workspace, known, corrupt] = process.argv.slice(2);
 const [name, value] = readFileSync(0, "utf8").split("=");

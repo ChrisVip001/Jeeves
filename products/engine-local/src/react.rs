@@ -1,10 +1,10 @@
 //! One provider decision consumes the committed source observation and proposes one action.
 use anyhow::{Context, Result, bail, ensure};
 use jeeves_kernel::workflow::{Action, Decision, Model, ModelDecision, Usage};
+use jeeves_provider::model::LocalProfile;
 use jeeves_provider::{
     ContentBlock, CreateRequest, Message, Resolved, Role, StopReason, ToolSchema,
 };
-use jeeves_runtime::model::LocalProfile;
 use serde_json::{Value, json};
 use std::path::Path;
 

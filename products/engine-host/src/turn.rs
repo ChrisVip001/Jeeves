@@ -1,23 +1,23 @@
 //! Turn lifecycle facade; stages share the same fresh/recovered execution contracts.
 
 pub mod initial {
-    pub use jeeves_autonomous::turn_initial::StartInput;
+    pub use jeeves_exec_autonomous::turn_initial::StartInput;
     #[cfg(test)]
-    pub use jeeves_autonomous::turn_initial::restore;
+    pub use jeeves_exec_autonomous::turn_initial::restore;
 }
 
-pub use jeeves_autonomous::turn_entry::{ConversationTurn, Origin, execute_turn, run_turn};
+pub use jeeves_exec_autonomous::turn_entry::{ConversationTurn, Origin, execute_turn, run_turn};
 #[cfg(test)]
-pub use jeeves_autonomous::turn_lifecycle::fail_turn;
-pub use jeeves_autonomous::turn_lifecycle::{TurnGuard, drain_queue};
+pub use jeeves_exec_autonomous::turn_lifecycle::fail_turn;
+pub use jeeves_exec_autonomous::turn_lifecycle::{TurnGuard, drain_queue};
 pub use jeeves_runtime::turn_chat_operations as operations;
 
 #[cfg(test)]
 pub use context::interruptible;
 pub use context::resolve_turn_cwd;
 pub use context::session_cwd;
-pub use jeeves_autonomous::turn_prompt as prompt;
-pub use jeeves_runtime::meter;
+pub use jeeves_exec_autonomous::turn_prompt as prompt;
+pub use jeeves_provider::meter;
 pub use jeeves_runtime::turn_context as context;
 
 pub use prompt::PromptParts;

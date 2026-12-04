@@ -6,7 +6,7 @@
 （[01-protocol-and-config](01-protocol-and-config.zh.md)）。外壳只负责渲染、传输和原生能力，
 不重新实现智能体行为（[architecture](../architecture.zh.md)）。
 
-目录：`products/cli/`、`products/ops/src/`、`products/web/`、`platform/gateway/`、`products/channels/src/`、`core/device-hosts/browser-worker/`、
+目录：`products/cli/`、`products/ops/src/`、`products/web/`、`products/agent-server/gateway/`、`products/channels/src/`、`products/browser-worker/`、
 `products/desktop/src-tauri/`，以及 `Dockerfile`。
 
 ## 7.1 `jeeves` 二进制
@@ -107,7 +107,7 @@ hook 通过 `sh` 运行，Windows 凭据库无法读回密钥。
 ## 7.5 `@jeeves/client`
 
 Node Runtime 客户端位于 `products/channels/src/`。`protocol.ts` 转出
-`protocol/schema/typescript/v2/` 生成的类型。客户端与 Web 工作台共用 `protocol/typescript/` 下的
+`core/protocol/schema/typescript/v2/` 生成的类型。客户端与 Web 工作台共用 `core/protocol/typescript/` 下的
 SSE 解析器和事项事件游标。
 
 - `JeevesClient` 分配 id，维护以字符串化 id 为键的待决表，把每行解析为通知、错误或响应，传输关闭时拒绝所有待决请求。
@@ -182,7 +182,7 @@ Vue 和 Vite 将工作台及账号页面构建到 `products/web/dist/`。Go 网�
 ## 7.9 任务浏览器 worker
 
 模型看到 `browser_observe`、`browser_act` 和 `browser_batch`（`jeeves-tools/src/browser.rs`，位于注入的 host trait 之后）。所有权、批准的来源、
-进程生命周期和控制代数在 `core/device-hosts/src/browser/`（`api.rs`、`process.rs`、`store.rs`）；`/api/browser*` 路由只做传输，
+进程生命周期和控制代数在 `capabilities/computer-use/src/browser/`（`api.rs`、`process.rs`、`store.rs`）；`/api/browser*` 路由只做传输，
 `browser/start` 只能由人调用。
 
 `@jeeves/browser-worker` 是 Node/Playwright（Chromium）进程，每个会话一个浏览器上下文、一个页面：
@@ -204,4 +204,4 @@ Tauri 开发壳打开 Go 网关，并可按工作区配置启停私网 Runtime�
 
 ## 7.11 容器镜像
 
-根目录的 `Dockerfile` 构建私网 Rust Runtime 和可选渠道适配器。Go 网关镜像携带浏览器资源。部署见[云端部署手册](../../platform/control-plane/README.zh.md)。
+根目录的 `Dockerfile` 构建私网 Rust Runtime 和可选渠道适配器。Go 网关镜像携带浏览器资源。部署见[云端部署手册](../../products/agent-server/control-plane/README.zh.md)。

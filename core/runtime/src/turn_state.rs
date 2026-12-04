@@ -1,4 +1,4 @@
-use crate::settlement::TaskDecision;
+use jeeves_kernel::domain::TaskDecision;
 use jeeves_loop::LoopResult;
 use jeeves_provider::Resolved;
 

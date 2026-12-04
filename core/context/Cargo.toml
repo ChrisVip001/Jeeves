@@ -1,0 +1,15 @@
+[package]
+name = "jeeves-context"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Context window budgeting and usage measurement"
+
+[dependencies]
+jeeves-config.workspace = true
+jeeves-protocol.workspace = true
+jeeves-provider.workspace = true
+
+[lints]
+workspace = true

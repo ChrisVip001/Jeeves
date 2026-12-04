@@ -35,7 +35,11 @@ pub fn register_native(
 /// Register the configured native connectors at boot, logging what is enabled and why a
 /// connector is missing. Also starts the Feishu user-token renewer when it sends as the user.
 /// `apply` is the silent, per-turn rebuild of the same set.
-pub fn register_configured(tools: &mut jeeves_tool_api::ToolRegistry, home: &Path) {
+pub fn register_configured(
+    tools: &mut jeeves_tool_api::ToolRegistry,
+    home: &Path,
+    planner: jeeves_connector::reviewed::EffectPlanner,
+) {
     match jeeves_connector::config::load(home) {
         Ok(config) => {
             if let Some(calendar) = config.calendar.clone() {
@@ -60,7 +64,7 @@ pub fn register_configured(tools: &mut jeeves_tool_api::ToolRegistry, home: &Pat
                     register_native(
                         tools,
                         "email",
-                        jeeves_connector::email::email_send_tool(email.clone()),
+                        jeeves_connector::email::email_send_tool(email.clone(), planner),
                     );
                     eprintln!(
                         "(jeeves) connector email enabled: email_read + email_send — {}",
@@ -93,7 +97,11 @@ pub fn register_configured(tools: &mut jeeves_tool_api::ToolRegistry, home: &Pat
                     } else {
                         "draft mode (writes to outbox only, never sends)"
                     };
-                    register_native(tools, "feishu", jeeves_connector::feishu_send_tool(feishu));
+                    register_native(
+                        tools,
+                        "feishu",
+                        jeeves_connector::feishu_send_tool(feishu, planner),
+                    );
                     eprintln!("(jeeves) connector feishu enabled: feishu_send — {mode}");
                 }
             }
@@ -106,7 +114,11 @@ pub fn register_configured(tools: &mut jeeves_tool_api::ToolRegistry, home: &Pat
 
 /// Rebuild the built-in connector portion of a tool snapshot from the complete validated
 /// configuration. Old snapshots are untouched; invalid config disables all of these tools.
-pub fn apply(home: &Path, base: &jeeves_tool_api::ToolRegistry) -> jeeves_tool_api::ToolRegistry {
+pub fn apply(
+    home: &Path,
+    base: &jeeves_tool_api::ToolRegistry,
+    planner: jeeves_connector::reviewed::EffectPlanner,
+) -> jeeves_tool_api::ToolRegistry {
     let mut tools = base.clone();
     for name in ["calendar_list", "email_read", "email_send", "feishu_send"] {
         tools = tools.without(name);
@@ -130,12 +142,16 @@ pub fn apply(home: &Path, base: &jeeves_tool_api::ToolRegistry) -> jeeves_tool_a
                     register_native(
                         &mut tools,
                         "email",
-                        jeeves_connector::email::email_send_tool(e),
+                        jeeves_connector::email::email_send_tool(e, planner),
                     );
                 }
             }
             if let Some(f) = config.feishu.filter(|f| !f.allow_recipients.is_empty()) {
-                register_native(&mut tools, "feishu", jeeves_connector::feishu_send_tool(f));
+                register_native(
+                    &mut tools,
+                    "feishu",
+                    jeeves_connector::feishu_send_tool(f, planner),
+                );
             }
         }
         Err(_) => eprintln!(
@@ -320,6 +336,11 @@ pub fn settings(home: &Path) -> Result<ConnectorSettingsResponse, String> {
 
 #[cfg(test)]
 mod tests {
+    fn no_mail_graph(
+        _: jeeves_connector::reviewed::EffectStep<'_>,
+    ) -> jeeves_connector::reviewed::EffectProgress<'_> {
+        Box::pin(async { anyhow::bail!("No live mail in registry fixture") })
+    }
     use super::*;
     fn app(secret: Option<&str>) -> OAuthAppSettings {
         OAuthAppSettings {
@@ -379,7 +400,7 @@ mod tests {
     fn new_turn_observes_connector_changes_and_held_table_is_unchanged() {
         let dir = tempfile::tempdir().unwrap();
         let base = jeeves_tool_api::ToolRegistry::new();
-        let held = apply(dir.path(), &base);
+        let held = apply(dir.path(), &base, no_mail_graph);
         save(
             dir.path(),
             ConnectorSettingsSaveParams {
@@ -392,11 +413,11 @@ mod tests {
             },
         )
         .unwrap();
-        let next = apply(dir.path(), &base);
+        let next = apply(dir.path(), &base, no_mail_graph);
         assert!(next.names().contains(&"calendar_list"));
         assert!(held.names().is_empty());
         std::fs::write(dir.path().join("connectors.json"), "broken").unwrap();
-        assert!(apply(dir.path(), &next).names().is_empty());
+        assert!(apply(dir.path(), &next, no_mail_graph).names().is_empty());
     }
 
     #[test]

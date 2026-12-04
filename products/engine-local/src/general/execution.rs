@@ -184,7 +184,7 @@ async fn execute(
     pool: &SqlitePool,
     cp: jeeves_state::CheckpointRow,
     messages: Vec<Message>,
-    model: jeeves_runtime::model::LocalProfile,
+    model: jeeves_provider::model::LocalProfile,
     policies: Arc<Policies>,
     client: &jeeves_mcp::McpClient,
 ) -> Result<()> {
@@ -253,7 +253,7 @@ async fn execute(
         })
         .transpose()?;
     let model_client =
-        jeeves_runtime::meter::metered(pool, &model.resolved, id, turn, Some(run), "execution");
+        jeeves_provider::meter::metered(pool, &model.resolved, id, turn, Some(run), "execution");
     let task = Tasks::new(pool.clone())
         .get(id)
         .await?
@@ -267,6 +267,11 @@ async fn execute(
         }) as Arc<dyn jeeves_runtime::CommandRunner>
     });
     let mut host = LocalRounds {
+        engine: jeeves_runtime::runtime_engine::RuntimeEngine::from_store(
+            pool.clone(),
+            None,
+            model.settings.approval_timeout_secs,
+        ),
         pool,
         id,
         turn,
@@ -291,7 +296,7 @@ async fn execute(
         None => 0,
     };
     let planner =
-        jeeves_runtime::meter::metered(pool, &model.resolved, id, turn, Some(run), "planning");
+        jeeves_provider::meter::metered(pool, &model.resolved, id, turn, Some(run), "planning");
     let checks = jeeves_runtime::contract::validate(&task).map_err(anyhow::Error::msg)?;
     let steps = jeeves_state::Steps::new(pool.clone());
     let plan = if resume.is_some() {
@@ -311,7 +316,7 @@ async fn execute(
     let message = jeeves_harness::planning::with_plan(cp.user_message.clone(), plan.as_ref());
     let first = host.execute(round_no, &message, resume).await?;
     let judge =
-        jeeves_runtime::meter::metered(pool, &model.resolved, id, turn, Some(run), "evaluation");
+        jeeves_provider::meter::metered(pool, &model.resolved, id, turn, Some(run), "evaluation");
     let outcome = jeeves_harness::driver::drive(
         TaskRounds {
             home,
@@ -352,12 +357,13 @@ async fn execute(
 }
 
 struct LocalRounds<'a> {
+    engine: jeeves_runtime::runtime_engine::RuntimeEngine,
     pool: &'a SqlitePool,
     id: &'a str,
     run: &'a str,
     turn: &'a str,
     assignment: &'a str,
-    model: &'a jeeves_runtime::model::LocalProfile,
+    model: &'a jeeves_provider::model::LocalProfile,
     client: &'a Resolved,
     registry: &'a ToolRegistry,
     hooks: Arc<jeeves_hooks::Hooks>,
@@ -417,16 +423,20 @@ impl LocalRounds<'_> {
             hooks: Some(self.hooks.clone()),
             ..Default::default()
         };
-        round
-            .execute(
-                self.client,
-                self.registry,
-                self.ctx.clone(),
-                &self.model.settings,
-                self.model.ceiling,
-                Reasoning {
-                    scope: Some(&jeeves_research_pack::ResearchScopeService),
-                    ..Default::default()
+        self.engine
+            .execute_turn(
+                &jeeves_exec_autonomous::policy::Conversation,
+                jeeves_runtime::mode::Turn {
+                    round,
+                    model: self.client,
+                    tools: self.registry,
+                    context: self.ctx.clone(),
+                    settings: &self.model.settings,
+                    output_ceiling: self.model.ceiling,
+                    reasoning: Reasoning {
+                        scope: Some(&jeeves_research_pack::ResearchScopeService),
+                        ..Default::default()
+                    },
                 },
             )
             .await

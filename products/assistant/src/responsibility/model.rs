@@ -162,7 +162,7 @@ pub const ADAPTER: Adapter = Adapter {
                 "Model input exceeds the token budget"
             );
             let resolved = input.server.resolved().context("Model is unavailable")?;
-            let metered = jeeves_runtime::meter::metered(
+            let metered = jeeves_provider::meter::metered(
                 input.server.pool(),
                 &resolved,
                 crate::MAIN_SESSION,

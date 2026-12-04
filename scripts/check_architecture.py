@@ -12,53 +12,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+from layout import PRODUCTION, RANK, TEST_ONLY
+
 ROOT = Path(__file__).resolve().parent.parent
 
 # Credential storage and launching the OAuth browser are OS-capability adapters,
 # not agent behaviour or state. Everywhere else the engine stays platform-free.
 CFG_ALLOWLIST = {
     "core/config/src/models.rs",
-    "core/connector/src/feishu_oauth.rs",
+    "core/connectors/src/feishu_oauth.rs",
 }
-# Direct internal production edges. An addition is an architectural decision.
-PRODUCTION = {
-    "protocol-noop-macros": (),
-    "settings": (),
-    "protocol": ("protocol-noop-macros", "settings"),
-    "kernel": (),
-    "hooks": ("tool-api",),
-    "tool-api": ("kernel", "protocol", "provider", "state", "workspace"),
-    "workspace": (),
-    "engine-host": ("autonomous", "config", "connector", "device-hosts", "harness", "hooks", "kernel", "loop", "mcp", "memory", "protocol", "provider", "runtime", "state", "tools", "verification", "workspace"),
-    "assistant": ("autonomous", "config", "connector", "kernel", "engine-host", "engine-local", "loop", "memory", "mcp", "packs", "protocol", "provider", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
-    "config": ("settings",),
-    "state": ("kernel", "workspace"),
-    "provider": ("config", "kernel", "protocol"),
-    "memory": ("config", "protocol", "provider", "state"),
-    "loop": ("kernel", "provider", "workspace"),
-    "verification": ("kernel", "protocol", "state", "tools", "workspace"),
-    "tools": ("kernel", "memory", "protocol", "provider", "state", "tool-api", "workspace"),
-    "mcp": ("config", "connector", "protocol", "state", "tool-api", "workspace"),
-    "connector": ("config", "protocol", "state", "tool-api"),
-    "device-hosts": ("config", "protocol", "provider", "state", "tool-api"),
-    "runtime": ("config", "kernel", "loop", "memory", "protocol", "provider", "state", "tools", "verification", "workspace"),
-    "harness": ("config", "hooks", "kernel", "loop", "memory", "protocol", "provider", "runtime", "state", "tools", "verification"),
-    "autonomous": ("config", "harness", "hooks", "kernel", "loop", "memory", "protocol", "provider", "runtime", "state", "tools", "verification"),
-    "strategies": ("kernel",),
-    "profiles": ("kernel",),
-    "reconciliation": ("kernel",),
-    "reconciliation-agent": ("kernel", "profiles", "provider", "reconciliation", "runtime", "strategies"),
-    "packs": ("verification",),
-    "research-pack": ("kernel", "protocol", "state", "tool-api", "verification", "workspace"),
-    "ops": ("channels", "client", "config", "connector", "mcp", "memory", "protocol"),
-    "client": ("protocol",),
-    "channels": ("client", "config", "protocol"),
-    "engine-local": ("config", "harness", "hooks", "kernel", "loop", "mcp", "provider", "research-pack", "runtime", "state", "tools", "verification"),
-    "app-server": ("assistant", "config", "engine-host", "mcp", "memory", "protocol", "state"),
-    "eval-runner": ("app-server", "config", "protocol", "provider", "state", "tools"),
-    "cli": ("app-server", "client", "config", "connector", "engine-local", "eval-runner", "mcp", "memory", "ops", "protocol", "provider", "state", "tools", "workspace"),
-}
-TEST_ONLY = {"hooks": ("state",), "loop": ("state", "tools"), "eval-runner": ("memory",)}
 errors: list[str] = []
 GRAPH_DOCS = ("docs/architecture.md", "docs/architecture.zh.md")
 GRAPH_START, GRAPH_END = "<!-- crate-graph:start -->", "<!-- crate-graph:end -->"
@@ -67,6 +30,17 @@ OPTIONAL = " (optional)"
 
 def rel(path: Path) -> str:
     return path.relative_to(ROOT).as_posix()
+
+
+def edge_error(source: str, target: str, kind: str) -> str | None:
+    if source in RANK and target in RANK and RANK[source] < RANK[target]:
+        return f"{source}: upward {kind} dependency on {target}"
+    allowed = set(PRODUCTION[source]) if kind in ("normal", "dev") else set()
+    if kind == "dev":
+        allowed.update(TEST_ONLY.get(source, ()))
+    if target not in allowed:
+        return f"{source}: forbidden {kind} dependency on {target}"
+    return None
 
 
 def check_crate_edges() -> list[dict]:
@@ -102,12 +76,8 @@ def check_crate_edges() -> list[dict]:
                 errors.append(f"{name}: strategies, profiles and capabilities use Core contracts, not {target}")
             if name == "jeeves-reconciliation-agent" and target_manifest.startswith("products/"):
                 errors.append(f"{name}: reference host cannot link another product {target}")
-            allowed = set(PRODUCTION[crate]) if kind in ("normal", "dev") else set()
-            if kind == "dev":
-                allowed.update(TEST_ONLY.get(crate, ()))
-            if target.removeprefix("jeeves-") not in allowed:
-                errors.append(f"{name}: forbidden {kind} dependency on {target}; "
-                              "move the implementation to its owning layer or revise the documented boundary")
+            if error := edge_error(crate, target.removeprefix("jeeves-"), kind):
+                errors.append(error)
     return packages
 
 
@@ -164,7 +134,7 @@ def check_minimal_engine() -> None:
          "normal,build", "--prefix", "none", "--format", "{p}|{f}"],
         cwd=ROOT, check=True, capture_output=True, text=True,
     )
-    allowed = {host, "jeeves-kernel", "jeeves-config", "jeeves-settings"}
+    allowed = {host, "jeeves-state", "jeeves-workspace", "jeeves-kernel", "jeeves-config", "jeeves-protocol", "jeeves-protocol-noop-macros"}
     for row in set(result.stdout.splitlines()):
         package, features = row.split("|", 1)
         name = package.split()[0]
@@ -234,8 +204,7 @@ def check_host_exports() -> None:
 
 # Files that own a database other than state.db, so their SQL cannot live in jeeves-state.
 SQL_PRIVATE_DB = {
-    "products/engine-local/src/store.rs": "standalone Engine runs.sqlite and receiver inbox",
-    "products/channels/src/lark_inbox.rs": "Lark channel's own inbox database",
+    "products/engine-local/src/store.rs": "independent receiver inbox",
     "core/tools/src/code_map.rs": "throwaway in-memory FTS index, no persistent state",
 }
 
@@ -274,7 +243,7 @@ def check_sql_baseline() -> None:
 
 
 def check_platform_cfg() -> None:
-    sources = [*ROOT.glob("core/*/src/**/*.rs"), *ROOT.glob("capabilities/*/src/**/*.rs"), *ROOT.glob("products/*/src/**/*.rs"), *ROOT.glob("execution/*/src/**/*.rs"), *ROOT.glob("profiles/*/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
+    sources = [*ROOT.glob("core/*/src/**/*.rs"), *ROOT.glob("capabilities/*/src/**/*.rs"), *ROOT.glob("products/*/src/**/*.rs"), *ROOT.glob("execution/*/src/**/*.rs"), *ROOT.glob("profiles/*/src/**/*.rs"), *ROOT.glob("products/cli/eval-driver/src/**/*.rs"), *ROOT.glob("core/protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
     for src in sorted(sources):
         path = rel(src)
         if path in CFG_ALLOWLIST:

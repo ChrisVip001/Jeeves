@@ -1,0 +1,19 @@
+[package]
+name = "jeeves-personal-ops"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+jeeves-kernel.workspace = true
+jeeves-memory.workspace = true
+jeeves-state.workspace = true
+jeeves-tool-api.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+
+[lints]
+workspace = true

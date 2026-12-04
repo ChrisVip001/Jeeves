@@ -1370,6 +1370,7 @@ dependencies = [
  "jeeves-mcp",
  "jeeves-memory",
  "jeeves-protocol",
+ "jeeves-runtime",
  "jeeves-state",
  "reqwest",
  "ring",
@@ -1391,16 +1392,19 @@ dependencies = [
  "chrono-tz",
  "futures-util",
  "iana-time-zone",
- "jeeves-autonomous",
  "jeeves-config",
  "jeeves-connector",
  "jeeves-engine-host",
  "jeeves-engine-local",
+ "jeeves-exec-autonomous",
+ "jeeves-exec-hybrid",
+ "jeeves-exec-workflow",
  "jeeves-kernel",
  "jeeves-loop",
  "jeeves-mcp",
  "jeeves-memory",
  "jeeves-packs",
+ "jeeves-personal-ops",
  "jeeves-protocol",
  "jeeves-provider",
  "jeeves-research-pack",
@@ -1420,46 +1424,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "jeeves-autonomous"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "chrono",
- "jeeves-config",
- "jeeves-harness",
- "jeeves-hooks",
- "jeeves-kernel",
- "jeeves-loop",
- "jeeves-memory",
- "jeeves-protocol",
- "jeeves-provider",
- "jeeves-runtime",
- "jeeves-state",
- "jeeves-tools",
- "jeeves-verification",
- "serde",
- "serde_json",
- "sha2",
- "sqlx",
- "tokio",
-]
-
-[[package]]
 name = "jeeves-channels"
 version = "0.18.0"
 dependencies = [
  "anyhow",
  "futures-util",
  "jeeves-client",
- "jeeves-config",
  "jeeves-protocol",
+ "jeeves-state",
  "rand 0.9.5",
  "reqwest",
  "serde",
  "serde_json",
- "sha2",
- "sqlx",
+ "tempfile",
  "tokio",
  "tokio-tungstenite",
 ]
@@ -1507,13 +1484,16 @@ dependencies = [
 name = "jeeves-config"
 version = "0.18.0"
 dependencies = [
- "jeeves-settings",
+ "anyhow",
+ "jeeves-kernel",
+ "jeeves-protocol",
  "keyring",
  "libc",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "toml",
 ]
 
 [[package]]
@@ -1527,6 +1507,7 @@ dependencies = [
  "futures-util",
  "icalendar",
  "jeeves-config",
+ "jeeves-kernel",
  "jeeves-protocol",
  "jeeves-state",
  "jeeves-tool-api",
@@ -1544,6 +1525,15 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "webpki-roots 1.0.9",
+]
+
+[[package]]
+name = "jeeves-context"
+version = "0.18.0"
+dependencies = [
+ "jeeves-config",
+ "jeeves-protocol",
+ "jeeves-provider",
 ]
 
 [[package]]
@@ -1574,16 +1564,20 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
- "jeeves-autonomous",
  "jeeves-config",
  "jeeves-connector",
+ "jeeves-context",
  "jeeves-device-hosts",
+ "jeeves-exec-autonomous",
+ "jeeves-exec-hybrid",
+ "jeeves-exec-workflow",
  "jeeves-harness",
  "jeeves-hooks",
  "jeeves-kernel",
  "jeeves-loop",
  "jeeves-mcp",
  "jeeves-memory",
+ "jeeves-personal-ops",
  "jeeves-protocol",
  "jeeves-provider",
  "jeeves-runtime",
@@ -1606,6 +1600,7 @@ version = "0.18.0"
 dependencies = [
  "anyhow",
  "jeeves-config",
+ "jeeves-exec-autonomous",
  "jeeves-harness",
  "jeeves-hooks",
  "jeeves-kernel",
@@ -1644,13 +1639,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "jeeves-harness"
+name = "jeeves-exec-autonomous"
 version = "0.18.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
  "jeeves-config",
+ "jeeves-context",
+ "jeeves-harness",
  "jeeves-hooks",
  "jeeves-kernel",
  "jeeves-loop",
@@ -1658,6 +1655,51 @@ dependencies = [
  "jeeves-protocol",
  "jeeves-provider",
  "jeeves-runtime",
+ "jeeves-state",
+ "jeeves-tools",
+ "jeeves-verification",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
+name = "jeeves-exec-hybrid"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "jeeves-kernel",
+ "jeeves-runtime",
+ "serde_json",
+]
+
+[[package]]
+name = "jeeves-exec-workflow"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "jeeves-kernel",
+ "jeeves-runtime",
+ "serde_json",
+]
+
+[[package]]
+name = "jeeves-harness"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "jeeves-config",
+ "jeeves-context",
+ "jeeves-hooks",
+ "jeeves-kernel",
+ "jeeves-loop",
+ "jeeves-planner",
+ "jeeves-protocol",
+ "jeeves-provider",
  "jeeves-state",
  "jeeves-tools",
  "jeeves-verification",
@@ -1701,7 +1743,9 @@ name = "jeeves-loop"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "jeeves-config",
  "jeeves-kernel",
+ "jeeves-memory",
  "jeeves-provider",
  "jeeves-state",
  "jeeves-tools",
@@ -1742,6 +1786,7 @@ dependencies = [
  "jeeves-protocol",
  "jeeves-provider",
  "jeeves-state",
+ "jeeves-tool-api",
  "reqwest",
  "serde",
  "serde_json",
@@ -1789,12 +1834,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "jeeves-profiles"
+name = "jeeves-personal-ops"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "jeeves-kernel",
- "serde",
+ "jeeves-memory",
+ "jeeves-state",
+ "jeeves-tool-api",
+ "serde_json",
+ "sqlx",
+]
+
+[[package]]
+name = "jeeves-planner"
+version = "0.18.0"
+dependencies = [
+ "jeeves-provider",
+ "serde_json",
 ]
 
 [[package]]
@@ -1802,7 +1860,6 @@ name = "jeeves-protocol"
 version = "0.18.0"
 dependencies = [
  "jeeves-protocol-noop-macros",
- "jeeves-settings",
  "schemars",
  "serde",
  "serde_json",
@@ -1817,16 +1874,19 @@ version = "0.18.0"
 name = "jeeves-provider"
 version = "0.18.0"
 dependencies = [
+ "anyhow",
  "bytes",
  "chrono",
  "futures-util",
  "jeeves-config",
  "jeeves-kernel",
  "jeeves-protocol",
+ "jeeves-state",
  "reqwest",
  "serde",
  "serde_json",
  "sha2",
+ "sqlx",
  "tempfile",
  "thiserror 2.0.20",
  "tiktoken-rs",
@@ -1848,13 +1908,16 @@ name = "jeeves-reconciliation-agent"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "jeeves-config",
+ "jeeves-exec-autonomous",
+ "jeeves-exec-hybrid",
+ "jeeves-exec-workflow",
  "jeeves-kernel",
- "jeeves-profiles",
  "jeeves-provider",
  "jeeves-reconciliation",
  "jeeves-runtime",
- "jeeves-strategies",
  "serde_json",
+ "sqlx",
  "tempfile",
  "tokio",
 ]
@@ -1890,11 +1953,15 @@ dependencies = [
  "cap-std",
  "chrono",
  "jeeves-config",
+ "jeeves-context",
+ "jeeves-harness",
+ "jeeves-hooks",
  "jeeves-kernel",
  "jeeves-loop",
  "jeeves-memory",
  "jeeves-protocol",
  "jeeves-provider",
+ "jeeves-security",
  "jeeves-state",
  "jeeves-tools",
  "jeeves-verification",
@@ -1907,12 +1974,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "jeeves-settings"
+name = "jeeves-security"
 version = "0.18.0"
 dependencies = [
- "schemars",
- "serde",
- "ts-rs",
+ "anyhow",
+ "jeeves-protocol",
+ "jeeves-state",
+ "sqlx",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1929,16 +1999,6 @@ dependencies = [
  "sqlx",
  "tempfile",
  "tokio",
-]
-
-[[package]]
-name = "jeeves-strategies"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "jeeves-kernel",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -1969,7 +2029,6 @@ dependencies = [
  "cap-std",
  "chrono",
  "jeeves-kernel",
- "jeeves-memory",
  "jeeves-protocol",
  "jeeves-provider",
  "jeeves-state",
@@ -2417,9 +2476,9 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openssl-probe"
-version = "0.2.2"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
+checksum = "7c87def4c32ab89d880effc9e097653c8da5d6ef28e6b539d313baaacfbafcbe"
 
 [[package]]
 name = "outref"
@@ -3015,9 +3074,9 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "schannel"
-version = "0.1.30"
+version = "0.1.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cb23c424d8ee841bb4d813677ca237e2a610067d594fec130f87d6093495ab5"
+checksum = "91c1b7e4904c873ef0710c1f407dde2e6287de2bebc1bbbf7d430bb7cbffd939"
 dependencies = [
  "windows-sys 0.61.2",
 ]
@@ -3144,6 +3203,15 @@ dependencies = [
  "itoa",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "serde_spanned"
+version = "0.6.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bf41e0cfaf7226dca15e8197172c295a782857fcb97fad1808a166870dee75a3"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -3722,6 +3790,40 @@ dependencies = [
  "futures-sink",
  "pin-project-lite",
  "tokio",
+]
+
+[[package]]
+name = "toml"
+version = "0.8.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc1beb996b9d83529a9e75c17a1686767d148d70663143c7854d8b4a09ced362"
+dependencies = [
+ "serde",
+ "serde_spanned",
+ "toml_datetime",
+ "toml_edit",
+]
+
+[[package]]
+name = "toml_datetime"
+version = "0.6.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22cddaf88f4fbc13c51aebbf5f8eceb5c7c5a9da2ac40a13519eb5b0a0e8f11c"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "toml_edit"
+version = "0.22.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41fe8c660ae4257887cf66394862d21dbca4a6ddd26f04a3560410406a2f819a"
+dependencies = [
+ "indexmap",
+ "serde",
+ "serde_spanned",
+ "toml_datetime",
+ "winnow",
 ]
 
 [[package]]
@@ -4394,6 +4496,15 @@ name = "windows_x86_64_msvc"
 version = "0.53.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
+
+[[package]]
+name = "winnow"
+version = "0.7.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df79d97927682d2fd8adb29682d1140b343be4ac0f08fd68b7765d9c059d3945"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "winx"

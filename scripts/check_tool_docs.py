@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS_TESTS = ROOT / "core" / "tools" / "src" / "tools_tests.rs"
+TOOLS_TESTS = ROOT / "products" / "engine-host" / "src" / "server" / "tool_composition_tests.rs"
 APP_SERVER = ROOT / "products" / "engine-host" / "src"
 DOCS = (
     ROOT / "docs" / "internals" / "04-tools.md",

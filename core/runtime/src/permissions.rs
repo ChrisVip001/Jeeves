@@ -247,7 +247,8 @@ impl ExecutionPolicy for Policies {
         args: serde_json::Value,
     ) -> AuthorizationFuture {
         let policy = self.snapshot(&ctx.session_id);
-        let operations = jeeves_state::operations::ToolOperations::new(self.pool.clone());
+        let pool = self.pool.clone();
+        let operations = jeeves_state::operations::ToolOperations::new(pool.clone());
         let intake = self.intake.as_ref().filter(|i| i.session == ctx.session_id);
         let handoff = intake.is_some_and(|i| i.handoff == name);
         let owner_review =
@@ -259,39 +260,51 @@ impl ExecutionPolicy for Policies {
                 || handoff
                 || (owner_review
                     && matches!(args["action"].as_str(), Some("list" | "capabilities")));
-            if policy.is_some_and(|(mode, _)| mode == PermissionMode::ReadOnly) && !read {
-                return Err(format!("Read-only session refuses {name}"));
-            }
-            if effect == jeeves_tools::ToolEffect::Send
+            let prior = if effect == jeeves_tools::ToolEffect::Send
                 && let Some(run) = &ctx.task_run_id
-                && let Some(receipt) = operations
-                    .confirmed_send(run, &name, &args)
-                    .await
-                    .map_err(|e| e.to_string())?
             {
-                eprintln!("(jeeves) skipped duplicate {name} in run {run}: prior receipt exists");
-                return Err(format!(
-                    "Already delivered in this run. This duplicate was not sent. Prior operation evidence: {receipt}"
-                ));
-            }
-            let Some((mode, revision)) = policy else {
-                return Ok(Authorization {
-                    revision: 0,
-                    approved: false,
-                });
+                operations.confirmed_send(run, &name, &args).await.map_err(|e| e.to_string())?
+                    .map(|receipt| {
+                        eprintln!("(jeeves) skipped duplicate {name} in run {run}: prior receipt exists");
+                        format!("Already delivered in this run. This duplicate was not sent. Prior operation evidence: {receipt}")
+                    })
+            } else {
+                None
             };
-            if name == "delegate_task" && mode != PermissionMode::FullAccess {
-                return Err(
-                    "Delegation is unavailable in constrained sessions; run the tools directly"
-                        .into(),
-                );
+            use jeeves_security::{Action, Decision, Resource, Security, Subject};
+            let action = if let Some(reason) = prior.as_deref() {
+                Action::Unavailable(reason)
+            } else if name == "delegate_task" {
+                Action::Delegate
+            } else if read {
+                Action::Read
+            } else if owner_review || effect == jeeves_tools::ToolEffect::Send {
+                Action::Reviewed
+            } else {
+                Action::Write
+            };
+            let digest = jeeves_kernel::workflow::digest(&[&name, &args.to_string()]);
+            let decision = Security(&pool)
+                .authorize(
+                    Subject {
+                        id: &ctx.session_id,
+                        run: ctx.task_run_id.as_deref(),
+                        mode: policy.map(|p| p.0),
+                    },
+                    action,
+                    Resource {
+                        tool: &name,
+                        digest: &digest,
+                    },
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            if let Decision::Deny(reason) = decision {
+                return Err(reason);
             }
+            let revision = policy.map_or(0, |p| p.1);
             let mut approved = false;
-            if mode == PermissionMode::Standard
-                && !read
-                && !owner_review
-                && effect != jeeves_tools::ToolEffect::Send
-            {
+            if decision == Decision::RequiresApproval {
                 let broker = ctx
                     .approval
                     .as_ref()

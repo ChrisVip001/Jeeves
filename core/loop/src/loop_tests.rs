@@ -8,7 +8,11 @@ use std::sync::{Arc, Mutex};
 
 use jeeves_provider::mock::Mock;
 use jeeves_provider::{ContentBlock, Message, Role, StopReason, Usage};
-use jeeves_tools::handlers;
+fn tools_with_memory() -> jeeves_tools::ToolRegistry {
+    let mut tools = jeeves_tools::handlers::build_default();
+    jeeves_memory::tool::register(&mut tools);
+    tools
+}
 use serde_json::json;
 
 use crate::{LoopEvent, Turn, run};
@@ -92,7 +96,7 @@ async fn words_added_mid_turn_join_the_next_model_call_and_do_not_rerun_tools() 
         Mock::tool_use("call-1", "glob", json!({ "path": "." })),
         Mock::text("read it all."),
     ]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
 
     let observer: Option<crate::Observer> = {
         let steering = steering.clone();
@@ -304,7 +308,7 @@ async fn only_a_settled_final_foreground_check_closes_tools_for_the_reply() {
 #[tokio::test]
 async fn no_tool_call_ends_the_turn_immediately() {
     let mock = Mock::new(vec![Mock::text("fine, noted.")]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
     let result = turn(&mock, &tools, ctx().await, None).await;
 
     assert_eq!(result.reply, "fine, noted.");
@@ -330,7 +334,7 @@ async fn tool_call_round_trip_feeds_result_back() {
         ),
         Mock::text("already noted."),
     ]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
     let ctx = ctx().await;
     let result = turn(&mock, &tools, ctx.clone(), None).await;
 
@@ -365,7 +369,7 @@ async fn tool_error_becomes_text_and_the_loop_continues() {
         Mock::tool_use("tu_1", "memory", json!({"action": "save", "subject": 42})),
         Mock::text("the arguments look wrong, could you say that again?"),
     ]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
     let result = turn(&mock, &tools, ctx().await, None).await;
 
     assert!(!result.tool_calls[0].ok());
@@ -396,7 +400,7 @@ async fn unknown_tool_name_is_surfaced_not_fatal() {
         Mock::tool_use("tu_1", "hack_the_planet", json!({})),
         Mock::text("I do not have that tool."),
     ]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
     let result = turn(&mock, &tools, ctx().await, None).await;
     assert!(
         result.tool_calls[0]
@@ -528,7 +532,7 @@ async fn the_token_budget_also_turns_the_next_round_into_a_wrap_up() {
             "the budget is up, so I am wrapping up: the time was read, the rest of the cleanup is not done.",
         ),
     ]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
     let ctx = ctx().await;
 
     let result = run(Turn {
@@ -581,7 +585,7 @@ async fn without_a_token_budget_the_loop_keeps_its_tools() {
         Mock::tool_use("tu_1", "memory", json!({"action": "list"})),
         Mock::text("done"),
     ]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
     let ctx = ctx().await;
 
     let _ = run(Turn {
@@ -637,7 +641,7 @@ async fn observer_sees_llm_and_tool_events_in_order() {
         ),
         Mock::text("noted"),
     ]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
     let observer = move |event: LoopEvent| {
         let name = match event {
             LoopEvent::Llm {
@@ -680,7 +684,7 @@ async fn observer_sees_llm_and_tool_events_in_order() {
 #[tokio::test]
 async fn streaming_emits_text_deltas_in_order() {
     let mock = Mock::streaming(vec![Mock::text("all right, noted.")]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
 
     let deltas: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let sink = deltas.clone();
@@ -762,7 +766,7 @@ async fn streaming_works_across_tool_rounds() {
         ),
         Mock::text("noted."),
     ]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
 
     let deltas: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let sink = deltas.clone();
@@ -811,7 +815,7 @@ async fn a_cancelled_interrupt_stops_the_loop_before_any_model_call() {
     let mock = Mock::new(vec![Mock::text(
         "this sentence never gets its turn to be said.",
     )]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
 
     let interrupt = crate::Interrupt::new();
     interrupt.cancel();
@@ -861,7 +865,7 @@ async fn an_interrupt_between_tool_rounds_keeps_what_already_happened() {
         ),
         Mock::text("this sentence should not appear."),
     ]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
     let ctx = ctx().await;
 
     let interrupt = crate::Interrupt::new();
@@ -921,7 +925,7 @@ async fn the_stall_guard_warns_the_model_but_keeps_real_tool_output() {
         Mock::tool_use("tu_3", "memory", args.clone()),
         Mock::text("done."),
     ]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
 
     let result = turn(&mock, &tools, ctx().await, None).await;
 
@@ -1073,7 +1077,7 @@ async fn a_checkpoint_lands_at_every_tool_results_boundary() {
         ),
         Mock::text("noted."),
     ]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
     let checkpoints: Arc<Mutex<Vec<crate::Checkpoint>>> = Arc::new(Mutex::new(Vec::new()));
     let sink = {
         let checkpoints = checkpoints.clone();
@@ -1136,7 +1140,7 @@ async fn a_resumed_turn_continues_without_rerunning_finished_tools() {
     let mock = Mock::new(vec![Mock::text(
         "carrying on from the last round, it is done.",
     )]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
 
     let messages = vec![
         Message {
@@ -1793,7 +1797,7 @@ async fn an_empty_reply_after_a_tool_round_is_asked_once_to_answer() {
         Mock::text(""),
         Mock::text("Saved: alex likes morning meetings."),
     ]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
     let result = turn(&mock, &tools, ctx().await, None).await;
 
     assert_eq!(result.reply, "Saved: alex likes morning meetings.");
@@ -1815,7 +1819,7 @@ async fn an_empty_reply_after_a_tool_round_is_asked_once_to_answer() {
 #[tokio::test]
 async fn a_model_that_stays_empty_ends_the_turn_with_a_notice() {
     let mock = Mock::new(vec![thinking_only(), thinking_only(), Mock::text("unused")]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
     let result = turn(&mock, &tools, ctx().await, None).await;
 
     assert!(
@@ -1838,7 +1842,7 @@ async fn a_model_that_stays_empty_ends_the_turn_with_a_notice() {
 #[tokio::test]
 async fn a_reply_with_text_is_never_nudged() {
     let mock = Mock::new(vec![Mock::text("done."), Mock::text("unused")]);
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
     let result = turn(&mock, &tools, ctx().await, None).await;
     assert_eq!(result.reply, "done.");
     assert_eq!(mock.received.lock().unwrap().len(), 1);
@@ -1907,7 +1911,7 @@ async fn replaying_a_settled_write_preserves_the_original_and_supports_edits() {
     .collect();
     outcomes.insert(2, Mock::context_overflow());
     let mock = Mock::with_outcomes(outcomes);
-    let mut tools = handlers::build_default();
+    let mut tools = tools_with_memory();
     tools.register_exclusive(jeeves_tools::fs_write::write_file(Default::default()));
     tools.register_exclusive(jeeves_tools::fs_write::edit(Default::default()));
     let result = turn(&mock, &tools, context, None).await;
@@ -1954,7 +1958,7 @@ async fn signed_history_and_writes_without_a_workspace_reader_keep_their_payload
             "write_file",
             json!({"path":"draft.txt","content":original}),
         );
-        let mut registry = handlers::build_default();
+        let mut registry = tools_with_memory();
         if signed {
             write.content.insert(
                 0,
@@ -1997,7 +2001,7 @@ async fn write_references_fit_the_context_budget_before_tool_exchanges_are_disca
         Mock::tool_use("read", "read_file", json!({"path":"background.txt"})),
         Mock::text("done"),
     ]);
-    let mut registry = handlers::build_default();
+    let mut registry = tools_with_memory();
     registry.register_exclusive(jeeves_tools::fs_write::write_file(Default::default()));
     let limit = jeeves_provider::tokens::estimate_text(&original) + 400;
     let result = turn_with_context(&model, &registry, context, None, Some(limit)).await;
@@ -2014,7 +2018,7 @@ async fn write_references_fit_the_context_budget_before_tool_exchanges_are_disca
 }
 
 async fn stopped_turn(model: &Mock, stop: crate::StopHook) -> crate::LoopResult {
-    let tools = handlers::build_default();
+    let tools = tools_with_memory();
     crate::run_observed(
         Turn {
             client: model,

@@ -7,7 +7,7 @@ protocol ([01-protocol-and-config](01-protocol-and-config.md)). A shell renders,
 exposes native capabilities; it never re-implements agent behavior
 ([architecture](../architecture.md)).
 
-Directories: `products/cli/`, `products/ops/src/`, `products/web/`, `platform/gateway/`, `products/channels/src/`, `core/device-hosts/browser-worker/`,
+Directories: `products/cli/`, `products/ops/src/`, `products/web/`, `products/agent-server/gateway/`, `products/channels/src/`, `products/browser-worker/`,
 `products/desktop/src-tauri/`, plus `Dockerfile`.
 
 ## 7.1 The `jeeves` binary
@@ -117,8 +117,8 @@ and nobody present to grant them. A callback applies only to the turn path.
 ## 7.5 `@jeeves/client`
 
 The Node Runtime client lives in `products/channels/src/`. Its `protocol.ts` re-exports
-the generated types from `protocol/schema/typescript/v2/`. The client and Web workbench share the
-SSE parser and task event cursor in `protocol/typescript/`.
+the generated types from `core/protocol/schema/typescript/v2/`. The client and Web workbench share the
+SSE parser and task event cursor in `core/protocol/typescript/`.
 
 - `JeevesClient` assigns ids, keeps a pending table keyed by the id normalized to a string, parses each line as a
   notification, an error or a response, and rejects every pending request when the transport closes. `JeevesError`
@@ -201,7 +201,7 @@ second terminal:
 ## 7.9 Task browser worker
 
 The model sees `browser_observe`, `browser_act` and `browser_batch` (`jeeves-tools/src/browser.rs`, behind an injected host trait). Ownership, approved
-origins, process lifetime and control generations live in `core/device-hosts/src/browser/` (`api.rs`, `process.rs`, `store.rs`); the `/api/browser*`
+origins, process lifetime and control generations live in `capabilities/computer-use/src/browser/` (`api.rs`, `process.rs`, `store.rs`); the `/api/browser*`
 routes are transport only, and `browser/start` is a human-only call.
 
 `@jeeves/browser-worker` is a Node/Playwright (Chromium) process, one browser context and one page per session:
@@ -228,4 +228,4 @@ The Tauri development shell opens the Go gateway and can start the private Runti
 
 ## 7.11 Container image
 
-The root `Dockerfile` builds the private Rust Runtime with optional channel adapters. The Go gateway image contains the browser assets. See the [cloud deployment guide](../../platform/control-plane/README.md).
+The root `Dockerfile` builds the private Rust Runtime with optional channel adapters. The Go gateway image contains the browser assets. See the [cloud deployment guide](../../products/agent-server/control-plane/README.md).

@@ -4,7 +4,8 @@ use crate::turn_lifecycle::{checkpoint_outlet, fail_turn};
 use jeeves_harness::driver::{DrivenTask, RoundHost, RoundLedger, TaskRounds};
 use jeeves_protocol::ErrorObject;
 use jeeves_provider::Resolved;
-use jeeves_runtime::{meter, turn_history::notify_goal};
+use jeeves_provider::meter;
+use jeeves_runtime::turn_history::notify_goal;
 use jeeves_state::TaskRow;
 
 pub struct DriveTask<'a, H: TurnExecutionHost> {
@@ -14,7 +15,7 @@ pub struct DriveTask<'a, H: TurnExecutionHost> {
     pub assignment: &'a str,
     pub run_id: Option<String>,
     pub frame: jeeves_runtime::turn_context::TurnFrame<'a>,
-    pub plan: Option<jeeves_harness::plan::Plan>,
+    pub plan: Option<jeeves_harness::planning::Plan>,
     pub round_no: i32,
     pub max_rounds: i32,
     pub started: std::time::Instant,

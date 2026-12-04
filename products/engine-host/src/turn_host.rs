@@ -1,6 +1,6 @@
 use crate::Server;
-use jeeves_autonomous::turn_execution::TurnExecutionHost;
 use jeeves_config::Settings;
+use jeeves_exec_autonomous::turn_execution::TurnExecutionHost;
 use jeeves_protocol::{
     ContextUsage, ErrorObject, RequestId, TurnStartParams, TurnStartedNotification,
 };
@@ -392,6 +392,29 @@ impl TurnHost for Server {
 }
 
 impl TurnExecutionHost for Server {
+    fn runtime(&self) -> &jeeves_runtime::runtime_engine::RuntimeEngine {
+        &self.engine.runtime
+    }
+    fn conversation_mode(
+        &self,
+    ) -> Result<&dyn jeeves_runtime::mode::ExecutionMode, jeeves_protocol::ErrorObject> {
+        let profile = jeeves_config::profile::ProfileFile::parse(include_str!(
+            "../../../profiles/jeeves.toml"
+        ))
+        .map_err(|error| jeeves_protocol::ErrorObject {
+            code: jeeves_protocol::codes::INTERNAL_ERROR,
+            message: error.to_string(),
+            data: None,
+        })?;
+        match profile.default_mode() {
+            "autonomous" => Ok(&jeeves_exec_autonomous::policy::Conversation),
+            other => Err(jeeves_protocol::ErrorObject {
+                code: jeeves_protocol::codes::INVALID_PARAMS,
+                message: format!("No main conversation provider for mode {other}"),
+                data: None,
+            }),
+        }
+    }
     fn completion_check(&self, cwd: std::path::PathBuf) -> Option<jeeves_loop::CompletionCheck> {
         self.host.acceptance_peer.as_ref().map(|peer| peer(cwd))
     }

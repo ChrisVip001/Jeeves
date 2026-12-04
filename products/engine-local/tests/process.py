@@ -125,7 +125,7 @@ class Case:
         return self.query("inbox.sqlite", "SELECT count(*) FROM publish_attempts")[0][0]
 
     def phase(self):
-        return json.loads(self.query("runs.sqlite", "SELECT checkpoint FROM runs WHERE id='R'")[0][0])["phase"]
+        return json.loads(self.query("state.db", "SELECT checkpoint FROM document_checkpoints WHERE id='R'")[0][0])["phase"]
 
     def verified(self, attempts):
         first = self.cmd("drive", "R")
@@ -170,7 +170,7 @@ def crash(c, accepted):
     c.cmd("start", "R", c.mode, c.source, "inventory", *opts, error="different assignment")
     preview = c.proposal()
     c.review(preview)
-    with closing(sqlite3.connect(c.root / "inbox.sqlite")) as receiver, closing(sqlite3.connect(c.root / "runs.sqlite")) as journal:
+    with closing(sqlite3.connect(c.root / "inbox.sqlite")) as receiver, closing(sqlite3.connect(c.root / "state.db")) as journal:
         receiver.execute("BEGIN IMMEDIATE")
         with running(c.spawn("drive", "R")) as child:
             until(lambda: c.phase() == "Dispatched", child)
@@ -263,7 +263,7 @@ def expired(c):
     c.settings["JEEVES_APPROVAL_TIMEOUT"] = "5"
     original = c.proposal()
     grant = c.review(original)["reviews"][-1]
-    with closing(sqlite3.connect(c.root / "runs.sqlite")) as journal:
+    with closing(sqlite3.connect(c.root / "state.db")) as journal:
         journal.execute("BEGIN IMMEDIATE")
         time.sleep(max(0, grant["valid_until"] - time.time() - 2))
         with running(c.spawn("drive", "R")) as child:
@@ -282,16 +282,16 @@ def expired(c):
 def checkpoint_format(c):
     c.start()
     c.track()
-    with closing(sqlite3.connect(c.root / "runs.sqlite")) as db:
-        db.execute("UPDATE runs SET checkpoint=json_set(checkpoint,'$.workflow','workflow-v99')")
+    with closing(sqlite3.connect(c.root / "state.db")) as db:
+        db.execute("UPDATE document_checkpoints SET checkpoint=json_set(checkpoint,'$.workflow','workflow-v99')")
         db.commit()
     c.cmd("drive", "R", error="workflow-v99")
     assert c.effects() == 0 and len(c.server.requests) == 0 and c.phase() == "Ready"
-    with closing(sqlite3.connect(c.root / "runs.sqlite")) as db:
-        db.execute("UPDATE runs SET checkpoint=json_remove(checkpoint,'$.workflow')")
+    with closing(sqlite3.connect(c.root / "state.db")) as db:
+        db.execute("UPDATE document_checkpoints SET checkpoint=json_remove(checkpoint,'$.workflow')")
         db.commit()
     c.review(c.proposal())
-    assert c.query("runs.sqlite", "SELECT json_extract(checkpoint,'$.workflow') FROM runs") == [("document-v1",)]
+    assert c.query("state.db", "SELECT json_extract(checkpoint,'$.workflow') FROM document_checkpoints") == [("document-v1",)]
     c.verified(2 if c.mode == "react" else 0)
 
 
@@ -299,8 +299,8 @@ def evidence(c):
     c.start()
     c.track()
     c.review(c.proposal())
-    with closing(sqlite3.connect(c.root / "runs.sqlite")) as db:
-        db.executescript("CREATE TRIGGER fail_settle BEFORE UPDATE ON runs "
+    with closing(sqlite3.connect(c.root / "state.db")) as db:
+        db.executescript("CREATE TRIGGER fail_settle BEFORE UPDATE ON document_checkpoints "
                          "WHEN json_type(new.checkpoint,'$.phase.Delivered') IS NOT NULL "
                          "BEGIN SELECT RAISE(ABORT,'fault at settlement'); END;")
     c.cmd("drive", "R", error="fault at settlement")
@@ -347,7 +347,7 @@ def switch_builds(root, server):
             case.cmd("retry-model", "R", admitted["revision"], error="requires the react feature")
             assert case.cmd("status", "R") == admitted and not server.requests
             assert not (case.root / "general").exists()
-            assert case.query("runs.sqlite", "SELECT id FROM runs") == [("R",)]
+            assert case.query("state.db", "SELECT id FROM document_checkpoints") == [("R",)]
             case.binary = full
         proposal = case.proposal()
         case.binary = minimal

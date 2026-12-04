@@ -47,3 +47,16 @@ pub async fn save(pool: &SqlitePool, session_id: &str, mode: &str, expected: i32
     );
     Ok(revision)
 }
+
+pub async fn record_decision(
+    pool: &SqlitePool,
+    subject: &str,
+    run: Option<&str>,
+    action: &str,
+    resource_digest: &str,
+    decision: &str,
+) -> Result<()> {
+    sqlx::query("INSERT INTO authorization_decisions(subject,run_id,action,resource_digest,decision) VALUES(?,?,?,?,?)")
+        .bind(subject).bind(run).bind(action).bind(resource_digest).bind(decision).execute(pool).await?;
+    Ok(())
+}

@@ -1,1 +1,1 @@
-export type * from "../../../protocol/schema/typescript/v2/index.ts";
+export type * from "../../../core/protocol/schema/typescript/v2/index.ts";

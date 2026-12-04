@@ -28,15 +28,6 @@ pub fn enabled_tools(all: &ToolRegistry, settings: &Settings) -> ToolRegistry {
     tools
 }
 
-/// The in-turn tool-result budget (`JEEVES_TOOL_RESULT_*`). Turn and subagent share one policy — the subagent inherits the parent's discipline.
-pub fn tool_result_budget(settings: &Settings) -> jeeves_loop::budget::ToolResultBudget {
-    jeeves_loop::budget::ToolResultBudget {
-        total_chars: settings.tool_result_total_chars.max(0) as usize,
-        per_result_chars: settings.tool_result_max_chars.max(0) as usize,
-        keep_recent: settings.tool_result_keep_recent.max(0) as usize,
-    }
-}
-
 /// What gets injected into the handler for this turn: session name, approval channel.
 ///
 /// Bundled into a struct instead of adding more parameters: they **always change together** (each new

@@ -29,7 +29,7 @@ Equivalent to, in order: `fmt-check` → `check-app-server-schema` → `check-do
 3. **Behavior changes come with tests**: fix a bug next to the test that
    reproduces it; new behavior gets at least one deterministic test. Unit
    tests live in the crate; cross-module assembly behavior lives in
-   `evaluation/evals/deterministic/`.
+   `evals/deterministic/`.
 4. **Tool errors are text, not exceptions**: `ToolRegistry::execute` never
    returns Err.
 5. **Fail-open paths need pinned tests**: cover lookup failures and timeouts alongside successful local memory retrieval.

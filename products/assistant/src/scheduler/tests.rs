@@ -821,7 +821,7 @@ async fn duplicate_names_stay_blocked_until_the_owner_resolves_the_conflict() {
         "---\nname: morning\ndescription: skill declaration\nschedule: 0 8 * * *\n---\nbody",
     )
     .unwrap();
-    let (entries, errors) = jeeves_tools::schedules::declarations(home, &pool).await;
+    let (entries, errors) = jeeves_personal_ops::schedules::declarations(home, &pool).await;
     assert!(errors.is_empty());
     assert_eq!(entries.len(), 2);
     assert!(entries.iter().all(|e| e.blocked.is_some()));

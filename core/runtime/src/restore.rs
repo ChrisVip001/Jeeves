@@ -130,7 +130,10 @@ pub async fn expire_stale(pool: &sqlx::SqlitePool, row: &CheckpointRow) -> Resul
                 .context("Missing task for a stale checkpoint")?;
             if task.status.is_open()
                 && task.status != jeeves_state::TaskStatus::NeedsAttention
-                && matches!(crate::contract::budget_remaining(&task), Ok(true))
+                && matches!(
+                    jeeves_verification::budget::budget_remaining(&task),
+                    Ok(true)
+                )
             {
                 return Ok(false);
             }

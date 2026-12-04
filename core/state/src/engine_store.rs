@@ -37,6 +37,7 @@ pub struct Position {
     pub task_status: TaskStatus,
     pub reason: Option<String>,
     pub binding: RunBinding,
+    pub remaining: jeeves_kernel::domain::Budget,
     pub checkpoint: Option<CheckpointEnvelope>,
     pub gate: Option<Gate>,
 }
@@ -49,6 +50,10 @@ struct Record {
     task_status: String,
     reason: Option<String>,
     binding: String,
+    budget_json: String,
+    elapsed_ms: i64,
+    spent_tokens: i64,
+    spent_tools: i64,
     checkpoint: Option<String>,
     gate: String,
 }
@@ -56,12 +61,24 @@ struct Record {
 pub async fn load(pool: &SqlitePool, run: &str) -> Result<Position> {
     let r: Record = sqlx::query_as(
         "SELECT r.id run,t.id task,t.title,t.status task_status,r.stop_reason reason,
-                s.binding,s.gate,c.messages_json checkpoint
+                s.binding,s.gate,c.messages_json checkpoint,t.budget_json,t.spent_tokens,t.spent_tools,
+                MAX(0,CAST(unixepoch('subsec')*1000 AS INTEGER)-s.admitted_ms) elapsed_ms
          FROM strategy_control s JOIN task_runs r ON r.id=s.run_id JOIN agent_tasks t ON t.id=r.task_id
          LEFT JOIN turn_checkpoints c ON c.turn_id=r.id AND c.run_id=r.id WHERE r.id=?",
     )
     .bind(run).fetch_optional(pool).await?.context("Unknown strategy run")?;
+    let mut remaining: jeeves_kernel::domain::Budget = serde_json::from_str(&r.budget_json)?;
+    for (cap, spent) in [
+        (&mut remaining.wall_ms, r.elapsed_ms),
+        (&mut remaining.tokens, r.spent_tokens),
+        (&mut remaining.tools, r.spent_tools),
+    ] {
+        if let Some(value) = cap {
+            *value = value.saturating_sub(spent);
+        }
+    }
     Ok(Position {
+        remaining,
         run: r.run,
         task: r.task,
         title: r.title,
@@ -115,7 +132,7 @@ pub async fn admit(pool: &SqlitePool, task: &Task, run: &str, binding: &RunBindi
         binding.strategy.as_str(),
     )
     .await?;
-    sqlx::query("INSERT INTO strategy_control(run_id,binding) VALUES (?,?)")
+    sqlx::query("INSERT INTO strategy_control(run_id,binding,admitted_ms) VALUES (?,?,CAST(unixepoch('subsec')*1000 AS INTEGER))")
         .bind(run)
         .bind(serde_json::to_string(binding)?)
         .execute(&mut *tx)
@@ -210,6 +227,7 @@ pub async fn stage(
     operation: &Operation,
     next: &CheckpointEnvelope,
     kind: StepKind,
+    tool_reservation: u32,
 ) -> Result<()> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     crate::operations::require_settled(&mut tx, &position.run).await?;
@@ -231,7 +249,8 @@ pub async fn stage(
     sqlx::query("INSERT INTO task_steps(task_id,run_id,seq,kind,tool,input_json,idempotency_key) VALUES(?,?,?,?,?,?,?)")
         .bind(&position.task).bind(&position.run).bind(operation.step_seq).bind(kind)
         .bind(&operation.tool).bind(operation.input.to_string()).bind(&operation.id).execute(&mut *tx).await?;
-    sqlx::query("UPDATE agent_tasks SET spent_tools=spent_tools+1 WHERE id=?")
+    sqlx::query("UPDATE agent_tasks SET spent_tools=spent_tools+? WHERE id=?")
+        .bind(1 + i64::from(tool_reservation))
         .bind(&position.task)
         .execute(&mut *tx)
         .await?;
@@ -263,8 +282,16 @@ pub async fn observed(
     next: &CheckpointEnvelope,
     observation: &Observation,
     reconciliation: Option<&str>,
+    unused_tools: u32,
 ) -> Result<()> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    if unused_tools > 0 {
+        sqlx::query("UPDATE agent_tasks SET spent_tools=spent_tools-? WHERE id=?")
+            .bind(i64::from(unused_tools))
+            .bind(&position.task)
+            .execute(&mut *tx)
+            .await?;
+    }
     let status = match (reconciliation.is_some(), observation.success) {
         (true, true) => "reconciled_success",
         (true, false) => "reconciled_failure",

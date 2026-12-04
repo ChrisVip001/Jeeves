@@ -83,7 +83,7 @@ The full list, with the file to open for each, is
 
 ## Gateways
 
-The account gateway binds a first-party login to one Runtime. Its owner session, the Runtime bearer and device approval grants have different lifetimes. Deployment, encryption keys and session revocation are documented in the [account gateway guide](platform/control-plane/README.md).
+The account gateway binds a first-party login to one Runtime. Its owner session, the Runtime bearer and device approval grants have different lifetimes. Deployment, encryption keys and session revocation are documented in the [account gateway guide](products/agent-server/control-plane/README.md).
 
 * Lark: without the `LARK_ALLOW` allowlist anyone can talk —
   startup behavior and docs both say so explicitly.

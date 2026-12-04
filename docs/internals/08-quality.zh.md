@@ -4,19 +4,19 @@
 
 本层没有产品功能，它决定其他章节里的 fail-open 与「绝不裸跑」规则是否真的成立。各层按成本从低到高排列；确定性 eval 100% 通过是发布闸门。
 
-位置：`evaluation/runner/`、`evaluation/evals/`、`scripts/`、`justfile`、`.github/workflows/ci.yml`。
+位置：`products/cli/eval-driver/`、`evals/`、`scripts/`、`justfile`、`.github/workflows/ci.yml`。
 
 ## 8.1 分层
 
 | 层 | 位置 | 形态 | 是否拦截 |
 |---|---|---|---|
 | 单元测试 | 各 Rust crate、`npm test` 和 `go test ./...` | 进程内、离线 | 是 |
-| 确定性 eval | `evaluation/evals/deterministic/*.jsonl` | 脚本化模型驱动真实的 `run_turn` | 是（exit 0 = 可发布） |
-| 回放 eval | `evaluation/evals/replay/*.jsonl` | 录制对话加期望事件序列，同一个 runner | 是 |
-| 长任务基准 | `evaluation/evals/long/tasks.jsonl` | 同一套装置，问自主任务能力有没有变好 | 从不 |
-| 跨 agent 基准 | `evaluation/cross-agent/` | 五个 agent 用同一个模型做同一批任务，由外部检查脚本判定 | 从不 |
-| Judge | `evaluation/evals/judge/quality.jsonl` | 真实模型作答，裁判模型打 0-10 分 | 从不 |
-| 研究质量 | `evaluation/evals/research/quality.jsonl` | 真实模型、未见过的材料；引文／审查／综合各自评分 | 从不 |
+| 确定性 eval | `evals/deterministic/*.jsonl` | 脚本化模型驱动真实的 `run_turn` | 是（exit 0 = 可发布） |
+| 回放 eval | `evals/replay/*.jsonl` | 录制对话加期望事件序列，同一个 runner | 是 |
+| 长任务基准 | `evals/long/tasks.jsonl` | 同一套装置，问自主任务能力有没有变好 | 从不 |
+| 跨 agent 基准 | `evals/cross-agent/` | 五个 agent 用同一个模型做同一批任务，由外部检查脚本判定 | 从不 |
+| Judge | `evals/judge/quality.jsonl` | 真实模型作答，裁判模型打 0-10 分 | 从不 |
+| 研究质量 | `evals/research/quality.jsonl` | 真实模型、未见过的材料；引文／审查／综合各自评分 | 从不 |
 | 冒烟 | `scripts/smoke*` | 真实进程、真实 stdio 与 HTTP | 发布闸门跑其中一部分 |
 | 覆盖率 | CI 中的 `cargo llvm-cov` | 行覆盖率下限 60% | 是 |
 
@@ -24,7 +24,7 @@
 
 ## 8.2 确定性 eval
 
-入口：`jeeves eval [path]`（默认 `evaluation/evals/deterministic`；`just eval`）。实现：`evaluation/runner/src/`（`scenario.rs`、`lib.rs`、`jsonl.rs`、`report.rs`）。
+入口：`jeeves eval [path]`（默认 `evals/deterministic`；`just eval`）。实现：`products/cli/eval-driver/src/`（`scenario.rs`、`lib.rs`、`jsonl.rs`、`report.rs`）。
 
 ### 用例格式
 
@@ -76,11 +76,11 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 
 ### 写一个用例
 
-一个用例只钉一个行为。按意图选断言：行为用 `reply_*` 和 `tools_used`，接线用 `prompt_contains`，安全边界用 `tool_output_contains`。机器上可能缺的东西加 `prereq`。用 `jeeves eval evaluation/evals/deterministic/<file>.jsonl` 运行；每个用例必须是单行 JSON。
+一个用例只钉一个行为。按意图选断言：行为用 `reply_*` 和 `tools_used`，接线用 `prompt_contains`，安全边界用 `tool_output_contains`。机器上可能缺的东西加 `prereq`。用 `jeeves eval evals/deterministic/<file>.jsonl` 运行；每个用例必须是单行 JSON。
 
 ## 8.3 回放 eval
 
-入口：`jeeves eval --replay [path]`（默认 `evaluation/evals/replay`；`just eval-replay`）。实现：`evaluation/runner/src/replay.rs`。
+入口：`jeeves eval --replay [path]`（默认 `evals/replay`；`just eval-replay`）。实现：`products/cli/eval-driver/src/replay.rs`。
 
 回放行含 `id`、`schemaVersion`、`recorded.turns[]`（`say`、`replies`、`approval`、`cwd`）与 `expect`，以及可选的 `settings`、`files`、`prereq`、`task`。它被转换成同一个 `Scenario`，因此 runner、断言与报告共用。加载器拒绝缺少 `schemaVersion` 的行，也拒绝 `expect.events` 为空的行。
 
@@ -90,15 +90,15 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 
 ## 8.4 长任务基准
 
-入口：`jeeves bench [path]`（默认 `evaluation/evals/long`；`just bench`）。用例使用确定性格式。两个数字分开记录：任务成功率（达到用例文件声明结果的用例）与中断恢复率（标记为 `recovery` 的子集）。它只记录、始终 exit 0；除共用文件外，报告还写入 `eval_report_long.json`。
+入口：`jeeves bench [path]`（默认 `evals/long`；`just bench`）。用例使用确定性格式。两个数字分开记录：任务成功率（达到用例文件声明结果的用例）与中断恢复率（标记为 `recovery` 的子集）。它只记录、始终 exit 0；除共用文件外，报告还写入 `eval_report_long.json`。
 
 ### 跨 agent 基准
 
 入口：`just bench-agents --base-url <url> --model <id> --key-env <VAR>`（运行
-`evaluation/cross-agent/run.py`）。CLI 要求见[基准说明](../../evaluation/cross-agent/README.zh.md)。
+`evals/cross-agent/run.py`）。CLI 要求见[基准说明](../../evals/cross-agent/README.zh.md)。
 所有 agent 都通过同一个 OpenAI 兼容端点调用同一个模型。
 
-- `evaluation/cross-agent/tasks/<name>/` 下每个任务有 `prompt.md`（任务说明）、`check.sh`（事后在工作目录里运行，
+- `evals/cross-agent/tasks/<name>/` 下每个任务有 `prompt.md`（任务说明）、`check.sh`（事后在工作目录里运行，
   退出码 0 即通过），通常还有 `files/`（初始目录）。可选：`setup.sh` 在 agent 开始前于工作目录里运行（例如构造 git
   历史）；`meta.json` 写 `{"level": "hard"}`（默认 `basic`）；`solution/` 放参考解（先覆盖到初始文件上，再运行
   `solution/apply.sh`，如有）。检查脚本不放进工作目录，agent 看不到它。
@@ -106,7 +106,7 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
   有优先级和报错规则的表达式解析器、用 git 历史定位回归、在时间限制内加速慢函数、分散在多个模块里的几个 bug、
   以及跨节假日的工作日计算。
 - `--suite deep-research` 选择冻结资料包任务，逐项检查结论、不确定状态和原文证据。资料和运行参数见
-  [基准说明](../../evaluation/cross-agent/README.zh.md)。
+  [基准说明](../../evals/cross-agent/README.zh.md)。
 - `--self-test` 不运行任何 agent，也不需要 key。它检查每个任务的 `check.sh` 在原始文件上失败、套上 `solution/` 后
   通过。新增或修改任务后运行它。`--level basic|hard|all` 选择任务集，报告分级给出通过率。
 - 每次运行都用全新的工作目录（是一个 git 仓库，所以 `diff.patch` 能看到改动）和一次性配置：Jeeves 用独立的
@@ -122,16 +122,16 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
   每次运行都经本地录制代理（`trace_proxy.py`）访问模型，Chat Completions 请求体和拼好的回复写进
   `logs/<run>/requests.jsonl`。`analyze.py <out>` 对比各 agent 的请求次数、首个请求大小、重复调用和工具序列。
   输入 token 总计累加提供方返回的 `prompt_tokens`，包含缓存命中的输入。
-- `evaluation/cross-agent/fake_model.py` 是一个脚本化接口，用于不带 key 检查适配器；它只会写 `smoke.txt`，
+- `evals/cross-agent/fake_model.py` 是一个脚本化接口，用于不带 key 检查适配器；它只会写 `smoke.txt`，
   所以对它跑任何任务都会失败。
 
 ## 8.5 Judge
 
-入口：`jeeves judge [path]`（默认 `evaluation/evals/judge`；`just judge`）。用例含 `message` 与 `judge.criteria`。从环境解析出的真实 provider 回答一轮；裁判模型按固定 rubric 打分，返回 JSON `{"score": 0-10, "reason": …}`。裁判不应是被测模型；`JEEVES_JUDGE_MODEL` 可覆盖默认值。超出 0-10 的分数使评判失败，而不是计入平均。没有 API key 时整组跳过并返回 0。
+入口：`jeeves judge [path]`（默认 `evals/judge`；`just judge`）。用例含 `message` 与 `judge.criteria`。从环境解析出的真实 provider 回答一轮；裁判模型按固定 rubric 打分，返回 JSON `{"score": 0-10, "reason": …}`。裁判不应是被测模型；`JEEVES_JUDGE_MODEL` 可覆盖默认值。超出 0-10 的分数使评判失败，而不是计入平均。没有 API key 时整组跳过并返回 0。
 
 ## 8.6 Research 质量评测
 
-入口：`jeeves research [path]`（默认 `evaluation/evals/research`；`just eval-research`）。引文、审查与综合各自独立评分，使用的是未见过的新来源：
+入口：`jeeves research [path]`（默认 `evals/research`；`just eval-research`）。引文、审查与综合各自独立评分，使用的是未见过的新来源：
 
 - **引文**——每个来源至少要出现该来源点名的一句逐字原文；模型引了同一来源的另一句原文也算命中。机器判定，不采信模型自报。
 - **审查**——独立回合必须返回可解析的 JSON verdict；传输或解码失败只扣这一维。

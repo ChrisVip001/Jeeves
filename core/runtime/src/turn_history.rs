@@ -1,6 +1,6 @@
-use crate::context_budget::budget_tokens;
 use crate::events::EventOutlet;
 use crate::turn_context::{PRELOOP_TIMEOUT, TurnStores};
+use jeeves_context::budget_tokens;
 use jeeves_protocol::{GoalRoundNotification, ServerNotification};
 use jeeves_provider::{ContentBlock, Message, Resolved, Role};
 

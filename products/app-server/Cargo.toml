@@ -16,6 +16,7 @@ default = ["assistant"]
 assistant = ["dep:jeeves-assistant"]
 
 [dependencies]
+jeeves-runtime.workspace = true
 anyhow.workspace = true
 base64 = "0.22"
 cap-fs-ext = "4.0.3"

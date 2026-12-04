@@ -7,10 +7,10 @@
   },
   "workspaces": [
     "products/web",
-    "core/device-hosts/browser-worker"
+    "products/browser-worker"
   ],
   "scripts": {
-    "test": "node --test --test-timeout=30000 \"products/web/test/*.test.*\" \"core/device-hosts/browser-worker/test/*.test.*\"",
+    "test": "node --test --test-timeout=30000 \"products/web/test/*.test.*\" \"products/browser-worker/test/*.test.*\"",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present"
   },

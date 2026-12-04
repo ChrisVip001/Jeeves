@@ -23,10 +23,7 @@ mod turns;
 mod wire;
 
 use jeeves_engine_host::workbench::{self, EventSink, Server};
-use jeeves_protocol::{
-    ErrorObject, JSONRPC_VERSION, JsonRpcError, JsonRpcMessage, JsonRpcRequest, JsonRpcResponse,
-    RequestId, codes,
-};
+use jeeves_protocol::{ErrorObject, JsonRpcRequest, RequestId, codes};
 use serde_json::Value;
 
 use support::*;
@@ -36,21 +33,10 @@ use wire::*;
 /// error object; they neither exit the process nor leave the client waiting until timeout.
 pub async fn handle(server: &Server, request: JsonRpcRequest, sink: EventSink) {
     let id = request.id.clone();
-    let message = match dispatch(server, &request.method, request.params.as_ref(), &id, &sink).await
-    {
-        Ok(Outcome::Value(result)) => JsonRpcMessage::Response(JsonRpcResponse {
-            jsonrpc: JSONRPC_VERSION.to_string(),
-            id,
-            result,
-        }),
-        Ok(Outcome::SelfSent) => return,
-        Err(error) => JsonRpcMessage::Error(JsonRpcError {
-            jsonrpc: JSONRPC_VERSION.to_string(),
-            id: Some(id),
-            error,
-        }),
-    };
-    sink.response(message);
+    let route = dispatch(server, &request.method, request.params.as_ref(), &id, &sink);
+    if let Some(message) = jeeves_runtime::rpc::respond(id.clone(), route).await {
+        sink.response(message);
+    }
 }
 
 /// Every domain route claims its own methods; the first claim answers. What no route claims

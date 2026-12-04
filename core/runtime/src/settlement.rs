@@ -1,23 +1,8 @@
 //! Terminal and waiting outcomes for a general task. Both hosts publish only after settlement.
 use anyhow::{Context, Result};
+use jeeves_kernel::domain::TaskDecision;
 use jeeves_state::{Checkpoints, RunStatus, Runs, TaskRow, TaskStatus, Tasks};
 use sqlx::SqlitePool;
-
-/// What this turn decided about the task it was carrying. The *facts* decided it (acceptance,
-/// budget, contradictions); this enum is just the verdict travelling to the one place that
-/// writes it down.
-#[derive(Debug, Clone)]
-pub enum TaskDecision {
-    /// Acceptance passed (or there was nothing objective to check) and nothing objected.
-    Done,
-    /// A machine may not settle this: verification failed, budget spent, side effect unlanded.
-    /// The task stays **open** — a human can continue or cancel it.
-    NeedsAttention(String),
-    WaitingForJobs(Vec<String>),
-    WaitingForInput(String),
-    /// The loop's own verdict: not achievable, or the round cap was reached.
-    Failed(String),
-}
 
 pub struct Outcome<'a> {
     pub turn_id: &'a str,

@@ -1,7 +1,7 @@
 /** Browser transport for the shared task view. No routing or policy lives here. */
 import { refreshExecutor } from "./executor-control.ts";
 import { reactive } from "vue";
-import { TaskEventFollower } from "../../../protocol/typescript/task-events.mts";
+import { TaskEventFollower } from "../../../core/protocol/typescript/task-events.mts";
 import { useTasks } from "./ui/useTasks.ts";
 import { usePermission } from "./ui/usePermission.ts";
 import {

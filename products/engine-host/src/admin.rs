@@ -20,7 +20,7 @@ pub async fn schedule_list(pool: &SqlitePool, home: &Path) -> ScheduleListRespon
             Vec::new()
         }
     };
-    let (entries, mut diagnostics) = jeeves_tools::schedules::declarations(home, pool).await;
+    let (entries, mut diagnostics) = jeeves_personal_ops::schedules::declarations(home, pool).await;
     if let Some(why) = error.take() {
         diagnostics.push(why);
     }
@@ -71,7 +71,7 @@ pub async fn schedule_save(
         catch_up: p.catch_up,
         run_at: p.run_at,
     };
-    jeeves_tools::schedules::save_job(home, pool, &body)
+    jeeves_personal_ops::schedules::save_job(home, pool, &body)
         .await
         .map(|message| ScheduleChangeResponse { message })
 }
@@ -81,7 +81,7 @@ pub async fn schedule_remove(
     home: &Path,
     p: ScheduleRemoveParams,
 ) -> Result<ScheduleChangeResponse, String> {
-    jeeves_tools::schedules::remove_job(home, pool, &p.name)
+    jeeves_personal_ops::schedules::remove_job(home, pool, &p.name)
         .await
         .map(|message| ScheduleChangeResponse { message })
 }

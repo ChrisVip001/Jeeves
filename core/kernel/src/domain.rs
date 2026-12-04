@@ -314,3 +314,19 @@ impl<'de> Deserialize<'de> for RunStatus {
         }
     }
 }
+
+/// What this turn decided about the task it was carrying. The *facts* decided it (acceptance,
+/// budget, contradictions); this enum is just the verdict travelling to the one place that
+/// writes it down.
+#[derive(Debug, Clone)]
+pub enum TaskDecision {
+    /// Acceptance passed (or there was nothing objective to check) and nothing objected.
+    Done,
+    /// A machine may not settle this: verification failed, budget spent, side effect unlanded.
+    /// The task stays **open** — a human can continue or cancel it.
+    NeedsAttention(String),
+    WaitingForJobs(Vec<String>),
+    WaitingForInput(String),
+    /// The loop's own verdict: not achievable, or the round cap was reached.
+    Failed(String),
+}

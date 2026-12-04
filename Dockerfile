@@ -17,46 +17,49 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY core/kernel/Cargo.toml ./core/kernel/
 COPY core/loop/Cargo.toml ./core/loop/
-COPY core/verification/Cargo.toml ./core/verification/
+COPY core/verify/Cargo.toml ./core/verify/
 COPY core/runtime/Cargo.toml ./core/runtime/
+COPY core/security/Cargo.toml ./core/security/
+COPY core/context/Cargo.toml ./core/context/
+COPY core/planner/Cargo.toml ./core/planner/
 COPY core/harness/Cargo.toml ./core/harness/
 COPY core/config/Cargo.toml ./core/config/
 COPY core/workspace/Cargo.toml ./core/workspace/
 COPY core/state/Cargo.toml ./core/state/
-COPY core/provider/Cargo.toml ./core/provider/
+COPY core/model/Cargo.toml ./core/model/
 COPY core/memory/Cargo.toml ./core/memory/
 COPY core/hooks/Cargo.toml ./core/hooks/
 COPY core/tool-api/Cargo.toml ./core/tool-api/
 COPY core/tools/Cargo.toml ./core/tools/
 COPY core/mcp/Cargo.toml ./core/mcp/
-COPY core/connector/Cargo.toml ./core/connector/
-COPY core/device-hosts/Cargo.toml ./core/device-hosts/
+COPY core/connectors/Cargo.toml ./core/connectors/
+COPY capabilities/computer-use/Cargo.toml ./capabilities/computer-use/
 COPY execution/autonomous/Cargo.toml ./execution/autonomous/
-COPY execution/strategies/Cargo.toml ./execution/strategies/
-COPY profiles/agent/Cargo.toml ./profiles/agent/
-COPY capabilities/reconciliation/Cargo.toml ./capabilities/reconciliation/
-COPY products/reconciliation-agent/Cargo.toml ./products/reconciliation-agent/
+COPY execution/workflow/Cargo.toml ./execution/workflow/
+COPY execution/hybrid/Cargo.toml ./execution/hybrid/
+COPY examples/reconciliation/Cargo.toml ./examples/reconciliation/
+COPY examples/reconciliation-agent/Cargo.toml ./examples/reconciliation-agent/
+COPY capabilities/personal-ops/Cargo.toml ./capabilities/personal-ops/
 COPY capabilities/packs/Cargo.toml ./capabilities/packs/
-COPY capabilities/research-pack/Cargo.toml ./capabilities/research-pack/
+COPY capabilities/deep-research/Cargo.toml ./capabilities/deep-research/
 COPY products/engine-host/Cargo.toml ./products/engine-host/
 COPY products/assistant/Cargo.toml ./products/assistant/
 COPY products/ops/Cargo.toml ./products/ops/
 COPY products/channels/Cargo.toml ./products/channels/
-COPY products/client/Cargo.toml ./products/client/
+COPY core/protocol/client/Cargo.toml ./core/protocol/client/
 COPY products/engine-local/Cargo.toml ./products/engine-local/
 COPY products/app-server/Cargo.toml ./products/app-server/
-COPY evaluation/runner/Cargo.toml ./evaluation/runner/
+COPY products/cli/eval-driver/Cargo.toml ./products/cli/eval-driver/
 COPY products/cli/Cargo.toml ./products/cli/
-COPY protocol/Cargo.toml ./protocol/
-COPY protocol/noop-macros/Cargo.toml ./protocol/noop-macros/
-COPY protocol/settings/Cargo.toml ./protocol/settings/
+COPY core/protocol/Cargo.toml ./protocol/
+COPY core/protocol/noop-macros/Cargo.toml ./core/protocol/noop-macros/
 # Every library crate gets an empty lib.rs and the CLI an empty main. Our own stub crates
 # may fail to link against each other; `|| true` is fine because only the dependency
 # artefacts are wanted from this step.
-RUN for crate in core/*/ execution/*/ profiles/*/ capabilities/*/ products/*/ evaluation/runner/ protocol/ protocol/noop-macros/ protocol/settings/; do [ -f "$crate/Cargo.toml" ] || continue; mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
-    && rm products/cli/src/lib.rs \
+RUN find . -mindepth 2 -name Cargo.toml -exec sh -c 'for manifest do dir=$(dirname "$manifest"); mkdir -p "$dir/src"; : > "$dir/src/lib.rs"; done' sh {} + \
     && echo 'fn main() {}' > products/cli/src/main.rs \
-    && cargo build --release --locked -p jeeves-cli || true
+    && echo 'fn main() {}' > examples/reconciliation-agent/src/main.rs \
+    && cargo build --release --locked -p jeeves-cli
 # Then the real sources on top. Touch them: COPY keeps the context's mtimes, which can be
 # older than the stubs, and cargo would then keep the stub builds.
 COPY core ./core
@@ -64,18 +67,18 @@ COPY execution ./execution
 COPY profiles ./profiles
 COPY capabilities ./capabilities
 COPY products ./products
-COPY evaluation ./evaluation
-COPY protocol ./protocol
-RUN find core execution profiles capabilities products evaluation protocol -path '*/src/*.rs' -exec touch {} + \
+COPY evals ./evals
+COPY examples ./examples
+RUN find core execution profiles capabilities products examples evals -path '*/src/*.rs' -exec touch {} + \
     && cargo build --release --locked -p jeeves-cli
 
 FROM golang:1.26-bookworm AS relay
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY platform/internal/cloudkit ./platform/internal/cloudkit
-COPY platform/gateway ./platform/gateway
-RUN CGO_ENABLED=0 go build -trimpath -o /out/jeeves-desktop-relay ./platform/gateway
+COPY products/agent-server/cloudkit ./products/agent-server/cloudkit
+COPY products/agent-server/gateway ./products/agent-server/gateway
+RUN CGO_ENABLED=0 go build -trimpath -o /out/jeeves-desktop-relay ./products/agent-server/gateway
 
 # ---- Runtime ---------------------------------------------------------------
 FROM debian:trixie-slim

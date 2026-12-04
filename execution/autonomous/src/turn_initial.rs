@@ -8,9 +8,9 @@ use crate::turn_finalize::finalize_turn;
 use crate::turn_lifecycle::fail_turn;
 use jeeves_protocol::{ErrorObject, ServerNotification, TurnAttachment, TurnStartedNotification};
 use jeeves_provider::Resolved;
+use jeeves_provider::meter;
 use jeeves_runtime::turn_lifecycle::retry_outlet;
 use jeeves_runtime::{
-    meter,
     task_host::notify,
     turn_context::{TurnFrame, interruptible, resolve_turn_cwd},
     turn_host::TurnHost,

@@ -161,7 +161,7 @@ the tool boundary. Derive task steps, notifications and verification inputs from
 Remove status inference from text prefixes and reconstruction of executed calls from the model
 transcript. [Loop](../../core/loop/src/lib.rs) ·
 [Operation records](../../core/state/src/operations.rs) ·
-[Task observations](../../core/verification/src/observe.rs)
+[Task observations](../../core/verify/src/observe.rs)
 
 **Model requests and context.** Record each request's purpose, execution owner, termination and
 provider-reported usage. At the adapter boundary normalize full input, output and cache breakdown.
@@ -171,7 +171,7 @@ distinct. Preserve unknown usage on failed requests. Use current instructions, a
 results, pending decisions and addressable evidence to assemble context for both continuation and
 recovery. Retain file, source and receipt references through compaction. Evaluate the benefit and
 cost of model-generated summaries against this baseline.
-[Provider usage](../../core/provider/src/lib.rs) ·
+[Provider usage](../../core/model/src/lib.rs) ·
 [Budget](../../core/loop/src/budget.rs) ·
 [Projection](../../core/loop/src/projection.rs)
 
@@ -181,7 +181,7 @@ documents, the tested version and observed checks for code, and a service receip
 send. Record subjective review separately from mechanical checks. An acceptance command runs under
 normal execution policy. Failed criteria drive correction in the same task and remain visible
 alongside the later measurement.
-[Verifier](../../core/verification/src/verify.rs) ·
+[Verifier](../../core/verify/src/verify.rs) ·
 [Delivery regression](../../products/assistant/src/interaction/tests/deliverables.rs)
 
 ## 5. Acceptance evidence

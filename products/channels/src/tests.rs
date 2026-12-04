@@ -6,7 +6,6 @@ use crate::bridge::{JeevesBridge, MAIN_SESSION};
 use crate::lark::api::service_id_of;
 use crate::lark::strip_mention_keys;
 use crate::lark::ws::{build_ack, build_ping, ping_interval_of};
-use crate::lark_inbox::LarkInbox;
 use crate::lark_proto::{
     LarkFrame, LarkFrameHeader, METHOD_CONTROL, METHOD_DATA, decode_frame, encode_frame,
     header_value,
@@ -22,6 +21,7 @@ use jeeves_protocol::{
     ApprovalRequestedNotification, ServerNotification, TextDeltaNotification,
     TurnCompletedNotification, TurnMeta, methods,
 };
+use jeeves_state::channel_inbox::ChannelInbox;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -195,7 +195,13 @@ fn lark_proto_preserves_64bit_ids_and_ack_echoes_headers() {
 
 #[tokio::test]
 async fn lark_inbox_reassembles_out_of_order_fragments() {
-    let inbox = LarkInbox::in_memory().await.unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let db = jeeves_state::open(&home.path().join("state.db"))
+        .await
+        .unwrap();
+    let inbox = ChannelInbox::new(db.clone(), "one");
+    let other = ChannelInbox::new(db, "two");
+    other.admit("m1", 1, 0, b"other account").await.unwrap();
     inbox.admit("m1", 2, 1, b"world").await.unwrap();
     assert!(inbox.ready(None).await.unwrap().is_empty());
     inbox.admit("m1", 2, 0, b"hello ").await.unwrap();
@@ -203,6 +209,8 @@ async fn lark_inbox_reassembles_out_of_order_fragments() {
     assert_eq!(inbox.body("m1").await.unwrap(), b"hello world");
     assert!(inbox.admit("m1", 3, 0, b"x").await.is_err());
     inbox.finish("m1").await.unwrap();
+    assert_eq!(other.body("m1").await.unwrap(), b"other account");
+    assert_eq!(other.ready(None).await.unwrap(), vec!["m1"]);
     assert!(inbox.ready(None).await.unwrap().is_empty());
 }
 

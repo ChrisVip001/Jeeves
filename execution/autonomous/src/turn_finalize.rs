@@ -256,7 +256,7 @@ pub async fn finalize_turn<H: TurnExecutionHost>(
     }
 
     if !host.memory_worker_exists() {
-        let resolved = jeeves_runtime::meter::metered(
+        let resolved = jeeves_provider::meter::metered(
             host.pool(),
             resolved,
             "workspace-memory",
@@ -284,7 +284,7 @@ pub async fn finalize_turn<H: TurnExecutionHost>(
     } else {
         host.memory_worker_wake();
         if turn_title::wants_title(&session_id) {
-            let titler = jeeves_runtime::meter::metered(
+            let titler = jeeves_provider::meter::metered(
                 host.pool(),
                 resolved,
                 &session_id,
@@ -298,7 +298,7 @@ pub async fn finalize_turn<H: TurnExecutionHost>(
                 async move { turn_title::name_session(&chat, &titler, &session_id).await },
             );
         }
-        let resolved = jeeves_runtime::meter::metered(
+        let resolved = jeeves_provider::meter::metered(
             host.pool(),
             resolved,
             &session_id,

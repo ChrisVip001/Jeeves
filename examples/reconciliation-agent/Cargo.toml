@@ -1,0 +1,27 @@
+[package]
+name = "jeeves-reconciliation-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Independent reference host for the Jeeves execution Core"
+
+[dependencies]
+jeeves-config.workspace = true
+jeeves-exec-hybrid.workspace = true
+jeeves-exec-workflow.workspace = true
+anyhow.workspace = true
+jeeves-kernel.workspace = true
+jeeves-provider.workspace = true
+jeeves-reconciliation.workspace = true
+jeeves-runtime.workspace = true
+jeeves-exec-autonomous.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+sqlx.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

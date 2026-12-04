@@ -20,10 +20,7 @@ pub(super) use jeeves_protocol::{ScheduleListParams, ScheduleRemoveParams, Sched
 use serde::de::DeserializeOwned;
 pub(super) use serde_json::Value;
 
-pub(super) enum Outcome {
-    Value(Value),
-    SelfSent,
-}
+pub(super) use jeeves_runtime::rpc::Outcome;
 
 /// Default number of episodic memories returned: fewer than semantic memory, because "recall what
 /// happened recently" does not need many items — more would dilute the context.

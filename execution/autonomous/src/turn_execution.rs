@@ -2,6 +2,7 @@
 use crate::turn_prompt::{
     PromptParts, build_system, capability_note, load_soul, sent_stamp, thin_soul_for,
 };
+use jeeves_context::{budget_tokens, usage};
 use jeeves_harness::driver::RoundOutput;
 use jeeves_harness::{Reasoning, Round};
 use jeeves_loop::{LoopEvent, LoopResult};
@@ -9,10 +10,9 @@ use jeeves_protocol::{
     ErrorObject, ServerNotification, TextDeltaNotification, ToolCompletedNotification,
     ToolDeltaNotification, ToolStartedNotification, ToolStatus, codes,
 };
+use jeeves_provider::meter;
 use jeeves_provider::{Resolved, TextSink};
 use jeeves_runtime::{
-    context_budget::budget_tokens,
-    context_usage, meter,
     task_host::narrow,
     turn_context::{PRELOOP_TIMEOUT, TurnFrame, interruptible, retrieve_memory},
     turn_history::{
@@ -25,6 +25,8 @@ use jeeves_tools::ToolRegistry;
 use std::sync::Arc;
 
 pub trait TurnExecutionHost: TurnHost {
+    fn runtime(&self) -> &jeeves_runtime::runtime_engine::RuntimeEngine;
+    fn conversation_mode(&self) -> Result<&dyn jeeves_runtime::mode::ExecutionMode, ErrorObject>;
     fn evidence_only<'a>(
         &'a self,
         run_id: &'a str,
@@ -103,7 +105,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
             message: error.to_string(),
             data: None,
         })?;
-    let execution = jeeves_runtime::model::with_fallback(
+    let execution = jeeves_provider::model::with_fallback(
         host.catalog(),
         settings.max_tokens,
         resolved,
@@ -268,7 +270,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
         }
     }
     let explicit_skill = !skill_hits.explicit_bodies.is_empty();
-    jeeves_tools::memory_tool::bind_explicit_skills(&mut turn_tools, skill_hits.explicit_bodies);
+    jeeves_memory::tool::bind_explicit_skills(&mut turn_tools, skill_hits.explicit_bodies);
     let main_chat = host.is_main_session(session_id);
     let completion_check = if main_chat && !shared && owner_run.is_none() && resume.is_none() {
         turn_cwd.clone().and_then(|cwd| host.completion_check(cwd))
@@ -308,7 +310,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
 
     let catalog_tools: &[&str] =
         if skill_catalog.has_readable_entry || !memory_index.is_empty() || explicit_skill {
-            &[jeeves_tools::memory_tool::READ_PAGE]
+            &[jeeves_memory::tool::READ_PAGE]
         } else {
             &[]
         };
@@ -420,7 +422,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
     };
     let mut prompt = prompt_for(summary.as_deref());
 
-    let usage = context_usage::usage_of(
+    let usage = usage::usage_of(
         vec![
             (
                 "soul",
@@ -594,14 +596,19 @@ pub async fn full_turn<H: TurnExecutionHost>(
                 .as_ref()
                 .map(|(sources, repair)| (*sources, repair)),
         };
-        let attempt = round
-            .execute(
-                &execution,
-                &turn_tools,
-                ctx.clone(),
-                &settings,
-                output_ceiling,
-                reasoning,
+        let attempt = host
+            .runtime()
+            .execute_turn(
+                host.conversation_mode()?,
+                jeeves_runtime::mode::Turn {
+                    round,
+                    model: &execution,
+                    tools: &turn_tools,
+                    context: ctx.clone(),
+                    settings: &settings,
+                    output_ceiling,
+                    reasoning,
+                },
             )
             .await;
 

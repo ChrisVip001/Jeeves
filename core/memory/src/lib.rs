@@ -19,6 +19,7 @@ pub mod mirror;
 pub mod skills;
 pub mod store;
 pub mod tidy;
+pub mod tool;
 pub mod worker;
 
 #[cfg(test)]

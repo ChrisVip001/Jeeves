@@ -12,6 +12,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+jeeves-config.workspace = true
 anyhow.workspace = true
 jeeves-kernel.workspace = true
 jeeves-provider.workspace = true
@@ -20,6 +21,7 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+jeeves-memory.workspace = true
 jeeves-state.workspace = true
 jeeves-tools.workspace = true
 tempfile.workspace = true

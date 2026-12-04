@@ -152,7 +152,7 @@ pub trait AssistantHost: Send + Sync + 'static {
         &'a self,
         params: TurnStartParams,
         sink: &'a dyn EventOutlet,
-        turn: jeeves_autonomous::turn_entry::ConversationTurn<'a>,
+        turn: jeeves_exec_autonomous::turn_entry::ConversationTurn<'a>,
         interaction_tool: Option<&'a jeeves_tools::Tool>,
     ) -> Pin<Box<dyn Future<Output = Result<String, ErrorObject>> + Send + 'a>>;
 }

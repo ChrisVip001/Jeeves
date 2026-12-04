@@ -5,8 +5,8 @@ English | [简体中文](protocol.zh.md)
 `jeeves app-server` speaks **newline-delimited JSON-RPC 2.0** on stdin/stdout:
 one request per line; responses and notifications interleave (notifications
 before the response). Every type is defined in
-`protocol/src/protocol/v2.rs` and `protocol/src/rpc.rs` and generated into TypeScript
-(`protocol/schema/typescript/v2/`).
+`core/protocol/src/protocol/v2.rs` and `core/protocol/src/rpc.rs` and generated into TypeScript
+(`core/protocol/schema/typescript/v2/`).
 **Changing the protocol requires `just write-app-server-schema`.**
 
 ## Methods
@@ -59,7 +59,7 @@ before the response). Every type is defined in
 | `session/permission/set` | `SessionPermissionSetParams` → `SessionPermissionResponse` | human-controlled policy change; requires matching `expectedRevision` and confirmation when elevating to full access |
 | `session/main` | none → `SessionNewResponse` | idempotently open the persistent `jeeves-main` session |
 | `session/list` | `SessionListParams` → `SessionListResponse` | the sole public conversation |
-| `session/get` | `SessionGetParams` → `SessionGetResponse` | one session's metadata, using the same [SessionSummary](../protocol/schema/typescript/v2/SessionSummary.ts) as `session/list` |
+| `session/get` | `SessionGetParams` → `SessionGetResponse` | one session's metadata, using the same [SessionSummary](../core/protocol/schema/typescript/v2/SessionSummary.ts) as `session/list` |
 | `session/update` | `SessionUpdateParams` → `SessionUpdateResponse` | rename / change directory (`null` = leave alone, `""` = clear). An unnamed session may get a short generated title after its first exchange; a name set here is never replaced |
 | `session/messages` | `SessionMessagesParams` → `SessionMessagesResponse` | messages, newest first. On the newest task page, optional `activeInputs` lists the current instruction and accepted follow-ups until the turn enters history |
 | `memory/search` | `MemorySearchParams` → `MemorySearchResponse` | keyword search over facts + episodes |
@@ -194,7 +194,7 @@ unknown value is normalised to `fact`.
 
 ## Clients
 
-* Rust: `jeeves-client` (`products/client/src/lib.rs`) — `StdioRuntimeClient::spawn` starts
+* Rust: `jeeves-client` (`core/protocol/client/src/lib.rs`) — `StdioRuntimeClient::spawn` starts
   `jeeves app-server` as a child, `StdioRuntimeClient::connect_socket` joins a running Runtime over
   its Unix socket, `HttpRuntimeClient` talks to `jeeves-ops`; notifications dispatch on the
   `type` discriminant. The chat channels and the terminal CLI use it.

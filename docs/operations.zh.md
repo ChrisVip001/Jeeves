@@ -36,7 +36,7 @@ jeeves engine read inventory-01
 
 `status ID` 展示当前版本、操作、人工决定和按决策轮次记录的模型尝试。`deny ID REV DIGEST` 可在派发前拒绝或撤销许可。一次批准的有效期取自审批超时配置。若进程在接收端附近退出，重启后运行 `drive ID` 对账。已收件时直接结算，确认缺件后回到审批，证据冲突或接收端身份变化时保留待核对状态。模型请求中断会保留未知用量；操作人可用 `retry-model ID REV` 授权再次尝试，再运行 `drive ID`。
 
-`<home>/engine/runs.sqlite` 保存执行检查点，`<home>/engine/inbox.sqlite` 保存接收端身份、交付正文与回执。两者都属于该本地账号。目的地是收件箱内的标签。回执证明指定正文已写入该处，实际人工阅读或外部渠道送达各需独立证据。
+`<home>/engine/state.db` 保存执行检查点，`<home>/engine/inbox.sqlite` 保存接收端身份、交付正文与回执。两者都属于该本地账号。目的地是收件箱内的标签。回执证明指定正文已写入该处，实际人工阅读或外部渠道送达各需独立证据。
 
 ## 独立通用工具任务
 
@@ -52,7 +52,7 @@ jeeves engine read inventory-01
 
 工作台在 `task/create` 指定 `capabilityPack`，独立命令在 `general start` 指定 `--capability-pack ID`。用 `evidenceReads` 或 `--evidence-reads` 显式授权全部映射调用，多给的授权不进入能力包的工具视图。升级时安装新版声明并切换 `active`，保留仍准许旧任务使用的版本；删除对应版本即撤回。恢复时核对交办版本的摘要、规则、映射及来源凭据。交付前再核对原版本仍注册、原 Run 的每个映射调用都有成功读取结果。缺少读取记录或原版本无法核实时，任务停下来等待核对。
 
-内置的 `public-research` 从交办者取得网页授权。需要定制时，把[随程序发布的注册文件](../capabilities/research-pack/public-research.json)复制到能力包目录，保持 `sources` 为空。每个版本可用 `maxQuoteChars` 将引文长度上限设为 4 至 1000 个字符，默认 1000。新引文与恢复的引文均受此限制。长期任务保留原始问题、授权、工具身份和版本摘要。交付前适配器从完整读取回执重新生成报告，并对照保存的正文核对引文。缺少原授权的历史任务保留供查阅，继续取证需要重新交办。[研究指令](guide.zh.md#13-公开研究)
+内置的 `public-research` 从交办者取得网页授权。需要定制时，把[随程序发布的注册文件](../capabilities/deep-research/public-research.json)复制到能力包目录，保持 `sources` 为空。每个版本可用 `maxQuoteChars` 将引文长度上限设为 4 至 1000 个字符，默认 1000。新引文与恢复的引文均受此限制。长期任务保留原始问题、授权、工具身份和版本摘要。交付前适配器从完整读取回执重新生成报告，并对照保存的正文核对引文。缺少原授权的历史任务保留供查阅，继续取证需要重新交办。[研究指令](guide.zh.md#13-公开研究)
 
 ```sh
 jeeves engine general start note-01 PROFILE '用已配置的投递工具向测试收件箱提交一条库存通知'
@@ -114,9 +114,9 @@ JEEVES_PROVIDER=deepseek DEEPSEEK_API_KEY=… ./target/debug/jeeves
 
 ### 放到一台服务器上（自托管）
 
-按[云端部署手册](../platform/control-plane/README.zh.md)安装 Go 网关、Go 控制面和 Rust Runtime。只在公网发布网关的 HTTPS 入口。
+按[云端部署手册](../products/agent-server/control-plane/README.zh.md)安装 Go 网关、Go 控制面和 Rust Runtime。只在公网发布网关的 HTTPS 入口。
 
-在一台电脑上从源码使用时，运行 `just local-up`。它会启动回环网关、创建独立的个人账号库和 Runtime 数据目录，并打开所有者设置页面。重启时使用原目录，浏览器继续访问命令打印的地址。[个人部署配置](../platform/gateway/README.zh.md#个人部署)
+在一台电脑上从源码使用时，运行 `just local-up`。它会启动回环网关、创建独立的个人账号库和 Runtime 数据目录，并打开所有者设置页面。重启时使用原目录，浏览器继续访问命令打印的地址。[个人部署配置](../products/agent-server/gateway/README.zh.md#个人部署)
 
 ## MCP 外挂
 
@@ -187,7 +187,7 @@ for line in proc.stdout:               # 通知与响应共用同一个流
 
 ## 打包
 
-从仓库根目录运行 `docker build -t jeeves .` 构建 Rust Runtime 镜像。租户状态挂载到 `/home/jeeves/.jeeves`，Runtime 在私网上监听，提供 `/healthz` 和鉴权 API。镜像带有 `bubblewrap`、CA 证书和可选的飞书渠道适配器。构建 Go 网关和控制面镜像见[部署手册](../platform/control-plane/README.zh.md#构建与安装)。
+从仓库根目录运行 `docker build -t jeeves .` 构建 Rust Runtime 镜像。租户状态挂载到 `/home/jeeves/.jeeves`，Runtime 在私网上监听，提供 `/healthz` 和鉴权 API。镜像带有 `bubblewrap`、CA 证书和可选的飞书渠道适配器。构建 Go 网关和控制面镜像见[部署手册](../products/agent-server/control-plane/README.zh.md#构建与安装)。
 
 Ctrl-C 和 SIGTERM 会结束 SSE 并让正在执行的回合收尾。超过 25 秒仍未完成的工作可恢复。引擎子进程异常退出时 Runtime 也退出。`just smoke-lifecycle` 验证两个停止信号、重复数据目录和引擎崩溃边界。
 
@@ -394,6 +394,6 @@ SDK 宿主通过[操作协议](protocol.zh.md#操作日志与人工核对)检查
 
 ## 给多个用户运行 Jeeves
 
-Web 和 iOS PWA 用户在公网 HTTPS 地址登录，Mac 设备端与同一账号配对。部署 [Go 统一网关](../platform/gateway/README.zh.md)、私网 [Go 控制面](../platform/control-plane/README.zh.md)，以及供租户 Pod 使用的 Rust Runtime 镜像。控制面、PostgreSQL 和 Runtime 均使用私网端点。
+Web 和 iOS PWA 用户在公网 HTTPS 地址登录，Mac 设备端与同一账号配对。部署 [Go 统一网关](../products/agent-server/gateway/README.zh.md)、私网 [Go 控制面](../products/agent-server/control-plane/README.zh.md)，以及供租户 Pod 使用的 Rust Runtime 镜像。控制面、PostgreSQL 和 Runtime 均使用私网端点。
 
 个人源码部署运行 `just local-up`，在这台电脑的浏览器中创建所有者。网关和单实例 Runtime 均监听回环接口。

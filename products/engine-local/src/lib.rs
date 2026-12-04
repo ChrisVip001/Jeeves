@@ -5,13 +5,13 @@ mod general;
 pub use file_inbox::FileInbox;
 #[cfg(feature = "react")]
 mod react;
-#[cfg(feature = "react")]
 mod store;
 
 use anyhow::{Context, Result, bail, ensure};
 use jeeves_kernel::workflow::{
-    Action, Assignment, Driver, MAX_DOCUMENT_BYTES, Phase, Run, Strategy, digest,
+    Action, Assignment, Driver, MAX_DOCUMENT_BYTES, Phase, Run, Strategy,
 };
+use jeeves_state::document_journal::Runs;
 #[cfg(feature = "react")]
 pub use react::React;
 use serde_json::json;
@@ -21,7 +21,6 @@ use std::{
     path::Path,
 };
 pub use store::LocalInbox;
-use store::Runs;
 
 const USAGE: &str = "start ID copy SOURCE DEST | drive ID | status ID | approve ID REV DIGEST | deny ID REV DIGEST | read ID";
 #[cfg(feature = "react")]
@@ -57,14 +56,10 @@ pub async fn command(home: &Path, args: &[String]) -> Result<()> {
         cmd.as_str(),
         "start" | "drive" | "approve" | "deny" | "retry-model"
     ) {
-        let file = File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(dir.join(digest(&["owner", id])))?;
-        file.try_lock().context("another command owns this run")?;
-        Some(file)
+        Some(
+            jeeves_state::lock::acquire(&dir)
+                .map_err(|error| anyhow::anyhow!("another command owns this scope: {error}"))?,
+        )
     } else {
         None
     };

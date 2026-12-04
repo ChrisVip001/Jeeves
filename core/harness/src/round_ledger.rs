@@ -113,7 +113,7 @@ impl<'a> RoundLedger<'a> {
 
     pub(crate) async fn revisions(&self) -> anyhow::Result<Vec<String>> {
         match self.run_id {
-            Some(run) => jeeves_runtime::revisions::list(self.pool, run).await,
+            Some(run) => jeeves_state::amendments::list(self.pool, run).await,
             None => Ok(Vec::new()),
         }
     }

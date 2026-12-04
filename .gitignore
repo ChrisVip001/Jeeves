@@ -12,7 +12,7 @@ node_modules/
 # Runtime state (memory store, calendar, outbox, and traces all live here)
 .jeeves/
 
-# Note: protocol/schema/ is deliberately *not* ignored.
+# Note: core/protocol/schema/ is deliberately *not* ignored.
 # It is a generated artifact from the Rust protocol definition; checking it in
 # makes "the protocol changed but the schema wasn't regenerated" show up
 # directly in the PR diff. To check for drift: just check-app-server-schema
@@ -80,5 +80,5 @@ products/desktop/src-tauri/gen/
 .codex/
 .ruff_cache/
 
-# Cross-agent benchmark output (evaluation/cross-agent/run.py)
+# Cross-agent benchmark output (evals/cross-agent/run.py)
 cross-agent-results/
