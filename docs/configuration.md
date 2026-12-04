@@ -844,7 +844,7 @@ The resident Runtime reports connection errors and continues with available serv
 
 ## Lifecycle hooks (`<home>/hooks.json`)
 
-Your own commands or HTTP endpoints, run when the engine reaches a lifecycle point. They are separate from [inbound webhooks](#inbound-webhooks-homewebhooksjson): a webhook is an outside system starting a turn, while a hook is your code running inside one. The JSON contract matches Claude Code's hooks, so a script written for those works here on the events both share. → `infrastructure/hooks/src/lib.rs`
+Your own commands or HTTP endpoints, run when the engine reaches a lifecycle point. They are separate from [inbound webhooks](#inbound-webhooks-homewebhooksjson): a webhook is an outside system starting a turn, while a hook is your code running inside one. The JSON contract matches Claude Code's hooks, so a script written for those works here on the events both share. → `core/hooks/src/lib.rs`
 
 ```json
 {

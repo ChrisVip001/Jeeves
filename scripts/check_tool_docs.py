@@ -30,8 +30,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS_TESTS = ROOT / "infrastructure" / "tools" / "src" / "tools_tests.rs"
-APP_SERVER = ROOT / "applications" / "engine-host" / "src"
+TOOLS_TESTS = ROOT / "core" / "tools" / "src" / "tools_tests.rs"
+APP_SERVER = ROOT / "products" / "engine-host" / "src"
 DOCS = (
     ROOT / "docs" / "internals" / "04-tools.md",
     ROOT / "docs" / "internals" / "04-tools.zh.md",
@@ -105,7 +105,7 @@ def build_default_names() -> list[str]:
 def registered_names() -> set[str]:
     """Workbench registrations include the local file adapters supplied by the ReAct runtime."""
     paths = sorted((APP_SERVER / "server").glob("*.rs"))
-    paths.append(ROOT / "engine/runtime/src/tools.rs")
+    paths.append(ROOT / "core/runtime/src/tools.rs")
     text = "\n".join(path.read_text(encoding="utf-8") for path in paths)
     return set(GATED_RE.findall(text))
 

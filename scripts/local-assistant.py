@@ -25,7 +25,7 @@ keys = json.loads(settings.read_text())
 gateway_port = int(os.environ.get("JEEVES_PERSONAL_PORT", "8743"))
 origin = f"http://127.0.0.1:{gateway_port}"
 runtime_home = (home / "runtime").resolve()
-asset = root / "clients/web/dist"
+asset = root / "products/web/dist"
 runtime = subprocess.Popen(
     [root / "target/debug/jeeves", "runtime"],
     cwd=root,

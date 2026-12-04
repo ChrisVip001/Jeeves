@@ -27,7 +27,7 @@ Platform differences live only in the shell/adapter: no `#[cfg(target_os = …)]
 checks or state in the engine, and no shell importing another shell. The only engine
 exceptions are the two OS-capability adapters allowlisted by `check_architecture` (credential
 storage in `jeeves-config` and the OAuth browser in `jeeves-connector`); adding another needs
-a reason in AGENTS.md. All WebView frontends live under `clients/web/` and share the dashboard's
+a reason in AGENTS.md. All WebView frontends live under `products/web/` and share the dashboard's
 `src/ui` components and generated protocol types. Native mobile shells will reuse the same
 engine and contract through FFI, not the Vue components: adding a platform adds a shell, never
 a second engine.
@@ -78,14 +78,26 @@ Cargo, Go and npm use their workspace or module manifests at the repository root
 | [platform/gateway/](../platform/gateway/README.md) | Public Go entry for sign-in, account sessions, workspace routing and device pairing. Serves the Web build. |
 | [platform/control-plane/](../platform/control-plane/README.md) | Private Go service for tenant provisioning, resource limits and hosted model metering. |
 | [platform/internal/cloudkit/](../platform/internal/cloudkit) | Shared Go code for HTTP, persistence and Runtime endpoints. |
-| [engine/](../engine) · [infrastructure/](../infrastructure) · [capabilities/](../capabilities) · [applications/](../applications) | Rust execution engine, persistent state, capability packs, workbench host (`engine-host`), assistant product (`assistant`), JSON-RPC host (`app-server`), private HTTP API (`ops`), CLI and eval runner. |
+| [core/](../core) · [execution/](../execution) · [profiles/](../profiles) · [capabilities/](../capabilities) · [products/](../products) | Rust execution engine, persistent state, capability packs, workbench host (`engine-host`), assistant product (`assistant`), JSON-RPC host (`app-server`), private HTTP API (`ops`), CLI and eval runner. |
 | [protocol/](../protocol) | Rust wire types, checked-in JSON Schema and TypeScript bindings, plus shared TypeScript event transport helpers. |
-| [clients/web/](../clients/web) · [clients/desktop/](../clients/desktop) | Browser and iOS PWA workbench, plus the Tauri Mac device app and source-development shell. |
-| [applications/client/src/](../applications/client/src) | `jeeves-client`: the Rust Runtime RPC clients (HTTP/SSE to `jeeves-ops`, stdio to `jeeves app-server`) shared by the channels and the terminal REPL. |
-| [applications/channels/src/](../applications/channels/src) | `jeeves-channels`: Feishu and Telegram adapters that drive a Runtime through `jeeves-client`. |
-| [infrastructure/device-hosts/browser-worker/](../infrastructure/device-hosts/browser-worker) | Task browser worker launched and supervised by the Runtime. |
+| [products/web/](../products/web) · [products/desktop/](../products/desktop) | Browser and iOS PWA workbench, plus the Tauri Mac device app and source-development shell. |
+| [products/client/src/](../products/client/src) | `jeeves-client`: the Rust Runtime RPC clients (HTTP/SSE to `jeeves-ops`, stdio to `jeeves app-server`) shared by the channels and the terminal REPL. |
+| [products/channels/src/](../products/channels/src) | `jeeves-channels`: Feishu and Telegram adapters that drive a Runtime through `jeeves-client`. |
+| [core/device-hosts/browser-worker/](../core/device-hosts/browser-worker) | Task browser worker launched and supervised by the Runtime. |
 
-Inside `applications/app-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` re-exporting the advisory state lock from `jeeves_state::lock`. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in engine or infrastructure crates; routes parse protocol params, call those modules and wrap the response without holding business state. Non-test Rust source under `applications/app-server/src/` is 1,725 lines. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
+Inside `products/app-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` re-exporting the advisory state lock from `jeeves_state::lock`. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in engine or infrastructure crates; routes parse protocol params, call those modules and wrap the response without holding business state. Non-test Rust source under `products/app-server/src/` is 1,725 lines. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
+
+## Target layers
+
+| Layer | Owns |
+| --- | --- |
+| `core/` and `protocol/` | Task/run lifecycle, planner and common harness, context and memory, model and tool ports, durable state, evidence and public protocol |
+| `execution/` | Concrete autonomous, deterministic workflow, and hybrid decision strategies against Kernel contracts |
+| `capabilities/` | Independent tools, knowledge, specialist verification and eval fixtures |
+| `profiles/` | Versioned selection of strategy, capabilities and limits; the profile never grants authority |
+| `products/` | Product composition, authenticated entry, API, presentation and deployment-specific wiring |
+
+Production dependencies point towards Core. The Runtime invokes registered strategies and verification ports without importing their implementations. Existing personal turns and the standalone general runner retain their shared conversation harness; the product-independent strategy entry shares the task admission, state, operation and terminal receipt stores. One state home has one execution owner. The [independent reconciliation host](../products/reconciliation-agent) exercises the public entry without linking any other product.
 
 ## Crate dependency graph
 
@@ -98,8 +110,11 @@ protocol-noop-macros → ∅
 settings             → ∅
 workspace            → ∅
 config               → settings
+profiles             → kernel
 protocol             → protocol-noop-macros, settings
+reconciliation       → kernel
 state                → kernel, workspace
+strategies           → kernel
 client               → protocol
 provider             → config, kernel, protocol
 channels             → client, config, protocol
@@ -117,9 +132,11 @@ packs                → verification
 research-pack        → kernel, protocol, state, tool-api, verification, workspace
 runtime              → config, kernel, loop, memory, protocol, provider, state, tools, verification, workspace
 harness              → config, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
-engine-host          → config, connector, device-hosts, harness, hooks, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
+reconciliation-agent → kernel, profiles, provider, reconciliation, runtime, strategies
+autonomous           → config, harness, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
 engine-local         → config, harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
-assistant            → config, connector, engine-host, engine-local, harness, kernel, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
+engine-host          → autonomous, config, connector, device-hosts, harness, hooks, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
+assistant            → autonomous, config, connector, engine-host, engine-local, kernel, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
 app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, state
 eval-runner          → app-server, config, protocol, provider, state, tools
 cli                  → app-server, client, config, connector, engine-local, eval-runner, mcp, memory, ops, protocol, provider, state, tools, workspace
@@ -133,16 +150,16 @@ The workbench host — `Server`, task lifecycle, turn execution, adapters and as
 The assistant product domain lives in `jeeves-assistant`: recurring work, the resident
 scheduler with frozen schedule output, completion delivery, message routing and their
 unit tests. `jeeves-app-server` mounts it through the `AssistantExtension` contract with
-narrow `AssistantHost` and `EventOutlet` traits; `engine/*` never learns about the
+narrow `AssistantHost` and `EventOutlet` traits; `core/*` never learns about the
 product. The `assistant` Cargo feature is on by default. Building with
 `--no-default-features` leaves the headless Session/Turn/Task/Memory JSON-RPC host,
 `jeeves-kernel`, and `jeeves-engine-local` compiling without the product crate; the
 remaining assistant-gated main-chat, document and approval routes fall back to explicit
 unavailable responses.
 
-Schema 39 pins a task run to its executor at admission. Both workbench strategies commit the same task, run and start event with their own checkpoint. Startup selects work from one SQLite snapshot. Chat and RPC decisions resolve the executor from the run. The tool gateway for general ReAct work and the reviewed delivery driver both pass through Engine dispatch admission and observation confirmation. General work stores individual tool observations. Reviewed deliveries retain the approved bytes and receiver readback. Both commit task completion, the run event and the owner receipt together before waking dependants.
+Admission pins a task run to its executor at admission. Both workbench strategies commit the same task, run and start event with their own checkpoint. Startup selects work from one SQLite snapshot. Chat and RPC decisions resolve the executor from the run. The tool gateway for general ReAct work and the reviewed delivery driver both pass through Engine dispatch admission and observation confirmation. General work stores individual tool observations. Reviewed deliveries retain the approved bytes and receiver readback. Both commit task completion, the run event and the owner receipt together before waking dependants.
 
-The standalone Engine and workbench call `jeeves-harness::Round::execute` for general ReAct tasks. Its lifecycle commands admit the task and original checkpoint atomically, check ownership on recovery, and bind human evidence to the stopped operation and checkpoint digest. Its settlement command records the terminal run, task and delivery receipt. The same runtime/harness split binds model metering, session policy and tool execution. [Lifecycle commands](../engine/runtime/src/lifecycle.rs) · [Settlement](../engine/runtime/src/settlement.rs) The standalone command supplies the local identity, configured MCP connections and approval input. The workbench supplies its session, approval cards, device integrations and task events. [Standalone general tool tasks](operations.md#standalone-general-tool-tasks)
+The standalone Engine and workbench call `jeeves-harness::Round::execute` for general ReAct tasks. Its lifecycle commands admit the task and original checkpoint atomically, check ownership on recovery, and bind human evidence to the stopped operation and checkpoint digest. Its settlement command records the terminal run, task and delivery receipt. The same runtime/harness split binds model metering, session policy and tool execution. [Lifecycle commands](../core/runtime/src/lifecycle.rs) · [Settlement](../core/runtime/src/settlement.rs) The standalone command supplies the local identity, configured MCP connections and approval input. The workbench supplies its session, approval cards, device integrations and task events. [Standalone general tool tasks](operations.md#standalone-general-tool-tasks)
 
 Tests additionally allow `loop → state, tools` and `eval → memory`. `engine` owns live execution slots, per-session exclusion and the operation, review, reconciliation and settlement rules for standalone document runs. `engine-local` supplies the strategies, SQLite checkpoints and separate receiving inbox. It builds and runs independently. For a workbench single-upload Markdown assignment, app-server binds the conversation handoff and Engine checkpoint in one task transaction. The host supplies the workbench approval and result views. The Engine drives the run using the same receiver as its standalone command. Scheduled private and Feishu text reminders use the same Engine copy strategy and occurrence journal. Feishu research reports use single-attempt generation in the same Engine. The journal commits the verified excerpts and model reservation before the request, then commits the proposal and its report body together. Each receiver supplies its approval policy and evidence of delivery. The Feishu adapter persists the send attempt before POST and reads the remote message by ID. [Standalone document execution](operations.md#standalone-document-execution) [Dependency rules](../scripts/check_architecture.py)
 
@@ -150,7 +167,7 @@ The reasoning loop receives a turn-scoped operation gateway with tool schemas, r
 
 The document pack selects a single-file contract and verifies the proposed bytes before human review. The host independently reads and checks the received workspace file.
 
-The public research pack owns question parsing, observed page bodies, citation validation and report rendering. The shared ReAct adapter opens its registered procedure for both hosts. Quick replies use an in-memory session. Durable reports keep evidence per Run, with an explicit parent link for a requested continuation of incomplete work. The loop exposes observation and output controls to its caller. [Registered procedure](../capabilities/research-pack/src/public_research.rs) · [Run evidence schema](../infrastructure/state/migrations/0001_init.sql)
+The public research pack owns question parsing, observed page bodies, citation validation and report rendering. The shared ReAct adapter opens its registered procedure for both hosts. Quick replies use an in-memory session. Durable reports keep evidence per Run, with an explicit parent link for a requested continuation of incomplete work. The loop exposes observation and output controls to its caller. [Registered procedure](../capabilities/research-pack/src/public_research.rs) · [Run evidence schema](../core/state/migrations/0001_init.sql)
 
 For registered research procedures, the shared ReAct adapter resolves a versioned declaration, binds its digest at admission, and projects only its owner-authorized source calls. The shared task driver checks mapped evidence against Run operations before final delivery. Topic-specific rules and source mappings live in the installed declaration. [Pack registration](../capabilities/research-pack/src/capability_pack.rs) · [Evidence verification](../capabilities/research-pack/src/evidence_scope.rs)
 
@@ -184,7 +201,7 @@ user message
 
 The full notification set is in [protocol.md](protocol.md#turnstart-notification-sequence).
 
-Both hosts use the [shared round driver](../engine/harness/src/driver.rs) to measure the result, decide on correction or self-check, and judge a human goal condition. A [single transaction](../engine/harness/src/round_ledger.rs) binds the check evidence to the next round, its feedback, the self-check marker and consecutive stalls. A restart resumes from that boundary. The workbench supplies an authorized command runner when applicable.
+Both hosts use the [shared round driver](../core/harness/src/driver.rs) to measure the result, decide on correction or self-check, and judge a human goal condition. A [single transaction](../core/harness/src/round_ledger.rs) binds the check evidence to the next round, its feedback, the self-check marker and consecutive stalls. A restart resumes from that boundary. The workbench supplies an authorized command runner when applicable.
 
 Consecutive acceptance and goal rounds carry the original human assignment alongside the latest feedback. The checkpoint stores the assignment separately from the current model transcript so recovery can continue the correct round and preserve the user’s request in history.
 
@@ -274,7 +291,7 @@ The owner's commands and HTTP endpoints from `<home>/hooks.json`, fired at seven
 hook logic lives in this crate: the config and runner, the tool events (`registry.rs`, which
 implements the registry's `ToolHooks` seam) and the turn events (`turn.rs`: `UserPromptSubmit`,
 `Stop`, the subagent events). The seam is in the contract crate
-(`infrastructure/tool-api/src/hooks.rs`), so hooks depend on the contract and nothing in the
+(`core/tool-api/src/hooks.rs`), so hooks depend on the contract and nothing in the
 tool layer depends on hooks. The host builds one `Hooks` and passes the same `Arc` to the
 registry (tool events, copied into every view and subagent table) and to the harness (turn
 events, through `Round`, `TurnExecutionHost::hooks` and `Delegated`); the loop only sees a

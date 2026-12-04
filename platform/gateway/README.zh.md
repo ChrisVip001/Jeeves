@@ -4,7 +4,7 @@
 
 ## 云端配置
 
-在仓库根目录运行 `docker build -f gateway/Dockerfile -t jeeves-gateway .`。镜像提供由 `clients/web/` 构建的工作台，在 Ingress 后监听 8080 端口。其他镜像和基础设施见[托管部署手册](../platform/control-plane/README.zh.md)。
+在仓库根目录运行 `docker build -f gateway/Dockerfile -t jeeves-gateway .`。镜像提供由 `products/web/` 构建的工作台，在 Ingress 后监听 8080 端口。其他镜像和基础设施见[托管部署手册](../platform/control-plane/README.zh.md)。
 
 | 环境变量 | 用途 |
 | --- | --- |

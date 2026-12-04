@@ -2,7 +2,7 @@
 
 English | [简体中文](04-tools.zh.md)
 
-Everything the model can use to act lives in `infrastructure/tools/src/`. The tool layer knows only traits
+Everything the model can use to act lives in `core/tools/src/`. The tool layer knows only traits
 (`SubagentRunner`, `ApprovalBroker`, `JobRegistry`, `ExecutionPolicy`, `ResourceCoordinator`, `BrowserHost`, `ComputerUseHost`);
 every implementation lives in `jeeves-app-server` ([06](06-app-server.md)). Wire types are in
 [01](01-protocol-and-config.md), the loop that calls tools is in [03](03-model-and-loop.md), the memory behind
@@ -102,7 +102,7 @@ table and the session-approved commands are shared cells, so an approval or a `c
 
 ## Authorization
 
-`ExecutionPolicy` is implemented in `engine/runtime/src/permissions.rs`; each session has a `PermissionMode`
+`ExecutionPolicy` is implemented in `core/runtime/src/permissions.rs`; each session has a `PermissionMode`
 (`readOnly` / `standard` / `fullAccess`), stored per session with a revision.
 
 - The private main conversation uses enabled tools under its session policy. Channel conversations retain their source-scoped tool table.
@@ -207,7 +207,7 @@ A foreground command can set `final_check: true` when only verification remains.
 ## Background jobs
 
 `run_command` with `background=true` passes the same gates, then `JobRegistry::spawn_guarded` starts the job and returns an id.
-The registry (`engine/runtime/src/jobs.rs`, backed by the state database) keeps a 64 KiB ring of output per job.
+The registry (`core/runtime/src/jobs.rs`, backed by the state database) keeps a 64 KiB ring of output per job.
 
 The `job` tool: `action=output` (`id`, `cursor`, `wait`), `action=list`, `action=kill` (`id`). Reads continue from an absolute `cursor`; when the ring
 overflowed the reply says how many bytes were dropped. With `wait=true`, the Runtime waits for settlement up to the effective foreground command deadline. A wait can be interrupted.
@@ -256,7 +256,7 @@ The list is kept per session by the server and injected into the system prompt e
 ## Subagents
 
 `delegate_task` takes `task` or `tasks` (up to 4, `tasks` wins) and `result_schema`.
-The runner (`engine/harness/src/subagent.rs`) gives the child the parent's current enabled table minus `delegate_task` and `todo_write`, no approval channel (anything needing approval is denied),
+The runner (`core/harness/src/subagent.rs`) gives the child the parent's current enabled table minus `delegate_task` and `todo_write`, no approval channel (anything needing approval is denied),
 no memory and no project instructions. A schema result is validated and retried once, then falls back to prose. Output is wrapped by `report::as_report`, which escapes instruction-shaped fragments.
 A batch (`tasks`) runs the children concurrently, each with `readonly()` applied, because the parent's barrier cannot order four independent loops; a single task keeps the full table.
 Results come back in the order asked; one failed child does not fail the batch.

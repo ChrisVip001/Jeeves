@@ -4,33 +4,38 @@ members = [
     "protocol",
     "protocol/noop-macros",
     "protocol/settings",
-    "engine/kernel",
-    "engine/loop",
-    "engine/verification",
-    "engine/runtime",
-    "engine/harness",
-    "infrastructure/config",
-    "infrastructure/workspace",
-    "infrastructure/state",
-    "infrastructure/provider",
-    "infrastructure/memory",
-    "infrastructure/hooks",
-    "infrastructure/tool-api",
-    "infrastructure/tools",
-    "infrastructure/mcp",
-    "infrastructure/connector",
-    "infrastructure/device-hosts",
+    "core/kernel",
+    "core/loop",
+    "core/verification",
+    "core/runtime",
+    "core/harness",
+    "core/config",
+    "core/workspace",
+    "core/state",
+    "core/provider",
+    "core/memory",
+    "core/hooks",
+    "core/tool-api",
+    "core/tools",
+    "core/mcp",
+    "core/connector",
+    "core/device-hosts",
+    "execution/strategies",
+    "execution/autonomous",
+    "profiles/agent",
+    "capabilities/reconciliation",
+    "products/reconciliation-agent",
     "capabilities/packs",
     "capabilities/research-pack",
-    "applications/engine-host",
-    "applications/assistant",
-    "applications/ops",
-    "applications/client",
-    "applications/channels",
-    "applications/engine-local",
-    "applications/app-server",
+    "products/engine-host",
+    "products/assistant",
+    "products/ops",
+    "products/client",
+    "products/channels",
+    "products/engine-local",
+    "products/app-server",
     "evaluation/runner",
-    "clients/cli",
+    "products/cli",
 ]
 
 [workspace.package]
@@ -79,31 +84,35 @@ tiktoken-rs = { version = "0.12", default-features = false }
 jeeves-protocol-noop-macros = { path = "protocol/noop-macros" }
 jeeves-settings = { path = "protocol/settings" }
 jeeves-protocol = { path = "protocol" }
-jeeves-kernel = { path = "engine/kernel" }
-jeeves-loop = { path = "engine/loop" }
-jeeves-verification = { path = "engine/verification" }
-jeeves-runtime = { path = "engine/runtime" }
-jeeves-harness = { path = "engine/harness" }
-jeeves-config = { path = "infrastructure/config" }
-jeeves-workspace = { path = "infrastructure/workspace" }
-jeeves-state = { path = "infrastructure/state" }
-jeeves-provider = { path = "infrastructure/provider" }
-jeeves-memory = { path = "infrastructure/memory" }
-jeeves-hooks = { path = "infrastructure/hooks" }
-jeeves-tool-api = { path = "infrastructure/tool-api" }
-jeeves-tools = { path = "infrastructure/tools" }
-jeeves-mcp = { path = "infrastructure/mcp" }
-jeeves-connector = { path = "infrastructure/connector" }
-jeeves-channels = { path = "applications/channels" }
-jeeves-client = { path = "applications/client" }
-jeeves-device-hosts = { path = "infrastructure/device-hosts" }
+jeeves-kernel = { path = "core/kernel" }
+jeeves-loop = { path = "core/loop" }
+jeeves-verification = { path = "core/verification" }
+jeeves-runtime = { path = "core/runtime" }
+jeeves-harness = { path = "core/harness" }
+jeeves-config = { path = "core/config" }
+jeeves-workspace = { path = "core/workspace" }
+jeeves-state = { path = "core/state" }
+jeeves-provider = { path = "core/provider" }
+jeeves-memory = { path = "core/memory" }
+jeeves-hooks = { path = "core/hooks" }
+jeeves-tool-api = { path = "core/tool-api" }
+jeeves-tools = { path = "core/tools" }
+jeeves-mcp = { path = "core/mcp" }
+jeeves-connector = { path = "core/connector" }
+jeeves-channels = { path = "products/channels" }
+jeeves-client = { path = "products/client" }
+jeeves-device-hosts = { path = "core/device-hosts" }
+jeeves-autonomous = { path = "execution/autonomous" }
+jeeves-strategies = { path = "execution/strategies" }
+jeeves-profiles = { path = "profiles/agent" }
+jeeves-reconciliation = { path = "capabilities/reconciliation" }
 jeeves-packs = { path = "capabilities/packs" }
 jeeves-research-pack = { path = "capabilities/research-pack" }
-jeeves-engine-host = { path = "applications/engine-host" }
-jeeves-assistant = { path = "applications/assistant" }
-jeeves-ops = { path = "applications/ops" }
-jeeves-engine-local = { path = "applications/engine-local" }
-jeeves-app-server = { path = "applications/app-server" }
+jeeves-engine-host = { path = "products/engine-host" }
+jeeves-assistant = { path = "products/assistant" }
+jeeves-ops = { path = "products/ops" }
+jeeves-engine-local = { path = "products/engine-local" }
+jeeves-app-server = { path = "products/app-server" }
 jeeves-eval-runner = { path = "evaluation/runner" }
 
 # HTTP client: it only ever talks to LLM APIs. rustls rather than native-tls, which drops the

@@ -2,21 +2,21 @@
 
 English | [简体中文](06-app-server.zh.md)
 
-`jeeves-app-server` is the thin JSON-RPC host for one `state.db`: it owns stdio framing, the advisory state lock and per-domain routes. The `Server` type and turn assembly live in `jeeves-engine-host` (`applications/engine-host/src/workbench_types.rs`); optional product behavior (main conversation, responsibility, scheduler) lives in `jeeves-assistant` behind the `assistant` feature. Clients (CLI, dashboard, chat gateway, desktop) speak the protocol of [01-protocol-and-config](01-protocol-and-config.md); method and notification tables live in [../protocol.md](../protocol.md), variables in [../configuration.md](../configuration.md).
+`jeeves-app-server` is the thin JSON-RPC host for one `state.db`: it owns stdio framing, the advisory state lock and per-domain routes. The `Server` type and turn assembly live in `jeeves-engine-host` (`products/engine-host/src/workbench_types.rs`); optional product behavior (main conversation, responsibility, scheduler) lives in `jeeves-assistant` behind the `assistant` feature. Clients (CLI, dashboard, chat gateway, desktop) speak the protocol of [01-protocol-and-config](01-protocol-and-config.md); method and notification tables live in [../protocol.md](../protocol.md), variables in [../configuration.md](../configuration.md).
 
 ## Layout
 
 | Path | Owns |
 |---|---|
-| `applications/app-server/src/` | `lib.rs` (re-exports and optional assistant wiring), `lock.rs` (re-export of the advisory `state.db` ownership lock in `jeeves_state::lock`), `stdio.rs` (NDJSON framing), `rpc/` (thin per-domain parse–call–respond routes) |
-| `applications/engine-host/src/workbench_types.rs` | `Server` and its `EngineHandles` / `SessionControls` / `HostConfig` slices (`server/context.rs`); boot (`server/runtime.rs`), tool assembly and the event sink |
-| `engine/harness/src/` | turn entry, execution and round driver; subagent loop; checkpoint reconciliation and recovery |
-| `engine/runtime/src/` | jobs and bounded output ring, permissions, approval bridge, ledger writer, project-instruction discovery, waits, task service, resume timing |
-| `applications/assistant/src/` | main conversation, document delivery, pending approvals, recurring responsibilities and the scheduler (`assistant` feature, default on) |
-| `infrastructure/memory/src/worker.rs` | background memory worker and memory-center views |
-| `infrastructure/connector/src/`, `infrastructure/mcp/src/` | connector settings, MCP tool switches and OAuth target resolution |
+| `products/app-server/src/` | `lib.rs` (re-exports and optional assistant wiring), `lock.rs` (re-export of the advisory `state.db` ownership lock in `jeeves_state::lock`), `stdio.rs` (NDJSON framing), `rpc/` (thin per-domain parse–call–respond routes) |
+| `products/engine-host/src/workbench_types.rs` | `Server` and its `EngineHandles` / `SessionControls` / `HostConfig` slices (`server/context.rs`); boot (`server/runtime.rs`), tool assembly and the event sink |
+| `core/harness/src/` | turn entry, execution and round driver; subagent loop; checkpoint reconciliation and recovery |
+| `core/runtime/src/` | jobs and bounded output ring, permissions, approval bridge, ledger writer, project-instruction discovery, waits, task service, resume timing |
+| `products/assistant/src/` | main conversation, document delivery, pending approvals, recurring responsibilities and the scheduler (`assistant` feature, default on) |
+| `core/memory/src/worker.rs` | background memory worker and memory-center views |
+| `core/connector/src/`, `core/mcp/src/` | connector settings, MCP tool switches and OAuth target resolution |
 
-The deterministic half lives in `engine/verification/src/` and `engine/harness/src/`: `verify.rs` (acceptance checks), `observe.rs` (what a round did), `plan.rs`, `paths.rs` (the one containment rule shared by write tools and acceptance), plus the pure cron and schedule helpers. That crate holds no `Server` and calls no JSON-RPC, so fact judgments are testable alone.
+The deterministic half lives in `core/verification/src/` and `core/harness/src/`: `verify.rs` (acceptance checks), `observe.rs` (what a round did), `plan.rs`, `paths.rs` (the one containment rule shared by write tools and acceptance), plus the pure cron and schedule helpers. That crate holds no `Server` and calls no JSON-RPC, so fact judgments are testable alone.
 
 ## Server and boot
 
@@ -49,9 +49,9 @@ Std locks are held only for a read-modify-write and never across an await. The p
 
 ### Task execution admission
 
-An interactive request acquires its session and Runtime capacity together or receives a busy response. Dispatched work and recovery wait for a free slot when the Runtime is at capacity. A dispatched worker must also own the live lease for that turn. One state transaction rechecks the task, session, turn and human pause before recording the running task, notification destination, Run, start input and start event. Routing and planning may call a model only after the contract check and this commit. A late worker cannot renew, flag or acknowledge its successor's claim. [Admission transaction](../../infrastructure/state/src/admission.rs) · [Lease settlement](../../infrastructure/state/src/dispatch.rs)
+An interactive request acquires its session and Runtime capacity together or receives a busy response. Dispatched work and recovery wait for a free slot when the Runtime is at capacity. A dispatched worker must also own the live lease for that turn. One state transaction rechecks the task, session, turn and human pause before recording the running task, notification destination, Run, start input and start event. Routing and planning may call a model only after the contract check and this commit. A late worker cannot renew, flag or acknowledge its successor's claim. [Admission transaction](../../core/state/src/admission.rs) · [Lease settlement](../../core/state/src/dispatch.rs)
 
-Before the first strategy checkpoint, `start_input_json` identifies the preparation phase. Recovery keeps the Run, reloads session history, retains the assignment, selected tier and working directory, and checks staged attachments against their SHA-256 digests. An unsupported version, changed attachment or existing tool operation requires review. Interrupted preparatory model requests with unknown usage require explicit human resumption. The first strategy checkpoint replaces the preparation marker with working messages and round identity. A refused media input leaves the task open for review. Selecting a compatible model and resuming reuses the same Run. Older checkpoints keep their original working messages. [Preparation recovery](../../engine/harness/src/turn_initial.rs) · [Strategy checkpoints](../../infrastructure/state/src/checkpoints.rs)
+Before the first strategy checkpoint, `start_input_json` identifies the preparation phase. Recovery keeps the Run, reloads session history, retains the assignment, selected tier and working directory, and checks staged attachments against their SHA-256 digests. An unsupported version, changed attachment or existing tool operation requires review. Interrupted preparatory model requests with unknown usage require explicit human resumption. The first strategy checkpoint replaces the preparation marker with working messages and round identity. A refused media input leaves the task open for review. Selecting a compatible model and resuming reuses the same Run. Older checkpoints keep their original working messages. [Preparation recovery](../../execution/autonomous/src/turn_initial.rs) · [Strategy checkpoints](../../core/state/src/checkpoints.rs)
 
 ### Startup reconciliation
 
@@ -69,7 +69,7 @@ Conventions worth knowing before editing: storage `i64` is narrowed to protocol 
 
 ## One turn
 
-`run_turn` ([`turn/entry.rs`](../../engine/harness/src/turn_entry.rs)) is the order below; each step sits where it does so that a rejected turn leaves nothing behind.
+`run_turn` ([`turn/entry.rs`](../../execution/autonomous/src/turn_entry.rs)) is the order below; each step sits where it does so that a rejected turn leaves nothing behind.
 
 ### Prepare
 
@@ -154,7 +154,7 @@ Calibration: at wrap-up the turn stores the last request's provider-measured inp
 `permissions.rs` holds the human-controlled session policy (`readOnly`, `standard`, `fullAccess`) with a per-session revision, persisted and checked at every tool boundary (`ExecutionPolicy`):
 
 - Read-only refuses everything that is not a proven read; standard asks once per operation (arguments redacted, preview capped at 8 KB by shortening long strings, never by refusing the call); full access still obeys enabled capabilities, roots and sandbox. Delegation is refused unless full access.
-- Raising to full access needs explicit confirmation; writes use an expected revision, so a stale client is rejected. A policy change pauses the owner's browsers, voids the owner's pending approvals, and broadcasts `permissionChanged`; in-flight effects are not rolled back. The dashboard's switch (`clients/web/src/ui/TrustSwitch.vue` on the approval card, `clients/web/src/ui/usePermission.ts`) is the human control for raising a session: it asks for a second confirmation, answers the card first because the mode change voids what is still waiting, then re-reads the revision before writing, so a preset changed in another window loses the race. A card for an outward send never shows it.
+- Raising to full access needs explicit confirmation; writes use an expected revision, so a stale client is rejected. A policy change pauses the owner's browsers, voids the owner's pending approvals, and broadcasts `permissionChanged`; in-flight effects are not rolled back. The dashboard's switch (`products/web/src/ui/TrustSwitch.vue` on the approval card, `products/web/src/ui/usePermission.ts`) is the human control for raising a session: it asks for a second confirmation, answers the card first because the mode change voids what is still waiting, then re-reads the revision before writing, so a preset changed in another window loses the race. A card for an outward send never shows it.
 - A task's worker session is bound to its owning conversation: the owner's policy applies, changes are made only through the owner, and the binding is restored at boot.
 - Private main-chat actions follow [tool authorization](04-tools.md#authorization).
 - Unreadable stored policy blocks tool execution instead of defaulting open.
@@ -174,7 +174,7 @@ Calibration: at wrap-up the turn stores the last request's provider-measured inp
 
 `jobs.rs` implements `JobRegistry` for `run_command` with `background=true` and the `job` tool (output, list, kill). It shares the foreground `ExecPolicy`, so background is not a way around approval, sandbox or allowlist. Live output sits in a 64 KiB ring that records how many bytes it dropped; every byte is also appended to `<home>/jobs/<pid>-<id>.log` (1 MiB cap, then a marker). `wait=true` waits at most 20 s and says honestly that the job is still running. Start and finish are rows in `state.db`; at startup a job left running is marked interrupted and never rerun. Jobs are owner-scoped: an unknown id and another owner's id give the same answer. While a job runs it holds the mutation gate.
 
-The workbench polls background jobs and connectors. The [shared wait logic](../../engine/runtime/src/waits.rs) decides whether the original Run can continue. A human pause survives restart. Once the host has an execution slot, the Engine claims the wait and commits the resumed checkpoint together. Completion notices are delivered from committed outcome rows and retried by `job_delivery.rs` and `completion_delivery.rs`.
+The workbench polls background jobs and connectors. The [shared wait logic](../../core/runtime/src/waits.rs) decides whether the original Run can continue. A human pause survives restart. Once the host has an execution slot, the Engine claims the wait and commits the resumed checkpoint together. Completion notices are delivered from committed outcome rows and retried by `job_delivery.rs` and `completion_delivery.rs`.
 
 ## Main conversation and tasks
 

@@ -13,14 +13,14 @@ Jeeves 的运行时由九个面组成：模型、工具、技能、会话、沙�
 | 面 | Jeeves 归属 | 改动位置 |
 |---|---|---|
 | 模型 | `jeeves-provider` 目录与 `jeeves-config` 路由 | 档案在 `models.json`；路由在 `<home>/model-routes.json`（运行时文件，不在仓库里）；规则在 `jeeves-config/src/routes.rs` |
-| 工具 | `ToolRegistry` 及其 trait | `infrastructure/tools/src/lib.rs`；trait 有 `SubagentRunner`、`ApprovalBroker`、`JobRegistry`、`ExecutionPolicy`、`ResourceCoordinator`、`BrowserHost`；实现在 `engine/runtime`、`engine/harness` 与 `applications/engine-host` |
+| 工具 | `ToolRegistry` 及其 trait | `core/tools/src/lib.rs`；trait 有 `SubagentRunner`、`ApprovalBroker`、`JobRegistry`、`ExecutionPolicy`、`ResourceCoordinator`、`BrowserHost`；实现在 `core/runtime`、`core/harness` 与 `products/engine-host` |
 | 技能 | `jeeves-memory` 技能加载器 | 用户技能在 `<home>/skills/<name>/SKILL.md`；随包技能在 `JEEVES_SKILL_DIRS`；解析器在 `jeeves-memory/src/skills.rs` |
 | 会话 | `jeeves-state` | `chat_log` 与 `sessions` 表；会话的 `cwd` 同时是唯一可写根 |
 | 沙箱 | 工作区策略与能力开关 | `JEEVES_WRITE`、`JEEVES_EXEC`、worktree 隔离和 `ExecutionPolicy::authorize`；没有沙箱就不执行 |
 | 存储 | `state.db` 与检查点 | `agent_tasks`、`task_runs`、操作记录、收据、grants，以及 `checkpoints.rs` 里的可恢复工作 |
 | 循环 | `jeeves-loop` | 中断点、预算与上下文投影 |
-| 调度 | `applications/assistant/src/scheduler` | SKILL.md 的 `schedule:` 行或 `schedule_jobs` 表的一行；claim 后未确认就中断的触发留在人工复核 |
-| 界面 | 各外壳 | `clients/web/`（驾驶舱）、`clients/desktop/`（Mac 设备端）、`applications/channels/src/`（飞书、Telegram） |
+| 调度 | `products/assistant/src/scheduler` | SKILL.md 的 `schedule:` 行或 `schedule_jobs` 表的一行；claim 后未确认就中断的触发留在人工复核 |
+| 界面 | 各外壳 | `products/web/`（驾驶舱）、`products/desktop/`（Mac 设备端）、`products/channels/src/`（飞书、Telegram） |
 
 后台作业是唯一**不跨 Runtime 重启**的面。持久工作走任务／检查点／移交路径，见[状态](02-state.zh.md)与[应用服务端](06-app-server.zh.md)。
 

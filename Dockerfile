@@ -15,53 +15,58 @@ WORKDIR /src
 # Manifests first, with stub sources: the dependency layer is cached by Docker, so a code
 # change does not rebuild every dependency.
 COPY Cargo.toml Cargo.lock ./
-COPY engine/kernel/Cargo.toml ./engine/kernel/
-COPY engine/loop/Cargo.toml ./engine/loop/
-COPY engine/verification/Cargo.toml ./engine/verification/
-COPY engine/runtime/Cargo.toml ./engine/runtime/
-COPY engine/harness/Cargo.toml ./engine/harness/
-COPY infrastructure/config/Cargo.toml ./infrastructure/config/
-COPY infrastructure/workspace/Cargo.toml ./infrastructure/workspace/
-COPY infrastructure/state/Cargo.toml ./infrastructure/state/
-COPY infrastructure/provider/Cargo.toml ./infrastructure/provider/
-COPY infrastructure/memory/Cargo.toml ./infrastructure/memory/
-COPY infrastructure/hooks/Cargo.toml ./infrastructure/hooks/
-COPY infrastructure/tool-api/Cargo.toml ./infrastructure/tool-api/
-COPY infrastructure/tools/Cargo.toml ./infrastructure/tools/
-COPY infrastructure/mcp/Cargo.toml ./infrastructure/mcp/
-COPY infrastructure/connector/Cargo.toml ./infrastructure/connector/
-COPY infrastructure/device-hosts/Cargo.toml ./infrastructure/device-hosts/
+COPY core/kernel/Cargo.toml ./core/kernel/
+COPY core/loop/Cargo.toml ./core/loop/
+COPY core/verification/Cargo.toml ./core/verification/
+COPY core/runtime/Cargo.toml ./core/runtime/
+COPY core/harness/Cargo.toml ./core/harness/
+COPY core/config/Cargo.toml ./core/config/
+COPY core/workspace/Cargo.toml ./core/workspace/
+COPY core/state/Cargo.toml ./core/state/
+COPY core/provider/Cargo.toml ./core/provider/
+COPY core/memory/Cargo.toml ./core/memory/
+COPY core/hooks/Cargo.toml ./core/hooks/
+COPY core/tool-api/Cargo.toml ./core/tool-api/
+COPY core/tools/Cargo.toml ./core/tools/
+COPY core/mcp/Cargo.toml ./core/mcp/
+COPY core/connector/Cargo.toml ./core/connector/
+COPY core/device-hosts/Cargo.toml ./core/device-hosts/
+COPY execution/autonomous/Cargo.toml ./execution/autonomous/
+COPY execution/strategies/Cargo.toml ./execution/strategies/
+COPY profiles/agent/Cargo.toml ./profiles/agent/
+COPY capabilities/reconciliation/Cargo.toml ./capabilities/reconciliation/
+COPY products/reconciliation-agent/Cargo.toml ./products/reconciliation-agent/
 COPY capabilities/packs/Cargo.toml ./capabilities/packs/
 COPY capabilities/research-pack/Cargo.toml ./capabilities/research-pack/
-COPY applications/engine-host/Cargo.toml ./applications/engine-host/
-COPY applications/assistant/Cargo.toml ./applications/assistant/
-COPY applications/ops/Cargo.toml ./applications/ops/
-COPY applications/channels/Cargo.toml ./applications/channels/
-COPY applications/client/Cargo.toml ./applications/client/
-COPY applications/engine-local/Cargo.toml ./applications/engine-local/
-COPY applications/app-server/Cargo.toml ./applications/app-server/
+COPY products/engine-host/Cargo.toml ./products/engine-host/
+COPY products/assistant/Cargo.toml ./products/assistant/
+COPY products/ops/Cargo.toml ./products/ops/
+COPY products/channels/Cargo.toml ./products/channels/
+COPY products/client/Cargo.toml ./products/client/
+COPY products/engine-local/Cargo.toml ./products/engine-local/
+COPY products/app-server/Cargo.toml ./products/app-server/
 COPY evaluation/runner/Cargo.toml ./evaluation/runner/
-COPY clients/cli/Cargo.toml ./clients/cli/
+COPY products/cli/Cargo.toml ./products/cli/
 COPY protocol/Cargo.toml ./protocol/
 COPY protocol/noop-macros/Cargo.toml ./protocol/noop-macros/
 COPY protocol/settings/Cargo.toml ./protocol/settings/
 # Every library crate gets an empty lib.rs and the CLI an empty main. Our own stub crates
 # may fail to link against each other; `|| true` is fine because only the dependency
 # artefacts are wanted from this step.
-RUN for crate in engine/*/ infrastructure/config/ infrastructure/workspace/ infrastructure/state/ infrastructure/provider/ infrastructure/memory/ infrastructure/hooks/ infrastructure/tool-api/ infrastructure/tools/ infrastructure/mcp/ infrastructure/connector/ infrastructure/device-hosts/ capabilities/*/ applications/*/ clients/cli/ evaluation/runner/ protocol/ protocol/noop-macros/ protocol/settings/; do mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
-    && rm clients/cli/src/lib.rs \
-    && echo 'fn main() {}' > clients/cli/src/main.rs \
+RUN for crate in core/*/ execution/*/ profiles/*/ capabilities/*/ products/*/ evaluation/runner/ protocol/ protocol/noop-macros/ protocol/settings/; do [ -f "$crate/Cargo.toml" ] || continue; mkdir -p "$crate/src" && : > "$crate/src/lib.rs"; done \
+    && rm products/cli/src/lib.rs \
+    && echo 'fn main() {}' > products/cli/src/main.rs \
     && cargo build --release --locked -p jeeves-cli || true
 # Then the real sources on top. Touch them: COPY keeps the context's mtimes, which can be
 # older than the stubs, and cargo would then keep the stub builds.
-COPY engine ./engine
-COPY infrastructure ./infrastructure
+COPY core ./core
+COPY execution ./execution
+COPY profiles ./profiles
 COPY capabilities ./capabilities
-COPY applications ./applications
-COPY clients ./clients
+COPY products ./products
 COPY evaluation ./evaluation
 COPY protocol ./protocol
-RUN find engine infrastructure capabilities applications clients evaluation protocol -path '*/src/*.rs' -exec touch {} + \
+RUN find core execution profiles capabilities products evaluation protocol -path '*/src/*.rs' -exec touch {} + \
     && cargo build --release --locked -p jeeves-cli
 
 FROM golang:1.26-bookworm AS relay

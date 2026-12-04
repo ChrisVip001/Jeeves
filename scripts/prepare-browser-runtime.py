@@ -12,14 +12,14 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / 'clients/desktop/src-tauri/browser-runtime'
+OUTPUT = ROOT / 'products/desktop/src-tauri/browser-runtime'
 NODE = '24.14.0'
 PLAYWRIGHT = '1.65.1'
 
 
 def install_worker(runtime):
     worker = runtime / 'worker'
-    source = ROOT / 'infrastructure/device-hosts/browser-worker'
+    source = ROOT / 'core/device-hosts/browser-worker'
     shutil.copytree(source / 'src', worker / 'src', dirs_exist_ok=True)
     shutil.copy2(source / 'package.json', worker / 'package.json')
     for module in ('playwright', 'playwright-core'):

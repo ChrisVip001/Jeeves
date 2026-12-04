@@ -222,7 +222,7 @@ jeeves service uninstall        # 卸载并删除单元；JEEVES_HOME 里的状�
 
 开发版 Mac App 打开 Go 网关。`just local-up` 的默认地址是 `http://127.0.0.1:8743`，开发者也可以设置 `JEEVES_WEB_GATEWAY_URL`。`just desktop-build` 打包 Runtime，`just desktop-build-browser` 附加可选的任务浏览器运行时。
 
-日常使用和共同测试时，运行 `just desktop-open`，或在 Finder 双击本仓库的 `clients/desktop/src-tauri/target/release/bundle/macos/Jeeves.app`。两个入口打开同一份应用。应用已运行时，macOS 会把原窗口带到前台，沿用当前 Runtime、登录状态和会话。首次缺少应用包时命令会构建它。修改代码后需要重新打包时，运行 `just desktop-build`。
+日常使用和共同测试时，运行 `just desktop-open`，或在 Finder 双击本仓库的 `products/desktop/src-tauri/target/release/bundle/macos/Jeeves.app`。两个入口打开同一份应用。应用已运行时，macOS 会把原窗口带到前台，沿用当前 Runtime、登录状态和会话。首次缺少应用包时命令会构建它。修改代码后需要重新打包时，运行 `just desktop-build`。
 
 关闭开发版 App 的窗口只会隐藏它，Runtime 继续执行定时任务，点 Dock 图标即可恢复窗口。在任何应用里按 ⌥Space 会把 Jeeves 调到最前，光标落在输入框；再按一次隐藏 Jeeves，回到原来的应用。如果 ⌥Space 已被别的应用占用，Jeeves 照常启动，只是没有这个快捷键。Dock 图标上的数字是等你决定的事项数，浏览器标签页标题也会显示为 `(N) Jeeves`。Jeeves 不在最前时这个数字一旦增加，App 会按系统语言发一条 Mac 通知；第一次会由 macOS 询问是否允许。App 里 ⌘1 打开对话，⌘2 打开工作，⌘L 跳到输入框，⌘, 打开设置（浏览器把 ⌘1、⌘2、⌘L 留给自己的标签页和地址栏）。用 ⌘Q 退出。App 会在上次的窗口大小和位置打开，位置保存在应用配置目录下的 `window-frame`。如果这个位置已经不在任何已连接的显示器内，窗口改为居中。
 

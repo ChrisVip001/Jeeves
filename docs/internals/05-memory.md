@@ -6,7 +6,7 @@ English | [简体中文](05-memory.zh.md)
 the turn assembly in `jeeves-app-server` ([06](06-app-server.md)). Every model-backed step here
 fails open: a failed call leaves the data where it was and the turn goes on.
 
-Source: `infrastructure/memory/src/`.
+Source: `core/memory/src/`.
 
 | Module | Role |
 |---|---|
@@ -132,7 +132,7 @@ drop is `apply(Change::Delete)` plus `Facts::confirm(keptBy)`. An unusable answe
 
 ## 5.6 Memory worker
 
-`infrastructure/memory/src/worker.rs`: one `MemoryWorker` per process, woken by `wake()` after a turn
+`core/memory/src/worker.rs`: one `MemoryWorker` per process, woken by `wake()` after a turn
 and by a 60 s heartbeat. `run_once`:
 
 1. If a model is resolved, `consolidate_if_due` with `consolidate_every` (`JEEVES_CONSOLIDATE_EVERY`, default 6);

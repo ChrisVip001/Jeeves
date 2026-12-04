@@ -177,7 +177,7 @@ def ordinary_comments(src: str, rust: bool) -> list[int]:
 
 def collect_files() -> list[Path]:
     files: list[Path] = []
-    for base in ("engine", "infrastructure", "capabilities", "applications", "clients/cli", "evaluation/runner", "protocol", "clients/desktop"):
+    for base in ("core", "execution", "profiles", "capabilities", "products", "evaluation/runner", "protocol", "products/desktop"):
         for dirpath, _, names in os.walk(ROOT / base):
             for name in names:
                 if name.endswith(".rs"):
@@ -185,7 +185,7 @@ def collect_files() -> list[Path]:
                     rel = "/" + p.relative_to(ROOT).as_posix()
                     if not any(s in rel for s in SKIP):
                         files.append(p)
-    for base in ("protocol/typescript", "clients/web", "infrastructure/device-hosts/browser-worker", "platform/gateway", "platform/control-plane", "clients/desktop"):
+    for base in ("protocol/typescript", "products/web", "core/device-hosts/browser-worker", "platform/gateway", "platform/control-plane", "products/desktop"):
         for dirpath, _, names in os.walk(ROOT / base):
             for name in names:
                 if name.endswith((".ts", ".mts")):

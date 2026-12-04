@@ -1391,11 +1391,11 @@ dependencies = [
  "chrono-tz",
  "futures-util",
  "iana-time-zone",
+ "jeeves-autonomous",
  "jeeves-config",
  "jeeves-connector",
  "jeeves-engine-host",
  "jeeves-engine-local",
- "jeeves-harness",
  "jeeves-kernel",
  "jeeves-loop",
  "jeeves-mcp",
@@ -1416,6 +1416,32 @@ dependencies = [
  "sha2",
  "sqlx",
  "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "jeeves-autonomous"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "jeeves-config",
+ "jeeves-harness",
+ "jeeves-hooks",
+ "jeeves-kernel",
+ "jeeves-loop",
+ "jeeves-memory",
+ "jeeves-protocol",
+ "jeeves-provider",
+ "jeeves-runtime",
+ "jeeves-state",
+ "jeeves-tools",
+ "jeeves-verification",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
  "tokio",
 ]
 
@@ -1548,6 +1574,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
+ "jeeves-autonomous",
  "jeeves-config",
  "jeeves-connector",
  "jeeves-device-hosts",
@@ -1762,6 +1789,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "jeeves-profiles"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "jeeves-kernel",
+ "serde",
+]
+
+[[package]]
 name = "jeeves-protocol"
 version = "0.18.0"
 dependencies = [
@@ -1794,6 +1830,32 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.20",
  "tiktoken-rs",
+ "tokio",
+]
+
+[[package]]
+name = "jeeves-reconciliation"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "jeeves-kernel",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "jeeves-reconciliation-agent"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "jeeves-kernel",
+ "jeeves-profiles",
+ "jeeves-provider",
+ "jeeves-reconciliation",
+ "jeeves-runtime",
+ "jeeves-strategies",
+ "serde_json",
+ "tempfile",
  "tokio",
 ]
 
@@ -1867,6 +1929,16 @@ dependencies = [
  "sqlx",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "jeeves-strategies"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "jeeves-kernel",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

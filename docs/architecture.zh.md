@@ -20,7 +20,7 @@
 平台差异只允许出现在壳与适配层：引擎里不许有 `#[cfg(target_os = …)]`、能力判断或状态，
 壳之间也不许互相 import。引擎里唯一的例外是 `check_architecture` 放行的两个 OS 能力适配
 （`jeeves-config` 的凭证存储与 `jeeves-connector` 的 OAuth 浏览器）；新增例外需在 AGENTS.md 写明理由。
-所有 WebView 前端放在 `clients/web/` 下，共用 dashboard 的 `src/ui` 组件与生成的协议类型。将来的原生
+所有 WebView 前端放在 `products/web/` 下，共用 dashboard 的 `src/ui` 组件与生成的协议类型。将来的原生
 移动端通过 FFI 复用同一个引擎与契约，而不是 Vue 组件：增加平台只增加壳，不增加引擎。
 
 ## 多租户
@@ -66,14 +66,26 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 | [platform/gateway/](../platform/gateway/README.zh.md) | Go 统一入口，负责登录、账号会话、工作区路由和设备配对，并提供 Web 构建产物。 |
 | [platform/control-plane/](../platform/control-plane/README.zh.md) | 私网 Go 服务，负责租户实例、资源限制和托管模型计量。 |
 | [platform/internal/cloudkit/](../platform/internal/cloudkit) | Go 服务共用的 HTTP、存储和 Runtime 端点代码。 |
-| [engine/](../engine) · [infrastructure/](../infrastructure) · [capabilities/](../capabilities) · [applications/](../applications) | Rust 执行引擎、持久状态、能力包、工作台宿主（`engine-host`）、助手产品（`assistant`）、JSON-RPC 宿主（`app-server`）、私网 HTTP API（`ops`）、CLI 和评测运行器。 |
+| [core/](../core) · [execution/](../execution) · [profiles/](../profiles) · [capabilities/](../capabilities) · [products/](../products) | Rust 执行引擎、持久状态、能力包、工作台宿主（`engine-host`）、助手产品（`assistant`）、JSON-RPC 宿主（`app-server`）、私网 HTTP API（`ops`）、CLI 和评测运行器。 |
 | [protocol/](../protocol) | Rust 协议类型、入库的 JSON Schema 和 TypeScript 绑定，以及共用的 TS 事件传输辅助代码。 |
-| [clients/web/](../clients/web) · [clients/desktop/](../clients/desktop) | 浏览器与 iOS PWA 工作台，以及 Tauri Mac 设备客户端和源码开发外壳。 |
-| [applications/client/src/](../applications/client/src) | `jeeves-client`：Rust 版 Runtime RPC 客户端（HTTP/SSE 连 `jeeves-ops`，stdio 连 `jeeves app-server`），由渠道和终端 REPL 共用。 |
-| [applications/channels/src/](../applications/channels/src) | `jeeves-channels`：飞书、Telegram 适配器，经 `jeeves-client` 驱动 Runtime。 |
-| [infrastructure/device-hosts/browser-worker/](../infrastructure/device-hosts/browser-worker) | 由 Runtime 启动和管理的任务浏览器执行器。 |
+| [products/web/](../products/web) · [products/desktop/](../products/desktop) | 浏览器与 iOS PWA 工作台，以及 Tauri Mac 设备客户端和源码开发外壳。 |
+| [products/client/src/](../products/client/src) | `jeeves-client`：Rust 版 Runtime RPC 客户端（HTTP/SSE 连 `jeeves-ops`，stdio 连 `jeeves app-server`），由渠道和终端 REPL 共用。 |
+| [products/channels/src/](../products/channels/src) | `jeeves-channels`：飞书、Telegram 适配器，经 `jeeves-client` 驱动 Runtime。 |
+| [core/device-hosts/browser-worker/](../core/device-hosts/browser-worker) | 由 Runtime 启动和管理的任务浏览器执行器。 |
 
-`applications/app-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 重导出 `jeeves_state::lock` 中 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余在 engine 或 infrastructure crate；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。`applications/app-server/src/` 的非测试 Rust 源码为 1,725 行。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
+`products/app-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 重导出 `jeeves_state::lock` 中 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余在 engine 或 infrastructure crate；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。`products/app-server/src/` 的非测试 Rust 源码为 1,725 行。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
+
+## 目标分层
+
+| 层 | 归属 |
+| --- | --- |
+| `core/` 和 `protocol/` | 任务生命周期、通用规划与 Harness、上下文、记忆、模型与工具接口、状态、证据和公共协议 |
+| `execution/` | 基于 Kernel 契约的自主、确定性流程和混合决策策略 |
+| `capabilities/` | 可单独选择的专业能力、知识、工具、验证与评测 |
+| `profiles/` | 策略、能力和运行限制的版本化选择，不授予权限 |
+| `products/` | 产品装配、身份入口、API、展示和部署 |
+
+生产依赖指向 Core。Core 通过注册的策略和验证接口执行，不导入实现。个人产品与独立通用任务仍复用现有会话 Harness，新策略入口复用任务接纳、运行账本、操作记录和结算回执。同一状态目录只允许一个执行者。[独立对账 Agent](../products/reconciliation-agent) 通过公共入口执行，不依赖任何既有产品。
 
 ## crate 依赖图
 
@@ -86,8 +98,11 @@ protocol-noop-macros → ∅
 settings             → ∅
 workspace            → ∅
 config               → settings
+profiles             → kernel
 protocol             → protocol-noop-macros, settings
+reconciliation       → kernel
 state                → kernel, workspace
+strategies           → kernel
 client               → protocol
 provider             → config, kernel, protocol
 channels             → client, config, protocol
@@ -105,9 +120,11 @@ packs                → verification
 research-pack        → kernel, protocol, state, tool-api, verification, workspace
 runtime              → config, kernel, loop, memory, protocol, provider, state, tools, verification, workspace
 harness              → config, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
-engine-host          → config, connector, device-hosts, harness, hooks, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
+reconciliation-agent → kernel, profiles, provider, reconciliation, runtime, strategies
+autonomous           → config, harness, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
 engine-local         → config, harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state (optional), tools (optional), verification (optional)
-assistant            → config, connector, engine-host, engine-local, harness, kernel, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
+engine-host          → autonomous, config, connector, device-hosts, harness, hooks, kernel, loop, mcp, memory, protocol, provider, runtime, state, tools, verification, workspace
+assistant            → autonomous, config, connector, engine-host, engine-local, kernel, loop, mcp, memory, packs, protocol, provider, research-pack, runtime, state, tools, verification, workspace
 app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, state
 eval-runner          → app-server, config, protocol, provider, state, tools
 cli                  → app-server, client, config, connector, engine-local, eval-runner, mcp, memory, ops, protocol, provider, state, tools, workspace
@@ -118,19 +135,19 @@ cli                  → app-server, client, config, connector, engine-local, ev
 
 工作台宿主（`Server`、任务生命周期、回合执行、适配器与装配）位于 `jeeves-engine-host`（以 `jeeves_engine_host::workbench` 再导出）；主交互、周期性工作与调度器位于 `jeeves-assistant`，后者同样再导出工作台接口。`jeeves-app-server` 只提供 stdio 传输、进程所有权锁门面与供既有客户端使用的稳定再导出。
 
-助理产品域位于 `jeeves-assistant`：周期工作、常驻调度及冻结的定时输出、完成回执投递、消息路由及其单测。`jeeves-app-server` 通过 `AssistantExtension` 契约挂载该域，并使用窄化的 `AssistantHost` 与 `EventOutlet` trait 注入；`engine/*` 不需要了解产品层。`assistant` Cargo feature 默认开启；使用 `--no-default-features` 构建时，无头 Session/Turn/Task/Memory JSON-RPC 宿主、`jeeves-kernel` 与 `jeeves-engine-local` 均可在不链接产品 crate 的情况下编译，剩余由助理 feature 控制的主聊天、文档与审批路由退化为明确不可用响应。
+助理产品域位于 `jeeves-assistant`：周期工作、常驻调度及冻结的定时输出、完成回执投递、消息路由及其单测。`jeeves-app-server` 通过 `AssistantExtension` 契约挂载该域，并使用窄化的 `AssistantHost` 与 `EventOutlet` trait 注入；`core/*` 不需要了解产品层。`assistant` Cargo feature 默认开启；使用 `--no-default-features` 构建时，无头 Session/Turn/Task/Memory JSON-RPC 宿主、`jeeves-kernel` 与 `jeeves-engine-local` 均可在不链接产品 crate 的情况下编译，剩余由助理 feature 控制的主聊天、文档与审批路由退化为明确不可用响应。
 
 推理循环通过本回合的操作接口获取工具描述、只读并发规则、进度和结果未知信号。宿主将授权、资源租约和调用身份绑定到具体工具。大输出写入共享工作区的溢出存储。
 
 文档能力包选择单文件验收契约，并在人工审批前校验正文。收件后宿主独立读回工作区文件并执行验收。
 
-公共研究包负责解析问题、记录网页正文、校验引文并生成报告。工作台与独立程序通过共享 ReAct 适配器打开已注册的流程。快速答复使用内存会话，长期任务按 Run 保存证据，只有明确续办未完成的研究才会关联上一次运行。执行循环向调用方提供观察记录和输出控制。[注册流程](../capabilities/research-pack/src/public_research.rs) · [运行证据表结构](../infrastructure/state/migrations/0001_init.sql)
+公共研究包负责解析问题、记录网页正文、校验引文并生成报告。工作台与独立程序通过共享 ReAct 适配器打开已注册的流程。快速答复使用内存会话，长期任务按 Run 保存证据，只有明确续办未完成的研究才会关联上一次运行。执行循环向调用方提供观察记录和输出控制。[注册流程](../capabilities/research-pack/src/public_research.rs) · [运行证据表结构](../core/state/migrations/0001_init.sql)
 
 对于注册的研究流程，共享 ReAct 适配器在准入时解析版本声明、绑定摘要，只向模型提供用户授权且由声明映射的调用。共享任务驱动在交付前按原 Run 的操作记录核实映射来源。各主题的规则与来源映射保存在已安装的声明中。[能力包注册](../capabilities/research-pack/src/capability_pack.rs) · [来源核验](../capabilities/research-pack/src/evidence_scope.rs)
 
 从数据库版本 39 起，任务准入时就固定本次运行的执行策略。工作台的两类策略在同一事务里写入任务、运行、开始事件和各自的检查点。启动恢复从同一份数据库快照选取工作，主聊天和协议审批均按运行记录找到执行方。通用 ReAct 工具调用和审阅后交付都经过 Engine 的派发准入和结果确认。通用工具逐项保存观察结果，审阅交付保留获准的内容和收件方证据。两类任务在同一事务中结算任务、运行事件和所有者回执，提交后再唤醒依赖任务。
 
-独立 Engine 和工作台的通用 ReAct 任务调用 `jeeves-harness::Round::execute`。该库将任务准入和初始检查点放入同一事务，恢复时校验归属，将人工核对证据绑定到已停止的操作及检查点摘要，并在收尾时记录运行、任务与交付回执。模型计量、会话权限和工具执行也由该层绑定。[生命周期命令](../engine/runtime/src/lifecycle.rs) · [任务收尾](../engine/runtime/src/settlement.rs)独立命令提供本地账号身份、已配置的 MCP 连接和标准输入审批。工作台提供用户会话、审批卡、设备和任务事件。[独立通用工具任务](operations.zh.md#独立通用工具任务)
+独立 Engine 和工作台的通用 ReAct 任务调用 `jeeves-harness::Round::execute`。该库将任务准入和初始检查点放入同一事务，恢复时校验归属，将人工核对证据绑定到已停止的操作及检查点摘要，并在收尾时记录运行、任务与交付回执。模型计量、会话权限和工具执行也由该层绑定。[生命周期命令](../core/runtime/src/lifecycle.rs) · [任务收尾](../core/runtime/src/settlement.rs)独立命令提供本地账号身份、已配置的 MCP 连接和标准输入审批。工作台提供用户会话、审批卡、设备和任务事件。[独立通用工具任务](operations.zh.md#独立通用工具任务)
 
 测试额外允许 `loop → state, tools` 和 `eval → memory`。`engine` 持有 Runtime 的执行名额与会话互斥，并驱动独立文档任务的操作、审批、对账和结算。`engine-local` 注入策略、SQLite 检查点和独立收件箱；单独构建它即可运行这一流程。对于工作台交办的单附件 Markdown 事项，app-server 在同一事务中保存聊天交办和 Engine 检查点，并提供审批与结果视图。Engine 驱动运行并复用独立命令的收件端。周期私密提醒和飞书文字提醒使用同一 Engine 复制策略及按时点保存的检查点。飞书研究周报使用同一 Engine 的单次生成策略。请求模型前持久化已核验证据与本次生成记录，返回的提案和报告正文一起提交。各收件端提供审批依据与交付证据。飞书适配器在 POST 前持久化发送记录，按远端消息 ID 读回消息。[独立文档执行](operations.zh.md#独立文档执行) [依赖规则](../scripts/check_architecture.py)
 
@@ -162,7 +179,7 @@ cli                  → app-server, client, config, connector, engine-local, ev
 
 完整通知集见 [protocol.md](protocol.zh.md#turnstart-的通知序列)。
 
-独立程序和工作台都用[同一个轮次驱动器](../engine/harness/src/driver.rs)实测结果、决定补做或自检，并判断用户给定的目标条件。轮次切换在[同一事务](../engine/harness/src/round_ledger.rs)中保存验收证据、下一轮反馈、自检标记和连续停滞次数。重启从这个边界继续。需要命令验收时，工作台提供获准的执行器。
+独立程序和工作台都用[同一个轮次驱动器](../core/harness/src/driver.rs)实测结果、决定补做或自检，并判断用户给定的目标条件。轮次切换在[同一事务](../core/harness/src/round_ledger.rs)中保存验收证据、下一轮反馈、自检标记和连续停滞次数。重启从这个边界继续。需要命令验收时，工作台提供获准的执行器。
 
 验收补做与目标续跑会把用户原始委托和本轮反馈一起交给模型。检查点分别保存原始委托和当前轮的模型对话，恢复时可以接续对应轮次，历史中保留用户实际交办的内容。
 
@@ -237,7 +254,7 @@ hooks。`jeeves-tools` 放内置工具（文件、搜索、命令、网页、记
 主人在 `<home>/hooks.json` 里配置的命令和 HTTP 端点，在七个节点触发。hook 的逻辑全部在这个
 crate 里：配置与执行、工具事件（`registry.rs`，实现工具表的 `ToolHooks` 接口）和 turn 事件
 （`turn.rs`：`UserPromptSubmit`、`Stop` 和子任务事件）。接口定义在契约 crate
-（`infrastructure/tool-api/src/hooks.rs`），所以 hooks 依赖契约，工具层不依赖 hooks。宿主只构造
+（`core/tool-api/src/hooks.rs`），所以 hooks 依赖契约，工具层不依赖 hooks。宿主只构造
 一个 `Hooks`，把同一个 `Arc` 交给工具表（工具事件，随每个视图和子任务工具表一起复制）和 harness
 （turn 事件，经 `Round`、`TurnExecutionHost::hooks` 和 `Delegated` 传入）；loop 只看到一个
 `StopHook` 回调。hook 只能收紧：拒绝、拦截、改写或追加上下文，从不批准。

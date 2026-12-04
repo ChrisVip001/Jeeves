@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard the one-way boundaries declared non-negotiable in AGENTS.md.
+"""Guard the Jeeves target architecture and its one-way crate boundaries.
 
 A violation reports the correct destination, not just "forbidden" — the message
 is meant to steer the next edit the way a lint error steers an agent mid-task.
@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # Credential storage and launching the OAuth browser are OS-capability adapters,
 # not agent behaviour or state. Everywhere else the engine stays platform-free.
 CFG_ALLOWLIST = {
-    "infrastructure/config/src/models.rs",
-    "infrastructure/connector/src/feishu_oauth.rs",
+    "core/config/src/models.rs",
+    "core/connector/src/feishu_oauth.rs",
 }
 # Direct internal production edges. An addition is an architectural decision.
 PRODUCTION = {
@@ -29,8 +29,8 @@ PRODUCTION = {
     "hooks": ("tool-api",),
     "tool-api": ("kernel", "protocol", "provider", "state", "workspace"),
     "workspace": (),
-    "engine-host": ("config", "connector", "device-hosts", "harness", "hooks", "kernel", "loop", "mcp", "memory", "protocol", "provider", "runtime", "state", "tools", "verification", "workspace"),
-    "assistant": ("config", "connector", "kernel", "engine-host", "engine-local", "harness", "loop", "memory", "mcp", "packs", "protocol", "provider", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
+    "engine-host": ("autonomous", "config", "connector", "device-hosts", "harness", "hooks", "kernel", "loop", "mcp", "memory", "protocol", "provider", "runtime", "state", "tools", "verification", "workspace"),
+    "assistant": ("autonomous", "config", "connector", "kernel", "engine-host", "engine-local", "loop", "memory", "mcp", "packs", "protocol", "provider", "research-pack", "runtime", "state", "tools", "verification", "workspace"),
     "config": ("settings",),
     "state": ("kernel", "workspace"),
     "provider": ("config", "kernel", "protocol"),
@@ -43,6 +43,11 @@ PRODUCTION = {
     "device-hosts": ("config", "protocol", "provider", "state", "tool-api"),
     "runtime": ("config", "kernel", "loop", "memory", "protocol", "provider", "state", "tools", "verification", "workspace"),
     "harness": ("config", "hooks", "kernel", "loop", "memory", "protocol", "provider", "runtime", "state", "tools", "verification"),
+    "autonomous": ("config", "harness", "hooks", "kernel", "loop", "memory", "protocol", "provider", "runtime", "state", "tools", "verification"),
+    "strategies": ("kernel",),
+    "profiles": ("kernel",),
+    "reconciliation": ("kernel",),
+    "reconciliation-agent": ("kernel", "profiles", "provider", "reconciliation", "runtime", "strategies"),
     "packs": ("verification",),
     "research-pack": ("kernel", "protocol", "state", "tool-api", "verification", "workspace"),
     "ops": ("channels", "client", "config", "connector", "mcp", "memory", "protocol"),
@@ -71,7 +76,7 @@ def check_crate_edges() -> list[dict]:
     )
     packages = json.loads(result.stdout)["packages"]
     members = {p["name"] for p in packages}
-    cache_stage = (ROOT / "Dockerfile").read_text().split("COPY engine ./engine")[0]
+    cache_stage = (ROOT / "Dockerfile").read_text().split("COPY core ./core")[0]
     copied = set(re.findall(r"^COPY (\S+/Cargo\.toml) ", cache_stage, re.MULTILINE))
     for package in packages:
         manifest = rel(Path(package["manifest_path"]))
@@ -87,12 +92,16 @@ def check_crate_edges() -> list[dict]:
             if target not in members:
                 continue
             kind = dep["kind"] or "normal"
-            if kind in ("normal", "dev") and target in ("jeeves-assistant", "jeeves-app-server", "jeeves-ops"):
-                if manifest.startswith(("engine/", "infrastructure/", "capabilities/", "applications/engine-local/", "applications/engine-host/")):
-                    errors.append(f"{name} ({manifest}): Engine/Infrastructure/Capability/EngineLocal must never depend on {target}")
-            if kind in ("normal", "dev") and manifest.startswith("engine/"):
-                if target in ("jeeves-research-pack", "jeeves-packs"):
-                    errors.append(f"{name} ({manifest}): Engine must never depend on capability pack {target}")
+            target_manifest = rel(Path(next(p["manifest_path"] for p in packages if p["name"] == target)))
+            below_product = ("core/", "protocol/", "execution/", "profiles/", "capabilities/")
+            if manifest.startswith(below_product) and target_manifest.startswith("products/"):
+                errors.append(f"{name}: a reusable layer cannot depend on product {target}")
+            if manifest.startswith(("core/", "protocol/")) and not target_manifest.startswith(("core/", "protocol/")):
+                errors.append(f"{name}: Core and protocol cannot depend on {target}")
+            if manifest.startswith(("execution/", "profiles/", "capabilities/")) and not target_manifest.startswith(("core/", "protocol/")):
+                errors.append(f"{name}: strategies, profiles and capabilities use Core contracts, not {target}")
+            if name == "jeeves-reconciliation-agent" and target_manifest.startswith("products/"):
+                errors.append(f"{name}: reference host cannot link another product {target}")
             allowed = set(PRODUCTION[crate]) if kind in ("normal", "dev") else set()
             if kind == "dev":
                 allowed.update(TEST_ONLY.get(crate, ()))
@@ -166,7 +175,7 @@ def check_minimal_engine() -> None:
 
 
 def check_round_storage() -> None:
-    harness = ROOT / "engine/harness/src"
+    harness = ROOT / "core/harness/src"
     for src in [harness / "driver.rs", *(harness / "driver").rglob("*.rs")]:
         if re.search(r"\b(?:sqlx|jeeves_state)\s*::", src.read_text()):
             errors.append(f"{rel(src)}: access round storage through RoundLedger")
@@ -175,7 +184,7 @@ def check_round_storage() -> None:
 def check_host_product_boundary() -> None:
     """The workbench host must not own assistant product state; mount it via AssistantExtension."""
     pattern = re.compile(r"responsibility_runs|periodic_runs|jeeves_state::responsibility|(?i:feishu)")
-    host = ROOT / "applications/engine-host/src"
+    host = ROOT / "products/engine-host/src"
     for src in sorted(host.rglob("*.rs")):
         if src.name.endswith("tests.rs") or "tests" in src.parts:
             continue
@@ -183,14 +192,14 @@ def check_host_product_boundary() -> None:
             if pattern.search(line):
                 errors.append(
                     f"{rel(src)}:{lineno}: engine-host touches assistant product storage. "
-                    "Move it to applications/assistant and mount it through AssistantExtension."
+                    "Move it to products/assistant and mount it through AssistantExtension."
                 )
 
 
 def check_assistant_host_seam() -> None:
     """The assistant reaches the host only through AssistantHost and EventOutlet, never Server."""
     pattern = re.compile(r"\b(?:Server|EventSink)\b")
-    product = ROOT / "applications/assistant/src"
+    product = ROOT / "products/assistant/src"
     for src in sorted(product.rglob("*.rs")):
         if src.name.endswith("tests.rs") or "tests" in src.parts:
             continue
@@ -214,7 +223,7 @@ def check_assistant_host_seam() -> None:
 
 def check_host_exports() -> None:
     """engine-host lists its public surface; a glob re-export would make every module public API."""
-    lib = ROOT / "applications/engine-host/src/lib.rs"
+    lib = ROOT / "products/engine-host/src/lib.rs"
     for lineno, line in enumerate(lib.read_text(encoding="utf-8").splitlines(), 1):
         if re.search(r"pub use [\w:]+::\*\s*;", line):
             errors.append(
@@ -225,9 +234,9 @@ def check_host_exports() -> None:
 
 # Files that own a database other than state.db, so their SQL cannot live in jeeves-state.
 SQL_PRIVATE_DB = {
-    "applications/engine-local/src/store.rs": "standalone Engine runs.sqlite and receiver inbox",
-    "applications/channels/src/lark_inbox.rs": "Lark channel's own inbox database",
-    "infrastructure/tools/src/code_map.rs": "throwaway in-memory FTS index, no persistent state",
+    "products/engine-local/src/store.rs": "standalone Engine runs.sqlite and receiver inbox",
+    "products/channels/src/lark_inbox.rs": "Lark channel's own inbox database",
+    "core/tools/src/code_map.rs": "throwaway in-memory FTS index, no persistent state",
 }
 
 
@@ -239,11 +248,11 @@ def check_sql_baseline() -> None:
     and a file missing from the list may not start.
     """
     baseline = json.loads((ROOT / "scripts/sql_baseline.json").read_text(encoding="utf-8"))
-    roots = ["engine", "applications", "infrastructure", "capabilities", "evaluation", "clients/cli", "protocol"]
+    roots = ["core", "products", "execution", "profiles", "capabilities", "evaluation", "protocol"]
     for root in roots:
         for src in sorted((ROOT / root).rglob("*.rs")):
             path = rel(src)
-            if "/target/" in path or path.startswith("infrastructure/state/"):
+            if "/target/" in path or path.startswith("core/state/"):
                 continue
             if path in SQL_PRIVATE_DB:
                 continue
@@ -265,7 +274,7 @@ def check_sql_baseline() -> None:
 
 
 def check_platform_cfg() -> None:
-    sources = [*ROOT.glob("engine/*/src/**/*.rs"), *ROOT.glob("infrastructure/*/src/**/*.rs"), *ROOT.glob("capabilities/*/src/**/*.rs"), *ROOT.glob("applications/*/src/**/*.rs"), *ROOT.glob("clients/cli/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
+    sources = [*ROOT.glob("core/*/src/**/*.rs"), *ROOT.glob("capabilities/*/src/**/*.rs"), *ROOT.glob("products/*/src/**/*.rs"), *ROOT.glob("execution/*/src/**/*.rs"), *ROOT.glob("profiles/*/src/**/*.rs"), *ROOT.glob("evaluation/runner/src/**/*.rs"), *ROOT.glob("protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
     for src in sorted(sources):
         path = rel(src)
         if path in CFG_ALLOWLIST:
@@ -307,7 +316,7 @@ def check_ts_edges() -> None:
 
 
 def check_desktop_imports() -> None:
-    for src in sorted((ROOT / "clients/desktop").rglob("*.ts")):
+    for src in sorted((ROOT / "products/desktop").rglob("*.ts")):
         if "node_modules" in src.parts or "dist" in src.parts:
             continue
         for lineno, line in enumerate(src.read_text(encoding="utf-8").splitlines(), 1):

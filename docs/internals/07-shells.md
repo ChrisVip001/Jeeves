@@ -7,8 +7,8 @@ protocol ([01-protocol-and-config](01-protocol-and-config.md)). A shell renders,
 exposes native capabilities; it never re-implements agent behavior
 ([architecture](../architecture.md)).
 
-Directories: `clients/cli/`, `applications/ops/src/`, `clients/web/`, `platform/gateway/`, `applications/channels/src/`, `infrastructure/device-hosts/browser-worker/`,
-`clients/desktop/src-tauri/`, plus `Dockerfile`.
+Directories: `products/cli/`, `products/ops/src/`, `products/web/`, `platform/gateway/`, `products/channels/src/`, `core/device-hosts/browser-worker/`,
+`products/desktop/src-tauri/`, plus `Dockerfile`.
 
 ## 7.1 The `jeeves` binary
 
@@ -116,7 +116,7 @@ and nobody present to grant them. A callback applies only to the turn path.
 
 ## 7.5 `@jeeves/client`
 
-The Node Runtime client lives in `applications/channels/src/`. Its `protocol.ts` re-exports
+The Node Runtime client lives in `products/channels/src/`. Its `protocol.ts` re-exports
 the generated types from `protocol/schema/typescript/v2/`. The client and Web workbench share the
 SSE parser and task event cursor in `protocol/typescript/`.
 
@@ -131,7 +131,7 @@ SSE parser and task event cursor in `protocol/typescript/`.
 
 ## 7.6 `@jeeves/dashboard`
 
-Vue and Vite build the workbench and account pages into `clients/web/dist/`. The Go gateway serves the workbench under the authenticated workspace path and forwards same-origin API requests to the tenant Runtime. Build the assets with `just dashboard-build`.
+Vue and Vite build the workbench and account pages into `products/web/dist/`. The Go gateway serves the workbench under the authenticated workspace path and forwards same-origin API requests to the tenant Runtime. Build the assets with `just dashboard-build`.
 
 | Piece | Role |
 |---|---|
@@ -189,7 +189,7 @@ second terminal:
 - Settings are stored in `<home>/gateways.json` (`enabled`, `appId`, `allow`, `dispatchers`, `domain`); the app secret goes to
   the secret store under account `gateway:lark:app-secret` and is never read back through the API. Ids in `allow` and `dispatchers` must
   start with `ou_`.
-- `start` spawns `node applications/channels/src/launchers.rs` (override with `JEEVES_GATEWAY_BIN`) with the Lark variables and
+- `start` spawns `node products/channels/src/launchers.rs` (override with `JEEVES_GATEWAY_BIN`) with the Lark variables and
   `JEEVES_GATEWAY_URL` pointing at this Runtime, plus `JEEVES_OPS_TOKEN` when a token is set. The gateway attaches through
   `POST /api/gateway/rpc` and `/api/notifications`.
 - **Claim flow**: with an empty `allow` the process runs with `LARK_CLAIM=1` and answers nobody; the first sender is reported on stderr as
@@ -201,7 +201,7 @@ second terminal:
 ## 7.9 Task browser worker
 
 The model sees `browser_observe`, `browser_act` and `browser_batch` (`jeeves-tools/src/browser.rs`, behind an injected host trait). Ownership, approved
-origins, process lifetime and control generations live in `infrastructure/device-hosts/src/browser/` (`api.rs`, `process.rs`, `store.rs`); the `/api/browser*`
+origins, process lifetime and control generations live in `core/device-hosts/src/browser/` (`api.rs`, `process.rs`, `store.rs`); the `/api/browser*`
 routes are transport only, and `browser/start` is a human-only call.
 
 `@jeeves/browser-worker` is a Node/Playwright (Chromium) process, one browser context and one page per session:
@@ -214,7 +214,7 @@ routes are transport only, and `browser/start` is a human-only call.
 - `network.ts` enforces the origin scope through a local proxy; `observe.ts` produces the observation and frames; `document.ts` tracks
   document changes so stale references fail; `session.ts` serializes commands and watches heartbeats.
 - The runtime is opt-in: `JEEVES_BROWSER_RUNTIME` names a directory with `runtime.json` (Node and Playwright versions) and the
-  worker; `JEEVES_BROWSER_HEADLESS` runs without a window. `just browser-runtime` prepares `clients/desktop/src-tauri/browser-runtime/`
+  worker; `JEEVES_BROWSER_HEADLESS` runs without a window. `just browser-runtime` prepares `products/desktop/src-tauri/browser-runtime/`
   (`scripts/prepare-browser-runtime.py`); `just smoke-browser` exercises the whole flow.
 - The dashboard side is `ui/BrowserPanel.vue` and `useBrowsers.ts`: open from a task card, take over, return, pause, close,
   and [operate the remote browser or accept a task download](../protocol.md#remote-browser-input-and-downloads).

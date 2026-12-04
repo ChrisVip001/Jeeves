@@ -4,7 +4,7 @@ A cloud load balancer or ingress terminates public HTTPS. The Go gateway serves 
 
 ## Cloud configuration
 
-Build from the repository root with `docker build -f gateway/Dockerfile -t jeeves-gateway .`. The image serves the bundle built from `clients/web/` and listens on port 8080 behind the ingress. See the [hosted deployment guide](../platform/control-plane/README.md) for the other images and infrastructure.
+Build from the repository root with `docker build -f gateway/Dockerfile -t jeeves-gateway .`. The image serves the bundle built from `products/web/` and listens on port 8080 behind the ingress. See the [hosted deployment guide](../platform/control-plane/README.md) for the other images and infrastructure.
 
 | Environment | Purpose |
 | --- | --- |

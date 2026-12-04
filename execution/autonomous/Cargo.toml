@@ -1,0 +1,32 @@
+[package]
+name = "jeeves-autonomous"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Conversational autonomous task strategy and turn recovery"
+
+[dependencies]
+anyhow.workspace = true
+base64 = "0.22"
+chrono.workspace = true
+jeeves-config.workspace = true
+jeeves-harness.workspace = true
+jeeves-hooks.workspace = true
+jeeves-kernel.workspace = true
+jeeves-loop.workspace = true
+jeeves-memory.workspace = true
+jeeves-protocol.workspace = true
+jeeves-provider.workspace = true
+jeeves-runtime.workspace = true
+jeeves-state.workspace = true
+jeeves-tools.workspace = true
+jeeves-verification.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

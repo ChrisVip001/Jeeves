@@ -37,7 +37,7 @@ def gateway(runtime, home, token=RUNTIME_TOKEN, mail_fixture=None):
             GW_STATE_KEY=secrets.token_hex(32),
             GW_RUNTIME_TOKEN=token,
             GW_DATABASE_URL='sqlite:' + str(Path(home) / f"fixture-accounts-{address.split(':')[1]}.sqlite"),
-            GW_DASHBOARD_DIR=str(ROOT / 'clients/web/dist'),
+            GW_DASHBOARD_DIR=str(ROOT / 'products/web/dist'),
         )
         if managed:
             control = free_address()

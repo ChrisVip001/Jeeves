@@ -6,7 +6,7 @@
 回合装配在 `jeeves-app-server`（[06](06-app-server.zh.md)）。这里每一个依赖模型的步骤都是失败开放：
 调用失败时数据保持原样，回合继续。
 
-源码：`infrastructure/memory/src/`。
+源码：`core/memory/src/`。
 
 | 模块 | 职责 |
 |---|---|
@@ -115,7 +115,7 @@
 
 ## 5.6 记忆 worker
 
-`infrastructure/memory/src/worker.rs`：每进程一个 `MemoryWorker`，回合结束后由 `wake()` 唤醒，另有 60 秒心跳。
+`core/memory/src/worker.rs`：每进程一个 `MemoryWorker`，回合结束后由 `wake()` 唤醒，另有 60 秒心跳。
 `run_once`：
 
 1. 若已解析出模型，用 `consolidate_every`（`JEEVES_CONSOLIDATE_EVERY`，默认 6）调用 `consolidate_if_due`；

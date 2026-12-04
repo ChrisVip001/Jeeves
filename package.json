@@ -6,11 +6,11 @@
     "node": ">=22.18"
   },
   "workspaces": [
-    "clients/web",
-    "infrastructure/device-hosts/browser-worker"
+    "products/web",
+    "core/device-hosts/browser-worker"
   ],
   "scripts": {
-    "test": "node --test --test-timeout=30000 \"clients/web/test/*.test.*\" \"infrastructure/device-hosts/browser-worker/test/*.test.*\"",
+    "test": "node --test --test-timeout=30000 \"products/web/test/*.test.*\" \"core/device-hosts/browser-worker/test/*.test.*\"",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present"
   },

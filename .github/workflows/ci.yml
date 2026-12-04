@@ -131,7 +131,7 @@ jobs:
         with:
           workspaces: |
             .
-            clients/desktop/src-tauri
+            products/desktop/src-tauri
       - uses: extractions/setup-just@v3
       - run: just desktop-install
       - run: just desktop-check

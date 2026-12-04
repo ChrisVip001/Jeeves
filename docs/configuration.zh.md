@@ -750,7 +750,7 @@ effect 为 `write`，让标准会话每次调用前都征询人。登录、2FA �
 
 ## 生命周期 hooks（`<home>/hooks.json`）
 
-在引擎到达某个生命周期节点时运行你自己的命令或 HTTP 端点。它和[入站 webhook](#入站-webhookhomewebhooksjson) 不同：webhook 是外部系统发起一个回合，hook 是你的代码在回合内部运行。JSON 约定与 Claude Code 的 hooks 一致，在两边都有的事件上，同一个脚本可以通用。→ `infrastructure/hooks/src/lib.rs`
+在引擎到达某个生命周期节点时运行你自己的命令或 HTTP 端点。它和[入站 webhook](#入站-webhookhomewebhooksjson) 不同：webhook 是外部系统发起一个回合，hook 是你的代码在回合内部运行。JSON 约定与 Claude Code 的 hooks 一致，在两边都有的事件上，同一个脚本可以通用。→ `core/hooks/src/lib.rs`
 
 ```json
 {

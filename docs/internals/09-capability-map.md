@@ -15,14 +15,14 @@ An Engine **capability pack** supplies versioned task rules and evidence require
 | Surface | Owner in Jeeves | Where to change it |
 |---|---|---|
 | Model | `jeeves-provider` catalog and `jeeves-config` routing | `models.json` for profiles; `<home>/model-routes.json` for routes (a runtime file, not a repository file); `jeeves-config/src/routes.rs` for the routing rules |
-| Tools | `ToolRegistry` and its traits | `infrastructure/tools/src/lib.rs`; traits `SubagentRunner`, `ApprovalBroker`, `JobRegistry`, `ExecutionPolicy`, `ResourceCoordinator`, `BrowserHost`; implementations in `engine/runtime`, `engine/harness` and `applications/engine-host` |
+| Tools | `ToolRegistry` and its traits | `core/tools/src/lib.rs`; traits `SubagentRunner`, `ApprovalBroker`, `JobRegistry`, `ExecutionPolicy`, `ResourceCoordinator`, `BrowserHost`; implementations in `core/runtime`, `core/harness` and `products/engine-host` |
 | Skills | `jeeves-memory` skill loader | `<home>/skills/<name>/SKILL.md` for a user skill; `JEEVES_SKILL_DIRS` for bundled packs; `jeeves-memory/src/skills.rs` for the parser |
 | Sessions | `jeeves-state` | `chat_log` and `sessions` tables; a session's `cwd` is also the only writable root |
 | Sandbox | workspace policy and capability switches | `JEEVES_WRITE`, `JEEVES_EXEC`, worktree isolation and `ExecutionPolicy::authorize`; no sandbox means no execution |
 | Storage | `state.db` and checkpoints | `agent_tasks`, `task_runs`, operations, receipts, grants and `checkpoints.rs` for resumable work |
 | Loop | `jeeves-loop` | interruption points, budgets and context projection |
-| Scheduling | `applications/assistant/src/scheduler` | a `schedule:` line in SKILL.md or a row in `schedule_jobs`; a claim interrupted before confirmation stays for human review |
-| UI | Shells | `clients/web/` (dashboard), `clients/desktop/` (Mac device app), `applications/channels/src/` (Feishu, Telegram) |
+| Scheduling | `products/assistant/src/scheduler` | a `schedule:` line in SKILL.md or a row in `schedule_jobs`; a claim interrupted before confirmation stays for human review |
+| UI | Shells | `products/web/` (dashboard), `products/desktop/` (Mac device app), `products/channels/src/` (Feishu, Telegram) |
 
 Background jobs are the one surface that does **not** survive a Runtime restart. Durable work uses
 the task/checkpoint/handoff path instead; see [state](02-state.md) and

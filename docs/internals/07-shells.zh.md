@@ -6,8 +6,8 @@
 （[01-protocol-and-config](01-protocol-and-config.zh.md)）。外壳只负责渲染、传输和原生能力，
 不重新实现智能体行为（[architecture](../architecture.zh.md)）。
 
-目录：`clients/cli/`、`applications/ops/src/`、`clients/web/`、`platform/gateway/`、`applications/channels/src/`、`infrastructure/device-hosts/browser-worker/`、
-`clients/desktop/src-tauri/`，以及 `Dockerfile`。
+目录：`products/cli/`、`products/ops/src/`、`products/web/`、`platform/gateway/`、`products/channels/src/`、`core/device-hosts/browser-worker/`、
+`products/desktop/src-tauri/`，以及 `Dockerfile`。
 
 ## 7.1 `jeeves` 二进制
 
@@ -106,7 +106,7 @@ hook 通过 `sh` 运行，Windows 凭据库无法读回密钥。
 
 ## 7.5 `@jeeves/client`
 
-Node Runtime 客户端位于 `applications/channels/src/`。`protocol.ts` 转出
+Node Runtime 客户端位于 `products/channels/src/`。`protocol.ts` 转出
 `protocol/schema/typescript/v2/` 生成的类型。客户端与 Web 工作台共用 `protocol/typescript/` 下的
 SSE 解析器和事项事件游标。
 
@@ -119,7 +119,7 @@ SSE 解析器和事项事件游标。
 
 ## 7.6 `@jeeves/dashboard`
 
-Vue 和 Vite 将工作台及账号页面构建到 `clients/web/dist/`。Go 网关在通过鉴权的工作区路径下提供工作台，浏览器使用同源会话 Cookie 调用对应的 Runtime API。运行 `just dashboard-build` 生成资源。
+Vue 和 Vite 将工作台及账号页面构建到 `products/web/dist/`。Go 网关在通过鉴权的工作区路径下提供工作台，浏览器使用同源会话 Cookie 调用对应的 Runtime API。运行 `just dashboard-build` 生成资源。
 
 | 部分 | 作用 |
 |---|---|
@@ -171,7 +171,7 @@ Vue 和 Vite 将工作台及账号页面构建到 `clients/web/dist/`。Go 网�
 
 - 设置存于 `<home>/gateways.json`（`enabled`、`appId`、`allow`、`dispatchers`、`domain`）；应用密钥存入密钥库，账户名
   `gateway:lark:app-secret`，API 从不读回。`allow` 和 `dispatchers` 中的 id 必须以 `ou_` 开头。
-- `start` 启动 `node applications/channels/src/launchers.rs`（可用 `JEEVES_GATEWAY_BIN` 覆盖），传入 Lark 变量和指向本 Runtime 的
+- `start` 启动 `node products/channels/src/launchers.rs`（可用 `JEEVES_GATEWAY_BIN` 覆盖），传入 Lark 变量和指向本 Runtime 的
   `JEEVES_GATEWAY_URL`，设置了令牌时还传 `JEEVES_OPS_TOKEN`。网关通过 `POST /api/gateway/rpc` 和 `/api/notifications` 附着。
 - **认领流程**：`allow` 为空时进程以 `LARK_CLAIM=1` 运行，不回答任何人；第一个发消息的人以 `claim candidate: <open_id>`
   写到 stderr，由 Runtime 捕获。带该 id 调用 `POST /api/connections/lark/claim` 会把它写成唯一的允许名单条目并重启网关；
@@ -182,7 +182,7 @@ Vue 和 Vite 将工作台及账号页面构建到 `clients/web/dist/`。Go 网�
 ## 7.9 任务浏览器 worker
 
 模型看到 `browser_observe`、`browser_act` 和 `browser_batch`（`jeeves-tools/src/browser.rs`，位于注入的 host trait 之后）。所有权、批准的来源、
-进程生命周期和控制代数在 `infrastructure/device-hosts/src/browser/`（`api.rs`、`process.rs`、`store.rs`）；`/api/browser*` 路由只做传输，
+进程生命周期和控制代数在 `core/device-hosts/src/browser/`（`api.rs`、`process.rs`、`store.rs`）；`/api/browser*` 路由只做传输，
 `browser/start` 只能由人调用。
 
 `@jeeves/browser-worker` 是 Node/Playwright（Chromium）进程，每个会话一个浏览器上下文、一个页面：
@@ -192,7 +192,7 @@ Vue 和 Vite 将工作台及账号页面构建到 `clients/web/dist/`。Go 网�
 - `network.ts` 通过本地代理强制来源范围；`observe.ts` 生成观察结果和帧；`document.ts` 跟踪文档变化，使过期引用失效；
   `session.ts` 串行化命令并监视心跳。
 - 运行时按需启用：`JEEVES_BROWSER_RUNTIME` 指向含 `runtime.json`（Node 与 Playwright 版本）和 worker 的目录；`JEEVES_BROWSER_HEADLESS`
-  无窗口运行。`just browser-runtime` 准备 `clients/desktop/src-tauri/browser-runtime/`（`scripts/prepare-browser-runtime.py`）；
+  无窗口运行。`just browser-runtime` 准备 `products/desktop/src-tauri/browser-runtime/`（`scripts/prepare-browser-runtime.py`）；
   `just smoke-browser` 演练完整流程。
 - 仪表盘一侧是 `ui/BrowserPanel.vue` 和 `useBrowsers.ts`：从任务卡片打开、接管、交还、暂停、关闭，也可[远程操作或接受任务下载](../protocol.zh.md#远程浏览器操作与下载)。
 
