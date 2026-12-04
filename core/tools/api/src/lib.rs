@@ -162,7 +162,7 @@ pub struct ToolRegistry {
     evidence_reads: Option<Arc<jeeves_protocol::EvidenceReads>>,
     policy: Option<Arc<dyn permissions::ExecutionPolicy>>,
     resources: Option<Arc<dyn resources::ResourceCoordinator>>,
-    tools: BTreeMap<String, Tool>,
+    tools: BTreeMap<String, Arc<Tool>>,
     /// Each tool's **precompiled** argument validator. Compiled once at registration, zero parsing at call time.
     ///
     /// The outer `Option` is "is this tool in the table", the inner is "does its schema compile":
@@ -241,22 +241,24 @@ impl ToolRegistry {
     /// Wrap one registered tool's handler in place; a missing name changes nothing.
     pub fn wrap_handler(&mut self, name: &str, wrap: impl FnOnce(Handler) -> Handler) {
         if let Some(tool) = self.tools.get_mut(name) {
+            let tool = Arc::make_mut(tool);
             tool.handler = wrap(tool.handler.clone());
         }
     }
 
-    /// Remove one tool's copy (for subagents: they cannot delegate further).
-    ///
-    /// Clone the whole registry instead of sharing — the subagent's table and the parent's
-    /// then never affect each other, and tools are `Arc`-wrapped, so cloning is cheap.
+    /// Remove a tool and its registration metadata from this view.
+    pub fn remove(&mut self, name: &str) {
+        self.evidence_origins.remove(name);
+        self.tools.remove(name);
+        self.validators.remove(name);
+        self.effects.remove(name);
+        self.deferred.remove(name);
+        self.exclusive.remove(name);
+    }
+
     pub fn without(&self, name: &str) -> Self {
         let mut copy = self.clone();
-        copy.evidence_origins.remove(name);
-        copy.tools.remove(name);
-        copy.validators.remove(name);
-        copy.effects.remove(name);
-        copy.deferred.remove(name);
-        copy.exclusive.remove(name);
+        copy.remove(name);
         copy
     }
 
@@ -272,12 +274,8 @@ impl ToolRegistry {
     pub fn readonly(&self) -> Self {
         let mut copy = self.clone();
         for name in &self.exclusive {
-            copy.evidence_origins.remove(name);
-            copy.tools.remove(name);
-            copy.validators.remove(name);
-            copy.effects.remove(name);
+            copy.remove(name);
         }
-        copy.exclusive.clear();
         copy.deferred.retain(|name| copy.tools.contains_key(name));
         copy
     }
@@ -307,7 +305,7 @@ impl ToolRegistry {
         };
         self.validators.insert(tool.name.clone(), validator);
         self.effects.insert(tool.name.clone(), effect);
-        self.tools.insert(tool.name.clone(), tool);
+        self.tools.insert(tool.name.clone(), Arc::new(tool));
     }
 
     /// Register a tool that must run **alone** (write / exec / subagent / anything that asks
@@ -341,7 +339,7 @@ impl ToolRegistry {
     }
 
     pub fn get(&self, name: &str) -> Option<&Tool> {
-        self.tools.get(name)
+        self.tools.get(name).map(Arc::as_ref)
     }
 
     pub fn registered_name<'a>(&self, name: &'a str) -> Option<std::borrow::Cow<'a, str>> {

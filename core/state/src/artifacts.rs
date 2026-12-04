@@ -16,17 +16,12 @@ pub struct ArtifactRow {
     pub at: String,
 }
 
-/// The artifact store. Clone is cheap (one pool handle).
-#[derive(Clone)]
-pub struct Artifacts {
-    pool: SqlitePool,
+sqlite_store! {
+    /// The artifact store. Clone is cheap (one pool handle).
+    Artifacts
 }
 
 impl Artifacts {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Record (or refresh) one delivered file for a run.
     pub async fn add(
         &self,

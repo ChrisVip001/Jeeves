@@ -31,17 +31,12 @@ pub struct Decision<'a> {
     pub actor: &'a str,
 }
 
-/// The approval audit ledger.
-#[derive(Clone)]
-pub struct Approvals {
-    pool: SqlitePool,
+sqlite_store! {
+    /// The approval audit ledger.
+    Approvals
 }
 
 impl Approvals {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Log one outcome. The outcome is the four-state string, produced by the caller — an
     /// enum would be over-design; this table's readers are humans and SQL.
     pub async fn log(&self, entry: &Decision<'_>) -> Result<()> {

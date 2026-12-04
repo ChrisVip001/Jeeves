@@ -2,14 +2,8 @@
 use anyhow::Result;
 use sqlx::SqlitePool;
 
-#[derive(Clone)]
-pub struct HumanPauses {
-    pool: SqlitePool,
-}
+sqlite_store!(HumanPauses);
 impl HumanPauses {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
     pub async fn is_paused(&self, task_id: &str) -> Result<bool> {
         Ok(
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM task_pause_fences WHERE task_id=?)")

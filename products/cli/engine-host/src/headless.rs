@@ -1,9 +1,8 @@
 use crate::host::{AssistantHost, EventOutlet};
 use jeeves_protocol::{
-    ApprovalPendingResponse, ApprovalRespondParams, ApprovalRespondResponse, BudgetView,
-    ErrorObject, InteractionStartParams, PermissionMode, ReceiptApproval, RequestId,
-    ServerNotification, SessionNewResponse, SessionPermissionSetParams, TurnStartParams,
-    TurnStartedNotification, codes,
+    ApprovalPendingResponse, ApprovalRespondParams, ApprovalRespondResponse, ErrorObject,
+    InteractionStartParams, PermissionMode, ReceiptApproval, RequestId, ServerNotification,
+    SessionNewResponse, SessionPermissionSetParams, TurnStartParams, TurnStartedNotification,
 };
 use serde_json::Value;
 
@@ -43,52 +42,13 @@ pub mod document {
     }
 }
 
-pub fn invalid(message: impl ToString) -> ErrorObject {
-    ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: message.to_string(),
-        data: None,
-    }
-}
-
-pub fn internal(error: impl std::fmt::Display) -> ErrorObject {
-    ErrorObject {
-        code: codes::INTERNAL_ERROR,
-        message: error.to_string(),
-        data: None,
-    }
-}
+pub use crate::error::{internal, invalid, narrow, normalise_budget};
 
 pub async fn acknowledge_schedule(
     _server: &dyn AssistantHost,
     _name: &str,
 ) -> anyhow::Result<Option<String>> {
     anyhow::bail!("Schedule acknowledgement requires the assistant extension")
-}
-
-pub fn narrow(value: i64) -> i32 {
-    value.clamp(0, i32::MAX as i64) as i32
-}
-
-pub fn normalise_budget(budget: Option<&BudgetView>) -> Result<String, ErrorObject> {
-    let Some(budget) = budget else {
-        return Ok("{}".to_string());
-    };
-    for (name, value) in [
-        ("wallMs", budget.wall_ms),
-        ("tokens", budget.tokens),
-        ("tools", budget.tools),
-    ] {
-        if let Some(value) = value
-            && value <= 0
-        {
-            return Err(invalid(format!(
-                "budget {name} must be greater than 0 (got {value})"
-            )));
-        }
-    }
-    serde_json::to_string(budget)
-        .map_err(|e| invalid(format!("the budget could not be written as JSON: {e}")))
 }
 
 pub fn approval_decisions(

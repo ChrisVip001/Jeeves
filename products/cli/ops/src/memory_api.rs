@@ -147,10 +147,6 @@ fn required(params: &HashMap<String, String>, key: &str) -> Option<String> {
 fn missing(key: &str) -> Response {
     failed(
         StatusCode::OK,
-        ErrorObject {
-            code: codes::INVALID_PARAMS,
-            message: format!("missing parameter {key}"),
-            data: None,
-        },
+        ErrorObject::new(codes::INVALID_PARAMS, format!("missing parameter {key}")),
     )
 }

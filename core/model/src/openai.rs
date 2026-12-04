@@ -37,13 +37,7 @@ pub struct Client {
 
 impl Client {
     pub fn new(api_key: &str, base_url: Option<&str>, timeout: Duration, max_retries: u32) -> Self {
-        let http = reqwest::Client::builder()
-            .connect_timeout(crate::connect_timeout(timeout))
-            .read_timeout(timeout)
-            .retry(reqwest::retry::never())
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("build HTTP client");
+        let http = crate::http_client(timeout).expect("build HTTP client");
         Self::with_http(api_key, base_url, http, max_retries)
     }
     pub(crate) fn with_http(
@@ -155,27 +149,17 @@ fn use_native_token_limit(body: &mut Value) {
 }
 
 impl Provider for Client {
-    fn create(
-        &self,
-        request: CreateRequest,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<CreateResponse, ProviderError>> + Send + '_>,
-    > {
+    fn create(&self, request: CreateRequest) -> crate::ProviderFuture<'_> {
         Box::pin(self.create_inner(request))
     }
 
-    fn stream(
-        &self,
-        request: CreateRequest,
-        on_text: TextSink,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<CreateResponse, ProviderError>> + Send + '_>,
-    > {
-        Box::pin(crate::retry::stream_with_retries(
-            self.max_retries,
-            on_text,
-            move |sink| self.stream_inner(request.clone(), sink),
-        ))
+    fn stream(&self, request: CreateRequest, on_text: TextSink) -> crate::ProviderFuture<'_> {
+        Box::pin(async move {
+            crate::retry::stream_with_retries(self.max_retries, on_text, |sink| {
+                self.stream_inner(&request, sink)
+            })
+            .await
+        })
     }
 }
 
@@ -207,11 +191,11 @@ impl Client {
     /// counts, and the cost on a trace would read 0.
     async fn stream_inner(
         &self,
-        request: CreateRequest,
+        request: &CreateRequest,
         on_text: TextSink,
     ) -> Result<CreateResponse, ProviderError> {
-        crate::reject_responses_continuation(&request)?;
-        let mut body = self.body(&request);
+        crate::reject_responses_continuation(request)?;
+        let mut body = self.body(request);
         body["stream"] = json!(true);
         body["stream_options"] = json!({ "include_usage": true });
 

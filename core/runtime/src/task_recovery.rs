@@ -5,11 +5,10 @@ use jeeves_state::{CheckpointRow, TaskRow};
 use std::collections::BTreeMap;
 
 fn blocked(error: impl std::fmt::Display) -> ErrorObject {
-    ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: format!("Cannot continue task; reconcile its checkpoint first: {error}"),
-        data: None,
-    }
+    ErrorObject::new(
+        codes::INVALID_PARAMS,
+        format!("Cannot continue task; reconcile its checkpoint first: {error}"),
+    )
 }
 
 pub async fn checkpoint(

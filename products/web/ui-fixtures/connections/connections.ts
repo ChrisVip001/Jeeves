@@ -49,6 +49,10 @@ const policies: Record<string, ConnectorToolsResponse> = {
 };
 let failInboxOnce = new URLSearchParams(location.search).has("failInbox");
 Object.assign(window, { fixtureWrites, fixtureAuth, fixtureMcp, fixtureToolChanges });
+function wireCopy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 const app = createApp(SettingsPanel, {
   busy: false, initialTab: "connections",
   actions: {
@@ -67,7 +71,7 @@ const app = createApp(SettingsPanel, {
       return structuredClone(policy);
     },
     saveMcpServer: async (spec: McpServerSpec) => {
-      fixtureMcp.push(JSON.parse(JSON.stringify(spec)) as McpServerSpec);
+      fixtureMcp.push(wireCopy(spec));
       if (spec.name === "fail") throw new Error("FAKE-SECRET-DO-NOT-RENDER");
       cards.push(card(`mcp:${spec.name}`, spec.name, "mcp", "unknown"));
       return { ok: true, message: "FAKE-SECRET-DO-NOT-RENDER" };
@@ -77,7 +81,8 @@ const app = createApp(SettingsPanel, {
       return settings;
     },
     saveConnectorSettings: async (params: ConnectorSettingsSaveParams) => {
-      fixtureWrites.push(structuredClone(params));
+      params = wireCopy(params);
+      fixtureWrites.push(params);
       if (params.calendar?.timezone === "Bad/Zone") throw new Error("FAKE-SECRET-DO-NOT-RENDER");
       settings = { calendar: params.calendar ?? settings.calendar, email: params.email ?? settings.email };
       return settings;

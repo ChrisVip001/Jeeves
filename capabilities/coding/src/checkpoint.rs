@@ -10,11 +10,7 @@ use jeeves_runtime::task_host::TaskHost;
 use std::path::Path;
 
 fn rejected(message: impl ToString) -> ErrorObject {
-    ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: message.to_string(),
-        data: None,
-    }
+    ErrorObject::new(codes::INVALID_PARAMS, message.to_string())
 }
 
 pub async fn create<H: TaskHost>(

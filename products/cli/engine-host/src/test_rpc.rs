@@ -4,47 +4,31 @@
 //! functions for tests that stay inside the assistant crate.
 use super::{EventSink, Server, narrow};
 use jeeves_protocol::{
-    ErrorObject, JSONRPC_VERSION, JsonRpcError, JsonRpcMessage, JsonRpcRequest, JsonRpcResponse,
-    ModelInfo, ModelListParams, ModelListResponse, RequestId, SessionGetParams, SessionGetResponse,
-    SessionSummary, SessionViewParams, TaskActionParams, TaskCreateParams, TaskEventsParams,
-    TaskGetParams, TaskListParams, TurnStartParams, codes, methods,
+    ErrorObject, JsonRpcMessage, JsonRpcRequest, ModelInfo, ModelListParams, ModelListResponse,
+    RequestId, SessionGetParams, SessionGetResponse, SessionSummary, SessionViewParams,
+    TaskActionParams, TaskCreateParams, TaskEventsParams, TaskGetParams, TaskListParams,
+    TurnStartParams, codes, methods,
 };
 use jeeves_runtime::events::EventOutlet;
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-enum Outcome {
-    Value(Value),
-    SelfSent,
-}
+use jeeves_runtime::rpc::Outcome;
 
 pub async fn handle(server: &Server, request: JsonRpcRequest, sink: EventSink) {
-    let id = request.id.clone();
-    let message = match route(server, &request.method, request.params.as_ref(), &id, &sink).await {
-        Ok(Outcome::Value(value)) => JsonRpcMessage::Response(JsonRpcResponse {
-            jsonrpc: JSONRPC_VERSION.to_string(),
-            id,
-            result: value,
-        }),
-        Ok(Outcome::SelfSent) => return,
-        Err(error) => JsonRpcMessage::Error(JsonRpcError {
-            jsonrpc: JSONRPC_VERSION.to_string(),
-            id: Some(id),
-            error,
-        }),
-    };
-    sink.response(message);
+    let route = route(
+        server,
+        &request.method,
+        request.params.as_ref(),
+        &request.id,
+        &sink,
+    );
+    if let Some(message) = jeeves_runtime::rpc::respond(request.id.clone(), route).await {
+        sink.response(message);
+    }
 }
 
-fn parse<T: DeserializeOwned>(params: Option<&Value>, method: &str) -> Result<T, ErrorObject> {
-    let value = params.cloned().unwrap_or_else(|| serde_json::json!({}));
-    serde_json::from_value(value).map_err(|e| ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: format!("{method} got bad parameters: {e}"),
-        data: None,
-    })
-}
+use jeeves_protocol::parse_params as parse;
 
 fn respond<T: Serialize>(value: T) -> Result<Outcome, ErrorObject> {
     Ok(Outcome::Value(
@@ -74,11 +58,10 @@ fn session(row: jeeves_state::SessionRow) -> SessionSummary {
 }
 
 fn no_such_session(id: &str) -> ErrorObject {
-    ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: format!("No such session: {id}. Call session/main for the main conversation ID."),
-        data: None,
-    }
+    ErrorObject::new(
+        codes::INVALID_PARAMS,
+        format!("No such session: {id}. Call session/main for the main conversation ID."),
+    )
 }
 
 async fn route(
@@ -114,11 +97,7 @@ async fn route(
             let p: jeeves_protocol::ConfigWriteParams = parse(params, method)?;
             let view = server
                 .apply_config_patch(&p.patch)
-                .map_err(|message| ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message,
-                    data: None,
-                })?;
+                .map_err(|message| ErrorObject::new(codes::INVALID_PARAMS, message))?;
             respond(jeeves_protocol::ConfigWriteResponse { config: view })
         }
         methods::APPROVAL_PENDING => {
@@ -409,11 +388,10 @@ async fn route(
             )
             .await?,
         ),
-        _ => Err(ErrorObject {
-            code: codes::METHOD_NOT_FOUND,
-            message: format!("unknown method '{method}'"),
-            data: None,
-        }),
+        _ => Err(ErrorObject::new(
+            codes::METHOD_NOT_FOUND,
+            format!("unknown method '{method}'"),
+        )),
     }
 }
 

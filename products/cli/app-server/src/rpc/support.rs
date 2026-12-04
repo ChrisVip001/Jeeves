@@ -17,8 +17,6 @@ pub(super) use jeeves_protocol::{
 };
 #[cfg(feature = "assistant")]
 pub(super) use jeeves_protocol::{ScheduleListParams, ScheduleRemoveParams, ScheduleSaveParams};
-use serde::de::DeserializeOwned;
-pub(super) use serde_json::Value;
 
 pub(super) use jeeves_runtime::rpc::Outcome;
 
@@ -37,27 +35,15 @@ pub(super) fn respond<T: serde::Serialize>(value: T) -> Result<Outcome, ErrorObj
     Ok(Outcome::Value(encoded))
 }
 
-/// When params is absent, parse as `{}` so all-Option `*Params` can take the Default path.
-pub(super) fn parse<T: DeserializeOwned>(
-    params: Option<&Value>,
-    method: &str,
-) -> Result<T, ErrorObject> {
-    let value = params.cloned().unwrap_or_else(|| serde_json::json!({}));
-    serde_json::from_value(value).map_err(|e| ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: format!("{method} got bad parameters: {e}"),
-        data: None,
-    })
-}
+pub(super) use jeeves_protocol::parse_params as parse;
 
 /// A session id that names nothing: a typo, or a row that was never created. The id goes into
 /// the message because "which one" is the only thing the caller can act on.
 pub(super) fn no_such_session(id: &str) -> ErrorObject {
-    ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: format!("No such session: {id}. Call session/main for the main conversation ID."),
-        data: None,
-    }
+    ErrorObject::new(
+        codes::INVALID_PARAMS,
+        format!("No such session: {id}. Call session/main for the main conversation ID."),
+    )
 }
 
 /// `session/update` accepts only an existing absolute working directory, as `turn/start` does.

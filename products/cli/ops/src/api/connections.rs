@@ -7,13 +7,8 @@ use axum::{
 use serde::Deserialize;
 use std::sync::Arc;
 
-pub async fn connector_settings(Extension(app): Extension<Arc<crate::AppServer>>) -> Response {
-    super::preferences::relay::<jeeves_protocol::ConnectorSettingsResponse>(
-        &app,
-        jeeves_protocol::methods::CONNECTOR_SETTINGS,
-        serde_json::json!({}),
-    )
-    .await
+rpc_handlers! {
+    connector_settings() => CONNECTOR_SETTINGS: jeeves_protocol::ConnectorSettingsResponse;
 }
 
 pub async fn connector_settings_save(
@@ -28,14 +23,9 @@ pub async fn connector_settings_save(
     .await
 }
 
-/// Relay capability cards without duplicating Runtime policy in the shell.
-pub async fn capability_list(Extension(app): Extension<Arc<crate::AppServer>>) -> Response {
-    super::preferences::relay::<jeeves_protocol::CapabilityListResponse>(
-        &app,
-        jeeves_protocol::methods::CAPABILITY_LIST,
-        serde_json::json!({}),
-    )
-    .await
+rpc_handlers! {
+    /// Relay capability cards without duplicating Runtime policy in the shell.
+    capability_list() => CAPABILITY_LIST: jeeves_protocol::CapabilityListResponse;
 }
 
 pub async fn connector_oauth_start(
@@ -55,16 +45,8 @@ pub async fn connector_oauth_start(
     response
 }
 
-pub async fn capability_probe(
-    Extension(app): Extension<Arc<crate::AppServer>>,
-    Json(params): Json<jeeves_protocol::CapabilityProbeParams>,
-) -> Response {
-    super::preferences::relay::<jeeves_protocol::CapabilityProbeResponse>(
-        &app,
-        jeeves_protocol::methods::CAPABILITY_PROBE,
-        serde_json::json!(params),
-    )
-    .await
+rpc_handlers! {
+    capability_probe(Json<jeeves_protocol::CapabilityProbeParams>) => CAPABILITY_PROBE: jeeves_protocol::CapabilityProbeResponse;
 }
 
 fn refused(why: impl std::fmt::Display) -> Response {
@@ -122,13 +104,8 @@ pub async fn lark_claim(
     }
 }
 
-pub async fn catalog(Extension(app): Extension<Arc<crate::AppServer>>) -> Response {
-    super::preferences::relay::<jeeves_protocol::ConnectorCatalogResponse>(
-        &app,
-        jeeves_protocol::methods::CONNECTOR_CATALOG,
-        serde_json::json!({}),
-    )
-    .await
+rpc_handlers! {
+    catalog() => CONNECTOR_CATALOG: jeeves_protocol::ConnectorCatalogResponse;
 }
 
 pub async fn tools(
@@ -142,14 +119,6 @@ pub async fn tools(
     )
     .await
 }
-pub async fn set_tool(
-    Extension(app): Extension<Arc<crate::AppServer>>,
-    Json(p): Json<jeeves_protocol::ConnectorToolsSetParams>,
-) -> Response {
-    super::preferences::relay::<jeeves_protocol::ConnectorToolsResponse>(
-        &app,
-        jeeves_protocol::methods::CONNECTOR_TOOLS_SET,
-        serde_json::json!(p),
-    )
-    .await
+rpc_handlers! {
+    set_tool(Json<jeeves_protocol::ConnectorToolsSetParams>) => CONNECTOR_TOOLS_SET: jeeves_protocol::ConnectorToolsResponse;
 }

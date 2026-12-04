@@ -11,14 +11,8 @@ pub struct JobWait {
     pub session_id: String,
     pub state: String,
 }
-#[derive(Clone)]
-pub struct JobWaits {
-    pool: SqlitePool,
-}
+sqlite_store!(JobWaits);
 impl JobWaits {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
     pub async fn register(
         &self,
         task_id: &str,

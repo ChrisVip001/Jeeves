@@ -18,16 +18,9 @@ pub struct WakeRow {
     pub state: String,
 }
 
-#[derive(Clone)]
-pub struct WakeInbox {
-    pool: SqlitePool,
-}
+sqlite_store!(WakeInbox);
 
 impl WakeInbox {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Insert-or-ignore. The caller must report `Duplicate`; it is never silent.
     pub async fn wake(
         &self,

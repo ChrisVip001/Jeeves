@@ -43,10 +43,7 @@ pub struct WaitSnapshot<'a> {
     pub round_id: &'a str,
     pub round_no: i32,
 }
-#[derive(Clone)]
-pub struct ExternalWaits {
-    pool: SqlitePool,
-}
+sqlite_store!(ExternalWaits);
 impl ExternalWaits {
     /// Input remains outstanding until this run actually consumed it.
     pub async fn awaiting(
@@ -59,10 +56,6 @@ impl ExternalWaits {
                 || run_id.is_none()
                 || input.consumed_run_id.as_deref() != run_id
         }))
-    }
-
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
     }
 
     pub async fn mail_cursor(&self, condition: &str) -> Result<Option<(String, i64, i64)>> {

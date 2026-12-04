@@ -106,11 +106,10 @@ pub async fn inbox(Extension(app): Extension<Arc<AppServer>>) -> Response {
         Err(e) => {
             return failed(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                ErrorObject {
-                    code: codes::INTERNAL_ERROR,
-                    message: format!("Could not read the outbox: {e}"),
-                    data: None,
-                },
+                ErrorObject::new(
+                    codes::INTERNAL_ERROR,
+                    format!("Could not read the outbox: {e}"),
+                ),
             );
         }
     }

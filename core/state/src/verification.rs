@@ -40,14 +40,8 @@ impl VerificationRow {
         Ok(())
     }
 }
-#[derive(Clone)]
-pub struct Verifications {
-    pool: SqlitePool,
-}
+sqlite_store!(Verifications);
 impl Verifications {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
     pub async fn latest(&self, task_id: &str) -> Result<Option<VerificationRow>> {
         let row: Option<VerificationRow> = sqlx::query_as(
             "SELECT * FROM task_verifications WHERE task_id=? ORDER BY rowid DESC LIMIT 1",

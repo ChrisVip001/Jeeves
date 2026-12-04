@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MCP_PROGRAM = r'''
@@ -50,6 +51,7 @@ class ProviderFixture:
         self.root, self.mode = root, mode
         self.release = threading.Event()
         self.calls: list[str] = []
+        self.first_request = None
         fixture = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -57,6 +59,8 @@ class ProviderFixture:
                 pass
 
             def do_POST(self):
+                if fixture.first_request is None:
+                    fixture.first_request = time.perf_counter()
                 body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 results = any(block.get('type') == 'tool_result'
                               for message in body.get('messages', [])
@@ -199,17 +203,17 @@ class App:
         self.log.close()
 
 
-async def wait_for(test, description, timeout=20):
+async def wait_for(test, description, timeout=20, interval=0.02):
     async def poll():
         while not test():
-            await asyncio.sleep(0.02)
+            await asyncio.sleep(interval)
     try:
         await asyncio.wait_for(poll(), timeout)
     except asyncio.TimeoutError as error:
         raise AssertionError(f'Timed out waiting for {description}') from error
 
 
-async def status(app, task, expected):
+async def status(app, task, expected, interval=0.05):
     async def poll():
         while True:
             view = await app.request('task/get', {'taskId': task})
@@ -218,11 +222,11 @@ async def status(app, task, expected):
                 return view['task']
             if current in ('done', 'needs_attention', 'cancelled'):
                 raise AssertionError(f'Expected {expected}, got {current}: {view["task"].get("lastStopReason")}')
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(interval)
     return await asyncio.wait_for(poll(), timeout=20)
 
 
-async def run_case(binary: Path, mode: str, baseline: dict | None):
+async def run_case(binary: Path, mode: str, baseline: dict | None, *, timings=None):
     with tempfile.TemporaryDirectory(prefix='jeeves-crash-') as temp:
         root = Path(temp)
         home, workspace = root / 'home', root / 'workspace'
@@ -241,14 +245,17 @@ async def run_case(binary: Path, mode: str, baseline: dict | None):
         app = None
         memory_recovery = None
         try:
+            boot_start = time.perf_counter()
             app = await App.start(binary, home, workspace, approval='on-request')
-            if mode == 'normal':
+            boot_ready = time.perf_counter()
+            if mode == 'normal' and timings is None:
                 connector = {'id': 'mcp:fault'}
                 tools = await app.request('connector/tools', connector)
                 assert tools == {'editable': True, 'tools': [{'name':'commit', 'effect':'write', 'disabled':False}]}
                 for disabled in (True, False):
                     tools = await app.request('connector/tools/set', dict(connector, tool='commit', disabled=disabled))
                     assert tools['tools'][0] == {'name':'commit', 'effect':'write', 'disabled':disabled}
+            started = time.perf_counter()
             created = await app.request('task/create', {'sessionId': 'jeeves-main', 'title': 'Synthetic crash recovery',
                 'cwd': str(workspace), 'maxRounds': 2, 'acceptance': [{'kind': 'toolsOk', 'tool': 'fault_commit', 'min': 1}]})
             task = created['task']['id']
@@ -280,11 +287,13 @@ async def run_case(binary: Path, mode: str, baseline: dict | None):
                 await app.request('task/resume', {'taskId': task})
             ask = await asyncio.wait_for(app.approvals.get(), timeout=15)
             assert ask['tool'] == 'fault_commit' and json.loads(ask['argsPreview']) == {'value': 'synthetic'}, ask
+            asked = time.perf_counter()
             answer = await app.request('approval/respond', dict(turnId=ask['turnId'], requestId=ask['requestId'],
                 version=ask['version'], approved=True, remember='once'))
+            approved = time.perf_counter()
             assert answer['accepted']
             if mode in ('normal', 'memory_claim', 'during_routing'):
-                result = await status(app, task, 'done')
+                result = await status(app, task, 'done', 0.002 if timings is not None else 0.05)
                 if mode == 'memory_claim':
                     await wait_for(lambda: (root / 'memory-ready').exists(), 'memory extraction admission')
                     with sqlite3.connect(home / 'state.db') as database:
@@ -330,9 +339,12 @@ async def run_case(binary: Path, mode: str, baseline: dict | None):
                 assert saved_result == (mode == 'after_checkpoint'), 'Crash marker is not at the intended durable boundary'
                 assert count(root / 'requests') == 1, 'Unexpected pre-crash tool dispatch count'
                 await app.kill(); app = None
+                restart = time.perf_counter()
                 provider.release.set()
                 app = await App.start(binary, home, workspace, approval='on-request')
-                result = await status(app, task, 'done' if mode == 'after_checkpoint' else 'needs_attention')
+                ready = time.perf_counter()
+                result = await status(app, task, 'done' if mode == 'after_checkpoint' else 'needs_attention',
+                                      0.002 if timings is not None else 0.05)
                 if mode != 'after_checkpoint':
                     assert result['spent']['tokens'] >= known_tokens, f"Known checkpoint tokens were lost: {known_tokens} known, {result['spent']['tokens']} charged"
                     charged = result['spent']['tokens']
@@ -341,6 +353,23 @@ async def run_case(binary: Path, mode: str, baseline: dict | None):
                     result = await status(app, task, 'needs_attention')
                     assert result['spent']['tokens'] == charged, 'Repeated recovery charged known usage twice'
 
+            if result['status'] == 'done':
+                def dispatch_finished():
+                    with sqlite3.connect(home / 'state.db') as database:
+                        return database.execute("SELECT state FROM task_dispatch WHERE task_id=?", (task,)).fetchone() == ('finished',)
+                await wait_for(dispatch_finished, 'completed dispatch is available for follow-up',
+                               interval=0.002 if timings is not None else 0.02)
+                if timings is not None:
+                    finished = time.perf_counter()
+                    if mode == 'normal':
+                        assert started <= provider.first_request <= asked
+                        timings.update(task=finished-started, coldTask=finished-boot_start, boot=boot_ready-boot_start,
+                                       firstModelRequest=provider.first_request-started,
+                                       modelToApproval=asked-provider.first_request, toApproval=asked-started,
+                                       approvalRpc=approved-asked, afterApproval=finished-approved)
+                    elif mode == 'after_checkpoint':
+                        timings.update(recovery=finished-restart, restartReady=ready-restart,
+                                       afterReady=finished-ready)
             effects = count(root / 'commits')
             requests = count(root / 'requests')
             assert effects == requests == 1, 'A tool was replayed after process recovery'
@@ -348,11 +377,6 @@ async def run_case(binary: Path, mode: str, baseline: dict | None):
             assert len(runs['runs']) == 1, 'Recovery created another task run'
             if original_run is not None:
                 assert runs['runs'][0]['id'] == original_run, 'Recovery replaced the original execution'
-            if result['status'] == 'done':
-                def dispatch_finished():
-                    with sqlite3.connect(home / 'state.db') as database:
-                        return database.execute("SELECT state FROM task_dispatch WHERE task_id=?", (task,)).fetchone() == ('finished',)
-                await wait_for(dispatch_finished, 'completed dispatch is available for follow-up')
             if mode == 'during_routing':
                 with sqlite3.connect(home / 'state.db') as db:
                     requests_by_approval = db.execute(

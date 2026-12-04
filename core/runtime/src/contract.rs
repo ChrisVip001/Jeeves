@@ -20,11 +20,10 @@ pub async fn admit<H: TaskHost>(
             if let Ok(Some(current)) = host.tasks().get(&task.id).await {
                 crate::task_host::notify(sink, &current, Some(&reason));
             }
-            Err(ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: format!("Task execution stopped: {reason}"),
-                data: None,
-            })
+            Err(ErrorObject::new(
+                codes::INVALID_PARAMS,
+                format!("Task execution stopped: {reason}"),
+            ))
         }
     }
 }

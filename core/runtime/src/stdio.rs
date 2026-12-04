@@ -75,11 +75,7 @@ impl Stdio {
                 Err(e) => sink.response(JsonRpcMessage::Error(JsonRpcError {
                     jsonrpc: JSONRPC_VERSION.to_string(),
                     id: None,
-                    error: ErrorObject {
-                        code: codes::PARSE_ERROR,
-                        message: format!("parse failed: {e}"),
-                        data: None,
-                    },
+                    error: ErrorObject::new(codes::PARSE_ERROR, format!("parse failed: {e}")),
                 })),
             }
         }

@@ -248,6 +248,15 @@ impl CreateResponse {
     }
 }
 
+fn http_client(timeout: Duration) -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .connect_timeout(connect_timeout(timeout))
+        .read_timeout(timeout)
+        .retry(reqwest::retry::never())
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+}
+
 /// Keep at most `max` characters of `text`, appending `…` when something was cut. Counts
 /// characters, not bytes, so a Chinese character is never split.
 /// `runtime.llm_timeout_secs` bounds how long a model call may go **silent**, not how long it may
@@ -332,6 +341,10 @@ pub fn extract_json(text: &str) -> Option<String> {
 /// The outlet for token-by-token text. The dashboard's typewriter effect relies on it.
 pub type TextSink = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
 
+pub type ProviderFuture<'a> = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<CreateResponse, ProviderError>> + Send + 'a>,
+>;
+
 /// A provider only needs to do two things. Think twice before adding a trait method — a
 /// smaller interface lets more providers plug in.
 ///
@@ -352,25 +365,14 @@ pub trait Provider: Send + Sync {
         None
     }
 
-    fn create(
-        &self,
-        request: CreateRequest,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<CreateResponse, ProviderError>> + Send + '_>,
-    >;
+    fn create(&self, request: CreateRequest) -> crate::ProviderFuture<'_>;
 
     /// Streaming version: calls `on_text` as soon as text arrives and returns the **fully assembled
     /// answer** at the end (reassembled tool calls and usage) — loop's logic is identical on both.
     ///
     /// The default falls back to non-streaming: providers without streaming still work, minus
     /// the token-by-token callback.
-    fn stream(
-        &self,
-        request: CreateRequest,
-        _on_text: TextSink,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<CreateResponse, ProviderError>> + Send + '_>,
-    > {
+    fn stream(&self, request: CreateRequest, _on_text: TextSink) -> crate::ProviderFuture<'_> {
         Box::pin(self.create(request))
     }
 }
@@ -722,17 +724,12 @@ fn resolve_transport(
         .or_else(|| (info.wire == Wire::DeepSeek).then(|| openai::DEEPSEEK_BASE.to_owned()));
     let timeout = Duration::from_secs(settings.llm_timeout_secs.max(1) as u64);
 
-    let builder = reqwest::Client::builder()
-        .retry(reqwest::retry::never())
-        .connect_timeout(crate::connect_timeout(timeout))
-        .read_timeout(timeout)
-        .redirect(reqwest::redirect::Policy::none());
     let max_retries = if single_destination {
         0
     } else {
         settings.llm_retries.max(0) as u32
     };
-    let http = builder.build().map_err(|e| e.to_string())?;
+    let http = http_client(timeout).map_err(|e| e.to_string())?;
     let client: Arc<dyn Provider> = match info.wire {
         Wire::Anthropic => Arc::new(
             anthropic::Client::with_http(&api_key, base_url.as_deref(), http, max_retries)

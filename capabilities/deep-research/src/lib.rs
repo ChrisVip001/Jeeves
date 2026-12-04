@@ -293,7 +293,7 @@ impl Session {
             if !matches!(name.as_str(), "search_web" | "fetch_url")
                 || (self.urls.is_some() && name == "search_web")
             {
-                tools = tools.without(&name);
+                tools.remove(&name);
             }
         }
         for name in ["search_web", "fetch_url"] {
@@ -425,7 +425,7 @@ impl Session {
                     }).await
                 })
             });
-            tools = tools.without(name);
+            tools.remove(name);
             tools.register_exclusive_with_effect(tool, ToolEffect::Read);
         }
         tools.register_exclusive_with_effect(self.control(), ToolEffect::Read);
@@ -521,7 +521,7 @@ impl jeeves_verify::capability::EvidenceScopeService for ResearchScopeService {
                 let mut sources = registry.clone();
                 for tool in ["fetch_url", "search_web"] {
                     if !scope.reads.contains_key(tool) {
-                        sources = sources.without(tool);
+                        sources.remove(tool);
                     }
                 }
                 let restricted = session.restrict(sources);

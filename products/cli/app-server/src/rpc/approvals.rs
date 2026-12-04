@@ -38,11 +38,10 @@ pub(super) async fn route(
             if let Some(value) = params
                 && value.as_object().is_some_and(|o| !o.is_empty())
             {
-                return Err(ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message: format!("{method} takes no parameters"),
-                    data: None,
-                });
+                return Err(ErrorObject::new(
+                    codes::INVALID_PARAMS,
+                    format!("{method} takes no parameters"),
+                ));
             }
             let _: ApprovalLogParams = ApprovalLogParams;
             respond(jeeves_engine_host::workbench::models::approval_log(&server.engine).await)

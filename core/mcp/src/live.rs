@@ -104,7 +104,7 @@ impl McpLive {
     pub fn apply(&self, base: &ToolRegistry) -> ToolRegistry {
         let mut tools = base.clone();
         for name in &self.base_names {
-            tools = tools.without(name);
+            tools.remove(name);
         }
         self.client
             .lock()

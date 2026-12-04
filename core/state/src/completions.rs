@@ -34,14 +34,8 @@ pub struct DeliveryRow {
     pub run_id: Option<String>,
     pub at: String,
 }
-#[derive(Clone)]
-pub struct Completions {
-    pool: SqlitePool,
-}
+sqlite_store!(Completions);
 impl Completions {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
     pub fn schedules(&self) -> crate::schedule_completions::ScheduleCompletions {
         crate::schedule_completions::ScheduleCompletions::new(self.pool.clone())
     }

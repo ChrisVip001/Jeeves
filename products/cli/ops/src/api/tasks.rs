@@ -13,51 +13,11 @@ use jeeves_protocol::{
 use serde_json::json;
 use std::sync::Arc;
 
-pub async fn task_integrate(
-    Extension(app): Extension<Arc<AppServer>>,
-    Json(params): Json<jeeves_protocol::TaskIntegrateParams>,
-) -> Response {
-    super::preferences::relay::<jeeves_protocol::TaskGitCheckpointResponse>(
-        &app,
-        methods::TASK_INTEGRATE,
-        json!(params),
-    )
-    .await
-}
-
-pub async fn task_git_checkpoint(
-    Extension(app): Extension<Arc<AppServer>>,
-    Json(params): Json<jeeves_protocol::TaskGitCheckpointParams>,
-) -> Response {
-    super::preferences::relay::<jeeves_protocol::TaskGitCheckpointResponse>(
-        &app,
-        methods::TASK_GIT_CHECKPOINT,
-        json!(params),
-    )
-    .await
-}
-
-pub async fn task_git_checkpoint_policy(
-    Extension(app): Extension<Arc<AppServer>>,
-    Query(params): Query<jeeves_protocol::TaskGetParams>,
-) -> Response {
-    super::preferences::relay::<jeeves_protocol::TaskGitCheckpointPolicyResponse>(
-        &app,
-        methods::TASK_GIT_CHECKPOINT_POLICY,
-        json!(params),
-    )
-    .await
-}
-pub async fn task_git_checkpoint_policy_set(
-    Extension(app): Extension<Arc<AppServer>>,
-    Json(params): Json<jeeves_protocol::TaskGitCheckpointPolicyParams>,
-) -> Response {
-    super::preferences::relay::<jeeves_protocol::TaskGitCheckpointPolicyResponse>(
-        &app,
-        methods::TASK_GIT_CHECKPOINT_POLICY_SET,
-        json!(params),
-    )
-    .await
+rpc_handlers! {
+    task_integrate(Json<jeeves_protocol::TaskIntegrateParams>) => TASK_INTEGRATE: jeeves_protocol::TaskGitCheckpointResponse;
+    task_git_checkpoint(Json<jeeves_protocol::TaskGitCheckpointParams>) => TASK_GIT_CHECKPOINT: jeeves_protocol::TaskGitCheckpointResponse;
+    task_git_checkpoint_policy(Query<jeeves_protocol::TaskGetParams>) => TASK_GIT_CHECKPOINT_POLICY: jeeves_protocol::TaskGitCheckpointPolicyResponse;
+    task_git_checkpoint_policy_set(Json<jeeves_protocol::TaskGitCheckpointPolicyParams>) => TASK_GIT_CHECKPOINT_POLICY_SET: jeeves_protocol::TaskGitCheckpointPolicyResponse;
 }
 
 /// `GET /api/tasks` — the long-task panel: every task, newest first.
@@ -161,11 +121,10 @@ pub async fn task(
                 app.request::<jeeves_protocol::TaskOperationsResponse>(method, payload)
                     .await
             }
-            Err(error) => Err(ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: format!("Bad operation parameters: {error}"),
-                data: None,
-            }),
+            Err(error) => Err(ErrorObject::new(
+                codes::INVALID_PARAMS,
+                format!("Bad operation parameters: {error}"),
+            )),
         };
         return match result {
             Ok(response) => Json(response).into_response(),
@@ -181,11 +140,10 @@ pub async fn task(
                 )
                 .await
             }
-            Err(error) => Err(ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: format!("Bad task-input parameters: {error}"),
-                data: None,
-            }),
+            Err(error) => Err(ErrorObject::new(
+                codes::INVALID_PARAMS,
+                format!("Bad task-input parameters: {error}"),
+            )),
         };
         return match result {
             Ok(response) => Json(response).into_response(),
@@ -200,10 +158,11 @@ pub async fn task(
                     serde_json::to_value(params).expect("serialisable"),
                 )
             })
-            .map_err(|error| ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: format!("Bad task-wait parameters: {error}"),
-                data: None,
+            .map_err(|error| {
+                ErrorObject::new(
+                    codes::INVALID_PARAMS,
+                    format!("Bad task-wait parameters: {error}"),
+                )
             }),
         "start" => serde_json::from_value::<jeeves_protocol::TaskStartParams>(body.clone())
             .map(|params| {
@@ -212,10 +171,11 @@ pub async fn task(
                     serde_json::to_value(params).expect("serialisable"),
                 )
             })
-            .map_err(|e| ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: format!("Bad task-start parameters: {e}"),
-                data: None,
+            .map_err(|e| {
+                ErrorObject::new(
+                    codes::INVALID_PARAMS,
+                    format!("Bad task-start parameters: {e}"),
+                )
             }),
         "create" => serde_json::from_value::<TaskCreateParams>(body.clone())
             .map(|params| {
@@ -224,10 +184,11 @@ pub async fn task(
                     serde_json::to_value(params).expect("serialisable"),
                 )
             })
-            .map_err(|e| ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: format!("bad task-create parameters: {e}"),
-                data: None,
+            .map_err(|e| {
+                ErrorObject::new(
+                    codes::INVALID_PARAMS,
+                    format!("bad task-create parameters: {e}"),
+                )
             }),
         "confirmGoal" => {
             serde_json::from_value::<jeeves_protocol::TaskGoalConfirmParams>(body.clone())
@@ -237,10 +198,11 @@ pub async fn task(
                         serde_json::to_value(params).expect("serialisable"),
                     )
                 })
-                .map_err(|e| ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message: format!("bad goal-confirmation parameters: {e}"),
-                    data: None,
+                .map_err(|e| {
+                    ErrorObject::new(
+                        codes::INVALID_PARAMS,
+                        format!("bad goal-confirmation parameters: {e}"),
+                    )
                 })
         }
         "suspend" | "resume" | "cancel" => serde_json::from_value::<TaskActionParams>(body.clone())
@@ -252,10 +214,11 @@ pub async fn task(
                 };
                 (method, serde_json::to_value(params).expect("serialisable"))
             })
-            .map_err(|e| ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: format!("bad task-action parameters: {e}"),
-                data: None,
+            .map_err(|e| {
+                ErrorObject::new(
+                    codes::INVALID_PARAMS,
+                    format!("bad task-action parameters: {e}"),
+                )
             }),
         other => Err(ErrorObject {
             code: codes::INVALID_PARAMS,
@@ -304,11 +267,10 @@ pub async fn turn_operation(
         _ => {
             return failed(
                 StatusCode::OK,
-                ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message: "Unknown chat operation action".into(),
-                    data: None,
-                },
+                ErrorObject::new(
+                    codes::INVALID_PARAMS,
+                    "Unknown chat operation action".into(),
+                ),
             );
         }
     };
@@ -317,11 +279,10 @@ pub async fn turn_operation(
             app.request::<jeeves_protocol::TaskOperationsResponse>(method, params)
                 .await
         }
-        Err(error) => Err(ErrorObject {
-            code: codes::INVALID_PARAMS,
-            message: format!("Invalid chat operation parameters: {error}"),
-            data: None,
-        }),
+        Err(error) => Err(ErrorObject::new(
+            codes::INVALID_PARAMS,
+            format!("Invalid chat operation parameters: {error}"),
+        )),
     };
     match result {
         Ok(response) => Json(response).into_response(),

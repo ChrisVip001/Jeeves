@@ -64,17 +64,12 @@ pub struct CheckpointWrite<'a> {
     pub round_no: Option<i32>,
 }
 
-/// The checkpoint store. Clone is cheap (one pool handle).
-#[derive(Clone)]
-pub struct Checkpoints {
-    pool: SqlitePool,
+sqlite_store! {
+    /// The checkpoint store. Clone is cheap (one pool handle).
+    Checkpoints
 }
 
 impl Checkpoints {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Upsert one checkpoint: every boundary overwrites the previous one — only the newest
     /// working memory is worth resuming from.
     #[allow(clippy::too_many_arguments)]

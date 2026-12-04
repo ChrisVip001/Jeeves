@@ -35,17 +35,12 @@ pub struct NewDelivery<'a> {
     pub payload_json: &'a str,
 }
 
-/// Store for idempotent outbound channel/file/webhook deliveries.
-#[derive(Clone)]
-pub struct Deliveries {
-    pool: SqlitePool,
+sqlite_store! {
+    /// Store for idempotent outbound channel/file/webhook deliveries.
+    Deliveries
 }
 
 impl Deliveries {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Enqueue once for `idempotency_key`. Returns the existing row when already present.
     pub async fn enqueue(&self, delivery: NewDelivery<'_>) -> Result<(DeliveryRow, bool)> {
         let inserted = sqlx::query(

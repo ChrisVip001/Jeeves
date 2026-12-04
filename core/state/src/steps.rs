@@ -52,17 +52,12 @@ pub struct NewStep<'a> {
     pub idempotency_key: Option<&'a str>,
 }
 
-/// The step store. Clone is cheap (one pool handle).
-#[derive(Clone)]
-pub struct Steps {
-    pool: SqlitePool,
+sqlite_store! {
+    /// The step store. Clone is cheap (one pool handle).
+    Steps
 }
 
 impl Steps {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// The shared pool, for stores that sit beside this one (receipts).
     pub fn pool(&self) -> SqlitePool {
         self.pool.clone()

@@ -89,24 +89,17 @@ pub async fn full_turn<H: TurnExecutionHost>(
     } = frame.clone();
     let local_scope = frame.local_sources.is_some();
     let settings = host.settings();
-    let run = host
-        .runs()
-        .for_turn(turn_id)
-        .await
-        .map_err(|error| ErrorObject {
-            code: codes::INTERNAL_ERROR,
-            message: format!("Cannot resolve task execution identity: {error}"),
-            data: None,
-        })?;
+    let run = host.runs().for_turn(turn_id).await.map_err(|error| {
+        ErrorObject::new(
+            codes::INTERNAL_ERROR,
+            format!("Cannot resolve task execution identity: {error}"),
+        )
+    })?;
     let owner_run = run.as_ref().map(|r| r.id.as_str());
     let backups = host
         .binding_backups(owner_run, resolved)
         .await
-        .map_err(|error| ErrorObject {
-            code: codes::INTERNAL_ERROR,
-            message: error.to_string(),
-            data: None,
-        })?;
+        .map_err(|error| ErrorObject::new(codes::INTERNAL_ERROR, error.to_string()))?;
     let execution = jeeves_model::model::with_fallback(
         host.catalog(),
         settings.max_tokens,
@@ -151,10 +144,11 @@ pub async fn full_turn<H: TurnExecutionHost>(
     let scoped_task = if let Some(run) = &run {
         jeeves_state::task_sources::get(host.pool(), &run.task_id)
             .await
-            .map_err(|error| ErrorObject {
-                code: codes::INTERNAL_ERROR,
-                message: format!("Cannot resolve task origin: {error}"),
-                data: None,
+            .map_err(|error| {
+                ErrorObject::new(
+                    codes::INTERNAL_ERROR,
+                    format!("Cannot resolve task origin: {error}"),
+                )
             })?
             .is_some()
     } else {
@@ -250,11 +244,9 @@ pub async fn full_turn<H: TurnExecutionHost>(
     let mut turn_tools = jeeves_runtime::tools::enabled_tools(&current_tools, &settings)
         .session_view_with(host.activation_set(session_id));
     if let Some(sources) = &frame.local_sources {
-        turn_tools = sources.tools(&turn_tools).map_err(|error| ErrorObject {
-            code: codes::INVALID_PARAMS,
-            message: error.to_string(),
-            data: None,
-        })?;
+        turn_tools = sources
+            .tools(&turn_tools)
+            .map_err(|error| ErrorObject::new(codes::INVALID_PARAMS, error.to_string()))?;
     }
     if channel_chat {
         turn_tools = ToolRegistry::new();
@@ -276,7 +268,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
                     | "run_command"
                     | "todo_write"
             ) {
-                turn_tools = turn_tools.without(&name);
+                turn_tools.remove(&name);
             }
         }
     }
@@ -496,11 +488,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
             resume.as_ref(),
         )
         .await
-        .map_err(|message| ErrorObject {
-            code: codes::INTERNAL_ERROR,
-            message,
-            data: None,
-        })?,
+        .map_err(|message| ErrorObject::new(codes::INTERNAL_ERROR, message))?,
         None => None,
     };
     ctx.task_run_id = run.map(|run| run.id);
@@ -644,11 +632,10 @@ pub async fn full_turn<H: TurnExecutionHost>(
                 prompt = prompt_for(summary.as_deref());
             }
             Err(e) => {
-                return Err(ErrorObject {
-                    code: codes::PROVIDER_ERROR,
-                    message: format!("Model call failed: {e}"),
-                    data: None,
-                });
+                return Err(ErrorObject::new(
+                    codes::PROVIDER_ERROR,
+                    format!("Model call failed: {e}"),
+                ));
             }
         }
     };
@@ -660,10 +647,4 @@ pub async fn full_turn<H: TurnExecutionHost>(
     })
 }
 
-pub(crate) fn internal(error: impl std::fmt::Display) -> ErrorObject {
-    ErrorObject {
-        code: codes::INTERNAL_ERROR,
-        message: error.to_string(),
-        data: None,
-    }
-}
+pub(crate) use jeeves_protocol::errors::internal;

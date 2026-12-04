@@ -22,17 +22,12 @@ pub struct QueuedMessage {
     pub created_at: String,
 }
 
-/// Queue accessor. Clone is cheap (one pool handle), same reason as `Inbox`.
-#[derive(Clone)]
-pub struct Queue {
-    pool: SqlitePool,
+sqlite_store! {
+    /// Queue accessor. Clone is cheap (one pool handle), same reason as `Inbox`.
+    Queue
 }
 
 impl Queue {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Queue one message and return its position in this session (1 = next up).
     ///
     /// Position is counted for the human ("you are second in line"), so it is read *after* the

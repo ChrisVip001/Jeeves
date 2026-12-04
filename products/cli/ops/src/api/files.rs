@@ -37,21 +37,19 @@ pub async fn upload(
     if body.len() > UPLOAD_MAX_BYTES {
         return failed(
             StatusCode::PAYLOAD_TOO_LARGE,
-            ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: format!("the file is over the 20MB limit ({} bytes)", body.len()),
-                data: None,
-            },
+            ErrorObject::new(
+                codes::INVALID_PARAMS,
+                format!("the file is over the 20MB limit ({} bytes)", body.len()),
+            ),
         );
     }
     if body.is_empty() {
         return failed(
             StatusCode::BAD_REQUEST,
-            ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: "Empty files are not accepted.".into(),
-                data: None,
-            },
+            ErrorObject::new(
+                codes::INVALID_PARAMS,
+                "Empty files are not accepted.".into(),
+            ),
         );
     }
     let ext = params
@@ -84,11 +82,10 @@ pub async fn upload(
         }
         Err(e) => failed(
             StatusCode::INTERNAL_SERVER_ERROR,
-            ErrorObject {
-                code: codes::INTERNAL_ERROR,
-                message: format!("Could not save the upload: {e}"),
-                data: None,
-            },
+            ErrorObject::new(
+                codes::INTERNAL_ERROR,
+                format!("Could not save the upload: {e}"),
+            ),
         ),
     }
 }
@@ -181,11 +178,7 @@ pub async fn fs_browse(
         Ok(listing) => Json(listing).into_response(),
         Err(why) => failed(
             StatusCode::BAD_REQUEST,
-            ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: why,
-                data: None,
-            },
+            ErrorObject::new(codes::INVALID_PARAMS, why),
         ),
     }
 }
@@ -233,11 +226,7 @@ pub async fn fs_mkdir(Query(params): Query<std::collections::HashMap<String, Str
         Ok(created) => Json(json!({ "path": created })).into_response(),
         Err(why) => failed(
             StatusCode::BAD_REQUEST,
-            ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: why,
-                data: None,
-            },
+            ErrorObject::new(codes::INVALID_PARAMS, why),
         ),
     }
 }

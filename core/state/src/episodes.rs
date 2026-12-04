@@ -14,16 +14,9 @@ pub struct EpisodeRow {
     pub created_at: Option<String>,
 }
 
-#[derive(Clone)]
-pub struct Episodes {
-    pool: SqlitePool,
-}
+sqlite_store!(Episodes);
 
 impl Episodes {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     pub async fn add(&self, happened_at: &str, summary: &str) -> Result<i64> {
         let id = sqlx::query_scalar::<_, i64>(
             "INSERT INTO episodes (layer, happened_at, summary) VALUES ((SELECT name FROM memory_layer), ?, ?) RETURNING id",

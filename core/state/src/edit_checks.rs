@@ -2,16 +2,9 @@
 use anyhow::Result;
 use sqlx::SqlitePool;
 
-#[derive(Clone)]
-pub struct EditChecks {
-    pool: SqlitePool,
-}
+sqlite_store!(EditChecks);
 
 impl EditChecks {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     pub async fn set(&self, task_id: &str, checks_json: &str) -> Result<()> {
         sqlx::query(
             "INSERT INTO coding_edit_checks (task_id, checks_json) VALUES (?, ?)

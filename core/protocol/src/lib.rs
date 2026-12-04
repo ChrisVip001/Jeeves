@@ -14,6 +14,18 @@
 //! The two generation derives become empty macros in non-test builds, so the
 //! shipped binary neither depends on ts-rs/schemars nor pays derive cost. See the cfg switch below.
 
+pub(crate) use jeeves_protocol_noop_macros::wire;
+
+/// Define the Rust constants and the ordered registry consumed by the schema exporters.
+macro_rules! wire_constants {
+    ($ty:ty; $($(#[$doc:meta])* $name:ident = $value:expr;)+) => {
+        $($(#[$doc])* pub const $name: $ty = $value;)+
+
+        #[cfg(test)]
+        pub(crate) const ENTRIES: &[(&str, $ty)] = &[$((stringify!($name), $name)),+];
+    };
+}
+
 mod protocol;
 pub mod rpc;
 mod settings;

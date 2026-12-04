@@ -6,8 +6,8 @@ use jeeves_protocol::{ResponsibilityListResponse, ResponsibilityView, methods};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-pub async fn list(Extension(app): Extension<Arc<AppServer>>) -> Response {
-    relay::<ResponsibilityListResponse>(&app, methods::RESPONSIBILITY_LIST, json!({})).await
+rpc_handlers! {
+    list() => RESPONSIBILITY_LIST: ResponsibilityListResponse;
 }
 
 pub async fn reviews(Extension(app): Extension<Arc<AppServer>>) -> Response {
@@ -18,11 +18,8 @@ pub async fn reviews(Extension(app): Extension<Arc<AppServer>>) -> Response {
     )
     .await
 }
-pub async fn decide(
-    Extension(app): Extension<Arc<AppServer>>,
-    Json(p): Json<jeeves_protocol::ResponsibilityDecision>,
-) -> Response {
-    relay::<bool>(&app, methods::RESPONSIBILITY_DECIDE, json!(p)).await
+rpc_handlers! {
+    decide(Json<jeeves_protocol::ResponsibilityDecision>) => RESPONSIBILITY_DECIDE: bool;
 }
 
 pub async fn sample(

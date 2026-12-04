@@ -34,10 +34,7 @@ struct ProgressRow {
     acceptance_json: String,
     waiting_for_dependencies: bool,
 }
-#[derive(Clone)]
-pub struct TaskDispatch {
-    pool: SqlitePool,
-}
+sqlite_store!(TaskDispatch);
 impl TaskDispatch {
     /// (dispatch session, owning task session) for every dispatched task that has a session.
     pub async fn session_owners(pool: &SqlitePool) -> sqlx::Result<Vec<(String, String)>> {
@@ -48,9 +45,6 @@ impl TaskDispatch {
         .await
     }
 
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
     /// Bind a new task to evidence from the predecessor's current or a later run.
     pub async fn add_dependency_on(
         conn: &mut sqlx::SqliteConnection,

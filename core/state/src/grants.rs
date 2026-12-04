@@ -65,16 +65,9 @@ pub struct PendingRow {
     pub expires_at: i64,
 }
 
-#[derive(Clone)]
-pub struct Grants {
-    pool: SqlitePool,
-}
+sqlite_store!(Grants);
 
 impl Grants {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     pub async fn add(&self, g: &Grant) -> Result<()> {
         sqlx::query(
             "INSERT INTO action_grants (id, account, resource, action, destination, content_hash,

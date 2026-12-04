@@ -109,11 +109,7 @@ pub(super) async fn route(
                     ),
                     data: None,
                 }),
-                jeeves_engine_host::workbench::FollowUp::Failed(why) => Err(ErrorObject {
-                    code: codes::INTERNAL_ERROR,
-                    message: format!("the queue entry was not written to the database: {why}"),
-                    data: None,
-                }),
+                jeeves_engine_host::workbench::FollowUp::Failed(why) => Err(ErrorObject::new(codes::INTERNAL_ERROR, format!("the queue entry was not written to the database: {why}"))),
             }
         }
         _ => return Ok(None),

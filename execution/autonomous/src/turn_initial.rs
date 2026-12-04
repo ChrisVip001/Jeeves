@@ -266,11 +266,10 @@ impl<'a, H: TurnExecutionHost> InitialExecution<'a, H> {
                         &message,
                     )
                     .await;
-                    return Err(ErrorObject {
-                        code: jeeves_protocol::codes::INVALID_REQUEST,
+                    return Err(ErrorObject::new(
+                        jeeves_protocol::codes::INVALID_REQUEST,
                         message,
-                        data: None,
-                    });
+                    ));
                 }
                 jeeves_hooks::PromptVerdict::Proceed { context } => {
                     message = jeeves_hooks::with_context(&message, context.as_deref());

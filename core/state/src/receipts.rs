@@ -17,16 +17,9 @@ pub struct ReceiptRow {
     pub observed_at: String,
 }
 
-#[derive(Clone)]
-pub struct Receipts {
-    pool: SqlitePool,
-}
+sqlite_store!(Receipts);
 
 impl Receipts {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// The tool reported success. Returns the receipt id to confirm or fail later.
     pub async fn claim(
         &self,

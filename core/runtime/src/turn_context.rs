@@ -63,18 +63,16 @@ pub fn resolve_turn_cwd(cwd: &Option<String>) -> Result<Option<std::path::PathBu
     };
     let path = std::path::PathBuf::from(text);
     if !path.is_absolute() {
-        return Err(ErrorObject {
-            code: codes::INVALID_PARAMS,
-            message: format!("cwd '{text}' must be an absolute path"),
-            data: None,
-        });
+        return Err(ErrorObject::new(
+            codes::INVALID_PARAMS,
+            format!("cwd '{text}' must be an absolute path"),
+        ));
     }
     if !path.is_dir() {
-        return Err(ErrorObject {
-            code: codes::INVALID_PARAMS,
-            message: format!("cwd '{text}' does not exist or is not a directory"),
-            data: None,
-        });
+        return Err(ErrorObject::new(
+            codes::INVALID_PARAMS,
+            format!("cwd '{text}' does not exist or is not a directory"),
+        ));
     }
     Ok(Some(path))
 }

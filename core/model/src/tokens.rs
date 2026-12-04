@@ -22,6 +22,11 @@ const PER_MESSAGE_OVERHEAD: usize = 4;
 /// Envelope overhead per request (system section header, tools section header, etc.).
 const PER_REQUEST_OVERHEAD: usize = 8;
 
+/// Prepare the shared vocabulary while the host opens its remaining services.
+pub fn warm_tokenizer() {
+    cl100k_base_singleton();
+}
+
 /// Token count of a text (approximate).
 pub fn estimate_text(text: &str) -> usize {
     let text = text.trim();

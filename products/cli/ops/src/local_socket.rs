@@ -137,11 +137,10 @@ async fn serve_connection(stream: UnixStream, app: Arc<AppServer>) {
             Err(error) => {
                 let _ = lines.send(error_line(
                     None,
-                    ErrorObject {
-                        code: codes::PARSE_ERROR,
-                        message: format!("not a JSON-RPC request: {error}"),
-                        data: None,
-                    },
+                    ErrorObject::new(
+                        codes::PARSE_ERROR,
+                        format!("not a JSON-RPC request: {error}"),
+                    ),
                 ));
                 continue;
             }

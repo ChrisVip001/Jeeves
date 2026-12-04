@@ -8,11 +8,10 @@ use jeeves_protocol::{
 use jeeves_state::operations::ToolOperations;
 
 pub fn invalid(error: impl std::fmt::Display) -> ErrorObject {
-    ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: format!("Operation reconciliation rejected: {error}"),
-        data: None,
-    }
+    ErrorObject::new(
+        codes::INVALID_PARAMS,
+        format!("Operation reconciliation rejected: {error}"),
+    )
 }
 
 pub async fn inspect<H: TaskHost>(

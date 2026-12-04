@@ -135,11 +135,7 @@ impl AssistantHost for Server {
 
     fn start_input(&self, cwd: Option<&Path>) -> Result<String, ErrorObject> {
         serde_json::to_string(&crate::turn::initial::StartInput::new(cwd, None, None)).map_err(
-            |error| ErrorObject {
-                code: jeeves_protocol::codes::INTERNAL_ERROR,
-                message: error.to_string(),
-                data: None,
-            },
+            |error| ErrorObject::new(jeeves_protocol::codes::INTERNAL_ERROR, error.to_string()),
         )
     }
 

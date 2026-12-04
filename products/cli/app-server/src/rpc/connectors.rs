@@ -22,11 +22,7 @@ pub(super) async fn route(
                 )
                 .await
             };
-            respond(result.map_err(|message| ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message,
-                data: None,
-            })?)
+            respond(result.map_err(|message| ErrorObject::new(codes::INVALID_PARAMS, message))?)
         }
         methods::CONNECTOR_CATALOG => respond(jeeves_mcp::manifest::catalog()),
         methods::CAPABILITY_LIST => respond(
@@ -35,11 +31,7 @@ pub(super) async fn route(
 
         methods::CONNECTOR_SETTINGS => respond(
             jeeves_engine_host::workbench::connector_settings::connector_settings(&server.host)
-                .map_err(|message| ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message,
-                    data: None,
-                })?,
+                .map_err(|message| ErrorObject::new(codes::INVALID_PARAMS, message))?,
         ),
 
         methods::CONNECTOR_SETTINGS_SAVE => {
@@ -51,11 +43,7 @@ pub(super) async fn route(
                     params,
                 )
                 .await
-                .map_err(|message| ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message,
-                    data: None,
-                })?,
+                .map_err(|message| ErrorObject::new(codes::INVALID_PARAMS, message))?,
             )
         }
 
@@ -68,11 +56,7 @@ pub(super) async fn route(
                     &p.id,
                 )
                 .await
-                .map_err(|message| ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message,
-                    data: None,
-                })?,
+                .map_err(|message| ErrorObject::new(codes::INVALID_PARAMS, message))?,
             )
         }
 
@@ -80,11 +64,7 @@ pub(super) async fn route(
             let p: jeeves_protocol::CapabilityProbeParams = parse(params, method)?;
             match jeeves_engine_host::workbench::capability::capability_probe(&server.host, &p.id) {
                 Ok(r) => respond(r),
-                Err(message) => Err(ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message,
-                    data: None,
-                }),
+                Err(message) => Err(ErrorObject::new(codes::INVALID_PARAMS, message)),
             }
         }
         _ => return Ok(None),

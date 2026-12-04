@@ -32,10 +32,7 @@ pub struct ScheduleOutputRow {
     pub output_revision: i64,
     pub output_checkpoint: Option<String>,
 }
-#[derive(Clone)]
-pub struct ScheduleCompletions {
-    pool: SqlitePool,
-}
+sqlite_store!(ScheduleCompletions);
 #[derive(FromRow, serde::Serialize)]
 pub struct TriggerHistory {
     pub kind: String,
@@ -67,9 +64,6 @@ pub async fn history(path: &std::path::Path, name: &str) -> Result<Vec<TriggerHi
 }
 
 impl ScheduleCompletions {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
     /// Claim the occurrence, queue its wake and consume the matching one-shot declaration together.
     pub async fn admit(
         &self,

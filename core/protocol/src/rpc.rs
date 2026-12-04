@@ -24,10 +24,7 @@ pub enum RequestId {
     String(String),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct JsonRpcRequest {
     pub jsonrpc: String,
     pub id: RequestId,
@@ -39,10 +36,7 @@ pub struct JsonRpcRequest {
     pub params: Option<serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct JsonRpcResponse {
     pub jsonrpc: String,
     pub id: RequestId,
@@ -51,10 +45,7 @@ pub struct JsonRpcResponse {
     pub result: serde_json::Value,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct JsonRpcError {
     pub jsonrpc: String,
     /// null when the id cannot be parsed (e.g. the request itself is bad JSON).
@@ -62,10 +53,7 @@ pub struct JsonRpcError {
     pub error: ErrorObject,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct ErrorObject {
     pub code: i32,
     pub message: String,
@@ -75,11 +63,40 @@ pub struct ErrorObject {
     pub data: Option<serde_json::Value>,
 }
 
+impl ErrorObject {
+    pub fn new(code: i32, message: String) -> Self {
+        Self {
+            code,
+            message,
+            data: None,
+        }
+    }
+}
+
+/// Decode RPC parameters, treating absent optional parameters as an empty object.
+pub fn parse_params<T: serde::de::DeserializeOwned>(
+    params: Option<&serde_json::Value>,
+    method: &str,
+) -> Result<T, ErrorObject> {
+    let empty = serde_json::Value::Object(Default::default());
+    T::deserialize(params.unwrap_or(&empty))
+        .map_err(|e| errors::invalid(format!("{method} got bad parameters: {e}")))
+}
+
+pub mod errors {
+    use super::{ErrorObject, codes};
+
+    pub fn invalid(message: impl ToString) -> ErrorObject {
+        ErrorObject::new(codes::INVALID_PARAMS, message.to_string())
+    }
+
+    pub fn internal(error: impl std::fmt::Display) -> ErrorObject {
+        ErrorObject::new(codes::INTERNAL_ERROR, error.to_string())
+    }
+}
+
 /// Server-initiated push (on SSE / stdio this is simply frame after frame of events).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct JsonRpcNotification {
     pub jsonrpc: String,
     pub method: String,
@@ -100,19 +117,22 @@ pub enum JsonRpcMessage {
 
 /// The standard error codes, plus Jeeves's own range.
 pub mod codes {
-    pub const PARSE_ERROR: i32 = -32700;
-    pub const INVALID_REQUEST: i32 = -32600;
-    pub const METHOD_NOT_FOUND: i32 = -32601;
-    pub const INVALID_PARAMS: i32 = -32602;
-    pub const INTERNAL_ERROR: i32 = -32603;
-    /// Model / provider failure (invalid key, rate limit, unknown model…)
-    pub const PROVIDER_ERROR: i32 = -32000;
-    /// Tool execution failed; the error goes back to the model as text, without aborting the turn.
-    pub const TOOL_ERROR: i32 = -32001;
-    /// The method exists in the protocol but is not implemented yet. Deliberately
-    /// distinct from METHOD_NOT_FOUND: "not built yet" and "you typo'd it" differ completely.
-    pub const NOT_IMPLEMENTED: i32 = -32002;
-    /// One turn per session at a time (0.16). The message carries the turn that holds the
-    /// session, because that is the only part of the answer the caller can act on.
-    pub const SESSION_BUSY: i32 = -32003;
+    wire_constants! {
+        i32;
+        PARSE_ERROR = -32700;
+        INVALID_REQUEST = -32600;
+        METHOD_NOT_FOUND = -32601;
+        INVALID_PARAMS = -32602;
+        INTERNAL_ERROR = -32603;
+        /// Model / provider failure (invalid key, rate limit, unknown model…)
+        PROVIDER_ERROR = -32000;
+        /// Tool execution failed; the error goes back to the model as text, without aborting the turn.
+        TOOL_ERROR = -32001;
+        /// The method exists in the protocol but is not implemented yet. Deliberately
+        /// distinct from METHOD_NOT_FOUND: "not built yet" and "you typo'd it" differ completely.
+        NOT_IMPLEMENTED = -32002;
+        /// One turn per session at a time (0.16). The message carries the turn that holds the
+        /// session, because that is the only part of the answer the caller can act on.
+        SESSION_BUSY = -32003;
+    }
 }

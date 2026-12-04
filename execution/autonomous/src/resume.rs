@@ -197,17 +197,15 @@ pub async fn resume_turn<H: ResumeHost + TurnExecutionHost + Clone>(
         {
             Ok(()) => match host.tasks().get(&task.id).await {
                 Ok(Some(current)) => jeeves_runtime::contract::admit(host, sink, &current).await,
-                _ => Err(jeeves_protocol::ErrorObject {
-                    code: jeeves_protocol::codes::INVALID_PARAMS,
-                    message: "Recovered task is unavailable".into(),
-                    data: None,
-                }),
+                _ => Err(jeeves_protocol::ErrorObject::new(
+                    jeeves_protocol::codes::INVALID_PARAMS,
+                    "Recovered task is unavailable".into(),
+                )),
             },
-            Err(error) => Err(jeeves_protocol::ErrorObject {
-                code: jeeves_protocol::codes::INTERNAL_ERROR,
-                message: format!("Checkpoint usage could not be charged: {error}"),
-                data: None,
-            }),
+            Err(error) => Err(jeeves_protocol::ErrorObject::new(
+                jeeves_protocol::codes::INTERNAL_ERROR,
+                format!("Checkpoint usage could not be charged: {error}"),
+            )),
         };
         match admission {
             Ok(acceptance) => acceptance,

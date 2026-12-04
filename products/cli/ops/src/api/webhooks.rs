@@ -29,11 +29,10 @@ pub async fn webhook(
             );
             return failed(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                ErrorObject {
-                    code: codes::INTERNAL_ERROR,
-                    message: format!("webhooks.json has a problem: {error}"),
-                    data: None,
-                },
+                ErrorObject::new(
+                    codes::INTERNAL_ERROR,
+                    format!("webhooks.json has a problem: {error}"),
+                ),
             );
         }
     };

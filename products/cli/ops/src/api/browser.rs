@@ -1,42 +1,17 @@
 //! Authenticated, typed transport only; browser policy lives in app-server.
 use super::preferences::relay;
 use crate::AppServer;
-use axum::{
-    Json,
-    extract::{Extension, Query},
-    response::Response,
-};
+use axum::{Json, extract::Extension, response::Response};
 use jeeves_protocol::*;
 use serde_json::json;
 use std::sync::Arc;
 
-pub async fn list(
-    Extension(app): Extension<Arc<AppServer>>,
-    Query(params): Query<BrowserListParams>,
-) -> Response {
-    relay::<BrowserListResponse>(&app, methods::BROWSER_LIST, json!(params)).await
-}
-pub async fn start(
-    Extension(app): Extension<Arc<AppServer>>,
-    Json(params): Json<BrowserStartParams>,
-) -> Response {
-    relay::<BrowserSessionView>(&app, methods::BROWSER_START, json!(params)).await
-}
-pub async fn control(
-    Extension(app): Extension<Arc<AppServer>>,
-    Json(params): Json<BrowserControlParams>,
-) -> Response {
-    relay::<BrowserSessionView>(&app, methods::BROWSER_CONTROL, json!(params)).await
-}
-pub async fn frame(
-    Extension(app): Extension<Arc<AppServer>>,
-    Query(params): Query<TaskGetParams>,
-) -> Response {
-    relay::<BrowserFrameResponse>(&app, methods::BROWSER_FRAME, json!(params)).await
-}
-
-pub async fn executor_status(Extension(app): Extension<Arc<AppServer>>) -> Response {
-    relay::<ExecutorControlView>(&app, methods::EXECUTOR_CONTROL, json!({})).await
+rpc_handlers! {
+    list(Query<BrowserListParams>) => BROWSER_LIST: BrowserListResponse;
+    start(Json<BrowserStartParams>) => BROWSER_START: BrowserSessionView;
+    control(Json<BrowserControlParams>) => BROWSER_CONTROL: BrowserSessionView;
+    frame(Query<TaskGetParams>) => BROWSER_FRAME: BrowserFrameResponse;
+    executor_status() => EXECUTOR_CONTROL: ExecutorControlView;
 }
 pub async fn stop(
     Extension(app): Extension<Arc<AppServer>>,
@@ -44,28 +19,9 @@ pub async fn stop(
 ) -> Response {
     relay::<ExecutorControlView>(&app, methods::EXECUTOR_STOP, json!({})).await
 }
-pub async fn release(
-    Extension(app): Extension<Arc<AppServer>>,
-    Json(p): Json<ExecutorReleaseParams>,
-) -> Response {
-    relay::<ExecutorControlView>(&app, methods::EXECUTOR_RELEASE, json!(p)).await
-}
-
-pub async fn input(
-    Extension(app): Extension<Arc<AppServer>>,
-    Json(params): Json<BrowserHumanInputParams>,
-) -> Response {
-    relay::<BrowserFrameResponse>(&app, methods::BROWSER_INPUT, json!(params)).await
-}
-pub async fn downloads(
-    Extension(app): Extension<Arc<AppServer>>,
-    Query(params): Query<TaskGetParams>,
-) -> Response {
-    relay::<BrowserDownloadsResponse>(&app, methods::BROWSER_DOWNLOADS, json!(params)).await
-}
-pub async fn download(
-    Extension(app): Extension<Arc<AppServer>>,
-    Json(params): Json<BrowserDownloadParams>,
-) -> Response {
-    relay::<BrowserDownloadsResponse>(&app, methods::BROWSER_DOWNLOAD, json!(params)).await
+rpc_handlers! {
+    release(Json<ExecutorReleaseParams>) => EXECUTOR_RELEASE: ExecutorControlView;
+    input(Json<BrowserHumanInputParams>) => BROWSER_INPUT: BrowserFrameResponse;
+    downloads(Query<TaskGetParams>) => BROWSER_DOWNLOADS: BrowserDownloadsResponse;
+    download(Json<BrowserDownloadParams>) => BROWSER_DOWNLOAD: BrowserDownloadsResponse;
 }

@@ -22,17 +22,12 @@ pub struct UsageSummary {
     pub by_model: Vec<UsageByModel>,
 }
 
-/// The usage ledger. Clone is cheap (one pool handle), same reason as Jobs.
-#[derive(Clone)]
-pub struct Usage {
-    pool: SqlitePool,
+sqlite_store! {
+    /// The usage ledger. Clone is cheap (one pool handle), same reason as Jobs.
+    Usage
 }
 
 impl Usage {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// An interrupted or unmetered transport attempt needs an owner decision under a token cap.
     pub async fn check_task_budget_evidence(&self, task: &str) -> Result<()> {
         let unresolved: bool = sqlx::query_scalar(

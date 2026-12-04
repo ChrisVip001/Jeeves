@@ -52,16 +52,18 @@ pub async fn open_layer(path: &Path, tenant: bool) -> Result<SqlitePool> {
         .max_connections(8)
         .after_connect(move |conn, _| {
             Box::pin(async move {
-                sqlx::query("CREATE TEMP TABLE memory_layer(name TEXT NOT NULL)")
-                    .execute(&mut *conn)
-                    .await?;
+                sqlx::Executor::execute(
+                    &mut *conn,
+                    concat!(
+                        "CREATE TEMP TABLE memory_layer(name TEXT NOT NULL);",
+                        include_str!("../migrations/queries/memory_layer.sql")
+                    ),
+                )
+                .await?;
                 sqlx::query("INSERT INTO memory_layer VALUES(?)")
                     .bind(if tenant { "tenant" } else { "personal" })
                     .execute(&mut *conn)
                     .await?;
-                for statement in include_str!("../migrations/queries/memory_layer.sql").lines() {
-                    sqlx::query(statement).execute(&mut *conn).await?;
-                }
                 Ok(())
             })
         })

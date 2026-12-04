@@ -80,17 +80,12 @@ pub struct NewTask<'a> {
     pub tier: Option<&'a str>,
 }
 
-/// The task store. Clone is cheap (one pool handle).
-#[derive(Clone)]
-pub struct Tasks {
-    pool: SqlitePool,
+sqlite_store! {
+    /// The task store. Clone is cheap (one pool handle).
+    Tasks
 }
 
 impl Tasks {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Insert a new task. There is no "one active task per session" rule any more: the same
     /// session may hold several, and a task may hold no session at all.
     pub async fn create(&self, task: NewTask<'_>) -> Result<()> {

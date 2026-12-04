@@ -19,11 +19,7 @@ pub(super) async fn route(
             let p: ConfigWriteParams = parse(params, method)?;
             let view = server
                 .apply_config_patch(&p.patch)
-                .map_err(|message| ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message,
-                    data: None,
-                })?;
+                .map_err(|message| ErrorObject::new(codes::INVALID_PARAMS, message))?;
             respond(ConfigWriteResponse { config: view })
         }
 
@@ -31,11 +27,10 @@ pub(super) async fn route(
             if let Some(value) = params
                 && value.as_object().is_some_and(|o| !o.is_empty())
             {
-                return Err(ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message: format!("{method} takes no parameters"),
-                    data: None,
-                });
+                return Err(ErrorObject::new(
+                    codes::INVALID_PARAMS,
+                    format!("{method} takes no parameters"),
+                ));
             }
             let _: ModelProfilesParams = ModelProfilesParams;
             respond(jeeves_engine_host::workbench::models::model_profiles(
@@ -57,11 +52,7 @@ pub(super) async fn route(
                     );
                     respond(response)
                 }
-                Err(message) => Err(ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message,
-                    data: None,
-                }),
+                Err(message) => Err(ErrorObject::new(codes::INVALID_PARAMS, message)),
             }
         }
 
@@ -81,11 +72,10 @@ pub(super) async fn route(
             if let Some(value) = params
                 && value.as_object().is_some_and(|o| !o.is_empty())
             {
-                return Err(ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message: format!("{method} takes no parameters"),
-                    data: None,
-                });
+                return Err(ErrorObject::new(
+                    codes::INVALID_PARAMS,
+                    format!("{method} takes no parameters"),
+                ));
             }
             respond(jeeves_engine_host::workbench::models::model_routes(
                 &server.host,
@@ -96,11 +86,7 @@ pub(super) async fn route(
             let p: ModelRoutesSaveParams = parse(params, method)?;
             match jeeves_engine_host::workbench::models::model_routes_save(&server.host, p) {
                 Ok(response) => respond(response),
-                Err(message) => Err(ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message,
-                    data: None,
-                }),
+                Err(message) => Err(ErrorObject::new(codes::INVALID_PARAMS, message)),
             }
         }
 

@@ -24,17 +24,12 @@ pub struct JobRow {
     pub finished_at: Option<String>,
 }
 
-/// The job ledger. Clone is cheap (one pool handle) — callers and tests often want two.
-#[derive(Clone)]
-pub struct Jobs {
-    pool: SqlitePool,
+sqlite_store! {
+    /// The job ledger. Clone is cheap (one pool handle) — callers and tests often want two.
+    Jobs
 }
 
 impl Jobs {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Random durable identity; independent of process counters and restarts.
     pub async fn new_id(&self) -> Result<String> {
         Ok(

@@ -52,16 +52,9 @@ pub struct FactMeta {
     pub confirm_count: i64,
 }
 
-#[derive(Clone)]
-pub struct Facts {
-    pool: SqlitePool,
-}
+sqlite_store!(Facts);
 
 impl Facts {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Write one fact, returning the full stored row (with id and created_at) —
     /// callers need not query again just for the id.
     /// Record a fact. Returns `(the fact, whether it is new)`.

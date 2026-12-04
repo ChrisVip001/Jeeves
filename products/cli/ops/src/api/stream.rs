@@ -182,11 +182,7 @@ pub async fn run(
     if params.message.trim().is_empty() {
         return failed(
             StatusCode::BAD_REQUEST,
-            ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: "the message is empty".to_string(),
-                data: None,
-            },
+            ErrorObject::new(codes::INVALID_PARAMS, "the message is empty".to_string()),
         );
     }
     match run_headless(&app, params).await {
@@ -388,11 +384,10 @@ pub async fn interaction(
     if params.source.is_some() {
         return failed(
             StatusCode::BAD_REQUEST,
-            ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message: "Use the gateway entry for channel interactions".into(),
-                data: None,
-            },
+            ErrorObject::new(
+                codes::INVALID_PARAMS,
+                "Use the gateway entry for channel interactions".into(),
+            ),
         );
     }
     let events = app.subscribe();

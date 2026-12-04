@@ -2,15 +2,8 @@
 use anyhow::{Result, ensure};
 use sqlx::SqlitePool;
 
-#[derive(Clone)]
-pub struct Plans {
-    pool: SqlitePool,
-}
+sqlite_store!(Plans);
 impl Plans {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     pub async fn latest(&self, task_id: &str) -> Result<Option<(i32, Vec<String>)>> {
         let row: Option<(i32, String)> = sqlx::query_as(
             "SELECT version, steps_json FROM task_plan_snapshots WHERE task_id=? ORDER BY version DESC LIMIT 1",

@@ -3,17 +3,15 @@ use super::failed;
 use crate::AppServer;
 use axum::{
     Json,
-    extract::{Extension, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
 use jeeves_protocol::{
     ConfigReadResponse, ConfigWriteParams, ConfigWriteResponse, ModelListResponse,
-    SessionPermissionGetParams, SessionPermissionResponse, SessionPermissionSetParams, methods,
+    SessionPermissionGetParams, SessionPermissionResponse, SessionPermissionSetParams,
 };
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
-use std::sync::Arc;
+use serde_json::Value;
 
 pub(super) async fn relay<T: DeserializeOwned + serde::Serialize>(
     app: &AppServer,
@@ -25,63 +23,15 @@ pub(super) async fn relay<T: DeserializeOwned + serde::Serialize>(
         Err(error) => failed(StatusCode::BAD_REQUEST, error),
     }
 }
-pub async fn permission_get(
-    Extension(app): Extension<Arc<AppServer>>,
-    Query(params): Query<SessionPermissionGetParams>,
-) -> Response {
-    relay::<SessionPermissionResponse>(&app, methods::SESSION_PERMISSION_GET, json!(params)).await
-}
-pub async fn permission_set(
-    Extension(app): Extension<Arc<AppServer>>,
-    Json(params): Json<SessionPermissionSetParams>,
-) -> Response {
-    relay::<SessionPermissionResponse>(&app, methods::SESSION_PERMISSION_SET, json!(params)).await
-}
-pub async fn config_get(Extension(app): Extension<Arc<AppServer>>) -> Response {
-    relay::<ConfigReadResponse>(&app, methods::CONFIG_READ, json!({})).await
-}
-pub async fn config_set(
-    Extension(app): Extension<Arc<AppServer>>,
-    Json(params): Json<ConfigWriteParams>,
-) -> Response {
-    relay::<ConfigWriteResponse>(&app, methods::CONFIG_WRITE, json!(params)).await
-}
-/// `POST /api/memory/remember`: the first-run wizard writes what the owner says about themself.
-pub async fn remember(
-    Extension(app): Extension<Arc<AppServer>>,
-    Json(params): Json<jeeves_protocol::MemoryRememberParams>,
-) -> Response {
-    relay::<jeeves_protocol::MemoryRememberResponse>(&app, methods::MEMORY_REMEMBER, json!(params))
-        .await
-}
-pub async fn model_catalog(Extension(app): Extension<Arc<AppServer>>) -> Response {
-    relay::<ModelListResponse>(&app, methods::MODEL_LIST, json!({})).await
-}
-
-pub async fn session_capabilities(
-    Extension(app): Extension<Arc<AppServer>>,
-    Json(params): Json<jeeves_protocol::SessionCapabilitiesParams>,
-) -> Response {
-    relay::<jeeves_protocol::SessionCapabilitiesResponse>(
-        &app,
-        methods::SESSION_CAPABILITIES,
-        json!(params),
-    )
-    .await
-}
-
-pub async fn main_session(Extension(app): Extension<Arc<AppServer>>) -> Response {
-    relay::<jeeves_protocol::SessionNewResponse>(&app, methods::SESSION_MAIN, json!({})).await
-}
-
-pub async fn pending_approvals(
-    Extension(app): Extension<Arc<AppServer>>,
-    Query(params): Query<jeeves_protocol::ApprovalPendingParams>,
-) -> Response {
-    relay::<jeeves_protocol::ApprovalPendingResponse>(
-        &app,
-        methods::APPROVAL_PENDING,
-        json!(params),
-    )
-    .await
+rpc_handlers! {
+    permission_get(Query<SessionPermissionGetParams>) => SESSION_PERMISSION_GET: SessionPermissionResponse;
+    permission_set(Json<SessionPermissionSetParams>) => SESSION_PERMISSION_SET: SessionPermissionResponse;
+    config_get() => CONFIG_READ: ConfigReadResponse;
+    config_set(Json<ConfigWriteParams>) => CONFIG_WRITE: ConfigWriteResponse;
+    /// `POST /api/memory/remember`: the first-run wizard writes what the owner says about themself.
+    remember(Json<jeeves_protocol::MemoryRememberParams>) => MEMORY_REMEMBER: jeeves_protocol::MemoryRememberResponse;
+    model_catalog() => MODEL_LIST: ModelListResponse;
+    session_capabilities(Json<jeeves_protocol::SessionCapabilitiesParams>) => SESSION_CAPABILITIES: jeeves_protocol::SessionCapabilitiesResponse;
+    main_session() => SESSION_MAIN: jeeves_protocol::SessionNewResponse;
+    pending_approvals(Query<jeeves_protocol::ApprovalPendingParams>) => APPROVAL_PENDING: jeeves_protocol::ApprovalPendingResponse;
 }

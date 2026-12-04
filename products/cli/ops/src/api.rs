@@ -7,6 +7,23 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use jeeves_protocol::{ErrorObject, codes};
 
+/// Typed HTTP handlers that forward their input to a single Runtime method.
+macro_rules! rpc_handlers {
+    ($($(#[$attr:meta])* $name:ident($($extract:ident<$input:ty>)?) => $method:ident: $output:ty;)*) => {
+        $(
+            $(#[$attr])*
+            pub async fn $name(
+                axum::extract::Extension(app): axum::extract::Extension<std::sync::Arc<crate::AppServer>>,
+                $(axum::extract::$extract(params): axum::extract::$extract<$input>,)?
+            ) -> axum::response::Response {
+                crate::api::preferences::relay::<$output>(&app, jeeves_protocol::methods::$method, rpc_handlers!(@params $($extract params)?)).await
+            }
+        )*
+    };
+    (@params $extract:ident $value:ident) => { serde_json::json!($value) };
+    (@params) => { serde_json::json!({}) };
+}
+
 mod overview;
 pub use overview::approvals;
 pub use overview::data;
@@ -103,11 +120,7 @@ pub(crate) fn failed(status: StatusCode, error: ErrorObject) -> Response {
 fn refusal(message: String) -> Response {
     failed(
         StatusCode::OK,
-        ErrorObject {
-            code: codes::INVALID_PARAMS,
-            message,
-            data: None,
-        },
+        ErrorObject::new(codes::INVALID_PARAMS, message),
     )
 }
 

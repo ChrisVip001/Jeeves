@@ -400,11 +400,7 @@ fn accept(shared: &Shared, line: &str) {
 }
 
 fn internal(message: String) -> ErrorObject {
-    ErrorObject {
-        code: codes::INTERNAL_ERROR,
-        message,
-        data: None,
-    }
+    ErrorObject::new(codes::INTERNAL_ERROR, message)
 }
 
 /// How long a bounded request may wait for its answer before the caller gets an error.

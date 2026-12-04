@@ -7,11 +7,10 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn refuse(message: String) -> ErrorObject {
-    ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: format!("Task repository was not usable: {message}"),
-        data: None,
-    }
+    ErrorObject::new(
+        codes::INVALID_PARAMS,
+        format!("Task repository was not usable: {message}"),
+    )
 }
 
 /// Offer an isolated checkout for a clean repository selected by the owner.

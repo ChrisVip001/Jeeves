@@ -407,7 +407,7 @@ impl TurnExecutionHost for Server {
             .packs
             .excluded_tools(self.settings().behavior.as_ref(), Some(message))
         {
-            tools = tools.without(&name);
+            tools.remove(&name);
         }
         tools
     }

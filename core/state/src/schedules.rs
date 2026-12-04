@@ -24,17 +24,12 @@ pub struct ScheduleRow {
     pub delivery: String,
 }
 
-/// Schedule state accessor. Clone is cheap (one pool handle), same reason as Jobs.
-#[derive(Clone)]
-pub struct Schedules {
-    pool: SqlitePool,
+sqlite_store! {
+    /// Schedule state accessor. Clone is cheap (one pool handle), same reason as Jobs.
+    Schedules
 }
 
 impl Schedules {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Register a declared task: create if absent, else refresh policy fields per the
     /// current declaration (catch_up/delivery follow the **current declaration**); history kept.
     pub async fn ensure(

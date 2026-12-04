@@ -49,7 +49,6 @@ async fn dispatch(
     sink: &dyn EventOutlet,
 ) -> Result<Outcome, ErrorObject> {
     let domain = method.split_once('/').map(|(domain, _)| domain);
-    let settings = server.settings();
     let capability = match domain {
         Some("browser" | "desktop") => Some("computer-use"),
         Some("responsibility" | "schedule") => Some("personal-ops"),
@@ -61,25 +60,27 @@ async fn dispatch(
         }
         _ => None,
     };
-    if let Some(id) = capability
-        && !settings.has_capability(id)
-    {
-        return Err(ErrorObject {
-            code: codes::METHOD_NOT_FOUND,
-            message: format!("{method} requires capability {id}"),
-            data: None,
-        });
-    }
-    if (domain == Some("browser")
+    let needs_network = domain == Some("browser")
         || method == jeeves_protocol::methods::CONNECTOR_OAUTH_START
-        || method == jeeves_protocol::methods::CAPABILITY_PROBE)
-        && !settings.permits_network()
-    {
-        return Err(ErrorObject {
-            code: codes::INVALID_PARAMS,
-            message: format!("{method} requires network permission"),
-            data: None,
-        });
+        || method == jeeves_protocol::methods::CAPABILITY_PROBE;
+    if capability.is_some() || needs_network {
+        server.host.settings.read(|settings| {
+            if let Some(id) = capability
+                && !settings.has_capability(id)
+            {
+                return Err(ErrorObject::new(
+                    codes::METHOD_NOT_FOUND,
+                    format!("{method} requires capability {id}"),
+                ));
+            }
+            if needs_network && !settings.permits_network() {
+                return Err(ErrorObject::new(
+                    codes::INVALID_PARAMS,
+                    format!("{method} requires network permission"),
+                ));
+            }
+            Ok(())
+        })?;
     }
     macro_rules! routes {
         ($($domain:ident),* $(,)?) => {
@@ -127,11 +128,10 @@ async fn dispatch(
     );
     match workbench::memory_center::handle(server, method, params).await {
         Some(result) => result.map(Outcome::Value),
-        None => Err(ErrorObject {
-            code: codes::METHOD_NOT_FOUND,
-            message: format!("unknown method '{method}'"),
-            data: None,
-        }),
+        None => Err(ErrorObject::new(
+            codes::METHOD_NOT_FOUND,
+            format!("unknown method '{method}'"),
+        )),
     }
 }
 

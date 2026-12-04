@@ -22,17 +22,12 @@ pub struct EventRow {
     pub at: String,
 }
 
-/// The event store. Clone is cheap (one pool handle).
-#[derive(Clone)]
-pub struct Events {
-    pool: SqlitePool,
+sqlite_store! {
+    /// The event store. Clone is cheap (one pool handle).
+    Events
 }
 
 impl Events {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Append one event. `seq` is computed inside the INSERT so two writers cannot both claim
     /// the same number (the pool may hand out several connections).
     pub async fn append(
@@ -94,16 +89,14 @@ impl Events {
         limit: i32,
     ) -> Result<(Vec<EventRow>, i64)> {
         let limit = i64::from(limit.clamp(1, MAX_SINCE));
-        let rows = sqlx::query_as::<_, EventRow>(
-            "SELECT id, task_id, run_id, seq, kind, detail, at FROM task_events
-             WHERE id > ? AND (? IS NULL OR task_id = ?) ORDER BY id ASC LIMIT ?",
-        )
-        .bind(cursor)
-        .bind(task_id)
-        .bind(task_id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
+        let page = match task_id {
+            Some(task) => sqlx::query_as::<_, EventRow>(
+                "SELECT * FROM task_events WHERE task_id = ? AND id > ? ORDER BY id LIMIT ?",
+            )
+            .bind(task),
+            None => sqlx::query_as("SELECT * FROM task_events WHERE id > ? ORDER BY id LIMIT ?"),
+        };
+        let rows = page.bind(cursor).bind(limit).fetch_all(&self.pool).await?;
         let next = rows.last().map_or(cursor, |row| row.id);
         Ok((rows, next))
     }
@@ -134,13 +127,14 @@ impl Events {
 
     /// The newest event id, optionally for one task: the cursor a "knock" carries. 0 when empty.
     pub async fn latest_cursor(&self, task_id: Option<&str>) -> Result<i64> {
-        let id: Option<i64> =
-            sqlx::query_scalar("SELECT MAX(id) FROM task_events WHERE (? IS NULL OR task_id = ?)")
-                .bind(task_id)
-                .bind(task_id)
-                .fetch_one(&self.pool)
-                .await?;
-        Ok(id.unwrap_or(0))
+        let newest = match task_id {
+            Some(task) => {
+                sqlx::query_scalar("SELECT COALESCE(MAX(id), 0) FROM task_events WHERE task_id = ?")
+                    .bind(task)
+            }
+            None => sqlx::query_scalar("SELECT COALESCE(MAX(id), 0) FROM task_events"),
+        };
+        Ok(newest.fetch_one(&self.pool).await?)
     }
 }
 

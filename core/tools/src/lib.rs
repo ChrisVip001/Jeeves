@@ -37,6 +37,9 @@ pub mod web;
 mod write_target;
 
 #[cfg(test)]
+mod test_support;
+
+#[cfg(test)]
 #[path = "exec_tests.rs"]
 mod exec_tests;
 

@@ -199,7 +199,7 @@ impl SubagentRunner for Delegated {
                     .collect::<Vec<_>>()
                 {
                     if !ceiling.contains(&name) {
-                        child_tools = child_tools.without(&name);
+                        child_tools.remove(&name);
                     }
                 }
             }

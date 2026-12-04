@@ -107,16 +107,9 @@ impl Exchange<'_> {
     }
 }
 
-#[derive(Clone)]
-pub struct Chat {
-    pool: SqlitePool,
-}
+sqlite_store!(Chat);
 
 impl Chat {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// A handle to the same database, for sibling stores (scheduled jobs) that tools reach through the ctx.
     pub fn pool(&self) -> SqlitePool {
         self.pool.clone()

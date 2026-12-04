@@ -113,7 +113,7 @@ impl Server {
         let mut tools = (*self.host.tools).clone();
         for name in names {
             if !allowed.contains(&name.as_str()) {
-                tools = tools.without(&name);
+                tools.remove(&name);
             }
         }
         self.host.tools = Arc::new(tools);

@@ -196,10 +196,11 @@ pub async fn finalize_turn<H: TurnExecutionHost>(
         },
     )
     .await
-    .map_err(|error| ErrorObject {
-        code: codes::INTERNAL_ERROR,
-        message: format!("Could not commit the conversation and receipt: {error}"),
-        data: None,
+    .map_err(|error| {
+        ErrorObject::new(
+            codes::INTERNAL_ERROR,
+            format!("Could not commit the conversation and receipt: {error}"),
+        )
     })?;
 
     let ledger_sink =

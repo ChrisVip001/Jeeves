@@ -21,14 +21,14 @@ pub fn enabled_tools(all: &ToolRegistry, settings: &Settings) -> ToolRegistry {
     for (enabled, names) in off {
         if !enabled {
             for name in names {
-                tools = tools.without(name);
+                tools.remove(name);
             }
         }
     }
     if !settings.search_mcp
         && !jeeves_tools::web::search_ready(settings.search_bing, settings.search_ddg)
     {
-        tools = tools.without("search_web");
+        tools.remove("search_web");
     }
     if !settings.permits_network() {
         for name in all.names() {
@@ -42,7 +42,7 @@ pub fn enabled_tools(all: &ToolRegistry, settings: &Settings) -> ToolRegistry {
                         | "browser_observe"
                 )
             {
-                tools = tools.without(name);
+                tools.remove(name);
             }
         }
     }

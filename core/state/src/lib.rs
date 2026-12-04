@@ -13,6 +13,22 @@
 //!   * `chat`      the conversation *view* + sessions (a session is just a tag on chat_log)
 //!   * `fts`       turn human input into a safe FTS5 query string
 
+/// Define a typed handle to a store in the shared SQLite pool.
+macro_rules! sqlite_store {
+    ($(#[$attr:meta])* $name:ident) => {
+        $(#[$attr])*
+        #[derive(Clone)]
+        pub struct $name {
+            pool: SqlitePool,
+        }
+        impl $name {
+            pub fn new(pool: SqlitePool) -> Self {
+                Self { pool }
+            }
+        }
+    };
+}
+
 pub mod admission;
 pub mod amendments;
 pub mod approval_push;

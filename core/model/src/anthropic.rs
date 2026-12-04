@@ -32,13 +32,7 @@ pub struct Client {
 
 impl Client {
     pub fn new(api_key: &str, base_url: Option<&str>, timeout: Duration, max_retries: u32) -> Self {
-        let http = reqwest::Client::builder()
-            .connect_timeout(crate::connect_timeout(timeout))
-            .read_timeout(timeout)
-            .retry(reqwest::retry::never())
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("build HTTP client");
+        let http = crate::http_client(timeout).expect("build HTTP client");
         Self::with_http(api_key, base_url, http, max_retries)
     }
     pub(crate) fn with_http(
@@ -116,27 +110,17 @@ impl Client {
 }
 
 impl Provider for Client {
-    fn create(
-        &self,
-        request: CreateRequest,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<CreateResponse, ProviderError>> + Send + '_>,
-    > {
+    fn create(&self, request: CreateRequest) -> crate::ProviderFuture<'_> {
         Box::pin(self.create_inner(request))
     }
 
-    fn stream(
-        &self,
-        request: CreateRequest,
-        on_text: TextSink,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<CreateResponse, ProviderError>> + Send + '_>,
-    > {
-        Box::pin(crate::retry::stream_with_retries(
-            self.max_retries,
-            on_text,
-            move |sink| self.stream_inner(request.clone(), sink),
-        ))
+    fn stream(&self, request: CreateRequest, on_text: TextSink) -> crate::ProviderFuture<'_> {
+        Box::pin(async move {
+            crate::retry::stream_with_retries(self.max_retries, on_text, |sink| {
+                self.stream_inner(&request, sink)
+            })
+            .await
+        })
     }
 }
 
@@ -271,10 +255,10 @@ impl Client {
     /// fragments (`partial_json` of `input_json_delta`), accumulated by index and parsed together.
     async fn stream_inner(
         &self,
-        request: CreateRequest,
+        request: &CreateRequest,
         on_text: TextSink,
     ) -> Result<CreateResponse, ProviderError> {
-        crate::reject_responses_continuation(&request)?;
+        crate::reject_responses_continuation(request)?;
         if request
             .messages
             .iter()
@@ -286,7 +270,7 @@ impl Client {
                     .into(),
             ));
         }
-        let body = self.body(&request, true);
+        let body = self.body(request, true);
 
         let response = self.send(&body).await?;
 

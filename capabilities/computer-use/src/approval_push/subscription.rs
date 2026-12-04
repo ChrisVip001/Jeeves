@@ -65,11 +65,7 @@ impl PushHost {
         &self,
         p: ApprovalPushSubscribeParams,
     ) -> Result<DeviceReportResponse, ErrorObject> {
-        let denied = || ErrorObject {
-            code: codes::INVALID_PARAMS,
-            message: "Push subscription denied".into(),
-            data: None,
-        };
+        let denied = || ErrorObject::new(codes::INVALID_PARAMS, "Push subscription denied".into());
         if self.contact.is_none()
             || p.endpoint.len() > 4096
             || p.p256dh.len() != 87

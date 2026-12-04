@@ -22,11 +22,10 @@ pub(super) async fn route(
             if let Some(value) = params
                 && value.as_object().is_some_and(|o| !o.is_empty())
             {
-                return Err(ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message: format!("{method} takes no parameters"),
-                    data: None,
-                });
+                return Err(ErrorObject::new(
+                    codes::INVALID_PARAMS,
+                    format!("{method} takes no parameters"),
+                ));
             }
             let _: ScheduleListParams = ScheduleListParams;
             respond(
@@ -45,11 +44,7 @@ pub(super) async fn route(
             .await
             {
                 Ok(response) => respond(response),
-                Err(message) => Err(ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message,
-                    data: None,
-                }),
+                Err(message) => Err(ErrorObject::new(codes::INVALID_PARAMS, message)),
             }
         }
 
@@ -63,11 +58,7 @@ pub(super) async fn route(
             .await
             {
                 Ok(response) => respond(response),
-                Err(message) => Err(ErrorObject {
-                    code: codes::INVALID_PARAMS,
-                    message,
-                    data: None,
-                }),
+                Err(message) => Err(ErrorObject::new(codes::INVALID_PARAMS, message)),
             }
         }
         _ => return Ok(None),

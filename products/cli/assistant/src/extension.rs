@@ -18,26 +18,18 @@ use jeeves_protocol::{
     ReceiptApproval, RequestId, ResponsibilityAmendParams, ResponsibilityContract,
     ResponsibilityDecision, ResponsibilityEvent, ResponsibilityReportsParams,
     ResponsibilitySetPausedParams, SessionNewResponse, TurnStartParams, TurnStartedNotification,
-    codes, methods,
+    methods,
 };
 use jeeves_state::{CheckpointRow, TaskRow, completions::ReceiptApproval as StateReceiptApproval};
 use jeeves_tools::ToolRegistry;
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub struct DefaultAssistant;
 
-fn parse<T: DeserializeOwned>(params: Option<&Value>, method: &str) -> Result<T, ErrorObject> {
-    let value = params.cloned().unwrap_or_else(|| serde_json::json!({}));
-    serde_json::from_value(value).map_err(|error| ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: format!("{method} got bad parameters: {error}"),
-        data: None,
-    })
-}
+use jeeves_protocol::parse_params as parse;
 
 fn value<T: Serialize>(result: T) -> Result<Option<Value>, ErrorObject> {
     serde_json::to_value(result).map(Some).map_err(internal)

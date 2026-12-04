@@ -119,16 +119,9 @@ fn turn_digest_of(entries: &[(String, String)]) -> String {
     digest_of(joined.as_bytes())
 }
 
-#[derive(Clone)]
-pub struct Ledger {
-    pool: SqlitePool,
-}
+sqlite_store!(Ledger);
 
 impl Ledger {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// The pool underneath. The app itself only writes through `append`; the tamper test
     /// needs a way *around* that API to prove the digest catches an edit, and the writer
     /// needs one for its `BEGIN` boundary.

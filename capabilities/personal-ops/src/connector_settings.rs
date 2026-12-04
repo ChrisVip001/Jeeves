@@ -117,7 +117,7 @@ pub fn apply(
 ) -> jeeves_tool_api::ToolRegistry {
     let mut tools = base.clone();
     for name in ["calendar_list", "email_read", "email_send", "feishu_send"] {
-        tools = tools.without(name);
+        tools.remove(name);
     }
     match config::load(home) {
         Ok(config) => {

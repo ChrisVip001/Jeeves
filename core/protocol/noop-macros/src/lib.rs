@@ -29,3 +29,23 @@ pub fn derive_ts(_input: TokenStream) -> TokenStream {
 pub fn derive_json_schema(_input: TokenStream) -> TokenStream {
     TokenStream::new()
 }
+
+/// Common derives and field naming for version 2 wire types. The schema derives
+/// resolve through the protocol crate so production builds keep their no-op versions.
+#[proc_macro_attribute]
+pub fn wire(args: TokenStream, item: TokenStream) -> TokenStream {
+    if !args.is_empty() {
+        return "compile_error!(\"wire takes no arguments\");"
+            .parse()
+            .unwrap();
+    }
+    let mut tokens: TokenStream = r#"
+        #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, crate::TS, crate::JsonSchema)]
+        #[serde(rename_all = "camelCase")]
+        #[ts(rename_all = "camelCase", export_to = "v2/")]
+    "#
+    .parse()
+    .expect("valid wire type attributes");
+    tokens.extend(item);
+    tokens
+}

@@ -7,11 +7,10 @@ use jeeves_protocol::{
 };
 
 fn invalid(error: impl std::fmt::Display) -> ErrorObject {
-    ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: format!("Operation reconciliation rejected: {error}"),
-        data: None,
-    }
+    ErrorObject::new(
+        codes::INVALID_PARAMS,
+        format!("Operation reconciliation rejected: {error}"),
+    )
 }
 use jeeves_model::Message;
 use jeeves_state::operations::{OperationOwner, OperationSnapshot, Reconciliation, ToolOperations};

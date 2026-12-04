@@ -1,20 +1,8 @@
-use jeeves_protocol::{ErrorObject, TurnAttachment, codes};
+use jeeves_protocol::{ErrorObject, TurnAttachment};
 
-fn invalid(message: impl ToString) -> ErrorObject {
-    ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: message.to_string(),
-        data: None,
-    }
-}
+use jeeves_protocol::errors::invalid;
 
-fn internal(error: impl std::fmt::Display) -> ErrorObject {
-    ErrorObject {
-        code: codes::INTERNAL_ERROR,
-        message: error.to_string(),
-        data: None,
-    }
-}
+use jeeves_protocol::errors::internal;
 
 /// Media types we accept for attachments, by file extension — the extension wins over the
 /// client's hint (a renamed file is the user's problem; a wrong content-type is worse).

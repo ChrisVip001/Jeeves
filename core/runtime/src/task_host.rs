@@ -1,5 +1,5 @@
 use crate::events::EventOutlet;
-use jeeves_protocol::{ErrorObject, ServerNotification, TaskUpdatedNotification, codes};
+use jeeves_protocol::{ServerNotification, TaskUpdatedNotification};
 use jeeves_state::{
     Artifacts, Checkpoints, Events, Runs, Steps, TaskRow, TaskStatus, Tasks, Usage,
     completions::Completions,
@@ -61,21 +61,9 @@ pub trait TaskHost {
     }
 }
 
-pub fn invalid(error: impl std::fmt::Display) -> ErrorObject {
-    ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: error.to_string(),
-        data: None,
-    }
-}
+pub use jeeves_protocol::errors::invalid;
 
-pub fn internal(error: impl std::fmt::Display) -> ErrorObject {
-    ErrorObject {
-        code: codes::INTERNAL_ERROR,
-        message: error.to_string(),
-        data: None,
-    }
-}
+pub use jeeves_protocol::errors::internal;
 
 pub fn narrow(value: i64) -> i32 {
     value.clamp(0, i32::MAX as i64) as i32

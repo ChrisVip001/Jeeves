@@ -80,17 +80,17 @@ pub async fn execute_turn<H: TurnExecutionHost>(
         Origin::Conversation(turn, _) if !turn.use_inline_task => Ok(None),
         _ => host.tasks().active(&session_id).await,
     }
-    .map_err(|error| ErrorObject {
-        code: codes::INTERNAL_ERROR,
-        message: format!("Cannot read task state: {error}"),
-        data: None,
+    .map_err(|error| {
+        ErrorObject::new(
+            codes::INTERNAL_ERROR,
+            format!("Cannot read task state: {error}"),
+        )
     })?;
     if dispatch.is_some() && task.is_none() {
-        return Err(ErrorObject {
-            code: codes::INVALID_PARAMS,
-            message: "Dispatched task no longer exists".into(),
-            data: None,
-        });
+        return Err(ErrorObject::new(
+            codes::INVALID_PARAMS,
+            "Dispatched task no longer exists".into(),
+        ));
     }
     let resolved: Resolved = host.resolved().ok_or_else(|| ErrorObject {
         code: codes::PROVIDER_ERROR,
@@ -108,11 +108,7 @@ pub async fn execute_turn<H: TurnExecutionHost>(
     };
     if let Err(reason) = host.home_capacity().await {
         eprintln!("(jeeves) turn refused: {reason}");
-        return Err(ErrorObject {
-            code: codes::INTERNAL_ERROR,
-            message: reason,
-            data: None,
-        });
+        return Err(ErrorObject::new(codes::INTERNAL_ERROR, reason));
     }
     let (interrupt, steering) = (if dispatch.is_some() {
         host.reserve_durable_turn(&turn_id, &session_id).await
@@ -131,11 +127,7 @@ pub async fn execute_turn<H: TurnExecutionHost>(
             | jeeves_kernel::AdmissionError::Draining => reason.to_string(),
         };
         eprintln!("(jeeves) turn refused: {message}");
-        ErrorObject {
-            code: codes::SESSION_BUSY,
-            message,
-            data: None,
-        }
+        ErrorObject::new(codes::SESSION_BUSY, message)
     })?;
     let _guard = TurnGuard {
         host,
@@ -162,11 +154,7 @@ pub async fn execute_turn<H: TurnExecutionHost>(
                 dispatch.is_some(),
             )
             .await
-            .map_err(|error| ErrorObject {
-                code: codes::SESSION_BUSY,
-                message: error.to_string(),
-                data: None,
-            })?,
+            .map_err(|error| ErrorObject::new(codes::SESSION_BUSY, error.to_string()))?,
         );
     }
 
@@ -174,11 +162,7 @@ pub async fn execute_turn<H: TurnExecutionHost>(
     let worktree = jeeves_runtime::task_worktree::owned(&host.home(), task.as_ref());
     let requested = resolve_turn_cwd(&params.cwd)?;
     let local_sources = if let Some(scope) = params.local_source_scope {
-        let invalid = |message: String| ErrorObject {
-            code: codes::INVALID_PARAMS,
-            message,
-            data: None,
-        };
+        let invalid = |message: String| ErrorObject::new(codes::INVALID_PARAMS, message);
         if !matches!(&origin, Origin::Conversation(_, _))
             || channel
             || task.is_some()
@@ -203,13 +187,8 @@ pub async fn execute_turn<H: TurnExecutionHost>(
         None
     };
     if let Some(root) = &worktree {
-        jeeves_tools::roots::check_worktree(root, requested.as_deref().unwrap_or(root)).map_err(
-            |message| ErrorObject {
-                code: codes::INVALID_PARAMS,
-                message,
-                data: None,
-            },
-        )?;
+        jeeves_tools::roots::check_worktree(root, requested.as_deref().unwrap_or(root))
+            .map_err(|message| ErrorObject::new(codes::INVALID_PARAMS, message))?;
     }
     let tier = host
         .clean_tier(params.tier.as_deref())?

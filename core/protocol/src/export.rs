@@ -398,8 +398,9 @@ fn write_consts(out_dir: &Path) -> Result<(), String> {
         "CODES",
         "`rpc::codes`",
         "the keys match the Rust constants, so one grep finds both sides.",
-        &code_entries()
-            .into_iter()
+        &crate::codes::ENTRIES
+            .iter()
+            .copied()
             .map(|(key, value)| (key, value.to_string()))
             .collect::<Vec<_>>(),
     );
@@ -408,8 +409,9 @@ fn write_consts(out_dir: &Path) -> Result<(), String> {
         "METHODS",
         "`protocol::v2::methods`",
         "the values are the method names that travel on the wire.",
-        &method_entries()
-            .into_iter()
+        &crate::methods::ENTRIES
+            .iter()
+            .copied()
             .map(|(key, value)| (key, format!("\"{value}\"")))
             .collect::<Vec<_>>(),
     );
@@ -424,148 +426,6 @@ fn write_consts(out_dir: &Path) -> Result<(), String> {
     )?;
     write_const_ts(out_dir, "codes", &codes_module)?;
     write_const_ts(out_dir, "methods", &methods_module)
-}
-
-/// Error-code list: name → value. **The only copy** — TS `codes.mts` and JSON
-/// `consts.json` both come from here, and Python generates its own `CODES` from the JSON.
-fn code_entries() -> Vec<(&'static str, i32)> {
-    use crate::rpc::codes;
-    vec![
-        ("PARSE_ERROR", codes::PARSE_ERROR),
-        ("INVALID_REQUEST", codes::INVALID_REQUEST),
-        ("METHOD_NOT_FOUND", codes::METHOD_NOT_FOUND),
-        ("INVALID_PARAMS", codes::INVALID_PARAMS),
-        ("INTERNAL_ERROR", codes::INTERNAL_ERROR),
-        ("PROVIDER_ERROR", codes::PROVIDER_ERROR),
-        ("TOOL_ERROR", codes::TOOL_ERROR),
-        ("NOT_IMPLEMENTED", codes::NOT_IMPLEMENTED),
-        ("SESSION_BUSY", codes::SESSION_BUSY),
-    ]
-}
-
-/// Method-name list: name → the wire string. Same as above, the only copy.
-fn method_entries() -> Vec<(&'static str, &'static str)> {
-    use crate::protocol::v2::methods as m;
-    vec![
-        ("TURN_OPERATIONS", m::TURN_OPERATIONS),
-        ("TURN_RECONCILE", m::TURN_RECONCILE),
-        ("TURN_START", m::TURN_START),
-        ("INTERACTION_START", m::INTERACTION_START),
-        ("SESSION_MAIN", m::SESSION_MAIN),
-        ("SESSION_CAPABILITIES", m::SESSION_CAPABILITIES),
-        ("TURN_INTERRUPT", m::TURN_INTERRUPT),
-        ("DEVICE_PAIR", m::DEVICE_PAIR),
-        ("DEVICE_REVOKE", m::DEVICE_REVOKE),
-        ("DEVICE_LIST", m::DEVICE_LIST),
-        ("DEVICE_REPORT", m::DEVICE_REPORT),
-        ("DESKTOP_STATUS", m::DESKTOP_STATUS),
-        ("DESKTOP_SELECT", m::DESKTOP_SELECT),
-        ("DESKTOP_OBSERVE", m::DESKTOP_OBSERVE),
-        ("DESKTOP_ACT", m::DESKTOP_ACT),
-        ("DESKTOP_TAKEOVER", m::DESKTOP_TAKEOVER),
-        ("DESKTOP_MODEL", m::DESKTOP_MODEL),
-        ("DESKTOP_FRAME", m::DESKTOP_FRAME),
-        ("DESKTOP_SHARE", m::DESKTOP_SHARE),
-        ("EXECUTOR_CONTROL", m::EXECUTOR_CONTROL),
-        ("EXECUTOR_STOP", m::EXECUTOR_STOP),
-        ("EXECUTOR_RELEASE", m::EXECUTOR_RELEASE),
-        ("ENGINE_IDLE", m::ENGINE_IDLE),
-        ("ENGINE_PREPARE_DRAIN", m::ENGINE_PREPARE_DRAIN),
-        ("BROWSER_LIST", m::BROWSER_LIST),
-        ("BROWSER_START", m::BROWSER_START),
-        ("BROWSER_INPUT", m::BROWSER_INPUT),
-        ("BROWSER_DOWNLOADS", m::BROWSER_DOWNLOADS),
-        ("BROWSER_DOWNLOAD", m::BROWSER_DOWNLOAD),
-        ("BROWSER_CONTROL", m::BROWSER_CONTROL),
-        ("BROWSER_FRAME", m::BROWSER_FRAME),
-        ("APPROVAL_NOTICE", m::APPROVAL_NOTICE),
-        ("APPROVAL_NOTICE_DECISION", m::APPROVAL_NOTICE_DECISION),
-        ("APPROVAL_PUSH_KEY", m::APPROVAL_PUSH_KEY),
-        ("APPROVAL_PUSH_SUBSCRIBE", m::APPROVAL_PUSH_SUBSCRIBE),
-        ("APPROVAL_PENDING", m::APPROVAL_PENDING),
-        ("APPROVAL_RESPOND", m::APPROVAL_RESPOND),
-        ("TODO_VIEW", m::TODO_VIEW),
-        ("TASK_CREATE", m::TASK_CREATE),
-        ("TASK_FILE", m::TASK_FILE),
-        ("TASK_START", m::TASK_START),
-        ("TASK_OPERATIONS", m::TASK_OPERATIONS),
-        ("TASK_RECONCILE", m::TASK_RECONCILE),
-        ("TASK_WAIT", m::TASK_WAIT),
-        ("TASK_SIGNAL", m::TASK_SIGNAL),
-        ("TASK_WAKE", m::TASK_WAKE),
-        ("TASK_LIST", m::TASK_LIST),
-        ("TASK_VIEW", m::TASK_VIEW),
-        ("CHANNEL_NOTICE_CLAIM", m::CHANNEL_NOTICE_CLAIM),
-        ("CHANNEL_NOTICE_ACK", m::CHANNEL_NOTICE_ACK),
-        ("TASK_EVENTS", m::TASK_EVENTS),
-        ("CONNECTOR_TOOLS", m::CONNECTOR_TOOLS),
-        ("CONNECTOR_TOOLS_SET", m::CONNECTOR_TOOLS_SET),
-        ("CONNECTOR_CATALOG", m::CONNECTOR_CATALOG),
-        ("CAPABILITY_LIST", m::CAPABILITY_LIST),
-        ("CAPABILITY_PROBE", m::CAPABILITY_PROBE),
-        ("CONNECTOR_SETTINGS", m::CONNECTOR_SETTINGS),
-        ("CONNECTOR_SETTINGS_SAVE", m::CONNECTOR_SETTINGS_SAVE),
-        ("CONNECTOR_OAUTH_START", m::CONNECTOR_OAUTH_START),
-        ("TASK_INTEGRATE", m::TASK_INTEGRATE),
-        ("TASK_GIT_CHECKPOINT", m::TASK_GIT_CHECKPOINT),
-        ("TASK_GIT_CHECKPOINT_POLICY", m::TASK_GIT_CHECKPOINT_POLICY),
-        (
-            "TASK_GIT_CHECKPOINT_POLICY_SET",
-            m::TASK_GIT_CHECKPOINT_POLICY_SET,
-        ),
-        ("TASK_GET", m::TASK_GET),
-        ("TASK_RUNS", m::TASK_RUNS),
-        ("TASK_ARTIFACTS", m::TASK_ARTIFACTS),
-        ("TASK_REVIEW_CAPTURE", m::TASK_REVIEW_CAPTURE),
-        ("TASK_SUSPEND", m::TASK_SUSPEND),
-        ("TASK_RESUME", m::TASK_RESUME),
-        ("TASK_CANCEL", m::TASK_CANCEL),
-        ("TASK_GOAL_CONFIRM", m::TASK_GOAL_CONFIRM),
-        ("TASK_GOAL_SET", m::TASK_GOAL_SET),
-        ("SESSION_LIST", m::SESSION_LIST),
-        ("SESSION_PERMISSION_GET", m::SESSION_PERMISSION_GET),
-        ("SESSION_PERMISSION_SET", m::SESSION_PERMISSION_SET),
-        ("SESSION_MESSAGES", m::SESSION_MESSAGES),
-        ("SESSION_GET", m::SESSION_GET),
-        ("SESSION_UPDATE", m::SESSION_UPDATE),
-        ("TURN_LIST", m::TURN_LIST),
-        ("TURN_STEER", m::TURN_STEER),
-        ("TURN_FOLLOW_UP", m::TURN_FOLLOW_UP),
-        ("MEMORY_SEARCH", m::MEMORY_SEARCH),
-        ("MEMORY_LIST", m::MEMORY_LIST),
-        ("MEMORY_LIST_EPISODES", m::MEMORY_LIST_EPISODES),
-        ("MEMORY_VALIDITY", m::MEMORY_VALIDITY),
-        ("MEMORY_REBUILD", m::MEMORY_REBUILD),
-        ("MEMORY_BACKFILL", m::MEMORY_BACKFILL),
-        ("MEMORY_PROVENANCE", m::MEMORY_PROVENANCE),
-        ("MEMORY_REMEMBER", m::MEMORY_REMEMBER),
-        ("MEMORY_FORGET", m::MEMORY_FORGET),
-        ("CONFIG_READ", m::CONFIG_READ),
-        ("CONFIG_WRITE", m::CONFIG_WRITE),
-        ("MODEL_LIST", m::MODEL_LIST),
-        ("MODEL_PROFILES", m::MODEL_PROFILES),
-        ("MODEL_SAVE", m::MODEL_SAVE),
-        ("MODEL_REMOVE", m::MODEL_REMOVE),
-        ("MODEL_ROUTES", m::MODEL_ROUTES),
-        ("MODEL_ROUTES_SAVE", m::MODEL_ROUTES_SAVE),
-        ("USAGE_SUMMARY", m::USAGE_SUMMARY),
-        ("APPROVAL_LOG", m::APPROVAL_LOG),
-        ("SCHEDULE_LIST", m::SCHEDULE_LIST),
-        ("RESPONSIBILITY_REVIEWS", m::RESPONSIBILITY_REVIEWS),
-        ("RESPONSIBILITY_DECIDE", m::RESPONSIBILITY_DECIDE),
-        ("RESPONSIBILITY_EVENT", m::RESPONSIBILITY_EVENT),
-        ("RESPONSIBILITY_SAMPLE", m::RESPONSIBILITY_SAMPLE),
-        ("RESPONSIBILITY_PREPARE", m::RESPONSIBILITY_PREPARE),
-        ("RESPONSIBILITY_AMEND", m::RESPONSIBILITY_AMEND),
-        ("RESPONSIBILITY_REGISTER", m::RESPONSIBILITY_REGISTER),
-        ("RESPONSIBILITY_REPORTS", m::RESPONSIBILITY_REPORTS),
-        ("RESPONSIBILITY_LIST", m::RESPONSIBILITY_LIST),
-        ("RESPONSIBILITY_SET_PAUSED", m::RESPONSIBILITY_SET_PAUSED),
-        ("SCHEDULE_SAVE", m::SCHEDULE_SAVE),
-        ("SCHEDULE_REMOVE", m::SCHEDULE_REMOVE),
-        ("SCHEDULE_ACKNOWLEDGE", m::SCHEDULE_ACKNOWLEDGE),
-        ("SCHEDULE_HISTORY", m::SCHEDULE_HISTORY),
-    ]
 }
 
 /// The constants are also exported as JSON.
@@ -585,14 +445,16 @@ pub fn generate_consts_json() -> serde_json::Value {
     };
 
     let codes = collect(
-        code_entries()
-            .into_iter()
+        crate::codes::ENTRIES
+            .iter()
+            .copied()
             .map(|(key, value)| (key, serde_json::json!(value)))
             .collect(),
     );
     let methods = collect(
-        method_entries()
-            .into_iter()
+        crate::methods::ENTRIES
+            .iter()
+            .copied()
             .map(|(key, value)| (key, serde_json::json!(value)))
             .collect(),
     );

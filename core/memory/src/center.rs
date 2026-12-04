@@ -9,7 +9,6 @@ use jeeves_protocol::{
     MemoryPageParams, MemoryPageResponse, MemoryPageSummary, MemoryPageView, SessionCompactParams,
     SessionCompactResponse, SkillStat, SkillStatsResponse, codes, methods,
 };
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 const MANUAL_KEEP_TURNS: usize = 2;
@@ -279,14 +278,7 @@ pub async fn compact_session<H: CompactHost>(
     })
 }
 
-fn parse<T: DeserializeOwned>(params: Option<&Value>, method: &str) -> Result<T, ErrorObject> {
-    let value = params.cloned().unwrap_or_else(|| serde_json::json!({}));
-    serde_json::from_value(value).map_err(|e| ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: format!("{method} got bad parameters: {e}"),
-        data: None,
-    })
-}
+use jeeves_protocol::parse_params as parse;
 
 fn encode<T: serde::Serialize>(value: T) -> Result<Value, ErrorObject> {
     serde_json::to_value(value).map_err(internal)
@@ -296,18 +288,8 @@ fn narrow(value: i64) -> i32 {
     value.clamp(0, i32::MAX as i64) as i32
 }
 
-fn internal(error: impl std::fmt::Display) -> ErrorObject {
-    ErrorObject {
-        code: codes::INTERNAL_ERROR,
-        message: error.to_string(),
-        data: None,
-    }
-}
+use jeeves_protocol::errors::internal;
 
 fn failure(message: String) -> ErrorObject {
-    ErrorObject {
-        code: codes::INTERNAL_ERROR,
-        message,
-        data: None,
-    }
+    ErrorObject::new(codes::INTERNAL_ERROR, message)
 }

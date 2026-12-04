@@ -76,10 +76,7 @@ pub struct Reconciliation<'a> {
     pub evidence: &'a str,
     pub messages_json: &'a str,
 }
-#[derive(Clone)]
-pub struct ToolOperations {
-    pool: SqlitePool,
-}
+sqlite_store!(ToolOperations);
 
 async fn owns_stopped_checkpoint(
     tx: &mut Transaction<'_, Sqlite>,
@@ -102,9 +99,6 @@ async fn owns_stopped_checkpoint(
 }
 
 impl ToolOperations {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
     pub async fn list(&self, task_id: &str) -> Result<Vec<OperationRow>> {
         Ok(
             sqlx::query_as("SELECT * FROM tool_operations WHERE task_id=? ORDER BY rowid")

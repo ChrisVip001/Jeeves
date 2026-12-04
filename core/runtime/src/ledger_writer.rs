@@ -98,212 +98,78 @@ pub fn entries_for_turn(
     messages: &[Message],
     reply: &str,
 ) -> Vec<NewEntry> {
-    let mut entries: Vec<NewEntry> = Vec::new();
-    let mut ordinal = 0usize;
-
-    entries.push(NewEntry::exact(
-        "user",
-        payload_of(
+    let entry = |ordinal, kind, body: serde_json::Value| {
+        let payload = payload_of(
             sink,
             session_id,
             turn_id,
-            0,
-            "user",
-            &json!({ "text": user_message }).to_string(),
-            false,
-        ),
-    ));
-
+            ordinal,
+            kind,
+            &body.to_string(),
+            kind == "image",
+        );
+        NewEntry::exact(kind, payload)
+    };
+    let mut entries = vec![entry(0, "user", json!({ "text": user_message }))];
     let mut saw_assistant = false;
     let mut user_recorded = false;
     for message in messages {
-        match message.role {
-            Role::Assistant => {
-                saw_assistant = true;
-                for block in &message.content {
-                    match block {
-                        ContentBlock::Text { text } if !text.trim().is_empty() => {
-                            let body = json!({ "text": text }).to_string();
-                            entries.push(NewEntry::exact(
-                                "assistant",
-                                payload_of(
-                                    sink,
-                                    session_id,
-                                    turn_id,
-                                    ordinal,
-                                    "assistant",
-                                    &body,
-                                    false,
-                                ),
-                            ));
-                            ordinal += 1;
-                        }
-                        ContentBlock::ToolUse {
-                            id, name, input, ..
-                        } => {
-                            let body =
-                                json!({ "id": id, "name": name, "input": input }).to_string();
-                            entries.push(NewEntry::exact(
-                                "tool_use",
-                                payload_of(
-                                    sink, session_id, turn_id, ordinal, "tool_use", &body, false,
-                                ),
-                            ));
-                            ordinal += 1;
-                        }
-                        ContentBlock::Image { media_type, data } => {
-                            let body = json!({ "mediaType": media_type, "data": data }).to_string();
-                            entries.push(NewEntry::exact(
-                                "image",
-                                payload_of(
-                                    sink, session_id, turn_id, ordinal, "image", &body, true,
-                                ),
-                            ));
-                            ordinal += 1;
-                        }
-                        ContentBlock::OpenAiReasoning { text } => {
-                            let body =
-                                json!({ "wire": "openai", "reasoningContent": text }).to_string();
-                            entries.push(NewEntry::exact(
-                                "provider_item",
-                                payload_of(
-                                    sink,
-                                    session_id,
-                                    turn_id,
-                                    ordinal,
-                                    "provider_item",
-                                    &body,
-                                    false,
-                                ),
-                            ));
-                            ordinal += 1;
-                        }
-                        ContentBlock::ResponseItem { item } => {
-                            let body = json!({ "wire": "responses", "item": item }).to_string();
-                            entries.push(NewEntry::exact(
-                                "provider_item",
-                                payload_of(
-                                    sink,
-                                    session_id,
-                                    turn_id,
-                                    ordinal,
-                                    "provider_item",
-                                    &body,
-                                    false,
-                                ),
-                            ));
-                            ordinal += 1;
-                        }
-                        _ => {}
-                    }
+        saw_assistant |= matches!(message.role, Role::Assistant);
+        for block in &message.content {
+            let (kind, body) = match (&message.role, block) {
+                (Role::User, ContentBlock::Text { text })
+                    if !user_recorded && text == user_message =>
+                {
+                    user_recorded = true;
+                    continue;
                 }
-            }
-            Role::User => {
-                for block in &message.content {
-                    match block {
-                        ContentBlock::ContinuationRoute { .. } => {}
-                        ContentBlock::Text { text } => {
-                            if !user_recorded && text == user_message {
-                                user_recorded = true;
-                                continue;
-                            }
-                            if text.trim().is_empty() {
-                                continue;
-                            }
-                            let body = json!({ "text": text }).to_string();
-                            entries.push(NewEntry::exact(
-                                "user",
-                                payload_of(
-                                    sink, session_id, turn_id, ordinal, "user", &body, false,
-                                ),
-                            ));
-                            ordinal += 1;
-                        }
-                        ContentBlock::ToolResult {
-                            tool_use_id,
-                            content,
-                        } => {
-                            let body =
-                                json!({ "toolUseId": tool_use_id, "content": content }).to_string();
-                            entries.push(NewEntry::exact(
-                                "tool_result",
-                                payload_of(
-                                    sink,
-                                    session_id,
-                                    turn_id,
-                                    ordinal,
-                                    "tool_result",
-                                    &body,
-                                    false,
-                                ),
-                            ));
-                            ordinal += 1;
-                        }
-                        ContentBlock::Image { media_type, data } => {
-                            let body = json!({ "mediaType": media_type, "data": data }).to_string();
-                            entries.push(NewEntry::exact(
-                                "image",
-                                payload_of(
-                                    sink, session_id, turn_id, ordinal, "image", &body, true,
-                                ),
-                            ));
-                            ordinal += 1;
-                        }
-                        ContentBlock::OpenAiReasoning { text } => {
-                            let body =
-                                json!({ "wire": "openai", "reasoningContent": text }).to_string();
-                            entries.push(NewEntry::exact(
-                                "provider_item",
-                                payload_of(
-                                    sink,
-                                    session_id,
-                                    turn_id,
-                                    ordinal,
-                                    "provider_item",
-                                    &body,
-                                    false,
-                                ),
-                            ));
-                            ordinal += 1;
-                        }
-                        ContentBlock::ResponseItem { item } => {
-                            let body = json!({ "wire": "responses", "item": item }).to_string();
-                            entries.push(NewEntry::exact(
-                                "provider_item",
-                                payload_of(
-                                    sink,
-                                    session_id,
-                                    turn_id,
-                                    ordinal,
-                                    "provider_item",
-                                    &body,
-                                    false,
-                                ),
-                            ));
-                            ordinal += 1;
-                        }
-                        ContentBlock::ToolUse { .. }
-                        | ContentBlock::Thinking { .. }
-                        | ContentBlock::RedactedThinking { .. } => {}
-                    }
+                (role, ContentBlock::Text { text }) if !text.trim().is_empty() => {
+                    let kind = match role {
+                        Role::User => "user",
+                        Role::Assistant => "assistant",
+                    };
+                    (kind, json!({ "text": text }))
                 }
-            }
+                (
+                    Role::Assistant,
+                    ContentBlock::ToolUse {
+                        id, name, input, ..
+                    },
+                ) => (
+                    "tool_use",
+                    json!({ "id": id, "name": name, "input": input }),
+                ),
+                (
+                    Role::User,
+                    ContentBlock::ToolResult {
+                        tool_use_id,
+                        content,
+                    },
+                ) => (
+                    "tool_result",
+                    json!({ "toolUseId": tool_use_id, "content": content }),
+                ),
+                (_, ContentBlock::Image { media_type, data }) => {
+                    ("image", json!({ "mediaType": media_type, "data": data }))
+                }
+                (_, ContentBlock::OpenAiReasoning { text }) => (
+                    "provider_item",
+                    json!({ "wire": "openai", "reasoningContent": text }),
+                ),
+                (_, ContentBlock::ResponseItem { item }) => (
+                    "provider_item",
+                    json!({ "wire": "responses", "item": item }),
+                ),
+                _ => continue,
+            };
+            entries.push(entry(entries.len() - 1, kind, body));
         }
     }
-
     if !saw_assistant && !reply.trim().is_empty() {
-        let body = json!({ "text": reply }).to_string();
-        entries.push(NewEntry::exact(
+        entries.push(entry(
+            entries.len() - 1,
             "assistant",
-            payload_of(
-                sink,
-                session_id,
-                turn_id,
-                ordinal,
-                "assistant",
-                &body,
-                false,
-            ),
+            json!({ "text": reply }),
         ));
     }
     entries

@@ -50,157 +50,159 @@ pub fn interaction_turn_id(message_id: &str, channel: bool) -> String {
 
 /// JSON-RPC method names. `<resource>/<method>`, resource in singular.
 pub mod methods {
-    pub const TURN_OPERATIONS: &str = "turn/operations";
-    pub const TURN_RECONCILE: &str = "turn/reconcile";
-    pub const TURN_START: &str = "turn/start";
-    /// Human interaction entry: route conversation and independently scoped tasks.
-    pub const INTERACTION_START: &str = "interaction/start";
-    pub const SESSION_MAIN: &str = "session/main";
-    pub const TURN_INTERRUPT: &str = "turn/interrupt";
-    pub const DESKTOP_STATUS: &str = "desktop/status";
-    pub const DESKTOP_SELECT: &str = "desktop/select";
-    pub const DESKTOP_OBSERVE: &str = "desktop/observe";
-    pub const DESKTOP_ACT: &str = "desktop/act";
-    pub const DESKTOP_TAKEOVER: &str = "desktop/takeover";
-    pub const DESKTOP_MODEL: &str = "desktop/model";
-    pub const DESKTOP_FRAME: &str = "desktop/frame";
-    pub const DESKTOP_SHARE: &str = "desktop/share";
-    pub const EXECUTOR_CONTROL: &str = "executor/control";
-    pub const EXECUTOR_STOP: &str = "executor/stop";
-    pub const EXECUTOR_RELEASE: &str = "executor/release";
-    pub const ENGINE_IDLE: &str = "engine/idle";
-    pub const ENGINE_PREPARE_DRAIN: &str = "engine/prepareDrain";
-    pub const DEVICE_PAIR: &str = "device/pair";
-    pub const DEVICE_REVOKE: &str = "device/revoke";
-    pub const DEVICE_LIST: &str = "device/list";
-    pub const DEVICE_REPORT: &str = "device/report";
-    pub const BROWSER_LIST: &str = "browser/list";
-    pub const BROWSER_START: &str = "browser/start";
-    pub const BROWSER_INPUT: &str = "browser/input";
-    pub const BROWSER_DOWNLOADS: &str = "browser/downloads";
-    pub const BROWSER_DOWNLOAD: &str = "browser/download";
-    pub const BROWSER_CONTROL: &str = "browser/control";
-    pub const BROWSER_FRAME: &str = "browser/frame";
-    pub const APPROVAL_NOTICE: &str = "approval/notice";
-    pub const APPROVAL_NOTICE_DECISION: &str = "approval/noticeDecision";
-    pub const APPROVAL_PUSH_KEY: &str = "approval/pushKey";
-    pub const APPROVAL_PUSH_SUBSCRIBE: &str = "approval/pushSubscribe";
-    pub const APPROVAL_PENDING: &str = "approval/pending";
-    pub const APPROVAL_RESPOND: &str = "approval/respond";
-    /// Read a session's todo sheet (the dashboard's task card). Read-only, human-facing.
-    pub const TODO_VIEW: &str = "todo/view";
-    /// Long tasks: create / list / view / get / runs / artifacts / suspend / resume / cancel.
-    /// **All human-only** — the model has no path to any of them.
-    pub const TASK_START: &str = "task/start";
-    pub const TASK_OPERATIONS: &str = "task/operations";
-    pub const TASK_RECONCILE: &str = "task/reconcile";
-    pub const TASK_WAIT: &str = "task/wait";
-    pub const TASK_SIGNAL: &str = "task/signal";
-    /// An inbound channel message wakes the task waiting for it, once per source key.
-    pub const TASK_WAKE: &str = "task/wake";
-    pub const TASK_INTEGRATE: &str = "task/integrate";
-    pub const TASK_GIT_CHECKPOINT: &str = "task/gitCheckpoint";
-    pub const TASK_GIT_CHECKPOINT_POLICY: &str = "task/gitCheckpointPolicy";
-    pub const TASK_GIT_CHECKPOINT_POLICY_SET: &str = "task/gitCheckpointPolicy/set";
-    pub const TASK_CREATE: &str = "task/create";
-    pub const TASK_LIST: &str = "task/list";
-    pub const TASK_VIEW: &str = "task/view";
-    /// Task events after a cursor, oldest first (the timeline a reconnecting client replays).
-    pub const CHANNEL_NOTICE_CLAIM: &str = "channel/noticeClaim";
-    pub const CHANNEL_NOTICE_ACK: &str = "channel/noticeAck";
-    pub const TASK_EVENTS: &str = "task/events";
-    pub const TASK_GET: &str = "task/get";
-    /// Every capability (model, MCP server, connector) with whether it can be used right now.
-    pub const CONNECTOR_TOOLS: &str = "connector/tools";
-    pub const CONNECTOR_TOOLS_SET: &str = "connector/tools/set";
-    pub const CONNECTOR_CATALOG: &str = "connector/catalog";
-    pub const CAPABILITY_LIST: &str = "capability/list";
-    /// Re-check one capability card (answered from cache within 60 seconds).
-    pub const CAPABILITY_PROBE: &str = "capability/probe";
-    pub const CONNECTOR_SETTINGS: &str = "connector/settings";
-    pub const CONNECTOR_SETTINGS_SAVE: &str = "connector/settings/save";
-    pub const CONNECTOR_OAUTH_START: &str = "connector/oauth/start";
-    /// Every attempt of one task (how many times it ran, what each attempt cost).
-    pub const TASK_RUNS: &str = "task/runs";
-    /// The files this task produced.
-    pub const TASK_REVIEW_CAPTURE: &str = "task/reviewCapture";
-    pub const TASK_ARTIFACTS: &str = "task/artifacts";
-    pub const TASK_FILE: &str = "task/file";
-    pub const TASK_SUSPEND: &str = "task/suspend";
-    pub const TASK_RESUME: &str = "task/resume";
-    pub const TASK_CANCEL: &str = "task/cancel";
-    pub const TASK_GOAL_CONFIRM: &str = "task/goal/confirm";
-    /// Set or clear a goal on the session's active task (the REPL's `/goal`).
-    pub const TASK_GOAL_SET: &str = "task/goal/set";
-    /// Shells declare what they can do; the engine answers which of those it supports.
-    pub const SESSION_CAPABILITIES: &str = "session/capabilities";
-    pub const SESSION_PERMISSION_GET: &str = "session/permission/get";
-    pub const SESSION_PERMISSION_SET: &str = "session/permission/set";
-    pub const SESSION_LIST: &str = "session/list";
-    pub const SESSION_MESSAGES: &str = "session/messages";
-    /// One session's own record: name, working directory, message count.
-    pub const SESSION_GET: &str = "session/get";
-    /// Rename a session or rebind its working directory (`""` clears). **Human-only** —
-    /// the model has no path here, exactly like `task/*`.
-    pub const SESSION_UPDATE: &str = "session/update";
-    /// Copy the last few exchanges of a session into a new one ("try another path").
-    /// Which turns are running right now, optionally narrowed to one session. The dashboard's
-    /// "which round is running" and the CLI's "what is happening" both read from here.
-    pub const TURN_LIST: &str = "turn/list";
-    pub const TURN_STEER: &str = "turn/steer";
-    pub const TURN_FOLLOW_UP: &str = "turn/follow-up";
-    pub const MEMORY_SEARCH: &str = "memory/search";
-    pub const MEMORY_LIST: &str = "memory/list";
-    pub const MEMORY_LIST_EPISODES: &str = "memory/list-episodes";
-    pub const MEMORY_VALIDITY: &str = "memory/setValidity";
-    pub const MEMORY_PROVENANCE: &str = "memory/provenance";
-    pub const MEMORY_REMEMBER: &str = "memory/remember";
-    pub const MEMORY_FORGET: &str = "memory/forget";
-    /// Regenerate the plaintext library from the facts, folding hand edits of its pages in first.
-    pub const MEMORY_REBUILD: &str = "memory/rebuild";
-    /// One-time: turn the folded `chat_log` view into ledger rows (refused once the ledger has any).
-    pub const MEMORY_BACKFILL: &str = "memory/backfill";
-    pub const CONFIG_READ: &str = "config/read";
-    pub const CONFIG_WRITE: &str = "config/write";
-    pub const MODEL_LIST: &str = "model/list";
-    /// List configured model profiles + the active one. **Human-only to change** — the model cannot.
-    pub const MODEL_PROFILES: &str = "model/profiles";
-    /// Add/update a profile (switching along the way when `make_active` is set). Passing
-    /// only `id` + `make_active` means "switch" — switching must not force re-sending a key.
-    pub const MODEL_SAVE: &str = "model/save";
-    pub const MODEL_REMOVE: &str = "model/remove";
-    /// The routing table (`<home>/model-routes.json`): fixed / auto, and tier → profile id.
-    /// **Human-only to change** — the model cannot route itself, exactly like `/model`.
-    pub const MODEL_ROUTES: &str = "model/routes";
-    pub const MODEL_ROUTES_SAVE: &str = "model/routes/save";
-    /// Usage summary (migration 0010): per-model aggregates + totals. **Bookkeeping only, no enforcement** —
-    /// no quotas, no rate limits; in BYOK mode the cost lands on the user's own vendor bill.
-    pub const USAGE_SUMMARY: &str = "usage/summary";
-    /// Approval audit (migration 0011): what the model asked and how it went
-    /// (approved/denied/timeout/voided). Lets a hub admin later answer "who approved rm -rf".
-    pub const APPROVAL_LOG: &str = "approval/log";
-    /// Every declared job (stored and skill-owned) with its runtime state and next run.
-    /// Zero-arg method. Feeds the dashboard's schedule panel.
-    pub const SCHEDULE_LIST: &str = "schedule/list";
-    /// Add or replace one stored job (validated: cron, name, delivery; a skill-owned name is refused).
-    pub const SCHEDULE_SAVE: &str = "schedule/save";
-    /// Delete one stored job (a skill-owned job is refused with the way out).
-    pub const SCHEDULE_REMOVE: &str = "schedule/remove";
-    /// Human review releases an interrupted slot without rerunning its work.
-    pub const SCHEDULE_ACKNOWLEDGE: &str = "schedule/acknowledge";
-    /// Every recorded outcome for one job, responsibility or signed source.
-    pub const SCHEDULE_HISTORY: &str = "schedule/history";
-    pub const RESPONSIBILITY_REVIEWS: &str = "responsibility/reviews";
-    pub const RESPONSIBILITY_EVENT: &str = "responsibility/event";
-    pub const RESPONSIBILITY_DECIDE: &str = "responsibility/decide";
-    pub const RESPONSIBILITY_SAMPLE: &str = "responsibility/sample";
-    pub const RESPONSIBILITY_PREPARE: &str = "responsibility/prepare";
-    pub const RESPONSIBILITY_AMEND: &str = "responsibility/amend";
-    pub const RESPONSIBILITY_REGISTER: &str = "responsibility/register";
-    pub const RESPONSIBILITY_REPORTS: &str = "responsibility/reports";
-    pub const RESPONSIBILITY_LIST: &str = "responsibility/list";
-    pub const RESPONSIBILITY_SET_PAUSED: &str = "responsibility/setPaused";
-
+    wire_constants! {
+        &str;
+        TURN_OPERATIONS = "turn/operations";
+        TURN_RECONCILE = "turn/reconcile";
+        TURN_START = "turn/start";
+        /// Human interaction entry: route conversation and independently scoped tasks.
+        INTERACTION_START = "interaction/start";
+        SESSION_MAIN = "session/main";
+        /// Shells declare what they can do; the engine answers which of those it supports.
+        SESSION_CAPABILITIES = "session/capabilities";
+        TURN_INTERRUPT = "turn/interrupt";
+        DEVICE_PAIR = "device/pair";
+        DEVICE_REVOKE = "device/revoke";
+        DEVICE_LIST = "device/list";
+        DEVICE_REPORT = "device/report";
+        DESKTOP_STATUS = "desktop/status";
+        DESKTOP_SELECT = "desktop/select";
+        DESKTOP_OBSERVE = "desktop/observe";
+        DESKTOP_ACT = "desktop/act";
+        DESKTOP_TAKEOVER = "desktop/takeover";
+        DESKTOP_MODEL = "desktop/model";
+        DESKTOP_FRAME = "desktop/frame";
+        DESKTOP_SHARE = "desktop/share";
+        EXECUTOR_CONTROL = "executor/control";
+        EXECUTOR_STOP = "executor/stop";
+        EXECUTOR_RELEASE = "executor/release";
+        ENGINE_IDLE = "engine/idle";
+        ENGINE_PREPARE_DRAIN = "engine/prepareDrain";
+        BROWSER_LIST = "browser/list";
+        BROWSER_START = "browser/start";
+        BROWSER_INPUT = "browser/input";
+        BROWSER_DOWNLOADS = "browser/downloads";
+        BROWSER_DOWNLOAD = "browser/download";
+        BROWSER_CONTROL = "browser/control";
+        BROWSER_FRAME = "browser/frame";
+        APPROVAL_NOTICE = "approval/notice";
+        APPROVAL_NOTICE_DECISION = "approval/noticeDecision";
+        APPROVAL_PUSH_KEY = "approval/pushKey";
+        APPROVAL_PUSH_SUBSCRIBE = "approval/pushSubscribe";
+        APPROVAL_PENDING = "approval/pending";
+        APPROVAL_RESPOND = "approval/respond";
+        /// Read a session's todo sheet (the dashboard's task card). Read-only, human-facing.
+        TODO_VIEW = "todo/view";
+        TASK_CREATE = "task/create";
+        TASK_FILE = "task/file";
+        /// Long tasks: create / list / view / get / runs / artifacts / suspend / resume / cancel.
+        /// **All human-only** — the model has no path to any of them.
+        TASK_START = "task/start";
+        TASK_OPERATIONS = "task/operations";
+        TASK_RECONCILE = "task/reconcile";
+        TASK_WAIT = "task/wait";
+        TASK_SIGNAL = "task/signal";
+        /// An inbound channel message wakes the task waiting for it, once per source key.
+        TASK_WAKE = "task/wake";
+        TASK_LIST = "task/list";
+        TASK_VIEW = "task/view";
+        /// Task events after a cursor, oldest first (the timeline a reconnecting client replays).
+        CHANNEL_NOTICE_CLAIM = "channel/noticeClaim";
+        CHANNEL_NOTICE_ACK = "channel/noticeAck";
+        TASK_EVENTS = "task/events";
+        /// Every capability (model, MCP server, connector) with whether it can be used right now.
+        CONNECTOR_TOOLS = "connector/tools";
+        CONNECTOR_TOOLS_SET = "connector/tools/set";
+        CONNECTOR_CATALOG = "connector/catalog";
+        CAPABILITY_LIST = "capability/list";
+        /// Re-check one capability card (answered from cache within 60 seconds).
+        CAPABILITY_PROBE = "capability/probe";
+        CONNECTOR_SETTINGS = "connector/settings";
+        CONNECTOR_SETTINGS_SAVE = "connector/settings/save";
+        CONNECTOR_OAUTH_START = "connector/oauth/start";
+        TASK_INTEGRATE = "task/integrate";
+        TASK_GIT_CHECKPOINT = "task/gitCheckpoint";
+        TASK_GIT_CHECKPOINT_POLICY = "task/gitCheckpointPolicy";
+        TASK_GIT_CHECKPOINT_POLICY_SET = "task/gitCheckpointPolicy/set";
+        TASK_GET = "task/get";
+        /// Every attempt of one task (how many times it ran, what each attempt cost).
+        TASK_RUNS = "task/runs";
+        TASK_ARTIFACTS = "task/artifacts";
+        /// The files this task produced.
+        TASK_REVIEW_CAPTURE = "task/reviewCapture";
+        TASK_SUSPEND = "task/suspend";
+        TASK_RESUME = "task/resume";
+        TASK_CANCEL = "task/cancel";
+        TASK_GOAL_CONFIRM = "task/goal/confirm";
+        /// Set or clear a goal on the session's active task (the REPL's `/goal`).
+        TASK_GOAL_SET = "task/goal/set";
+        SESSION_LIST = "session/list";
+        SESSION_PERMISSION_GET = "session/permission/get";
+        SESSION_PERMISSION_SET = "session/permission/set";
+        SESSION_MESSAGES = "session/messages";
+        /// One session's own record: name, working directory, message count.
+        SESSION_GET = "session/get";
+        /// Rename a session or rebind its working directory (`""` clears). **Human-only** —
+        /// the model has no path here, exactly like `task/*`.
+        SESSION_UPDATE = "session/update";
+        /// Copy the last few exchanges of a session into a new one ("try another path").
+        /// Which turns are running right now, optionally narrowed to one session. The dashboard's
+        /// "which round is running" and the CLI's "what is happening" both read from here.
+        TURN_LIST = "turn/list";
+        TURN_STEER = "turn/steer";
+        TURN_FOLLOW_UP = "turn/follow-up";
+        MEMORY_SEARCH = "memory/search";
+        MEMORY_LIST = "memory/list";
+        MEMORY_LIST_EPISODES = "memory/list-episodes";
+        MEMORY_VALIDITY = "memory/setValidity";
+        /// Regenerate the plaintext library from the facts, folding hand edits of its pages in first.
+        MEMORY_REBUILD = "memory/rebuild";
+        /// One-time: turn the folded `chat_log` view into ledger rows (refused once the ledger has any).
+        MEMORY_BACKFILL = "memory/backfill";
+        MEMORY_PROVENANCE = "memory/provenance";
+        MEMORY_REMEMBER = "memory/remember";
+        MEMORY_FORGET = "memory/forget";
+        CONFIG_READ = "config/read";
+        CONFIG_WRITE = "config/write";
+        MODEL_LIST = "model/list";
+        /// List configured model profiles + the active one. **Human-only to change** — the model cannot.
+        MODEL_PROFILES = "model/profiles";
+        /// Add/update a profile (switching along the way when `make_active` is set). Passing
+        /// only `id` + `make_active` means "switch" — switching must not force re-sending a key.
+        MODEL_SAVE = "model/save";
+        MODEL_REMOVE = "model/remove";
+        /// The routing table (`<home>/model-routes.json`): fixed / auto, and tier → profile id.
+        /// **Human-only to change** — the model cannot route itself, exactly like `/model`.
+        MODEL_ROUTES = "model/routes";
+        MODEL_ROUTES_SAVE = "model/routes/save";
+        /// Usage summary (migration 0010): per-model aggregates + totals. **Bookkeeping only, no enforcement** —
+        /// no quotas, no rate limits; in BYOK mode the cost lands on the user's own vendor bill.
+        USAGE_SUMMARY = "usage/summary";
+        /// Approval audit (migration 0011): what the model asked and how it went
+        /// (approved/denied/timeout/voided). Lets a hub admin later answer "who approved rm -rf".
+        APPROVAL_LOG = "approval/log";
+        /// Every declared job (stored and skill-owned) with its runtime state and next run.
+        /// Zero-arg method. Feeds the dashboard's schedule panel.
+        SCHEDULE_LIST = "schedule/list";
+        RESPONSIBILITY_REVIEWS = "responsibility/reviews";
+        RESPONSIBILITY_DECIDE = "responsibility/decide";
+        RESPONSIBILITY_EVENT = "responsibility/event";
+        RESPONSIBILITY_SAMPLE = "responsibility/sample";
+        RESPONSIBILITY_PREPARE = "responsibility/prepare";
+        RESPONSIBILITY_AMEND = "responsibility/amend";
+        RESPONSIBILITY_REGISTER = "responsibility/register";
+        RESPONSIBILITY_REPORTS = "responsibility/reports";
+        RESPONSIBILITY_LIST = "responsibility/list";
+        RESPONSIBILITY_SET_PAUSED = "responsibility/setPaused";
+        /// Add or replace one stored job (validated: cron, name, delivery; a skill-owned name is refused).
+        SCHEDULE_SAVE = "schedule/save";
+        /// Delete one stored job (a skill-owned job is refused with the way out).
+        SCHEDULE_REMOVE = "schedule/remove";
+        /// Human review releases an interrupted slot without rerunning its work.
+        SCHEDULE_ACKNOWLEDGE = "schedule/acknowledge";
+        /// Every recorded outcome for one job, responsibility or signed source.
+        SCHEDULE_HISTORY = "schedule/history";
+    }
     /// One session's ledger: the turn list, plus one turn's entries when `turnId` is given.
     pub const MEMORY_LEDGER: &str = "memory/ledger";
     /// The bundle's catalog (`index.md`, the same text the prompt carries).
@@ -216,28 +218,21 @@ pub mod methods {
     pub const SESSION_COMPACT: &str = "session/compact";
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
+#[derive(PartialEq, Eq)]
 pub struct TokenUsage {
     pub input_tokens: i32,
     pub output_tokens: i32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum ToolStatus {
     Ok,
     Error,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct ToolCallRecord {
     pub tool: String,
     pub status: ToolStatus,
@@ -249,9 +244,7 @@ pub struct ToolCallRecord {
 /// After throwing the question to the client the server **waits** (120 s by default);
 /// the answer arrives via `approval/respond`. No reply, timeout, or no approval
 /// channel at all — everything is **treated as denied**: default-deny is this feature's foundation, not its edge case.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ApprovalRequestedNotification {
     pub turn_id: String,
     /// Request id within this turn; echo it back verbatim when answering.
@@ -275,16 +268,12 @@ fn first_version() -> i32 {
 }
 
 /// Live requests belonging to a conversation, including its task executions.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ApprovalPendingParams {
     pub session_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct PendingApprovalView {
     pub session_id: String,
     pub owner_session_id: String,
@@ -296,16 +285,12 @@ pub struct PendingApprovalView {
     /// expiresInMs is remaining time at snapshot, not a renewed approval deadline.
     pub request: ApprovalRequestedNotification,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ApprovalPendingResponse {
     pub approvals: Vec<PendingApprovalView>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ApprovalNoticeParams {
     pub device_id: String,
     pub grant_id: String,
@@ -316,18 +301,14 @@ pub struct ApprovalNoticeParams {
     pub approval_version: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ApprovalNoticeCheckParams {
     #[serde(flatten)]
     pub notice: ApprovalNoticeParams,
     pub signature: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ApprovalNoticeDecisionParams {
     #[serde(flatten)]
     pub notice: ApprovalNoticeParams,
@@ -335,33 +316,25 @@ pub struct ApprovalNoticeDecisionParams {
     pub approved: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub enum ApprovalNoticeStatus {
     Pending,
     Expired,
     Revoked,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ApprovalNoticeView {
     pub status: ApprovalNoticeStatus,
     pub approval: Option<PendingApprovalView>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ApprovalPushKeyResponse {
     pub public_key: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ApprovalPushSubscribeParams {
     pub device_id: String,
     pub grant_id: String,
@@ -392,9 +365,7 @@ pub enum RememberScope {
 }
 
 /// Parameters for `approval/respond`.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ApprovalRespondParams {
     pub turn_id: String,
     pub request_id: String,
@@ -428,9 +399,8 @@ pub struct ApprovalRespondParams {
 ///
 /// The same shape is both the **input** (`task/create`) and the **view** (what is required),
 /// so the card can never show a condition the verifier does not check.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct AcceptanceView {
     /// `fileExists` / `fileContains` / `jsonEquals` / `toolsOk` / `receiptConfirmed` / `commandSucceeds` / `sourceSupports` (`path` = the claims file).
     pub kind: String,
@@ -471,9 +441,8 @@ pub struct AcceptanceView {
 }
 
 /// One condition's latest measured verdict. Same order as `AgentTaskView.acceptance`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct CheckView {
     /// The condition in the human's words ("report.md contains at least 3 conclusions").
     pub label: String,
@@ -486,9 +455,7 @@ pub struct CheckView {
     pub artifact_sha256: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ResponsibilityReview {
     pub id: String,
     pub action: String,
@@ -500,9 +467,8 @@ pub struct ResponsibilityReview {
     pub presentation: Option<ResponsibilityPresentation>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ResponsibilityDecision {
     pub id: String,
     pub accept: bool,
@@ -610,9 +576,8 @@ pub struct ResponsibilityPresentation {
 }
 
 /// A recurring duty registered by a human. Sources identify evidence, never tool grants.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ResponsibilityContract {
     pub id: String,
     pub purpose: String,
@@ -635,9 +600,8 @@ pub struct ResponsibilityContract {
     pub plan: Option<ResponsibilityPlan>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy)]
 pub enum CalendarWindow {
     Today,
     Tomorrow,
@@ -645,50 +609,43 @@ pub enum CalendarWindow {
     NextWeek,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy)]
 pub enum DigestLayout {
     Paragraphs,
     List,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ResponsibilityDigest {
     pub time_zone: String,
     pub calendar_window: CalendarWindow,
     pub layout: DigestLayout,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ResponsibilityAmendParams {
     pub expected_revision: i32,
     pub contract: ResponsibilityContract,
 }
 
 /// Deliver a verified research digest to this allowlisted Feishu recipient.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct FeishuWeeklyReport {
     pub task_id: String,
     pub recipient: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ResponsibilityReportsParams {
     pub id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct WeeklyReportView {
     pub wake_key: String,
     pub status: String,
@@ -699,9 +656,7 @@ pub struct WeeklyReportView {
     pub wall_ms: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ResponsibilityReportsResponse {
     pub reports: Vec<WeeklyReportView>,
 }
@@ -726,9 +681,8 @@ fn declared_budget_schema(
     schema.into()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum ResponsibilityStatus {
     Active,
     Paused,
@@ -736,18 +690,15 @@ pub enum ResponsibilityStatus {
 }
 
 /// The clock which owns admission for this duty.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum ResponsibilityClock {
     Cron,
     Morning,
     PriceWatch,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ResponsibilityView {
     pub clock: ResponsibilityClock,
     pub revision: i32,
@@ -762,25 +713,21 @@ pub struct ResponsibilityView {
     pub presentation: Option<ResponsibilityPresentation>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ResponsibilityListResponse {
     pub responsibilities: Vec<ResponsibilityView>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ResponsibilitySetPausedParams {
     pub id: String,
     pub paused: bool,
 }
 
 /// A task's budget. An absent field means that dimension is uncapped.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct BudgetView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wall_ms: Option<i32>,
@@ -791,9 +738,8 @@ pub struct BudgetView {
 }
 
 /// What the task has consumed so far. Always present (zeroes when nothing ran yet).
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct SpentView {
     pub wall_ms: i32,
     pub tokens: i32,
@@ -802,9 +748,7 @@ pub struct SpentView {
 
 /// One task as the human sees it. `status` is a string on the wire
 /// (pending / running / suspended / needsAttention / done / failed / cancelled) — the dashboard paints it.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct AgentTaskView {
     /// Predecessor tasks whose verified delivery is still outstanding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -889,9 +833,7 @@ pub type EvidenceReads =
     std::collections::BTreeMap<String, Vec<serde_json::Map<String, serde_json::Value>>>;
 
 /// `task/create`: **only a human can start a long task** — there is no tool for it.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskCreateParams {
     /// Owner-selected research pack. Its mapped source calls require explicit evidence grants.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -952,9 +894,7 @@ pub struct TaskCreateParams {
     pub code_checks: Vec<CodeCheckSpec>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct CodeCheckSpec {
     pub name: String,
     /// The program and its arguments. Never a shell string.
@@ -963,9 +903,7 @@ pub struct CodeCheckSpec {
     pub after: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskEnvelope {
     pub task: AgentTaskView,
 }
@@ -980,9 +918,7 @@ pub struct TaskListParams {
 }
 
 /// Newest first; `active` is the session's newest non-terminal task, when there is one.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskListResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
@@ -990,16 +926,14 @@ pub struct TaskListResponse {
     pub tasks: Vec<AgentTaskView>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ChannelNoticeClaim {
     pub account_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ChannelNotice {
     pub id: String,
     pub chat_id: String,
@@ -1007,16 +941,14 @@ pub struct ChannelNotice {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ChannelNoticeResponse {
     pub notice: Option<ChannelNotice>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ChannelNoticeAck {
     pub account_id: String,
     pub id: String,
@@ -1025,9 +957,8 @@ pub struct ChannelNoticeAck {
 
 /// `task/events`: every task event after `cursor` (absent = from the start), oldest first.
 /// The cursor is opaque to clients: pass back `nextCursor` to continue.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct TaskEventsParams {
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -1043,9 +974,7 @@ pub struct TaskEventsParams {
 }
 
 /// One entry of a task's timeline.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskEventView {
     /// This event's own cursor.
     pub cursor: i32,
@@ -1060,9 +989,7 @@ pub struct TaskEventView {
     pub at: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskEventsResponse {
     pub events: Vec<TaskEventView>,
     /// Resume from here. Equals the request cursor when nothing is newer.
@@ -1074,18 +1001,14 @@ pub struct TaskEventsResponse {
 }
 
 /// `task/view`: one session's current task (the card on screen).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskViewResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<AgentTaskView>,
 }
 
 /// Start a pending task in its own durable execution context. Human-only.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskStartParams {
     pub task_id: String,
     pub message: String,
@@ -1095,9 +1018,7 @@ pub struct TaskStartParams {
 }
 
 /// Human-only inspection of persisted tool operations and uncertainty.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskOperationsResponse {
     pub operations: Vec<ToolOperationView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1138,9 +1059,7 @@ impl OperationResolution {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ToolOperationView {
     pub id: String,
     pub run_id: Option<String>,
@@ -1168,9 +1087,7 @@ pub struct ToolOperationView {
 }
 
 /// Evidence records a human observation and never executes or resumes the operation.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskReconcileParams {
     pub task_id: String,
     pub operation_id: String,
@@ -1181,9 +1098,7 @@ pub struct TaskReconcileParams {
 }
 
 /// Human-only input declaration before a task starts.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskWaitParams {
     pub task_id: String,
     pub source: String,
@@ -1195,9 +1110,7 @@ pub struct TaskWaitParams {
 }
 
 /// Authorized host input, correlated to an existing human-declared condition.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskSignalParams {
     pub condition_id: String,
     pub source: String,
@@ -1207,9 +1120,7 @@ pub struct TaskSignalParams {
     pub data: serde_json::Value,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskSignalResponse {
     pub task_id: String,
     pub accepted: bool,
@@ -1217,9 +1128,7 @@ pub struct TaskSignalResponse {
 }
 
 /// `task/wake`: a channel message that may be the input a task is waiting for.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskWakeParams {
     /// Unique per inbound message, `<channel>:<messageId>`. A repeat is skipped, never redelivered.
     pub source_key: String,
@@ -1231,9 +1140,7 @@ pub struct TaskWakeParams {
     pub data: serde_json::Value,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskWakeResponse {
     /// The message was delivered to a waiting task.
     pub woken: bool,
@@ -1244,9 +1151,7 @@ pub struct TaskWakeResponse {
     pub task_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskInputView {
     pub condition_id: String,
     pub source: String,
@@ -1266,17 +1171,14 @@ pub struct TaskInputView {
 }
 
 /// `task/get`: address one task by id (a session-less task has no other way in).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskGetParams {
     pub task_id: String,
 }
 
 /// Public state of one task execution.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum RunStatus {
     Running,
     Waiting,
@@ -1287,9 +1189,8 @@ pub enum RunStatus {
 }
 
 /// Strategy bound to one task execution run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum StrategyKindView {
     DirectResponse,
     React,
@@ -1302,9 +1203,8 @@ pub enum StrategyKindView {
 }
 
 /// Point-in-time engine liveness snapshot used for scale-down and drain control.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub struct IdleSnapshotView {
     pub active_runs: i32,
     pub pending_operations: i32,
@@ -1314,18 +1214,17 @@ pub struct IdleSnapshotView {
 }
 
 /// Request an engine host to stop admitting new work for `epoch` and drain in-flight runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct PrepareDrainParams {
     pub epoch: i32,
     pub drain_timeout_secs: i32,
 }
 
 /// Response returned after processing a drain preparation request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub struct DrainReceiptResponse {
     pub epoch: i32,
     pub accepted: bool,
@@ -1333,9 +1232,7 @@ pub struct DrainReceiptResponse {
 }
 
 /// One execution of a task. A task may run several times; each attempt is its own account.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct RunView {
     pub id: String,
     pub status: RunStatus,
@@ -1358,17 +1255,13 @@ pub struct RunView {
 }
 
 /// `task/runs`: every attempt of one task, newest first.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskRunsResponse {
     pub runs: Vec<RunView>,
 }
 
 /// `task/artifacts`: list deliverables and receipt for a task, or for one specific run.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskArtifactsParams {
     pub task_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1377,9 +1270,7 @@ pub struct TaskArtifactsParams {
 }
 
 /// One delivered file.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ArtifactView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -1398,26 +1289,20 @@ pub struct ArtifactView {
 }
 
 /// Read a file listed on the task's work card.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskFileParams {
     pub task_id: String,
     pub path: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskFileResponse {
     pub filename: String,
     pub data: String,
 }
 
 /// One recorded decision for an approval requested during this execution.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ReceiptApproval {
     pub request_id: String,
     pub tool: String,
@@ -1425,9 +1310,7 @@ pub struct ReceiptApproval {
 }
 
 /// The most recent terminal execution, including while a later revision is running.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskDeliveryView {
     /// Audit rows for this exact run. Empty means no decision was recorded. Absent if the run cannot be identified.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1440,9 +1323,7 @@ pub struct TaskDeliveryView {
 }
 
 /// One file at the recorded delivery boundary.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskReviewFile {
     pub path: String,
     pub change: String,
@@ -1451,9 +1332,7 @@ pub struct TaskReviewFile {
 }
 
 /// Immutable file views for one delivered run.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskReviewView {
     pub base_commit: String,
     pub result_commit: Option<String>,
@@ -1462,9 +1341,7 @@ pub struct TaskReviewView {
 }
 
 /// Attach two explicit commits from the completed task's repository.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskReviewCaptureParams {
     pub task_id: String,
     pub base_commit: String,
@@ -1472,9 +1349,7 @@ pub struct TaskReviewCaptureParams {
 }
 
 /// `task/artifacts`: what this task actually produced, newest first.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskArtifactsResponse {
     pub artifacts: Vec<ArtifactView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1486,9 +1361,7 @@ pub struct TaskArtifactsResponse {
 }
 
 /// `task/suspend|resume|cancel`: address one task and say why (the reason is shown, not dropped).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskActionParams {
     pub task_id: String,
     #[serde(default)]
@@ -1498,9 +1371,7 @@ pub struct TaskActionParams {
 /// `task/goal/confirm`: the person's answer on the drafted "done when" line. `accept` turns the
 /// draft into the task's goal condition; otherwise the draft is dropped and nothing is judged.
 /// Only this call, reached from a human control, can activate a goal.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskGoalConfirmParams {
     pub task_id: String,
     pub accept: bool,
@@ -1509,9 +1380,7 @@ pub struct TaskGoalConfirmParams {
 /// `task/goal/set`: a person sets or clears the goal on the session's active task. A condition
 /// with no active task creates one; `None` (or blank text) clears the goal and keeps the task.
 /// Like `task/goal/confirm`, only a human control reaches this — the model has no route to it.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskGoalSetParams {
     pub session_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1520,9 +1389,8 @@ pub struct TaskGoalSetParams {
 }
 
 /// The active task as the ledger now reads it; every field is absent when the session has none.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct TaskGoalSetResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -1536,9 +1404,7 @@ pub struct TaskGoalSetResponse {
 }
 
 /// A task changed state. The event bus folds it into a ping; the hub's `/api/tasks` shows the row.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskUpdatedNotification {
     pub task_id: String,
     /// Absent for a task that belongs to no session.
@@ -1552,18 +1418,13 @@ pub struct TaskUpdatedNotification {
 
 /// Which session to look at — the shared params of the dashboard's per-session reads
 /// (`todo/view`, `session/get`). One field, one shape, no per-method re-modeling.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct SessionViewParams {
     pub session_id: String,
 }
 
 /// One notification per goal-loop verdict — "why did it run another round" is never guessed.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct GoalRoundNotification {
     pub turn_id: String,
     /// Which round (starting at 1).
@@ -1577,9 +1438,7 @@ pub struct GoalRoundNotification {
 
 /// A checkpoint has been written: this turn's working memory (model thoughts, tool results) is now
 /// in state.db — the loop can continue from here after a crash, finished tools are never re-run.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TurnCheckpointedNotification {
     pub turn_id: String,
     pub session_id: String,
@@ -1590,9 +1449,7 @@ pub struct TurnCheckpointedNotification {
 /// A checkpoint is being resumed: startup reconciliation found it unfinished and the loop
 /// continues from where it stood (finished tools are not re-run). The human said earlier
 /// "keep going until X" by starting the turn — resuming is not the model assigning itself work.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TurnResumedNotification {
     pub turn_id: String,
     pub session_id: String,
@@ -1604,9 +1461,7 @@ pub struct TurnResumedNotification {
 
 /// A checkpoint is abandoned: the human interrupted the turn (or the session moved on) —
 /// it will NOT be auto-resumed. Suspended, not silently lost: the ledger says so.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TurnSuspendedNotification {
     pub turn_id: String,
     pub session_id: String,
@@ -1615,9 +1470,7 @@ pub struct TurnSuspendedNotification {
 }
 
 /// Response to `approval/respond`.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ApprovalRespondResponse {
     /// Is this request still awaiting an answer? False when the reply arrives too
     /// late (timed out, or the turn already ended) — the client learns nobody heard its answer.
@@ -1632,10 +1485,7 @@ pub struct ApprovalRespondResponse {
 
 /// Telemetry for one turn. Persisted into chat_log.meta, so reopening an old
 /// session still shows which brain made which decision, not just the final reply.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TurnMeta {
     pub iterations: i32,
     pub latency_ms: i32,
@@ -1679,10 +1529,7 @@ pub struct TurnMeta {
     pub started_tasks: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct Fact {
     pub id: i32,
     pub subject: String,
@@ -1695,10 +1542,7 @@ pub struct Fact {
     pub created_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct Episode {
     pub id: i32,
     /// ISO 8601 date.
@@ -1707,10 +1551,7 @@ pub struct Episode {
     pub created_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct SessionSummary {
     pub id: String,
     /// The name a human gave it (migration 0018); when there is none, the first user message.
@@ -1730,10 +1571,8 @@ pub struct SessionSummary {
 /// If some future `chat_log` really does grow other roles, `session/messages` will **skip**
 /// those rows rather than force a value in — so the frontend `switch` can stay exhaustive
 /// and "there is a third role to render" shows up at compile time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum MessageRole {
     User,
     Assistant,
@@ -1744,10 +1583,7 @@ pub enum MessageRole {
 /// Same conversation, second viewpoint alongside the live stream (`turnStarted` /
 /// `textDelta` / `turnCompleted`): the live stream lives only for **this connection**
 /// (gone on refresh); this one makes "refresh, switch devices, look back later" possible.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct Message {
     /// The chat_log row number. **Also the cursor**: it is `session/messages`' cursor.
     /// Row numbers over timestamps: both rows of one turn are written in the same second, so timestamps cannot order them.
@@ -1775,10 +1611,7 @@ pub struct Message {
     pub meta: Option<TurnMeta>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct ModelInfo {
     pub id: String,
     pub provider: String,
@@ -1791,10 +1624,7 @@ pub struct ModelInfo {
 /// `<home>/uploads/...`); the server reads the bytes and embeds them — the model never
 /// sees a path, it sees pixels. Only image files are accepted; other files keep the
 /// "path mentioned in text" route.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TurnAttachment {
     pub path: String,
     /// Client-provided media type hint; the server trusts the file extension over this.
@@ -1803,9 +1633,7 @@ pub struct TurnAttachment {
 }
 
 /// Owner-authorized local research in the selected working directory.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct LocalSourceScope {
     /// Relative paths of the only readable source files. Links are refused.
     pub source_paths: Vec<String>,
@@ -1819,10 +1647,8 @@ pub struct LocalSourceScope {
     pub verify_quotes: Option<bool>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct TurnStartParams {
     #[ts(optional = nullable)]
     pub session_id: Option<String>,
@@ -1855,10 +1681,7 @@ pub struct TurnStartParams {
     pub request_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TurnStartResponse {
     pub turn_id: String,
 }
@@ -1912,9 +1735,7 @@ pub struct InteractionSource {
 /// Same request body as `turn/start` (`TurnStartParams`), no stream — the HTTP call returns
 /// when the turn finishes. Built for programs (CI, cron, another agent), not for a browser:
 /// the dashboard keeps SSE, because a person wants to watch the answer arrive.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct RunResponse {
     pub turn_id: String,
     pub reply: String,
@@ -1926,27 +1747,19 @@ pub struct RunResponse {
     pub route_reason: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TurnInterruptParams {
     pub turn_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TurnInterruptResponse {
     /// false = this turn already finished; nothing was interrupted.
     pub interrupted: bool,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct SessionListParams {
     #[ts(optional = nullable)]
     pub cursor: Option<String>,
@@ -1954,19 +1767,13 @@ pub struct SessionListParams {
     pub limit: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct SessionListResponse {
     pub data: Vec<SessionSummary>,
     pub next_cursor: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct SessionNewResponse {
     pub session_id: String,
 }
@@ -1975,10 +1782,7 @@ pub struct SessionNewResponse {
 ///
 /// **Why it exists**: without it, the conversation on the page lives only
 /// in the browser — a refresh erases it. Also the prerequisite for "switch session".
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct SessionMessagesParams {
     pub session_id: String,
     /// Fetch only messages **older** than this one (paging back through history). Absent = the newest page.
@@ -1990,10 +1794,7 @@ pub struct SessionMessagesParams {
 
 /// Messages with the **newest first** — opposite to the conversation's direction,
 /// because "paging back" is the point: take the latest page, then follow `nextCursor` into the past.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct SessionMessagesResponse {
     /// User inputs of the current task turn, before it enters settled history. Newest page only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2005,18 +1806,12 @@ pub struct SessionMessagesResponse {
 }
 
 /// Read one session's record. Same shape as a list entry — one type, no second modeling.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct SessionGetParams {
     pub session_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct SessionGetResponse {
     pub session: SessionSummary,
 }
@@ -2025,10 +1820,8 @@ pub struct SessionGetResponse {
 ///
 /// **`null`/absent = leave alone; `""` = clear.** Two different intents must not collapse into
 /// one: "I renamed it" and "I never touched the title" are different writes.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct SessionUpdateParams {
     pub session_id: String,
     #[ts(optional = nullable)]
@@ -2038,19 +1831,13 @@ pub struct SessionUpdateParams {
     pub cwd: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct SessionUpdateResponse {
     pub session: SessionSummary,
 }
 
 /// One turn that is running **right now** (in memory — a finished turn is simply gone).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TurnView {
     pub turn_id: String,
     pub session_id: String,
@@ -2060,19 +1847,14 @@ pub struct TurnView {
 }
 
 /// Which turns are running. Absent `sessionId` = the whole home (the CLI's "what is happening").
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct TurnListParams {
     #[ts(optional = nullable)]
     pub session_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TurnListResponse {
     pub turns: Vec<TurnView>,
 }
@@ -2082,19 +1864,14 @@ pub struct TurnListResponse {
 /// Not `turn/start`: that one is refused while a turn runs (`SESSION_BUSY`), and for good reason
 /// — two turns on one session would interleave their writes. Steering is the supported way to
 /// say "and also" without cancelling work that has already happened.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct TurnSteerParams {
     pub session_id: String,
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TurnSteerResponse {
     pub turn_id: String,
     /// How many additions this turn has accepted so far, this one included — "queued: 1" reads
@@ -2107,19 +1884,14 @@ pub struct TurnSteerResponse {
 /// The difference from `turn/steer` is what the person means, not where the text goes: steer is
 /// "and also, while you are at it", follow-up is "when you are done". A follow-up becomes its own
 /// turn — its own rounds, budget and checkpoint — and runs even after this page is closed.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct TurnFollowUpParams {
     pub session_id: String,
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TurnFollowUpResponse {
     pub session_id: String,
     /// Position in line: 1 = runs as soon as the current turn ends, 2 = after that one.
@@ -2128,10 +1900,7 @@ pub struct TurnFollowUpResponse {
 
 /// The human added a sentence to a running turn. Emitted to **every** client of the turn, so a
 /// second device sees the addition at the moment it happened instead of on the next reload.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TurnSteeredNotification {
     pub turn_id: String,
     pub session_id: String,
@@ -2139,29 +1908,20 @@ pub struct TurnSteeredNotification {
     pub ts: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct MemorySearchParams {
     pub query: String,
     #[ts(optional = nullable)]
     pub top_k: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct MemorySearchResponse {
     pub facts: Vec<Fact>,
     pub episodes: Vec<Episode>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct MemoryRememberParams {
     pub subject: String,
     pub content: String,
@@ -2171,36 +1931,25 @@ pub struct MemoryRememberParams {
     pub source: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct MemoryRememberResponse {
     /// The full fact as written, with id — the frontend can insert it directly, no re-query needed.
     pub fact: Fact,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct MemoryForgetParams {
     pub subject: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct MemoryForgetResponse {
     /// How many were actually deleted. 0 means there was no memory of this subject to begin with.
     pub removed: i32,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct MemoryListParams {
     #[ts(optional = nullable)]
     pub cursor: Option<String>,
@@ -2208,19 +1957,14 @@ pub struct MemoryListParams {
     pub limit: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct MemoryListResponse {
     pub data: Vec<Fact>,
     pub next_cursor: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct MemoryListEpisodesParams {
     #[ts(optional = nullable)]
     pub limit: Option<u32>,
@@ -2228,73 +1972,52 @@ pub struct MemoryListEpisodesParams {
 
 /// The episode list. **No cursor**: `Episodes::recent` only fetches the most recent N by
 /// time desc — storage has no notion of offset. Rather than invent an unusable cursor, it honestly returns null.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct MemoryListEpisodesResponse {
     pub data: Vec<Episode>,
     pub next_cursor: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct ConfigReadParams {
     /// Fetch only these keys; absent = return everything.
     #[ts(optional = nullable)]
     pub keys: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct ConfigReadResponse {
     pub config: SettingsView,
     pub switches: Vec<RuntimeSwitch>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct RuntimeSwitch {
     pub id: String,
     pub enabled: bool,
     pub registered: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct ConfigWriteParams {
     pub patch: SettingsPatch,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct ConfigWriteResponse {
     /// The full config after writing, so the frontend can replace its local cache outright.
     pub config: SettingsView,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct ModelListParams {
     #[ts(optional = nullable)]
     pub provider: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct ModelListResponse {
     pub data: Vec<ModelInfo>,
     pub next_cursor: Option<String>,
@@ -2307,9 +2030,8 @@ pub struct ModelProfilesParams;
 
 /// Params of `usage/summary`: an optional period, UTC, `YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS`.
 /// `since` is inclusive, `until` exclusive; both absent = all time.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct UsageSummaryParams {
     #[serde(default)]
     pub since: Option<String>,
@@ -2326,9 +2048,7 @@ pub struct ApprovalLogParams;
 pub struct ScheduleListParams;
 
 /// One scheduled job as the capability center shows it: the declaration plus the runtime state.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ScheduleJob {
     pub name: String,
     /// Five-field cron, exactly as declared.
@@ -2354,9 +2074,7 @@ pub struct ScheduleJob {
     pub run_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ScheduleListResponse {
     /// All jobs sorted by name; an empty array when none was ever declared.
     pub jobs: Vec<ScheduleJob>,
@@ -2364,9 +2082,7 @@ pub struct ScheduleListResponse {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ScheduleSaveParams {
     pub name: String,
     pub cron: String,
@@ -2383,33 +2099,25 @@ pub struct ScheduleSaveParams {
     pub run_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ScheduleRemoveParams {
     pub name: String,
 }
 
 /// What `schedule/save` and `schedule/remove` answer: one sentence for the panel or the model.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ScheduleChangeResponse {
     pub message: String,
 }
 
 /// `schedule/acknowledge` and `schedule/history`: one job, responsibility or signed-source name.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ScheduleNameParams {
     pub name: String,
 }
 
 /// The slot `schedule/acknowledge` released (`YYYY-MM-DDTHH:MM`); absent when nothing was unsettled.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ScheduleAcknowledgeResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -2418,9 +2126,7 @@ pub struct ScheduleAcknowledgeResponse {
 
 /// One recorded outcome: a cron slot, its notification, a skip, a responsibility run, or a
 /// signed event. Newest first within each `kind`.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ScheduleHistoryEntry {
     pub kind: String,
     pub occurrence: String,
@@ -2429,18 +2135,15 @@ pub struct ScheduleHistoryEntry {
     pub duplicates: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ScheduleHistoryResponse {
     pub entries: Vec<ScheduleHistoryEntry>,
 }
 
 /// What `memory/rebuild` did: facts restored from pages, page edits folded back in, and pages
 /// written or left alone.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct MemoryRebuildResponse {
     pub restored: i32,
     pub updated: i32,
@@ -2454,9 +2157,8 @@ pub struct MemoryRebuildResponse {
 }
 
 /// What `memory/backfill` did. `alreadyFilled` carries the ledger's turn count when it refused.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Default)]
 pub struct MemoryBackfillResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -2467,9 +2169,7 @@ pub struct MemoryBackfillResponse {
 }
 
 /// A profile's **view**: unlike the stored copy it contains no secret, only where the secret lives.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ModelProfileView {
     pub id: String,
     /// The provider id in `jeeves-model` terms.
@@ -2510,9 +2210,7 @@ fn default_model_line_view() -> String {
     "language".to_string()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ModelProfilesResponse {
     /// The currently active id (null when nothing is configured).
     pub active_id: Option<String>,
@@ -2521,9 +2219,7 @@ pub struct ModelProfilesResponse {
 
 /// Parameters for `model/save`. `provider` is required only when **creating** —
 /// passing only `id` + `make_active` means switch.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ModelSaveParams {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2554,9 +2250,7 @@ pub struct ModelSaveParams {
     pub make_active: Option<bool>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ModelSaveResponse {
     pub id: String,
     /// Whether this profile is currently active.
@@ -2569,16 +2263,12 @@ pub struct ModelSaveResponse {
     pub current: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ModelRemoveParams {
     pub id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ModelRemoveResponse {
     pub removed: bool,
     /// When the active profile is removed, active is cleared along with it.
@@ -2587,9 +2277,7 @@ pub struct ModelRemoveResponse {
 
 /// One tier's entry in the routing table. `profile_id` absent = "follow the fallback chain"
 /// (`reasoning` → `chat` → active, `fast` → `chat` → active), i.e. what the router does anyway.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TierRoute {
     /// fast / chat / reasoning.
     pub tier: String,
@@ -2601,9 +2289,7 @@ pub struct TierRoute {
 
 /// `model/routes`: the routing table as the panel shows it. Always three rows (the tiers are
 /// fixed), each maybe pointing at nothing — an empty table is a valid, honest state.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ModelRoutesResponse {
     /// `fixed` (default, active profile wins) or `auto` (per-turn tier pick).
     pub mode: String,
@@ -2612,9 +2298,7 @@ pub struct ModelRoutesResponse {
 
 /// `model/routes/save`: write the whole table (no patch semantics — three rows are cheap and
 /// "replace the table" cannot leave a half-edited state behind).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ModelRoutesSaveParams {
     pub mode: String,
     #[serde(default)]
@@ -2623,9 +2307,7 @@ pub struct ModelRoutesSaveParams {
 
 /// Response to `usage/summary`: per-model aggregates + totals. In hub mode this is per-user
 /// bookkeeping (one home and one state.db per user — the ledger is isolated by person by construction).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct UsageByModel {
     pub provider: String,
     pub model: String,
@@ -2634,9 +2316,7 @@ pub struct UsageByModel {
     pub output_tokens: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct UsageSummaryResponse {
     pub turns: i64,
     pub input_tokens: i64,
@@ -2645,9 +2325,7 @@ pub struct UsageSummaryResponse {
 }
 
 /// One row of `approval/log`: the complete record of one "ask before running".
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ApprovalLogEntry {
     pub turn_id: String,
     pub request_id: String,
@@ -2662,9 +2340,7 @@ pub struct ApprovalLogEntry {
     pub decided_at: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ApprovalLogResponse {
     /// Newest first, capped at 100 entries by the server.
     pub entries: Vec<ApprovalLogEntry>,
@@ -2679,10 +2355,7 @@ pub struct ApprovalLogResponse {
 ///
 /// Fields reuse protocol types directly: the dashboard does no second modeling —
 /// it is just a view over these data.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct DashboardData {
     /// ISO 8601, millisecond precision. The page shows "when is this data from".
     pub generated_at: String,
@@ -2716,10 +2389,7 @@ pub struct DashboardData {
 
 /// One configured connector, as far as the dashboard needs to know: which one, whether
 /// it can actually send, and how wide the door is (allowlist size).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct ConnectorStatus {
     /// `email` / `feishu`.
     pub id: String,
@@ -2732,10 +2402,7 @@ pub struct ConnectorStatus {
 /// One row of the todo sheet. `status` is the wire form of `TodoStatus`
 /// (pending / in_progress / completed / cancelled) — a string, not an enum:
 /// the sheet is the model's vocabulary, the dashboard only paints it.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TodoItemView {
     pub content: String,
     pub status: String,
@@ -2743,19 +2410,13 @@ pub struct TodoItemView {
 
 /// The whole sheet as the human sees it. `revision` is the board's monotonic
 /// version — the UI can tell "changed" from "refetched" with it.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TodoListView {
     pub revision: i64,
     pub items: Vec<TodoItemView>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TurnStartedNotification {
     pub turn_id: String,
     pub session_id: String,
@@ -2764,10 +2425,7 @@ pub struct TurnStartedNotification {
     pub ts: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TextDeltaNotification {
     pub turn_id: String,
     /// A streaming text delta. Present only when `turn/start` passed `stream: true`.
@@ -2777,9 +2435,7 @@ pub struct TextDeltaNotification {
 /// A "retrying now" notice.
 ///
 /// Retries are **never silent**: the user sees this message, not an inexplicable long pause.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct RetryNotification {
     pub turn_id: String,
     /// Which retry attempt (starting at 1).
@@ -2790,10 +2446,7 @@ pub struct RetryNotification {
     pub delay_ms: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct ToolStartedNotification {
     pub turn_id: String,
     /// The id the model minted for this call — the same id its result comes back under.
@@ -2809,10 +2462,7 @@ pub struct ToolStartedNotification {
 ///
 /// Progress only: the `toolCompleted` that follows carries the real result, and that is what
 /// the model reads. A client that ignores this event loses liveness, not correctness.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct ToolDeltaNotification {
     pub turn_id: String,
     pub tool_use_id: String,
@@ -2820,10 +2470,7 @@ pub struct ToolDeltaNotification {
     pub chunk: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct ToolCompletedNotification {
     pub turn_id: String,
     /// Same id as the matching `toolStarted`, so a client can settle the right row.
@@ -2835,19 +2482,13 @@ pub struct ToolCompletedNotification {
     pub duration_ms: Option<i32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct ConsolidationCompletedNotification {
     /// How many new facts this batch distilled; 0 means not due yet or nothing surfaced.
     pub new_facts: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct TurnCompletedNotification {
     pub turn_id: String,
     pub reply: String,
@@ -2856,10 +2497,7 @@ pub struct TurnCompletedNotification {
     pub usage: Option<TokenUsage>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
+#[crate::wire]
 pub struct ErrorNotification {
     pub code: i32,
     pub message: String,
@@ -2868,25 +2506,20 @@ pub struct ErrorNotification {
 }
 
 /// Human-selected policy, always bounded by enabled tools and their hard constraints.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum PermissionMode {
     ReadOnly,
     Standard,
     FullAccess,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct SessionPermissionGetParams {
     pub session_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct SessionPermissionSetParams {
     pub session_id: String,
     pub mode: PermissionMode,
@@ -2895,9 +2528,7 @@ pub struct SessionPermissionSetParams {
     pub confirm_full_access: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct SessionPermissionResponse {
     pub session_id: String,
     /// Null preserves pre-existing runtime rules until a human selects a preset.
@@ -2945,26 +2576,20 @@ pub enum ServerNotification {
 }
 
 /// Human-only replacement of a fact's validity window. Null removes a bound.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct MemoryValidityParams {
     pub fact_id: i32,
     pub valid_from: Option<String>,
     pub valid_until: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct MemoryProvenanceParams {
     pub fact_id: i32,
 }
 
 /// References describe extraction context, not independent evidence of truth.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct MemoryObservation {
     pub context_digest: String,
     pub source_refs: Vec<String>,
@@ -2976,9 +2601,7 @@ pub struct MemoryObservation {
     pub assessment_json: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct MemoryProvenanceResponse {
     pub fact_id: i32,
     pub valid_from: Option<String>,
@@ -2990,17 +2613,13 @@ pub struct MemoryProvenanceResponse {
     pub observations: Vec<MemoryObservation>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct MemoryValidityResponse {
     pub changed: bool,
 }
 
 /// Human-only inspection of stopped ordinary-chat operations; task operations use task/operations.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TurnOperationsParams {
     pub session_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3008,9 +2627,7 @@ pub struct TurnOperationsParams {
     pub turn_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TurnReconcileParams {
     pub session_id: String,
     pub turn_id: String,
@@ -3022,9 +2639,7 @@ pub struct TurnReconcileParams {
 
 /// One shell's declaration at connection time. `platform` / `transport` are labels for
 /// diagnostics, not a permission boundary: the engine never branches on them.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct SessionCapabilitiesParams {
     /// e.g. "web", "macos", "windows", "android", "harmony".
     pub platform: String,
@@ -3044,9 +2659,7 @@ pub struct SessionCapabilitiesParams {
 
 /// The engine's answer. `accepted` / `unsupported` partition `features`; a newer client
 /// talking to an older engine sees the gap instead of guessing.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct SessionCapabilitiesResponse {
     /// Bumped only on a breaking change to the wire contract.
     pub protocol_version: i32,
@@ -3065,26 +2678,22 @@ pub enum DeviceCapability {
     ApprovalReview,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct DevicePairParams {
     pub device_id: String,
     pub expected_generation: i32,
     pub capabilities: Vec<DeviceCapability>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct DeviceRevokeParams {
     pub device_id: String,
     pub expected_generation: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DeviceGrantView {
     pub device_id: String,
     pub generation: i32,
@@ -3094,16 +2703,13 @@ pub struct DeviceGrantView {
     pub last_sequence: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DeviceListResponse {
     pub devices: Vec<DeviceGrantView>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct DeviceReportParams {
     pub device_id: String,
     pub grant_id: String,
@@ -3113,30 +2719,23 @@ pub struct DeviceReportParams {
     pub signature: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DeviceReportResponse {
     pub sequence: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ExecutorControlView {
     pub stopped: bool,
     pub generation: i32,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ExecutorReleaseParams {
     pub expected_generation: i32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum BrowserHumanKey {
     Enter,
     Tab,
@@ -3144,9 +2743,8 @@ pub enum BrowserHumanKey {
     Escape,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum BrowserScrollDirection {
     Up,
     Down,
@@ -3182,9 +2780,7 @@ pub enum BrowserHumanInput {
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserHumanInputParams {
     pub task_id: String,
     pub generation: i32,
@@ -3192,9 +2788,8 @@ pub struct BrowserHumanInputParams {
     pub input: BrowserHumanInput,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum BrowserDownloadStatus {
     Receiving,
     Pending,
@@ -3203,17 +2798,14 @@ pub enum BrowserDownloadStatus {
     Failed,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum BrowserDownloadAction {
     Save,
     Cancel,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserDownloadParams {
     pub task_id: String,
     pub generation: i32,
@@ -3221,9 +2813,7 @@ pub struct BrowserDownloadParams {
     pub action: BrowserDownloadAction,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserDownloadView {
     pub id: String,
     pub name: String,
@@ -3231,24 +2821,20 @@ pub struct BrowserDownloadView {
     pub detail: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserDownloadsResponse {
     pub downloads: Vec<BrowserDownloadView>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(PartialEq, Eq)]
 pub struct ControlLeaseRef {
     pub lease_id: String,
     pub epoch: i32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum DesktopAction {
     Click,
     ScrollUp,
@@ -3256,9 +2842,7 @@ pub enum DesktopAction {
     SetText,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DesktopElement {
     pub id: i32,
     pub label: String,
@@ -3283,9 +2867,7 @@ pub struct DesktopElement {
     pub bounds: Option<BrowserRect>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DesktopObservation {
     pub observation_id: String,
     pub window: String,
@@ -3298,9 +2880,7 @@ pub struct DesktopObservation {
     pub lease: Option<ControlLeaseRef>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DesktopActParams {
     pub task_id: String,
     pub observation_id: String,
@@ -3314,9 +2894,7 @@ pub struct DesktopActParams {
     pub lease: Option<ControlLeaseRef>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DesktopReceipt {
     pub id: String,
     pub status: String,
@@ -3326,9 +2904,7 @@ pub struct DesktopReceipt {
     pub lease: Option<ControlLeaseRef>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DesktopStatus {
     pub available: bool,
     pub selected: bool,
@@ -3339,17 +2915,13 @@ pub struct DesktopStatus {
     pub lease: Option<ControlLeaseRef>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DesktopModelParams {
     pub task_id: String,
     pub profile_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DesktopFrameParams {
     pub task_id: String,
     pub observation_id: String,
@@ -3361,9 +2933,7 @@ pub struct DesktopFrameParams {
     pub lease: Option<ControlLeaseRef>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DesktopFrame {
     pub frame_id: String,
     pub data_url: String,
@@ -3372,9 +2942,7 @@ pub struct DesktopFrame {
     pub destination: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DesktopShareParams {
     pub task_id: String,
     pub frame_id: String,
@@ -3384,18 +2952,14 @@ pub struct DesktopShareParams {
     pub lease: Option<ControlLeaseRef>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DesktopAdviceReference {
     pub element_id: i32,
     pub label: String,
     pub reason: String,
     pub confidence: f64,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct DesktopAdvice {
     pub text: String,
     #[serde(default)]
@@ -3441,15 +3005,11 @@ pub enum DesktopWorkerReply {
     Unknown { message: String },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserListParams {
     pub session_id: String,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserListResponse {
     pub available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3457,26 +3017,21 @@ pub struct BrowserListResponse {
     pub chrome_available: Option<bool>,
     pub sessions: Vec<BrowserSessionView>,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum BrowserProviderKind {
     Local,
     CdpAttach,
     Chrome,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserProviderSpec {
     pub kind: BrowserProviderKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub endpoint: Option<String>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserStartParams {
     pub task_id: String,
     pub url: String,
@@ -3491,18 +3046,15 @@ pub struct BrowserStartParams {
     #[ts(optional = nullable)]
     pub provider: Option<BrowserProviderSpec>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserControlParams {
     pub task_id: String,
     pub generation: i32,
     pub action: BrowserControlAction,
     pub origin: Option<String>,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum BrowserControlAction {
     Takeover,
     Return,
@@ -3512,9 +3064,7 @@ pub enum BrowserControlAction {
     SaveProfile,
     ForgetProfile,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserSessionView {
     pub id: String,
     pub task_id: String,
@@ -3538,9 +3088,7 @@ pub struct BrowserSessionView {
     #[ts(optional = nullable)]
     pub handoff_reason: Option<String>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserFrameResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
@@ -3552,16 +3100,13 @@ pub struct BrowserFrameResponse {
     pub upload: Option<BrowserUploadTarget>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserUploadTarget {
     pub chooser_id: String,
     pub origin: String,
 }
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy)]
 pub struct BrowserRect {
     pub x: i32,
     pub y: i32,
@@ -3569,9 +3114,7 @@ pub struct BrowserRect {
     pub height: i32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserElement {
     pub reference: String,
     pub role: String,
@@ -3589,9 +3132,7 @@ pub struct BrowserElement {
     #[ts(optional = nullable)]
     pub bounds: Option<BrowserRect>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserObservation {
     pub id: String,
     pub url: String,
@@ -3604,18 +3145,15 @@ pub struct BrowserObservation {
     pub truncated: Option<bool>,
     pub collected_at: String,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum BrowserInputKind {
     Navigate,
     Click,
     Fill,
     Scroll,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserActInput {
     pub expected_name: Option<String>,
     pub kind: BrowserInputKind,
@@ -3677,25 +3215,19 @@ pub enum BrowserWorkerCommand {
     Frame,
     Heartbeat,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserWorkerRequest {
     pub id: i32,
     pub command: BrowserWorkerCommand,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserWorkerState {
     pub generation: i32,
     pub status: String,
     pub observation: Option<BrowserObservation>,
     pub blocked_origins: Vec<String>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserBatchReceipt {
     pub index: i32,
     pub kind: String,
@@ -3706,9 +3238,7 @@ pub struct BrowserBatchReceipt {
     pub uncertain: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct BrowserWorkerResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
@@ -3743,9 +3273,8 @@ pub struct BrowserWorkerInfo {
 }
 
 /// What kind of thing a capability card describes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum CapabilityKind {
     Channel,
     Connector,
@@ -3755,9 +3284,8 @@ pub enum CapabilityKind {
 }
 
 /// Whether a capability can be used right now, and if not, why.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum CapabilityState {
     Ready,
     Unauthorized,
@@ -3769,9 +3297,8 @@ pub enum CapabilityState {
 }
 
 /// Conservative effect used by both local tools and owner-declared connector manifests.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, Default, PartialEq, Eq)]
 pub enum ToolEffect {
     Read,
     Draft,
@@ -3787,9 +3314,8 @@ impl ToolEffect {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum ConnectorCategory {
     Calendar,
     Mail,
@@ -3801,9 +3327,9 @@ pub enum ConnectorCategory {
     Other,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct ConnectorToolRule {
     #[serde(default)]
     pub effect: ToolEffect,
@@ -3814,9 +3340,9 @@ pub struct ConnectorToolRule {
     pub disabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct ConnectorManifest {
     pub category: ConnectorCategory,
     /// How a person grants access. Absent means credentials come from local configuration.
@@ -3830,9 +3356,8 @@ pub struct ConnectorManifest {
 }
 
 /// How access to a connector is granted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum ConnectorAuth {
     /// Credentials come from local configuration or the secret store.
     Config,
@@ -3840,9 +3365,8 @@ pub enum ConnectorAuth {
     Oauth,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[derive(Copy, PartialEq, Eq)]
 pub enum ConnectorSetup {
     Builtin,
     None,
@@ -3851,9 +3375,8 @@ pub enum ConnectorSetup {
     ProviderSetup,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ConnectorCatalogEntry {
     pub id: String,
     pub title: String,
@@ -3863,34 +3386,29 @@ pub struct ConnectorCatalogEntry {
     pub manifest: ConnectorManifest,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ConnectorCatalogResponse {
     pub entries: Vec<ConnectorCatalogEntry>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ConnectorToolsSetParams {
     pub id: String,
     pub tool: String,
     pub disabled: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ConnectorToolView {
     pub name: String,
     pub effect: ToolEffect,
     pub disabled: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ConnectorToolsResponse {
     pub editable: bool,
     pub tools: Vec<ConnectorToolView>,
@@ -3898,9 +3416,7 @@ pub struct ConnectorToolsResponse {
 
 /// One capability and its state. Never carries a secret: `secretPointer` says where a key
 /// lives (`env:NAME` / `keychain` / `file`), not what it is.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct CapabilityCard {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -3928,31 +3444,24 @@ pub struct CapabilityCard {
 #[ts(export_to = "v2/")]
 pub struct CapabilityListParams;
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct CapabilityListResponse {
     pub cards: Vec<CapabilityCard>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct CapabilityProbeParams {
     pub id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct CapabilityProbeResponse {
     pub card: CapabilityCard,
 }
 
 /// Human-only configuration. These fields contain references to credentials, never their values.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct CalendarConnectorSettings {
     pub url: String,
     /// Browser sign-in for a private calendar. `None` for a public .ics feed.
@@ -3970,9 +3479,8 @@ pub enum OAuthProvider {
 
 /// The provider app a person authorizes in the browser. `clientSecretSource` is a
 /// reference (`env:NAME` or `vault:NAME`), never the secret itself.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct OAuthAppSettings {
     pub provider: Option<OAuthProvider>,
     pub client_id: String,
@@ -3991,18 +3499,16 @@ pub enum MailConnectorSecurity {
     Plain,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct MailConnectorServer {
     pub host: String,
     pub port: i32,
     pub security: MailConnectorSecurity,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct EmailConnectorSettings {
     pub username: String,
     pub oauth: OAuthAppSettings,
@@ -4013,18 +3519,15 @@ pub struct EmailConnectorSettings {
     pub live: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ConnectorSettingsResponse {
     pub calendar: Option<CalendarConnectorSettings>,
     pub email: Option<EmailConnectorSettings>,
 }
 
 /// Exactly one section is provided; the other and Feishu configuration stay unchanged.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ConnectorSettingsSaveParams {
     #[serde(default)]
     pub calendar: Option<CalendarConnectorSettings>,
@@ -4032,25 +3535,20 @@ pub struct ConnectorSettingsSaveParams {
     pub email: Option<EmailConnectorSettings>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct ConnectorOAuthStartParams {
     pub id: String,
 }
 
 /// A prepared authorization URL. Its loopback callback is on the Runtime host.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct ConnectorOAuthStartResponse {
     pub authorization_url: String,
 }
 
 /// Integrate the exact reviewed head of a completed child into its pending parent worktree.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskIntegrateParams {
     pub parent_task_id: String,
     pub child_task_id: String,
@@ -4059,27 +3557,23 @@ pub struct TaskIntegrateParams {
 }
 
 /// Explicit human approval of the exact relative paths to commit in the task worktree.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct TaskGitCheckpointParams {
     pub task_id: String,
     pub paths: Vec<String>,
     pub confirmed: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskGitCheckpointResponse {
     pub task_id: String,
     pub commit: String,
     pub branch: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
+#[serde(deny_unknown_fields)]
 pub struct TaskGitCheckpointPolicyParams {
     pub task_id: String,
     pub paths: Vec<String>,
@@ -4087,9 +3581,7 @@ pub struct TaskGitCheckpointPolicyParams {
     pub confirmed: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase", export_to = "v2/")]
+#[crate::wire]
 pub struct TaskGitCheckpointPolicyResponse {
     pub task_id: String,
     pub enabled: bool,

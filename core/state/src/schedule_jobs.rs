@@ -15,16 +15,9 @@ pub struct ScheduleJobRow {
     pub run_at: Option<String>,
 }
 
-#[derive(Clone)]
-pub struct ScheduleJobs {
-    pool: SqlitePool,
-}
+sqlite_store!(ScheduleJobs);
 
 impl ScheduleJobs {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Adds or replaces one job (the name is the key).
     pub async fn save(&self, job: &ScheduleJobRow) -> Result<(), sqlx::Error> {
         sqlx::query(

@@ -62,11 +62,10 @@ pub fn clean_tier(raw: Option<&str>) -> Result<Option<String>, ErrorObject> {
     if TIERS.contains(&text) {
         return Ok(Some(text.to_string()));
     }
-    Err(ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: format!("tier must be one of {} — got '{text}'", TIERS.join(" / ")),
-        data: None,
-    })
+    Err(ErrorObject::new(
+        codes::INVALID_PARAMS,
+        format!("tier must be one of {} — got '{text}'", TIERS.join(" / ")),
+    ))
 }
 
 pub fn profile_for_tier(routes: &RouteFile, tier: &str, active_id: Option<&str>) -> Option<String> {

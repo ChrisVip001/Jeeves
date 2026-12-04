@@ -3,7 +3,7 @@
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -22,7 +22,7 @@ pub struct Hooks {
     path: PathBuf,
     home: PathBuf,
     state: Mutex<State>,
-    http: reqwest::Client,
+    http: LazyLock<reqwest::Client>,
 }
 
 fn read(path: &Path) -> Result<Option<String>, String> {
@@ -63,7 +63,7 @@ impl Hooks {
             }),
             home: home.to_owned(),
             path,
-            http: reqwest::Client::new(),
+            http: LazyLock::new(reqwest::Client::new),
         })
     }
 
@@ -82,7 +82,7 @@ impl Hooks {
                 }),
                 home: home.to_owned(),
                 path,
-                http: reqwest::Client::new(),
+                http: LazyLock::new(reqwest::Client::new),
             }
         })
     }

@@ -1,21 +1,9 @@
 //! Shared protocol error and wire-width helpers for assistant routes.
-use jeeves_protocol::{BudgetView, ErrorObject, codes};
+use jeeves_protocol::{BudgetView, ErrorObject};
 
-pub fn invalid(message: impl ToString) -> ErrorObject {
-    ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: message.to_string(),
-        data: None,
-    }
-}
+pub use jeeves_protocol::errors::invalid;
 
-pub fn internal(error: impl std::fmt::Display) -> ErrorObject {
-    ErrorObject {
-        code: codes::INTERNAL_ERROR,
-        message: error.to_string(),
-        data: None,
-    }
-}
+pub use jeeves_protocol::errors::internal;
 
 pub fn normalise_budget(budget: Option<&BudgetView>) -> Result<String, ErrorObject> {
     let Some(budget) = budget else {

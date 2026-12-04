@@ -4,11 +4,10 @@ use jeeves_protocol::{ErrorObject, codes};
 use serde_json::{Value, json};
 
 fn failed(error: impl std::fmt::Display) -> ErrorObject {
-    ErrorObject {
-        code: codes::INTERNAL_ERROR,
-        message: format!("Cannot assemble durable task handoff; execution stopped: {error}"),
-        data: None,
-    }
+    ErrorObject::new(
+        codes::INTERNAL_ERROR,
+        format!("Cannot assemble durable task handoff; execution stopped: {error}"),
+    )
 }
 
 pub async fn load<H: TaskHost>(

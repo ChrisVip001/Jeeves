@@ -48,17 +48,12 @@ pub struct RoundAccount {
     pub wall_ms: i64,
 }
 
-/// The run store. Clone is cheap (one pool handle).
-#[derive(Clone)]
-pub struct Runs {
-    pool: SqlitePool,
+sqlite_store! {
+    /// The run store. Clone is cheap (one pool handle).
+    Runs
 }
 
 impl Runs {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
-    }
-
     /// Open a run. `id` is chosen by the caller: `<turn_id>#<round>` — unique by construction,
     /// and the id itself says which turn and which round it belongs to.
     pub async fn start(

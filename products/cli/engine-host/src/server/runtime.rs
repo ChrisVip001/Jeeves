@@ -44,7 +44,7 @@ impl SubagentHost for RuntimeSubagentHost {
             .packs
             .excluded_tools(settings.behavior.as_ref(), Some(instruction))
         {
-            child = child.without(&name);
+            child.remove(&name);
         }
         if readonly { child.readonly() } else { child }
     }
@@ -203,7 +203,10 @@ impl Server {
         let snapshot = settings.snapshot();
         let catalog = Arc::new(jeeves_model::catalog::Catalog::load(&snapshot.home));
         let resolved = match jeeves_model::resolve_with(&snapshot, &catalog) {
-            Ok(resolved) => Some(resolved),
+            Ok(resolved) => {
+                tokio::task::spawn_blocking(jeeves_model::tokens::warm_tokenizer);
+                Some(resolved)
+            }
             Err(reason) => {
                 eprintln!("(jeeves) no model configured yet, turn/* unavailable — {reason}");
                 None

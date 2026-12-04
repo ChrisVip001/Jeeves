@@ -165,7 +165,7 @@ impl crate::runtime_engine::RuntimeEngine {
         let mut tools = input.tools.clone();
         for name in input.tools.names() {
             if !step.tools.contains(name) {
-                tools = tools.without(name);
+                tools.remove(name);
             }
         }
         let estimate = jeeves_model::tokens::estimate_text(&input.message)

@@ -20,11 +20,10 @@ pub trait TaskInputHost: TaskHost {
 }
 
 fn invalid(error: impl std::fmt::Display) -> ErrorObject {
-    ErrorObject {
-        code: codes::INVALID_PARAMS,
-        message: format!("Task input rejected: {error}"),
-        data: None,
-    }
+    ErrorObject::new(
+        codes::INVALID_PARAMS,
+        format!("Task input rejected: {error}"),
+    )
 }
 
 pub fn view(input: InputCondition) -> TaskInputView {
