@@ -675,29 +675,7 @@ async fn tool_ctx() -> jeeves_tool_api::ToolCtx {
         .await
         .expect("open the store");
     let _ = dir.keep();
-    jeeves_tool_api::ToolCtx {
-        on_uncertain: None,
-        resource_lease: None,
-        worktree: None,
-        task_run_id: None,
-        invocation_id: None,
-        edit_checks: None,
-        activate: None,
-        cwd: None,
-        approval: None,
-        jobs: None,
-        computer_use: None,
-        turn_limits: std::sync::Arc::new(jeeves_tool_api::TurnLimits::default()),
-        session_id: "test".to_string(),
-        facts: jeeves_state::Facts::new(pool.clone()),
-        episodes: jeeves_state::Episodes::new(pool.clone()),
-        chat: jeeves_state::Chat::new(pool.clone()),
-        home: std::path::PathBuf::from(".jeeves"),
-        on_delta: None,
-        tenant_memory: false,
-        delegation_tools: None,
-        web_receipt: None,
-    }
+    jeeves_tool_api::ToolCtx::fixture(pool, std::path::PathBuf::from(".jeeves"), "test")
 }
 
 #[tokio::test]

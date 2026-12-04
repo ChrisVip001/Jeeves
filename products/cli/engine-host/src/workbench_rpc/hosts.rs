@@ -1,38 +1,21 @@
-//! Edge hosts under `jeeves_engine_host::workbench::hosts`: devices, the Mac window, executors and the task browser.
+//! Paired-device and desktop RPC.
 use super::*;
-use jeeves_engine_host::host::EventOutlet;
 
 pub(super) async fn route(
     server: &Server,
     method: &str,
     params: Option<&Value>,
-    _request_id: &RequestId,
-    _sink: &dyn EventOutlet,
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
         methods::DEVICE_PAIR => respond(
-            jeeves_engine_host::workbench::hosts::devices::pair(
-                &server.sessions.push,
-                parse(params, method)?,
-            )
-            .await?,
+            crate::hosts::devices::pair(&server.sessions.push, parse(params, method)?).await?,
         ),
         methods::DEVICE_REVOKE => respond(
-            jeeves_engine_host::workbench::hosts::devices::revoke(
-                &server.sessions.push,
-                parse(params, method)?,
-            )
-            .await?,
+            crate::hosts::devices::revoke(&server.sessions.push, parse(params, method)?).await?,
         ),
-        methods::DEVICE_LIST => {
-            respond(jeeves_engine_host::workbench::hosts::devices::list(&server.engine.pool).await?)
-        }
+        methods::DEVICE_LIST => respond(crate::hosts::devices::list(&server.engine.pool).await?),
         methods::DEVICE_REPORT => respond(
-            jeeves_engine_host::workbench::hosts::devices::report(
-                &server.engine.pool,
-                parse(params, method)?,
-            )
-            .await?,
+            crate::hosts::devices::report(&server.engine.pool, parse(params, method)?).await?,
         ),
         methods::DESKTOP_STATUS => respond(
             server

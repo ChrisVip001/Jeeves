@@ -1,5 +1,5 @@
 //! Wire conversions shared by the route files.
-use jeeves_engine_host::workbench::narrow;
+use crate::narrow;
 use jeeves_protocol::MessageRole;
 
 pub(super) fn to_fact(row: jeeves_state::FactRow) -> jeeves_protocol::Fact {
@@ -52,14 +52,7 @@ pub(super) fn to_message(row: jeeves_state::MessageRow) -> Option<jeeves_protoco
         },
         task_id: row.task_id,
         receipt_status: row.receipt_status,
-        #[cfg(feature = "assistant")]
-        approval_decisions: jeeves_assistant::completion_delivery::approval_decisions(
-            row.approval_decisions,
-        ),
-        #[cfg(not(feature = "assistant"))]
-        approval_decisions: jeeves_engine_host::workbench::headless::approval_decisions(
-            row.approval_decisions,
-        ),
+        approval_decisions: crate::headless::approval_decisions(row.approval_decisions),
         role,
         content: row.content,
         at: iso(row.at),
@@ -70,16 +63,7 @@ pub(super) fn to_message(row: jeeves_state::MessageRow) -> Option<jeeves_protoco
     })
 }
 
-/// SQLite's `datetime('now')` → the ISO 8601 the protocol wants.
-///
-/// The db stores `2026-09-19 16:46:49`: UTC, but without a timezone marker and not ISO's `T`
-/// separator. When a browser gets it, `new Date("2026-09-19 16:46:49")` is treated as **local time** —
-/// in UTC+8 a full 8-hour shift. So `Z` is appended at this outlet, making it an unambiguous instant.
-/// **The conversion happens only here**: what is stored stays untouched; everything going out is ISO.
-///
-/// `datetime('now')` is itself UTC, so appending `Z` is correct, not a guess.
-///
-/// Unrecognizable input is returned as-is — only a formatting layer; it must not be able to make the whole method error out.
+/// Convert SQLite UTC timestamps to RFC 3339, preserving unrecognized values.
 pub(super) fn iso(at: String) -> String {
     chrono::NaiveDateTime::parse_from_str(&at, "%Y-%m-%d %H:%M:%S")
         .map(|naive| {

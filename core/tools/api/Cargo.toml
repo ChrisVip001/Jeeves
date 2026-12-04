@@ -11,7 +11,11 @@ name = "jeeves_tool_api"
 path = "src/lib.rs"
 doctest = false
 
+[features]
+test-support = ["dep:sqlx"]
+
 [dependencies]
+sqlx = { workspace = true, optional = true }
 anyhow.workspace = true
 jeeves-kernel.workspace = true
 jeeves-protocol.workspace = true

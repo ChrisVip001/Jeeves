@@ -18,28 +18,16 @@ assistant = ["dep:jeeves-assistant"]
 [dependencies]
 jeeves-runtime.workspace = true
 anyhow.workspace = true
-base64 = "0.22"
-cap-fs-ext = "4.0.3"
-cap-std = "4.0.3"
-chrono = { workspace = true, features = ["serde"] }
-chrono-tz = "=0.10.4"
-futures-util.workspace = true
-iana-time-zone = "0.1"
 jeeves-engine-host.workspace = true
 jeeves-assistant = { workspace = true, optional = true }
 jeeves-config.workspace = true
-jeeves-mcp.workspace = true
-jeeves-memory.workspace = true
 jeeves-protocol.workspace = true
 jeeves-state.workspace = true
-reqwest.workspace = true
-ring = "0.17"
-serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
-sqlx.workspace = true
-tempfile.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

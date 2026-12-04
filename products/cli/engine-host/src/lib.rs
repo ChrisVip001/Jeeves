@@ -37,6 +37,7 @@ pub mod wake {
 }
 #[cfg(test)]
 mod connector_wait_tests;
+pub mod workbench_rpc;
 mod workbench_types;
 mod worker_host;
 
@@ -90,8 +91,7 @@ pub mod task_worktree_tests;
 #[cfg(test)]
 pub mod todo_tests;
 
-/// The workbench host's public surface. Everything an embedding crate may use is listed here;
-/// a module or item not named below is private to `jeeves-engine-host`.
+/// Workbench types and operations for embedding the engine host.
 pub mod workbench {
     pub use crate::{
         ActiveTurn, BuiltinTools, EventSink, FollowUp, Frame, MAIN_SESSION, Server,

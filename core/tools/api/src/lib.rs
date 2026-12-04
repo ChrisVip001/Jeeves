@@ -102,6 +102,36 @@ pub struct ToolCtx {
     pub delegation_tools: Option<Arc<std::collections::BTreeSet<String>>>,
 }
 
+#[cfg(feature = "test-support")]
+impl ToolCtx {
+    /// A tool context backed by the supplied stores with no optional host capabilities.
+    pub fn fixture(pool: sqlx::SqlitePool, home: PathBuf, session: &str) -> Self {
+        Self {
+            on_uncertain: None,
+            resource_lease: None,
+            worktree: None,
+            task_run_id: None,
+            invocation_id: None,
+            edit_checks: None,
+            activate: None,
+            cwd: None,
+            approval: None,
+            jobs: None,
+            computer_use: None,
+            turn_limits: Arc::default(),
+            session_id: session.to_string(),
+            facts: jeeves_state::Facts::new(pool.clone()),
+            episodes: jeeves_state::Episodes::new(pool.clone()),
+            chat: jeeves_state::Chat::new(pool),
+            home,
+            on_delta: None,
+            tenant_memory: false,
+            delegation_tools: None,
+            web_receipt: None,
+        }
+    }
+}
+
 /// One chunk of live tool output. `Fn` and not a stream: the consumer is a notification sink
 /// (SSE) that must not block the tool, and backpressure on a human's screen is meaningless.
 pub type DeltaSink = Arc<dyn Fn(&str) + Send + Sync>;

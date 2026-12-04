@@ -96,29 +96,7 @@ async fn ctx() -> ToolCtx {
     signed_in(&home);
     let pool = jeeves_state::open(&home.join("state.db")).await.unwrap();
     let _ = dir.keep();
-    ToolCtx {
-        on_uncertain: None,
-        resource_lease: None,
-        worktree: None,
-        task_run_id: None,
-        invocation_id: None,
-        edit_checks: None,
-        activate: None,
-        cwd: None,
-        approval: None,
-        jobs: None,
-        computer_use: None,
-        turn_limits: Arc::new(jeeves_tools::TurnLimits::default()),
-        session_id: "test".into(),
-        facts: jeeves_state::Facts::new(pool.clone()),
-        episodes: jeeves_state::Episodes::new(pool.clone()),
-        chat: jeeves_state::Chat::new(pool),
-        home,
-        on_delta: None,
-        tenant_memory: false,
-        delegation_tools: None,
-        web_receipt: None,
-    }
+    ToolCtx::fixture(pool, home, "test")
 }
 
 struct Yes;

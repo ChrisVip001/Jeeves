@@ -1,12 +1,10 @@
 //! Settings, model profiles, routing tiers, usage and the model catalog.
 use super::*;
-use jeeves_engine_host::host::EventOutlet;
 
 pub(super) async fn route(
     server: &Server,
     method: &str,
     params: Option<&Value>,
-    _request_id: &RequestId,
     sink: &dyn EventOutlet,
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
@@ -33,23 +31,14 @@ pub(super) async fn route(
                 ));
             }
             let _: ModelProfilesParams = ModelProfilesParams;
-            respond(jeeves_engine_host::workbench::models::model_profiles(
-                &server.host,
-            ))
+            respond(crate::models::model_profiles(&server.host))
         }
 
         methods::MODEL_SAVE => {
             let p: ModelSaveParams = parse(params, method)?;
-            match jeeves_engine_host::workbench::models::model_save(
-                &server.sessions,
-                &server.host,
-                p,
-            ) {
+            match crate::models::model_save(&server.sessions, &server.host, p) {
                 Ok(response) => {
-                    jeeves_engine_host::workbench::task::dispatch::kick(
-                        server.clone(),
-                        sink.clone_box(),
-                    );
+                    crate::task::dispatch::kick(server.clone(), sink.clone_box());
                     respond(response)
                 }
                 Err(message) => Err(ErrorObject::new(codes::INVALID_PARAMS, message)),
@@ -59,12 +48,7 @@ pub(super) async fn route(
         methods::MODEL_REMOVE => {
             let p: ModelRemoveParams = parse(params, method)?;
             respond(
-                jeeves_engine_host::workbench::models::model_remove(
-                    &server.sessions,
-                    &server.host,
-                    p,
-                )
-                .map_err(internal)?,
+                crate::models::model_remove(&server.sessions, &server.host, p).map_err(internal)?,
             )
         }
 
@@ -77,14 +61,12 @@ pub(super) async fn route(
                     format!("{method} takes no parameters"),
                 ));
             }
-            respond(jeeves_engine_host::workbench::models::model_routes(
-                &server.host,
-            ))
+            respond(crate::models::model_routes(&server.host))
         }
 
         methods::MODEL_ROUTES_SAVE => {
             let p: ModelRoutesSaveParams = parse(params, method)?;
-            match jeeves_engine_host::workbench::models::model_routes_save(&server.host, p) {
+            match crate::models::model_routes_save(&server.host, p) {
                 Ok(response) => respond(response),
                 Err(message) => Err(ErrorObject::new(codes::INVALID_PARAMS, message)),
             }
@@ -92,7 +74,7 @@ pub(super) async fn route(
 
         methods::USAGE_SUMMARY => {
             let p: UsageSummaryParams = parse(params, method)?;
-            respond(jeeves_engine_host::workbench::models::usage_summary(&server.engine, p).await)
+            respond(crate::models::usage_summary(&server.engine, p).await)
         }
 
         methods::MODEL_LIST => {

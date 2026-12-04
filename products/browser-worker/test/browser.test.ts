@@ -96,7 +96,7 @@ test(
       }
       res.setHeader("Content-Type", "text/html");
       res.end(
-        `<body><h1>Fixture</h1><label>Name<input placeholder="Name"></label><input type="password" aria-label="Password"><input autocomplete="one-time-code" aria-label="OTP"><button onclick="location.href='/saved'">Save</button><a href="http://169.254.169.254/">Blocked</a><button onclick="setTimeout(()=>document.body.append(' changed'),150)">Change later</button><input type="file" id="image" style="position:absolute;top:100px;left:8px"></body>`,
+        `<body><h1>Fixture</h1><label>Name<input placeholder="Name"></label><input type="password" aria-label="Password"><input autocomplete="one-time-code" aria-label="OTP"><button onclick="location.href='/saved'">Save</button><a href="http://169.254.169.254/">Blocked</a><button onclick="window.addEventListener('fixture-update',()=>document.body.append(' changed'),{once:true})">Change later</button><input type="file" id="image" style="position:absolute;top:100px;left:8px"></body>`,
       );
     });
     await new Promise<void>((resolve) =>
@@ -176,7 +176,8 @@ test(
         expectedName: later.name,
       });
       await observe();
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      const fixturePage = (browser as unknown as { page: Page }).page;
+      await fixturePage.evaluate(() => window.dispatchEvent(new Event("fixture-update")));
       await assert.rejects(act({ kind: "scroll", text: "down" }), /changed/);
       await observe();
       await assert.rejects(
@@ -193,10 +194,9 @@ test(
         browser.command({ kind: "observe" }),
         /human|person/,
       );
-      const humanPage = (browser as unknown as { page: Page }).page;
-      await humanPage.getByPlaceholder("Name").fill("Human fixture edit");
+      await fixturePage.getByPlaceholder("Name").fill("Human fixture edit");
       assert.equal(
-        await humanPage.getByPlaceholder("Name").inputValue(),
+        await fixturePage.getByPlaceholder("Name").inputValue(),
         "Human fixture edit",
       );
       const humanFrame = await browser.command({ kind: "frame" });
@@ -216,7 +216,7 @@ test(
       };
       await browser.command(upload);
       await assert.rejects(browser.command(upload), /refresh/i);
-      const attached = await humanPage.locator("#image").evaluate(
+      const attached = await fixturePage.locator("#image").evaluate(
         async (element: HTMLInputElement) => Array.from(new Uint8Array(await element.files![0].arrayBuffer())),
       );
       assert.deepEqual(attached, [...Buffer.from(upload.input.data, "base64")]);

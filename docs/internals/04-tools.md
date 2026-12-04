@@ -28,10 +28,10 @@ Gated tools:
 
 | Tool | Gate | Absent means |
 |---|---|---|
-| `run_command` | `JEEVES_EXEC` | No command can run |
-| `job` | `JEEVES_EXEC` | Background jobs cannot be inspected (`action` = output / list / kill) |
-| `write_file`, `edit`, `apply_patch` | `JEEVES_WRITE` | No file can be changed |
-| `delegate_task` | `JEEVES_DELEGATE` | No subagents |
+| `run_command` | `runtime.exec_enabled` | No command can run |
+| `job` | `runtime.exec_enabled` | Background jobs cannot be inspected (`action` = output / list / kill) |
+| `write_file`, `edit`, `apply_patch` | `runtime.write_enabled` | No file can be changed |
+| `delegate_task` | `runtime.delegate_enabled` | No subagents |
 | `browser_observe`, `browser_act`, `browser_batch` | Browser runtime installed (`JEEVES_BROWSER_RUNTIME`) and available | No task browser |
 | `computer_observe`, `computer_act` | macOS window helper installed (`JEEVES_DESKTOP_HELPER`); a window must be selected before each call | No desktop window; the person selects one from the task card |
 
@@ -78,19 +78,8 @@ browser and MCP tools are exclusive. When an execution policy is installed, ever
 
 ## Per-turn assembly
 
-At startup `builtin_tools()` registers everything with `exec_enabled`, `write_enabled` and `delegate_enabled` forced on;
-`delegate_task` and `todo_write` are registered in `Server` construction. Each turn then calls `enabled_tools(&tools, &settings)`,
-which removes the tools whose switch is off in the **current** settings:
-
-| Switch | Removes |
-|---|---|
-| `exec_enabled` | `run_command`, `job` |
-| `write_enabled` | `write_file`, `edit`, `apply_patch` |
-| `delegate_enabled` | `delegate_task` |
-
-The switches come from `JEEVES_EXEC` / `JEEVES_WRITE` / `JEEVES_DELEGATE` or from `settings.json` (patched through `config/write`);
-they are read at turn start, so a change applies to the next turn without a restart. A tool that is off is not in the
-table at all; it is not "registered, then refused". The prompt tells the model what is missing
+The host assembles tools at startup. At turn start `enabled_tools` filters the registry using the switches listed above. See [configuration](../configuration.md) for profile defaults and saved overrides.
+The prompt tells the model what is missing
 (`capability_note`, [06](06-app-server.md)) so it does not mistake a missing tool for one it has not found.
 
 After the switches, the turn's table gets the per-session activation set ([Deferred loading](#deferred-loading)), the

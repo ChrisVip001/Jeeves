@@ -18,6 +18,7 @@ jeeves-verify.workspace = true
 jeeves-protocol.workspace = true
 
 [dev-dependencies]
+jeeves-tools = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 
 [lints]

@@ -1,8 +1,6 @@
 //! Thin JSON-RPC host for the engine workbench.
 //!
-//! The Runtime owns stdio framing, the advisory state lock and per-domain RPC routes. Generic
-//! host state lives in `jeeves-engine-host`; optional assistant product behavior lives in
-//! `jeeves-assistant`; `jeeves-protocol` is the only wire contract.
+//! Frames stdio requests and selects the assistant extension for the shared workbench router.
 
 pub mod lock;
 pub mod rpc;

@@ -72,7 +72,7 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 | [capabilities/personal-ops/channels/src/](../capabilities/personal-ops/channels/src) | `jeeves-channels`：飞书、Telegram 适配器，经 `jeeves-client` 驱动 Runtime。 |
 | [products/browser-worker/](../products/browser-worker) | 由 Runtime 启动和管理的任务浏览器执行器。 |
 
-`products/cli/app-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 重导出 `jeeves_state::lock` 中 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余由相应的 Core、执行或适配 crate 提供；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
+JSON-RPC 宿主通过共享工作台路由访问引擎，产品扩展由宿主选择。各模块职责见[服务端目录布局](internals/06-app-server.zh.md#目录布局)。
 
 ## 与目标架构的差距
 
@@ -132,7 +132,7 @@ engine-host          → coding, computer-use, config, connectors, context, deep
 engine-local         → config, deep-research (optional), exec-autonomous (optional), harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), model (optional), runtime (optional), state, tools (optional), verify (optional)
 reconciliation-agent → config, exec-autonomous, exec-hybrid, exec-workflow, kernel, model, reconciliation, runtime
 assistant            → config, connectors, deep-research, engine-host, engine-local, exec-autonomous, exec-hybrid, exec-workflow, kernel, loop, mcp, memory, model, personal-ops, protocol, runtime, state, tools, verify, workspace
-app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, runtime, state
+app-server           → assistant (optional), config, engine-host, protocol, runtime, state
 eval-runner          → app-server, config, eval, model, protocol, state, tools
 cli                  → app-server, client, config, connectors, engine-local, eval-runner, mcp, memory, model, ops, personal-ops, protocol, state, tools, workspace
 ```

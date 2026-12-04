@@ -348,8 +348,7 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 
 `runtime.write_enabled=true` 会注册三个工具：`write_file`（整文件写入，覆盖原内容）、`edit`
 （一次精确匹配替换 —— `old_string` 必须在文件里恰好出现一次，0 次或多次都会被
-拒绝，返回里带变更 hunk）和 `apply_patch`（多文件多处修改，要么全成要么全不写）。终端与裸 `jeeves app-server` 默认关；**驾驶舱默认开**，因为
-那里有人能看着、也能审批（显式设了 `runtime.write_enabled` / `runtime.approval` 就听人的）。
+拒绝，返回里带变更 hunk）和 `apply_patch`（多文件多处修改，要么全成要么全不写）。终端与单独启动的 `jeeves app-server` 默认关闭写入。交互式工作台启动子进程时开启写入并逐次请求审批。已保存的设置优先于这些启动值。
 
 驾驶舱通过文件夹选择器设置工作目录。文件工具须先绑定工作目录；普通会话还能写入显式配置的额外根。托管代码任务只在自己的 worktree 内写入。进程目录与 Jeeves home 都不会被自动选中。
 范围外的写入在审批之前就被硬拒。内容必须是 UTF-8 文本

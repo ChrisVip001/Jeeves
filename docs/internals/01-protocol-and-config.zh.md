@@ -51,7 +51,7 @@ v2.rs 类型 ──(cargo test，被忽略的测试)──> TS + JSON Schema + �
 1. 在 `methods` 里加常量，在 `v2.rs` 里加 `*Params` / `*Response` 类型。
 2. 把新类型名加进 `protocol_types!`。
 3. 运行 `just write-app-server-schema` 并提交产物。
-4. 在 app-server `rpc/` 下对应域的路由文件里处理该方法。
+4. 按[RPC 分发](06-app-server.zh.md#分发)将方法接入对应模块。
 5. Rust 客户端（`jeeves-client`）直接用 `methods::*` 常量调用，无需在客户端登记。
 
 ## 1.3 配置：环境变量优先，一层覆盖

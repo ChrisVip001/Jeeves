@@ -662,7 +662,18 @@ pub fn resolve(settings: &Settings) -> Result<Resolved, String> {
 /// give **actionable** guidance: where to get a key, which line to add to which file,
 /// and which providers exist.
 pub fn resolve_with(settings: &Settings, catalog: &catalog::Catalog) -> Result<Resolved, String> {
-    resolve_transport(settings, catalog, false)
+    resolve_transport(settings, catalog, false, || {})
+}
+
+/// Prepare the active model at runtime startup. Once the configuration is valid, the
+/// tokenizer can initialize on a blocking worker while the HTTP client loads trust roots.
+pub fn resolve_at_startup(
+    settings: &Settings,
+    catalog: &catalog::Catalog,
+) -> Result<Resolved, String> {
+    resolve_transport(settings, catalog, false, || {
+        tokio::task::spawn_blocking(tokens::warm_tokenizer);
+    })
 }
 
 /// Image consent names one destination and permits one send. Redirects and retries would
@@ -676,12 +687,13 @@ pub fn resolve_single_attempt(
     settings: &Settings,
     catalog: &catalog::Catalog,
 ) -> Result<Resolved, String> {
-    resolve_transport(settings, catalog, true)
+    resolve_transport(settings, catalog, true, || {})
 }
 fn resolve_transport(
     settings: &Settings,
     catalog: &catalog::Catalog,
     single_destination: bool,
+    on_configured: impl FnOnce(),
 ) -> Result<Resolved, String> {
     let info = catalog.lookup(&settings.provider).ok_or_else(|| {
         format!(
@@ -729,6 +741,7 @@ fn resolve_transport(
     } else {
         settings.llm_retries.max(0) as u32
     };
+    on_configured();
     let http = http_client(timeout).map_err(|e| e.to_string())?;
     let client: Arc<dyn Provider> = match info.wire {
         Wire::Anthropic => Arc::new(

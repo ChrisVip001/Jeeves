@@ -69,9 +69,7 @@ expired.
 ## 7.4 `jeeves-ops`: the HTTP face
 
 `jeeves runtime` runs `jeeves_ops::serve`. The crate is a client of its own `jeeves app-server` child:
-`AppServer::spawn` starts `current_exe() app-server` with the same `JEEVES_HOME` (and defaults `JEEVES_WRITE=1` and
-`JEEVES_APPROVAL=on-request` when unset), correlates requests by id, and broadcasts notifications to subscribers. Errors from the
-app-server are passed back verbatim as the protocol's `ErrorObject`.
+`AppServer::spawn` starts `current_exe() app-server` with the same `JEEVES_HOME` and passes `--interactive` for an interactive session. The client correlates replies by request ID, broadcasts notifications and forwards the server's `ErrorObject` verbatim.
 
 **Startup.** The private Rust Runtime validates its service credential and waits for the engine before binding. It prints `Jeeves Runtime → http://<host>:<port>` and starts the configured Feishu channel. On shutdown it closes SSE and drains active work.
 

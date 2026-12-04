@@ -85,7 +85,7 @@ Cargo, Go and npm use their workspace or module manifests at the repository root
 | [capabilities/personal-ops/channels/src/](../capabilities/personal-ops/channels/src) | `jeeves-channels`: Feishu and Telegram adapters that drive a Runtime through `jeeves-client`. |
 | [products/browser-worker/](../products/browser-worker) | Task browser worker launched and supervised by the Runtime. |
 
-Inside `products/cli/app-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` re-exporting the advisory state lock from `jeeves_state::lock`. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in the corresponding Core, execution, or adapter crates; routes parse protocol params, call those modules and wrap the response without holding business state. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
+The JSON-RPC shell selects the product extension and delegates engine requests to the shared workbench router. See the [server layout](internals/06-app-server.md#layout) for module ownership.
 
 ## Gaps against the target architecture
 
@@ -145,7 +145,7 @@ engine-host          → coding, computer-use, config, connectors, context, deep
 engine-local         → config, deep-research (optional), exec-autonomous (optional), harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), model (optional), runtime (optional), state, tools (optional), verify (optional)
 reconciliation-agent → config, exec-autonomous, exec-hybrid, exec-workflow, kernel, model, reconciliation, runtime
 assistant            → config, connectors, deep-research, engine-host, engine-local, exec-autonomous, exec-hybrid, exec-workflow, kernel, loop, mcp, memory, model, personal-ops, protocol, runtime, state, tools, verify, workspace
-app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, runtime, state
+app-server           → assistant (optional), config, engine-host, protocol, runtime, state
 eval-runner          → app-server, config, eval, model, protocol, state, tools
 cli                  → app-server, client, config, connectors, engine-local, eval-runner, mcp, memory, model, ops, personal-ops, protocol, state, tools, workspace
 ```

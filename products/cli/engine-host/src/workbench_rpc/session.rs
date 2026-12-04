@@ -1,23 +1,59 @@
 //! Conversations: capabilities, permissions, listing, updates and transcript pages.
 use super::*;
-#[cfg(feature = "assistant")]
-use jeeves_assistant::delegation;
-#[cfg(feature = "assistant")]
-use jeeves_assistant::interaction;
-use jeeves_engine_host::host::EventOutlet;
-#[cfg(not(feature = "assistant"))]
-use jeeves_engine_host::workbench::headless as interaction;
-#[cfg(not(feature = "assistant"))]
-use jeeves_engine_host::workbench::headless as delegation;
+
+const SUPPORTED_FEATURES: &[&str] = &[
+    "streaming",
+    "images",
+    "approval",
+    "attachments",
+    "tasks",
+    "memory",
+    "tools",
+];
+
+fn negotiate(features: Vec<String>) -> (Vec<String>, Vec<String>) {
+    features
+        .into_iter()
+        .partition(|feature| SUPPORTED_FEATURES.contains(&feature.as_str()))
+}
+
+async fn session_summary(
+    server: &Server,
+    id: &str,
+) -> Result<jeeves_protocol::SessionSummary, ErrorObject> {
+    server
+        .engine
+        .chat
+        .session(id)
+        .await
+        .map_err(internal)?
+        .map(to_session)
+        .ok_or_else(|| no_such_session(id))
+}
 
 pub(super) async fn route(
     server: &Server,
     method: &str,
     params: Option<&Value>,
-    _request_id: &RequestId,
     sink: &dyn EventOutlet,
+    extension: &dyn ConversationExtension,
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
+        methods::SESSION_CAPABILITIES => {
+            let p: SessionCapabilitiesParams = parse(params, method)?;
+            if let Some(version) = p.protocol_version {
+                jeeves_protocol::check_protocol_version(
+                    version,
+                    jeeves_protocol::PROTOCOL_VERSION,
+                )?;
+            }
+            let (accepted, unsupported) = negotiate(p.features);
+            respond(SessionCapabilitiesResponse {
+                protocol_version: jeeves_protocol::PROTOCOL_VERSION,
+                accepted,
+                unsupported,
+            })
+        }
         methods::SESSION_PERMISSION_GET => {
             let p: jeeves_protocol::SessionPermissionGetParams = parse(params, method)?;
             respond(server.permission_view(&p.session_id).await?)
@@ -34,23 +70,19 @@ pub(super) async fn route(
                 .as_deref()
                 .and_then(|c| c.parse::<usize>().ok())
                 .unwrap_or(0);
-            let all: Vec<_> = server
+            let main = server
                 .engine
                 .chat
-                .sessions()
+                .session(extension.main_session_id())
                 .await
-                .map_err(internal)?
+                .map_err(internal)?;
+            let next = (offset == 0 && limit == 0 && main.is_some()).then(|| "0".into());
+            let data = main
                 .into_iter()
-                .filter(|session| session.id == interaction::MAIN_SESSION)
-                .collect();
-            let data: Vec<_> = all
-                .iter()
                 .skip(offset)
                 .take(limit)
-                .cloned()
                 .map(to_session)
                 .collect();
-            let next = (offset + limit < all.len()).then(|| (offset + limit).to_string());
             respond(SessionListResponse {
                 data,
                 next_cursor: next,
@@ -58,22 +90,13 @@ pub(super) async fn route(
         }
         methods::SESSION_GET => {
             let p: SessionGetParams = parse(params, method)?;
-            let row = server
-                .engine
-                .chat
-                .session(&p.session_id)
-                .await
-                .map_err(internal)?;
-            match row {
-                Some(row) => respond(SessionGetResponse {
-                    session: to_session(row),
-                }),
-                None => Err(no_such_session(&p.session_id)),
-            }
+            respond(SessionGetResponse {
+                session: session_summary(server, &p.session_id).await?,
+            })
         }
         methods::SESSION_UPDATE => {
             let p: SessionUpdateParams = parse(params, method)?;
-            interaction::require_main(Some(&p.session_id))?;
+            extension.require_main(Some(&p.session_id))?;
             let cwd = match p.cwd.as_deref() {
                 None => None,
                 Some(text) if text.trim().is_empty() => Some(String::new()),
@@ -85,18 +108,9 @@ pub(super) async fn route(
                 .update_session(&p.session_id, p.title.as_deref(), cwd.as_deref())
                 .await
                 .map_err(internal)?;
-            match server
-                .engine
-                .chat
-                .session(&p.session_id)
-                .await
-                .map_err(internal)?
-            {
-                Some(row) => respond(SessionUpdateResponse {
-                    session: to_session(row),
-                }),
-                None => Err(no_such_session(&p.session_id)),
-            }
+            respond(SessionUpdateResponse {
+                session: session_summary(server, &p.session_id).await?,
+            })
         }
         methods::SESSION_MESSAGES => {
             let p: SessionMessagesParams = parse(params, method)?;
@@ -121,8 +135,7 @@ pub(super) async fn route(
                 .then(|| rows.last().map(|row| row.id.to_string()))
                 .flatten();
             let active_inputs = if task_session && p.cursor.is_none() {
-                jeeves_engine_host::workbench::task::dispatch::active_inputs(server, &p.session_id)
-                    .await?
+                crate::task::dispatch::active_inputs(server, &p.session_id).await?
             } else {
                 None
             };
@@ -131,7 +144,7 @@ pub(super) async fn route(
                 for message in &mut data {
                     if message.role == MessageRole::User {
                         message.content =
-                            delegation::visible_instruction(&message.content).to_owned();
+                            extension.visible_instruction(&message.content).to_owned();
                     }
                 }
             }
@@ -142,8 +155,29 @@ pub(super) async fn route(
             })
         }
 
-        methods::SESSION_MAIN => respond(interaction::main_session(server, sink).await?),
+        methods::SESSION_MAIN => respond(extension.main_session(server, sink).await?),
         _ => return Ok(None),
     }
     .map(Some)
+}
+
+#[cfg(test)]
+mod capabilities_tests {
+    use super::negotiate;
+
+    #[test]
+    fn unknown_features_are_refused_not_silently_ignored() {
+        let (accepted, unsupported) = negotiate(vec![
+            "streaming".into(),
+            "biometrics".into(),
+            "images".into(),
+        ]);
+        assert_eq!(accepted, vec!["streaming", "images"]);
+        assert_eq!(unsupported, vec!["biometrics"]);
+    }
+
+    #[test]
+    fn an_empty_declaration_is_valid() {
+        assert_eq!(negotiate(vec![]), (vec![], vec![]));
+    }
 }

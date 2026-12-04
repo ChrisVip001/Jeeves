@@ -1,46 +1,29 @@
-//! JSON-RPC outlet: one request in, one response or notification stream out.
-//!
-//! Each domain under `rpc/` is a thin route file: parse `*Params` → call the owning module → wrap
-//! into `*Response`. A route never holds business state; the turn is the one path that sends its own
-//! response, because its notification ordering belongs to the turn.
-use jeeves_engine_host::host::EventOutlet;
-mod approvals;
-mod config;
-mod connectors;
-mod executors;
-mod handshake;
-mod hosts;
-mod maintenance;
-mod memory;
-mod memory_admin;
-mod notices;
+//! Compose the shared workbench RPC with this build's assistant entry points.
+#[cfg(feature = "assistant")]
+use jeeves_assistant::{DefaultAssistant as Product, interaction};
+use jeeves_engine_host::{EventSink, Server, host::EventOutlet, workbench_rpc};
+#[cfg(not(feature = "assistant"))]
+use jeeves_engine_host::{NoopAssistant as Product, headless as interaction};
+use jeeves_protocol::errors::internal;
+use jeeves_protocol::{
+    ErrorObject, JsonRpcRequest, RequestId, codes, methods, parse_params as parse,
+};
+use jeeves_runtime::rpc::Outcome;
+use serde_json::Value;
+use workbench_rpc::respond;
 #[cfg(feature = "assistant")]
 mod responsibility;
-mod session;
-mod support;
-mod tasks;
-mod turns;
-mod wire;
-
-use jeeves_engine_host::workbench::{self, EventSink, Server};
-use jeeves_protocol::{ErrorObject, JsonRpcRequest, RequestId, codes};
-use serde_json::Value;
-
-use support::*;
-use wire::*;
 
 /// Handle one request. **A response is always sent out**: business errors go through JSON-RPC's
 /// error object; they neither exit the process nor leave the client waiting until timeout.
 pub async fn handle(server: &Server, request: JsonRpcRequest, sink: EventSink) {
-    let id = request.id.clone();
+    let id = request.id;
     let route = dispatch(server, &request.method, request.params.as_ref(), &id, &sink);
     if let Some(message) = jeeves_runtime::rpc::respond(id.clone(), route).await {
         sink.response(message);
     }
 }
 
-/// Every domain route claims its own methods; the first claim answers. What no route claims
-/// reaches the memory center's own outlet, then the method-not-found error.
 async fn dispatch(
     server: &Server,
     method: &str,
@@ -48,93 +31,57 @@ async fn dispatch(
     request_id: &RequestId,
     sink: &dyn EventOutlet,
 ) -> Result<Outcome, ErrorObject> {
-    let domain = method.split_once('/').map(|(domain, _)| domain);
-    let capability = match domain {
-        Some("browser" | "desktop") => Some("computer-use"),
-        Some("responsibility" | "schedule") => Some("personal-ops"),
-        Some("connector")
-            if method.starts_with("connector/settings")
-                || method == jeeves_protocol::methods::CONNECTOR_OAUTH_START =>
-        {
-            Some("personal-ops")
+    if let Some(outcome) =
+        workbench_rpc::route(server, method, params, request_id, sink, &Product).await?
+    {
+        return Ok(outcome);
+    }
+    match method {
+        methods::INTERACTION_START => {
+            let p: jeeves_protocol::InteractionStartParams = parse(params, method)?;
+            interaction::start(server, p, request_id.clone(), sink).await?;
+            Ok(Outcome::SelfSent)
         }
-        _ => None,
-    };
-    let needs_network = domain == Some("browser")
-        || method == jeeves_protocol::methods::CONNECTOR_OAUTH_START
-        || method == jeeves_protocol::methods::CAPABILITY_PROBE;
-    if capability.is_some() || needs_network {
-        server.host.settings.read(|settings| {
-            if let Some(id) = capability
-                && !settings.has_capability(id)
-            {
-                return Err(ErrorObject::new(
-                    codes::METHOD_NOT_FOUND,
-                    format!("{method} requires capability {id}"),
-                ));
+        methods::SCHEDULE_ACKNOWLEDGE => {
+            let p: jeeves_protocol::ScheduleNameParams = parse(params, method)?;
+            let acknowledged = crate::acknowledge_schedule(server, &p.name)
+                .await
+                .map_err(internal)?;
+            respond(jeeves_protocol::ScheduleAcknowledgeResponse { acknowledged })
+        }
+        methods::SCHEDULE_HISTORY => {
+            let p: jeeves_protocol::ScheduleNameParams = parse(params, method)?;
+            let rows = jeeves_state::schedule_completions::history(
+                &server.home().join("state.db"),
+                &p.name,
+            )
+            .await
+            .map_err(internal)?;
+            respond(jeeves_protocol::ScheduleHistoryResponse {
+                entries: rows
+                    .into_iter()
+                    .map(|row| jeeves_protocol::ScheduleHistoryEntry {
+                        kind: row.kind,
+                        occurrence: row.occurrence,
+                        status: row.status,
+                        detail: row.detail,
+                        duplicates: row.duplicates,
+                    })
+                    .collect(),
+            })
+        }
+        _ => {
+            #[cfg(feature = "assistant")]
+            if let Some(result) = responsibility::route(server, method, params).await? {
+                return Ok(result);
             }
-            if needs_network && !settings.permits_network() {
-                return Err(ErrorObject::new(
-                    codes::INVALID_PARAMS,
-                    format!("{method} requires network permission"),
-                ));
-            }
-            Ok(())
-        })?;
-    }
-    macro_rules! routes {
-        ($($domain:ident),* $(,)?) => {
-            $(
-                if let Some(outcome) =
-                    $domain::route(server, method, params, request_id, sink).await?
-                {
-                    return Ok(outcome);
-                }
-            )*
-        };
-    }
-    #[cfg(feature = "assistant")]
-    routes!(
-        approvals,
-        config,
-        connectors,
-        executors,
-        handshake,
-        hosts,
-        maintenance,
-        memory,
-        memory_admin,
-        notices,
-        responsibility,
-        session,
-        tasks,
-        turns
-    );
-    #[cfg(not(feature = "assistant"))]
-    routes!(
-        approvals,
-        config,
-        connectors,
-        executors,
-        handshake,
-        hosts,
-        maintenance,
-        memory,
-        memory_admin,
-        notices,
-        session,
-        tasks,
-        turns
-    );
-    match workbench::memory_center::handle(server, method, params).await {
-        Some(result) => result.map(Outcome::Value),
-        None => Err(ErrorObject::new(
-            codes::METHOD_NOT_FOUND,
-            format!("unknown method '{method}'"),
-        )),
+            Err(ErrorObject::new(
+                codes::METHOD_NOT_FOUND,
+                format!("unknown method '{method}'"),
+            ))
+        }
     }
 }
 
 #[cfg(test)]
-#[path = "dispatch_tests.rs"]
 mod dispatch_tests;

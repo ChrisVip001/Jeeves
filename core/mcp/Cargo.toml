@@ -27,5 +27,8 @@ sha2.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 
+[dev-dependencies]
+jeeves-tool-api = { workspace = true, features = ["test-support"] }
+
 [lints]
 workspace = true

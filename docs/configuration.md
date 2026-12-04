@@ -343,7 +343,7 @@ and the context keeps the head and tail — **complete lines only** — plus
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `runtime.exec_enabled` | `0` | enable the `run_command` tool (off = the model never sees it). A switch saved with `config/write` overrides the variable and applies from the next request |
+| `runtime.exec_enabled` | `0` | enable the `run_command` tool (off = the model never sees it). A switch saved with `config/write` overrides the profile default and applies from the next request |
 | `runtime.write_enabled` | `0` (`1` in the dashboard) | enable the `write_file` / `edit` / `apply_patch` tools (off = the model never sees them). Writable boundary: the chosen workspace, system temporary directories and configured extra roots in ordinary sessions, or the managed task worktree; with no folder chosen nothing can be written |
 | `runtime.delegate_enabled` | `0` | enable the `delegate_task` tool (a subagent gets its own context; it cannot delegate again). Also a Settings switch, same override rule |
 | `runtime.exec_allow` | — | allowlist, comma separated, trailing `*` wildcards (`cargo test,git status,ls *`); a `*` rule covers plain arguments only, never `;`, `&&`, pipes, redirects or `$(...)`. Empty = deny everything |
@@ -388,9 +388,7 @@ hard-deny, the sandbox, or the writable boundary.
 `edit` (one exact-match replacement — `old_string` must appear exactly
 once, 0 or several matches are refused, and the reply carries a change hunk) and
 `apply_patch` (several files and hunks, all or nothing).
-The terminal and a bare `jeeves app-server` keep the conservative off-by-default; the **dashboard
-defaults to on**, because a human is watching and can approve (explicit
-`runtime.write_enabled` / `runtime.approval` environment variables set the default; a switch saved in Settings overrides `runtime.write_enabled`).
+File writes default to off in the terminal and a bare `jeeves app-server`. The interactive dashboard starts its child with writes enabled and on-request approval. Saved Settings override those startup values.
 
 In the dashboard the working directory is a folder-picker button, not a text
 field. File tools require a selected workspace. Ordinary sessions can also write under configured extra roots. A managed coding task stays inside its worktree. Neither the process directory nor Jeeves home is implicitly selected.

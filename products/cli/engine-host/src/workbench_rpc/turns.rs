@@ -1,26 +1,22 @@
 //! Turns: start, interrupt, steer, follow-up and the operations ledger.
 use super::*;
-#[cfg(feature = "assistant")]
-use jeeves_assistant::interaction;
-use jeeves_engine_host::host::EventOutlet;
-#[cfg(not(feature = "assistant"))]
-use jeeves_engine_host::workbench::headless as interaction;
 
 pub(super) async fn route(
     server: &Server,
     method: &str,
     params: Option<&Value>,
-    request_id: &RequestId,
+    id: &RequestId,
     sink: &dyn EventOutlet,
+    extension: &dyn ConversationExtension,
 ) -> Result<Option<Outcome>, ErrorObject> {
     match method {
         methods::TURN_OPERATIONS => {
             let params: jeeves_protocol::TurnOperationsParams = parse(params, method)?;
-            respond(jeeves_engine_host::workbench::turn::operations::inspect(server, &params).await?)
+            respond(crate::turn::operations::inspect(server, &params).await?)
         }
         methods::TURN_RECONCILE => {
             let params: jeeves_protocol::TurnReconcileParams = parse(params, method)?;
-            respond(jeeves_engine_host::workbench::turn::operations::reconcile(server, params).await?)
+            respond(crate::turn::operations::reconcile(server, params).await?)
         }
         methods::TURN_LIST => {
             let p: TurnListParams = parse(params, method)?;
@@ -36,14 +32,9 @@ pub(super) async fn route(
             respond(TurnListResponse { turns })
         }
 
-        methods::INTERACTION_START => {
-            let p: jeeves_protocol::InteractionStartParams = parse(params, method)?;
-            interaction::start(server, p, request_id.clone(), sink).await?;
-            Ok(Outcome::SelfSent)
-        }
         methods::TURN_START => {
             let p: TurnStartParams = parse(params, method)?;
-            interaction::submit_main(server, p, request_id.clone(), sink).await?;
+            extension.submit_main(server, p, id.clone(), sink).await?;
             Ok(Outcome::SelfSent)
         }
 
@@ -64,7 +55,7 @@ pub(super) async fn route(
                     data: None,
                 });
             }
-            let session_id = interaction::require_main(Some(&p.session_id))?.to_string();
+            let session_id = extension.require_main(Some(&p.session_id))?.to_string();
             match server.steer(&session_id, message) {
                 Ok((turn_id, queued)) => {
                     sink.notification(ServerNotification::TurnSteered(TurnSteeredNotification {
@@ -97,19 +88,19 @@ pub(super) async fn route(
                     data: None,
                 });
             }
-            let session_id = interaction::require_main(Some(&p.session_id))?.to_string();
+            let session_id = extension.require_main(Some(&p.session_id))?.to_string();
             match server.follow_up(&session_id, message).await {
-                jeeves_engine_host::workbench::FollowUp::Queued(queued) => {
+                crate::FollowUp::Queued(queued) => {
                     respond(TurnFollowUpResponse { session_id, queued })
                 }
-                jeeves_engine_host::workbench::FollowUp::Idle => Err(ErrorObject {
+                crate::FollowUp::Idle => Err(ErrorObject {
                     code: codes::INVALID_PARAMS,
                     message: format!(
                         "Session {session_id} has no turn running — \"after this turn\" has nothing to wait for; just call turn/start."
                     ),
                     data: None,
                 }),
-                jeeves_engine_host::workbench::FollowUp::Failed(why) => Err(ErrorObject::new(codes::INTERNAL_ERROR, format!("the queue entry was not written to the database: {why}"))),
+                crate::FollowUp::Failed(why) => Err(ErrorObject::new(codes::INTERNAL_ERROR, format!("the queue entry was not written to the database: {why}"))),
             }
         }
         _ => return Ok(None),

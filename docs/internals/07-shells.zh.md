@@ -64,8 +64,7 @@ hook 通过 `sh` 运行，Windows 凭据库无法读回密钥。
 ## 7.4 `jeeves-ops`：HTTP 门面
 
 `jeeves runtime` 运行 `jeeves_ops::serve`。该 crate 是它自己拉起的 `jeeves app-server` 子进程的客户端：
-`AppServer::spawn` 用相同的 `JEEVES_HOME` 启动 `current_exe() app-server`（未设置时默认 `JEEVES_WRITE=1` 和
-`JEEVES_APPROVAL=on-request`），按 id 关联请求，并向订阅者广播通知。app-server 的错误原样作为协议的 `ErrorObject` 返回。
+`AppServer::spawn` 用相同的 `JEEVES_HOME` 启动 `current_exe() app-server`，交互模式传入 `--interactive`，按 id 关联请求，并向订阅者广播通知。app-server 的错误原样作为协议的 `ErrorObject` 返回。
 
 **启动。** Rust Runtime 先核验服务凭据并等待引擎就绪，然后监听私网端口并打印 `Jeeves Runtime → http://<host>:<port>`，之后启动已配置的飞书渠道。停止信号会结束 SSE，再让回合收尾。
 

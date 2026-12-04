@@ -2,21 +2,23 @@
 
 English | [简体中文](06-app-server.zh.md)
 
-`jeeves-app-server` is the thin JSON-RPC host for one `state.db`: it owns stdio framing, the advisory state lock and per-domain routes. The `Server` type and turn assembly live in `jeeves-engine-host` (`products/cli/engine-host/src/workbench_types.rs`); optional product behavior (main conversation, responsibility, scheduler) lives in `jeeves-assistant` behind the `assistant` feature. Clients (CLI, dashboard, chat gateway, desktop) speak the protocol of [01-protocol-and-config](01-protocol-and-config.md); method and notification tables live in [../protocol.md](../protocol.md), variables in [../configuration.md](../configuration.md).
+The CLI, workbench and channels reach the Runtime through the same [JSON-RPC protocol](../protocol.md). The table follows a request through the host.
 
 ## Layout
 
 | Path | Owns |
 |---|---|
-| `products/cli/app-server/src/` | `lib.rs` (re-exports and optional assistant wiring), `lock.rs` (re-export of the advisory `state.db` ownership lock in `jeeves_state::lock`), `stdio.rs` (NDJSON framing), `rpc/` (thin per-domain parse–call–respond routes) |
+| `products/cli/app-server/src/` | stdio framing, response delivery, extension selection, and interaction, responsibility and schedule entry points |
+| `products/cli/engine-host/src/workbench_rpc/` | Profile admission, parameter parsing and domain dispatch shared by the product host and in-process tests |
 | `products/cli/engine-host/src/workbench_types.rs` | `Server` and its `EngineHandles` / `SessionControls` / `HostConfig` slices (`server/context.rs`); boot (`server/runtime.rs`), tool assembly and the event sink |
-| `core/harness/src/` | turn entry, execution and round driver; subagent loop; checkpoint reconciliation and recovery |
+| `execution/autonomous/src/` | Autonomous turn entry, execution and resumption |
+| `core/harness/src/` | Multi-round execution driver and progress tracking |
 | `core/runtime/src/` | jobs and bounded output ring, permissions, approval bridge, ledger writer, project-instruction discovery, waits, task service, resume timing |
 | `products/cli/assistant/src/` | main conversation, document delivery, pending approvals, recurring responsibilities and the scheduler (`assistant` feature, default on) |
 | `core/memory/src/worker.rs` | background memory worker and memory-center views |
 | `core/connectors/src/`, `core/mcp/src/` | connector settings, MCP tool switches and OAuth target resolution |
 
-The deterministic half lives in `core/verify/src/` and `core/harness/src/`: `verify.rs` (acceptance checks), `observe.rs` (what a round did), `plan.rs`, `paths.rs` (the one containment rule shared by write tools and acceptance), plus the pure cron and schedule helpers. That crate holds no `Server` and calls no JSON-RPC, so fact judgments are testable alone.
+The acceptance rules and evidence checks in `core/verify/src/` can be tested independently of the JSON-RPC host.
 
 ## Server and boot
 
@@ -37,13 +39,13 @@ Std locks are held only for a read-modify-write and never across an await. The p
 
 ### Boot order
 
-`open(settings)`: stack the saved `config/write` patch over the environment, `validate()` the result (a bad value refuses to start, naming the variable), `ensure_home`, acquire runtime ownership (`jeeves_state::lock`: a kernel advisory lock beside `state.db` plus an `app-server.lock` PID file; a second runtime on the same database is refused), open the pool, then `Server::boot_owned`. `boot` (no lock) is for embedders and tests that exclusively own their store.
+`open(settings)`: apply the saved `config/write` patch to the boot settings, `validate()` the result (a bad value refuses to start, naming the variable), `ensure_home`, acquire runtime ownership (`jeeves_state::lock`: a kernel advisory lock beside `state.db` plus an `app-server.lock` PID file; a second runtime on the same database is refused), open the pool, then `Server::boot_owned`. `boot` (no lock) is for embedders and tests that exclusively own their store.
 
-`boot_owned`, in dependency order: apply the active model profile, resolve the provider (failure is logged, not fatal), seed default skills, build the tool table, load session policies, attach the mutation gate, build the stores, register `todo_write` and `delegate_task`, run `restore_tasks`, start completion delivery. The memory worker is attached by the process (`attach_memory_worker`, called by the CLI), not by `open`, so evals stay deterministic; without a worker `finalize_turn` consolidates inline.
+`boot_owned` applies the active model profile and resolves the provider while preparing skills, tools, permissions and stores. A provider error is logged and the other services can still start. The host then registers `todo_write` and `delegate_task`, runs `restore_tasks` and starts completion delivery. The memory worker is attached by the process (`attach_memory_worker`, called by the CLI), not by `open`, so evals stay deterministic; without a worker `finalize_turn` consolidates inline.
 
 ### Tool assembly
 
-`builtin_tools` builds every switchable capability once, with `exec`, `write` and `delegate` forced on; each turn then hides what the current settings leave off (`enabled_tools`: `run_command` + `job` for `JEEVES_EXEC`, `write_file` + `edit` + `apply_patch` for `JEEVES_WRITE`, `delegate_task` for `JEEVES_DELEGATE`). Switches are therefore read at turn start and flipping one needs no restart. Also assembled here: web search, browser tools (only when the browser runtime is present), the Feishu connector (registered only with a non-empty allowlist), MCP tools from `mcp.json` (registered exclusive because remote schemas do not prove read-only behavior; an unreachable server leaves one stderr line). `ToolCtx` has one construction site (`tool_ctx`), shared by turns and subagents, so a new field cannot be missed on one path. `delegate_task` receives a copy of the table taken before it is registered: recursion does not exist, rather than being denied.
+At turn start the host filters the registry using the active settings. [Tool assembly](04-tools.md) describes the switches, MCP registration and tools available to subagents.
 
 `resources.rs` is the mutation gate: one mutex shared by all sessions; an effectful tool or a running background job holds it, a second claimant waits 2 s and then gets a text error telling it to inspect progress.
 
@@ -63,7 +65,9 @@ Before the first strategy checkpoint, `start_input_json` identifies the preparat
 
 ## Dispatch
 
-`rpc::handle` always produces a response: `Ok(Value)` becomes a response, `Err` an error, and `Outcome::SelfSent` (turn and interaction methods) means the turn already sent it. Each domain file under `rpc/` claims its own methods; anything unknown is offered to `memory_center::handle` and otherwise answers `METHOD_NOT_FOUND`. The authoritative method list is `jeeves_protocol::methods`; do not copy counts here.
+The shared router checks profile capabilities and network permissions before dispatching by method prefix. The product host handles extension methods such as interaction and scheduling. Unclaimed methods return `METHOD_NOT_FOUND`.
+
+`rpc::handle` sends the resulting value or error to the caller. A turn that has already sent its response returns `Outcome::SelfSent`, so each request gets a single reply.
 
 Conventions worth knowing before editing: storage `i64` is narrowed to protocol `i32` by clamping (`narrow`); list methods page by an opaque cursor computed on raw rows; `session/main` opens the sole public conversation; `turn/interrupt` returns `interrupted: false` for an unknown turn; `approval/respond` returns `accepted: false` when it arrived too late.
 
@@ -131,7 +135,7 @@ tail   = clock (day granularity) · capability gaps · capability-use note · to
 ```
 
 - Nothing that changes per turn goes in `stable`; the clock is day-granular so the prefix does not break hourly. The minute rides on the live ask instead: a fresh turn's user message starts with `[Sent YYYY-MM-DD HH:MM (Weekday), UTC±hh:mm]` (`prompt::sent_stamp`), so "in two hours" and `run_at` can be worked out. Stored history keeps the bare text, and a resumed turn is not re-stamped, so earlier messages never change.
-- The capability note appears only when something is off (`JEEVES_EXEC` / `JEEVES_WRITE`, or no tools at all): without it a model cannot tell "tool absent" from "not found yet". With all switches on it is absent. Stored credential names (never values) are listed when exec is on.
+- The capability note appears only when something is off (`runtime.exec_enabled` / `runtime.write_enabled`, or no tools at all): without it a model cannot tell "tool absent" from "not found yet". With all switches on it is absent. Stored credential names (never values) are listed when exec is on.
 - `SOUL.md` is user-owned. `load_soul` replaces it with the current seed only when it is byte-for-byte a built-in seed (current or legacy); once edited it is never touched. `JEEVES_SOUL_MODE` (`auto`/`thin`/`full`) selects the seed; `auto` gives local providers (`ollama`, `lmstudio`) the full one.
 - The soul seeds, tail sections, planner prompt and engine error wording are written in one language; user content (replies, titles, memory pages, `AGENTS.md`, an edited `SOUL.md`) stays as written.
 
@@ -211,7 +215,7 @@ Invariants: `entries_for_turn` and `payload_text` decode the same rows, so a spi
 
 | To change | Edit |
 |---|---|
-| a method | `jeeves-protocol` v2 types and `methods`, then the matching file under `rpc/`, then `just write-app-server-schema` |
+| a method | Update the v2 types and `methods` in `jeeves-protocol`, wire it through [dispatch](#dispatch), and run `just write-app-server-schema` |
 | the order of a turn | `turn/entry.rs`, `driver.rs`, `finalize.rs`; keep checks before the judge and the response after the notifications |
 | a tool's capability switch | `enabled_tools` and `builtin_tools` in `server/tools.rs` |
 | prompt sections | `turn/prompt.rs` (`stable` must stay byte-stable per session) |

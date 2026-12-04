@@ -1,6 +1,6 @@
 //! Shared result shapes, parsing and wire conversions for the thin route files.
-pub(super) use jeeves_engine_host::workbench::rpc_error::internal;
-use jeeves_engine_host::workbench::turn;
+pub(super) use crate::rpc_error::internal;
+use crate::turn;
 pub(super) use jeeves_protocol::{
     ApprovalLogParams, ApprovalRespondParams, ConfigReadParams, ConfigWriteParams,
     ConfigWriteResponse, ErrorObject, MemoryForgetParams, MemoryForgetResponse,
@@ -13,10 +13,8 @@ pub(super) use jeeves_protocol::{
     SessionUpdateParams, SessionUpdateResponse, SessionViewParams, TaskActionParams,
     TaskCreateParams, TaskGetParams, TurnFollowUpParams, TurnFollowUpResponse, TurnInterruptParams,
     TurnInterruptResponse, TurnListParams, TurnListResponse, TurnStartParams, TurnSteerParams,
-    TurnSteerResponse, TurnSteeredNotification, TurnView, UsageSummaryParams, codes, methods,
+    TurnSteerResponse, TurnSteeredNotification, TurnView, UsageSummaryParams, codes,
 };
-#[cfg(feature = "assistant")]
-pub(super) use jeeves_protocol::{ScheduleListParams, ScheduleRemoveParams, ScheduleSaveParams};
 
 pub(super) use jeeves_runtime::rpc::Outcome;
 
@@ -30,7 +28,7 @@ pub(super) const DEFAULT_TOP_K: u32 = 4;
 pub(super) const DEFAULT_LIMIT: u32 = 50;
 
 /// Wrap a `*Response` into a JSON-RPC response.
-pub(super) fn respond<T: serde::Serialize>(value: T) -> Result<Outcome, ErrorObject> {
+pub fn respond<T: serde::Serialize>(value: T) -> Result<Outcome, ErrorObject> {
     let encoded = serde_json::to_value(value).map_err(internal)?;
     Ok(Outcome::Value(encoded))
 }

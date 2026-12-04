@@ -18,7 +18,7 @@ An Engine **capability pack** supplies versioned task rules and evidence require
 | Tools | `ToolRegistry` and its traits | `core/tools/src/lib.rs`; traits `SubagentRunner`, `ApprovalBroker`, `JobRegistry`, `ExecutionPolicy`, `ResourceCoordinator`, `BrowserHost`; implementations in `core/runtime`, `core/harness` and `products/cli/engine-host` |
 | Skills | `jeeves-memory` skill loader | `<home>/skills/<name>/SKILL.md` for a user skill; `JEEVES_SKILL_DIRS` for bundled packs; `jeeves-memory/src/skills.rs` for the parser |
 | Sessions | `jeeves-state` | `chat_log` and `sessions` tables; a session's `cwd` is also the only writable root |
-| Sandbox | workspace policy and capability switches | `JEEVES_WRITE`, `JEEVES_EXEC`, worktree isolation and `ExecutionPolicy::authorize`; no sandbox means no execution |
+| Sandbox | workspace policy and capability switches | `runtime.write_enabled`, `runtime.exec_enabled`, worktree isolation and `ExecutionPolicy::authorize`; no sandbox means no execution |
 | Storage | `state.db` and checkpoints | `agent_tasks`, `task_runs`, operations, receipts, grants and `checkpoints.rs` for resumable work |
 | Loop | `jeeves-loop` | interruption points, budgets and context projection |
 | Scheduling | `products/cli/assistant/src/scheduler` | a `schedule:` line in SKILL.md or a row in `schedule_jobs`; a claim interrupted before confirmation stays for human review |

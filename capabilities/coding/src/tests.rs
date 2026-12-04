@@ -8,29 +8,7 @@ async fn ctx() -> ToolCtx {
         .await
         .expect("open the store");
     let _ = dir.keep();
-    ToolCtx {
-        on_uncertain: None,
-        resource_lease: None,
-        worktree: None,
-        task_run_id: None,
-        invocation_id: None,
-        edit_checks: None,
-        activate: None,
-        cwd: None,
-        approval: None,
-        jobs: None,
-        computer_use: None,
-        turn_limits: std::sync::Arc::new(jeeves_tools::TurnLimits::default()),
-        session_id: "test".to_string(),
-        facts: jeeves_state::Facts::new(pool.clone()),
-        episodes: jeeves_state::Episodes::new(pool.clone()),
-        chat: jeeves_state::Chat::new(pool.clone()),
-        home,
-        on_delta: None,
-        tenant_memory: false,
-        delegation_tools: None,
-        web_receipt: None,
-    }
+    ToolCtx::fixture(pool, home, "test")
 }
 
 async fn run(registry: &ToolRegistry, ctx: &ToolCtx, name: &str, args: Value) -> String {

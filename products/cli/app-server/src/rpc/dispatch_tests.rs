@@ -1,86 +1,3 @@
-//! Tests for the outlet layer: rows in the db → values in the protocol.
-//!
-//! Only two pure functions are tested (`iso` and `to_message`). The part that really talks to state is
-//! pinched from both ends — inside, the SQL in `state_tests.rs`; outside, the real HTTP round-trips of
-//! `smoke-dashboard.sh`. This layer must never grow a second set of SQL.
-
-use super::{iso, iso_opt, to_message};
-use jeeves_protocol::MessageRole;
-use jeeves_state::MessageRow;
-
-fn row(role: &str, meta: Option<&str>) -> MessageRow {
-    MessageRow {
-        id: 7,
-        source: "fixture".into(),
-        task_id: None,
-        receipt_status: None,
-        approval_decisions: None,
-        role: role.to_string(),
-        content: "hello".to_string(),
-        at: "2026-09-19 16:46:49".to_string(),
-        meta: meta.map(str::to_string),
-    }
-}
-
-#[test]
-fn sqlite_datetime_goes_out_as_iso_8601_utc() {
-    assert_eq!(
-        iso("2026-09-19 16:46:49".to_string()),
-        "2026-09-19T16:46:49Z"
-    );
-    assert_eq!(iso_opt(None), None);
-    assert_eq!(
-        iso_opt(Some("2026-01-02 03:04:05".to_string())),
-        Some("2026-01-02T03:04:05Z".to_string())
-    );
-}
-
-#[test]
-fn iso_passes_through_what_it_cannot_parse() {
-    for weird in ["", "2026-09-19T16:46:49+08:00", "not a time"] {
-        assert_eq!(iso(weird.to_string()), weird);
-    }
-}
-
-#[test]
-fn only_renderable_roles_make_it_into_the_protocol() {
-    assert_eq!(
-        to_message(row("user", None)).expect("user").role,
-        MessageRole::User
-    );
-    assert_eq!(
-        to_message(row("assistant", None)).expect("assistant").role,
-        MessageRole::Assistant
-    );
-    assert!(to_message(row("system", None)).is_none());
-    assert!(to_message(row("", None)).is_none());
-}
-
-#[test]
-fn broken_telemetry_does_not_take_the_message_with_it() {
-    let raw = r#"{"gate":null,"graph":null,"iterations":2,"latencyMs":120,
-                  "tools":[],"model":"qwen","provider":"dashscope"}"#;
-    let meta = to_message(row("assistant", Some(raw)))
-        .expect("assistant")
-        .meta
-        .expect("this telemetry should parse");
-    assert_eq!(meta.model.as_deref(), Some("qwen"));
-    assert_eq!(meta.iterations, 2);
-    assert_eq!(meta.provider.as_deref(), Some("dashscope"));
-
-    let broken = to_message(row("assistant", Some("this is not JSON"))).expect("assistant");
-    assert!(broken.meta.is_none());
-    assert_eq!(broken.content, "hello");
-}
-
-#[test]
-fn id_and_timestamp_survive_the_trip() {
-    let message = to_message(row("user", None)).expect("user");
-    assert_eq!(message.id, 7);
-    assert_eq!(message.at, "2026-09-19T16:46:49Z");
-    assert!(message.meta.is_none());
-}
-
 #[tokio::test]
 async fn human_memory_validity_and_provenance_round_trip() {
     let home = tempfile::tempdir().unwrap();
@@ -259,5 +176,81 @@ async fn profiles_change_the_same_runtime_before_rpc_admission() -> anyhow::Resu
         .is_err()
     );
     assert!(!home.join("state.db").exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn session_list_pages_only_the_main_conversation() -> anyhow::Result<()> {
+    use jeeves_protocol::{RequestId, methods};
+    use serde_json::json;
+
+    let home = tempfile::tempdir()?;
+    let server = crate::Server::boot(
+        jeeves_state::open(&home.path().join("state.db")).await?,
+        jeeves_config::Settings {
+            home: home.path().into(),
+            provider: "test-unconfigured".into(),
+            ..Default::default()
+        },
+    )
+    .await;
+    let (sink, _) = crate::EventSink::channel();
+    for session in ["task-work:a", crate::MAIN_SESSION, "task-work:b"] {
+        server
+            .engine
+            .chat
+            .create_session(session, Some(session), None)
+            .await?;
+    }
+    for (params, ids, next) in [
+        (json!({}), vec![crate::MAIN_SESSION], None),
+        (json!({"limit": 0}), vec![], Some("0")),
+        (json!({"cursor": "1"}), vec![], None),
+        (json!({"cursor": usize::MAX.to_string()}), vec![], None),
+    ] {
+        let outcome = super::dispatch(
+            &server,
+            methods::SESSION_LIST,
+            Some(&params),
+            &RequestId::Number(1),
+            &sink,
+        )
+        .await
+        .map_err(|err| anyhow::anyhow!(err.message))?;
+        let super::Outcome::Value(value) = outcome else {
+            anyhow::bail!("Missing page")
+        };
+        let page: jeeves_protocol::SessionListResponse = serde_json::from_value(value)?;
+        assert_eq!(
+            page.data.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            ids
+        );
+        assert_eq!(page.next_cursor.as_deref(), next);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn reopening_a_partially_initialized_main_session_restores_only_the_missing_policy() -> anyhow::Result<()> {
+    use jeeves_protocol::{PermissionMode, SessionPermissionSetParams};
+
+    let home = tempfile::tempdir()?;
+    let pool = jeeves_state::open(&home.path().join("state.db")).await?;
+    jeeves_state::Chat::new(pool.clone()).create_session(crate::MAIN_SESSION, Some("Custom title"), None).await?;
+    let server = crate::Server::boot(pool, jeeves_config::Settings {
+        home: home.path().into(), provider: "test-unconfigured".into(), ..Default::default()
+    }).await;
+    let (sink, _) = crate::EventSink::channel();
+    let (one, two) = tokio::join!(crate::main_session(&server, &sink), crate::main_session(&server, &sink));
+    assert!(one.is_ok() && two.is_ok());
+    let policy = server.permission_view(crate::MAIN_SESSION).await.unwrap();
+    assert_eq!((policy.mode, policy.revision), (Some(PermissionMode::Standard), 1));
+    server.set_permission(SessionPermissionSetParams {
+        session_id: crate::MAIN_SESSION.into(), mode: PermissionMode::ReadOnly, expected_revision: 1, confirm_full_access: false
+    }, &sink).await.unwrap();
+    crate::main_session(&server, &sink).await.unwrap();
+    let policy = server.permission_view(crate::MAIN_SESSION).await.unwrap();
+    assert_eq!((policy.mode, policy.revision), (Some(PermissionMode::ReadOnly), 2));
+    assert_eq!(server.engine.chat.session(crate::MAIN_SESSION).await?.unwrap().title, "Custom title");
     Ok(())
 }

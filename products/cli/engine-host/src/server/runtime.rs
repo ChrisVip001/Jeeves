@@ -202,17 +202,20 @@ impl Server {
         );
         let snapshot = settings.snapshot();
         let catalog = Arc::new(jeeves_model::catalog::Catalog::load(&snapshot.home));
-        let resolved = match jeeves_model::resolve_with(&snapshot, &catalog) {
-            Ok(resolved) => {
-                tokio::task::spawn_blocking(jeeves_model::tokens::warm_tokenizer);
-                Some(resolved)
-            }
-            Err(reason) => {
-                eprintln!("(jeeves) no model configured yet, turn/* unavailable — {reason}");
-                None
-            }
-        };
-        let resolved = Arc::new(RwLock::new(resolved));
+        let model_settings = snapshot.clone();
+        let model_catalog = catalog.clone();
+        let model_setup =
+            tokio::task::spawn_blocking(move || {
+                match jeeves_model::resolve_at_startup(&model_settings, &model_catalog) {
+                    Ok(resolved) => Some(resolved),
+                    Err(reason) => {
+                        eprintln!(
+                            "(jeeves) no model configured yet, turn/* unavailable — {reason}"
+                        );
+                        None
+                    }
+                }
+            });
         jeeves_memory::skills::seed_default_skills(&snapshot.home);
         {
             let loader = jeeves_memory::skills::SkillLoader::for_home(&snapshot.home);
@@ -309,6 +312,9 @@ impl Server {
         let usage = jeeves_state::Usage::new(pool.clone());
         let checkpoints = jeeves_state::Checkpoints::new(pool.clone());
 
+        let resolved = Arc::new(RwLock::new(
+            model_setup.await.expect("model setup panicked"),
+        ));
         let todo = Arc::new(jeeves_tools::todo::TodoBoard::new());
         tools.register(jeeves_tools::todo::todo_write(todo.clone()));
 

@@ -28,10 +28,10 @@
 
 | 工具 | 门控 | 缺席意味着 |
 |---|---|---|
-| `run_command` | `JEEVES_EXEC` | 不能运行任何命令 |
-| `job` | `JEEVES_EXEC` | 无法查看后台任务（`action` = output / list / kill） |
-| `write_file`、`edit`、`apply_patch` | `JEEVES_WRITE` | 不能修改任何文件 |
-| `delegate_task` | `JEEVES_DELEGATE` | 没有子代理 |
+| `run_command` | `runtime.exec_enabled` | 不能运行任何命令 |
+| `job` | `runtime.exec_enabled` | 无法查看后台任务（`action` = output / list / kill） |
+| `write_file`、`edit`、`apply_patch` | `runtime.write_enabled` | 不能修改任何文件 |
+| `delegate_task` | `runtime.delegate_enabled` | 没有子代理 |
 | `browser_observe`、`browser_act`、`browser_batch` | 已安装浏览器运行时（`JEEVES_BROWSER_RUNTIME`）且可用 | 没有任务浏览器 |
 | `computer_observe`、`computer_act` | 已安装 macOS 窗口助手（`JEEVES_DESKTOP_HELPER`）；每次调用前仍需人选定窗口 | 没有桌面窗口；人需在任务卡里选一个 |
 
@@ -74,18 +74,7 @@
 
 ## 每轮装配
 
-启动时 `builtin_tools()` 在 `exec_enabled`、`write_enabled`、`delegate_enabled` 强制为开的前提下注册全部工具；
-`delegate_task` 与 `todo_write` 在 `Server` 构造时注册。之后每轮调用 `enabled_tools(&tools, &settings)`，
-按**当前**设置移除开关为关的工具：
-
-| 开关 | 移除 |
-|---|---|
-| `exec_enabled` | `run_command`、`job` |
-| `write_enabled` | `write_file`、`edit`、`apply_patch` |
-| `delegate_enabled` | `delegate_task` |
-
-开关来自 `JEEVES_EXEC` / `JEEVES_WRITE` / `JEEVES_DELEGATE`，或来自 `settings.json`（通过 `config/write` 修改）；
-它们在每轮开始时读取，所以改动对下一轮立即生效，无需重启。关掉的工具根本不在表里，而不是“注册了再拒绝”。
+启动时装配工具，每轮由 `enabled_tools` 按当前设置过滤。上表列出开关对应的工具。Profile 默认值与保存设置的优先级见[配置](../configuration.zh.md)。
 提示词会告诉模型缺了什么（`capability_note`，[06](06-app-server.zh.md)），避免它把缺失的工具当成自己还没找到。
 
 开关之后，本轮的表再套上按会话的激活集（[延迟加载](#延迟加载)）、主对话的 `task` 工具；

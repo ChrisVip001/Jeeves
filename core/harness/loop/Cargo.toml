@@ -21,9 +21,9 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+jeeves-tools = { workspace = true, features = ["test-support"] }
 jeeves-memory.workspace = true
 jeeves-state.workspace = true
-jeeves-tools.workspace = true
 tempfile.workspace = true
 
 [lints]

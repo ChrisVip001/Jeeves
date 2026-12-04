@@ -51,7 +51,7 @@ v2.rs types ──(cargo test, ignored test)──> TS + JSON Schema + constants
 1. Add the constant to `methods` and the `*Params` / `*Response` types in `v2.rs`.
 2. Add the new type names to `protocol_types!`.
 3. Run `just write-app-server-schema` and commit the artifacts.
-4. Handle the method in the matching domain route under app-server `rpc/`.
+4. Register the method in the domain described by [RPC dispatch](06-app-server.md#dispatch).
 5. Rust clients (`jeeves-client`) call it by its `methods::*` constant; no client-side registration is needed.
 
 ## 1.3 Configuration: environment first, one overlay

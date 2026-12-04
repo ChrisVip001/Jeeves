@@ -2,21 +2,23 @@
 
 [English](06-app-server.md) | 简体中文
 
-`jeeves-app-server` 是每个 `state.db` 的薄 JSON-RPC 宿主：负责 stdio 分帧、`state.db` 建议锁和按域路由。`Server` 类型与轮的装配在 `jeeves-engine-host`（`products/cli/engine-host/src/workbench_types.rs`）；可选的产品行为（主对话、周期职责、调度器）在 `assistant` feature（默认开）下的 `jeeves-assistant`。客户端（CLI、dashboard、聊天网关、桌面端）说 [01-protocol-and-config](01-protocol-and-config.zh.md) 里的协议；方法与通知表见 [../protocol.zh.md](../protocol.zh.md)，环境变量见 [../configuration.zh.md](../configuration.zh.md)。
+CLI、工作台与渠道通过同一套 [JSON-RPC 协议](../protocol.zh.md) 访问 Runtime。下表列出请求经过的模块。
 
 ## 目录布局
 
 | 路径 | 负责 |
 |---|---|
-| `products/cli/app-server/src/` | `lib.rs`（重导出与可选助理接线）、`lock.rs`（重导出 `jeeves_state::lock` 中的 `state.db` 所有权锁）、`stdio.rs`（NDJSON 分帧）、`rpc/`（按域的薄解析—调用—响应路由） |
+| `products/cli/app-server/src/` | stdio 分帧、响应封装、选择产品扩展，以及交互、职责与调度入口 |
+| `products/cli/engine-host/src/workbench_rpc/` | 工作台 RPC 的权限校验、参数解析与按域分发，供产品宿主和进程内测试共用 |
 | `products/cli/engine-host/src/workbench_types.rs` | `Server` 及其 `EngineHandles` / `SessionControls` / `HostConfig` 切片（`server/context.rs`）；启动（`server/runtime.rs`）、工具装配与事件出口 |
-| `core/harness/src/` | 轮入口、执行与回合驱动；子代理循环；检查点对账与恢复 |
+| `execution/autonomous/src/` | 自主执行的轮入口、执行与中断恢复 |
+| `core/harness/src/` | 多回合驱动与执行结果观察 |
 | `core/runtime/src/` | 后台作业与有界输出环、权限、批准桥、账本写入、项目约定发现、等待、任务服务、恢复时长 |
 | `products/cli/assistant/src/` | 主对话、文档交付、实时待批、周期职责与调度器（`assistant` feature，默认开） |
 | `core/memory/src/worker.rs` | 后台记忆 worker 与记忆中心视图 |
 | `core/connectors/src/`、`core/mcp/src/` | 连接器设置、MCP 工具开关与 OAuth 目标解析 |
 
-确定性的一半在 `core/verify/src/` 与 `core/harness/src/`：`verify.rs`（验收检查）、`observe.rs`（一轮做了什么）、`plan.rs`、`paths.rs`（写工具与验收共用的唯一包含规则），以及纯函数的 cron / schedule。那个 crate 不持有 `Server`、不碰 JSON-RPC，事实判断可以单独测试。
+验收规则与执行证据的判定在 `core/verify/src/`，可独立于 JSON-RPC 宿主测试。
 
 ## Server 与启动
 
@@ -37,13 +39,13 @@ std 锁只守一次读改写，绝不跨 await。每会话写段锁覆盖历史�
 
 ### 启动顺序
 
-`open(settings)`：把已保存的 `config/write` 补丁叠在环境变量之上，对最终值 `validate()`（坏值拒绝启动并点名变量），`ensure_home`，取得运行时所有权（`jeeves_state::lock`：`state.db` 旁的内核咨询锁加 `app-server.lock` PID 文件；同一数据库的第二个运行时被拒绝），打开连接池，再 `Server::boot_owned`。`boot`（不加锁）供独占自己存储的嵌入方与测试使用。
+`open(settings)`：将已保存的 `config/write` 补丁应用于启动配置，对最终值 `validate()`（坏值拒绝启动并点名变量），`ensure_home`，取得运行时所有权（`jeeves_state::lock`：`state.db` 旁的内核咨询锁加 `app-server.lock` PID 文件；同一数据库的第二个运行时被拒绝），打开连接池，再 `Server::boot_owned`。`boot`（不加锁）供独占自己存储的嵌入方与测试使用。
 
-`boot_owned` 按依赖顺序：应用活动模型档案，解析 provider（失败只记日志，不致命），写入默认 skill，构建工具表，加载会话策略，挂上变更闸门，构建各存储，注册 `todo_write` 与 `delegate_task`，执行 `restore_tasks`，启动完成通知投递。记忆 worker 由进程挂接（CLI 调 `attach_memory_worker`），不由 `open` 挂接，使 eval 保持确定；没有 worker 时 `finalize_turn` 内联整理。
+`boot_owned` 应用活动模型档案，并在准备技能、工具、权限与存储的同时解析 provider。解析失败会写入日志，其他服务可继续启动。宿主随后注册 `todo_write` 与 `delegate_task`，执行 `restore_tasks`，启动完成通知投递。记忆 worker 由进程挂接（CLI 调 `attach_memory_worker`），不由 `open` 挂接，使 eval 保持确定；没有 worker 时 `finalize_turn` 内联整理。
 
 ### 工具装配
 
-`builtin_tools` 把所有可开关的能力各建一次（`exec`、`write`、`delegate` 强制打开），每轮再按当前设置隐藏被关掉的（`enabled_tools`：`JEEVES_EXEC` 对应 `run_command` + `job`，`JEEVES_WRITE` 对应 `write_file` + `edit` + `apply_patch`，`JEEVES_DELEGATE` 对应 `delegate_task`）。因此开关在轮开始时读取，翻转无需重启。这里还装配：网页搜索、浏览器工具（仅当浏览器运行时存在）、飞书连接器（仅当白名单非空才注册）、`mcp.json` 的 MCP 工具（按独占注册，因为远端 schema 不能证明只读；连不上的服务只留一行 stderr）。`ToolCtx` 只有一个构造点（`tool_ctx`），轮与子代理共用，新增字段不会漏掉某条路径。`delegate_task` 拿到的是它注册之前的工具表副本：递归是不存在，而不是被拒绝。
+每轮开始时，宿主按当前设置过滤工具表。工具开关、MCP 注册与子代理可见的工具见[工具装配](04-tools.zh.md)。
 
 `resources.rs` 是变更闸门：所有会话共用一把互斥锁；有副作用的工具或运行中的后台作业持有它，第二个申请者等 2 秒，之后得到一条文本错误，提示先检查进度。
 
@@ -63,7 +65,9 @@ std 锁只守一次读改写，绝不跨 await。每会话写段锁覆盖历史�
 
 ## 分发
 
-`rpc::handle` 一定产出响应：`Ok(Value)` 成为响应，`Err` 成为错误，`Outcome::SelfSent`（轮与交互方法）表示轮已自己发过响应。`rpc/` 下每个域文件认领各自的方法；未知方法先交给 `memory_center::handle`，否则回 `METHOD_NOT_FOUND`。权威方法清单是 `jeeves_protocol::methods`，这里不抄数量。
+共享路由先检查 Profile 的能力与网络权限，再按方法前缀分发。产品宿主处理交互与调度等扩展方法。未认领的方法返回 `METHOD_NOT_FOUND`。
+
+`rpc::handle` 将返回值或错误写回请求方。已自行发送响应的轮返回 `Outcome::SelfSent`，确保每个请求只收到一次响应。
 
 改之前值得知道的约定：存储的 `i64` 通过 `narrow` 夹取成协议的 `i32`；列表方法按不透明游标分页，游标在原始行上计算；`session/main` 打开唯一公开会话；`turn/interrupt` 对未知轮返回 `interrupted: false`；`approval/respond` 来迟时返回 `accepted: false`。
 
@@ -131,7 +135,7 @@ tail   = 时钟（按天）· 能力缺口 · 能力使用说明 · todo · 记�
 ```
 
 - 每轮会变的东西不进 `stable`；时钟只到天，前缀不会每小时失效。分钟放在本轮的用户消息上：新一轮的用户消息以 `[Sent YYYY-MM-DD HH:MM (Weekday), UTC±hh:mm]` 开头（`prompt::sent_stamp`），这样“两小时后”和 `run_at` 才能算出来。存下的历史保留原文，恢复的轮不会重新加时间戳，所以之前的消息永远不变。
-- 能力说明只在有东西关着时出现（`JEEVES_EXEC` / `JEEVES_WRITE`，或根本没有工具）：没有它，模型分不清“工具不存在”和“还没找到”。开关全开时它不出现。exec 打开时会列出已存凭据的名字（从不列值）。
+- 能力说明只在有东西关着时出现（`runtime.exec_enabled` / `runtime.write_enabled`，或根本没有工具）：没有它，模型分不清“工具不存在”和“还没找到”。开关全开时它不出现。exec 打开时会列出已存凭据的名字（从不列值）。
 - `SOUL.md` 归用户。`load_soul` 仅当文件与某个内置种子（当前或旧版）逐字节相同才换成当前种子；一旦被编辑就再不碰。`JEEVES_SOUL_MODE`（`auto`/`thin`/`full`）选种子；`auto` 对本地 provider（`ollama`、`lmstudio`）给完整版。
 - 灵魂种子、尾部各段、规划提示与引擎错误措辞用同一种语言写；用户内容（回复、标题、记忆页、`AGENTS.md`、改过的 `SOUL.md`）保持原样。
 
@@ -211,7 +215,7 @@ tail   = 时钟（按天）· 能力缺口 · 能力使用说明 · todo · 记�
 
 | 想改 | 改哪里 |
 |---|---|
-| 一个方法 | `jeeves-protocol` 的 v2 类型与 `methods`，再在 `rpc/` 下对应域的文件里处理，然后 `just write-app-server-schema` |
+| 一个方法 | 更新 `jeeves-protocol` v2 类型和 `methods`，按[分发](#分发)接入，运行 `just write-app-server-schema` |
 | 一轮的顺序 | `turn/entry.rs`、`driver.rs`、`finalize.rs`；保持检查先于裁判、响应在通知之后 |
 | 某工具的能力开关 | `server/tools.rs` 的 `enabled_tools` 与 `builtin_tools` |
 | 提示各段 | `turn/prompt.rs`（`stable` 必须在会话内字节稳定） |
