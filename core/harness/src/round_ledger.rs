@@ -6,7 +6,7 @@ use jeeves_loop::LoopResult;
 use jeeves_state::{
     Chat, Events, JobRow, Jobs, Steps, TaskRow, Tasks, external_waits::ExternalWaits,
 };
-use jeeves_verification::{observe::Observation, verify::CheckResult};
+use jeeves_verify::{observe::Observation, verify::CheckResult};
 use sqlx::SqlitePool;
 
 pub struct RoundLedger<'a> {
@@ -60,7 +60,7 @@ impl<'a> RoundLedger<'a> {
 
     pub(crate) async fn verify_delivery(
         &self,
-        scope: Option<&dyn jeeves_verification::capability::EvidenceScopeService>,
+        scope: Option<&dyn jeeves_verify::capability::EvidenceScopeService>,
         home: &std::path::Path,
         reply: &str,
     ) -> anyhow::Result<()> {
@@ -184,7 +184,7 @@ impl<'a> RoundLedger<'a> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         crate::measurement::record_checks(&mut tx, task, run, previous, checks).await?;
         jeeves_state::operations::require_settled(&mut tx, run).await?;
-        let messages = serde_json::to_string(&[jeeves_provider::Message::user_text(message)])?;
+        let messages = serde_json::to_string(&[jeeves_model::Message::user_text(message)])?;
         let seed = jeeves_state::ledger::digest_of(previous.as_bytes());
         let owned = jeeves_state::Checkpoints::begin_next_round_on(
             &mut tx,

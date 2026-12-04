@@ -1,0 +1,6 @@
+command = false
+network = false
+write = false
+approval_timeout_secs = 120
+writable_roots = []
+external_effects = []

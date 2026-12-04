@@ -23,24 +23,24 @@
 * `github` 类外部读取（gather 的 scan）走 `gh` CLI 的用户自有凭证，
   与模型可见的工具开关互相独立。
 
-## 执行命令（JEEVES_EXEC）
+## 执行命令（runtime.exec_enabled）
 
 `run_command` 是全项目权限最高的一件事，所以它**默认关着**，而且有三道闸门：
 
 1. **硬拒名单**（`jeeves-tools/src/exec.rs`）—— 灾难性的命令（`sudo`、
    `mkfs`、`dd`、fork 炸弹、把下载内容直接交给 shell）无论怎么配都不执行。
    这一道不可配置：一个能被关掉的保险丝不是保险丝。
-2. **放行表** —— `JEEVES_EXEC_ALLOW` 里没有能匹配上的规则就不跑。空表 =
+2. **放行表** —— `runtime.exec_allow` 里没有能匹配上的规则就不跑。空表 =
    什么都不许跑；默认拒绝，绝不是默认允许。
 3. **沙箱** —— 命令跑在 macOS `sandbox-exec` / Linux `bubblewrap` 里，
    写权限被限制在工作目录、临时目录与显式列出的额外根。Jeeves 的 home **不可写**：
    里面是控制面（`settings.json` 就是上面那张放行表）；额外可写根若指向 home、
    它的祖先或某个控制面条目，会被丢弃。**沙箱不可用就拒绝执行** —— 绝不「为了跑通」在沙箱之外执行命令。
 
-沙箱同时切断网络：里面的命令默认**离线**，除非显式设 `JEEVES_EXEC_NETWORK=1`；
-额外可写根用 `JEEVES_EXEC_WRITABLE_ROOTS` 放开（每一条都必须是已存在的绝对目录）。
+沙箱同时切断网络：里面的命令默认**离线**，除非显式设 `runtime.exec_network=1`；
+额外可写根用 `runtime.exec_writable_roots` 放开（每一条都必须是已存在的绝对目录）。
 
-`JEEVES_APPROVAL=on-request` 时，放行表那一关从「墙」变成「问一句」：没匹配上的
+`runtime.approval=on-request` 时，放行表那一关从「墙」变成「问一句」：没匹配上的
 命令发一条 `approvalRequested` 然后**等**（默认 120 秒）。**没人答就不跑** ——
 超时、连接断了、答得太晚、根本没人听着，一律算拒绝。硬拒名单与沙箱**批不掉**：
 只有放行表那一关可以商量。

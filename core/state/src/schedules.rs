@@ -44,7 +44,7 @@ impl Schedules {
         delivery: &str,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "INSERT INTO schedule_state (name, catch_up, delivery) VALUES (?, ?, ?) \
+            "INSERT INTO personal_ops_schedule_state (name, catch_up, delivery) VALUES (?, ?, ?) \
              ON CONFLICT(name) DO UPDATE SET catch_up = excluded.catch_up, \
              delivery = excluded.delivery, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')",
         )
@@ -58,18 +58,19 @@ impl Schedules {
 
     /// The last settled trigger minute (for dedup).
     pub async fn last_fired(&self, name: &str) -> Result<Option<String>, sqlx::Error> {
-        let row: Option<(Option<String>,)> =
-            sqlx::query_as("SELECT last_fired_minute FROM schedule_state WHERE name = ?")
-                .bind(name)
-                .fetch_optional(&self.pool)
-                .await?;
+        let row: Option<(Option<String>,)> = sqlx::query_as(
+            "SELECT last_fired_minute FROM personal_ops_schedule_state WHERE name = ?",
+        )
+        .bind(name)
+        .fetch_optional(&self.pool)
+        .await?;
         Ok(row.and_then(|(m,)| m))
     }
 
     /// The unconfirmed claim (for restart recovery). A value = the process died mid-run.
     pub async fn pending_claim(&self, name: &str) -> Result<Option<String>, sqlx::Error> {
         let row: Option<(Option<String>,)> =
-            sqlx::query_as("SELECT claimed_minute FROM schedule_state WHERE name = ?")
+            sqlx::query_as("SELECT claimed_minute FROM personal_ops_schedule_state WHERE name = ?")
                 .bind(name)
                 .fetch_optional(&self.pool)
                 .await?;
@@ -96,9 +97,9 @@ impl Schedules {
         name: &str,
         minute: &str,
     ) -> Result<bool, sqlx::Error> {
-        let changed=sqlx::query("UPDATE schedule_state SET claimed_minute=?,updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')
+        let changed=sqlx::query("UPDATE personal_ops_schedule_state SET claimed_minute=?,updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')
             WHERE name=? AND claimed_minute IS NULL AND (last_fired_minute IS NULL OR last_fired_minute<>?)
-            AND NOT EXISTS(SELECT 1 FROM schedule_completions c WHERE c.name=schedule_state.name AND c.minute=?)")
+            AND NOT EXISTS(SELECT 1 FROM personal_ops_schedule_completions c WHERE c.name=personal_ops_schedule_state.name AND c.minute=?)")
             .bind(minute).bind(name).bind(minute).bind(minute).execute(conn).await?.rows_affected();
         Ok(changed == 1)
     }
@@ -107,7 +108,7 @@ impl Schedules {
     /// outcome and production receipt commit with the trigger state.
     pub async fn confirm(&self, name: &str, minute: &str) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "UPDATE schedule_state SET last_fired_minute = ?, claimed_minute = NULL, \
+            "UPDATE personal_ops_schedule_state SET last_fired_minute = ?, claimed_minute = NULL, \
              updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE name = ?",
         )
         .bind(minute)
@@ -120,7 +121,7 @@ impl Schedules {
     /// A snapshot of all rows (the dashboard's schedule panel). Sorted by name; the caller handles read failures.
     pub async fn list(&self) -> Result<Vec<ScheduleRow>, sqlx::Error> {
         sqlx::query_as(
-            "SELECT name, last_fired_minute, claimed_minute, catch_up, delivery              FROM schedule_state ORDER BY name",
+            "SELECT name, last_fired_minute, claimed_minute, catch_up, delivery              FROM personal_ops_schedule_state ORDER BY name",
         )
         .fetch_all(&self.pool)
         .await
@@ -192,7 +193,7 @@ mod tests {
             .await
             .expect("record again");
         let raw: (bool, String, Option<String>) = sqlx::query_as(
-            "SELECT catch_up, delivery, last_fired_minute FROM schedule_state WHERE name = 'morning'",
+            "SELECT catch_up, delivery, last_fired_minute FROM personal_ops_schedule_state WHERE name = 'morning'",
         )
         .fetch_one(&schedules.pool)
         .await

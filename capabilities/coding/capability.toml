@@ -1,0 +1,27 @@
+id = "coding"
+version = "1"
+summary = "Code navigation, changes and verified tests"
+
+[activation]
+commands = ["/code"]
+intents = ["$review-edit", "coding", "debug", "代码", "编程"]
+
+[provides]
+skills = ["skills/review-edit/SKILL.md"]
+entry_tools = ["repo_map", "find_symbol"]
+tools = ["repo_map", "find_symbol"]
+verifiers = ["edit-checks"]
+
+[provides.evals]
+deterministic = "evals/deterministic"
+
+[requires]
+tools = ["read_file"]
+permissions = ["workspace.read"]
+
+[state]
+tables = [
+    "coding_edit_checks",
+    "coding_git_checkpoint_boundaries",
+    "coding_git_checkpoint_policies",
+]

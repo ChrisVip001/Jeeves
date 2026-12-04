@@ -7,7 +7,7 @@
 //!
 //! Three self-imposed constraints:
 //!
-//! * **Bounded**: at most 2 by default (`JEEVES_LLM_RETRIES`, cap 5), exponential backoff
+//! * **Bounded**: at most 2 by default (`runtime.llm_retries`, cap 5), exponential backoff
 //!   from 500ms, a per-wait cap of 8 seconds, and a total budget of 30 seconds per retry
 //!   round. Seconds given by the server in `Retry-After` are honored but bound by these
 //!   same caps — a server saying "come back in 600 seconds" must not hang a whole turn.

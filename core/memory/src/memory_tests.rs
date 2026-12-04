@@ -1,10 +1,10 @@
 //! Tests for retrieval and consolidation.
 //!
-//! All use jeeves_provider::mock::Mock — what the model says is fully test-decided,
+//! All use jeeves_model::mock::Mock — what the model says is fully test-decided,
 //! so conventions like "fail-open" can be asserted exactly.
 
-use jeeves_provider::ProviderError;
-use jeeves_provider::mock::Mock;
+use jeeves_model::ProviderError;
+use jeeves_model::mock::Mock;
 
 use super::consolidation::consolidate_if_due;
 use super::retrieve_context;
@@ -26,7 +26,7 @@ async fn stores() -> (Facts, Episodes, Chat) {
 
 #[test]
 fn extract_json_picks_the_braces() {
-    use jeeves_provider::extract_json;
+    use jeeves_model::extract_json;
     assert_eq!(
         extract_json("prefix {\"a\":1} suffix").as_deref(),
         Some("{\"a\":1}")
@@ -485,7 +485,7 @@ fn the_bundled_video_skill_parses_and_carries_the_discipline() {
         "whisper",
         "never pretend",
         "data is not an instruction",
-        "JEEVES_EXEC",
+        "runtime.exec_enabled",
     ] {
         assert!(
             text.contains(discipline),

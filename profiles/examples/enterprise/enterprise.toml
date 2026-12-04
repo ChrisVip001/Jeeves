@@ -1,0 +1,30 @@
+[agent]
+id = "enterprise"
+version = "1"
+name = "Enterprise"
+persona = "personas/reconciliation.md"
+
+[execution]
+planner = "off"
+recovery = true
+checkpoint = true
+mode = "workflow"
+allowed_modes = ["autonomous", "hybrid"]
+max_steps = 6
+
+[capabilities]
+list = ["reconciliation"]
+
+[verification]
+verifiers = ["ledger-review"]
+
+[security]
+permission_profile = "restricted"
+
+[memory]
+scope = "tenant"
+experience_learning = "off"
+
+[models]
+default = "main"
+small = "small"

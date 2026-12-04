@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
 
-from layout import PRODUCTION, RANK, TEST_ONLY
+from layout import PRODUCTION, RANK, TEST_ONLY, product_boundary, workspace_source_roots
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -67,6 +68,8 @@ def check_crate_edges() -> list[dict]:
                 continue
             kind = dep["kind"] or "normal"
             target_manifest = rel(Path(next(p["manifest_path"] for p in packages if p["name"] == target)))
+            if violation := product_boundary(manifest, target_manifest):
+                errors.append(f"{manifest}: {violation}")
             below_product = ("core/", "protocol/", "execution/", "profiles/", "capabilities/")
             if manifest.startswith(below_product) and target_manifest.startswith("products/"):
                 errors.append(f"{name}: a reusable layer cannot depend on product {target}")
@@ -154,7 +157,7 @@ def check_round_storage() -> None:
 def check_host_product_boundary() -> None:
     """The workbench host must not own assistant product state; mount it via AssistantExtension."""
     pattern = re.compile(r"responsibility_runs|periodic_runs|jeeves_state::responsibility|(?i:feishu)")
-    host = ROOT / "products/engine-host/src"
+    host = ROOT / "products/cli/engine-host/src"
     for src in sorted(host.rglob("*.rs")):
         if src.name.endswith("tests.rs") or "tests" in src.parts:
             continue
@@ -162,14 +165,14 @@ def check_host_product_boundary() -> None:
             if pattern.search(line):
                 errors.append(
                     f"{rel(src)}:{lineno}: engine-host touches assistant product storage. "
-                    "Move it to products/assistant and mount it through AssistantExtension."
+                    "Move it to products/cli/assistant and mount it through AssistantExtension."
                 )
 
 
 def check_assistant_host_seam() -> None:
     """The assistant reaches the host only through AssistantHost and EventOutlet, never Server."""
     pattern = re.compile(r"\b(?:Server|EventSink)\b")
-    product = ROOT / "products/assistant/src"
+    product = ROOT / "products/cli/assistant/src"
     for src in sorted(product.rglob("*.rs")):
         if src.name.endswith("tests.rs") or "tests" in src.parts:
             continue
@@ -193,7 +196,7 @@ def check_assistant_host_seam() -> None:
 
 def check_host_exports() -> None:
     """engine-host lists its public surface; a glob re-export would make every module public API."""
-    lib = ROOT / "products/engine-host/src/lib.rs"
+    lib = ROOT / "products/cli/engine-host/src/lib.rs"
     for lineno, line in enumerate(lib.read_text(encoding="utf-8").splitlines(), 1):
         if re.search(r"pub use [\w:]+::\*\s*;", line):
             errors.append(
@@ -204,46 +207,65 @@ def check_host_exports() -> None:
 
 # Files that own a database other than state.db, so their SQL cannot live in jeeves-state.
 SQL_PRIVATE_DB = {
-    "products/engine-local/src/store.rs": "independent receiver inbox",
-    "core/tools/src/code_map.rs": "throwaway in-memory FTS index, no persistent state",
+    "products/cli/engine-local/src/store.rs": "independent receiver inbox",
+    "capabilities/coding/src/code_map.rs": "throwaway in-memory FTS index, no persistent state",
 }
 
 
-def check_sql_baseline() -> None:
-    """Raw SQL belongs in jeeves-state. Outside it the count may only go down.
-
-    `scripts/sql_baseline.json` lists the non-test files that still call `sqlx::query` and how
-    many times, counting only code before the first `#[cfg(test)]`. A file may drop below its number (lower it in the same change) but never rise,
-    and a file missing from the list may not start.
-    """
-    baseline = json.loads((ROOT / "scripts/sql_baseline.json").read_text(encoding="utf-8"))
-    roots = ["core", "products", "execution", "profiles", "capabilities", "evaluation", "protocol"]
-    for root in roots:
-        for src in sorted((ROOT / root).rglob("*.rs")):
+def check_sql_ownership() -> None:
+    """All production queries against state.db belong to the state crate."""
+    for root in workspace_source_roots(ROOT):
+        for src in sorted(root.rglob("*.rs")):
             path = rel(src)
-            if "/target/" in path or path.startswith("core/state/"):
-                continue
-            if path in SQL_PRIVATE_DB:
+            if path.startswith("core/state/") or path in SQL_PRIVATE_DB:
                 continue
             if src.name.endswith(("tests.rs", "_test.rs")) or "/tests/" in path:
                 continue
             production = src.read_text(encoding="utf-8").split("#[cfg(test)]")[0]
-            found = len(re.findall(r"sqlx::query", production))
-            allowed = baseline.get(path, 0)
-            if found > allowed:
-                errors.append(
-                    f"{path}: {found} raw `sqlx::query` calls, baseline {allowed}. "
-                    "Put the query in jeeves-state and call it from here."
-                )
-            elif found < allowed:
-                errors.append(
-                    f"{path}: raw SQL dropped to {found} (baseline {allowed}); "
-                    f"lower it in scripts/sql_baseline.json."
-                )
+            if re.search(r"sqlx::query", production):
+                errors.append(f"{path}: place state.db queries in jeeves-state.")
+
+
+def check_schema_ownership() -> None:
+    migrations = sorted((ROOT / "core/state/migrations").glob("*.sql"))
+    owners = {}
+    def declare(table, owner):
+        if table in owners:
+            errors.append(f"{table}: declared by both {owners[table]} and {owner}")
+        owners[table] = owner
+
+    db = sqlite3.connect(":memory:")
+    try:
+        for migration in migrations:
+            sql = migration.read_text(encoding="utf-8")
+            db.executescript(sql)
+            for owner, names in re.findall(r"^-- owner (memory|ledger|runtime): (.+)$", sql, re.M):
+                for table in names.split(", "):
+                    declare(table, owner)
+        tables = {name for name, in db.execute(
+            "SELECT name FROM pragma_table_list WHERE schema='main' AND type IN ('table','virtual') AND name NOT LIKE 'sqlite_%'"
+        )}
+        for name, in db.execute("SELECT name FROM sqlite_master WHERE type='view'"):
+            db.execute(f'SELECT * FROM "{name}" LIMIT 0')
+        for table in tables:
+            for fk in db.execute(f'PRAGMA foreign_key_list("{table}")'):
+                if fk[2] not in tables:
+                    errors.append(f"{table}: unresolved foreign key to {fk[2]}")
+    finally:
+        db.close()
+    for file in (ROOT / "capabilities").glob("*/capability.toml"):
+        block = re.search(r"^\[state\]\s+tables\s*=\s*\[([^\]]*)\]", file.read_text(), re.M)
+        if block:
+            for table in re.findall(r'"(\w+)"', block[1]):
+                if not table.startswith(file.parent.name.replace("-", "_") + "_"):
+                    errors.append(f"{file}: capability table lacks owner prefix: {table}")
+                declare(table, file.parent.name)
+    for table in sorted(tables.symmetric_difference(owners.keys())):
+        errors.append(f"{table}: schema and declared table ownership differ")
 
 
 def check_platform_cfg() -> None:
-    sources = [*ROOT.glob("core/*/src/**/*.rs"), *ROOT.glob("capabilities/*/src/**/*.rs"), *ROOT.glob("products/*/src/**/*.rs"), *ROOT.glob("execution/*/src/**/*.rs"), *ROOT.glob("profiles/*/src/**/*.rs"), *ROOT.glob("products/cli/eval-driver/src/**/*.rs"), *ROOT.glob("core/protocol/src/**/*.rs"), *ROOT.glob("protocol/*/src/**/*.rs")]
+    sources = [p for root in workspace_source_roots(ROOT) for p in root.rglob("*.rs")]
     for src in sorted(sources):
         path = rel(src)
         if path in CFG_ALLOWLIST:
@@ -284,6 +306,32 @@ def check_ts_edges() -> None:
                 )
 
 
+def product_edge(source, target):
+    products = ROOT / "products"
+    for path in (source, target):
+        if products not in path.parents:
+            return None
+    owner, imported = (path.relative_to(products).parts[0] for path in (source, target))
+    return f"{owner} imports product {imported}" if owner != imported else None
+
+
+def check_product_imports() -> None:
+    products = ROOT / "products"
+    imports = re.compile(r"""(?:from\s*|import\s*(?:\(\s*)?|require\(\s*)["'](\.[^"']+)["']""")
+    go_import = re.compile(r'"jeeves/(products/[^"]+)"')
+    for source_root in (products / "web/src", products / "desktop/src", products / "browser-worker/src", products / "agent-server"):
+        for src in source_root.rglob("*"):
+            if src.suffix not in {".go", ".js", ".mjs", ".ts", ".tsx", ".vue"}:
+                continue
+            body = src.read_text(encoding="utf-8")
+            targets = ([ROOT / path for path in go_import.findall(body)] if src.suffix == ".go"
+                       else [(src.parent / path).resolve() for path in imports.findall(body)])
+            for target in targets:
+                violation = product_edge(src, target)
+                if violation:
+                    errors.append(f"{rel(src)}: {violation}")
+
+
 def check_desktop_imports() -> None:
     for src in sorted((ROOT / "products/desktop").rglob("*.ts")):
         if "node_modules" in src.parts or "dist" in src.parts:
@@ -298,6 +346,9 @@ def check_desktop_imports() -> None:
 
 
 def main() -> None:
+    for source in (ROOT / "profiles").rglob("*"):
+        if source.is_file() and source.suffix not in {".toml", ".md"} and not source.name.startswith("."):
+            errors.append(f"{rel(source)}: profiles only contain configuration and persona data")
     packages = check_crate_edges()
     sync_graph_docs(packages, write="--write" in sys.argv[1:])
     check_minimal_engine()
@@ -305,10 +356,12 @@ def main() -> None:
     check_host_product_boundary()
     check_assistant_host_seam()
     check_host_exports()
-    check_sql_baseline()
+    check_sql_ownership()
+    check_schema_ownership()
     check_platform_cfg()
     check_ts_edges()
     check_desktop_imports()
+    check_product_imports()
     if errors:
         print("architecture boundaries violated:")
         for error in errors:

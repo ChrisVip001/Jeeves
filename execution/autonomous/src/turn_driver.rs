@@ -2,9 +2,9 @@
 use crate::turn_execution::{FullTurn, TurnExecutionHost, full_turn};
 use crate::turn_lifecycle::{checkpoint_outlet, fail_turn};
 use jeeves_harness::driver::{DrivenTask, RoundHost, RoundLedger, TaskRounds};
+use jeeves_model::Resolved;
+use jeeves_model::meter;
 use jeeves_protocol::ErrorObject;
-use jeeves_provider::Resolved;
-use jeeves_provider::meter;
 use jeeves_runtime::turn_history::notify_goal;
 use jeeves_state::TaskRow;
 
@@ -63,7 +63,7 @@ impl<H: TurnExecutionHost> RoundHost for DriveTask<'_, H> {
         }
     }
 
-    fn commands(&self) -> Option<std::sync::Arc<dyn jeeves_verification::verify::CommandRunner>> {
+    fn commands(&self) -> Option<std::sync::Arc<dyn jeeves_verify::verify::CommandRunner>> {
         self.host.verification_runner(
             self.frame.session_id,
             self.frame.turn_id,
@@ -73,11 +73,11 @@ impl<H: TurnExecutionHost> RoundHost for DriveTask<'_, H> {
         )
     }
 
-    fn scope(&self) -> Option<&dyn jeeves_verification::capability::EvidenceScopeService> {
+    fn scope(&self) -> Option<&dyn jeeves_verify::capability::EvidenceScopeService> {
         self.host.research_scope()
     }
 
-    fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn> {
+    fn source_check(&self) -> Option<jeeves_verify::verify::SourceCheckFn> {
         self.host.source_check()
     }
 
@@ -133,7 +133,7 @@ pub async fn drive_task<H: TurnExecutionHost>(
         max_rounds: host.max_rounds,
         judge: &judge,
         planner: &planner,
-        plan_enabled: settings.plan_enabled,
+        plan_enabled: settings.planner() == jeeves_config::profile::Planner::Adaptive,
         plan: host.plan.take(),
     };
     let (round, started, offset) = (host.round_no, host.started, host.wall_offset_ms);

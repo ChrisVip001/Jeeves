@@ -7,10 +7,10 @@ use crate::events::EventOutlet;
 use crate::task_host::TaskHost;
 use crate::turn_context::TurnStores;
 use crate::turn_settlement::SettlementHost;
+use jeeves_model::{Resolved, catalog::Catalog};
 use jeeves_protocol::{
     ContextUsage, ErrorObject, RequestId, TurnStartParams, TurnStartedNotification,
 };
-use jeeves_provider::{Resolved, catalog::Catalog};
 use jeeves_state::{CheckpointRow, Ledger, Queue};
 use jeeves_tools::{
     ActivationSet, Tool, ToolCtx, ToolRegistry, approval::ApprovalBroker, notify::Notifier,

@@ -7,7 +7,7 @@ import type { ModelCapabilities } from "./ModelCapabilities";
 export type ModelProfileView = {
   id: string;
   /**
-   * The provider id in `jeeves-provider` terms.
+   * The provider id in `jeeves-model` terms.
    */
   provider: string;
   model: string | null;

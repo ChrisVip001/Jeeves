@@ -287,7 +287,7 @@ fn validate_upload(filename: &str, data: &str) -> Result<()> {
                 "jpg" | "jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
                 _ => false,
             }
-            && jeeves_provider::image_meta::size(&bytes)
+            && jeeves_model::image_meta::size(&bytes)
                 .is_some_and(|(w, h)| (1..=4096).contains(&w) && (1..=4096).contains(&h)),
         "Select a PNG or JPEG image under 1 MiB and at most 4096 pixels per side"
     );

@@ -20,7 +20,7 @@ pub struct SettingsView {
 
 /// The **write patch** for config. Pass only the fields to change; null means leave as-is.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, crate::TS, crate::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(rename_all = "camelCase")]
 #[ts(export_to = "v2/")]
 pub struct SettingsPatch {
@@ -32,7 +32,7 @@ pub struct SettingsPatch {
     pub consolidate_every: Option<i32>,
     #[ts(optional = nullable)]
     pub retrieval_top_k: Option<i32>,
-    /// Whole-table replacement of the allowlist (`JEEVES_EXEC_ALLOW`) — what "remember this command" writes.
+    /// Whole-table replacement of the allowlist (`runtime.exec_allow`) — what "remember this command" writes.
     #[ts(optional = nullable)]
     pub exec_allow: Option<Vec<String>>,
     /// Whole-table replacement of the directories "remember this" accepted for **writes**
@@ -45,7 +45,7 @@ pub struct SettingsPatch {
     /// errors. Human-only, default false.
     #[ts(optional = nullable)]
     pub model_auto_switch_to_byok: Option<bool>,
-    /// The three capability switches (`JEEVES_EXEC` / `JEEVES_WRITE` / `JEEVES_DELEGATE`). A saved value
+    /// The three capability switches (`runtime.exec_enabled` / `runtime.write_enabled` / `runtime.delegate_enabled`). A saved value
     /// overrides the environment, and takes effect on the next turn without a restart.
     #[ts(optional = nullable)]
     pub exec_enabled: Option<bool>,

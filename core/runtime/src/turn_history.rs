@@ -1,8 +1,8 @@
 use crate::events::EventOutlet;
 use crate::turn_context::{PRELOOP_TIMEOUT, TurnStores};
 use jeeves_context::budget_tokens;
+use jeeves_model::{ContentBlock, Message, Resolved, Role};
 use jeeves_protocol::{GoalRoundNotification, ServerNotification};
-use jeeves_provider::{ContentBlock, Message, Resolved, Role};
 
 /// One full loop: retrieval gate → system prompt → sliding-window history → THE LOOP.
 ///
@@ -24,8 +24,8 @@ pub const SUMMARY_RESERVE_TOKENS: usize = 800;
 /// drill down one level here to recognize it — overflow is the only error worth "retry once after compaction".
 pub fn is_context_overflow(error: &anyhow::Error) -> bool {
     error
-        .downcast_ref::<jeeves_provider::ProviderError>()
-        .is_some_and(jeeves_provider::ProviderError::is_context_overflow)
+        .downcast_ref::<jeeves_model::ProviderError>()
+        .is_some_and(jeeves_model::ProviderError::is_context_overflow)
 }
 
 /// Emit one goal-loop notification (`GoalRound` is the only answer to "why another round ran").
@@ -237,7 +237,7 @@ pub(super) fn fold_one(
 ) -> String {
     let chars = call.output.chars().count();
     let first = call.output.lines().next().unwrap_or("").trim();
-    let head = jeeves_provider::truncate_chars(first, 160);
+    let head = jeeves_model::truncate_chars(first, 160);
     let address = match spill_address(&call.output) {
         Some(address) => Some(address.to_string()),
         None if chars > FOLD_SPILL_CHARS => spill_dir.and_then(|dir| {

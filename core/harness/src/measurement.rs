@@ -8,7 +8,7 @@ pub async fn observe_round(
     turn_id: &str,
     round_id: &str,
     cwd: Option<&std::path::Path>,
-) -> Result<jeeves_verification::observe::Observation, String> {
+) -> Result<jeeves_verify::observe::Observation, String> {
     let rows = jeeves_state::operations::ToolOperations::new(pool.clone())
         .for_round(turn_id, round_id)
         .await
@@ -23,7 +23,7 @@ pub async fn observe_round(
             )
         })
         .map(|(op, seq)| {
-            Ok(jeeves_verification::observe::SettledCall {
+            Ok(jeeves_verify::observe::SettledCall {
                 seq,
                 tool: op.tool,
                 input: serde_json::from_str(&op.input_json)?,
@@ -37,7 +37,7 @@ pub async fn observe_round(
         })
         .collect::<Result<Vec<_>, serde_json::Error>>()
         .map_err(|e| e.to_string())?;
-    Ok(jeeves_verification::observe::observe(
+    Ok(jeeves_verify::observe::observe(
         &calls,
         &format!("{turn_id}:{round_id}"),
         cwd,
@@ -72,7 +72,7 @@ pub async fn restore_observation(
         task.cwd.as_deref().map(std::path::Path::new),
     )
     .await?;
-    jeeves_verification::observe::Recorder {
+    jeeves_verify::observe::Recorder {
         steps: &jeeves_state::Steps::new(pool.clone()),
         artifacts: &jeeves_state::Artifacts::new(pool.clone()),
         events: &jeeves_state::Events::new(pool.clone()),
@@ -86,9 +86,9 @@ pub async fn restore_observation(
 /// What one round's accounting needs. A struct because the fields would otherwise be seven
 /// positional parameters that all mean different things.
 pub(crate) struct RoundCtx<'a> {
-    pub commands: Option<std::sync::Arc<dyn jeeves_verification::verify::CommandRunner>>,
-    pub source_check: Option<jeeves_verification::verify::SourceCheckFn>,
-    pub acceptance: &'a [jeeves_verification::verify::Acceptance],
+    pub commands: Option<std::sync::Arc<dyn jeeves_verify::verify::CommandRunner>>,
+    pub source_check: Option<jeeves_verify::verify::SourceCheckFn>,
+    pub acceptance: &'a [jeeves_verify::verify::Acceptance],
     /// Where acceptance paths resolve (the task's own directory, else this turn's).
     pub verify_root: Option<std::path::PathBuf>,
     pub research: Option<Result<(), &'static str>>,
@@ -106,9 +106,9 @@ pub(crate) async fn account_round(
     task: Option<&TaskRow>,
     run_id: Option<&str>,
     ctx: RoundCtx<'_>,
-    observation: &jeeves_verification::observe::Observation,
+    observation: &jeeves_verify::observe::Observation,
     result: &LoopResult,
-) -> Result<Vec<jeeves_verification::verify::CheckResult>, String> {
+) -> Result<Vec<jeeves_verify::verify::CheckResult>, String> {
     let Some(task) = task else {
         return Ok(Vec::new());
     };
@@ -120,7 +120,7 @@ pub(crate) async fn account_round(
         )
     })?;
 
-    let recorded = jeeves_verification::observe::Recorder {
+    let recorded = jeeves_verify::observe::Recorder {
         steps: &jeeves_state::Steps::new(pool.clone()),
         artifacts: &jeeves_state::Artifacts::new(pool.clone()),
         events: &jeeves_state::Events::new(pool.clone()),
@@ -155,7 +155,7 @@ pub(crate) async fn account_round(
     let mut checks = if ctx.acceptance.is_empty() {
         Vec::new()
     } else {
-        jeeves_verification::verify::Verifier {
+        jeeves_verify::verify::Verifier {
             run_id: run_id.to_string(),
             root: ctx.verify_root,
             steps: jeeves_state::Steps::new(pool.clone()).clone(),
@@ -171,7 +171,7 @@ pub(crate) async fn account_round(
     for (condition, check) in ctx.acceptance.iter().zip(&mut checks) {
         if matches!(
             condition,
-            jeeves_verification::verify::Acceptance::ResearchEvidence
+            jeeves_verify::verify::Acceptance::ResearchEvidence
         ) && let Some(research) = ctx.research
         {
             check.passed = research.is_ok();
@@ -194,7 +194,7 @@ pub(super) async fn record_checks(
     task: &TaskRow,
     run: &str,
     round: &str,
-    checks: &[jeeves_verification::verify::CheckResult],
+    checks: &[jeeves_verify::verify::CheckResult],
 ) -> anyhow::Result<()> {
     if checks.is_empty() {
         return Ok(());
@@ -212,7 +212,7 @@ pub(super) async fn record_checks(
         &files,
     )
     .await?;
-    let detail = jeeves_verification::verify::failure_summary(checks)
+    let detail = jeeves_verify::verify::failure_summary(checks)
         .unwrap_or_else(|| "All acceptance checks passed".into());
     jeeves_state::Events::append_on(conn, &task.id, Some(run), "verify", Some(&detail)).await?;
     Ok(())

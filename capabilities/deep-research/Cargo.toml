@@ -1,5 +1,5 @@
 [package]
-name = "jeeves-research-pack"
+name = "jeeves-deep-research"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,13 +7,14 @@ license.workspace = true
 description = "Public research sessions and evidence capture"
 
 [dependencies]
+jeeves-runtime.workspace = true
 anyhow.workspace = true
 chrono = { workspace = true, features = ["serde"] }
 jeeves-kernel.workspace = true
 jeeves-protocol.workspace = true
 jeeves-state.workspace = true
 jeeves-tool-api.workspace = true
-jeeves-verification.workspace = true
+jeeves-verify.workspace = true
 jeeves-workspace.workspace = true
 regex.workspace = true
 serde.workspace = true

@@ -3,7 +3,7 @@ use crate::events::EventOutlet;
 use crate::task_host::TaskHost;
 use jeeves_protocol::{ErrorObject, codes};
 use jeeves_state::TaskRow;
-use jeeves_verification::{
+use jeeves_verify::{
     budget::{budget_remaining, task_budget},
     verify::Acceptance,
 };
@@ -48,15 +48,15 @@ pub async fn stop_recovery<H: TaskHost>(
 }
 /// Validate the public acceptance contract before creating the standalone task.
 pub fn acceptance_json(json: &str) -> Result<String, String> {
-    jeeves_verification::verify::parse_checked(json)?;
+    jeeves_verify::verify::parse_checked(json)?;
     let value: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
     Ok(value.to_string())
 }
 
 pub fn validate(task: &TaskRow) -> Result<Vec<Acceptance>, String> {
-    let acceptance = jeeves_verification::verify::parse_checked(&task.acceptance_json)?;
+    let acceptance = jeeves_verify::verify::parse_checked(&task.acceptance_json)?;
     if task.evidence_only {
-        jeeves_verification::verify::check_evidence_only_acceptance(&acceptance)?;
+        jeeves_verify::verify::check_evidence_only_acceptance(&acceptance)?;
     }
     if task.max_rounds < 1 {
         return Err("Task round limit must be greater than zero".into());
@@ -105,7 +105,7 @@ async fn validate_constraints(
 pub async fn charge_checkpoint(
     pool: &sqlx::SqlitePool,
     row: &jeeves_state::CheckpointRow,
-    usage: jeeves_provider::Usage,
+    usage: jeeves_model::Usage,
 ) -> Result<(), String> {
     let Some(run_id) = &row.run_id else {
         return Ok(());
@@ -147,7 +147,7 @@ pub async fn charge_checkpoint(
 }
 
 /// Legacy empty/partial objects mean zero omitted counters, not malformed counter values.
-pub fn checkpoint_usage(json: &str) -> Result<jeeves_provider::Usage, String> {
+pub fn checkpoint_usage(json: &str) -> Result<jeeves_model::Usage, String> {
     let fields: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(json).map_err(|error| format!("Invalid checkpoint usage: {error}"))?;
     let count = |name: &str| -> Result<i64, String> {
@@ -158,7 +158,7 @@ pub fn checkpoint_usage(json: &str) -> Result<jeeves_provider::Usage, String> {
             }),
         }
     };
-    Ok(jeeves_provider::Usage {
+    Ok(jeeves_model::Usage {
         incomplete: match fields.get("incomplete") {
             None => false,
             Some(value) => value

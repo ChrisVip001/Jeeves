@@ -2,7 +2,7 @@
 use super::after_consolidation;
 use crate::bundle::Bundle;
 use crate::mirror::mirror_facts;
-use jeeves_provider::mock::Mock;
+use jeeves_model::mock::Mock;
 use jeeves_state::Facts;
 
 async fn page() -> (tempfile::TempDir, Facts, Bundle, Vec<i64>) {

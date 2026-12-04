@@ -15,21 +15,24 @@ WORKDIR /src
 # Manifests first, with stub sources: the dependency layer is cached by Docker, so a code
 # change does not rebuild every dependency.
 COPY Cargo.toml Cargo.lock ./
-COPY core/kernel/Cargo.toml ./core/kernel/
-COPY core/loop/Cargo.toml ./core/loop/
+COPY core/protocol/kernel/Cargo.toml ./core/protocol/kernel/
+COPY core/harness/loop/Cargo.toml ./core/harness/loop/
 COPY core/verify/Cargo.toml ./core/verify/
 COPY core/runtime/Cargo.toml ./core/runtime/
 COPY core/security/Cargo.toml ./core/security/
 COPY core/context/Cargo.toml ./core/context/
 COPY core/planner/Cargo.toml ./core/planner/
 COPY core/harness/Cargo.toml ./core/harness/
+COPY core/eval/Cargo.toml ./core/eval/
+COPY capabilities/coding/Cargo.toml ./capabilities/coding/
+COPY products/channels/Cargo.toml ./products/channels/
 COPY core/config/Cargo.toml ./core/config/
-COPY core/workspace/Cargo.toml ./core/workspace/
+COPY core/state/workspace/Cargo.toml ./core/state/workspace/
 COPY core/state/Cargo.toml ./core/state/
 COPY core/model/Cargo.toml ./core/model/
 COPY core/memory/Cargo.toml ./core/memory/
-COPY core/hooks/Cargo.toml ./core/hooks/
-COPY core/tool-api/Cargo.toml ./core/tool-api/
+COPY core/harness/hooks/Cargo.toml ./core/harness/hooks/
+COPY core/tools/api/Cargo.toml ./core/tools/api/
 COPY core/tools/Cargo.toml ./core/tools/
 COPY core/mcp/Cargo.toml ./core/mcp/
 COPY core/connectors/Cargo.toml ./core/connectors/
@@ -40,22 +43,19 @@ COPY execution/hybrid/Cargo.toml ./execution/hybrid/
 COPY examples/reconciliation/Cargo.toml ./examples/reconciliation/
 COPY examples/reconciliation-agent/Cargo.toml ./examples/reconciliation-agent/
 COPY capabilities/personal-ops/Cargo.toml ./capabilities/personal-ops/
-COPY capabilities/packs/Cargo.toml ./capabilities/packs/
 COPY capabilities/deep-research/Cargo.toml ./capabilities/deep-research/
-COPY products/engine-host/Cargo.toml ./products/engine-host/
-COPY products/assistant/Cargo.toml ./products/assistant/
-COPY products/ops/Cargo.toml ./products/ops/
-COPY products/channels/Cargo.toml ./products/channels/
+COPY products/cli/engine-host/Cargo.toml ./products/cli/engine-host/
+COPY products/cli/assistant/Cargo.toml ./products/cli/assistant/
+COPY products/cli/ops/Cargo.toml ./products/cli/ops/
+COPY capabilities/personal-ops/channels/Cargo.toml ./capabilities/personal-ops/channels/
 COPY core/protocol/client/Cargo.toml ./core/protocol/client/
-COPY products/engine-local/Cargo.toml ./products/engine-local/
-COPY products/app-server/Cargo.toml ./products/app-server/
+COPY products/cli/engine-local/Cargo.toml ./products/cli/engine-local/
+COPY products/cli/app-server/Cargo.toml ./products/cli/app-server/
 COPY products/cli/eval-driver/Cargo.toml ./products/cli/eval-driver/
 COPY products/cli/Cargo.toml ./products/cli/
-COPY core/protocol/Cargo.toml ./protocol/
+COPY core/protocol/Cargo.toml ./core/protocol/
 COPY core/protocol/noop-macros/Cargo.toml ./core/protocol/noop-macros/
-# Every library crate gets an empty lib.rs and the CLI an empty main. Our own stub crates
-# may fail to link against each other; `|| true` is fine because only the dependency
-# artefacts are wanted from this step.
+# Warm the dependency cache using the workspace manifests and minimal crate roots.
 RUN find . -mindepth 2 -name Cargo.toml -exec sh -c 'for manifest do dir=$(dirname "$manifest"); mkdir -p "$dir/src"; : > "$dir/src/lib.rs"; done' sh {} + \
     && echo 'fn main() {}' > products/cli/src/main.rs \
     && echo 'fn main() {}' > examples/reconciliation-agent/src/main.rs \
@@ -93,8 +93,9 @@ COPY --from=builder /src/target/release/jeeves /usr/local/bin/jeeves
 COPY --from=relay /out/jeeves-desktop-relay /usr/local/bin/jeeves-desktop-relay
 
 # Run as non-root: nothing in the container needs privilege.
-RUN useradd --create-home --shell /bin/bash jeeves
-USER jeeves
+RUN useradd --uid 1000 --create-home --shell /bin/bash jeeves \
+    && install -d -m 0700 -o 1000 -g 1000 /home/jeeves/.jeeves
+USER 1000:1000
 # The private gateway and control plane reach this listener over the cluster network.
 ENV JEEVES_OPS_HOST=0.0.0.0
 ENV JEEVES_HOME=/home/jeeves/.jeeves

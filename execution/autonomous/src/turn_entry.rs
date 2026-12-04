@@ -2,11 +2,11 @@
 use crate::turn_execution::TurnExecutionHost;
 use crate::turn_initial::{InitialExecution, StartInput};
 use crate::turn_lifecycle::{TurnGuard, checkpoint_outlet};
+use jeeves_model::Resolved;
 use jeeves_protocol::{
     ConsolidationCompletedNotification, ErrorObject, JSONRPC_VERSION, JsonRpcMessage,
     JsonRpcResponse, RequestId, ServerNotification, TurnStartParams, TurnStartResponse, codes,
 };
-use jeeves_provider::Resolved;
 use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::{
     turn_context::{TurnFrame, resolve_turn_cwd, session_cwd},
@@ -275,8 +275,11 @@ pub async fn execute_turn<H: TurnExecutionHost>(
         worktree,
         turn_cwd,
         local_sources,
-        tool_limits: Arc::new(jeeves_tools::web::TurnLimits::new(
+        tool_limits: Arc::new(jeeves_tools::web::TurnLimits::with_sources(
             host.settings().search_max_per_turn,
+            host.settings().search_bing,
+            host.settings().search_ddg,
+            host.settings().public_dns,
         )),
         steering: (!channel).then_some(steering),
         resume: None,

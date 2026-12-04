@@ -69,13 +69,23 @@ pub struct LocalProfile {
 
 impl LocalProfile {
     pub fn open(home: &Path, profile: &str, domain: &str) -> Result<Self> {
+        let settings = Settings::load_for(home).context("could not read scoped settings")?;
+        Self::from_catalog(home, profile, domain, settings)
+    }
+
+    /// Resolve a credential and endpoint from the owner's catalog for an independently configured scope.
+    pub fn from_catalog(
+        home: &Path,
+        profile: &str,
+        domain: &str,
+        mut settings: Settings,
+    ) -> Result<Self> {
         let models = read_models(home)?;
         let profile = find(&models, profile).context("unknown Engine model profile")?;
         ensure!(
             profile.origin == ModelOrigin::Byok,
             "standalone execution requires a user-owned model profile"
         );
-        let mut settings = Settings::load_for(home).context("could not read settings.json")?;
         apply_profile(profile, home, &mut SecretStore::auto(), &mut settings);
         settings.validate().map_err(anyhow::Error::msg)?;
         let catalog = Catalog::load(home);

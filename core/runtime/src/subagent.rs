@@ -23,7 +23,7 @@ use std::sync::{Arc, RwLock};
 
 use crate::tools::{Injections, tool_ctx};
 use jeeves_config::Settings;
-use jeeves_provider::{Resolved, meter};
+use jeeves_model::{Resolved, meter};
 use jeeves_state::{Chat, Episodes, Facts};
 use jeeves_tools::{BoxFut, ToolRegistry, subagent::SubagentRunner};
 use serde_json::Value;
@@ -42,6 +42,7 @@ pub trait SubagentHost: Send + Sync {
         home: &Path,
         settings: &Settings,
         readonly: bool,
+        instruction: &str,
     ) -> ToolRegistry;
 
     fn system_prompt(
@@ -63,7 +64,7 @@ pub struct Delegated {
     /// Settings and model handles shared with `Server` (read at runtime; see module docs).
     pub settings: Arc<RwLock<Settings>>,
     pub resolved: Arc<RwLock<Option<Resolved>>>,
-    pub catalog: Arc<jeeves_provider::catalog::Catalog>,
+    pub catalog: Arc<jeeves_model::catalog::Catalog>,
     /// The lifecycle hooks shared with the parent's registry, for SubagentStart/SubagentStop.
     pub hooks: Option<Arc<jeeves_hooks::Hooks>>,
 }
@@ -73,7 +74,7 @@ struct Prompt {
     /// The stable half, passed through to the loop untouched so the cache boundary holds.
     system_prefix: Option<String>,
     system: String,
-    history: Vec<jeeves_provider::Message>,
+    history: Vec<jeeves_model::Message>,
     user_message: String,
 }
 
@@ -102,13 +103,13 @@ async fn run_child(
         context_window,
         output_ceiling,
     } = *child;
-    let prompt_overhead = jeeves_provider::tokens::estimate_text(&prompt.system)
+    let prompt_overhead = jeeves_model::tokens::estimate_text(&prompt.system)
         + prompt
             .system_prefix
             .as_deref()
-            .map(jeeves_provider::tokens::estimate_text)
+            .map(jeeves_model::tokens::estimate_text)
             .unwrap_or(0)
-        + jeeves_provider::tokens::estimate_tools(&tools.schemas());
+        + jeeves_model::tokens::estimate_tools(&tools.schemas());
     let stop = jeeves_hooks::stop_hook(hooks, &ctx);
     let turn = jeeves_loop::Turn {
         system_prefix: prompt.system_prefix,
@@ -142,7 +143,7 @@ async fn run_child(
 
 /// Squeeze the subagent's conclusion into a "schema-valid JSON string".
 fn coerce_structured(reply: &str, schema: &Value) -> Result<String, String> {
-    let Some(json) = jeeves_provider::extract_json(reply) else {
+    let Some(json) = jeeves_model::extract_json(reply) else {
         return Err("no JSON object found in the reply".to_string());
     };
     let Ok(value) = serde_json::from_str::<Value>(&json) else {
@@ -188,8 +189,20 @@ impl SubagentRunner for Delegated {
                 .clone();
             let home: PathBuf = settings.home.clone();
             let mut child_tools = host
-                .child_tools(&tools, &home, &settings, readonly)
+                .child_tools(&tools, &home, &settings, readonly, &task)
                 .session_view();
+            if let Some(ceiling) = &parent.delegation_tools {
+                for name in child_tools
+                    .names()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+                {
+                    if !ceiling.contains(&name) {
+                        child_tools = child_tools.without(&name);
+                    }
+                }
+            }
             let discovery = child_tools.configure_discovery(&settings.tool_policy, &[]);
             let (system_prefix, prompt_tail) = host.system_prompt(
                 &home,

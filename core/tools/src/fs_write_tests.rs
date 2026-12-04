@@ -37,6 +37,8 @@ async fn test_ctx(approval: Option<Arc<dyn ApprovalBroker>>) -> ToolCtx {
         chat: jeeves_state::Chat::new(pool.clone()),
         home,
         on_delta: None,
+        tenant_memory: false,
+        delegation_tools: None,
         web_receipt: None,
     }
 }
@@ -378,6 +380,7 @@ async fn on_request_mode_asks_once_per_write() {
         approval: true,
         approval_timeout_secs: 5,
         extra_roots: Vec::new(),
+        writable_ceiling: None,
         approved_dirs: Default::default(),
     };
     reg.register(write_file(policy.clone()));
@@ -423,6 +426,7 @@ async fn an_approved_directory_stops_asking() {
         approval: true,
         approval_timeout_secs: 5,
         extra_roots: Vec::new(),
+        writable_ceiling: None,
         approved_dirs: approved.clone(),
     }));
 
@@ -477,6 +481,7 @@ async fn an_approved_directory_cannot_widen_the_boundary() {
         approval: true,
         approval_timeout_secs: 5,
         extra_roots: Vec::new(),
+        writable_ceiling: None,
         approved_dirs: approved,
     }));
 
@@ -504,6 +509,7 @@ async fn on_request_mode_without_a_broker_refuses() {
         approval: true,
         approval_timeout_secs: 5,
         extra_roots: Vec::new(),
+        writable_ceiling: None,
         approved_dirs: Default::default(),
     }));
     let path = ctx.home.join("x.md");
@@ -557,6 +563,7 @@ async fn extra_root_requires_a_selected_workspace_for_file_writes() {
         approval: false,
         approval_timeout_secs: 5,
         extra_roots: vec![cache.path().to_owned()],
+        writable_ceiling: None,
         approved_dirs: Default::default(),
     }));
     let reply = registry

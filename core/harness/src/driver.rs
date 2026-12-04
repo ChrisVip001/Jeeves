@@ -7,8 +7,8 @@ use crate::progress::Progress;
 pub use crate::round_ledger::RoundLedger;
 use jeeves_kernel::domain::TaskDecision;
 use jeeves_loop::LoopResult;
-use jeeves_provider::Resolved;
-use jeeves_verification::verify::CommandRunner;
+use jeeves_model::Resolved;
+use jeeves_verify::verify::CommandRunner;
 use std::{future::Future, path::PathBuf, sync::Arc, time::Instant};
 /// A run that did real work but has no mechanical checks gets one round to compare its result
 /// with the original request before it is delivered. A self-report is still not a measurement:
@@ -52,10 +52,10 @@ pub trait RoundHost: Send {
     fn commands(&self) -> Option<Arc<dyn CommandRunner>> {
         None
     }
-    fn scope(&self) -> Option<&dyn jeeves_verification::capability::EvidenceScopeService> {
+    fn scope(&self) -> Option<&dyn jeeves_verify::capability::EvidenceScopeService> {
         None
     }
-    fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn> {
+    fn source_check(&self) -> Option<jeeves_verify::verify::SourceCheckFn> {
         None
     }
     fn goal(&self, _round: i32, _status: &str, _reason: &str) {}
@@ -87,7 +87,7 @@ pub async fn drive<H: RoundHost>(
         let acceptance = ctx
             .ledger
             .task
-            .map(|task| jeeves_verification::verify::parse_checked(&task.acceptance_json))
+            .map(|task| jeeves_verify::verify::parse_checked(&task.acceptance_json))
             .transpose()?
             .unwrap_or_default();
         let progress = ctx

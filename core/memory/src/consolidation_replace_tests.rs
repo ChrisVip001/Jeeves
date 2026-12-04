@@ -1,6 +1,6 @@
 //! Knowledge updates: a newer distilled claim retires the one it replaces, and nothing else.
 use super::consolidation::consolidate_if_due;
-use jeeves_provider::mock::Mock;
+use jeeves_model::mock::Mock;
 use jeeves_state::{Chat, Episodes, Facts};
 
 async fn fixture() -> (tempfile::TempDir, Chat, Facts, Episodes) {

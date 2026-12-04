@@ -22,7 +22,7 @@ pub fn acceptance(raw: &str) -> Result<String> {
     let mut checks: Vec<jeeves_protocol::AcceptanceView> = serde_json::from_str(raw)?;
     require_check(&mut checks);
     let raw = serde_json::to_string(&checks)?;
-    jeeves_verification::verify::parse_checked(&raw).map_err(anyhow::Error::msg)?;
+    jeeves_verify::verify::parse_checked(&raw).map_err(anyhow::Error::msg)?;
     Ok(raw)
 }
 pub fn exact_grants(message: &str) -> Result<Option<EvidenceReads>> {

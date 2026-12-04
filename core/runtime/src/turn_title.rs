@@ -7,7 +7,7 @@
 //! only where the memory worker is attached, so evals and tests never race it. Every failure is
 //! a stderr line; the session keeps its first-message title.
 
-use jeeves_provider::{ContentBlock, CreateRequest, Message, Resolved};
+use jeeves_model::{ContentBlock, CreateRequest, Message, Resolved};
 use jeeves_state::Chat;
 
 /// How much of the opening the model reads.
@@ -77,7 +77,7 @@ async fn propose(resolved: &Resolved, opening: &str) -> Result<String, String> {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let raw = jeeves_provider::extract_json(&text)
+    let raw = jeeves_model::extract_json(&text)
         .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
         .and_then(|value| value.get("title")?.as_str().map(str::to_string))
         .ok_or("the reply carried no {\"title\": …}")?;

@@ -1,10 +1,10 @@
-# ③ 模型与循环：`jeeves-provider` 与 `jeeves-loop`
+# ③ 模型与循环：`jeeves-model` 与 `jeeves-loop`
 
 [English](03-model-and-loop.md) | 简体中文
 
-`jeeves-provider` 在 Jeeves 唯一的方言与各厂商 API 之间做翻译。`jeeves-loop` 持有工作记忆，反复「问模型、跑工具、把结果喂回去」，直到该停为止。循环不知道自己在和哪家厂商说话：所有厂商差异都收在 wire 适配器里。
+`jeeves-model` 在 Jeeves 唯一的方言与各厂商 API 之间做翻译。`jeeves-loop` 持有工作记忆，反复「问模型、跑工具、把结果喂回去」，直到该停为止。循环不知道自己在和哪家厂商说话：所有厂商差异都收在 wire 适配器里。
 
-目录：`core/model/src/` 与 `core/loop/src/`。循环由 `jeeves-app-server` 驱动（见 [06-app-server](06-app-server.zh.md)），工具来自 [04-tools](04-tools.zh.md)。
+目录：`core/model/src/` 与 `core/harness/loop/src/`。循环由 `jeeves-app-server` 驱动（见 [06-app-server](06-app-server.zh.md)），工具来自 [04-tools](04-tools.zh.md)。
 
 ## 3.1 中间方言
 

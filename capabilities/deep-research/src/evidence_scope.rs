@@ -52,10 +52,8 @@ pub struct Scope {
     pub pack_rules: Option<String>,
 }
 
-pub(crate) fn check_acceptance(
-    checks: &[jeeves_verification::verify::Acceptance],
-) -> Result<(), String> {
-    use jeeves_verification::verify::Acceptance;
+pub(crate) fn check_acceptance(checks: &[jeeves_verify::verify::Acceptance]) -> Result<(), String> {
+    use jeeves_verify::verify::Acceptance;
     if checks.iter().any(|check| {
         !matches!(
             check,
@@ -78,8 +76,7 @@ pub async fn save(
     pack: Option<(&Path, &str)>,
     registry: &jeeves_tool_api::ToolRegistry,
 ) -> Result<()> {
-    let checks =
-        jeeves_verification::verify::parse_checked(acceptance).map_err(anyhow::Error::msg)?;
+    let checks = jeeves_verify::verify::parse_checked(acceptance).map_err(anyhow::Error::msg)?;
     check_acceptance(&checks).map_err(anyhow::Error::msg)?;
     let (proof, grants) = if let Some((home, crate::ID)) = pack {
         let (contract, grants) =
@@ -95,7 +92,7 @@ pub async fn save(
         ensure!(
             !checks
                 .iter()
-                .any(|c| matches!(c, jeeves_verification::verify::Acceptance::ResearchEvidence)),
+                .any(|c| matches!(c, jeeves_verify::verify::Acceptance::ResearchEvidence)),
             "Research evidence acceptance requires the public research pack"
         );
         for (tool, arguments) in reads {

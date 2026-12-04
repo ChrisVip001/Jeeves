@@ -41,7 +41,7 @@ export type TaskCreateParams = {
    */
   goalDraft?: string;
   /**
-   * Per-task round cap; absent = `JEEVES_GOAL_MAX_ROUNDS`.
+   * Per-task round cap; absent = `runtime.goal_max_rounds`.
    */
   maxRounds: number | null;
   /**

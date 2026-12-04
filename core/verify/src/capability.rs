@@ -30,7 +30,7 @@ pub trait ChatProcedure: Send + Sync {
     fn open(&self) -> BoxFuture<'_, Result<Box<dyn BoundSession>>>;
 }
 
-/// Host-injected capability scope adapter implemented by capability packs (e.g. `jeeves-research-pack`).
+/// Host-injected capability scope adapter implemented by capability packs (e.g. `jeeves-deep-research`).
 pub trait EvidenceScopeService: Send + Sync {
     fn review_prefix(&self) -> &'static str;
 

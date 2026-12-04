@@ -18,11 +18,11 @@ pub fn retry_outlet(
     sink: &dyn EventOutlet,
     turn_id: &str,
     retries: Arc<AtomicI32>,
-) -> jeeves_provider::retry::NoteSink {
+) -> jeeves_model::retry::NoteSink {
     let counter = retries;
     let sink = sink.clone_box();
     let turn_id = turn_id.to_string();
-    Arc::new(move |notice: jeeves_provider::retry::RetryNotice| {
+    Arc::new(move |notice: jeeves_model::retry::RetryNotice| {
         counter.fetch_add(1, Ordering::Relaxed);
         sink.notification(ServerNotification::Retry(RetryNotification {
             turn_id: turn_id.clone(),

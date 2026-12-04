@@ -1,4 +1,4 @@
-//! `jeeves-provider` — model access.
+//! `jeeves-model` — model access.
 //!
 //! loop speaks only one dialect: the Anthropic Messages shape (system/messages/tools in,
 //! content blocks out). Providers plug in via three wire formats:
@@ -250,7 +250,7 @@ impl CreateResponse {
 
 /// Keep at most `max` characters of `text`, appending `…` when something was cut. Counts
 /// characters, not bytes, so a Chinese character is never split.
-/// `JEEVES_LLM_TIMEOUT` bounds how long a model call may go **silent**, not how long it may
+/// `runtime.llm_timeout_secs` bounds how long a model call may go **silent**, not how long it may
 /// run: a streamed reply that keeps sending tokens is never cut off, so a long answer is not
 /// truncated and then re-billed by a retry. Connecting gets the same bound, capped at 30 s.
 pub(crate) fn connect_timeout(timeout: Duration) -> Duration {
@@ -427,7 +427,7 @@ pub struct ProviderInfo {
     /// Cheap model (retrieval gate, triage, consolidation)
     pub small_model: &'static str,
     /// The **approximate** context window (tokens). One single use: computing "when to compact"
-    /// (see `tokens.rs` and `JEEVES_COMPACT_THRESHOLD`).
+    /// (see `tokens.rs` and `runtime.compact_threshold`).
     ///
     /// Underestimating only compacts earlier (one extra cheap call); overestimating overflows —
     /// so values are always conservative. The real cap is what the provider reports as an
@@ -698,6 +698,21 @@ fn resolve_transport(
         .ok_or_else(|| no_key_message(&info.id, &info.key_env, &catalog.ids().join(", ")))?;
 
     let model = settings.model.clone().unwrap_or_else(|| info.model.clone());
+    let small = settings
+        .small_model
+        .clone()
+        .or_else(|| info.small_model.clone())
+        .unwrap_or_else(|| model.clone());
+    let small_model = if settings.behavior.as_ref().is_some_and(|p| p.small_main) {
+        model.clone()
+    } else {
+        small.clone()
+    };
+    let model = if settings.behavior.as_ref().is_some_and(|p| p.default_small) {
+        small
+    } else {
+        model
+    };
     let caps = settings.model_capabilities.as_ref();
     capabilities::validate(caps, info.wire, &model)?;
     let base_url = settings
@@ -761,11 +776,7 @@ fn resolve_transport(
             wire: info.wire,
         }),
         model,
-        small_model: settings.small_model.clone().unwrap_or_else(|| {
-            info.small_model
-                .clone()
-                .unwrap_or_else(|| info.model.clone())
-        }),
+        small_model,
         context_window: caps
             .and_then(|caps| caps.context_window)
             .map(|value| value as u32)

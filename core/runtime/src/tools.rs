@@ -25,6 +25,27 @@ pub fn enabled_tools(all: &ToolRegistry, settings: &Settings) -> ToolRegistry {
             }
         }
     }
+    if !settings.search_mcp
+        && !jeeves_tools::web::search_ready(settings.search_bing, settings.search_ddg)
+    {
+        tools = tools.without("search_web");
+    }
+    if !settings.permits_network() {
+        for name in all.names() {
+            if all.is_connector(name)
+                || matches!(
+                    name,
+                    "search_web"
+                        | "fetch_url"
+                        | "browser_act"
+                        | "browser_batch"
+                        | "browser_observe"
+                )
+            {
+                tools = tools.without(name);
+            }
+        }
+    }
     tools
 }
 
@@ -64,12 +85,17 @@ pub fn tool_ctx(
         session_id: injected.session_id,
         cwd: injected.cwd,
         approval: injected.approval,
-        turn_limits: std::sync::Arc::new(jeeves_tools::web::TurnLimits::new(
+        turn_limits: std::sync::Arc::new(jeeves_tools::web::TurnLimits::with_sources(
             settings.search_max_per_turn,
+            settings.search_bing,
+            settings.search_ddg,
+            settings.public_dns,
         )),
         jobs: injected.jobs,
         computer_use: injected.computer_use,
         on_delta: None,
+        tenant_memory: settings.tenant_memory(),
+        delegation_tools: None,
         web_receipt: None,
     }
 }
@@ -83,6 +109,10 @@ pub fn register_file_writes(
         approval: settings.approval == "on-request",
         approval_timeout_secs: settings.approval_timeout_secs,
         extra_roots: settings.exec_writable_roots.clone(),
+        writable_ceiling: settings
+            .behavior
+            .as_ref()
+            .and_then(|b| b.permission.writable_roots.clone()),
         approved_dirs: write_approved_dirs,
     };
     tools.register_exclusive(jeeves_tools::fs_write::write_file(policy.clone()));
@@ -123,6 +153,10 @@ pub fn exec_policy(
         worktree: None,
         spill_dir: Some(settings.home.join("spill")),
         extra_roots: settings.exec_writable_roots.clone(),
+        writable_ceiling: settings
+            .behavior
+            .as_ref()
+            .and_then(|b| b.permission.writable_roots.clone()),
         home: settings.home.clone(),
         session_allow,
         secrets: Some(vault_values(settings.home.clone())),

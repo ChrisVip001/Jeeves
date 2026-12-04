@@ -11,8 +11,8 @@
 //! no** `fetch_url`-style SSRF guardrails — those guard against "the model points, we
 //! fetch"; here the URL is hand-configured by the admin, and pointing at an intranet
 //! self-hosted endpoint (ntfy/Gotify) is legitimate use, not an attack surface.
-//! Switch: `JEEVES_NOTIFY=1` (off by default) — external sends are a user-pressed decision,
-//! same philosophy as `JEEVES_HOOKS`/`JEEVES_DELEGATE`.
+//! Switch: `runtime.notify_enabled=1` (off by default) — external sends are a user-pressed decision,
+//! same philosophy as `JEEVES_HOOKS`/`runtime.delegate_enabled`.
 
 use std::future::Future;
 use std::path::Path;
@@ -211,7 +211,7 @@ impl Notifier for Slack {
 
 /// `<home>/notify.json`: `{ "slack": "https://hooks.slack.com/services/…" }`.
 /// Same convention as `mcp.json`/`hooks.json`: one file per home,
-/// naturally per-user in hub mode. File missing, `JEEVES_NOTIFY` off, field empty — all
+/// naturally per-user in hub mode. File missing, `runtime.notify_enabled` off, field empty — all
 /// mean no notifier (return None, silently: "not configured" is the norm, not an error).
 pub fn load(home: &Path, enabled: bool) -> Option<Arc<dyn Notifier>> {
     if !enabled {

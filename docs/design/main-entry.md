@@ -69,7 +69,7 @@ from the service's response or confirmed record.
 DeepSeek V4.1 Flash, API ID `deepseek-flash`, is the first candidate to evaluate for main-chat
 intent recognition. This choice is scoped to evaluation. Background tasks keep their execution
 model, development uses GPT-6.2 Sol / high, and the default configuration stays in place. To repeat
-the opt-in check, run `cargo run -p jeeves-provider --example deepseek_intents -- <home> <profile>`
+the opt-in check, run `cargo run -p jeeves-model --example deepseek_intents -- <home> <profile>`
 from the repository root.
 
 **Needs your decision** has the highest notification priority. On iPhone, the person answers in the
@@ -148,7 +148,7 @@ transition. Retrying the request must recover the same task even if the process 
 creation and dispatch. Keep prior measurements attached to the version they checked. A revised
 threshold supersedes the old one. Reuse the durable handoff and source ownership checks. An
 assignment retains the original authority boundaries through the transition.
-[Main-chat handoff](../../products/assistant/src/interaction/task_tool.rs) ·
+[Main-chat handoff](../../products/cli/assistant/src/interaction/task_tool.rs) ·
 [Task handoff](../../core/runtime/src/task_handoff.rs)
 
 **Tool calls and recovery.** Give each proposed invocation a stable identity. Persist dispatch
@@ -159,7 +159,7 @@ committed. Independent reads can finish and report separately while their model-
 retain request order. Return typed execution status, readable output and evidence references from
 the tool boundary. Derive task steps, notifications and verification inputs from those records.
 Remove status inference from text prefixes and reconstruction of executed calls from the model
-transcript. [Loop](../../core/loop/src/lib.rs) ·
+transcript. [Loop](../../core/harness/loop/src/lib.rs) ·
 [Operation records](../../core/state/src/operations.rs) ·
 [Task observations](../../core/verify/src/observe.rs)
 
@@ -172,8 +172,8 @@ results, pending decisions and addressable evidence to assemble context for both
 recovery. Retain file, source and receipt references through compaction. Evaluate the benefit and
 cost of model-generated summaries against this baseline.
 [Provider usage](../../core/model/src/lib.rs) ·
-[Budget](../../core/loop/src/budget.rs) ·
-[Projection](../../core/loop/src/projection.rs)
+[Budget](../../core/harness/loop/src/budget.rs) ·
+[Projection](../../core/harness/loop/src/projection.rs)
 
 **Delivery and verification.** Use the same typed criteria for a main-chat assignment, an explicit
 task and a resumed run. Return a sourced conclusion for research, an openable artifact for
@@ -182,7 +182,7 @@ send. Record subjective review separately from mechanical checks. An acceptance 
 normal execution policy. Failed criteria drive correction in the same task and remain visible
 alongside the later measurement.
 [Verifier](../../core/verify/src/verify.rs) ·
-[Delivery regression](../../products/assistant/src/interaction/tests/deliverables.rs)
+[Delivery regression](../../products/cli/assistant/src/interaction/tests/deliverables.rs)
 
 ## 5. Acceptance evidence
 

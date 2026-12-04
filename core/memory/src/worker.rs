@@ -11,7 +11,7 @@ use std::sync::{
 use std::time::Duration;
 
 use jeeves_config::Settings;
-use jeeves_provider::Resolved;
+use jeeves_model::Resolved;
 use jeeves_state::{Chat, Episodes, Facts};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -144,7 +144,9 @@ async fn run_once(deps: &Deps, pending: &AtomicI32, last: &mut LastTick) -> anyh
         guard.clone()
     };
 
-    let new_facts = if let Some(resolved) = &resolved {
+    let new_facts = if let Some(resolved) = &resolved
+        && settings.learns_automatically()
+    {
         crate::consolidation::consolidate_if_due(
             &deps.chat,
             &deps.facts,
@@ -164,7 +166,7 @@ async fn run_once(deps: &Deps, pending: &AtomicI32, last: &mut LastTick) -> anyh
         );
     }
 
-    let bundle = crate::bundle::Bundle::new(&settings.home);
+    let bundle = crate::bundle::Bundle::for_layer(&settings.home, settings.tenant_memory());
 
     if let (Some(resolved), true) = (&resolved, new_facts > 0)
         && let Err(error) = crate::tidy::after_consolidation(

@@ -1,0 +1,47 @@
+[package]
+name = "jeeves-assistant"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Assistant product domain: intake, delegation, interactions, approvals, responsibilities, scheduling and deliverables"
+
+[dependencies]
+jeeves-exec-workflow.workspace = true
+jeeves-exec-hybrid.workspace = true
+jeeves-personal-ops.workspace = true
+anyhow.workspace = true
+base64 = "0.22"
+chrono.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+ring = "0.17"
+serde.workspace = true
+tokio.workspace = true
+jeeves-engine-host.workspace = true
+jeeves-config.workspace = true
+jeeves-connectors.workspace = true
+jeeves-kernel.workspace = true
+jeeves-engine-local.workspace = true
+jeeves-exec-autonomous.workspace = true
+jeeves-loop.workspace = true
+jeeves-mcp.workspace = true
+jeeves-memory.workspace = true
+jeeves-protocol.workspace = true
+jeeves-model.workspace = true
+jeeves-deep-research.workspace = true
+jeeves-runtime.workspace = true
+jeeves-state.workspace = true
+jeeves-tools.workspace = true
+jeeves-verify.workspace = true
+jeeves-workspace.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+jeeves-engine-host = { path = "../engine-host", features = ["test-support"] }
+
+[lints]
+workspace = true

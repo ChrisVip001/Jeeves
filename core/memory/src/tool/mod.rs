@@ -165,3 +165,49 @@ pub fn register(registry: &mut jeeves_tool_api::ToolRegistry) {
     registry.register(memory());
     registry.register(read_page());
 }
+
+/// Mount the profile's experience-learning policy on the model-facing memory tool.
+pub fn bind_learning(
+    registry: &mut jeeves_tool_api::ToolRegistry,
+    policy: jeeves_config::profile::Learning,
+    timeout_secs: i64,
+) {
+    use jeeves_config::profile::Learning;
+    if policy == Learning::Enabled {
+        return;
+    }
+    registry.wrap_handler(MEMORY, move |handler| {
+        Arc::new(move |ctx, args| {
+            let handler = handler.clone();
+            Box::pin(async move {
+                let action = require_str(&args, "action")?;
+                if matches!(action.as_str(), "save" | "update" | "create_skill") {
+                    anyhow::ensure!(
+                        policy != Learning::Off,
+                        "Profile disables learning from this turn"
+                    );
+                    if action != "create_skill" {
+                        let broker = ctx
+                            .approval
+                            .as_ref()
+                            .ok_or_else(|| anyhow::anyhow!("Learning requires owner review"))?;
+                        let outcome = broker
+                            .request(jeeves_tool_api::approval::ApprovalRequest {
+                                tool: format!("memory/{action}"),
+                                args_preview: args.to_string(),
+                                reason: "Review this change to long-term memory".into(),
+                                timeout_secs,
+                                remember: None,
+                                action: None,
+                            })
+                            .await;
+                        if !outcome.approved() {
+                            return Ok(outcome.refusal("memory change"));
+                        }
+                    }
+                }
+                handler(ctx, args).await
+            })
+        })
+    });
+}

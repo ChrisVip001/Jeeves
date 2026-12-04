@@ -2662,7 +2662,7 @@
           "type": "integer"
         },
         "notice": {
-          "description": "Set once `ratio` crosses `JEEVES_CONTEXT_WARN_RATIO`: one honest sentence, no dialog.",
+          "description": "Set once `ratio` crosses `runtime.context_warn_ratio`: one honest sentence, no dialog.",
           "type": [
             "string",
             "null"
@@ -3900,7 +3900,7 @@
               "type": "null"
             }
           ],
-          "description": "Where the message came from when it is not a local view (a chat group). Absent = the owner at one of the Runtime's own views. A source whose sender is not in `JEEVES_DISPATCHERS` gets an ordinary conversation without the `task` tool."
+          "description": "Where the message came from when it is not a local view (a chat group). Absent = the owner at one of the Runtime's own views. A source whose sender is not in `runtime.dispatchers` gets an ordinary conversation without the `task` tool."
         },
         "taskId": {
           "default": null,
@@ -4919,7 +4919,7 @@
           "type": "string"
         },
         "provider": {
-          "description": "The provider id in `jeeves-provider` terms.",
+          "description": "The provider id in `jeeves-model` terms.",
           "type": "string"
         },
         "smallModel": {
@@ -7398,6 +7398,7 @@
       "type": "object"
     },
     "SettingsPatch": {
+      "additionalProperties": false,
       "description": "The **write patch** for config. Pass only the fields to change; null means leave as-is.",
       "properties": {
         "consolidateEvery": {
@@ -7414,7 +7415,7 @@
           ]
         },
         "execAllow": {
-          "description": "Whole-table replacement of the allowlist (`JEEVES_EXEC_ALLOW`) — what \"remember this command\" writes.",
+          "description": "Whole-table replacement of the allowlist (`runtime.exec_allow`) — what \"remember this command\" writes.",
           "items": {
             "type": "string"
           },
@@ -7424,7 +7425,7 @@
           ]
         },
         "execEnabled": {
-          "description": "The three capability switches (`JEEVES_EXEC` / `JEEVES_WRITE` / `JEEVES_DELEGATE`). A saved value overrides the environment, and takes effect on the next turn without a restart.",
+          "description": "The three capability switches (`runtime.exec_enabled` / `runtime.write_enabled` / `runtime.delegate_enabled`). A saved value overrides the environment, and takes effect on the next turn without a restart.",
           "type": [
             "boolean",
             "null"
@@ -7761,7 +7762,7 @@
         },
         "maxRounds": {
           "default": null,
-          "description": "Per-task round cap; absent = `JEEVES_GOAL_MAX_ROUNDS`.",
+          "description": "Per-task round cap; absent = `runtime.goal_max_rounds`.",
           "format": "int32",
           "type": [
             "integer",

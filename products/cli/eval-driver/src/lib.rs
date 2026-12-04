@@ -13,34 +13,26 @@
 //! Reports land in `<home>/eval_report.json`, history appends to `<home>/eval_runs.jsonl`
 //! — the same "ledger on disk" rule as trace/usage.
 
-pub mod jsonl;
-pub mod judge;
-pub mod replay;
-pub mod report;
+use jeeves_eval::expand_home;
+pub use jeeves_eval::jsonl;
+pub use jeeves_eval::judge;
+pub use jeeves_eval::replay;
+pub use jeeves_eval::report;
 pub mod research;
 
+pub use jeeves_eval::scenario;
 pub use research::run_research;
-pub mod scenario;
 
 use std::path::{Path, PathBuf};
 
-/// `{{home}}` in cases always expands to a **forward-slash** path.
-///
-/// Fixture files often embed it inside JSON (mcp.json args, tool arguments), while a
-/// Windows home looks like `C:\Users\…\Temp\.tmp42`: backslashes are illegal JSON
-/// escapes, so the fixture would be judged "not valid JSON" and the case fails on its
-/// own fixture. Forward slashes are legal separators in the Windows file API — both read.
-fn expand_home(text: &str, home: &Path) -> String {
-    text.replace("{{home}}", &home.display().to_string().replace('\\', "/"))
-}
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use jeeves_app_server::{
     EventSink, Frame, MAIN_SESSION, Server, handle, open as open_server, run_turn,
 };
+use jeeves_model::{CreateRequest, CreateResponse, Resolved};
 use jeeves_protocol::{JsonRpcRequest, RequestId, ServerNotification, TurnStartParams};
-use jeeves_provider::{CreateRequest, CreateResponse, Resolved};
 
 use scenario::{Expectations, Scenario};
 
@@ -232,7 +224,7 @@ fn score(expect: &Expectations, out: &TurnOutput) -> Verdict {
 /// A provider wrapper: carbon-copies each request's full text — raw material for
 /// prompt assertions. `inner` is the scripted mock; zero changes beyond the copy.
 struct RecordingProvider {
-    inner: Arc<dyn jeeves_provider::Provider>,
+    inner: Arc<dyn jeeves_model::Provider>,
     prompts: Mutex<Vec<String>>,
 }
 
@@ -245,21 +237,21 @@ fn render(request: &CreateRequest) -> String {
         text.push('\n');
         for block in &message.content {
             match block {
-                jeeves_provider::ContentBlock::Text { text: t } => text.push_str(t),
-                jeeves_provider::ContentBlock::ToolUse { name, input, .. } => {
+                jeeves_model::ContentBlock::Text { text: t } => text.push_str(t),
+                jeeves_model::ContentBlock::ToolUse { name, input, .. } => {
                     text.push_str(&format!("[tool_use {name} {input}]"));
                 }
-                jeeves_provider::ContentBlock::ToolResult { content, .. } => {
+                jeeves_model::ContentBlock::ToolResult { content, .. } => {
                     text.push_str(&format!("[tool_result {content}]"));
                 }
-                jeeves_provider::ContentBlock::Image { media_type, data } => {
+                jeeves_model::ContentBlock::Image { media_type, data } => {
                     text.push_str(&format!("[image {media_type} {}b]", data.len()));
                 }
-                jeeves_provider::ContentBlock::ResponseItem { .. }
-                | jeeves_provider::ContentBlock::ContinuationRoute { .. } => {}
-                jeeves_provider::ContentBlock::OpenAiReasoning { .. }
-                | jeeves_provider::ContentBlock::Thinking { .. }
-                | jeeves_provider::ContentBlock::RedactedThinking { .. } => {}
+                jeeves_model::ContentBlock::ResponseItem { .. }
+                | jeeves_model::ContentBlock::ContinuationRoute { .. } => {}
+                jeeves_model::ContentBlock::OpenAiReasoning { .. }
+                | jeeves_model::ContentBlock::Thinking { .. }
+                | jeeves_model::ContentBlock::RedactedThinking { .. } => {}
             }
         }
     }
@@ -268,13 +260,13 @@ fn render(request: &CreateRequest) -> String {
 
 type ProviderFuture<'a> = std::pin::Pin<
     Box<
-        dyn std::future::Future<Output = Result<CreateResponse, jeeves_provider::ProviderError>>
+        dyn std::future::Future<Output = Result<CreateResponse, jeeves_model::ProviderError>>
             + Send
             + 'a,
     >,
 >;
 
-impl jeeves_provider::Provider for RecordingProvider {
+impl jeeves_model::Provider for RecordingProvider {
     fn create(&self, request: CreateRequest) -> ProviderFuture<'_> {
         self.prompts.lock().expect("lock").push(render(&request));
         self.inner.create(request)
@@ -283,7 +275,7 @@ impl jeeves_provider::Provider for RecordingProvider {
     fn stream(
         &self,
         request: CreateRequest,
-        on_text: jeeves_provider::TextSink,
+        on_text: jeeves_model::TextSink,
     ) -> ProviderFuture<'_> {
         self.prompts.lock().expect("lock").push(render(&request));
         self.inner.stream(request, on_text)
@@ -369,7 +361,7 @@ async fn run_scenario(home: &Path, scenario: &Scenario) -> Result<TurnOutput> {
         client: recording.clone(),
         model: "eval-model".to_string(),
         small_model: "eval-small".to_string(),
-        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
         vision: false,
     });
 
@@ -417,7 +409,7 @@ async fn run_scenario(home: &Path, scenario: &Scenario) -> Result<TurnOutput> {
                 client: recording.clone(),
                 model: "eval-model".to_string(),
                 small_model: "eval-small".to_string(),
-                context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+                context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
                 vision: false,
             });
             eprintln!(
@@ -586,7 +578,7 @@ async fn run_scenario(home: &Path, scenario: &Scenario) -> Result<TurnOutput> {
                 client: recording.clone(),
                 model: "eval-model".to_string(),
                 small_model: "eval-small".to_string(),
-                context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+                context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
                 vision: false,
             });
         }
@@ -706,9 +698,7 @@ async fn apply_config(server: &Server, patch: &serde_json::Value) -> Result<()> 
 pub async fn run_deterministic(paths: &[PathBuf], report_home: &Path) -> Result<i32> {
     let scenarios = scenario::load_all(paths)?;
     if scenarios.is_empty() {
-        anyhow::bail!(
-            "no deterministic cases were loaded — check the path (evals/deterministic/)"
-        );
+        anyhow::bail!("no deterministic cases were loaded — check the path (evals/deterministic/)");
     }
     run_suite(
         scenarios,
@@ -1084,7 +1074,7 @@ mod recovery_tests {
     #[tokio::test]
     async fn interrupted_task_requires_explicit_human_resume_after_restart() -> Result<()> {
         let cases = scenario::load_all(&[
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../evals/long/tasks.jsonl")
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../evals/long/tasks.jsonl")
         ])?;
         let original = cases
             .into_iter()

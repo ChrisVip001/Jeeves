@@ -63,7 +63,7 @@ pub async fn resume_turn<H: ResumeHost + TurnExecutionHost + Clone>(
             return false;
         }
     };
-    let resolved: jeeves_provider::Resolved = match host.resolved() {
+    let resolved: jeeves_model::Resolved = match host.resolved() {
         Some(resolved) => resolved,
         None => {
             if row.round_id.is_some()
@@ -314,8 +314,11 @@ pub async fn resume_turn<H: ResumeHost + TurnExecutionHost + Clone>(
             worktree,
             turn_cwd: cwd,
             local_sources: None,
-            tool_limits: Arc::new(jeeves_tools::web::TurnLimits::new(
+            tool_limits: Arc::new(jeeves_tools::web::TurnLimits::with_sources(
                 host.settings().search_max_per_turn,
+                host.settings().search_bing,
+                host.settings().search_ddg,
+                host.settings().public_dns,
             )),
             resume: None,
             steering: Some(steering),
@@ -391,8 +394,11 @@ pub async fn resume_turn<H: ResumeHost + TurnExecutionHost + Clone>(
         worktree,
         turn_cwd: cwd,
         local_sources: None,
-        tool_limits: Arc::new(jeeves_tools::web::TurnLimits::new(
+        tool_limits: Arc::new(jeeves_tools::web::TurnLimits::with_sources(
             host.settings().search_max_per_turn,
+            host.settings().search_bing,
+            host.settings().search_ddg,
+            host.settings().public_dns,
         )),
         resume: Some(jeeves_loop::Resume {
             operation_step: row.operation_step,

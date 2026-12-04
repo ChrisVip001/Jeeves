@@ -4,14 +4,14 @@ use sqlx::SqlitePool;
 
 pub async fn model_profile(pool: &SqlitePool) -> Result<Option<String>> {
     Ok(
-        sqlx::query_scalar("SELECT profile_id FROM desktop_model WHERE id=1")
+        sqlx::query_scalar("SELECT profile_id FROM computer_use_desktop_model WHERE id=1")
             .fetch_one(pool)
             .await?,
     )
 }
 
 pub async fn set_model_profile(pool: &SqlitePool, profile: Option<&str>) -> Result<()> {
-    sqlx::query("UPDATE desktop_model SET profile_id=? WHERE id=1")
+    sqlx::query("UPDATE computer_use_desktop_model SET profile_id=? WHERE id=1")
         .bind(profile)
         .execute(pool)
         .await?;
@@ -25,7 +25,7 @@ pub async fn new_frame_id(pool: &SqlitePool) -> Result<String> {
 }
 
 pub async fn receipt_insert(pool: &SqlitePool, id: &str, task: &str, action: &str) -> Result<()> {
-    sqlx::query("INSERT INTO desktop_receipts(id,task_id,status,action) VALUES(?,?,'unknown',?)")
+    sqlx::query("INSERT INTO computer_use_desktop_receipts(id,task_id,status,action) VALUES(?,?,'unknown',?)")
         .bind(id)
         .bind(task)
         .bind(action)
@@ -35,7 +35,7 @@ pub async fn receipt_insert(pool: &SqlitePool, id: &str, task: &str, action: &st
 }
 
 pub async fn receipt_set_status(pool: &SqlitePool, id: &str, status: &str) -> Result<()> {
-    sqlx::query("UPDATE desktop_receipts SET status=? WHERE id=?")
+    sqlx::query("UPDATE computer_use_desktop_receipts SET status=? WHERE id=?")
         .bind(status)
         .bind(id)
         .execute(pool)
@@ -44,6 +44,6 @@ pub async fn receipt_set_status(pool: &SqlitePool, id: &str, status: &str) -> Re
 }
 
 pub async fn receipts(pool: &SqlitePool, task: &str) -> Result<Vec<(String, String, String)>> {
-    Ok(sqlx::query_as("SELECT id,status,action FROM desktop_receipts WHERE task_id=? ORDER BY rowid DESC LIMIT 20")
+    Ok(sqlx::query_as("SELECT id,status,action FROM computer_use_desktop_receipts WHERE task_id=? ORDER BY rowid DESC LIMIT 20")
         .bind(task).fetch_all(pool).await?)
 }

@@ -1,6 +1,6 @@
 use jeeves_kernel::domain::TaskDecision;
 use jeeves_loop::LoopResult;
-use jeeves_provider::Resolved;
+use jeeves_model::Resolved;
 
 use crate::turn_history::HistoryStats;
 

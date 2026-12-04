@@ -777,36 +777,38 @@ async fn show_memory(runtime: &Runtime, input: &str) {
     use jeeves_protocol::{MemoryListEpisodesResponse, MemoryListResponse, MemorySearchResponse};
 
     let query = input.trim_start_matches("/memory").trim();
-    let found: Result<(Vec<jeeves_protocol::Fact>, Vec<jeeves_protocol::Episode>), String> =
-        if query.is_empty() {
-            let facts = runtime
-                .call::<MemoryListResponse>(methods::MEMORY_LIST, json!({"limit": 10}))
-                .await;
-            let episodes = runtime
-                .call::<MemoryListEpisodesResponse>(
-                    methods::MEMORY_LIST_EPISODES,
-                    json!({"limit": 5}),
-                )
-                .await;
-            facts.and_then(|f| episodes.map(|e| (f.data, e.data)))
-        } else {
-            runtime
-                .call::<MemorySearchResponse>(
-                    methods::MEMORY_SEARCH,
-                    json!({"query": query, "topK": 5}),
-                )
-                .await
-                .map(|r| (r.facts, r.episodes))
-        };
-    let (facts, episodes) = match found {
-        Ok(found) => found,
-        Err(error) => {
-            println!("Could not read memory: {error}");
-            return;
+    let (facts, episodes) = if query.is_empty() {
+        let facts = runtime
+            .call::<MemoryListResponse>(methods::MEMORY_LIST, json!({"limit": 10}))
+            .await
+            .map(|r| r.data);
+        let episodes = runtime
+            .call::<MemoryListEpisodesResponse>(methods::MEMORY_LIST_EPISODES, json!({"limit": 5}))
+            .await
+            .map(|r| r.data);
+        (facts, episodes)
+    } else {
+        match runtime
+            .call::<MemorySearchResponse>(
+                methods::MEMORY_SEARCH,
+                json!({"query": query, "topK": 5}),
+            )
+            .await
+        {
+            Ok(response) => (Ok(response.facts), Ok(response.episodes)),
+            Err(error) => {
+                println!("Could not read memory: {error}");
+                return;
+            }
         }
     };
-
-    if facts.is_empty() && episodes.is_empty() {
+    for error in [facts.as_ref().err(), episodes.as_ref().err()]
+        .into_iter()
+        .flatten()
+    {
+        println!("Could not read memory: {error}");
+    }
+    if facts.as_ref().is_ok_and(Vec::is_empty) && episodes.as_ref().is_ok_and(Vec::is_empty) {
         println!(
             "Memory{} is still empty. Tell Jeeves something about yourself and it will remember (state.db lives in the home directory).",
             if query.is_empty() {
@@ -817,13 +819,13 @@ async fn show_memory(runtime: &Runtime, input: &str) {
         );
         return;
     }
-    for fact in &facts {
+    for fact in facts.into_iter().flatten() {
         println!(
             "- **{}**: {}（{}）",
             fact.subject, fact.content, fact.source
         );
     }
-    for episode in &episodes {
+    for episode in episodes.into_iter().flatten() {
         println!("- ({}) {}", episode.happened_at, episode.summary);
     }
 }

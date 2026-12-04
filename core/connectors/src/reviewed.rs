@@ -4,6 +4,7 @@ use jeeves_kernel::{domain::CheckpointEnvelope, strategy::StrategyDecision};
 use serde_json::Value;
 
 pub struct EffectStep<'a> {
+    pub home: &'a std::path::Path,
     pub effect: &'static str,
     pub id: &'a str,
     pub envelope: &'a Value,

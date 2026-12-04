@@ -22,7 +22,7 @@ async fn suppress(
     reason: &str,
     replacement: Option<i64>,
 ) -> Result<()> {
-    sqlx::query("INSERT INTO memory_suppressions(key,scope,reason,replacement_id) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET reason=excluded.reason,replacement_id=excluded.replacement_id,created_at=datetime('now')")
+    sqlx::query("INSERT INTO memory_suppressions(key,scope,reason,replacement_id) VALUES((SELECT name FROM memory_layer)||':'||?,?,?,?) ON CONFLICT(key) DO UPDATE SET reason=excluded.reason,replacement_id=excluded.replacement_id,created_at=datetime('now')")
         .bind(key(subject, content)).bind(if content.is_some() { "fact" } else { "subject" }).bind(reason).bind(replacement).execute(&mut **tx).await?;
     Ok(())
 }
@@ -91,14 +91,16 @@ pub(super) async fn add_observed(
     let fact_key = key(subject, Some(content));
     let mut tx = facts.pool.begin_with("BEGIN IMMEDIATE").await?;
     if source == "user" {
-        sqlx::query("DELETE FROM memory_suppressions WHERE key=?")
-            .bind(&fact_key)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "DELETE FROM memory_suppressions WHERE key=(SELECT name FROM memory_layer)||':'||?",
+        )
+        .bind(&fact_key)
+        .execute(&mut *tx)
+        .await?;
     }
     let inserted = sqlx::query_as::<_, FactRow>(
-        "INSERT INTO facts(subject,content,source,kind,last_confirmed_at,confirm_count)
-         SELECT ?,?,?,?,datetime('now'),1 WHERE ?='user' OR NOT EXISTS(SELECT 1 FROM memory_suppressions WHERE key IN (?,?))
+        "INSERT INTO facts(layer,subject,content,source,kind,last_confirmed_at,confirm_count)
+         SELECT (SELECT name FROM memory_layer),?,?,?,?,datetime('now'),1 WHERE ?='user' OR NOT EXISTS(SELECT 1 FROM memory_suppressions WHERE key IN ((SELECT name FROM memory_layer)||':'||?,(SELECT name FROM memory_layer)||':'||?))
          ON CONFLICT DO NOTHING RETURNING id,subject,content,source,kind,created_at")
         .bind(subject).bind(content).bind(source).bind(normalise_kind(kind)).bind(source).bind(&subject_key).bind(&fact_key).fetch_optional(&mut *tx).await?;
     let prepared = match observation.transient {
@@ -119,7 +121,7 @@ pub(super) async fn add_observed(
         return Ok(Some((row, true)));
     }
     let blocked: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_suppressions WHERE key IN (?,?))")
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_suppressions WHERE key IN ((SELECT name FROM memory_layer)||':'||?,(SELECT name FROM memory_layer)||':'||?))")
             .bind(&subject_key)
             .bind(&fact_key)
             .fetch_one(&mut *tx)
@@ -128,11 +130,11 @@ pub(super) async fn add_observed(
         tx.commit().await?;
         return Ok(None);
     }
-    let existing = sqlx::query_as::<_, FactRow>("SELECT id,subject,content,source,kind,created_at FROM facts WHERE subject=? AND lower(trim(content))=lower(trim(?)) ORDER BY id LIMIT 1")
+    let existing = sqlx::query_as::<_, FactRow>("SELECT id,subject,content,source,kind,created_at FROM scoped_facts WHERE subject=? AND lower(trim(content))=lower(trim(?)) ORDER BY id LIMIT 1")
         .bind(subject).bind(content).fetch_one(&mut *tx).await?;
     if prepared.is_some() {
         let origin: Option<String> =
-            sqlx::query_scalar("SELECT origin FROM memory_validity WHERE fact_id=?")
+            sqlx::query_scalar("SELECT origin FROM memory_validity WHERE fact_id IN (SELECT id FROM scoped_facts) AND fact_id=?")
                 .bind(existing.id)
                 .fetch_optional(&mut *tx)
                 .await?;
@@ -149,7 +151,7 @@ pub(super) async fn add_observed(
         if let Some(prepared) = &prepared {
             prepared.record(&mut tx, existing.id, &context).await?;
         }
-        sqlx::query("UPDATE facts SET confirm_count=confirm_count+1,last_confirmed_at=datetime('now') WHERE id=?")
+        sqlx::query("UPDATE facts SET confirm_count=confirm_count+1,last_confirmed_at=datetime('now') WHERE layer=(SELECT name FROM memory_layer) AND id=?")
             .bind(existing.id).execute(&mut *tx).await?;
     }
     tx.commit().await?;
@@ -169,7 +171,7 @@ async fn record_observation(
 pub(super) async fn delete(facts: &Facts, id: i64) -> Result<bool> {
     let mut tx = facts.pool.begin_with("BEGIN IMMEDIATE").await?;
     let row: Option<(String, String)> =
-        sqlx::query_as("DELETE FROM facts WHERE id=? RETURNING subject,content")
+        sqlx::query_as("DELETE FROM facts WHERE layer=(SELECT name FROM memory_layer) AND id=? RETURNING subject,content")
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?;
@@ -183,11 +185,12 @@ pub(super) async fn delete(facts: &Facts, id: i64) -> Result<bool> {
 pub(super) async fn forget_subject(facts: &Facts, subject: &str) -> Result<u64> {
     let mut tx = facts.pool.begin().await?;
     suppress(&mut tx, subject, None, "forgotten_subject", None).await?;
-    let count = sqlx::query("DELETE FROM facts WHERE subject=?")
-        .bind(subject)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let count =
+        sqlx::query("DELETE FROM facts WHERE layer=(SELECT name FROM memory_layer) AND subject=?")
+            .bind(subject)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
     tx.commit().await?;
     Ok(count)
 }
@@ -195,7 +198,7 @@ pub(super) async fn forget_subject(facts: &Facts, subject: &str) -> Result<u64> 
 pub(super) async fn update(facts: &Facts, id: i64, content: &str) -> Result<bool> {
     let mut tx = facts.pool.begin().await?;
     let row: Option<(String, String)> =
-        sqlx::query_as("UPDATE facts SET id=id WHERE id=? RETURNING subject,content")
+        sqlx::query_as("UPDATE facts SET id=id WHERE layer=(SELECT name FROM memory_layer) AND id=? RETURNING subject,content")
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?;
@@ -205,10 +208,12 @@ pub(super) async fn update(facts: &Facts, id: i64, content: &str) -> Result<bool
     if key(&subject, Some(&previous)) != key(&subject, Some(content)) {
         suppress(&mut tx, &subject, Some(&previous), "corrected", Some(id)).await?;
     }
-    sqlx::query("DELETE FROM memory_suppressions WHERE key=?")
-        .bind(key(&subject, Some(content)))
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "DELETE FROM memory_suppressions WHERE key=(SELECT name FROM memory_layer)||':'||?",
+    )
+    .bind(key(&subject, Some(content)))
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("DELETE FROM memory_observations WHERE fact_id=?")
         .bind(id)
         .execute(&mut *tx)
@@ -217,7 +222,7 @@ pub(super) async fn update(facts: &Facts, id: i64, content: &str) -> Result<bool
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE facts SET content=?,source='user',last_confirmed_at=datetime('now'),confirm_count=1 WHERE id=?")
+    sqlx::query("UPDATE facts SET content=?,source='user',last_confirmed_at=datetime('now'),confirm_count=1 WHERE layer=(SELECT name FROM memory_layer) AND id=?")
         .bind(content).bind(id).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(true)
@@ -233,9 +238,9 @@ pub(super) async fn supersede(facts: &Facts, old_id: i64, new_id: i64) -> Result
     }
     let mut tx = facts.pool.begin().await?;
     let row: Option<(String, String)> = sqlx::query_as(
-        "UPDATE facts SET id=id WHERE id=? AND source='consolidation'
-         AND subject=(SELECT subject FROM facts WHERE id=?)
-         AND id IN (SELECT id FROM durable_facts) RETURNING subject,content",
+        "UPDATE facts SET id=id WHERE layer=(SELECT name FROM memory_layer) AND id=? AND source='consolidation'
+         AND subject=(SELECT subject FROM scoped_facts WHERE id=?)
+         AND id IN (SELECT id FROM scoped_durable_facts) RETURNING subject,content",
     )
     .bind(old_id)
     .bind(new_id)
@@ -258,9 +263,9 @@ pub(super) async fn supersede(facts: &Facts, old_id: i64, new_id: i64) -> Result
 /// an id already in use. Returns whether a row was written.
 pub(super) async fn restore(facts: &Facts, row: &FactRow) -> Result<bool> {
     let written = sqlx::query(
-        "INSERT INTO facts(id,subject,content,source,kind,created_at,last_confirmed_at,confirm_count)
-         SELECT ?,?,?,?,?,COALESCE(?,datetime('now')),datetime('now'),1
-         WHERE NOT EXISTS(SELECT 1 FROM memory_suppressions WHERE key IN (?,?))
+        "INSERT INTO facts(layer,id,subject,content,source,kind,created_at,last_confirmed_at,confirm_count)
+         SELECT (SELECT name FROM memory_layer),?,?,?,?,?,COALESCE(?,datetime('now')),datetime('now'),1
+         WHERE NOT EXISTS(SELECT 1 FROM memory_suppressions WHERE key IN ((SELECT name FROM memory_layer)||':'||?,(SELECT name FROM memory_layer)||':'||?))
          ON CONFLICT DO NOTHING",
     )
     .bind(row.id)

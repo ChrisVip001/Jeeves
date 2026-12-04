@@ -1,5 +1,5 @@
 //! Evaluate a human-owned goal against the recorded conversation without tools.
-use jeeves_provider::{ContentBlock, CreateRequest, Message, Resolved};
+use jeeves_model::{ContentBlock, CreateRequest, Message, Resolved};
 use serde_json::{Value, json};
 
 /// How many characters of transcript the judge may read at most (a cheap model, but not free).
@@ -50,7 +50,7 @@ pub async fn judge(
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let json = jeeves_provider::extract_json(&text).ok_or_else(|| {
+    let json = jeeves_model::extract_json(&text).ok_or_else(|| {
         format!(
             "the judge returned no JSON: {}",
             text.chars().take(200).collect::<String>()

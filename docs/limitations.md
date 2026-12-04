@@ -16,7 +16,7 @@ The vault hides a value from `run_command` output by exact text match. A command
 transforms the value (base64, splitting it) before printing defeats the scrub, and a secret
 sent to a remote server is out of Jeeves's hands. It narrows what the model can read; it is not a
 sandbox for hostile commands.
-→ `core/config/src/vault.rs`, `products/ops/src/api/vault.rs`
+→ `core/config/src/vault.rs`, `products/cli/ops/src/api/vault.rs`
 
 ## Models and keys
 
@@ -44,7 +44,7 @@ sandbox for hostile commands.
   a network error, never on 5xx, 401/402/403, a broken stream or after visible text. With the switch
   off, switching is manual. A rescue profile is marked as such in the fallback chain, so ordinary
   explicit `fallback` entries keep the broader switchable rule.
-  → `core/model/src/fallback.rs`, `products/engine-host/src/route.rs`
+  → `core/model/src/fallback.rs`, `products/cli/engine-host/src/route.rs`
 * **Boundary** — The platform may serve several capability lines (language, multimodal,
   video-understanding, video-generation, decision). A turn with a video attachment is routed to
   the platform `video-understanding` profile **only when a platform profile is active**; a BYOK/local
@@ -54,7 +54,7 @@ sandbox for hostile commands.
   instead of silently borrowing the platform. Video understanding and generation ultimately depend
   on what the platform model accepts — Jeeves routes and names the capability, it does not implement
   video inference itself.
-  → `products/engine-host/src/turn/{capability,attachments,entry}.rs`, `route.rs`
+  → `products/cli/engine-host/src/turn/{capability,attachments,entry}.rs`, `route.rs`
 * **Deliberate** — Switching models rewrites in-process settings and re-resolves the provider;
   the configuration lives in `<home>/models.json`, so the next start keeps your last pick. The
   model cannot switch models: `model/*` is human-only and the model never sees a key.
@@ -65,7 +65,7 @@ sandbox for hostile commands.
 
 ## Notifications and sync
 
-* **Boundary** — With `JEEVES_NOTIFY` on, job, schedule and goal outcomes are committed under
+* **Boundary** — With `runtime.notify_enabled` on, job, schedule and goal outcomes are committed under
   `<home>/outbox/notifications/` before delivery. Failures retry every 30 seconds and on
   restart, at most 32 receipts per sweep. Delivery is at least once: a crash after a remote
   acknowledgement can duplicate. Pending receipts stay bound to the configured destination;
@@ -92,11 +92,11 @@ sandbox for hostile commands.
 * **Deliberate** — One turn per session: `turn/start` claims the session first and a second
   caller gets `SESSION_BUSY` naming the holder. The gate is per process. `turn/interrupt`
   holds no session and always gets in.
-  → `products/engine-host/src/server/controls.rs` (`begin_turn`)
+  → `products/cli/engine-host/src/server/controls.rs` (`begin_turn`)
 * **Deliberate** — A per-session write-section lock covers only a turn's write sections
   (compaction and the tail section). Model-call sections never hold it, which would stall the
   session and keep interrupt out. Locks are created lazily and never removed.
-  → `products/engine-host/src/server/controls.rs` (`session_write_lock`)
+  → `products/cli/engine-host/src/server/controls.rs` (`session_write_lock`)
 * **Deliberate** — SQLite waits 10 seconds for a lock; concurrent writers queue instead of
   failing. If that is not enough, the answer is fewer writers, not a longer timeout.
   → `core/state/src/db.rs`
@@ -113,8 +113,8 @@ through the `run_command` sandbox; its guard is the SSRF address check plus exte
 defusal. Its hand-rolled HTML converter is weaker than readability-class libraries; for
 high-quality extraction use `run_command` with curl or an MCP fetching service.
 
-* **Deliberate** — Sandboxed commands run offline by default (`JEEVES_EXEC_NETWORK=1` allows
-  network); writes are confined to the working directory, temp and `JEEVES_EXEC_WRITABLE_ROOTS`.
+* **Deliberate** — Sandboxed commands run offline by default (`runtime.exec_network=1` allows
+  network); writes are confined to the working directory, temp and `runtime.exec_writable_roots`.
   The Jeeves home is not writable: it holds `settings.json` (the exec allow table) and
   `hooks.json`, so a shell that could write it could grant itself more. Entries that are the
   home, an ancestor of it, or one of `HOME_CONTROL` are dropped even when listed.
@@ -123,18 +123,18 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   able to create a namespace (Ubuntu 24.04 restricts unprivileged user namespaces), so
   availability is probed by running it once per process.
   → `core/tools/src/exec.rs` (`sandbox_backend`)
-* **Deliberate** — The write tools (`write_file` / `edit`, `JEEVES_WRITE=1`) have no process
+* **Deliberate** — The write tools (`write_file` / `edit`, `runtime.write_enabled=1`) have no process
   sandbox; the hard gate is the writable roots, resolved from the selected workspace and the applicable extra roots.
   With no folder chosen nothing is writable. Outside them is refused before approval is
   consulted.
   → `core/tools/src/roots.rs`, `fs_write.rs`
-* **Deliberate** — `JEEVES_WRITE_ALLOW_DIRS` is a "don't ask again" list, not a writable root.
+* **Deliberate** — `runtime.write_allow_dirs` is a "don't ask again" list, not a writable root.
   → `core/tools/src/fs_write.rs` (`pass_write_gate`)
 * **Deliberate** — The hard deny list is substring matching plus a hand-written
   pipe-into-shell check, so obfuscated variants (`bash -c "$(printf …)"`) slip past. It is a
   seatbelt; the allowlist and the sandbox are what hold.
   → `core/tools/src/exec.rs` (`HARD_DENY`, `pipes_into_a_shell`)
-* **Deliberate** — `JEEVES_APPROVAL` is `never` (default) or `on-request`, per mode rather than
+* **Deliberate** — `runtime.approval` is `never` (default) or `on-request`, per mode rather than
   per tool class: only exec and writes have a gate to ask at.
   → `core/config/src/lib.rs`
 * **Deliberate** — "Remember this" has three scopes: `once`, `session` (in-process, gone on
@@ -150,7 +150,7 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
 * **Partial** — Email and Feishu scoped send approvals record a grant; a once grant is recorded as already spent. General command and directory "remember" still writes `settings.json`, not `action_grants`.
   → `core/state/src/grants.rs`
 * **Partial** — MCP servers are reconnected between turns when `mcp.json` (or `JEEVES_MCP_CONFIG`) changes,
-  and each rebuild logs the tools added and removed; a turn in flight keeps its table. Servers advertising `tools.listChanged` have their list queried at the next turn boundary (no idle notification listener). Connector and MCP tools are refreshed for new turns and new subagents. `JEEVES_EXEC_ALLOW` and Feishu's background token renewer configuration still need a restart.
+  and each rebuild logs the tools added and removed; a turn in flight keeps its table. Servers advertising `tools.listChanged` have their list queried at the next turn boundary (no idle notification listener). Connector and MCP tools are refreshed for new turns and new subagents. `runtime.exec_allow` and Feishu's background token renewer configuration still need a restart.
   → `core/mcp/src/live.rs`
 * **Deliberate** — Spilled command output is cleaned by age only (`spill/` keeps 7 days,
   pruned at startup), not by a size quota. Nothing else in `JEEVES_HOME` is rotated.
@@ -174,7 +174,7 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   manual `jeeves mcp login <name>`; there is no background re-authorisation after a refresh token
   expires.
   → `core/mcp/src/server.rs`, `oauth.rs`
-* **Deliberate** — Model calls are retried only for 429/5xx/network, at most `JEEVES_LLM_RETRIES`
+* **Deliberate** — Model calls are retried only for 429/5xx/network, at most `runtime.llm_retries`
   times (default 2) inside a 30-second budget, and never by switching provider.
   → `core/model/src/retry.rs`
 * **Deliberate** — The sandbox is Unix-only (macOS `sandbox-exec`, Linux `bubblewrap`). On
@@ -209,9 +209,9 @@ high-quality extraction use `run_command` with curl or an MCP fetching service.
   `turn/follow-up` (a durable queue that survives restart, one message at a time). After a
   restart, uncertain claims are retained as `needs_attention`, never auto-replayed. A queued
   follow-up shows up in an SSE stream only when the next turn starts.
-  → `core/loop/src/lib.rs` (`Steering`), `core/state/src/queue.rs`
+  → `core/harness/loop/src/lib.rs` (`Steering`), `core/state/src/queue.rs`
 * **Deliberate** — `turn/interrupt` interrupts model calls and running tools. Before the loop starts, local memory lookup and history compaction also observe cancellation.
-  → `products/engine-host/src/turn/`
+  → `products/cli/engine-host/src/turn/`
 * **Deliberate** — The report hardening (`Human:` / `System:` prefixes and control markers get
   a backslash, plus a "this is a transcription" header) is a speed bump, not a sandbox. It does
   not judge maliciousness or change any permission check.
@@ -226,12 +226,12 @@ a profile's `fallback` list in `model-routes.json` names backup profiles tried i
 main provider's own retries fail on 429/5xx/401/402/403, a network error, or a stream that breaks
 before any text; it never fires after text was shown, on context overflow, or on other 4xx. If a
 route resolves to no usable profile at all, the turn falls back to the active profile and says so.
-→ `core/model/src/fallback.rs`, `products/engine-host/src/route.rs`
+→ `core/model/src/fallback.rs`, `products/cli/engine-host/src/route.rs`
 
 * **Deliberate** — A declared `tier` beats `fixed` mode. When `model-routes.json` has no entry
   for that tier it falls through to the active profile, and `TurnMeta.routeReason` says so
   instead of hiding it.
-  → `products/engine-host/src/route.rs` (`resolved_for_turn`)
+  → `products/cli/engine-host/src/route.rs` (`resolved_for_turn`)
 
 ## Files and uploads
 
@@ -298,14 +298,14 @@ straight from the file header.
   todo board, capability note and project conventions (`AGENTS.md` and friends, capped at 32 KB
   per turn) ride in the prompt uncounted, so in a repository with a fat `AGENTS.md` the band
   understates the prompt by that file.
-  → `products/engine-host/src/memory_center.rs`, `agents_md.rs`
+  → `products/cli/engine-host/src/memory_center.rs`, `agents_md.rs`
 * **Deliberate** — Token counts are estimated with a tiktoken encoding applied across
   providers. The estimate decides when to compact, never what is billed; the provider's
   reported `usage` is authoritative. Calibration is a ratio clamped to 0.5–2.0.
   → `core/model/src/tokens.rs`, `core/state/src/chat.rs` (`context_factor`)
 * **Deliberate** — The per-turn tool-result budget only touches individually large results; many
   medium results overflowing the cap are left alone (one stderr line).
-  → `core/loop/src/budget.rs`
+  → `core/harness/loop/src/budget.rs`
 * **Deliberate** — The runtime speaks English to the model and to the human. Data stays in the
   language it was written in (model output, session titles, task text, memory pages,
   `AGENTS.md`, a hand-edited `SOUL.md`). The only switcher is the dashboard's zh/en button;
@@ -335,18 +335,18 @@ straight from the file header.
   mid-call. Budgets are not provider billing reservations.
   → `core/runtime/src/contract.rs`
 * **Boundary** — Resuming after a crash happens when a process starts, only for checkpoints
-  younger than `JEEVES_RESUME_MAX_AGE` (default 60 minutes) — except checkpoints of an open task that has a budget with room left, which resume at any age; older chat checkpoints are marked `abandoned`
+  younger than `runtime.resume_max_age_minutes` (default 60 minutes) — except checkpoints of an open task that has a budget with room left, which resume at any age; older chat checkpoints are marked `abandoned`
   (a status, not a deletion). Notifications are not replayed; whoever missed them reads the chat
   log. A human interrupt, or a turn that errored inside its process, also marks the checkpoint
   `abandoned`, so an `open` checkpoint after a process ends can only mean a crash.
-  → `products/engine-host/src/resume.rs`, `turn/finalize.rs`
+  → `products/cli/engine-host/src/resume.rs`, `turn/finalize.rs`
 * **Boundary** — On restart a `running` task is marked `suspended` first; an `open` checkpoint
   then resumes it. Crash recovery is automatic, a human pause is not: only `task/resume` moves a
   paused task.
-  → `products/engine-host/src/resume.rs`
+  → `products/cli/engine-host/src/resume.rs`
 * **Boundary** — Background jobs are not attached to a task's ledger by default, except that a
   job started inside a task carries that task's run identity and a task can wait on its jobs.
-  → `core/state/src/jobs.rs`, `products/engine-host/src/task/`
+  → `core/state/src/jobs.rs`, `products/cli/engine-host/src/task/`
 
 ## Connectors and gateways
 
@@ -375,7 +375,7 @@ straight from the file header.
   → `core/connectors/src/{calendar,email}.rs`
 * **Gap** — The Lark gateway has never been pointed at the real platform; it is tested against
   fakes only. Voice gateways do not exist.
-  → `products/channels/src/`
+  → `capabilities/personal-ops/channels/src/`
 
 ## Operations
 
@@ -384,14 +384,14 @@ straight from the file header.
   have produced effects, so it is never replayed and blocks later firings of the same job (other jobs are not blocked) until
   `jeeves schedule acknowledge <name>` releases it after review
   ([recovery](operations.md#schedule-recovery-and-delivery)).
-  → `products/assistant/src/scheduler/`
+  → `products/cli/assistant/src/scheduler/`
 
 ## Lifecycle hooks
 
-* **Deliberate** — Hooks only tighten. A hook can deny, block or rewrite, but never approve; `allow` and `ask` are ignored, so a broken or hostile hook cannot widen what the session's permission mode allows. → `core/hooks/src/lib.rs`
+* **Deliberate** — Hooks only tighten. A hook can deny, block or rewrite, but never approve; `allow` and `ask` are ignored, so a broken or hostile hook cannot widen what the session's permission mode allows. → `core/harness/hooks/src/lib.rs`
 * **Deliberate** — Failures proceed by default. A crashed or slow hook should not stop the owner's work; a guard that must hold sets `"onFailure": "block"` (gate events only). Stop hooks never keep a turn alive on a failure.
 * **Deliberate** — Only `<home>/hooks.json`, no project or per-session layers. A repository cannot ship commands that run when it is opened. Handlers run unsandboxed as the Runtime user, which is why the file sits in `HOME_CONTROL`.
-* **Deliberate** — A Stop hook can send the model back at most 3 times per turn (`MAX_STOP_CONTINUES`), and only while tools are still allowed and the turn's token budget is not spent. → `core/loop/src/lib.rs`
+* **Deliberate** — A Stop hook can send the model back at most 3 times per turn (`MAX_STOP_CONTINUES`), and only while tools are still allowed and the turn's token budget is not spent. → `core/harness/loop/src/lib.rs`
 * **Not built** — No `SessionStart`/`SessionEnd` (sessions have no lifecycle events to hang them on), `PreCompact`/`PostCompact` (in-loop compaction is a pure projection), `Notification` (covered by `notify.json`) or `PermissionRequest` (approval stays with the human). No `prompt`, `agent` or `mcp_tool` handler types and no async (fire-and-forget) hooks.
 * **Not built** — `PreToolUse` runs once per call before read-before-write and approval. A call later refused by the approval card has still been seen by `PreToolUse`, but no `PostToolUse` fires for it.
 
@@ -400,13 +400,13 @@ straight from the file header.
 * **Deliberate** — `/api/run` and synchronous webhooks wait for the turn to finish; "accept now,
   deliver later" is the webhook `callback` mode. Neither has a job queue: if delivery fails (or
   the process dies first) it is lost. The answer is in the session history but is not re-pushed.
-  → `products/ops/src/api/stream.rs` (`run_headless`), `webhooks.rs`
+  → `products/cli/ops/src/api/stream.rs` (`run_headless`), `webhooks.rs`
 * **Deliberate** — Replay protection exists only with `signature: true`, and freshness is judged
   by the local clock with a ±300 s window. Plain `X-Jeeves-Secret` mode does not refuse replays.
-  → `products/ops/src/webhooks.rs` (`SIGNATURE_WINDOW`)
+  → `products/cli/ops/src/webhooks.rs` (`SIGNATURE_WINDOW`)
 * **Deliberate** — The webhook rate cap is a per-process per-minute counter, with no per-caller
   buckets; a restart clears it.
-  → `products/ops/src/webhooks.rs`
+  → `products/cli/ops/src/webhooks.rs`
 
 ## Configuration
 
@@ -425,7 +425,7 @@ straight from the file header.
   → `products/cli/eval-driver/src/`, `evals/`
 * **Deliberate** — Scenarios that need something the machine may lack (python3, a shell, a
   working sandbox) declare `prereq` and are counted as skipped, never as passed.
-  → `evals/deterministic/code-edit-checks.jsonl`
+  → `capabilities/coding/evals/deterministic/code-edit-checks.jsonl`
 
 ## Crash recovery and accounting
 
@@ -438,7 +438,7 @@ straight from the file header.
   code also reports unknown effects and stops further tools; killing a process does not undo its
   writes. A nonzero exit is a known failure and cannot satisfy `toolsOk`. This is conservative
   batch-level protection, not end-to-end exactly-once execution.
-  → `core/loop/src/lib.rs`, `jeeves-mcp/src/lib.rs`, `jeeves-app-server/src/resume.rs`
+  → `core/harness/loop/src/lib.rs`, `jeeves-mcp/src/lib.rs`, `jeeves-app-server/src/resume.rs`
 * **Boundary** — Round accounts have stable checkpoint identities; task and run totals commit
   atomically with cumulative watermarks, recovery charges only new deltas, and an accounting
   failure stops the task for review. Wall time lost before a crash is approximate, usage the

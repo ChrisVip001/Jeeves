@@ -3,7 +3,7 @@ use anyhow::{Result, ensure};
 use jeeves_config::Settings;
 use jeeves_harness::{Reasoning, Round, RoundResult};
 use jeeves_kernel::{domain::Operation, graph::AgentStep};
-use jeeves_provider::{Resolved, StopReason};
+use jeeves_model::{Resolved, StopReason};
 use jeeves_state::{Chat, Episodes, Facts};
 use jeeves_tools::{ToolCtx, ToolRegistry};
 use std::collections::BTreeSet;
@@ -168,9 +168,9 @@ impl crate::runtime_engine::RuntimeEngine {
                 tools = tools.without(name);
             }
         }
-        let estimate = jeeves_provider::tokens::estimate_text(&input.message)
-            + jeeves_provider::tokens::estimate_text(&step.goal)
-            + jeeves_provider::tokens::estimate_tools(&tools.schemas());
+        let estimate = jeeves_model::tokens::estimate_text(&input.message)
+            + jeeves_model::tokens::estimate_text(&step.goal)
+            + jeeves_model::tokens::estimate_tools(&tools.schemas());
         ensure!(
             estimate < step.tokens as usize,
             "Agent node input exceeds token budget"
@@ -189,7 +189,7 @@ impl crate::runtime_engine::RuntimeEngine {
                 ..Default::default()
             },
         );
-        let model = jeeves_provider::meter::metered(
+        let model = jeeves_model::meter::metered(
             pool,
             &input.model,
             owner,
@@ -197,7 +197,7 @@ impl crate::runtime_engine::RuntimeEngine {
             Some(&op.run_id),
             "workflow_agent",
         );
-        let model = jeeves_provider::budget::limited(model, step.calls, step.tokens);
+        let model = jeeves_model::budget::limited(model, step.calls, step.tokens);
         let turn = Turn {
             round: Round {
                 message: input.message,

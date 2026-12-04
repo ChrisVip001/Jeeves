@@ -18,7 +18,7 @@ Locations: `products/cli/eval-driver/`, `evals/`, `scripts/`, `justfile`, `.gith
 | Long-task benchmark | `evals/long/tasks.jsonl` | same harness, asks whether autonomous task work got better | never |
 | Cross-agent benchmark | `evals/cross-agent/` | Five agents solve the same tasks on the same model; an outside check script decides | never |
 | Judge | `evals/judge/quality.jsonl` | a real model answers, a judge model scores 0-10 | never |
-| Research quality | `evals/research/quality.jsonl` | real model, unseen sources; citation / review / overall scored separately | never |
+| Research quality | `capabilities/deep-research/evals/quality/quality.jsonl` | real model, unseen sources; citation / review / overall scored separately | never |
 | Smoke | `scripts/smoke*` | real processes, real stdio and HTTP | release gate runs a subset |
 | Coverage | `cargo llvm-cov` in CI | line-coverage floor of 60% | yes |
 
@@ -29,7 +29,7 @@ not gates, because a real model's output is unstable.
 ## 8.2 Deterministic Eval
 
 Entry: `jeeves eval [path]` (default `evals/deterministic`; `just eval`). Implementation:
-`products/cli/eval-driver/src/` (`scenario.rs`, `lib.rs`, `jsonl.rs`, `report.rs`).
+`core/eval/src/` and the product adapter in `products/cli/eval-driver/src/lib.rs`.
 
 ### Scenario format
 
@@ -85,7 +85,7 @@ The prompt assertions check what the model was actually shown: window, summaries
 ### Runner
 
 Per case: check `prereq`, create a temporary home, write `files`, open the server with a dummy key,
-then replace the provider with a recording wrapper around the `Mock` (`jeeves-provider`), which
+then replace the provider with a recording wrapper around the `Mock` (`jeeves-model`), which
 captures every request. Each turn runs the real `run_turn` through an event sink; interrupts go
 through `interrupt_turn`, and `apply_patch` goes through the real `config/write`. The suite prints one
 line per case, writes `eval_report.json`, `eval_report_<suite>.json` and appends to `eval_runs.jsonl`
@@ -101,7 +101,7 @@ of JSON.
 ## 8.3 Replay Eval
 
 Entry: `jeeves eval --replay [path]` (default `evals/replay`; `just eval-replay`). Implementation:
-`products/cli/eval-driver/src/replay.rs`.
+`core/eval/src/replay.rs`.
 
 A replay line has `id`, `schemaVersion`, `recorded.turns[]` (`say`, `replies`, `approval`, `cwd`) and
 `expect`, plus optional `settings`, `files`, `prereq`, `task`. It is converted into the same
@@ -180,7 +180,7 @@ instead of entering the average. Without an API key the whole group is skipped a
 
 ## 8.6 Research Quality
 
-Entry: `jeeves research [path]` (default `evals/research`; `just eval-research`). Each dimension now scores on its own, on unseen sources:
+Entry: `jeeves research [path]` (default `capabilities/deep-research/evals/quality`; `just eval-research`). Each dimension now scores on its own, on unseen sources:
 
 - **citation** — for each source, at least one of its named verbatim snippets must appear in the
   brief; a source the model quoted from a different sentence still counts. Machine-checked, never

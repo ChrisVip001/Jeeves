@@ -46,3 +46,17 @@ for mode in ("workflow", "hybrid", "autonomous"):
             assert calls == int(different and mode != "workflow"), (mode, different, calls)
             assert writes == 1
             print(mode, "difference" if different else "equal", "model_requests", calls, "writes", writes)
+
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp)
+    source = home / "ledger.json"
+    source.write_text('{"A":100}')
+    subprocess.run([binary, home, "admit", "pinned", "workflow", source, source], check=True)
+    profile = Path(__file__).resolve().parents[3] / "profiles/reconciliation.toml"
+    override = home / "profiles/reconciliation.toml"
+    override.parent.mkdir(exist_ok=True)
+    override.write_text(profile.read_text().replace('version = "1"', 'version = "2"'))
+    result = subprocess.run([binary, home, "step", "pinned", "workflow", source, source], capture_output=True, text=True)
+    assert result.returncode and "Run binding changed" in result.stderr, result.stderr
+    assert not (home / "review.json").exists()
+    print("changed profile refused before receiver dispatch")

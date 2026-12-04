@@ -11,7 +11,7 @@
 //! next time it grows.
 
 use anyhow::Result;
-use jeeves_provider::{CreateRequest, Message, Provider};
+use jeeves_model::{CreateRequest, Message, Provider};
 use jeeves_state::{FactRow, Facts};
 use serde::Deserialize;
 
@@ -101,7 +101,7 @@ async fn tidy_subject(
         max_tokens: 1024,
     };
     let answer = match client.create(request).await {
-        Ok(response) => jeeves_provider::extract_json(&response.text())
+        Ok(response) => jeeves_model::extract_json(&response.text())
             .and_then(|json| serde_json::from_str::<Answer>(&json).ok()),
         Err(_) => None,
     };

@@ -22,6 +22,7 @@ const CLASSIFY_MIN_TOKENS: usize = 2_000;
 /// The narrow host view required to resolve and select model profiles.
 pub trait RoutingHost {
     fn settings(&self) -> Settings;
+    fn capability_revision(&self) -> &str;
     fn models_snapshot(&self) -> ModelsFile;
     fn catalog(&self) -> &Arc<Catalog>;
     fn secrets(&self) -> &Arc<Mutex<SecretStore>>;
@@ -237,12 +238,7 @@ pub async fn resolved_for_turn(
             Err(why) => (base, Some(format!("fallback: {why}")), None),
         };
     }
-    let mode = match std::env::var("JEEVES_MODEL_ROUTE").as_deref() {
-        Ok("auto") => RouteMode::Auto,
-        Ok("fixed") => RouteMode::Fixed,
-        _ => routes.mode,
-    };
-    if mode != RouteMode::Auto {
+    if routes.mode != RouteMode::Auto {
         return (base, None, None);
     }
     let estimated = tokens::estimate_text(message);

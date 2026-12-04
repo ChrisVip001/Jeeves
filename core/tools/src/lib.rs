@@ -14,9 +14,8 @@ pub use jeeves_tool_api::{
     approval, edit_checks, evidence, file_seen, hooks, permissions, resources,
 };
 
-pub mod browser;
-mod code_map;
-pub mod computer_use;
+pub use jeeves_tool_api::browser;
+pub use jeeves_tool_api::computer_use;
 pub mod edit_match;
 pub mod exec;
 pub mod fs;

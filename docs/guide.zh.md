@@ -68,7 +68,7 @@
 
 #### 从群里派任务
 
-把能派活的人写进 Runtime 的 `JEEVES_DISPATCHERS`（或连接管理界面）。其中一人在群里 @ 机器人时，Jeeves 可以创建一个任务，任务记住这个群、这条消息和发送者。群里只听到回执与最终报告；进展留在任务板上。其他人仍会得到回答，但在单独的会话里，没有 `task` 工具，也看不到所有者的记忆。名单由 Runtime 自己检查，网关无法放宽。
+把能派活的人写进 Runtime 的 `runtime.dispatchers`（或连接管理界面）。其中一人在群里 @ 机器人时，Jeeves 可以创建一个任务，任务记住这个群、这条消息和发送者。群里只听到回执与最终报告；进展留在任务板上。其他人仍会得到回答，但在单独的会话里，没有 `task` 工具，也看不到所有者的记忆。名单由 Runtime 自己检查，网关无法放宽。
 
 被派发的回合需要审批时，网关在该话题里发一张交互卡。只有名单内派发者的点击有效，且只答一次；聊天永远无法授予常设规则。
 
@@ -80,10 +80,18 @@
 just install-feishu-cli                     # 固定版本，装在 .jeeves/tools/lark-cli
 just feishu-cli auth status                 # 复用 CLI 自己的登录
 export JEEVES_SKILL_DIRS="$PWD/skills"
-export JEEVES_EXEC=1 JEEVES_EXEC_NETWORK=1 JEEVES_APPROVAL=on-request
 ```
 
-带着这些变量重启 Runtime。没匹配的命令会请求审批；不要只为 CLI 就授予完全访问。CLI 有自己的账号与凭据，与 `LARK_*`、`connectors.json` 无关。如果令牌刷新需要可写缓存目录，只把那个目录加进 `JEEVES_EXEC_WRITABLE_ROOTS`。
+在当前 scope 的 `profiles/jeeves.toml` 中设置权限。
+
+```toml
+[runtime]
+exec_enabled = true
+exec_network = true
+approval = "on-request"
+```
+
+带着这些变量重启 Runtime。没匹配的命令会请求审批；不要只为 CLI 就授予完全访问。CLI 有自己的账号与凭据，与 `LARK_*`、`connectors.json` 无关。如果令牌刷新需要可写缓存目录，只把那个目录加进 `runtime.exec_writable_roots`。
 
 ### Telegram
 
@@ -97,7 +105,7 @@ token 只从环境变量读取。`TELEGRAM_ALLOW` 列数字用户 id；不设则
 
 ## 6. 记忆
 
-Jeeves 保存语义事实、带日期的情景和技能，完整回合使用本地关键词检索匹配的记忆。这一切都可以检视：设置里的**记忆**页有**账本**（一轮一行，点开看这一轮的条目流）、**记忆库**（目录与一次一页的正文，`ledger:…` chip 跳回来源轮次）和**上下文**计量（会随会话增长的部分，到 `JEEVES_CONTEXT_WARN_RATIO` 时给提示）。**现在压缩**按需把较早的轮次折进滚动摘要。
+Jeeves 保存语义事实、带日期的情景和技能，完整回合使用本地关键词检索匹配的记忆。这一切都可以检视：设置里的**记忆**页有**账本**（一轮一行，点开看这一轮的条目流）、**记忆库**（目录与一次一页的正文，`ledger:…` chip 跳回来源轮次）和**上下文**计量（会随会话增长的部分，到 `runtime.context_warn_ratio` 时给提示）。**现在压缩**按需把较早的轮次折进滚动摘要。
 
 记忆库是 `<home>/memory` 下的纯文本：手改一页，`jeeves memory rebuild` 会先把你的修改收回事实、再重新生成其余；`jeeves memory backfill` 从旧聊天记录回填账本行。这台机器上的其他 agent 可以通过 `jeeves mcp serve` 共享同一份记忆（[运行手册](operations.zh.md#把-jeeves-的记忆给别的-agent-用)）。
 
@@ -120,7 +128,7 @@ description: 汇总这一周并起草周一简报
 
 ### 技能怎么被选中
 
-普通会话按 `JEEVES_SKILL_INDEX_TOKENS` 的预算给每个技能一行目录。把技能能达成的结果写进 `description`，模型会结合用户的实际需求选读步骤。用 `$weekly-review` 点名即可直接加载正文，长度受 `JEEVES_SKILL_BODY_TOKENS` 限制。显式点名和模型成功选读都会计入驾驶舱的**技能**统计。
+普通会话按 `runtime.skill_index_tokens` 的预算给每个技能一行目录。把技能能达成的结果写进 `description`，模型会结合用户的实际需求选读步骤。用 `$weekly-review` 点名即可直接加载正文，长度受 `runtime.skill_body_tokens` 限制。显式点名和模型成功选读都会计入驾驶舱的**技能**统计。
 
 设置 `allow-model-invocation: false` 后，只有用户用 `$name` 点名才能使用。依赖缺失也会阻止模型自行读取。`version: 1.2.0` 开启更新，`schedule: 0 8 * * 1` 让技能本身成为[定时任务](#8-定时)。描述过程，别借工具：导出到别的 agent 后，Jeeves 的内置工具并不存在。
 

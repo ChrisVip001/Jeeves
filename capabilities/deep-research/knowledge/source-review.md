@@ -1,0 +1,1 @@
+For each research question, separate the requested fact from background context. Read authorized source material and retain the source location and exact supporting passage. Track unresolved questions, conflicting claims and unavailable sources separately. A search result is a lead until its underlying page has been read.

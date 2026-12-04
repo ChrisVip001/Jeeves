@@ -26,7 +26,7 @@ pub async fn pending(pool: &SqlitePool, kind: &str) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT e.wake_key FROM trigger_executions e WHERE kind=? AND
         (phase IN ('ready','prepared') OR (phase IN ('leased','executing') AND lease_until<=unixepoch()))
-        AND (kind='cron' OR EXISTS(SELECT 1 FROM responsibility_runs r WHERE r.wake_key=e.wake_key AND r.status='preparing'))
+        AND (kind='cron' OR EXISTS(SELECT 1 FROM personal_ops_responsibility_runs r WHERE r.wake_key=e.wake_key AND r.status='preparing'))
         ORDER BY e.rowid LIMIT 64",
     )
     .bind(kind)
@@ -63,7 +63,7 @@ pub async fn start(pool: &SqlitePool, key: &str, generation: i64) -> Result<bool
 pub async fn renew(pool: &SqlitePool, key: &str, generation: i64) -> Result<bool> {
     Ok(sqlx::query(
         "UPDATE trigger_executions SET lease_until=unixepoch()+30 WHERE wake_key=? AND generation=? AND phase='executing' AND lease_until>unixepoch()
-        AND (kind='cron' OR EXISTS(SELECT 1 FROM wake_inbox w JOIN responsibilities r ON w.target_task='responsibility:'||r.id
+        AND (kind='cron' OR EXISTS(SELECT 1 FROM wake_inbox w JOIN personal_ops_responsibilities r ON w.target_task='responsibility:'||r.id
             WHERE w.source_key=trigger_executions.wake_key AND w.state='pending' AND r.status='active' AND r.revision=w.responsibility_revision AND r.expires_ms>unixepoch('subsec')*1000
             AND started_ms>(unixepoch('subsec')-90)*1000))",
     )

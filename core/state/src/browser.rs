@@ -25,7 +25,7 @@ pub struct Hold {
 
 pub async fn get(pool: &SqlitePool, task: &str) -> Result<Option<Row>> {
     Ok(
-        sqlx::query_as("SELECT * FROM browser_sessions WHERE task_id=?")
+        sqlx::query_as("SELECT * FROM computer_use_browser_sessions WHERE task_id=?")
             .bind(task)
             .fetch_optional(pool)
             .await?,
@@ -33,7 +33,7 @@ pub async fn get(pool: &SqlitePool, task: &str) -> Result<Option<Row>> {
 }
 
 pub async fn list(pool: &SqlitePool, owner: &str) -> Result<Vec<Row>> {
-    Ok(sqlx::query_as("SELECT * FROM browser_sessions WHERE owner_session_id=? ORDER BY updated_at DESC LIMIT 100")
+    Ok(sqlx::query_as("SELECT * FROM computer_use_browser_sessions WHERE owner_session_id=? ORDER BY updated_at DESC LIMIT 100")
         .bind(owner).fetch_all(pool).await?)
 }
 
@@ -46,7 +46,7 @@ pub async fn insert(
     provider: &str,
     origins_json: &str,
 ) -> Result<Row> {
-    sqlx::query("INSERT INTO browser_sessions(id,task_id,owner_session_id,status,origins_json,url,profile_id,provider) VALUES(lower(hex(randomblob(16))),?,?,'starting',?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET id=lower(hex(randomblob(16))),generation=generation+1,status='starting',origins_json=excluded.origins_json,url=excluded.url,profile_id=excluded.profile_id,provider=excluded.provider,title='',observed_at=NULL,error=NULL,updated_at=datetime('now') WHERE browser_sessions.status IN ('closed','needsAttention','starting')")
+    sqlx::query("INSERT INTO computer_use_browser_sessions(id,task_id,owner_session_id,status,origins_json,url,profile_id,provider) VALUES(lower(hex(randomblob(16))),?,?,'starting',?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET id=lower(hex(randomblob(16))),generation=generation+1,status='starting',origins_json=excluded.origins_json,url=excluded.url,profile_id=excluded.profile_id,provider=excluded.provider,title='',observed_at=NULL,error=NULL,updated_at=datetime('now') WHERE computer_use_browser_sessions.status IN ('closed','needsAttention','starting')")
         .bind(task).bind(owner).bind(origins_json).bind(url).bind(profile_id).bind(provider)
         .execute(pool).await?;
     get(pool, task)
@@ -55,7 +55,7 @@ pub async fn insert(
 }
 
 pub async fn update(pool: &SqlitePool, row: &Row, expected: i32) -> Result<bool> {
-    Ok(sqlx::query("UPDATE browser_sessions SET generation=?,status=?,url=?,title=?,observed_at=?,error=?,updated_at=datetime('now')
+    Ok(sqlx::query("UPDATE computer_use_browser_sessions SET generation=?,status=?,url=?,title=?,observed_at=?,error=?,updated_at=datetime('now')
         WHERE task_id=? AND id=? AND generation=? AND status NOT IN ('closed','needsAttention')")
         .bind(row.generation).bind(&row.status).bind(&row.url).bind(&row.title)
         .bind(&row.observed_at).bind(&row.error).bind(&row.task_id).bind(&row.id).bind(expected)
@@ -63,20 +63,18 @@ pub async fn update(pool: &SqlitePool, row: &Row, expected: i32) -> Result<bool>
 }
 
 pub async fn owner_of(pool: &SqlitePool, task: &str, session: &str) -> Result<Option<String>> {
-    Ok(
-        sqlx::query_scalar(
-            "SELECT owner_session_id FROM browser_sessions WHERE task_id=? AND id=?",
-        )
-        .bind(task)
-        .bind(session)
-        .fetch_optional(pool)
-        .await?,
+    Ok(sqlx::query_scalar(
+        "SELECT owner_session_id FROM computer_use_browser_sessions WHERE task_id=? AND id=?",
     )
+    .bind(task)
+    .bind(session)
+    .fetch_optional(pool)
+    .await?)
 }
 
 pub async fn hold_get(pool: &SqlitePool, task: &str) -> Result<Option<Hold>> {
     Ok(
-        sqlx::query_as("SELECT url FROM browser_holds WHERE task_id=?")
+        sqlx::query_as("SELECT url FROM computer_use_browser_holds WHERE task_id=?")
             .bind(task)
             .fetch_optional(pool)
             .await?,
@@ -90,8 +88,8 @@ pub async fn hold_clear(
     generation: i32,
 ) -> Result<bool> {
     Ok(sqlx::query(
-        "DELETE FROM browser_holds WHERE task_id=? AND EXISTS (
-        SELECT 1 FROM browser_sessions WHERE id=? AND task_id=browser_holds.task_id
+        "DELETE FROM computer_use_browser_holds WHERE task_id=? AND EXISTS (
+        SELECT 1 FROM computer_use_browser_sessions WHERE id=? AND task_id=computer_use_browser_holds.task_id
         AND generation=? AND status='agent' AND observed_at IS NOT NULL)",
     )
     .bind(task)
@@ -104,16 +102,18 @@ pub async fn hold_clear(
 }
 
 pub async fn hold_capture(pool: &SqlitePool) -> Result<Vec<String>> {
-    sqlx::query("INSERT INTO browser_holds(task_id,url,title,origins_json) SELECT task_id,url,title,origins_json FROM browser_sessions WHERE status='human' ON CONFLICT(task_id) DO UPDATE SET url=excluded.url,title=excluded.title,origins_json=excluded.origins_json")
+    sqlx::query("INSERT INTO computer_use_browser_holds(task_id,url,title,origins_json) SELECT task_id,url,title,origins_json FROM computer_use_browser_sessions WHERE status='human' ON CONFLICT(task_id) DO UPDATE SET url=excluded.url,title=excluded.title,origins_json=excluded.origins_json")
         .execute(pool).await?;
-    Ok(sqlx::query_scalar("SELECT task_id FROM browser_holds")
-        .fetch_all(pool)
-        .await?)
+    Ok(
+        sqlx::query_scalar("SELECT task_id FROM computer_use_browser_holds")
+            .fetch_all(pool)
+            .await?,
+    )
 }
 
 pub async fn owner_by_id(pool: &SqlitePool, id: &str) -> Result<String> {
     Ok(
-        sqlx::query_scalar("SELECT owner_session_id FROM browser_sessions WHERE id=?")
+        sqlx::query_scalar("SELECT owner_session_id FROM computer_use_browser_sessions WHERE id=?")
             .bind(id)
             .fetch_one(pool)
             .await?,
@@ -127,7 +127,7 @@ pub async fn begin_pause(
     generation: i32,
     next: i32,
 ) -> Result<bool> {
-    Ok(sqlx::query("UPDATE browser_sessions SET generation=?,status='pausing' WHERE task_id=? AND id=? AND generation=?")
+    Ok(sqlx::query("UPDATE computer_use_browser_sessions SET generation=?,status='pausing' WHERE task_id=? AND id=? AND generation=?")
         .bind(next).bind(task).bind(id).bind(generation)
         .execute(pool).await?.rows_affected() == 1)
 }
@@ -139,7 +139,7 @@ pub async fn set_origins(
     origins_json: &str,
 ) -> Result<bool> {
     Ok(sqlx::query(
-        "UPDATE browser_sessions SET origins_json=? WHERE id=? AND generation=? AND status='human'",
+        "UPDATE computer_use_browser_sessions SET origins_json=? WHERE id=? AND generation=? AND status='human'",
     )
     .bind(origins_json)
     .bind(id)
@@ -151,19 +151,19 @@ pub async fn set_origins(
 }
 
 pub async fn mark_held(pool: &SqlitePool, task: &str, message: &str) -> Result<()> {
-    sqlx::query("UPDATE browser_sessions SET status='needsAttention',generation=generation+1,error=?,updated_at=datetime('now') WHERE task_id=? AND status NOT IN ('closed','needsAttention')")
+    sqlx::query("UPDATE computer_use_browser_sessions SET status='needsAttention',generation=generation+1,error=?,updated_at=datetime('now') WHERE task_id=? AND status NOT IN ('closed','needsAttention')")
         .bind(message).bind(task).execute(pool).await?;
     Ok(())
 }
 
 pub async fn mark_all_ended(pool: &SqlitePool, message: &str) -> Result<()> {
-    sqlx::query("UPDATE browser_sessions SET status='needsAttention',generation=generation+1,error=?,updated_at=datetime('now') WHERE status NOT IN ('closed','needsAttention')")
+    sqlx::query("UPDATE computer_use_browser_sessions SET status='needsAttention',generation=generation+1,error=?,updated_at=datetime('now') WHERE status NOT IN ('closed','needsAttention')")
         .bind(message).execute(pool).await?;
     Ok(())
 }
 
 pub async fn mark_failed(pool: &SqlitePool, id: &str, reason: &str) -> Result<()> {
-    sqlx::query("UPDATE browser_sessions SET generation=generation+1,status='needsAttention',error=?,observed_at=NULL,
+    sqlx::query("UPDATE computer_use_browser_sessions SET generation=generation+1,status='needsAttention',error=?,observed_at=NULL,
         updated_at=datetime('now') WHERE id=? AND status NOT IN ('closed','needsAttention')")
         .bind(reason).bind(id).execute(pool).await?;
     Ok(())
@@ -179,17 +179,19 @@ pub struct Download {
 }
 
 pub async fn clear_download_body(pool: &SqlitePool, session: &str, id: &str) -> Result<()> {
-    sqlx::query("UPDATE browser_downloads SET body=NULL WHERE session_id=? AND download_id=?")
-        .bind(session)
-        .bind(id)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "UPDATE computer_use_browser_downloads SET body=NULL WHERE session_id=? AND download_id=?",
+    )
+    .bind(session)
+    .bind(id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 pub async fn pending_downloads(pool: &SqlitePool) -> Result<Vec<(String, String)>> {
     Ok(sqlx::query_as(
-        "SELECT session_id,download_id FROM browser_downloads WHERE body IS NOT NULL",
+        "SELECT session_id,download_id FROM computer_use_browser_downloads WHERE body IS NOT NULL",
     )
     .fetch_all(pool)
     .await?)
@@ -201,7 +203,7 @@ pub async fn pending_download(
     id: &str,
 ) -> Result<Option<Download>> {
     Ok(sqlx::query_as(
-        "SELECT * FROM browser_downloads WHERE session_id=? AND download_id=? AND body IS NOT NULL",
+        "SELECT * FROM computer_use_browser_downloads WHERE session_id=? AND download_id=? AND body IS NOT NULL",
     )
     .bind(session)
     .bind(id)
@@ -210,17 +212,17 @@ pub async fn pending_download(
 }
 
 pub async fn saved_downloads(pool: &SqlitePool, session: &str) -> Result<Vec<(String, bool)>> {
-    Ok(
-        sqlx::query_as("SELECT download_id,body IS NULL FROM browser_downloads WHERE session_id=?")
-            .bind(session)
-            .fetch_all(pool)
-            .await?,
+    Ok(sqlx::query_as(
+        "SELECT download_id,body IS NULL FROM computer_use_browser_downloads WHERE session_id=?",
     )
+    .bind(session)
+    .fetch_all(pool)
+    .await?)
 }
 
 pub async fn download_exists(pool: &SqlitePool, session: &str, id: &str) -> Result<bool> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM browser_downloads WHERE session_id=? AND download_id=?)",
+        "SELECT EXISTS(SELECT 1 FROM computer_use_browser_downloads WHERE session_id=? AND download_id=?)",
     )
     .bind(session)
     .bind(id)
@@ -237,14 +239,14 @@ pub async fn insert_download(
     task: &str,
     generation: i32,
 ) -> Result<bool> {
-    Ok(sqlx::query("INSERT INTO browser_downloads(session_id,download_id,task_id,name,body)
-        SELECT id,?,task_id,?,? FROM browser_sessions WHERE id=? AND task_id=? AND generation=? AND status='human'")
+    Ok(sqlx::query("INSERT INTO computer_use_browser_downloads(session_id,download_id,task_id,name,body)
+        SELECT id,?,task_id,?,? FROM computer_use_browser_sessions WHERE id=? AND task_id=? AND generation=? AND status='human'")
         .bind(id).bind(name).bind(body).bind(session).bind(task).bind(generation)
         .execute(pool).await?.rows_affected() == 1)
 }
 
 pub async fn exists_for_task(pool: &SqlitePool, task: &str) -> sqlx::Result<bool> {
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM browser_sessions WHERE task_id=?)")
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM computer_use_browser_sessions WHERE task_id=?)")
         .bind(task)
         .fetch_one(pool)
         .await

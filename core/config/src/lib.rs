@@ -1,15 +1,10 @@
-//! `jeeves-config` — every knob is an environment variable; see the root `.env.example`.
-//!
-//! Note Jeeves does **not** read the `.env` file: that template is for humans to source
-//! (`set -a; source .env; set +a`), not loaded automatically.
-//!
-//! No settings framework: read once at startup, then it's an immutable plain struct.
-//! If you can read this file, you know what Jeeves can be configured into.
+//! Deployment settings, scoped agent profiles and validated live settings.
 
 pub mod browser;
 mod json_file;
 mod patch;
 pub mod profile;
+mod runtime_defaults;
 pub use patch::PatchFields;
 pub mod models;
 pub mod routes;
@@ -40,10 +35,6 @@ fn env_int(name: &str, default: i32) -> i32 {
     env(name).and_then(|v| v.parse().ok()).unwrap_or(default)
 }
 
-fn env_float(name: &str, default: f64) -> f64 {
-    env(name).and_then(|v| v.parse().ok()).unwrap_or(default)
-}
-
 pub struct Bound {
     /// Field name in `SettingsPatch` (used by the `config/write` path).
     /// `None` = settable only via env vars.
@@ -62,37 +53,37 @@ pub const BOUNDS: &[Bound] = &[
     },
     Bound {
         patch_name: Some("maxTokens"),
-        env_name: "JEEVES_MAX_TOKENS",
+        env_name: "runtime.max_tokens",
         min: 128,
         max: 200_000,
     },
     Bound {
         patch_name: Some("historyTurns"),
-        env_name: "JEEVES_HISTORY_TURNS",
+        env_name: "runtime.history_turns",
         min: 0,
         max: 1_000,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_RESUME_MAX_AGE",
+        env_name: "runtime.resume_max_age_minutes",
         min: 0,
         max: 10_080,
     },
     Bound {
         patch_name: Some("consolidateEvery"),
-        env_name: "JEEVES_CONSOLIDATE_EVERY",
+        env_name: "runtime.consolidate_every",
         min: 1,
         max: 1_000,
     },
     Bound {
         patch_name: Some("retrievalTopK"),
-        env_name: "JEEVES_RETRIEVAL_TOP_K",
+        env_name: "runtime.retrieval_top_k",
         min: 1,
         max: 100,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_LEDGER_INLINE_MAX",
+        env_name: "runtime.ledger_inline_max",
         min: 1_024,
         max: 1_048_576,
     },
@@ -110,85 +101,85 @@ pub const BOUNDS: &[Bound] = &[
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_TOOL_RESULT_TOTAL_CHARS",
+        env_name: "runtime.tool_result_total_chars",
         min: 0,
         max: 4_000_000,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_TOOL_RESULT_MAX_CHARS",
+        env_name: "runtime.tool_result_max_chars",
         min: 0,
         max: 1_000_000,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_TURN_TOKEN_BUDGET",
+        env_name: "runtime.turn_token_budget",
         min: 0,
         max: 2_000_000,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_TOOL_RESULT_KEEP_RECENT",
+        env_name: "runtime.tool_result_keep_recent",
         min: 0,
         max: 50,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_SKILL_INDEX_TOKENS",
+        env_name: "runtime.skill_index_tokens",
         min: 32,
         max: 2_000,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_SKILL_BODY_TOKENS",
+        env_name: "runtime.skill_body_tokens",
         min: 64,
         max: 8_000,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_CONTEXT_WARN_RATIO",
+        env_name: "runtime.context_warn_ratio",
         min: 50,
         max: 99,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_APPROVAL_TIMEOUT",
+        env_name: "runtime.approval_timeout_secs",
         min: 5,
         max: 3_600,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_GOAL_MAX_ROUNDS",
+        env_name: "runtime.goal_max_rounds",
         min: 1,
         max: 20,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_LLM_RETRIES",
+        env_name: "runtime.llm_retries",
         min: 0,
         max: 5,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_THINKING_BUDGET",
+        env_name: "runtime.thinking_budget",
         min: 0,
         max: 200_000,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_LLM_TIMEOUT",
+        env_name: "runtime.llm_timeout_secs",
         min: 1,
         max: 3_600,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_EXEC_TIMEOUT",
+        env_name: "runtime.exec_timeout_secs",
         min: 1,
         max: 3_600,
     },
     Bound {
         patch_name: None,
-        env_name: "JEEVES_EXEC_FOREGROUND_TIMEOUT",
+        env_name: "runtime.exec_foreground_timeout_secs",
         min: 1,
         max: 3_600,
     },
@@ -219,6 +210,7 @@ fn check_bound(key: &str, value: i64) -> Result<(), String> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
+    pub behavior: Option<profile::Behavior>,
     pub provider: String,
     /// Explicit overrides: key, endpoint, model id. Empty = provider's own defaults.
     pub api_key: Option<String>,
@@ -235,22 +227,22 @@ pub struct Settings {
 
     pub home: PathBuf,
 
-    /// `JEEVES_GOAL_MAX_ROUNDS`: max auto-continuation rounds per goal (default 5). Beyond
+    /// `runtime.goal_max_rounds`: max auto-continuation rounds per goal (default 5). Beyond
     /// that, honestly set `round-limit` — no faking completion, no clearing the goal.
     pub goal_max_rounds: i32,
-    /// `JEEVES_PLAN`: only when enabled does a task ask the model for an execution plan before
+    /// `execution.planner`: only when enabled does a task ask the model for an execution plan before
     /// its first round, and re-plan after a failed round. Off by default: it is one more model
     /// call per task and it changes the prompt — a capability pressed by hand, like every other.
     pub plan_enabled: bool,
     /// Human-only switch (settings.json `modelAutoSwitchToByok`, default false): a platform
     /// model's quota exhaustion or network error may fall through to the person's own profile.
-    /// Guarded to those two errors in jeeves-provider::fallback; never switches on other failures.
+    /// Guarded to those two errors in jeeves-model::fallback; never switches on other failures.
     pub model_auto_switch_to_byok: bool,
-    /// `JEEVES_LLM_RETRIES`: max backoff retries on rate limits / transient faults (default
+    /// `runtime.llm_retries`: max backoff retries on rate limits / transient faults (default
     /// 2, cap 5, 0 = off). Only retries errors where "try again" makes sense, and
-    /// **always sends a notification per retry** — see retry.rs in jeeves-provider.
+    /// **always sends a notification per retry** — see retry.rs in jeeves-model.
     pub llm_retries: i32,
-    /// `JEEVES_THINKING_BUDGET`: manual thinking budget for the Anthropic Messages main model.
+    /// `runtime.thinking_budget`: manual thinking budget for the Anthropic Messages main model.
     /// 0 uses the model default. Models that require adaptive thinking do not receive a budget.
     pub thinking_budget: i32,
     /// Timeout for a single model call. A hung network call must never silently freeze a turn.
@@ -264,15 +256,15 @@ pub struct Settings {
     /// It is an **upper bound**, not a trigger: tokens decide when compaction happens,
     /// see `compact_threshold`.
     pub history_turns: i32,
-    /// `JEEVES_CONTEXT_WINDOW`: overrides the approximate context window in the provider
+    /// `runtime.context_window`: overrides the approximate context window in the provider
     /// table. Local models (ollama / LM Studio) vary wildly; the table holds common defaults.
     pub context_window: Option<u32>,
-    /// `JEEVES_COMPACT_THRESHOLD`: fraction of the context window used before compacting
+    /// `runtime.compact_threshold`: fraction of the context window used before compacting
     /// (default 0.8). Turns are the cap, tokens are the gate — one long tool output can
     /// blow the window while the turn count still looks "safe".
     pub compact_threshold: f64,
 
-    /// `JEEVES_RESUME_MAX_AGE`: how old an `open` checkpoint may be, in **minutes**, before
+    /// `runtime.resume_max_age_minutes`: how old an `open` checkpoint may be, in **minutes**, before
     /// startup stops resuming it on its own. `0` = never stop (the old unconditional rule).
     ///
     /// A checkpoint exists for crash recovery, so the honest window is seconds to minutes.
@@ -284,7 +276,7 @@ pub struct Settings {
 
     /// Distill facts only once every N turns of new conversation.
     pub consolidate_every: i32,
-    /// `JEEVES_LEDGER_INLINE_MAX`: how large one ledger payload may be before it is spilled
+    /// `runtime.ledger_inline_max`: how large one ledger payload may be before it is spilled
     /// to `<home>/ledger/`. The record keeps a pointer + digest instead of the bytes —
     /// big enough that ordinary messages stay inline, small enough that a 200 KB tool
     /// output never lands in the database.
@@ -300,7 +292,7 @@ pub struct Settings {
     pub home_max_mb: i32,
     pub retrieval_top_k: i32,
 
-    /// `JEEVES_SOUL_MODE`: how much of the built-in soul scaffolding wraps `SOUL.md`.
+    /// `runtime.soul_mode`: how much of the built-in soul scaffolding wraps `SOUL.md`.
     ///
     /// * `auto` (default) — thin for models that need no hand-holding, full for local
     ///   small models (see `PROVIDERS` / catalog: reasoning-class ids get the thin one).
@@ -311,19 +303,23 @@ pub struct Settings {
     /// The reasoning: a strong model follows ten rules as well as forty, and every extra
     /// line is paid for on every turn. A 7B local model needs the forty.
     pub soul_mode: String,
-    /// `JEEVES_SKILL_INDEX_TOKENS`: cap on the always-present skill catalog
+    /// `runtime.skill_index_tokens`: cap on the always-present skill catalog
     /// (name + one-line description per skill).
     pub skill_index_tokens: i32,
-    /// `JEEVES_SKILL_BODY_TOKENS`: cap on one selected skill's body. Beyond it the text is
+    /// `runtime.skill_body_tokens`: cap on one selected skill's body. Beyond it the text is
     /// truncated with an honest marker, never silently dropped.
     pub skill_body_tokens: i32,
     pub search_max_per_turn: u32,
-    /// `JEEVES_TOOL_POLICY`: which tool schemas are visible before discovery.
+    pub search_bing: bool,
+    pub search_ddg: bool,
+    pub search_mcp: bool,
+    pub public_dns: bool,
+    /// `runtime.tool_policy`: which tool schemas are visible before discovery.
     ///
     /// `deferred` starts with authorized workspace primitives; `eager` exposes all enabled tools.
     /// `find_tools` can expose additional enabled tools without changing authorization.
     pub tool_policy: String,
-    /// `JEEVES_CONTEXT_WARN_RATIO`: percentage of the window at which the turn emits a
+    /// `runtime.context_warn_ratio`: percentage of the window at which the turn emits a
     /// context-pressure notice (default 85). A notice, not a dialog: it never interrupts.
     pub context_warn_ratio: i32,
 
@@ -331,84 +327,85 @@ pub struct Settings {
     pub ops_host: String,
     /// `JEEVES_OPS_TOKEN`: private Runtime API bearer credential, hidden from the settings view.
     pub ops_token: Option<String>,
-    /// `JEEVES_DISPATCHERS`: sender ids (Feishu `open_id`s) allowed to hand out tasks from a chat
+    /// `runtime.dispatchers`: sender ids (Feishu `open_id`s) allowed to hand out tasks from a chat
     /// group. Empty = nobody outside the local views. Like `ops_token`, not shown to the model.
     pub dispatchers: Vec<String>,
 
-    /// `JEEVES_TOOL_RESULT_TOTAL_CHARS`: total char cap for all tool results within a turn.
+    /// `runtime.tool_result_total_chars`: total char cap for all tool results within a turn.
     /// When exceeded, replace from the largest with stubs (full text spilled to disk +
     /// head/tail previews). Default 200000 — only pathological output hits it; 0 disables.
     pub tool_result_total_chars: i64,
-    /// `JEEVES_TOOL_RESULT_MAX_CHARS`: a result must exceed this to qualify for stubbing.
+    /// `runtime.tool_result_max_chars`: a result must exceed this to qualify for stubbing.
     /// Default 30000 (about 8k tokens). Set 0 to disable.
     pub tool_result_max_chars: i64,
-    /// `JEEVES_TOOL_RESULT_KEEP_RECENT`: how many of the **newest** results are never stubbed
+    /// `runtime.tool_result_keep_recent`: how many of the **newest** results are never stubbed
     /// (default 3). Trimming goes oldest-first: the model is reasoning about the last few
     /// results, and stubbing one of those answers a question it just asked.
     pub tool_result_keep_recent: i32,
-    /// `JEEVES_TURN_TOKEN_BUDGET`: cost cap for **one turn**, in tokens (input + output, as the
+    /// `runtime.turn_token_budget`: cost cap for **one turn**, in tokens (input + output, as the
     /// provider reports it). Reaching it allows a final tool-free progress report.
     /// **0 = off** (the default).
     pub turn_token_budget: i64,
 
-    /// `JEEVES_NOTIFY`: only when enabled does Jeeves read `<home>/notify.json` and push
+    /// `runtime.notify_enabled`: only when enabled does Jeeves read `<home>/notify.json` and push
     /// notifications to its webhooks (approval requests / job completion / blocked goals).
     /// Off by default — sending data to external services is a decision pressed by hand.
     pub notify_enabled: bool,
 
-    /// `JEEVES_DELEGATE`: only when enabled is `delegate_task` registered in the tool table.
+    /// `runtime.delegate_enabled`: only when enabled is `delegate_task` registered in the tool table.
     /// Off by default — "hand the work off and let it run" is capability as well as risk
     /// (one more context, one more unread trail); the switch too must be pressed by hand.
     pub delegate_enabled: bool,
-    /// `JEEVES_EXEC`: only when enabled is run_command registered in the tool table. Off
+    /// `runtime.exec_enabled`: only when enabled is run_command registered in the tool table. Off
     /// by default — an assistant that can execute commands must be switched on by hand.
     pub browser: Option<browser::BrowserRuntime>,
-    /// `JEEVES_BROWSER_VIEW_ONLY`: the task browser accepts observation, navigation and
+    /// `runtime.browser_view_only`: the task browser accepts observation, navigation and
     /// scrolling, but refuses clicks, fills and other writes before the approval gate.
     pub browser_view_only: bool,
     /// Explicitly installed native window adapter.
     pub desktop_helper: Option<std::path::PathBuf>,
     pub exec_enabled: bool,
-    /// `JEEVES_WRITE`: only when enabled are write_file / edit registered in the tool table.
+    /// `runtime.write_enabled`: only when enabled are write_file / edit registered in the tool table.
     /// Off by default — an assistant that can change files must be switched on by hand;
-    /// the writable boundary (workdir + home + JEEVES_EXEC_WRITABLE_ROOTS) is fixed at startup.
+    /// the writable boundary (workdir + home + runtime.exec_writable_roots) is fixed at startup.
     pub write_enabled: bool,
-    /// `JEEVES_EXEC_ALLOW`: allow rules (comma-separated; trailing `*` wildcard supported).
+    /// `runtime.exec_allow`: allow rules (comma-separated; trailing `*` wildcard supported).
     /// **Empty list = nothing is allowed**: deny by default, not allow by default.
     pub exec_allow: Vec<String>,
-    /// `JEEVES_EXEC_TIMEOUT`: timeout for a single command (seconds).
+    /// `runtime.exec_timeout_secs`: timeout for a single command (seconds).
     pub exec_timeout_secs: i64,
-    /// `JEEVES_EXEC_FOREGROUND_TIMEOUT`: shorter limit for foreground tool calls, default 120s.
+    /// `runtime.exec_foreground_timeout_secs`: shorter limit for foreground tool calls, default 120s.
     pub exec_foreground_timeout_secs: Option<i64>,
 
-    /// `JEEVES_APPROVAL`: what happens when nothing matches the allow table.
+    /// `runtime.approval`: what happens when nothing matches the allow table.
     ///
     /// * `never` (default) — reject outright (same as the old behavior).
     /// * `on-request` — ask once, then decide; **no answer counts as rejection**.
     ///
     /// The hard-deny list and the sandbox are **never negotiable**: approval only opens the gate.
     pub approval: String,
-    /// `JEEVES_APPROVAL_TIMEOUT`: seconds to wait for an answer (default 120).
+    /// `runtime.approval_timeout_secs`: seconds to wait for an answer (default 120).
     pub approval_timeout_secs: i64,
     pub web_push_contact: Option<String>,
-    /// `JEEVES_EXEC_NETWORK`: whether the sandbox **may reach the network**. Default **false
+    /// `runtime.exec_network`: whether the sandbox **may reach the network**. Default **false
     /// (offline)** — an allowed command should not by default own the ability to ship data
     /// out. Commands like `cargo test` needing downloads require explicitly setting it to 1.
     pub exec_network: bool,
-    /// `JEEVES_EXEC_WRITABLE_ROOTS`: extra writable dirs beyond workdir and home (colon-separated
+    /// `runtime.exec_writable_roots`: extra writable dirs beyond workdir and home (colon-separated
     /// absolute paths, must already exist). For build caches like `cargo build`.
     pub exec_writable_roots: Vec<PathBuf>,
-    /// `JEEVES_WRITE_ALLOW_DIRS`: directories whose writes **need no confirmation** in
+    /// `runtime.write_allow_dirs`: directories whose writes **need no confirmation** in
     /// `on-request` mode — what "remember this one" writes for `write_file`/`edit`.
     ///
     /// It never widens the writable boundary: containment is checked first, so a directory listed
-    /// here but outside `JEEVES_EXEC_WRITABLE_ROOTS`/workdir unlocks nothing.
+    /// here but outside `runtime.exec_writable_roots`/workdir unlocks nothing.
     pub write_allow_dirs: Vec<PathBuf>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            behavior: None,
             provider: "anthropic".to_string(),
             api_key: None,
             base_url: None,
@@ -438,6 +435,10 @@ impl Default for Settings {
             skill_index_tokens: 200,
             skill_body_tokens: 1_200,
             search_max_per_turn: 20,
+            search_bing: true,
+            search_ddg: true,
+            search_mcp: true,
+            public_dns: false,
             tool_policy: "deferred".to_string(),
             context_warn_ratio: 85,
             ops_host: "127.0.0.1".to_string(),
@@ -468,120 +469,24 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Read from env vars — the only read path for runtime parameters; no config file, no rules.
-    ///
-    /// **The exception is models and keys**: they are not configured via env vars but
-    /// via `<home>/models.json` + the system keychain (see models.rs). Only `provider`
-    /// is kept here as the fallback vendor when nothing is configured, so local models
-    /// like ollama can start zero-config; `model` / `base_url` / `api_key` stay empty,
-    /// to be filled by `models::apply_active`.
+    /// Resolve deployment inputs. Agent behavior is loaded with the scope's profile.
     pub fn from_env() -> Self {
-        let d = Settings::default();
+        let d = Self::default();
         Self {
             provider: env("JEEVES_PROVIDER").unwrap_or(d.provider),
-            api_key: None,
-            base_url: None,
-            model: None,
-            small_model: None,
-            vision: None,
-            model_capabilities: None,
             home: env("JEEVES_HOME").map(PathBuf::from).unwrap_or(d.home),
-            goal_max_rounds: env_int("JEEVES_GOAL_MAX_ROUNDS", d.goal_max_rounds),
-            plan_enabled: env_bool("JEEVES_PLAN"),
-            model_auto_switch_to_byok: false,
-            llm_retries: env_int("JEEVES_LLM_RETRIES", d.llm_retries),
-            thinking_budget: env_int("JEEVES_THINKING_BUDGET", d.thinking_budget),
-            llm_timeout_secs: env_int("JEEVES_LLM_TIMEOUT", d.llm_timeout_secs as i32) as i64,
-            max_tokens: env_int("JEEVES_MAX_TOKENS", d.max_tokens),
-            history_turns: env_int("JEEVES_HISTORY_TURNS", d.history_turns),
-            context_window: env("JEEVES_CONTEXT_WINDOW").and_then(|v| v.parse().ok()),
-            compact_threshold: env_float("JEEVES_COMPACT_THRESHOLD", d.compact_threshold),
-            resume_max_age_minutes: env_int("JEEVES_RESUME_MAX_AGE", d.resume_max_age_minutes),
-            consolidate_every: env_int("JEEVES_CONSOLIDATE_EVERY", d.consolidate_every),
-            ledger_inline_max: env_int("JEEVES_LEDGER_INLINE_MAX", d.ledger_inline_max),
-            max_concurrent_turns: env_int("JEEVES_MAX_TURNS", d.max_concurrent_turns),
-            task_workers: env_int("JEEVES_TASK_WORKERS", d.task_workers),
-            home_max_mb: env_int("JEEVES_HOME_MAX_MB", d.home_max_mb),
-            retrieval_top_k: env_int("JEEVES_RETRIEVAL_TOP_K", d.retrieval_top_k),
-            soul_mode: env("JEEVES_SOUL_MODE").unwrap_or(d.soul_mode),
-            skill_index_tokens: env_int("JEEVES_SKILL_INDEX_TOKENS", d.skill_index_tokens),
-            search_max_per_turn: env("JEEVES_SEARCH_MAX_PER_TURN")
-                .and_then(|s| s.trim().parse().ok())
-                .filter(|n| *n > 0)
-                .unwrap_or(d.search_max_per_turn),
-            skill_body_tokens: env_int("JEEVES_SKILL_BODY_TOKENS", d.skill_body_tokens),
-            tool_policy: env("JEEVES_TOOL_POLICY").unwrap_or(d.tool_policy),
-            context_warn_ratio: env_int("JEEVES_CONTEXT_WARN_RATIO", d.context_warn_ratio),
             ops_host: env("JEEVES_OPS_HOST").unwrap_or(d.ops_host),
             ops_token: env("JEEVES_OPS_TOKEN"),
-            dispatchers: env("JEEVES_DISPATCHERS")
-                .map(|raw| {
-                    raw.split(',')
-                        .map(str::trim)
-                        .filter(|id| !id.is_empty())
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default(),
-            notify_enabled: env_bool("JEEVES_NOTIFY"),
-            delegate_enabled: env_bool("JEEVES_DELEGATE"),
-            tool_result_total_chars: env_int(
-                "JEEVES_TOOL_RESULT_TOTAL_CHARS",
-                d.tool_result_total_chars as i32,
-            ) as i64,
-            tool_result_max_chars: env_int(
-                "JEEVES_TOOL_RESULT_MAX_CHARS",
-                d.tool_result_max_chars as i32,
-            ) as i64,
-            tool_result_keep_recent: env_int(
-                "JEEVES_TOOL_RESULT_KEEP_RECENT",
-                d.tool_result_keep_recent,
-            ),
-            turn_token_budget: env_int("JEEVES_TURN_TOKEN_BUDGET", d.turn_token_budget as i32)
-                as i64,
-            browser: browser::from_env(),
-            browser_view_only: env_bool("JEEVES_BROWSER_VIEW_ONLY"),
-            desktop_helper: env("JEEVES_DESKTOP_HELPER").map(Into::into),
-            exec_enabled: env_bool("JEEVES_EXEC"),
-            write_enabled: env_bool("JEEVES_WRITE"),
-            exec_allow: env("JEEVES_EXEC_ALLOW")
-                .map(|raw| {
-                    raw.split(',')
-                        .map(str::trim)
-                        .filter(|rule| !rule.is_empty())
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default(),
-            exec_timeout_secs: env_int("JEEVES_EXEC_TIMEOUT", d.exec_timeout_secs as i32) as i64,
-            exec_foreground_timeout_secs: env("JEEVES_EXEC_FOREGROUND_TIMEOUT")
-                .map(|value| value.parse().unwrap_or_default())
-                .or(d.exec_foreground_timeout_secs),
-            approval: env("JEEVES_APPROVAL").unwrap_or(d.approval),
             web_push_contact: env("JEEVES_WEB_PUSH_CONTACT"),
-            approval_timeout_secs: env_int(
-                "JEEVES_APPROVAL_TIMEOUT",
-                d.approval_timeout_secs as i32,
-            ) as i64,
-            exec_network: env_bool("JEEVES_EXEC_NETWORK"),
-            exec_writable_roots: env("JEEVES_EXEC_WRITABLE_ROOTS")
-                .map(|raw| {
-                    std::env::split_paths(&raw)
-                        .filter(|p| !p.is_empty())
-                        .collect()
-                })
-                .unwrap_or_default(),
-            write_allow_dirs: env("JEEVES_WRITE_ALLOW_DIRS")
-                .map(|raw| {
-                    std::env::split_paths(&raw)
-                        .filter(|p| !p.is_empty())
-                        .collect()
-                })
-                .unwrap_or_default(),
+            desktop_helper: env("JEEVES_DESKTOP_HELPER").map(Into::into),
+            task_workers: env_int("JEEVES_TASK_WORKERS", d.task_workers),
+            max_concurrent_turns: env_int("JEEVES_MAX_TURNS", d.max_concurrent_turns),
+            home_max_mb: env_int("JEEVES_HOME_MAX_MB", d.home_max_mb),
+            browser: browser::from_env(),
+            ..d
         }
     }
 
-    /// Read runtime parameters from env vars and overlay `<home>/settings.json`.
     pub fn load_for(home: &std::path::Path) -> std::io::Result<Self> {
         let mut settings = Self::from_env();
         settings.home = home.to_owned();
@@ -590,8 +495,58 @@ impl Settings {
 
     pub fn with_saved_patch(mut self) -> std::io::Result<Self> {
         let patch = read_patch(&self.home)?;
+        let profile =
+            profile::LoadedProfile::personal(&self.home).map_err(std::io::Error::other)?;
+        self.behavior = Some(profile.behavior());
+        profile.profile.runtime.apply(&mut self);
         apply_patch(&patch, &mut self);
+        self.enforce_behavior();
         Ok(self)
+    }
+
+    pub fn enforce_behavior(&mut self) {
+        if let Some(b) = &self.behavior {
+            self.exec_enabled &= b.permission.command;
+            self.write_enabled &= b.permission.write;
+            self.exec_network &= b.permission.network;
+            self.approval_timeout_secs = self
+                .approval_timeout_secs
+                .min(b.permission.approval_timeout_secs);
+            self.plan_enabled &= b.planner != profile::Planner::Off;
+        }
+    }
+
+    pub fn planner(&self) -> profile::Planner {
+        self.behavior.as_ref().map_or(
+            if self.plan_enabled {
+                profile::Planner::Adaptive
+            } else {
+                profile::Planner::Off
+            },
+            |b| b.planner,
+        )
+    }
+
+    pub fn permits_network(&self) -> bool {
+        self.behavior.as_ref().is_none_or(|b| b.permission.network)
+    }
+
+    pub fn tenant_memory(&self) -> bool {
+        self.behavior
+            .as_ref()
+            .is_some_and(|p| p.memory_scope == profile::MemoryScope::Tenant)
+    }
+
+    pub fn learns_automatically(&self) -> bool {
+        self.behavior
+            .as_ref()
+            .is_none_or(|b| b.learning == profile::Learning::Enabled)
+    }
+
+    pub fn has_capability(&self, id: &str) -> bool {
+        self.behavior
+            .as_ref()
+            .is_none_or(|b| b.dynamic || b.capabilities.contains(id))
     }
 
     /// Ensure home and its subdirectories exist.
@@ -608,52 +563,55 @@ impl Settings {
     /// The caller (`app-server`'s `open`) exits on `Err` and prints the reason — "failing to
     /// start" is far cheaper and far easier to debug than "runs but misbehaves".
     pub fn validate(&self) -> Result<(), String> {
-        check_bound("JEEVES_MAX_TOKENS", self.max_tokens as i64)?;
-        check_bound("JEEVES_HISTORY_TURNS", self.history_turns as i64)?;
-        check_bound("JEEVES_CONSOLIDATE_EVERY", self.consolidate_every as i64)?;
-        check_bound("JEEVES_RESUME_MAX_AGE", self.resume_max_age_minutes as i64)?;
-        check_bound("JEEVES_LEDGER_INLINE_MAX", self.ledger_inline_max as i64)?;
+        check_bound("runtime.max_tokens", self.max_tokens as i64)?;
+        check_bound("runtime.history_turns", self.history_turns as i64)?;
+        check_bound("runtime.consolidate_every", self.consolidate_every as i64)?;
+        check_bound(
+            "runtime.resume_max_age_minutes",
+            self.resume_max_age_minutes as i64,
+        )?;
+        check_bound("runtime.ledger_inline_max", self.ledger_inline_max as i64)?;
         check_bound("JEEVES_MAX_TURNS", self.max_concurrent_turns as i64)?;
         check_bound("JEEVES_TASK_WORKERS", self.task_workers as i64)?;
         check_bound("JEEVES_HOME_MAX_MB", self.home_max_mb as i64)?;
-        check_bound("JEEVES_RETRIEVAL_TOP_K", self.retrieval_top_k as i64)?;
-        check_bound("JEEVES_GOAL_MAX_ROUNDS", self.goal_max_rounds as i64)?;
-        check_bound("JEEVES_LLM_RETRIES", self.llm_retries as i64)?;
-        check_bound("JEEVES_THINKING_BUDGET", self.thinking_budget as i64)?;
-        check_bound("JEEVES_LLM_TIMEOUT", self.llm_timeout_secs)?;
-        check_bound("JEEVES_EXEC_TIMEOUT", self.exec_timeout_secs)?;
+        check_bound("runtime.retrieval_top_k", self.retrieval_top_k as i64)?;
+        check_bound("runtime.goal_max_rounds", self.goal_max_rounds as i64)?;
+        check_bound("runtime.llm_retries", self.llm_retries as i64)?;
+        check_bound("runtime.thinking_budget", self.thinking_budget as i64)?;
+        check_bound("runtime.llm_timeout_secs", self.llm_timeout_secs)?;
+        check_bound("runtime.exec_timeout_secs", self.exec_timeout_secs)?;
         if let Some(seconds) = self.exec_foreground_timeout_secs {
-            check_bound("JEEVES_EXEC_FOREGROUND_TIMEOUT", seconds)?;
+            check_bound("runtime.exec_foreground_timeout_secs", seconds)?;
         }
-        check_bound("JEEVES_APPROVAL_TIMEOUT", self.approval_timeout_secs)?;
+        check_bound("runtime.approval_timeout_secs", self.approval_timeout_secs)?;
         check_bound(
-            "JEEVES_TOOL_RESULT_TOTAL_CHARS",
+            "runtime.tool_result_total_chars",
             self.tool_result_total_chars,
         )?;
-        check_bound("JEEVES_TOOL_RESULT_MAX_CHARS", self.tool_result_max_chars)?;
-        check_bound("JEEVES_TURN_TOKEN_BUDGET", self.turn_token_budget)?;
+        check_bound("runtime.tool_result_max_chars", self.tool_result_max_chars)?;
+        check_bound("runtime.turn_token_budget", self.turn_token_budget)?;
         check_bound(
-            "JEEVES_TOOL_RESULT_KEEP_RECENT",
+            "runtime.tool_result_keep_recent",
             self.tool_result_keep_recent as i64,
         )?;
-        check_bound("JEEVES_SKILL_INDEX_TOKENS", self.skill_index_tokens as i64)?;
-        check_bound("JEEVES_SKILL_BODY_TOKENS", self.skill_body_tokens as i64)?;
-        check_bound("JEEVES_CONTEXT_WARN_RATIO", self.context_warn_ratio as i64)?;
+        check_bound("runtime.skill_index_tokens", self.skill_index_tokens as i64)?;
+        check_bound("runtime.skill_body_tokens", self.skill_body_tokens as i64)?;
+        check_bound("runtime.context_warn_ratio", self.context_warn_ratio as i64)?;
         if !matches!(self.approval.as_str(), "never" | "on-request") {
             return Err(format!(
-                "JEEVES_APPROVAL must be never or on-request, got '{}'",
+                "runtime.approval must be never or on-request, got '{}'",
                 self.approval
             ));
         }
         if !matches!(self.soul_mode.as_str(), "auto" | "thin" | "full") {
             return Err(format!(
-                "JEEVES_SOUL_MODE must be auto / thin / full, got '{}'",
+                "runtime.soul_mode must be auto / thin / full, got '{}'",
                 self.soul_mode
             ));
         }
         if !matches!(self.tool_policy.as_str(), "eager" | "deferred") {
             return Err(format!(
-                "JEEVES_TOOL_POLICY must be eager / deferred, got '{}'",
+                "runtime.tool_policy must be eager / deferred, got '{}'",
                 self.tool_policy
             ));
         }
@@ -662,13 +620,13 @@ impl Settings {
             && !(1_024..=10_000_000).contains(&window)
         {
             return Err(format!(
-                "JEEVES_CONTEXT_WINDOW must be between 1024 and 10000000, got {window}"
+                "runtime.context_window must be between 1024 and 10000000, got {window}"
             ));
         }
 
         if !(0.05..=0.95).contains(&self.compact_threshold) {
             return Err(format!(
-                "JEEVES_COMPACT_THRESHOLD must be between 0.05 and 0.95, got {}",
+                "runtime.compact_threshold must be between 0.05 and 0.95, got {}",
                 self.compact_threshold
             ));
         }
@@ -676,13 +634,13 @@ impl Settings {
         for root in &self.exec_writable_roots {
             if !root.is_absolute() {
                 return Err(format!(
-                    "an entry in JEEVES_EXEC_WRITABLE_ROOTS must be an absolute path, got {}",
+                    "an entry in runtime.exec_writable_roots must be an absolute path, got {}",
                     root.display()
                 ));
             }
             if !root.is_dir() {
                 return Err(format!(
-                    "a directory in JEEVES_EXEC_WRITABLE_ROOTS does not exist: {}",
+                    "a directory in runtime.exec_writable_roots does not exist: {}",
                     root.display()
                 ));
             }
@@ -691,7 +649,7 @@ impl Settings {
         for dir in &self.write_allow_dirs {
             if !dir.is_absolute() {
                 return Err(format!(
-                    "an entry in JEEVES_WRITE_ALLOW_DIRS must be an absolute path, got {}",
+                    "an entry in runtime.write_allow_dirs must be an absolute path, got {}",
                     dir.display()
                 ));
             }
@@ -774,7 +732,7 @@ pub fn validate_patch_values(patch: &jeeves_protocol::SettingsPatch) -> Result<(
 fn check_exec_rules(rules: &[String]) -> Result<(), String> {
     if rules.len() > MAX_EXEC_RULES {
         return Err(format!(
-            "JEEVES_EXEC_ALLOW takes at most {MAX_EXEC_RULES} rules, got {}",
+            "runtime.exec_allow takes at most {MAX_EXEC_RULES} rules, got {}",
             rules.len()
         ));
     }
@@ -782,17 +740,17 @@ fn check_exec_rules(rules: &[String]) -> Result<(), String> {
         let rule = rule.trim();
         if rule.is_empty() {
             return Err(
-                "JEEVES_EXEC_ALLOW has an empty rule — an empty string is not a rule".to_string(),
+                "runtime.exec_allow has an empty rule — an empty string is not a rule".to_string(),
             );
         }
         if rule.contains(['\n', '\r']) {
             return Err(format!(
-                "a JEEVES_EXEC_ALLOW rule must not contain a newline: {rule:?}"
+                "a runtime.exec_allow rule must not contain a newline: {rule:?}"
             ));
         }
         if rule.chars().count() > MAX_EXEC_RULE_CHARS {
             return Err(format!(
-                "a JEEVES_EXEC_ALLOW rule is at most {MAX_EXEC_RULE_CHARS} characters: {rule:?}"
+                "a runtime.exec_allow rule is at most {MAX_EXEC_RULE_CHARS} characters: {rule:?}"
             ));
         }
     }
@@ -1103,7 +1061,7 @@ mod config_tests {
             ..Settings::default()
         };
         let error = s.validate().expect_err("a negative window must be caught");
-        assert!(error.contains("JEEVES_HISTORY_TURNS"), "{error}");
+        assert!(error.contains("runtime.history_turns"), "{error}");
         assert!(
             error.contains("-5"),
             "the value received must be stated: {error}"
@@ -1116,7 +1074,7 @@ mod config_tests {
         assert!(
             s.validate()
                 .expect_err("a zero-second timeout means nothing")
-                .contains("JEEVES_EXEC_TIMEOUT")
+                .contains("runtime.exec_timeout_secs")
         );
 
         let s = Settings {
@@ -1126,7 +1084,7 @@ mod config_tests {
         assert!(
             s.validate()
                 .expect_err("4 tokens cannot answer anything")
-                .contains("JEEVES_MAX_TOKENS")
+                .contains("runtime.max_tokens")
         );
     }
 
@@ -1189,7 +1147,7 @@ mod config_tests {
             let error = s
                 .validate()
                 .expect_err("a ratio out of range must be caught");
-            assert!(error.contains("JEEVES_COMPACT_THRESHOLD"), "{error}");
+            assert!(error.contains("runtime.compact_threshold"), "{error}");
         }
         let s = Settings {
             compact_threshold: 0.5,
@@ -1208,7 +1166,7 @@ mod config_tests {
             too_small
                 .validate()
                 .expect_err("a window of 10 means nothing")
-                .contains("JEEVES_CONTEXT_WINDOW")
+                .contains("runtime.context_window")
         );
 
         let capped_per_request = Settings {

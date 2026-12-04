@@ -31,7 +31,7 @@ pub fn memory_tools() -> Vec<Tool> {
                     let subject = require_str(&args, "subject")?;
                     let content = require_str(&args, "content")?;
                     let kind = args.get("kind").and_then(Value::as_str).unwrap_or("fact");
-                    let bundle = crate::bundle::Bundle::new(&ctx.home);
+                    let bundle = crate::bundle::Bundle::for_layer(&ctx.home, ctx.tenant_memory);
                     let change = crate::store::Change::Remember { subject: &subject, content: &content, source: "user", kind };
                     let crate::store::Outcome::Remembered { row, is_new } =
                         crate::store::apply(&ctx.facts, &bundle, change).await?
@@ -66,7 +66,7 @@ pub fn memory_tools() -> Vec<Tool> {
             handler: Arc::new(|ctx: ToolCtx, args: Value| {
                 Box::pin(async move {
                     let subject = require_str(&args, "subject")?;
-                    let bundle = crate::bundle::Bundle::new(&ctx.home);
+                    let bundle = crate::bundle::Bundle::for_layer(&ctx.home, ctx.tenant_memory);
                     let crate::store::Outcome::Forgot(removed) = crate::store::apply(
                         &ctx.facts,
                         &bundle,
@@ -125,7 +125,7 @@ pub fn memory_tools() -> Vec<Tool> {
             handler: Arc::new(|ctx: ToolCtx, args: Value| {
                 Box::pin(async move {
                     let page = require_str(&args, "page")?;
-                    let bundle = crate::bundle::Bundle::new(&ctx.home);
+                    let bundle = crate::bundle::Bundle::for_layer(&ctx.home, ctx.tenant_memory);
                     match bundle.read(&page)? {
                         Some(found) => {
                             if !crate::mirror::page_is_current(&ctx.facts, &found).await? {

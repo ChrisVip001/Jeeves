@@ -1,0 +1,114 @@
+//! Thin host adapters for the provider-owned model administration and assistant-owned views.
+
+use jeeves_config::models as cfg;
+use jeeves_model::models_admin::ModelAdminHost;
+use std::sync::{Arc, RwLock};
+
+pub type Models = Arc<RwLock<cfg::ModelsFile>>;
+pub use crate::secrets::{Secrets, new_secrets};
+#[cfg(test)]
+pub use jeeves_model::models_admin::{
+    current_label, locked_remove_error, locked_save_error, provider_entry, views,
+};
+#[cfg(test)]
+pub use jeeves_protocol::{ModelRemoveParams, ModelRoutesSaveParams, ModelSaveParams};
+
+pub fn new_models(file: cfg::ModelsFile) -> Models {
+    Arc::new(RwLock::new(file))
+}
+
+impl ModelAdminHost for crate::server::HostConfig {
+    fn boot_settings(&self) -> &jeeves_config::Settings {
+        self.settings.boot()
+    }
+
+    fn set_settings(&self, settings: jeeves_config::Settings) {
+        self.settings.replace(settings);
+    }
+
+    fn set_resolved(&self, resolved: Option<jeeves_model::Resolved>) {
+        self.set_resolved(resolved);
+    }
+
+    fn set_models(&self, file: cfg::ModelsFile) {
+        *self
+            .models
+            .write()
+            .expect("the models lock should not be poisoned") = file;
+    }
+
+    fn notify_capacity(&self) {
+        self.notify_capacity();
+    }
+}
+
+pub async fn schedule_list(
+    engine: &crate::server::EngineHandles,
+    host: &crate::server::HostConfig,
+) -> jeeves_protocol::ScheduleListResponse {
+    crate::admin::schedule_list(&engine.pool, &host.home()).await
+}
+
+pub async fn schedule_save(
+    engine: &crate::server::EngineHandles,
+    host: &crate::server::HostConfig,
+    p: jeeves_protocol::ScheduleSaveParams,
+) -> Result<jeeves_protocol::ScheduleChangeResponse, String> {
+    crate::admin::schedule_save(&engine.pool, &host.home(), p).await
+}
+
+pub async fn schedule_remove(
+    engine: &crate::server::EngineHandles,
+    host: &crate::server::HostConfig,
+    p: jeeves_protocol::ScheduleRemoveParams,
+) -> Result<jeeves_protocol::ScheduleChangeResponse, String> {
+    crate::admin::schedule_remove(&engine.pool, &host.home(), p).await
+}
+
+pub async fn approval_log(
+    engine: &crate::server::EngineHandles,
+) -> jeeves_protocol::ApprovalLogResponse {
+    crate::admin::approval_log(&engine.approval_log).await
+}
+
+pub async fn usage_summary(
+    engine: &crate::server::EngineHandles,
+    p: jeeves_protocol::UsageSummaryParams,
+) -> jeeves_protocol::UsageSummaryResponse {
+    crate::admin::usage_summary(&engine.usage, p).await
+}
+
+pub fn model_profiles(host: &crate::server::HostConfig) -> jeeves_protocol::ModelProfilesResponse {
+    jeeves_model::models_admin::model_profiles(host)
+}
+
+pub fn model_save(
+    _sessions: &crate::server::SessionControls,
+    host: &crate::server::HostConfig,
+    p: jeeves_protocol::ModelSaveParams,
+) -> Result<jeeves_protocol::ModelSaveResponse, String> {
+    jeeves_model::models_admin::model_save(host, p)
+}
+
+pub fn model_remove(
+    _sessions: &crate::server::SessionControls,
+    host: &crate::server::HostConfig,
+    p: jeeves_protocol::ModelRemoveParams,
+) -> Result<jeeves_protocol::ModelRemoveResponse, String> {
+    jeeves_model::models_admin::model_remove(host, p)
+}
+
+pub fn model_routes(host: &crate::server::HostConfig) -> jeeves_protocol::ModelRoutesResponse {
+    jeeves_model::models_admin::model_routes(host)
+}
+
+pub fn model_routes_save(
+    host: &crate::server::HostConfig,
+    p: jeeves_protocol::ModelRoutesSaveParams,
+) -> Result<jeeves_protocol::ModelRoutesResponse, String> {
+    jeeves_model::models_admin::model_routes_save(host, p)
+}
+
+#[cfg(test)]
+#[path = "models_tests.rs"]
+mod models_tests;

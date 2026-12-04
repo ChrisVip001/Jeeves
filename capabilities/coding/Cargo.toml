@@ -1,0 +1,24 @@
+[package]
+name = "jeeves-coding"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+jeeves-tools.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+
+jeeves-runtime.workspace = true
+jeeves-state.workspace = true
+jeeves-verify.workspace = true
+jeeves-protocol.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::{Tool, ToolCtx, require_str};
 
-/// Widens the session's tool table (`JEEVES_TOOL_POLICY=deferred`).
+/// Widens the session's tool table (`runtime.tool_policy=deferred`).
 ///
 /// The model sees `find_tools` plus the tools every turn needs; everything else is one
 /// search away. Discovery only changes the schema view of tools already authorized for this session.
@@ -59,16 +59,12 @@ pub fn build_default_with_web(primary: Option<crate::Handler>) -> crate::ToolReg
     let mut registry = crate::ToolRegistry::new();
     registry.register(find_tools());
     registry.register(crate::messages::send_message());
-    if primary.is_some() || crate::web::search_ready() {
-        registry.register(crate::web::search_web_with_primary(primary.clone()));
-    }
+    registry.register(crate::web::search_web_with_primary(primary.clone()));
     registry.register(crate::web::fetch_url_with_primary(primary));
     let reader = crate::fs::read_file();
     registry.set_workspace_reader(reader.handler.clone());
     registry.register(reader);
     registry.register(crate::search::glob_tool());
     registry.register(crate::search::grep_tool());
-    registry.register_with_effect(crate::search::find_symbol_tool(), crate::ToolEffect::Read);
-    registry.register_with_effect(crate::search::repo_map_tool(), crate::ToolEffect::Read);
     registry
 }

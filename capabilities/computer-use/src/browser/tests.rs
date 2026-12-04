@@ -311,12 +311,14 @@ async fn accepted_download_recovers_when_artifact_recording_was_interrupted() {
         .unwrap();
     task(&pool, "reports").await;
     let id = "f6bbb290-7300-44ea-9e60-532bc26e1661";
-    sqlx::query("INSERT INTO browser_downloads VALUES('browser',?,'reports','../same.txt',?)")
-        .bind(id)
-        .bind(b"approved".as_slice())
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO computer_use_browser_downloads VALUES('browser',?,'reports','../same.txt',?)",
+    )
+    .bind(id)
+    .bind(b"approved".as_slice())
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::query("CREATE TRIGGER fixture_offline BEFORE INSERT ON task_artifacts BEGIN SELECT RAISE(ABORT,'fixture recording failure'); END").execute(&pool).await.unwrap();
     downloads::recover(&pool, dir.path()).await.unwrap();
     let path = dir
@@ -341,11 +343,12 @@ async fn accepted_download_recovers_when_artifact_recording_was_interrupted() {
     let rows = artifacts.list("reports", 10).await.unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].path, path.to_str().unwrap());
-    let stored: bool =
-        sqlx::query_scalar("SELECT body IS NULL FROM browser_downloads WHERE download_id=?")
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let stored: bool = sqlx::query_scalar(
+        "SELECT body IS NULL FROM computer_use_browser_downloads WHERE download_id=?",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert!(stored);
 }

@@ -4,6 +4,8 @@
 
 ## 两层配置
 
+在 `<home>/profiles/jeeves.toml` 的 `[runtime]` 表中配置行为默认值，取值为 TOML 布尔值、整数、字符串和数组。已保存的设置可以覆盖支持的字段，权限上限由权限 Profile 决定。
+
 账号、设备和服务连接可在驾驶舱菜单中管理。部署方通过 CLI 或 Runtime 管理接口配置模型、运行限额和工具权限。
 
 环境变量提供启动默认值。`jeeves-config` 在进程启动时读取一次。
@@ -13,7 +15,7 @@ Jeeves **不读任何 `.env` 文件**（只有飞书网关入口例外，见下�
 
 ## 多套模型与它们的密钥（`<home>/models.json`）
 
-provider **预适配在代码里**（`jeeves-provider` 的 PROVIDERS，名单见下面 `JEEVES_PROVIDER` 一行），用户要做的
+provider **预适配在代码里**（`jeeves-model` 的 PROVIDERS，名单见下面 `JEEVES_PROVIDER` 一行），用户要做的
 只是选一家、给 key：
 
 ```
@@ -67,7 +69,6 @@ profile 才是说得准的那一层。等价的文件写法是在 `models.json` 
 - 档位缺项按缺省链回落：`reasoning`/`fast` → `chat` → active profile。
   指向已删除 profile 的映射回落 active，并在 `TurnMeta.routeReason`
   里如实说明。
-- `JEEVES_MODEL_ROUTE=auto|fixed` 从环境强制指定模式（CI / 无人值守改不了
   home 文件时用）。
 - 编辑入口：REPL 的 `/route`、`/route auto|fixed`、`/route set <档位> <配置名>`
   （文件每轮重读 —— 改完即生效）。
@@ -202,33 +203,33 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 
 | 变量 | 范围 |
 |---|---|
-| `JEEVES_MAX_TOKENS` | 0 或 128 – 200000 |
-| `JEEVES_HISTORY_TURNS` | 0 – 1000 |
-| `JEEVES_CONTEXT_WINDOW` | 1024 – 10000000 |
-| `JEEVES_COMPACT_THRESHOLD` | 0.05 – 0.95 |
-| `JEEVES_TOOL_RESULT_TOTAL_CHARS` | 0 – 4000000 |
-| `JEEVES_TOOL_RESULT_MAX_CHARS` | 0 – 1000000 |
-| `JEEVES_LEDGER_INLINE_MAX` | 1024 – 1048576 |
+| `runtime.max_tokens` | 0 或 128 – 200000 |
+| `runtime.history_turns` | 0 – 1000 |
+| `runtime.context_window` | 1024 – 10000000 |
+| `runtime.compact_threshold` | 0.05 – 0.95 |
+| `runtime.tool_result_total_chars` | 0 – 4000000 |
+| `runtime.tool_result_max_chars` | 0 – 1000000 |
+| `runtime.ledger_inline_max` | 1024 – 1048576 |
 | `JEEVES_MAX_TURNS` | 0 – 64 |
 | `JEEVES_TASK_WORKERS` | 1 – 8 |
 | `JEEVES_HOME_MAX_MB` | 0 – 10000000 |
-| `JEEVES_TOOL_RESULT_KEEP_RECENT` | 0 – 50 |
-| `JEEVES_TURN_TOKEN_BUDGET` | 0 – 2000000 |
-| `JEEVES_RESUME_MAX_AGE` | 0 – 10080 |
-| `JEEVES_CONSOLIDATE_EVERY` | 1 – 1000 |
-| `JEEVES_RETRIEVAL_TOP_K` | 1 – 100 |
-| `JEEVES_LLM_TIMEOUT` | 1 – 3600 |
-| `JEEVES_LLM_RETRIES` | 0 – 5 |
-| `JEEVES_THINKING_BUDGET` | 0 – 200000 |
-| `JEEVES_GOAL_MAX_ROUNDS` | 1 – 20 |
-| `JEEVES_EXEC_TIMEOUT` | 1 – 3600 |
-| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | 1 – 3600 |
-| `JEEVES_APPROVAL_TIMEOUT` | 5 – 3600 |
-| `JEEVES_SKILL_INDEX_TOKENS` | 32 – 2000 |
-| `JEEVES_SKILL_BODY_TOKENS` | 64 – 8000 |
-| `JEEVES_CONTEXT_WARN_RATIO` | 50 – 99 |
+| `runtime.tool_result_keep_recent` | 0 – 50 |
+| `runtime.turn_token_budget` | 0 – 2000000 |
+| `runtime.resume_max_age_minutes` | 0 – 10080 |
+| `runtime.consolidate_every` | 1 – 1000 |
+| `runtime.retrieval_top_k` | 1 – 100 |
+| `runtime.llm_timeout_secs` | 1 – 3600 |
+| `runtime.llm_retries` | 0 – 5 |
+| `runtime.thinking_budget` | 0 – 200000 |
+| `runtime.goal_max_rounds` | 1 – 20 |
+| `runtime.exec_timeout_secs` | 1 – 3600 |
+| `runtime.exec_foreground_timeout_secs` | 1 – 3600 |
+| `runtime.approval_timeout_secs` | 5 – 3600 |
+| `runtime.skill_index_tokens` | 32 – 2000 |
+| `runtime.skill_body_tokens` | 64 – 8000 |
+| `runtime.context_warn_ratio` | 50 – 99 |
 
-`JEEVES_APPROVAL` 只能是 `never` 或 `on-request`，`JEEVES_SOUL_MODE` 只能是 `auto` / `thin` / `full`，`JEEVES_TOOL_POLICY` 只能是 `deferred` / `eager`。`JEEVES_EXEC_ALLOW` 也在校验范围内：最多 64 条、每条非空、不含换行、不超 200 字符。
+`runtime.approval` 只能是 `never` 或 `on-request`，`runtime.soul_mode` 只能是 `auto` / `thin` / `full`，`runtime.tool_policy` 只能是 `deferred` / `eager`。`runtime.exec_allow` 也在校验范围内：最多 64 条、每条非空、不含换行、不超 200 字符。
 **空表是合法的** —— 它表示「什么都不放行」，而那正是默认。
 
 ## 核心变量
@@ -237,30 +238,30 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 |---|---|---|
 | `JEEVES_HOME` | `./.jeeves` | 状态目录：state.db、SOUL.md、skills/、traces/、outbox/、mcp.json、settings.json |
 | `JEEVES_PROVIDER` | `anthropic` | 模型厂商：anthropic / openai / deepseek / gemini / kimi / glm / minimax / xai / openrouter / opencode_zen / opencode_go / ollama。**只**是一套都没配时的兜底（本地模型靠它零配置起步）；真正的模型与密钥在 `<home>/models.json` |
-| `JEEVES_LLM_TIMEOUT` | `120` | 模型调用允许无响应的秒数（连接阶段，或两段流式数据之间）；持续输出的回复不会被截断。连接阶段最多 30 秒 |
-| `JEEVES_LLM_RETRIES` | `2` | 429/5xx/网络抖动时重试几次 —— 指数退避（500ms 起、单次上限 8s、总预算 30s），**每次必发通知**，绝不换厂商；`0` 关闭 |
-| `JEEVES_THINKING_BUDGET` | `0` | 为 Anthropic Messages 主模型设置思考方式。`0` 使用模型默认值。当预算至少为 1024 且低于本次请求的输出额度时，支持手动思考的模型使用设定的预算，Claude 5.5 和 MiniMax M3 系列使用自适应思考。思考计入输出。 |
-| `JEEVES_GOAL_MAX_ROUNDS` | `5` | 一个目标最多自动续几轮。超了就置 `round-limit` 并如实说明没完成 —— 不伪装完成、也不清掉目标 |
+| `runtime.llm_timeout_secs` | `120` | 模型调用允许无响应的秒数（连接阶段，或两段流式数据之间）；持续输出的回复不会被截断。连接阶段最多 30 秒 |
+| `runtime.llm_retries` | `2` | 429/5xx/网络抖动时重试几次 —— 指数退避（500ms 起、单次上限 8s、总预算 30s），**每次必发通知**，绝不换厂商；`0` 关闭 |
+| `runtime.thinking_budget` | `0` | 为 Anthropic Messages 主模型设置思考方式。`0` 使用模型默认值。当预算至少为 1024 且低于本次请求的输出额度时，支持手动思考的模型使用设定的预算，Claude 5.5 和 MiniMax M3 系列使用自适应思考。思考计入输出。 |
+| `runtime.goal_max_rounds` | `5` | 一个目标最多自动续几轮。超了就置 `round-limit` 并如实说明没完成 —— 不伪装完成、也不清掉目标 |
 
 ## 行为旋钮
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `JEEVES_MAX_TOKENS` | `0` | 可选的人工上限。`0` 由[模型目录](#模型目录models-catalogjson)和上下文余量计算 |
-| `JEEVES_HISTORY_TURNS` | `12` | 工作记忆滑窗的**上限**：只把最近 N 轮塞进 prompt（更老的折进滚动摘要，不是丢掉） |
-| `JEEVES_CONTEXT_WINDOW` | provider 默认 | 覆盖上下文窗口的估算值（本地模型窗口差异极大，表里只是常见默认） |
-| `JEEVES_COMPACT_THRESHOLD` | `0.8` | 用到窗口的这个比例就开始压缩 —— token 才是闸门，轮数是上限 |
-| `JEEVES_TOOL_RESULT_TOTAL_CHARS` | `200000` | 一轮里所有工具结果的字符总量上限；超了就从**最旧**的开始换成桩，最新的整条留着（`0` 关闭） |
-| `JEEVES_TOOL_RESULT_MAX_CHARS` | `30000` | 单条结果超过它才有资格被换桩（`0` 关闭） |
-| `JEEVES_LEDGER_INLINE_MAX` | `32768` | 账本里超过这个大小（字节）的载荷改存 `<home>/ledger/`，行里只留指针与摘要 —— 一轮应该还是一行能读的记录 |
+| `runtime.max_tokens` | `0` | 可选的人工上限。`0` 由[模型目录](#模型目录models-catalogjson)和上下文余量计算 |
+| `runtime.history_turns` | `12` | 工作记忆滑窗的**上限**：只把最近 N 轮塞进 prompt（更老的折进滚动摘要，不是丢掉） |
+| `runtime.context_window` | provider 默认 | 覆盖上下文窗口的估算值（本地模型窗口差异极大，表里只是常见默认） |
+| `runtime.compact_threshold` | `0.8` | 用到窗口的这个比例就开始压缩 —— token 才是闸门，轮数是上限 |
+| `runtime.tool_result_total_chars` | `200000` | 一轮里所有工具结果的字符总量上限；超了就从**最旧**的开始换成桩，最新的整条留着（`0` 关闭） |
+| `runtime.tool_result_max_chars` | `30000` | 单条结果超过它才有资格被换桩（`0` 关闭） |
+| `runtime.ledger_inline_max` | `32768` | 账本里超过这个大小（字节）的载荷改存 `<home>/ledger/`，行里只留指针与摘要 —— 一轮应该还是一行能读的记录 |
 | `JEEVES_MAX_TURNS` | `0` | 每个租户同时在跑的回合数上限（跨所有会话）；超了直接报错拒绝，不悄悄排队（`0` = 不限）|
 | `JEEVES_TASK_WORKERS` | `1` | 同时并行跑几个用户发起的任务；每个任务持有一份租约，见[任务 worker 与租约](operations.zh.md#任务-worker-与租约) |
 | `JEEVES_HOME_MAX_MB` | `0` | MB；home 目录占用达到这个值后拒绝开新回合，读取、导出和清理照常可用（`0` = 不限）|
-| `JEEVES_TOOL_RESULT_KEEP_RECENT` | `3` | 最新的几条结果永不换桩（清理从最旧的开始） |
-| `JEEVES_TURN_TOKEN_BUDGET` | `0` | 单个 turn 的 token 额度。已用量与下一次预计输入接近预算时收起工具并汇报进度。`0` 为关闭 |
-| `JEEVES_RESUME_MAX_AGE` | `60` | 分钟；比这更旧的 `open` checkpoint 在启动时标 `abandoned`，不自动续跑（`0` = 一律续跑） |
-| `JEEVES_CONSOLIDATE_EVERY` | `6` | 每 N 轮新对话触发一次 consolidation |
-| `JEEVES_RETRIEVAL_TOP_K` | `4` | 每轮最多取回的匹配事实数 |
+| `runtime.tool_result_keep_recent` | `3` | 最新的几条结果永不换桩（清理从最旧的开始） |
+| `runtime.turn_token_budget` | `0` | 单个 turn 的 token 额度。已用量与下一次预计输入接近预算时收起工具并汇报进度。`0` 为关闭 |
+| `runtime.resume_max_age_minutes` | `60` | 分钟；比这更旧的 `open` checkpoint 在启动时标 `abandoned`，不自动续跑（`0` = 一律续跑） |
+| `runtime.consolidate_every` | `6` | 每 N 轮新对话触发一次 consolidation |
+| `runtime.retrieval_top_k` | `4` | 每轮最多取回的匹配事实数 |
 | `JEEVES_SKILL_DIRS` | — | 冒号分隔的额外技能目录（`<home>/skills` 之外）；里面的技能在设置里是内置项（置灰只读） |
 | `JEEVES_MCP_CONFIG` | — | 冒号分隔的额外 mcp.json 文件（`<home>/mcp.json` 之外）；里面的服务器在设置里是内置项（置灰只读），同名时用户的文件赢 |
 
@@ -268,11 +269,11 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 
 | 变量 | 默认 | 作用 |
 |---|---|---|
-| `JEEVES_SOUL_MODE` | `auto` | `thin` / `full` / `auto`：包在 `SOUL.md` 外面的内置脚手架有多少 |
-| `JEEVES_SKILL_INDEX_TOKENS` | `200` | 常驻的技能目录上限（名字 + 一句话） |
-| `JEEVES_SKILL_BODY_TOKENS` | `1200` | 单个被选中技能的正文上限；超出部分由 `read_page` 取 |
-| `JEEVES_TOOL_POLICY` | `deferred` | 默认提供已授权的工作区工具和 `find_tools`。用户开启且会话允许的子代理从首轮可用。本轮目录展示了可读取的条目时同时提供阅读工具。其余工具可按名称或关键词发现。设为 `eager` 可从首轮发送全部工具。 |
-| `JEEVES_CONTEXT_WARN_RATIO` | `85` | 占用率到这个百分比时，分层条给一句提示 |
+| `runtime.soul_mode` | `auto` | `thin` / `full` / `auto`：包在 `SOUL.md` 外面的内置脚手架有多少 |
+| `runtime.skill_index_tokens` | `200` | 常驻的技能目录上限（名字 + 一句话） |
+| `runtime.skill_body_tokens` | `1200` | 单个被选中技能的正文上限；超出部分由 `read_page` 取 |
+| `runtime.tool_policy` | `deferred` | 默认提供已授权的工作区工具和 `find_tools`。用户开启且会话允许的子代理从首轮可用。本轮目录展示了可读取的条目时同时提供阅读工具。其余工具可按名称或关键词发现。设为 `eager` 可从首轮发送全部工具。 |
+| `runtime.context_warn_ratio` | `85` | 占用率到这个百分比时，分层条给一句提示 |
 
 系统提示分成两半：**稳定前缀**（灵魂 + 模型身份）与每轮的尾巴（日粒度时间、待办、
 记忆命中、技能目录、滚动摘要）。Anthropic 在前缀末尾打 `cache_control` 断点；有自动
@@ -289,13 +290,13 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 字符，就是 50 万字符进请求。
 
 打开之后（默认就是打开的，阈值很大），一轮里工具结果的**字符总量**超过
-`JEEVES_TOOL_RESULT_TOTAL_CHARS` 时，从最旧的那条开始换成一个「桩」（最新的整条保留）：完整原文写进
+`runtime.tool_result_total_chars` 时，从最旧的那条开始换成一个「桩」（最新的整条保留）：完整原文写进
 `<home>/spill/<日期>/`，上下文里只留**头尾各一半的完整行**和一句说明
 （`…（结果共 N 字符，已截断，省略了 M 行；完整输出在 spill/…）`）。
 
 几条规矩：
 
-* **只动够大的**：单条没超过 `JEEVES_TOOL_RESULT_MAX_CHARS` 的结果不换 —— 一百条中等
+* **只动够大的**：单条没超过 `runtime.tool_result_max_chars` 的结果不换 —— 一百条中等
   结果撑爆预算时，给每条都建一个文件比省下的上下文更贵。那种情况只在 stderr 记
   一行，不改内容。
 * **绝不切半行**：半个 JSON、半条日志比少一行更难读，模型还会以为那就是全部。
@@ -309,30 +310,30 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `JEEVES_EXEC` | `0` | 开启 `run_command` 工具（关着 = 模型看不见它）。通过 `config/write` 保存的开关优先于环境变量，下一次请求起生效 |
-| `JEEVES_WRITE` | `0`（驾驶舱默认 `1`） | 开启 `write_file` / `edit` / `apply_patch` 工具（关着 = 模型看不见它们）。可写范围为普通会话选定的工作目录、系统临时目录和显式额外目录，隔离任务仅限其工作树；没选目录一处也写不了 |
-| `JEEVES_DELEGATE` | `0` | 开启 `delegate_task` 工具（子代理有自己的上下文，且不能再派生）。设置页也有开关，优先级规则同上 |
-| `JEEVES_EXEC_ALLOW` | — | 放行表，逗号分隔，支持末尾 `*` 通配（`cargo test,git status,ls *`）；`*` 规则只覆盖普通参数，不覆盖 `;`、`&&`、管道、重定向或 `$(...)`。空 = 全部拒绝 |
-| `JEEVES_EXEC_TIMEOUT` | `30` | 单条命令的超时（秒） |
-| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | `120` | 前台 `run_command` 的时限上限（秒）。两个时限取较小值。 |
-| `JEEVES_APPROVAL` | `never`（驾驶舱默认 `on-request`） | 放行表没匹配上时怎么办：`never` = 拒绝，`on-request` = 问一句（没人答 = 拒绝）。对硬拒名单与沙箱无效 |
+| `runtime.exec_enabled` | `0` | 开启 `run_command` 工具（关着 = 模型看不见它）。通过 `config/write` 保存的开关优先于 Profile 默认值，下一次请求起生效 |
+| `runtime.write_enabled` | `0`（驾驶舱默认 `1`） | 开启 `write_file` / `edit` / `apply_patch` 工具（关着 = 模型看不见它们）。可写范围为普通会话选定的工作目录、系统临时目录和显式额外目录，隔离任务仅限其工作树；没选目录一处也写不了 |
+| `runtime.delegate_enabled` | `0` | 开启 `delegate_task` 工具（子代理有自己的上下文，且不能再派生）。设置页也有开关，优先级规则同上 |
+| `runtime.exec_allow` | — | 放行表，逗号分隔，支持末尾 `*` 通配（`cargo test,git status,ls *`）；`*` 规则只覆盖普通参数，不覆盖 `;`、`&&`、管道、重定向或 `$(...)`。空 = 全部拒绝 |
+| `runtime.exec_timeout_secs` | `30` | 单条命令的超时（秒） |
+| `runtime.exec_foreground_timeout_secs` | `120` | 前台 `run_command` 的时限上限（秒）。两个时限取较小值。 |
+| `runtime.approval` | `never`（驾驶舱默认 `on-request`） | 放行表没匹配上时怎么办：`never` = 拒绝，`on-request` = 问一句（没人答 = 拒绝）。对硬拒名单与沙箱无效 |
 | `JEEVES_WEB_PUSH_CONTACT` | 未设置 | 操作者的 mailto 或 HTTPS 联系地址，用于 VAPID 身份声明。设置后可注册[任务审批通知](protocol.zh.md#任务审批通知)。 |
-| `JEEVES_APPROVAL_TIMEOUT` | `120` | 等回答的秒数，超时按拒绝算 |
-| `JEEVES_EXEC_NETWORK` | `0` | 让沙箱内的命令能联网。**默认关** —— 一条被放行的命令不该有能力把数据送出去 |
-| `JEEVES_EXEC_WRITABLE_ROOTS` | — | 额外可写的目录（冒号分隔，必须是已存在的绝对路径），典型用途是构建缓存 |
-| `JEEVES_WRITE_ALLOW_DIRS` | — | 写文件**不再逐次确认**的目录（冒号分隔，绝对路径）。这是「别再问我」名单，**不是**可写根：边界外照样写不进去 |
+| `runtime.approval_timeout_secs` | `120` | 等回答的秒数，超时按拒绝算 |
+| `runtime.exec_network` | `0` | 让沙箱内的命令能联网。**默认关** —— 一条被放行的命令不该有能力把数据送出去 |
+| `runtime.exec_writable_roots` | — | 额外可写的目录（冒号分隔，必须是已存在的绝对路径），典型用途是构建缓存 |
+| `runtime.write_allow_dirs` | — | 写文件**不再逐次确认**的目录（冒号分隔，绝对路径）。这是「别再问我」名单，**不是**可写根：边界外照样写不进去 |
 
 通过 `repo` 或 `parentTaskId` 创建的任务，会将文件修改、委派写入、沙箱命令和命令验收限制在自己的 Git 工作目录内。可写构建缓存应放在该目录中；沙箱命令也在其中存放临时文件。普通会话仍使用上表中配置的共享目录。
 
 命令一律在沙箱里跑（macOS `sandbox-exec` / Linux `bubblewrap`），写权限限制在
-工作目录、Jeeves 的 home 与临时目录，并且**默认断网**（`JEEVES_EXEC_NETWORK=1`
+工作目录、Jeeves 的 home 与临时目录，并且**默认断网**（`runtime.exec_network=true`
 才联网）；没有沙箱的机器拒绝执行任何命令。硬拒名单
 （`sudo`、`mkfs`、把下载内容交给 shell……）不可配置。见
 [SECURITY.zh.md](../SECURITY.zh.md)。
 
 ## 交互式批准一条命令
 
-默认情况下，没匹配上放行表的命令直接拒绝。`JEEVES_APPROVAL=on-request` 把它变成
+默认情况下，没匹配上放行表的命令直接拒绝。`runtime.approval=on-request` 把它变成
 一个问题：这一轮发 `approvalRequested`（工具、命令原文、为什么没放行、时限）
 然后**等**。终端打 `y`/`a`/其他，驾驶舱渲染一条确认小条；两边都发
 `approval/respond`。沉默就是拒绝 —— 超时、答得太晚、没有界面，结局一样。
@@ -343,24 +344,24 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 记下的永远是**被批准的那条命令本身**（不加通配）或写文件时**那个目录**（不记文件
 名），并且**答完立刻生效** —— 不用重启进程。记住的规则不比硬拒、沙箱、可写边界大。
 
-## 写文件（`JEEVES_WRITE`）
+## 写文件（`runtime.write_enabled`）
 
-`JEEVES_WRITE=1` 会注册三个工具：`write_file`（整文件写入，覆盖原内容）、`edit`
+`runtime.write_enabled=true` 会注册三个工具：`write_file`（整文件写入，覆盖原内容）、`edit`
 （一次精确匹配替换 —— `old_string` 必须在文件里恰好出现一次，0 次或多次都会被
 拒绝，返回里带变更 hunk）和 `apply_patch`（多文件多处修改，要么全成要么全不写）。终端与裸 `jeeves app-server` 默认关；**驾驶舱默认开**，因为
-那里有人能看着、也能审批（显式设了 `JEEVES_WRITE` / `JEEVES_APPROVAL` 就听人的）。
+那里有人能看着、也能审批（显式设了 `runtime.write_enabled` / `runtime.approval` 就听人的）。
 
 驾驶舱通过文件夹选择器设置工作目录。文件工具须先绑定工作目录；普通会话还能写入显式配置的额外根。托管代码任务只在自己的 worktree 内写入。进程目录与 Jeeves home 都不会被自动选中。
 范围外的写入在审批之前就被硬拒。内容必须是 UTF-8 文本
-（不含 NUL 字节）且不超过 1,000,000 字节。驾驶舱里 `JEEVES_APPROVAL=on-request` 是默认值：
+（不含 NUL 字节）且不超过 1,000,000 字节。驾驶舱里 `runtime.approval=on-request` 是默认值：
 写入尚未批准的目录会显示审批请求：拒绝 / 只允许这次 / 本会话总是允许 /
 记住这条，没人答就超时按拒绝算。「本会话」只活在内存里，「记住这条」把**目录**
 写进 `settings.json`（`writeAllowDirs`），下次启动也不再问 —— 但边界外的路径
 照样写不进去，记住的是「别问我」，不是「放宽范围」。
 
-## 任务执行计划（`JEEVES_PLAN`）
+## 任务执行计划（`execution.planner`）
 
-`JEEVES_PLAN=1` 时，长任务在**第一轮之前**多一次模型调用，让它先把计划写下来：3–6 步，
+`execution.planner=1` 时，长任务在**第一轮之前**多一次模型调用，让它先把计划写下来：3–6 步，
 短、可执行、能看出做没做完。计划以 `task_steps` 行保存（`kind = "plan"`，`run_id` 为空 ——
 计划比某一次执行活得久），并作为一段文本附在本轮消息后面；验收没过时允许**改一次**
 计划（最多两版，改到第三版是来回折腾，不是进展）。
@@ -370,7 +371,7 @@ curl -sS -X POST "${RUNTIME_ORIGIN}/api/run" \
 
 ## 模型目录（`models-catalog.json`）
 
-二进制里预置了一批厂商（`jeeves-provider`）。要加一家、或调整内置厂商的默认
+二进制里预置了一批厂商（`jeeves-model`）。要加一家、或调整内置厂商的默认
 值而不改代码，写 `<home>/models-catalog.json`：一个 JSON 数组，每行要么**按 id
 补丁一个已有厂商**（字段任意子集），要么**新增一家**（`wire`、`model` 必填；
 `key_env` 留空或不填 = 本地免 key；`context_window` 缺省 32768）。例子：
@@ -429,7 +430,7 @@ OpenRouter 和 OpenCode Zen 使用免费模型 ID，OpenCode Go 使用订阅端�
 
 ## 把活交给子代理
 
-`JEEVES_DELEGATE=1` 会多出 `delegate_task`：把一件自成一体的活交给子代理，只把结论
+`runtime.delegate_enabled=true` 会多出 `delegate_task`：把一件自成一体的活交给子代理，只把结论
 带回来 —— 适合「这件事会往对话里灌一堆检索与阅读」的场合，或者你想让它在一个
 干净上下文里做。子代理拿到的是：
 
@@ -482,13 +483,13 @@ Jeeves **不会**自动去读这些变量——密钥只来自你配置进模型
 
 | 变量 | 说明 |
 |---|---|
-| `JEEVES_SEARCH_MCP` | 默认 `1`：Parallel MCP 作为主搜索及阅读服务；设 `0` 仅使用内置工具 |
+| `runtime.search_mcp` | 默认 `1`：Parallel MCP 作为主搜索及阅读服务；设 `0` 仅使用内置工具 |
 | `TAVILY_API_KEY` / `JEEVES_SEARCH_API_KEY` | 内置兜底中的 Tavily（无 key 时默认 DuckDuckGo Lite，再尝试 Bing HTML） |
 | `BRAVE_API_KEY` | 链上第二个付费后端（Tavily 之后尝试） |
-| `JEEVES_SEARCH_MAX_PER_TURN` | 每轮 `search_web` 上限（默认 20；超过 200 按 200 算，0 或无法解析回落到 20） |
-| `JEEVES_SEARCH_BING` | `0` 关闭免 key 的 Bing 后备引擎（默认开） |
-| `JEEVES_SEARCH_DDG` | `0` 关闭免 key 的 DuckDuckGo Lite（默认开，无 key 时优先尝试） |
-| `JEEVES_WEB_PUBLIC_DNS` | 设为 `1` 后，系统 DNS 对 HTTPS 主机名只返回 `198.18.0.0/15` 合成地址时，使用公网 DNS 查询。默认关闭。 |
+| `runtime.search_max_per_turn` | 每轮 `search_web` 上限（默认 20；超过 200 按 200 算，0 或无法解析回落到 20） |
+| `runtime.search_bing` | `0` 关闭免 key 的 Bing 后备引擎（默认开） |
+| `runtime.search_ddg` | `0` 关闭免 key 的 DuckDuckGo Lite（默认开，无 key 时优先尝试） |
+| `runtime.public_dns` | 设为 `1` 后，系统 DNS 对 HTTPS 主机名只返回 `198.18.0.0/15` 合成地址时，使用公网 DNS 查询。默认关闭。 |
 | `JEEVES_JUDGE_MODEL` | `jeeves judge` 的裁判模型（默认用 small model；裁判不是选手） |
 
 HTTPS 连接使用 Rustls，支持内置和操作系统信任根。在受管环境中，请按操作系统要求安装组织的可信代理 CA，或使用平台支持的证书包（例如在 Linux 上用 `SSL_CERT_FILE` 指向可信 PEM 证书包）。证书和主机名校验仍开启，不会绕过网络策略或公开 URL 校验。
@@ -538,10 +539,10 @@ DDG Lite 使用其正常的 POST 搜索表单，优先用系统可用的 `curl` 
 |---|---|---|
 | `JEEVES_PORT` | `7777` | 私网 Runtime 端口。`just local-up` 和 Mac 开发版自行启动的 Runtime 设为 `0`，供本机网关自动发现。Kubernetes 示例在私网使用 `7777` |
 | `JEEVES_ACCEPTANCE_SOCKET` | 未设置 | 受信任本地验收服务的绝对 Unix 套接字路径。仅在服务能够完整验证此 Runtime 的普通工作区回合时设置。 |
-| `JEEVES_NOTIFY` | 关 | `1` / `true` / `yes` 才开；开了才读 `<home>/notify.json`（`{"slack": "webhook URL"}`）并往外推通知：**审批请求 / 后台作业收尾 / 目标终局**。完成通知先落盘，失败或重启后重试（见[投递边界](limitations.zh.md#通知与审计)）；批准提示仍为尽力发送。网络投递不阻塞 turn。URL 是管理员配的，指向内网自建端点（ntfy/Gotify 这类收 `{"text": …}` 的）是合法用法，不做 SSRF 护栏
+| `runtime.notify_enabled` | 关 | `1` / `true` / `yes` 才开；开了才读 `<home>/notify.json`（`{"slack": "webhook URL"}`）并往外推通知：**审批请求 / 后台作业收尾 / 目标终局**。完成通知先落盘，失败或重启后重试（见[投递边界](limitations.zh.md#通知与审计)）；批准提示仍为尽力发送。网络投递不阻塞 turn。URL 是管理员配的，指向内网自建端点（ntfy/Gotify 这类收 `{"text": …}` 的）是合法用法，不做 SSRF 护栏
 | `JEEVES_OPS_HOST` | `127.0.0.1` | 私网 Runtime 的监听地址，容器默认使用 `0.0.0.0` |
 | `JEEVES_OPS_TOKEN` | — | 所有监听地址都要求私网 Bearer 凭据。也可提供 `<home>/runtime-token` 文件，权限限所有者。网关在服务端附加凭据，浏览器使用登录会话 |
-| `JEEVES_DISPATCHERS` | — | 逗号分隔的聊天发送者 id（飞书 `open_id`），只有他们能在群里派任务。其他人的消息照常回答，但没有 `task` 工具；留空表示谁都不行。本地视图不受影响。不在 `config/read` 里 |
+| `runtime.dispatchers` | — | 逗号分隔的聊天发送者 id（飞书 `open_id`），只有他们能在群里派任务。其他人的消息照常回答，但没有 `task` 工具；留空表示谁都不行。本地视图不受影响。不在 `config/read` 里 |
 | `JEEVES_PERSONAL_HOME` | `~/.local/share/jeeves-personal` | `just local-up` 的账号与 Runtime 数据目录 |
 | `JEEVES_PERSONAL_PORT` | `8743` | `just local-up` 的 Go 网关回环端口 |
 | `JEEVES_PERSONAL_BROWSER` | `1` | `just local-up` 自动打开浏览器。完成首次设置后可设为 `0`，用于无人值守启动 |
@@ -745,7 +746,7 @@ effect 为 `write`，让标准会话每次调用前都征询人。登录、2FA �
 
 ## 生命周期 hooks（`<home>/hooks.json`）
 
-在引擎到达某个生命周期节点时运行你自己的命令或 HTTP 端点。它和[入站 webhook](#入站-webhookhomewebhooksjson) 不同：webhook 是外部系统发起一个回合，hook 是你的代码在回合内部运行。JSON 约定与 Claude Code 的 hooks 一致，在两边都有的事件上，同一个脚本可以通用。→ `core/hooks/src/lib.rs`
+在引擎到达某个生命周期节点时运行你自己的命令或 HTTP 端点。它和[入站 webhook](#入站-webhookhomewebhooksjson) 不同：webhook 是外部系统发起一个回合，hook 是你的代码在回合内部运行。JSON 约定与 Claude Code 的 hooks 一致，在两边都有的事件上，同一个脚本可以通用。→ `core/harness/hooks/src/lib.rs`
 
 ```json
 {
@@ -836,7 +837,7 @@ profile。其它错误（5xx、401/402/403、流中断、上下文溢出，或�
 ```
 
 `tools:false` 在调用供应商前拒绝携带函数工具声明的主模型请求。`contextWindow` 必须为正数，
-替换供应商默认的上下文估计；既有 `JEEVES_CONTEXT_WINDOW` 运行时覆盖仍然生效。图像支持仍用
+替换供应商默认的上下文估计；既有 `runtime.context_window` 运行时覆盖仍然生效。图像支持仍用
 配置中的 `vision` 声明。这些是人工声明，不是根据模型名称推断或通过联网探测证明的能力。
 
 `reasoningEffort` 要求 Responses 或 DeepSeek 适配器。接受 `none`、`minimal`、`low`、
@@ -860,7 +861,7 @@ GPT-6.1 Sol 无效组合及其 Chat Completions 函数工具不兼容在本地�
 | `JEEVES_BROWSER_HEADLESS` | `0` | 仅测试使用；无可接管窗口，人工接管会明确拒绝 |
 | `JEEVES_BROWSER_CDP_ATTACH` | `0` | 允许通过字面回环 CDP 地址（`http://127.0.0.1`、`ws://127.0.0.1`、`[::1]`）接管本机已打开的浏览器 |
 | `JEEVES_BROWSER_CHROME_DATA_DIR` | 未设置 | 「使用我的 Chrome」所用的本机 Chrome 数据目录。Mac 源码版自动设置为 Chrome 标准目录 |
-| `JEEVES_BROWSER_VIEW_ONLY` | `0` | 保留观察、导航与滚动，但点击、填写等浏览器写动作在审批前即被拒绝；子代理继承该限制 |
+| `runtime.browser_view_only` | `0` | 保留观察、导航与滚动，但点击、填写等浏览器写动作在审批前即被拒绝；子代理继承该限制 |
 
 任务浏览器运行在 Runtime 所在的机器。
 

@@ -3,8 +3,8 @@ resolver = "2"
 members = [
     "core/protocol",
     "core/protocol/noop-macros",
-    "core/kernel",
-    "core/loop",
+    "core/protocol/kernel",
+    "core/harness/loop",
     "core/verify",
     "core/runtime",
     "core/security",
@@ -12,12 +12,15 @@ members = [
     "core/planner",
     "core/harness",
     "core/config",
-    "core/workspace",
+    "products/channels",
+    "capabilities/coding",
+    "core/eval",
+    "core/state/workspace",
     "core/state",
     "core/model",
     "core/memory",
-    "core/hooks",
-    "core/tool-api",
+    "core/harness/hooks",
+    "core/tools/api",
     "core/tools",
     "core/mcp",
     "core/connectors",
@@ -28,15 +31,14 @@ members = [
     "examples/reconciliation",
     "examples/reconciliation-agent",
     "capabilities/personal-ops",
-    "capabilities/packs",
     "capabilities/deep-research",
-    "products/engine-host",
-    "products/assistant",
-    "products/ops",
+    "products/cli/engine-host",
+    "products/cli/assistant",
+    "products/cli/ops",
     "core/protocol/client",
-    "products/channels",
-    "products/engine-local",
-    "products/app-server",
+    "capabilities/personal-ops/channels",
+    "products/cli/engine-local",
+    "products/cli/app-server",
     "products/cli/eval-driver",
     "products/cli",
 ]
@@ -86,39 +88,40 @@ tiktoken-rs = { version = "0.12", default-features = false }
 # protocol crate need not carry ts-rs / schemars into the shipped binary.
 jeeves-protocol-noop-macros = { path = "core/protocol/noop-macros" }
 jeeves-protocol = { path = "core/protocol" }
-jeeves-kernel = { path = "core/kernel" }
-jeeves-loop = { path = "core/loop" }
-jeeves-verification = { path = "core/verify" }
+jeeves-kernel = { path = "core/protocol/kernel" }
+jeeves-loop = { path = "core/harness/loop" }
+jeeves-verify = { path = "core/verify" }
 jeeves-runtime = { path = "core/runtime" }
 jeeves-security = { path = "core/security" }
 jeeves-context = { path = "core/context" }
 jeeves-planner = { path = "core/planner" }
 jeeves-harness = { path = "core/harness" }
+jeeves-eval = { path = "core/eval" }
+jeeves-coding = { path = "capabilities/coding" }
 jeeves-config = { path = "core/config" }
-jeeves-workspace = { path = "core/workspace" }
+jeeves-workspace = { path = "core/state/workspace" }
 jeeves-state = { path = "core/state" }
-jeeves-provider = { path = "core/model" }
+jeeves-model = { path = "core/model" }
 jeeves-memory = { path = "core/memory" }
-jeeves-hooks = { path = "core/hooks" }
-jeeves-tool-api = { path = "core/tool-api" }
+jeeves-hooks = { path = "core/harness/hooks" }
+jeeves-tool-api = { path = "core/tools/api" }
 jeeves-tools = { path = "core/tools" }
 jeeves-mcp = { path = "core/mcp" }
-jeeves-connector = { path = "core/connectors" }
-jeeves-channels = { path = "products/channels" }
+jeeves-connectors = { path = "core/connectors" }
+jeeves-channels = { path = "capabilities/personal-ops/channels" }
 jeeves-client = { path = "core/protocol/client" }
-jeeves-device-hosts = { path = "capabilities/computer-use" }
+jeeves-computer-use = { path = "capabilities/computer-use" }
 jeeves-exec-autonomous = { path = "execution/autonomous" }
 jeeves-exec-workflow = { path = "execution/workflow" }
 jeeves-exec-hybrid = { path = "execution/hybrid" }
 jeeves-reconciliation = { path = "examples/reconciliation" }
 jeeves-personal-ops = { path = "capabilities/personal-ops" }
-jeeves-packs = { path = "capabilities/packs" }
-jeeves-research-pack = { path = "capabilities/deep-research" }
-jeeves-engine-host = { path = "products/engine-host" }
-jeeves-assistant = { path = "products/assistant" }
-jeeves-ops = { path = "products/ops" }
-jeeves-engine-local = { path = "products/engine-local" }
-jeeves-app-server = { path = "products/app-server" }
+jeeves-deep-research = { path = "capabilities/deep-research" }
+jeeves-engine-host = { path = "products/cli/engine-host" }
+jeeves-assistant = { path = "products/cli/assistant" }
+jeeves-ops = { path = "products/cli/ops" }
+jeeves-engine-local = { path = "products/cli/engine-local" }
+jeeves-app-server = { path = "products/cli/app-server" }
 jeeves-eval-runner = { path = "products/cli/eval-driver" }
 
 # HTTP client: it only ever talks to LLM APIs. rustls rather than native-tls, which drops the

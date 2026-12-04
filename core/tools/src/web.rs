@@ -132,7 +132,7 @@ pub(crate) fn parse_brave(data: &Value) -> Result<Vec<Hit>> {
 }
 
 fn truncate(text: &str, max: usize) -> String {
-    jeeves_provider::truncate_chars(text.trim(), max)
+    jeeves_model::truncate_chars(text.trim(), max)
 }
 
 /// HTML unescape + tag strip. Tavily results carry no HTML; both DDG spots go through here.
@@ -315,28 +315,8 @@ fn brave_key() -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// Is the keyless DuckDuckGo backend allowed? On by default; `JEEVES_SEARCH_DDG=0`
-/// turns it off (leaving search to the keyed providers alone).
-fn ddg_enabled() -> bool {
-    std::env::var("JEEVES_SEARCH_DDG")
-        .ok()
-        .map(|v| !matches!(v.trim(), "0" | "false" | "no"))
-        .unwrap_or(true)
-}
-
-/// Enable the keyless Bing fallback by default; `JEEVES_SEARCH_BING=0` turns it off.
-fn bing_enabled() -> bool {
-    std::env::var("JEEVES_SEARCH_BING")
-        .ok()
-        .map(|v| !matches!(v.trim(), "0" | "false" | "no"))
-        .unwrap_or(true)
-}
-
-/// Is any backend usable? `false` = the tool should not be registered at all —
-/// a tool that cannot run must not appear in the model's view (it would only
-/// invite calls that are guaranteed to fail).
-pub fn search_ready() -> bool {
-    tavily_key().is_some() || brave_key().is_some() || bing_enabled() || ddg_enabled()
+pub fn search_ready(bing: bool, ddg: bool) -> bool {
+    tavily_key().is_some() || brave_key().is_some() || bing || ddg
 }
 
 /// Which backends to try, in order. Keyed providers first (most-reliable first);
@@ -489,7 +469,7 @@ pub fn search_web_with_primary(primary: Option<crate::Handler>) -> Tool {
                 let used = ctx.turn_limits.used.fetch_add(1, Ordering::Relaxed);
                 if used >= ctx.turn_limits.search_max {
                     return Err(anyhow::anyhow!(
-                        "search_web has hit this turn's limit ({} calls). Answer from what you already have; if you really need to keep searching, tell the user and ask them to widen it (raise JEEVES_SEARCH_MAX_PER_TURN).",
+                        "search_web has hit this turn's limit ({} calls). Answer from what you already have; if you really need to keep searching, tell the user and ask them to widen it (raise runtime.search_max_per_turn).",
                         ctx.turn_limits.search_max
                     ));
                 }
@@ -516,6 +496,7 @@ async fn search_uncached(
 ) -> Result<String> {
     let task_dir = ctx.task_run_id.as_ref().and(ctx.cwd.clone());
 
+    let limits = ctx.turn_limits.clone();
     let request = json!({"query": query, "max_results": max_results});
     if let Some(page) = primary::call(primary, ctx, request).await {
         let text = page.text;
@@ -532,10 +513,10 @@ async fn search_uncached(
         return Ok(text);
     }
 
-    let plan = plan_backends(tavily_key(), brave_key(), bing_enabled(), ddg_enabled());
+    let plan = plan_backends(tavily_key(), brave_key(), limits.bing, limits.ddg);
     if plan.is_empty() {
         return Err(anyhow::anyhow!(
-            "no search backend available (no key, and both Bing and DDG are switched off). Configure a key (TAVILY_API_KEY / BRAVE_API_KEY), or re-enable JEEVES_SEARCH_BING / JEEVES_SEARCH_DDG."
+            "no search backend available (no key, and both Bing and DDG are switched off). Configure a key (TAVILY_API_KEY / BRAVE_API_KEY), or re-enable runtime.search_bing / runtime.search_ddg."
         ));
     }
     let (engine, hits) = search_backends(&plan, query, max_results)
@@ -616,6 +597,7 @@ pub(crate) fn is_disallowed_ip(ip: std::net::IpAddr) -> bool {
 /// `allow_private` is for local HTTP test fixtures only.
 pub(crate) async fn check_url(
     url: &reqwest::Url,
+    use_public_dns: bool,
     allow_private: bool,
 ) -> Result<Option<Vec<SocketAddr>>> {
     match url.scheme() {
@@ -657,7 +639,6 @@ pub(crate) async fn check_url(
         );
     }
     if let Some(bad) = ips.iter().find(|ip| is_disallowed_ip(**ip)) {
-        let use_public_dns = std::env::var("JEEVES_WEB_PUBLIC_DNS").is_ok_and(|value| value == "1");
         if let Some(host) = public_dns::fallback_host(url, &ips, use_public_dns) {
             eprintln!(
                 "(jeeves) resolving {host} with configured public DNS after synthetic system DNS"
@@ -1007,7 +988,7 @@ pub fn fetch_url_with_primary(primary: Option<crate::Handler>) -> Tool {
                 requested.set_fragment(None);
                 let task_dir = ctx.task_run_id.as_ref().and(ctx.cwd.clone());
                 let direct = ctx.web_receipt.as_ref().is_some_and(|capture| capture.direct);
-                let pinned = check_url(&requested, false).await?;
+                let pinned = check_url(&requested, ctx.turn_limits.public_dns, false).await?;
                 let exact = ctx.web_receipt.as_ref().is_some_and(|c| c.exact);
                 let (page, effective) =
                     fetch_checked_page(&primary, ctx.clone(), &requested, pinned, direct, exact).await?;
@@ -1039,12 +1020,14 @@ async fn fetch_checked_page(
     direct: bool,
     exact: bool,
 ) -> Result<(PageText, Option<reqwest::Url>)> {
+    let public_dns = ctx.turn_limits.public_dns;
     if !direct
         && let Some(page) = primary::call(primary, ctx, json!({"url": requested.as_str()})).await
     {
         return Ok((page, None));
     }
-    let (page, effective) = read_checked_page(requested.clone(), false, exact, pinned).await?;
+    let (page, effective) =
+        read_checked_page(requested.clone(), false, exact, public_dns, pinned).await?;
     Ok((page, Some(effective)))
 }
 
@@ -1070,8 +1053,8 @@ pub(crate) async fn read_page(
 ) -> Result<(PageText, reqwest::Url)> {
     let url = reqwest::Url::parse(url_text)
         .map_err(|e| anyhow::anyhow!("Could not parse the URL ({url_text}): {e}"))?;
-    let pinned = check_url(&url, allow_private).await?;
-    read_checked_page(url, allow_private, exact, pinned).await
+    let pinned = check_url(&url, false, allow_private).await?;
+    read_checked_page(url, allow_private, exact, false, pinned).await
 }
 
 fn page_client() -> reqwest::ClientBuilder {
@@ -1086,6 +1069,7 @@ pub(crate) async fn read_checked_page(
     mut url: reqwest::Url,
     allow_private: bool,
     exact: bool,
+    public_dns: bool,
     mut pinned: Option<Vec<SocketAddr>>,
 ) -> Result<(PageText, reqwest::Url)> {
     let requested = url.clone();
@@ -1120,7 +1104,7 @@ pub(crate) async fn read_checked_page(
                 anyhow::anyhow!("Could not parse the redirect target ({location}): {e}")
             })?;
             url.set_fragment(None);
-            pinned = check_url(&url, allow_private).await?;
+            pinned = check_url(&url, public_dns, allow_private).await?;
             continue;
         }
         if !status.is_success() {

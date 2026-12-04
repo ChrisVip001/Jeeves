@@ -17,8 +17,8 @@
    经仅属主可读写的 `<home>/runtime.sock`（权限 0600）连接常驻的 `jeeves runtime`，没有 Runtime 在运行时报错并提示启动方法；其余原生 CLI 命令在进程内嵌入同一个运行时。运行时在恢复前先对规范化的数据库路径加 OS 建议锁，所以同一数据库上的
    第二个执行运行时会明确失败。
 
-平台差异只允许出现在壳与适配层：引擎里不许有 `#[cfg(target_os = …)]`、能力判断或状态。壳之间互不依赖是目标，现有产品依赖见[下文](#与目标架构的差距)。引擎里唯一的例外是 `check_architecture` 放行的两个 OS 能力适配
-（`jeeves-config` 的凭证存储与 `jeeves-connector` 的 OAuth 浏览器）；新增例外需在 AGENTS.md 写明理由。
+平台差异只允许出现在壳与适配层：引擎里不许有 `#[cfg(target_os = …)]`、能力判断或状态。架构门禁检查产品间的依赖边界，见[验收记录](architecture-acceptance.zh.md)。引擎里唯一的例外是 `check_architecture` 放行的两个 OS 能力适配
+（`jeeves-config` 的凭证存储与 `jeeves-connectors` 的 OAuth 浏览器）；新增例外需在 AGENTS.md 写明理由。
 所有 WebView 前端放在 `products/web/` 下，共用 dashboard 的 `src/ui` 组件与生成的协议类型。将来的原生
 移动端通过 FFI 复用同一个引擎与契约，而不是 Vue 组件：增加平台只增加壳，不增加引擎。
 
@@ -69,29 +69,25 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 | [protocol/](../core/protocol) | Rust 协议类型、入库的 JSON Schema 和 TypeScript 绑定，以及共用的 TS 事件传输辅助代码。 |
 | [products/web/](../products/web) · [products/desktop/](../products/desktop) | 浏览器与 iOS PWA 工作台，以及 Tauri Mac 设备客户端和源码开发外壳。 |
 | [core/protocol/client/src/](../core/protocol/client/src) | `jeeves-client`：Rust 版 Runtime RPC 客户端（HTTP/SSE 连 `jeeves-ops`，stdio 连 `jeeves app-server`），由渠道和终端 REPL 共用。 |
-| [products/channels/src/](../products/channels/src) | `jeeves-channels`：飞书、Telegram 适配器，经 `jeeves-client` 驱动 Runtime。 |
+| [capabilities/personal-ops/channels/src/](../capabilities/personal-ops/channels/src) | `jeeves-channels`：飞书、Telegram 适配器，经 `jeeves-client` 驱动 Runtime。 |
 | [products/browser-worker/](../products/browser-worker) | 由 Runtime 启动和管理的任务浏览器执行器。 |
 
-`products/app-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 重导出 `jeeves_state::lock` 中 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余由相应的 Core、执行或适配 crate 提供；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
+`products/cli/app-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 重导出 `jeeves_state::lock` 中 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余由相应的 Core、执行或适配 crate 提供；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
 
 ## 与目标架构的差距
 
-[**Jeeves 目标架构**](architecture-target.zh.md)是设计基准。本页的模块图和依赖图描述现有实现，不应反过来定义目标。目标是一套执行底座、多个执行模式、可组合的能力包和独立的产品入口。每个数据域（scope）拥有独立的 `JEEVES_HOME`、`state.db` 和执行 Runtime。共享 Runtime 指复用实现，不是多个产品、多个租户共用进程或数据库。
+逐项结果、测试输入和覆盖边界见[架构验收记录](architecture-acceptance.zh.md)。
 
-下表以架构拆分分支的实现为基线（远程提交 `9fd564d`）。目录拆分或接口存在不等于已经迁移。
+同一套 Core 支撑个人助理和独立对账。每个 scope 有独立 home、SQLite、执行锁和模型路由记录。Runtime 在提交时绑定 Profile、能力、图和验证器版本。[设计基准](architecture-target.zh.md)
 
-| 范围 | 当前实现 | 后续工作 |
+| 阶段 | 实现 | 可复验的证据 |
 | --- | --- | --- |
-| Core | Protocol 管线类型，Config 解析 Profile，State 管理模型计量、授权审计、操作与检查点。模型适配、安全、上下文和规划各有归属，Harness 依赖下层。 | 其余物理目录调整和产品拆分随后续阶段落地。 |
-| 执行 | Autonomous、Workflow、Hybrid 进入 Runtime 的 advance 接口。个人主聊传入完整 Harness Turn。持久图逐节点推进，绑定能力包、Profile、策略及验证器。 | 通用路由宿主和完整 Profile 装配还涉及产品适配层。 |
-| 能力 | 个人和对账 Profile 由 TOML 选择组件。对账从包中加载图。个人文档、邮件和飞书按 Profile 选择 Hybrid 图，冻结内容并在批准、执行后核对接收方证据。 | M4 扩展 Profile 字段与发现，M5 整理四个完整能力包。 |
-| 状态与产品 | 数据作用域有独立 SQLite 与执行锁。独立收件箱自行提交交付，恢复可回读接收方证据。对账产品的构建依赖中没有个人宿主。 | 部署、网关和设备验收随产品阶段完成。 |
+| M4 行为装配 | Profile 选择记忆层、学习策略、规划模式、能力、验证器和模型档位。租户与个人记忆使用同库内独立的检索和写入视图。 | `cargo test -p jeeves-config`、`cargo test -p jeeves-state`；无效引用在打开状态库之前失败。 |
+| M5 能力 | 四包各自声明命令、工具及所提供的知识、Skill、图、验证器、表和评测。编码包拥有 worktree、检查点和编辑后测试；周期职责按批准的计划版本运行。 | `just eval`、`just eval-responsibility`、`just smoke-browser`、`just smoke-recovery`。 |
+| M6 入口 | CLI、Web、Desktop、Channels、浏览器执行器和 Go Agent Server 各有产品目录。独立对账样例只链接所选的 Core 和执行模式。 | `just desktop-check`、`just smoke-web`、`just smoke-gateway`、`just go-check`。真实设备、托管集群须分别验收。 |
+| M7 放行 | Core Eval 拥有用例、回放、评分及报告，CLI 驱动实际产品。包用例就近存放，跨层用例在 `evals/`。架构检查核对表归属、外键、视图与产品依赖。 | `just check`；独立进程在三个模式的两个分支核对唯一接收回执。 |
 
-### 迁移顺序与验收
-
-M0–M3 建立了共享 Runtime、三种模式以及持久化审批和回读流程。对账产品用独立进程验证各模式的两个分支，另有可选的真实模型 Hybrid 用例记录用量并核对唯一产物。个人宿主验证原事项追问，并通过可控接收端验证批准后的文档、邮件和飞书投递。
-
-M4–M7 负责完整 Profile 与 Skill 规则、四个完整能力包、产品独立打包、托管路由及设备验收。
+新数据库使用 `core/state/migrations/0001_init.sql`。从早期开发版切换时使用新 home，保留原目录以便查阅。Profile 默认值先于人工保存的设置生效，权限策略限定最终授权。
 
 ## crate 依赖图
 
@@ -109,38 +105,40 @@ client               → protocol
 config               → kernel, protocol
 security             → protocol, state
 channels             → client, protocol, state
-provider             → config, kernel, protocol, state
-context              → config, protocol, provider
-loop                 → config, kernel, provider, workspace
-planner              → provider
-tool-api             → kernel, protocol, provider, state, workspace
-connector            → config, kernel, protocol, state, tool-api
-device-hosts         → config, protocol, provider, state, tool-api
+model                → config, kernel, protocol, state
+channel-gateway      → channels
+context              → config, model, protocol
+eval                 → model, protocol
+loop                 → config, kernel, model, workspace
+planner              → model
+tool-api             → kernel, model, protocol, state, workspace
+connectors           → config, kernel, protocol, state, tool-api
 hooks                → tool-api
-memory               → config, protocol, provider, state, tool-api
-tools                → kernel, protocol, provider, state, tool-api, workspace
-mcp                  → config, connector, protocol, state, tool-api, workspace
-personal-ops         → kernel, memory, state, tool-api
-verification         → kernel, protocol, state, tools, workspace
-harness              → config, context, hooks, kernel, loop, planner, protocol, provider, state, tools, verification
-ops                  → channels, client, config, connector, mcp, memory, protocol
-packs                → verification
-research-pack        → kernel, protocol, state, tool-api, verification, workspace
-runtime              → config, context, harness, hooks, kernel, loop, memory, protocol, provider, security, state, tools, verification, workspace
-exec-autonomous      → config, context, harness, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
+memory               → config, model, protocol, state, tool-api
+tools                → kernel, model, protocol, state, tool-api, workspace
+mcp                  → config, connectors, protocol, state, tool-api, workspace
+verify               → kernel, protocol, state, tools, workspace
+harness              → config, context, hooks, kernel, loop, model, planner, protocol, state, tools, verify
+ops                  → channels, client, config, connectors, mcp, memory, protocol
+runtime              → config, connectors, context, harness, hooks, kernel, loop, memory, model, protocol, security, state, tools, verify, workspace
+coding               → protocol, runtime, state, tools, verify
+computer-use         → config, model, protocol, runtime, state, tool-api
+deep-research        → kernel, protocol, runtime, state, tool-api, verify, workspace
+exec-autonomous      → config, context, harness, hooks, kernel, loop, memory, model, protocol, runtime, state, tools, verify
 exec-hybrid          → kernel, runtime
 exec-workflow        → kernel, runtime
-engine-host          → config, connector, context, device-hosts, exec-autonomous, exec-hybrid, exec-workflow, harness, hooks, kernel, loop, mcp, memory, personal-ops, protocol, provider, runtime, state, tools, verification, workspace
-engine-local         → config, exec-autonomous (optional), harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state, tools (optional), verification (optional)
-reconciliation-agent → config, exec-autonomous, exec-hybrid, exec-workflow, kernel, provider, reconciliation, runtime
-assistant            → config, connector, engine-host, engine-local, exec-autonomous, exec-hybrid, exec-workflow, kernel, loop, mcp, memory, packs, personal-ops, protocol, provider, research-pack, runtime, state, tools, verification, workspace
+personal-ops         → config, connectors, kernel, mcp, memory, protocol, runtime, state, tool-api, verify
+engine-host          → coding, computer-use, config, connectors, context, deep-research, exec-autonomous, exec-hybrid, exec-workflow, harness, hooks, kernel, loop, mcp, memory, model, personal-ops, protocol, runtime, state, tools, verify, workspace
+engine-local         → config, deep-research (optional), exec-autonomous (optional), harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), model (optional), runtime (optional), state, tools (optional), verify (optional)
+reconciliation-agent → config, exec-autonomous, exec-hybrid, exec-workflow, kernel, model, reconciliation, runtime
+assistant            → config, connectors, deep-research, engine-host, engine-local, exec-autonomous, exec-hybrid, exec-workflow, kernel, loop, mcp, memory, model, personal-ops, protocol, runtime, state, tools, verify, workspace
 app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, runtime, state
-eval-runner          → app-server, config, protocol, provider, state, tools
-cli                  → app-server, client, config, connector, engine-local, eval-runner, mcp, memory, ops, protocol, provider, state, tools, workspace
+eval-runner          → app-server, config, eval, model, protocol, state, tools
+cli                  → app-server, client, config, connectors, engine-local, eval-runner, mcp, memory, model, ops, personal-ops, protocol, state, tools, workspace
 ```
 <!-- crate-graph:end -->
 
-能力卡与探测位于 `jeeves-mcp`；工作台只传入 `CapabilityHost` 切片，探测过程看不到完整宿主或其存储句柄。模型路由策略、模型档案管理与运行路由指纹位于 `jeeves-provider`，宿主通过 `RoutingHost` 与 `ModelAdminHost` 只传入设置、档案、目录、凭据与路由缓存切片。工作台定时、审批与用量视图位于 `jeeves-engine-host::admin`。Runtime 监管的边缘宿主（任务浏览器、选定的原生窗口、审批推送及其共用的控制权租约）位于 `jeeves-device-hosts`；`jeeves-engine-host::hosts` 只保留需要 `Server` 的设备 RPC，并以只读的 `LiveApprovals` 视图把待答问题交给推送投递。后台记忆工作线程与记忆中心视图位于 `jeeves-memory`；宿主端口只提供模型计量、不透明的所有权守卫与活动状态。原生连接器设置、MCP 工具开关与 OAuth 目标解析位于 `jeeves-mcp`；宿主切片只暴露配置路径与活动连接句柄。
+能力卡与探测位于 `jeeves-mcp`；工作台只传入 `CapabilityHost` 切片，探测过程看不到完整宿主或其存储句柄。模型路由策略、模型档案管理与运行路由指纹位于 `jeeves-model`，宿主通过 `RoutingHost` 与 `ModelAdminHost` 只传入设置、档案、目录、凭据与路由缓存切片。工作台定时、审批与用量视图位于 `jeeves-engine-host::admin`。Runtime 监管的边缘宿主（任务浏览器、选定的原生窗口、审批推送及其共用的控制权租约）位于 `jeeves-computer-use`；`jeeves-engine-host::hosts` 只保留需要 `Server` 的设备 RPC，并以只读的 `LiveApprovals` 视图把待答问题交给推送投递。后台记忆工作线程与记忆中心视图位于 `jeeves-memory`；宿主端口只提供模型计量、不透明的所有权守卫与活动状态。原生连接器设置、MCP 工具开关与 OAuth 目标解析位于 `jeeves-mcp`；宿主切片只暴露配置路径与活动连接句柄。
 
 工作台宿主（`Server`、任务生命周期、回合执行、适配器与装配）位于 `jeeves-engine-host`（以 `jeeves_engine_host::workbench` 再导出）；主交互、周期性工作与调度器位于 `jeeves-assistant`，后者同样再导出工作台接口。`jeeves-app-server` 只提供 stdio 传输、进程所有权锁门面与供既有客户端使用的稳定再导出。
 
@@ -177,7 +175,7 @@ cli                  → app-server, client, config, connector, engine-local, ev
         · 每次工具执行同样竞速；错误以文本返回
         · 最后一步允许的迭代是收尾：撤掉工具，让模型总结
   → [账本] 每行追加（user / assistant / tool_use / tool_result）；
-      超过 JEEVES_LEDGER_INLINE_MAX 的载荷落盘到 <home>/ledger/
+      超过 runtime.ledger_inline_max 的载荷落盘到 <home>/ledger/
   → [持久化] 对话 + meta（工具/模型/用量）写入 chat_log
   → [固化] 每 N 轮，小模型提炼事实 + 一条情节
   → [知识包] 后台 worker 把它们写进 <home>/memory/ 并重建索引
@@ -207,7 +205,7 @@ cli                  → app-server, client, config, connector, engine-local, ev
 ### 记忆层（jeeves-memory）
 
 * **记忆检索**会在新回合查询本地事实和情节。一个索引不可用时仍使用另一个索引的结果。两者均不可用时，回合可以不带记忆继续。
-* **固化**：每 N 轮（`JEEVES_CONSOLIDATE_EVERY`）把未固化的对话提炼成事实（标注来源）和
+* **固化**：每 N 轮（`runtime.consolidate_every`）把未固化的对话提炼成事实（标注来源）和
   一条情节；失败从不丢原始日志。
 * **压缩**：被挤出工作记忆窗口的轮次折叠进每会话一份的滚动摘要（存于
   `context_rollups`，向前累积，不会从头重算）。摘要模型挂了就退回确定性摘录，淘汰
@@ -226,12 +224,12 @@ cli                  → app-server, client, config, connector, engine-local, ev
 
 | 段 | 来源 | 旋钮 |
 |---|---|---|
-| soul | `SOUL.md`（精简或完整） | `JEEVES_SOUL_MODE` |
-| memory | 检索命中 + 知识包目录 + skill 目录 | `JEEVES_RETRIEVAL_TOP_K` |
+| soul | `SOUL.md`（精简或完整） | `runtime.soul_mode` |
+| memory | 检索命中 + 知识包目录 + skill 目录 | `runtime.retrieval_top_k` |
 | skills | 命中本条消息的正文 | 无 |
-| tools | 已注册工具的 JSON schema | `JEEVES_TOOL_POLICY=deferred` 可缩小 |
-| history | 从 `chat_log` 读取最近 N 轮对话 | `JEEVES_HISTORY_TURNS` |
-| summary | 滚动压缩摘要 | `JEEVES_COMPACT_THRESHOLD` |
+| tools | 已注册工具的 JSON schema | `runtime.tool_policy=deferred` 可缩小 |
+| history | 从 `chat_log` 读取最近 N 轮对话 | `runtime.history_turns` |
+| summary | 滚动压缩摘要 | `runtime.compact_threshold` |
 
 对话规则规定：只有本轮调用返回的输出、错误或效果，Jeeves 才能当作当前结果报告；更早的结果要注明来自哪一轮。
 
@@ -263,7 +261,7 @@ hooks。`jeeves-tools` 放内置工具（文件、搜索、命令、网页、记
 主人在 `<home>/hooks.json` 里配置的命令和 HTTP 端点，在七个节点触发。hook 的逻辑全部在这个
 crate 里：配置与执行、工具事件（`registry.rs`，实现工具表的 `ToolHooks` 接口）和 turn 事件
 （`turn.rs`：`UserPromptSubmit`、`Stop` 和子任务事件）。接口定义在契约 crate
-（`core/tool-api/src/hooks.rs`），所以 hooks 依赖契约，工具层不依赖 hooks。宿主只构造
+（`core/tools/api/src/hooks.rs`），所以 hooks 依赖契约，工具层不依赖 hooks。宿主只构造
 一个 `Hooks`，把同一个 `Arc` 交给工具表（工具事件，随每个视图和子任务工具表一起复制）和 harness
 （turn 事件，经 `Round`、`TurnExecutionHost::hooks` 和 `Delegated` 传入）；loop 只看到一个
 `StopHook` 回调。hook 只能收紧：拒绝、拦截、改写或追加上下文，从不批准。
@@ -333,7 +331,7 @@ FTS5 默认的 `unicode61` 分词器把一串中文当作一个 token，所以�
 ## 记忆的三层
 
 * **账本就是事实。** `ledger` 表，只追加：每个 turn 的 user / assistant / tool_use /
-  tool_result 行，每行都有对规范化载荷的 `digest`。超过 `JEEVES_LEDGER_INLINE_MAX` 的载荷挪到
+  tool_result 行，每行都有对规范化载荷的 `digest`。超过 `runtime.ledger_inline_max` 的载荷挪到
   `<home>/ledger/…`，行里保留指针、摘要和字节数。任何 turn 都能由它重建。经由
   `jeeves memory backfill` 进来的行带 `fidelity: folded`，这是「此工具输出只剩摘要」的诚实标签。
 * **知识包是派生知识。** `<home>/memory/` 下 OKF 形态：每个概念一页 Markdown，frontmatter

@@ -68,7 +68,7 @@ Without the dashboard, run `just gateway-lark` with `LARK_APP_ID`, `LARK_APP_SEC
 
 #### Dispatching tasks from a group
 
-List the people who may hand out work in `JEEVES_DISPATCHERS` on the Runtime (or in the Connections screen). When one of them @-mentions the bot in a group, Jeeves may create a task that remembers the group, the message and the sender. The group hears the receipt and the final report; progress stays on the task board. Anyone else still gets an answer, in a separate conversation without the `task` tool and without the owner's memory. The Runtime checks the list itself, so the gateway cannot widen it.
+List the people who may hand out work in `runtime.dispatchers` on the Runtime (or in the Connections screen). When one of them @-mentions the bot in a group, Jeeves may create a task that remembers the group, the message and the sender. The group hears the receipt and the final report; progress stays on the task board. Anyone else still gets an answer, in a separate conversation without the `task` tool and without the owner's memory. The Runtime checks the list itself, so the gateway cannot widen it.
 
 When a dispatched turn needs approval, the gateway posts an interactive card in the thread. Only a listed dispatcher's click counts, and it answers once; a chat can never grant a standing rule.
 
@@ -80,10 +80,18 @@ The gateway carries conversations only. For Feishu business APIs, use the [offic
 just install-feishu-cli                     # pinned CLI under .jeeves/tools/lark-cli
 just feishu-cli auth status                 # reuse the CLI's own login
 export JEEVES_SKILL_DIRS="$PWD/skills"
-export JEEVES_EXEC=1 JEEVES_EXEC_NETWORK=1 JEEVES_APPROVAL=on-request
 ```
 
-Restart the Runtime with these exported. Unmatched commands ask for approval; do not grant full access just for the CLI. The CLI keeps its own account and credentials, independent of `LARK_*` and `connectors.json`. If a token refresh needs a writable cache directory, add only that directory to `JEEVES_EXEC_WRITABLE_ROOTS`.
+Set the tool defaults in this scope’s `profiles/jeeves.toml`.
+
+```toml
+[runtime]
+exec_enabled = true
+exec_network = true
+approval = "on-request"
+```
+
+Restart the Runtime with these exported. Unmatched commands ask for approval; do not grant full access just for the CLI. The CLI keeps its own account and credentials, independent of `LARK_*` and `connectors.json`. If a token refresh needs a writable cache directory, add only that directory to `runtime.exec_writable_roots`.
 
 ### Telegram
 
@@ -97,7 +105,7 @@ The token is read only from the environment. `TELEGRAM_ALLOW` lists numeric user
 
 ## 6. Memory
 
-Jeeves keeps semantic facts, dated episodes and skills, and uses local keyword search to retrieve matching memory during a full turn. You can inspect all of it: the **Memory** tab in Settings shows the **Ledger** (one row per turn; open it for that turn's entry stream), the **Library** (a catalog and one page at a time, with `ledger:…` chips back to the source turns) and the **Context** meter (what grows with the session, with a notice at `JEEVES_CONTEXT_WARN_RATIO`). **Compact now** folds older turns into the rolling summary on demand.
+Jeeves keeps semantic facts, dated episodes and skills, and uses local keyword search to retrieve matching memory during a full turn. You can inspect all of it: the **Memory** tab in Settings shows the **Ledger** (one row per turn; open it for that turn's entry stream), the **Library** (a catalog and one page at a time, with `ledger:…` chips back to the source turns) and the **Context** meter (what grows with the session, with a notice at `runtime.context_warn_ratio`). **Compact now** folds older turns into the rolling summary on demand.
 
 The library is plain text under `<home>/memory`: edit a page by hand and `jeeves memory rebuild` takes your edit back into the facts and regenerates the rest; `jeeves memory backfill` rebuilds ledger rows from old chat history. Other agents on this machine can share the same memory through `jeeves mcp serve` ([operations](operations.md#serving-jeevess-memory-to-other-agents)).
 
@@ -120,7 +128,7 @@ description: Summarize the week and draft the Monday brief
 
 ### How a skill is chosen
 
-An ordinary conversation shows one catalog line per skill within `JEEVES_SKILL_INDEX_TOKENS`. Describe the outcome in the skill's `description` so the model can choose it from a natural-language request. The model opens the steps through the catalog reader. Naming `$weekly-review` loads its steps immediately, capped at `JEEVES_SKILL_BODY_TOKENS`. Explicit selections and successful model reads appear under **Skills** in the dashboard.
+An ordinary conversation shows one catalog line per skill within `runtime.skill_index_tokens`. Describe the outcome in the skill's `description` so the model can choose it from a natural-language request. The model opens the steps through the catalog reader. Naming `$weekly-review` loads its steps immediately, capped at `runtime.skill_body_tokens`. Explicit selections and successful model reads appear under **Skills** in the dashboard.
 
 `allow-model-invocation: false` reserves the skill for an explicit `$name`. A missing dependency also prevents the model from opening it on its own. `version: 1.2.0` enables updates, and `schedule: 0 8 * * 1` makes the skill a [scheduled job](#8-schedules). Describe the process, never borrow tools: a skill exported to another agent cannot use Jeeves's built-in tools.
 

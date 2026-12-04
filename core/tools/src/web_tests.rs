@@ -34,6 +34,8 @@ pub(crate) async fn ctx() -> ToolCtx {
         chat: jeeves_state::Chat::new(pool.clone()),
         home,
         on_delta: None,
+        tenant_memory: false,
+        delegation_tools: None,
         web_receipt: None,
     }
 }
@@ -82,7 +84,7 @@ fn disallowed_ips_cover_loopback_private_and_metadata() {
 #[tokio::test]
 async fn non_http_schemes_are_refused() {
     let url = reqwest::Url::parse("file:///etc/passwd").unwrap();
-    let err = check_url(&url, true).await.unwrap_err().to_string();
+    let err = check_url(&url, false, true).await.unwrap_err().to_string();
     assert!(err.contains("only http/https is supported"), "{err}");
 }
 
@@ -212,6 +214,7 @@ async fn a_redirect_to_a_private_target_is_refused() {
     url.set_host(Some("only-pinned-route.invalid")).unwrap();
     let err = read_checked_page(
         url,
+        false,
         false,
         false,
         Some(vec!["127.0.0.1:0".parse().unwrap()]),
@@ -729,7 +732,7 @@ async fn a_json_feed_can_include_html_descriptions_without_losing_the_record_fie
 #[tokio::test]
 async fn the_connecting_resolver_refuses_internal_addresses() {
     let url = reqwest::Url::parse("https://localhost/").unwrap();
-    let Err(error) = check_url(&url, false).await else {
+    let Err(error) = check_url(&url, false, false).await else {
         panic!("localhost must not resolve for a model-driven fetch");
     };
     assert!(

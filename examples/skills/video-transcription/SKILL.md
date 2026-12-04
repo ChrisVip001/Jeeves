@@ -11,13 +11,13 @@ fabricated. Go in this order:
 
 ## Step one: find out whether the tools are there (report honestly, do not guess)
 
-Probe with `run_command` (needs `JEEVES_EXEC=1`):
+Probe with `run_command` (needs `runtime.exec_enabled = true`):
 
 ```
 which yt-dlp; which whisper; which ffmpeg
 ```
 
-- `run_command` is off → tell the user to set `JEEVES_EXEC=1` and start Jeeves again, then stop here.
+- `run_command` is off → tell the user to set `runtime.exec_enabled = true` and start Jeeves again, then stop here.
 - none of them present → tell the user what to install (see step four), then stop here. **Do not**
   offer any "video content analysis" without the tools.
 

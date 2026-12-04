@@ -13,7 +13,7 @@
 
 use anyhow::Result;
 use chrono::Local;
-use jeeves_provider::{CreateRequest, Message, Provider};
+use jeeves_model::{CreateRequest, Message, Provider};
 use jeeves_state::{Chat, Episodes, Facts};
 use serde_json::json;
 
@@ -103,7 +103,7 @@ pub async fn consolidate_if_due(
         }
     };
 
-    let Some(json_text) = jeeves_provider::extract_json(&text) else {
+    let Some(json_text) = jeeves_model::extract_json(&text) else {
         eprintln!("(jeeves) memory extraction returned no JSON; source chats retained for retry");
         chat.mark_consolidation_failed(&ids).await?;
         return Ok(0);

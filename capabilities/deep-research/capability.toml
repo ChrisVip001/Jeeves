@@ -1,0 +1,26 @@
+id = "deep-research"
+version = "1"
+summary = "Research with quotations and source authorization"
+
+[activation]
+commands = ["/deep_research", "/web_research"]
+intents = ["research", "调研", "研究"]
+
+[provides]
+knowledge = ["knowledge/source-review.md"]
+entry_tools = ["research_evidence"]
+tools = ["research_evidence"]
+verifiers = ["evidence-quote"]
+
+[provides.evals]
+deterministic = "evals/deterministic"
+quality = "evals/quality"
+
+[requires]
+tools = ["search_web", "fetch_url"]
+permissions = ["network.read"]
+
+[state]
+tables = [
+    "deep_research_run_evidence",
+]

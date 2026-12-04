@@ -63,7 +63,7 @@ mod tests {
         .await
         .expect("pool");
         sqlx::query(
-            "CREATE TABLE control_leases (
+            "CREATE TABLE computer_use_control_leases (
                 lease_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, owner_session_id TEXT,
                 device TEXT NOT NULL, epoch INTEGER NOT NULL, status TEXT NOT NULL,
                 reason TEXT, expires_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -94,18 +94,19 @@ mod tests {
         )
         .await
         .expect("re-upsert");
-        let status: (String, Option<String>) =
-            sqlx::query_as("SELECT status,reason FROM control_leases WHERE lease_id='desktop:t1'")
-                .fetch_one(&pool)
-                .await
-                .expect("row");
+        let status: (String, Option<String>) = sqlx::query_as(
+            "SELECT status,reason FROM computer_use_control_leases WHERE lease_id='desktop:t1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("row");
         assert_eq!(status.0, "human");
         assert_eq!(status.1.as_deref(), Some("takeover"));
         revoke_task(&pool, "t1", "emergency stop")
             .await
             .expect("revoke");
         let revoked: (String, i32, Option<String>) = sqlx::query_as(
-            "SELECT status,epoch,reason FROM control_leases WHERE lease_id='desktop:t1'",
+            "SELECT status,epoch,reason FROM computer_use_control_leases WHERE lease_id='desktop:t1'",
         )
         .fetch_one(&pool)
         .await

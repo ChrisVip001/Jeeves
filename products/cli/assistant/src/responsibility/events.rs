@@ -1,0 +1,304 @@
+//! Accept authenticated source observations into the same wake inbox as timer slots.
+use super::{AssistantHost, ErrorObject, internal, invalid, trigger};
+use chrono::{DateTime, Utc};
+use jeeves_protocol::{ResponsibilityEvent, ResponsibilityEventReceipt, ResponsibilityTrigger};
+use serde::Deserialize;
+
+#[derive(Deserialize, Default)]
+struct Hooks {
+    hooks: Vec<Source>,
+}
+
+#[derive(Deserialize)]
+struct Source {
+    name: String,
+    event_type: Option<String>,
+    signature: Option<bool>,
+    enabled: Option<bool>,
+    #[serde(default)]
+    event_fields: std::collections::BTreeMap<String, Field>,
+    #[serde(default)]
+    event_field_examples: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+pub use jeeves_personal_ops::records::Field;
+
+fn sources(server: &dyn AssistantHost) -> anyhow::Result<Vec<Source>> {
+    let file = server.home().join("webhooks.json");
+    let hooks: Hooks = match std::fs::read_to_string(file) {
+        Ok(json) => serde_json::from_str(&json)?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Hooks::default(),
+        Err(err) => return Err(err.into()),
+    };
+    Ok(hooks
+        .hooks
+        .into_iter()
+        .filter(|s| s.enabled != Some(false) && s.signature == Some(true) && s.event_type.is_some())
+        .collect())
+}
+
+pub fn catalog(server: &dyn AssistantHost) -> serde_json::Value {
+    match sources(server) {
+        Ok(sources) => serde_json::Value::Array(
+            sources
+                .into_iter()
+                .map(|s| serde_json::json!({"source":s.name,"eventType":s.event_type,"fields":s.event_fields,"fieldExamples":s.event_field_examples}))
+                .collect(),
+        ),
+        Err(error) => serde_json::json!({"blocked":error.to_string()}),
+    }
+}
+
+fn source(server: &dyn AssistantHost, source: &str, event_type: &str) -> anyhow::Result<Source> {
+    sources(server)?
+        .into_iter()
+        .find(|entry| entry.name == source && entry.event_type.as_deref() == Some(event_type))
+        .ok_or_else(|| {
+            anyhow::anyhow!("Connect and enable the signed event source {source} ({event_type})")
+        })
+}
+
+pub fn preflight(
+    server: &dyn AssistantHost,
+    trigger: &ResponsibilityTrigger,
+) -> anyhow::Result<Option<std::collections::BTreeMap<String, Field>>> {
+    if let ResponsibilityTrigger::Event {
+        source: binding,
+        event_type,
+    } = trigger
+    {
+        return Ok(Some(source(server, binding, event_type)?.event_fields));
+    }
+    Ok(None)
+}
+
+pub async fn sample(
+    server: &dyn AssistantHost,
+    trigger: &ResponsibilityTrigger,
+) -> anyhow::Result<Option<String>> {
+    let ResponsibilityTrigger::Event { source, event_type } = trigger else {
+        return Ok(None);
+    };
+    Ok(latest(server, source, event_type, 86_400)
+        .await?
+        .map(|(fields, _)| fields))
+}
+
+pub async fn latest(
+    server: &dyn AssistantHost,
+    source: &str,
+    event_type: &str,
+    max_age_seconds: u32,
+) -> anyhow::Result<Option<(String, Option<String>)>> {
+    Ok(jeeves_state::responsibility_events::latest_sample(
+        server.pool(),
+        source,
+        event_type,
+        Utc::now().timestamp_millis() - i64::from(max_age_seconds) * 1000,
+    )
+    .await?)
+}
+
+fn field_matches(field: Field, v: &serde_json::Value) -> bool {
+    match field {
+        Field::String => v.as_str().is_some_and(|s| s.len() <= 1024),
+        Field::Integer => v.as_i64().is_some(),
+        Field::Boolean => v.is_boolean(),
+        Field::StringArray => v
+            .as_array()
+            .is_some_and(|a| a.len() <= 32 && a.iter().all(|v| field_matches(Field::String, v))),
+    }
+}
+
+pub async fn admit(
+    server: &dyn AssistantHost,
+    input: ResponsibilityEvent,
+    now: DateTime<Utc>,
+) -> Result<ResponsibilityEventReceipt, ErrorObject> {
+    let source = source(server, &input.source, &input.event_type).map_err(invalid)?;
+    let body = serde_json::to_string(&input.fields).map_err(invalid)?;
+    if !trigger::slug(&input.source)
+        || !trigger::slug(&input.event_type)
+        || !trigger::slug(&input.event_id)
+        || input.cursor.is_empty()
+        || input.cursor.len() > 512
+        || input
+            .previous_cursor
+            .as_ref()
+            .is_some_and(|cursor| cursor.len() > 512 || cursor == &input.cursor)
+        || body.len() > 8192
+        || !input.fields.is_object()
+    {
+        return Err(invalid("Invalid event identity, cursor, or fields"));
+    }
+    if !source.event_fields.is_empty()
+        && input.fields.as_object().is_some_and(|record| {
+            record.iter().any(|(name, value)| {
+                source
+                    .event_fields
+                    .get(name)
+                    .is_none_or(|&kind| !field_matches(kind, value))
+            })
+        })
+    {
+        return Err(invalid("Event fields do not match the enabled source"));
+    }
+    let ms = now.timestamp_millis();
+    let occurred = DateTime::parse_from_rfc3339(&input.occurred_at)
+        .map_err(invalid)?
+        .timestamp_millis();
+    if occurred > ms + 60_000 {
+        return Err(invalid("Event timestamp is in the future"));
+    }
+    let fingerprint = super::sha256_hex(&format!("{occurred}:{body}"));
+    let mut tx = server
+        .pool()
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(internal)?;
+    let existing = jeeves_state::responsibility_events::existing_position(
+        &mut tx,
+        &input.source,
+        &input.event_type,
+        &input.event_id,
+    )
+    .await
+    .map_err(internal)?;
+    if let Some((cursor, previous)) = existing {
+        if previous != fingerprint || cursor != input.cursor {
+            return Err(invalid(
+                "Event identity reused with different content or cursor",
+            ));
+        }
+        jeeves_state::responsibility_events::bump_duplicate(
+            &mut tx,
+            &input.source,
+            &input.event_type,
+            &input.event_id,
+        )
+        .await
+        .map_err(internal)?;
+        tx.commit().await.map_err(internal)?;
+        eprintln!("(jeeves) duplicate event on {} skipped", input.source);
+        return Ok(ResponsibilityEventReceipt {
+            admitted: 0,
+            duplicate: true,
+        });
+    }
+    let cursor =
+        jeeves_state::responsibility_events::cursor(&mut tx, &input.source, &input.event_type)
+            .await
+            .map_err(internal)?;
+    if cursor != input.previous_cursor {
+        return Err(invalid(
+            "Event cursor has changed; replay from the last acknowledged cursor",
+        ));
+    }
+    jeeves_state::responsibility_events::insert_position(
+        &mut tx,
+        &input.source,
+        &input.event_type,
+        &input.event_id,
+        &input.cursor,
+        &fingerprint,
+    )
+    .await
+    .map_err(internal)?;
+    jeeves_state::responsibility_events::advance_cursor(
+        &mut tx,
+        &input.source,
+        &input.event_type,
+        &input.cursor,
+    )
+    .await
+    .map_err(internal)?;
+    if ms - occurred <= 900_000 {
+        jeeves_state::responsibility_events::sample(
+            &mut tx,
+            &input.source,
+            &input.event_type,
+            &body,
+            occurred,
+            &input.event_id,
+        )
+        .await
+        .map_err(internal)?;
+    }
+    let queued = jeeves_state::responsibility_events::pending_wakes(&mut tx)
+        .await
+        .map_err(internal)?;
+    let rows = jeeves_state::responsibility_events::subscribers(
+        &mut tx,
+        ms,
+        &input.source,
+        &input.event_type,
+    )
+    .await
+    .map_err(internal)?;
+    let subscribers = rows.len();
+    let mut admitted = 0;
+    for (id, revision, enabled_at) in rows {
+        use jeeves_state::responsibility_runs::{Occurrence, admit_on};
+        let key = format!(
+            "responsibility:{id}:event:{}:{}:{}",
+            input.source, input.event_type, input.event_id
+        );
+        let recent = occurred > enabled_at && ms - occurred <= 900_000;
+        let room = queued + i64::from(admitted) < 64;
+        let skip = if !recent {
+            Some("Event predates activation or exceeds the catch-up window")
+        } else if !room {
+            Some("The workspace queue is full")
+        } else {
+            None
+        };
+        if admit_on(
+            &mut tx,
+            Occurrence {
+                id: &id,
+                key: &key,
+                revision,
+                due_ms: Some(occurred),
+                data: skip.is_none().then_some(body.as_str()),
+                skip,
+            },
+        )
+        .await
+        .map_err(internal)?
+            && skip.is_none()
+        {
+            let work = jeeves_state::responsibility_events::work_for_key(&mut tx, &key)
+                .await
+                .map_err(internal)?;
+            super::admission::bind_action(&mut tx, &work)
+                .await
+                .map_err(internal)?;
+            admitted += 1;
+        }
+    }
+    let disposition = if subscribers == 0 {
+        "No active matching responsibility"
+    } else if admitted == 0 {
+        "Skipped; see the per-occurrence report"
+    } else {
+        "Admitted; see the per-occurrence report"
+    };
+    jeeves_state::responsibility_events::set_disposition(
+        &mut tx,
+        disposition,
+        &input.source,
+        &input.event_type,
+        &input.event_id,
+    )
+    .await
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    eprintln!(
+        "(jeeves) event on {} settled; {admitted} responsibilities queued",
+        input.source
+    );
+    Ok(ResponsibilityEventReceipt {
+        admitted,
+        duplicate: false,
+    })
+}

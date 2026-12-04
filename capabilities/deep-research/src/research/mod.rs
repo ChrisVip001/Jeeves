@@ -101,7 +101,7 @@ pub fn check(
                     "claim {id}: the snapshot of {url} does not match any page this task fetched"
                 ));
             }
-            if jeeves_verification::source_supports::contains_verbatim(&body, &claim.quote) {
+            if jeeves_verify::source_supports::contains_verbatim(&body, &claim.quote) {
                 supported = true;
             }
         }

@@ -1,5 +1,5 @@
 [package]
-name = "jeeves-connector"
+name = "jeeves-connectors"
 version.workspace = true
 rust-version.workspace = true
 edition.workspace = true
@@ -7,35 +7,27 @@ license.workspace = true
 description = "Connectors: let Jeeves act in the outside world on a human's behalf, one nod at a time."
 
 [lib]
-name = "jeeves_connector"
+name = "jeeves_connectors"
 path = "src/lib.rs"
 doctest = false
 
 [dependencies]
 jeeves-kernel.workspace = true
 anyhow.workspace = true
-async-imap = { version = "=0.11.2", default-features = false, features = ["runtime-tokio"] }
+lettre = { version = "=0.11.23", default-features = false, features = ["builder"] }
 chrono.workspace = true
 chrono-tz = "=0.10.4"
-futures-util.workspace = true
-icalendar = "=0.16.16"
 jeeves-config.workspace = true
 jeeves-protocol.workspace = true
 jeeves-state.workspace = true
 jeeves-tool-api.workspace = true
-lettre = { version = "=0.11.23", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
-mailparse = "=0.18.0"
 rand = "0.9"
 reqwest.workspace = true
-rrule = "=0.14.0"
-rustls = { version = "0.23", features = ["ring"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
-tokio-rustls = "0.26"
-webpki-roots = "1"
 
 [dev-dependencies]
 sqlx.workspace = true

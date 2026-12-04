@@ -694,6 +694,8 @@ async fn tool_ctx() -> jeeves_tool_api::ToolCtx {
         chat: jeeves_state::Chat::new(pool.clone()),
         home: std::path::PathBuf::from(".jeeves"),
         on_delta: None,
+        tenant_memory: false,
+        delegation_tools: None,
         web_receipt: None,
     }
 }

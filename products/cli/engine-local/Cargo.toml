@@ -1,0 +1,47 @@
+[package]
+name = "jeeves-engine-local"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Standalone Engine host for approved document delivery and general ReAct tool tasks"
+
+[features]
+default = ["react"]
+react = [
+    "dep:jeeves-exec-autonomous",
+    "dep:jeeves-harness",
+    "dep:jeeves-hooks",
+    "dep:jeeves-loop",
+    "dep:jeeves-mcp",
+    "dep:jeeves-model",
+    "dep:jeeves-deep-research",
+    "dep:jeeves-runtime",
+    "dep:jeeves-tools",
+    "dep:jeeves-verify",
+    "dep:serde",
+]
+
+[dependencies]
+jeeves-exec-autonomous = { workspace = true, optional = true }
+anyhow.workspace = true
+jeeves-config.workspace = true
+jeeves-hooks = { workspace = true, optional = true }
+jeeves-kernel.workspace = true
+jeeves-harness = { workspace = true, optional = true }
+jeeves-loop = { workspace = true, optional = true }
+jeeves-mcp = { workspace = true, optional = true }
+jeeves-model = { workspace = true, optional = true }
+jeeves-deep-research = { workspace = true, optional = true }
+jeeves-runtime = { workspace = true, optional = true }
+jeeves-state.workspace = true
+jeeves-tools = { workspace = true, optional = true }
+jeeves-verify = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 //! Token estimation: a number for "how far from the context cap".
 //!
-//! One use — deciding when to compact working memory (`JEEVES_COMPACT_THRESHOLD`).
+//! One use — deciding when to compact working memory (`runtime.compact_threshold`).
 //! **Accurate usage always comes from the provider-reported `usage`** (the number for
 //! pricing and traces); this only needs the magnitude right: its sole effect is compaction timing.
 //!

@@ -148,6 +148,19 @@ impl RuntimeEngine {
         engine_store::admit(&self.pool, task, run, &binding).await
     }
 
+    pub async fn validate_binding(
+        &self,
+        owner: &str,
+        run: &str,
+        current: &RunBinding,
+    ) -> Result<()> {
+        ensure!(
+            self.owned(owner, run).await?.binding == *current,
+            "Run binding changed since admission"
+        );
+        Ok(())
+    }
+
     pub async fn task_status(&self, owner: &str, run: &str) -> Result<TaskStatus> {
         Ok(self.owned(owner, run).await?.task_status)
     }

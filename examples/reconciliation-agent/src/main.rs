@@ -1,6 +1,8 @@
 //! Independent composition root. The only writable receiver is a local review artifact.
 use anyhow::{Context, Result, ensure};
-use jeeves_config::profile::{CapabilityRegistry, ProfileFile};
+use jeeves_config::profile::CapabilityRegistry;
+#[cfg(test)]
+use jeeves_config::profile::ProfileFile;
 use jeeves_exec_autonomous::policy::{Autonomous, Node, dispatch, finish};
 use jeeves_exec_hybrid::Hybrid;
 use jeeves_exec_workflow::{Actions, Workflow};
@@ -10,7 +12,7 @@ use jeeves_kernel::{
     strategy::StrategyInput,
     workflow::digest,
 };
-use jeeves_provider::model::LocalProfile;
+use jeeves_model::model::LocalProfile;
 use jeeves_reconciliation::{self as pack, Review};
 use jeeves_runtime::runtime_engine::{Access, RunOutcome, RuntimeEngine, ToolDispatcher};
 use serde_json::{Value, json};
@@ -120,12 +122,10 @@ impl ToolDispatcher for LedgerTools {
                 route.ceiling.min(384),
             ),
             None => {
-                let mock = jeeves_provider::mock::Mock::new(vec![
-                    jeeves_provider::mock::Mock::text(
-                        "Scripted investigation: discrepancies require manual review; cause is not established.",
-                    ),
-                ]);
-                let model = jeeves_provider::Resolved {
+                let mock = jeeves_model::mock::Mock::new(vec![jeeves_model::mock::Mock::text(
+                    "Scripted investigation: discrepancies require manual review; cause is not established.",
+                )]);
+                let model = jeeves_model::Resolved {
                     provider_id: "fixture".into(),
                     model: "fixture".into(),
                     small_model: "fixture".into(),
@@ -177,6 +177,26 @@ fn node(tool: &str) -> Node {
         tool: tool.into(),
         input: Value::Null,
     }
+}
+
+fn binding<'a>(
+    base: &std::path::Path,
+    strategy: &dyn jeeves_runtime::mode::ExecutionMode,
+    verifier: &'a pack::ReviewVerifier,
+) -> Result<(
+    jeeves_kernel::strategy::RunBinding,
+    jeeves_config::profile::VerifierGroup<'a>,
+)> {
+    let toolset: std::collections::BTreeSet<_> = pack::pack().allowed_tools.into_iter().collect();
+    let mut registry = CapabilityRegistry::default();
+    registry.register(pack::MANIFEST, pack::pack(), &[("ledger-review", verifier)])?;
+    let profile = jeeves_config::profile::LoadedProfile::load(
+        base,
+        "reconciliation",
+        include_str!("../../../profiles/reconciliation.toml"),
+    )?
+    .profile;
+    profile.bind(OWNER, strategy, strategy.id(), &registry, &toolset)
 }
 
 fn assemble(
@@ -294,18 +314,7 @@ async fn run(args: &[String]) -> Result<()> {
                 &review,
                 mode != "workflow" && !review.differences.is_empty(),
             )?;
-            let toolset: std::collections::BTreeSet<_> =
-                pack::pack().allowed_tools.into_iter().collect();
-            let mut registry = CapabilityRegistry::default();
-            registry.register(
-                pack::MANIFEST,
-                pack::pack(),
-                &[("ledger-review", &verifier)],
-            )?;
-            let profile =
-                ProfileFile::parse(include_str!("../../../profiles/reconciliation.toml"))?;
-            let (binding, verifier) =
-                profile.bind(OWNER, &*strategy, strategy.id(), &registry, &toolset)?;
+            let (binding, verifier) = binding(base, &*strategy, &verifier)?;
             if action == "submit" || action == "admit" {
                 runtime
                     .submit(
@@ -322,6 +331,8 @@ async fn run(args: &[String]) -> Result<()> {
                         binding,
                     )
                     .await?;
+            } else {
+                runtime.validate_binding(OWNER, run, &binding).await?;
             }
             if action == "admit" {
                 return Ok(());
@@ -335,11 +346,11 @@ async fn run(args: &[String]) -> Result<()> {
             let caps = [pack::pack()];
             let result = if action == "step" {
                 runtime
-                    .advance_once(OWNER, run, &*strategy, &tools, verifier, &caps)
+                    .advance_once(OWNER, run, &*strategy, &tools, &verifier, &caps)
                     .await?
             } else {
                 runtime
-                    .drive(OWNER, run, &*strategy, &tools, verifier, &caps)
+                    .drive(OWNER, run, &*strategy, &tools, &verifier, &caps)
                     .await?
             };
             println!("{}", serde_json::to_string(&result)?);
@@ -363,6 +374,8 @@ async fn run(args: &[String]) -> Result<()> {
                 &review,
                 mode != "workflow" && !review.differences.is_empty(),
             )?;
+            let (binding, verifier) = binding(base, &*strategy, &verifier)?;
+            runtime.validate_binding(OWNER, run, &binding).await?;
             let tools = LedgerTools {
                 home: base.to_path_buf(),
                 comparison,

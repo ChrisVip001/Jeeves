@@ -1,5 +1,6 @@
 //! Deterministic runtime control: lifecycle, checkpoints, recovery, permissions, and metering.
 pub mod approval;
+pub mod capability;
 pub mod checkpoint;
 pub mod command_check;
 pub mod contract;
@@ -24,7 +25,6 @@ pub mod stdio;
 pub mod subagent;
 pub mod task_files;
 pub mod task_git;
-pub mod task_git_checkpoint;
 pub mod task_handoff;
 pub mod task_host;
 pub mod task_inputs;
@@ -50,4 +50,4 @@ pub mod turn_state;
 pub mod turn_title;
 pub mod waits;
 
-pub use jeeves_verification::verify::{CommandRunner, SourceCheckFn};
+pub use jeeves_verify::verify::{CommandRunner, SourceCheckFn};

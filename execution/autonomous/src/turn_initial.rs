@@ -6,9 +6,9 @@ use crate::turn_entry::TurnOutcome;
 use crate::turn_execution::{TurnExecutionHost, full_turn, internal};
 use crate::turn_finalize::finalize_turn;
 use crate::turn_lifecycle::fail_turn;
+use jeeves_model::Resolved;
+use jeeves_model::meter;
 use jeeves_protocol::{ErrorObject, ServerNotification, TurnAttachment, TurnStartedNotification};
-use jeeves_provider::Resolved;
-use jeeves_provider::meter;
 use jeeves_runtime::turn_lifecycle::retry_outlet;
 use jeeves_runtime::{
     task_host::notify,
@@ -16,7 +16,7 @@ use jeeves_runtime::{
     turn_host::TurnHost,
 };
 use jeeves_state::TaskRow;
-use jeeves_verification::verify::Acceptance;
+use jeeves_verify::verify::Acceptance;
 use serde::{Deserialize, Serialize};
 use std::{
     path::Path,
@@ -205,7 +205,7 @@ impl<'a, H: TurnExecutionHost> InitialExecution<'a, H> {
             "task planning",
             jeeves_harness::planning::load_plan(
                 &host.steps(),
-                host.settings().plan_enabled,
+                &host.settings(),
                 &planner,
                 task.as_ref(),
                 &acceptance,
@@ -282,7 +282,7 @@ impl<'a, H: TurnExecutionHost> InitialExecution<'a, H> {
         let retry_sink = retry_outlet(sink, turn_id, retries.clone());
 
         let dispatched: Result<_, ErrorObject> =
-            jeeves_provider::retry::with_note_sink(retry_sink, async {
+            jeeves_model::retry::with_note_sink(retry_sink, async {
                 full_turn(
                     host,
                     &resolved,
@@ -367,7 +367,7 @@ pub async fn restore<H: TurnHost>(
     host: &H,
     row: &jeeves_state::CheckpointRow,
     encoded: &str,
-    amendments: &[jeeves_provider::Message],
+    amendments: &[jeeves_model::Message],
     worktree: Option<&Path>,
 ) -> anyhow::Result<(StartInput, Option<std::path::PathBuf>)> {
     use anyhow::{Context, ensure};
@@ -379,11 +379,11 @@ pub async fn restore<H: TurnHost>(
             && row.iterations == 0
             && amendments
                 .iter()
-                .all(|message| message.role == jeeves_provider::Role::User
+                .all(|message| message.role == jeeves_model::Role::User
                     && message
                         .content
                         .iter()
-                        .all(|block| matches!(block, jeeves_provider::ContentBlock::Text { .. }))),
+                        .all(|block| matches!(block, jeeves_model::ContentBlock::Text { .. }))),
         "Admission checkpoint contains strategy work; review its evidence"
     );
     let (operations, unknown) = jeeves_state::checkpoints::admission_state(

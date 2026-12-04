@@ -35,6 +35,8 @@ async fn ctx() -> ToolCtx {
         chat: jeeves_state::Chat::new(pool.clone()),
         home,
         on_delta: None,
+        tenant_memory: false,
+        delegation_tools: None,
         web_receipt: None,
     }
 }
@@ -329,46 +331,4 @@ async fn grep_context_is_capped_and_still_counts_matches() {
         negative.contains("big.txt:30: needle") && !negative.contains("big.txt-"),
         "a negative context is zero, not an error: {negative}"
     );
-}
-
-#[tokio::test]
-async fn code_navigation_finds_definitions_and_bounds_map() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(
-        dir.path().join("main.rs"),
-        format!(
-            "pub fn needle() {{}}\n{}fn late_symbol() {{}}\nfn _() {{}}\n",
-            "fn other() {}\n".repeat(300)
-        ),
-    )
-    .unwrap();
-    std::fs::write(dir.path().join("note.txt"), "needle is mentioned here\n").unwrap();
-    let ctx = ctx_in(dir.path()).await;
-    let mut registry = search_registry();
-    registry.register(search::find_symbol_tool());
-    registry.register(search::repo_map_tool());
-    let found = run(&registry, &ctx, "find_symbol", json!({"symbol":"needle"})).await;
-    assert!(found.contains("main.rs:1:"), "{found}");
-    assert!(!found.contains("note.txt"), "{found}");
-    let late = run(
-        &registry,
-        &ctx,
-        "find_symbol",
-        json!({"symbol":"late_symbol"}),
-    )
-    .await;
-    assert!(late.contains("main.rs:302:"), "{late}");
-    let underscore = run(&registry, &ctx, "find_symbol", json!({"symbol":"_"})).await;
-    assert!(underscore.contains("main.rs:303:"), "{underscore}");
-    let long_name = "a".repeat(300);
-    std::fs::write(
-        dir.path().join("long.rs"),
-        format!("fn {long_name}() {{}}\n"),
-    )
-    .unwrap();
-    let long = run(&registry, &ctx, "find_symbol", json!({"symbol":long_name})).await;
-    assert!(long.contains("long.rs:1:"), "{long}");
-    let map = run(&registry, &ctx, "repo_map", json!({})).await;
-    assert!(map.contains("Stopped"), "{map}");
-    assert!(map.len() < 50000);
 }

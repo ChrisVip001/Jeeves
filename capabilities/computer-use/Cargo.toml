@@ -1,5 +1,5 @@
 [package]
-name = "jeeves-device-hosts"
+name = "jeeves-computer-use"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,12 +10,13 @@ description = "Edge hosts the Runtime supervises: the task browser, the selected
 test-support = []
 
 [dependencies]
+jeeves-runtime.workspace = true
 anyhow.workspace = true
 base64 = "0.22"
 chrono.workspace = true
 jeeves-config.workspace = true
 jeeves-protocol.workspace = true
-jeeves-provider.workspace = true
+jeeves-model.workspace = true
 jeeves-state.workspace = true
 jeeves-tool-api.workspace = true
 reqwest.workspace = true

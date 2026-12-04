@@ -215,8 +215,12 @@ async fn live_hybrid_investigation_uses_one_model_request_and_one_local_receiver
     let selected =
         jeeves_config::models::active_profile(&catalog).context("Missing active test model")?;
     let home = tempfile::tempdir()?;
-    let mut route = LocalProfile::open(&source, &selected.id, "reconciliation-v1")?;
-    route.settings.home = home.path().into();
+    let route = LocalProfile::from_catalog(
+        &source,
+        &selected.id,
+        "reconciliation-v1",
+        jeeves_config::Settings::load_for(home.path())?,
+    )?;
     let review = review(true);
     let comparison = review.encoded()?;
     let bound = digest(&["reconciliation-v1", &comparison, &route.route]);
@@ -240,7 +244,7 @@ async fn live_hybrid_investigation_uses_one_model_request_and_one_local_receiver
     let engine = RuntimeEngine::open(home.path()).await?;
     engine.submit(&task(), "run", binding).await?;
     let RunOutcome::AwaitingApproval { request } = engine
-        .drive(OWNER, "run", &*mode, &tools, verifier, &[pack::pack()])
+        .drive(OWNER, "run", &*mode, &tools, &verifier, &[pack::pack()])
         .await?
     else {
         anyhow::bail!("Investigation did not reach review")
@@ -250,7 +254,7 @@ async fn live_hybrid_investigation_uses_one_model_request_and_one_local_receiver
         .await?;
     assert!(matches!(
         engine
-            .drive(OWNER, "run", &*mode, &tools, verifier, &[pack::pack()])
+            .drive(OWNER, "run", &*mode, &tools, &verifier, &[pack::pack()])
             .await?,
         RunOutcome::Completed { .. }
     ));

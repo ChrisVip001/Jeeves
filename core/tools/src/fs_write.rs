@@ -1,7 +1,7 @@
 //! Write tools: `write_file` (whole-file write) and `edit` (one unique-match replacement; the
 //! tolerant matching tiers live in `edit_match`).
 //!
-//! **Off by default** (`JEEVES_WRITE=1` registers them; off, the model can't even see the names).
+//! **Off by default** (`runtime.write_enabled=1` registers them; off, the model can't even see the names).
 //! The trust boundary is `crate::roots` — the chosen workspace plus
 //! configured extra roots and system temporary directories in ordinary turns. There is no
 //! process sandbox here (the write happens in-process), so the containment check is the hard
@@ -43,18 +43,19 @@ const DIFF_CONTEXT: usize = 3;
 /// Cap on rendered hunk lines before it is truncated (with an honest note).
 const DIFF_MAX_LINES: usize = 40;
 
-/// The write policy fixed at startup (from `JEEVES_WRITE` / `JEEVES_APPROVAL`).
+/// The write policy fixed at startup (from `runtime.write_enabled` / `runtime.approval`).
 #[derive(Debug, Clone, Default)]
 pub struct WritePolicy {
-    /// `JEEVES_APPROVAL == "on-request"`: **every** write asks once before it lands.
+    /// `runtime.approval == "on-request"`: **every** write asks once before it lands.
     /// Writes are rare and consequential, and there is no allow table to match, so
     /// on-request means "ask each time". Default (`never`) = inside the roots, no asking.
     pub approval: bool,
-    /// Seconds to wait for a human answer (`JEEVES_APPROVAL_TIMEOUT`).
+    /// Seconds to wait for a human answer (`runtime.approval_timeout_secs`).
     pub approval_timeout_secs: i64,
-    /// Extra writable roots (`JEEVES_EXEC_WRITABLE_ROOTS` — shared with the exec sandbox:
+    /// Extra writable roots (`runtime.exec_writable_roots` — shared with the exec sandbox:
     /// one variable, one meaning — "where Jeeves may put bytes").
     pub extra_roots: Vec<PathBuf>,
+    pub writable_ceiling: Option<Vec<PathBuf>>,
     /// Directories a human answered "always"/"this session" to: writes inside them are not asked
     /// about again. The persisted ones (`settings.json` `write_allow_dirs`) are loaded into this
     /// same cell at startup, and a fresh yes is pushed here at once — an approval that only takes
@@ -81,7 +82,7 @@ fn covered_by_approval(policy: &WritePolicy, path: &Path) -> bool {
     dirs.iter().any(|dir| inside_workspace(path, dir).is_ok())
 }
 
-/// Ask once when `JEEVES_APPROVAL=on-request`. Silence, timeout, no broker — all refusals.
+/// Ask once when `runtime.approval=on-request`. Silence, timeout, no broker — all refusals.
 pub(crate) async fn pass_write_gate(
     tool: &str,
     path: &Path,
@@ -98,7 +99,7 @@ pub(crate) async fn pass_write_gate(
     }
     let Some(broker) = approval else {
         return Err(
-            "JEEVES_APPROVAL=on-request is set, so a write needs to ask you — but nobody can answer (only a prompt from the terminal or the cockpit has somebody to answer it), so this write did not happen."
+            "runtime.approval=on-request is set, so a write needs to ask you — but nobody can answer (only a prompt from the terminal or the cockpit has somebody to answer it), so this write did not happen."
                 .to_string(),
         );
     };
@@ -136,7 +137,8 @@ pub(crate) async fn admit(
     policy: &WritePolicy,
 ) -> Result<crate::write_target::WriteTarget> {
     let approval = ctx.approval.clone();
-    let mounts = crate::roots::file_mounts(ctx, &policy.extra_roots);
+    let mounts =
+        crate::roots::file_mounts(ctx, &policy.extra_roots, policy.writable_ceiling.as_deref());
     pass_write_gate(tool, path, shown, policy, &mounts, false, approval)
         .await
         .map_err(anyhow::Error::msg)
@@ -147,12 +149,12 @@ pub(crate) async fn admit(
 pub(crate) fn check_content(content: &str, what: &str) -> Result<()> {
     if content.contains('\0') {
         return Err(anyhow!(
-            "{what} contains a NUL byte (probably binary content) — write_file / edit only write text; for binary use run_command (needs JEEVES_EXEC=1)."
+            "{what} contains a NUL byte (probably binary content) — write_file / edit only write text; for binary use run_command (needs runtime.exec_enabled=1)."
         ));
     }
     if content.len() > MAX_WRITE_BYTES {
         return Err(anyhow!(
-            "{what} is {} bytes, over the {MAX_WRITE_BYTES} per-write limit. Split large files, or use run_command (needs JEEVES_EXEC=1).",
+            "{what} is {} bytes, over the {MAX_WRITE_BYTES} per-write limit. Split large files, or use run_command (needs runtime.exec_enabled=1).",
             content.len()
         ));
     }
@@ -256,7 +258,7 @@ fn write_summary(old: Option<&str>, new: &str) -> String {
     )
 }
 
-/// The `write_file` registered into the tool table. Only registered when `JEEVES_WRITE=1`.
+/// The `write_file` registered into the tool table. Only registered when `runtime.write_enabled=1`.
 pub fn write_file(policy: WritePolicy) -> Tool {
     let policy = Arc::new(policy);
     Tool {
@@ -309,7 +311,7 @@ pub fn write_file(policy: WritePolicy) -> Tool {
     }
 }
 
-/// The `edit` registered into the tool table. Only registered when `JEEVES_WRITE=1`.
+/// The `edit` registered into the tool table. Only registered when `runtime.write_enabled=1`.
 pub fn edit(policy: WritePolicy) -> Tool {
     let policy = Arc::new(policy);
     Tool {

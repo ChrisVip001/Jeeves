@@ -45,7 +45,12 @@ fn capture(
         .map_err(|error| error.to_string())?;
     let route = model.client.continuation_route(&model.model);
     let fingerprint = jeeves_kernel::workflow::digest(&[
-        "run-model-route-v1",
+        "run-model-route-v2",
+        host.settings()
+            .behavior
+            .as_ref()
+            .map_or("embedded", |b| b.revision.as_str()),
+        host.capability_revision(),
         &model.provider_id,
         &model.model,
         &model.small_model,

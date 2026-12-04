@@ -9,7 +9,7 @@ export type SettingsPatch = {
   consolidateEvery?: number | null;
   retrievalTopK?: number | null;
   /**
-   * Whole-table replacement of the allowlist (`JEEVES_EXEC_ALLOW`) — what "remember this command" writes.
+   * Whole-table replacement of the allowlist (`runtime.exec_allow`) — what "remember this command" writes.
    */
   execAllow?: Array<string> | null;
   /**
@@ -25,7 +25,7 @@ export type SettingsPatch = {
    */
   modelAutoSwitchToByok?: boolean | null;
   /**
-   * The three capability switches (`JEEVES_EXEC` / `JEEVES_WRITE` / `JEEVES_DELEGATE`). A saved value
+   * The three capability switches (`runtime.exec_enabled` / `runtime.write_enabled` / `runtime.delegate_enabled`). A saved value
    * overrides the environment, and takes effect on the next turn without a restart.
    */
   execEnabled?: boolean | null;

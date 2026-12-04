@@ -30,8 +30,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS_TESTS = ROOT / "products" / "engine-host" / "src" / "server" / "tool_composition_tests.rs"
-APP_SERVER = ROOT / "products" / "engine-host" / "src"
+TOOLS_TESTS = ROOT / "products" / "cli" / "engine-host" / "src" / "server" / "tool_composition_tests.rs"
+APP_SERVER = ROOT / "products" / "cli" / "engine-host" / "src"
 DOCS = (
     ROOT / "docs" / "internals" / "04-tools.md",
     ROOT / "docs" / "internals" / "04-tools.zh.md",
@@ -53,7 +53,7 @@ MIN_GATED = 5
 # Gated tools are registered with `register_exclusive` (write / exec / subagent: they must run
 # exclusively), always-on ones still use `register` — both spellings have to be recognised.
 GATED_RE = re.compile(
-    r"tools\.register(?:_exclusive)?\(\s*jeeves_tools::(?:[a-z_]+::)?([a-z_0-9]+)\s*\("
+    r"tools\.register(?:_exclusive)?\(\s*(?:jeeves_tools|crate)::(?:[a-z_]+::)?([a-z_0-9]+)\s*\("
 )
 # The inventory heading, one per language: "## Inventory: N always on + M gated" and
 # "## 清单：N 个常驻 + M 个门控".
@@ -106,6 +106,7 @@ def registered_names() -> set[str]:
     """Workbench registrations include the local file adapters supplied by the ReAct runtime."""
     paths = sorted((APP_SERVER / "server").glob("*.rs"))
     paths.append(ROOT / "core/runtime/src/tools.rs")
+    paths.extend((ROOT / "capabilities").glob("*/src/installation.rs"))
     text = "\n".join(path.read_text(encoding="utf-8") for path in paths)
     return set(GATED_RE.findall(text))
 

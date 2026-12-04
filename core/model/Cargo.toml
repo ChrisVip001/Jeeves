@@ -1,5 +1,5 @@
 [package]
-name = "jeeves-provider"
+name = "jeeves-model"
 version.workspace = true
 rust-version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 description = "Model access: several providers, one dialect, no framework."
 
 [lib]
-name = "jeeves_provider"
+name = "jeeves_model"
 path = "src/lib.rs"
 doctest = false
 

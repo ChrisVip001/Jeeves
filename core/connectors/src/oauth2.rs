@@ -172,7 +172,7 @@ pub fn load(home: &Path, connector: &str) -> Option<Token> {
     serde_json::from_str(&std::fs::read_to_string(token_path(home, connector)).ok()?).ok()
 }
 
-pub(crate) fn save(home: &Path, connector: &str, token: &Token) -> Result<()> {
+pub fn save(home: &Path, connector: &str, token: &Token) -> Result<()> {
     let path = token_path(home, connector);
     std::fs::create_dir_all(path.parent().expect("it has a parent"))?;
     std::fs::write(&path, serde_json::to_vec_pretty(token)?)?;

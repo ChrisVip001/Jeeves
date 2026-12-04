@@ -15,7 +15,7 @@ impl ResearchStore {
 
     pub async fn load(&self) -> sqlx::Result<Option<String>> {
         sqlx::query_scalar(
-            "SELECT state_json FROM research_run_evidence WHERE run_id=? AND task_id=?",
+            "SELECT state_json FROM deep_research_run_evidence WHERE run_id=? AND task_id=?",
         )
         .bind(&self.run)
         .bind(&self.task)
@@ -28,7 +28,7 @@ impl ResearchStore {
             .bind(&self.run).bind(&self.task).fetch_optional(&self.pool).await?;
         match parent {
             Some(id) => sqlx::query_scalar(
-                "SELECT state_json FROM research_run_evidence WHERE run_id=? AND task_id=?",
+                "SELECT state_json FROM deep_research_run_evidence WHERE run_id=? AND task_id=?",
             )
             .bind(id)
             .bind(&self.task)
@@ -40,7 +40,7 @@ impl ResearchStore {
     }
 
     pub async fn save(&self, state: &str) -> sqlx::Result<()> {
-        sqlx::query("INSERT INTO research_run_evidence(run_id,task_id,state_json) VALUES(?,?,?) ON CONFLICT(run_id) DO UPDATE SET state_json=excluded.state_json WHERE task_id=excluded.task_id")
+        sqlx::query("INSERT INTO deep_research_run_evidence(run_id,task_id,state_json) VALUES(?,?,?) ON CONFLICT(run_id) DO UPDATE SET state_json=excluded.state_json WHERE task_id=excluded.task_id")
             .bind(&self.run).bind(&self.task).bind(state).execute(&self.pool).await?;
         Ok(())
     }

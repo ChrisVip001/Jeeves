@@ -91,12 +91,12 @@ just desktop-open      # 已运行时回到原窗口
 | `grep` | 搜文件内容，返回 `path:line: 文本`；默认开 |
 | `find_symbol` / `repo_map` | 有界 FTS5 代码声明导航；默认开（[详情](docs/internals/04-tools.zh.md#文件读查找写补丁)） |
 | `fetch_url` | 抓取网页：优先 Parallel MCP 提取，本地 HTTP 兜底并校验公开目标 |
-| `job` | 本会话的后台作业持有工作区租约时仍可查看、等待、列出和停止（`action` = output / list / kill）；`JEEVES_EXEC=1` 才有 |
+| `job` | 本会话的后台作业持有工作区租约时仍可查看、等待、列出和停止（`action` = output / list / kill）；`runtime.exec_enabled=1` 才有 |
 | `todo_write` | 维护一张每轮重新注入的待办清单 |
-| `write_file` / `edit` | 写文本文件 / 一次唯一匹配替换（容忍行尾符、引号和行尾空格的差异）；`JEEVES_WRITE=1` 才开，与命令工具共用工作区和临时文件的写入边界 |
+| `write_file` / `edit` | 写文本文件 / 一次唯一匹配替换（容忍行尾符、引号和行尾空格的差异）；`runtime.write_enabled=1` 才开，与命令工具共用工作区和临时文件的写入边界 |
 | `apply_patch` | 按补丁跨文件修改，全中才落盘；与 `write_file` 同一范围与审批 |
-| `run_command` | `JEEVES_EXEC=1` 时开放带沙箱、放行表和 `pipefail` 的 Bash 命令，可配置[前台时限](docs/configuration.zh.md)，也可作为[最终验证](docs/internals/04-tools.zh.md#run_command) |
-| `delegate_task` | 把自成一体的活交给子代理；`JEEVES_DELEGATE=1` 才开 |
+| `run_command` | `runtime.exec_enabled=1` 时开放带沙箱、放行表和 `pipefail` 的 Bash 命令，可配置[前台时限](docs/configuration.zh.md)，也可作为[最终验证](docs/internals/04-tools.zh.md#run_command) |
+| `delegate_task` | 把自成一体的活交给子代理；`runtime.delegate_enabled=1` 才开 |
 | `browser_observe` / `browser_act` / `browser_batch` | 可选任务浏览器，单次确认、人工接管与有界多步动作；需要安装浏览器组件 |
 | `computer_observe` / `computer_act` | 在人为此任务选定的桌面窗口里观察与操作（[Mac 窗口控制](docs/operations.zh.md#mac-桌面应用)） |
 | `find_tools` | 按会话的[工具策略](docs/internals/04-tools.zh.md#延迟加载)发现已授权的工具 |
@@ -110,7 +110,7 @@ just desktop-open      # 已运行时回到原窗口
 
 Runtime 会按模型目录和上下文余量调整每次模型请求的输出额度。[内置默认模型](docs/configuration.zh.md#内置默认模型)
 
-内置 12 家 LLM 厂商预适配（`jeeves-provider`），含本地 Ollama。`<home>/models-catalog.json` 可补丁内置默认值或新增一家，`scripts/gen_catalog.py` 从 [models.dev](https://models.dev) 生成这些行（[docs/configuration.zh.md](docs/configuration.zh.md)）。终端里 `/model` 看已配好的套，`/model add ds deepseek deepseek-flash --env DEEPSEEK_API_KEY` 加一套，`/model use ds` 切过去，不用重启；Web 与桌面端偏好设置里有同样的模型菜单。每个模型 profile 显式指定凭据来源（[SECURITY.zh.md](SECURITY.zh.md)）。`JEEVES_OPS_HOST=0.0.0.0` 时启动强制要求 `JEEVES_OPS_TOKEN`（[docs/operations.zh.md](docs/operations.zh.md)）。
+内置 12 家 LLM 厂商预适配（`jeeves-model`），含本地 Ollama。`<home>/models-catalog.json` 可补丁内置默认值或新增一家，`scripts/gen_catalog.py` 从 [models.dev](https://models.dev) 生成这些行（[docs/configuration.zh.md](docs/configuration.zh.md)）。终端里 `/model` 看已配好的套，`/model add ds deepseek deepseek-flash --env DEEPSEEK_API_KEY` 加一套，`/model use ds` 切过去，不用重启；Web 与桌面端偏好设置里有同样的模型菜单。每个模型 profile 显式指定凭据来源（[SECURITY.zh.md](SECURITY.zh.md)）。`JEEVES_OPS_HOST=0.0.0.0` 时启动强制要求 `JEEVES_OPS_TOKEN`（[docs/operations.zh.md](docs/operations.zh.md)）。
 
 包含模型专属推理内容的工作会回到原模型端点续办。[备用模型与恢复](docs/configuration.zh.md#备用模型)
 

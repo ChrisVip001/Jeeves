@@ -1,6 +1,39 @@
 id = "personal-ops"
 version = "1"
+summary = "Reviewed delivery, connected accounts and schedules"
+
+[activation]
+commands = ["/personal_ops"]
+intents = ["mail", "schedule", "邮件", "日程", "飞书"]
+
 [provides]
+entry_tools = ["email_send", "email_read", "feishu_send", "calendar_list", "schedule_job", "list_schedules", "cancel_schedule"]
 tools = ["deliver_document", "read_document_receipt", "smtp_submit", "read_sent_copy", "post_message", "read_message"]
 workflows = ["workflows/reviewed-document.json", "workflows/email.json", "workflows/feishu.json"]
 verifiers = ["receiver-readback"]
+
+[provides.evals]
+deterministic = "evals/deterministic"
+
+[requires]
+tools = []
+permissions = ["external.approval"]
+
+[state]
+tables = [
+    "personal_ops_periodic_runs",
+    "personal_ops_responsibilities",
+    "personal_ops_responsibility_event_cursors",
+    "personal_ops_responsibility_event_positions",
+    "personal_ops_responsibility_event_samples",
+    "personal_ops_responsibility_predecessors",
+    "personal_ops_responsibility_reviews",
+    "personal_ops_responsibility_revisions",
+    "personal_ops_responsibility_runs",
+    "personal_ops_schedule_completions",
+    "personal_ops_schedule_jobs",
+    "personal_ops_schedule_skips",
+    "personal_ops_schedule_state",
+    "personal_ops_channel_incoming",
+    "personal_ops_channel_fragments",
+]

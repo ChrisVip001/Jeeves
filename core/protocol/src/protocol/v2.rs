@@ -922,7 +922,7 @@ pub struct TaskCreateParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub goal_draft: Option<String>,
-    /// Per-task round cap; absent = `JEEVES_GOAL_MAX_ROUNDS`.
+    /// Per-task round cap; absent = `runtime.goal_max_rounds`.
     #[serde(default)]
     pub max_rounds: Option<i32>,
     /// The model tier this task runs on (`fast` / `chat` / `reasoning`). Absent = decide per
@@ -1883,7 +1883,7 @@ pub struct InteractionStartParams {
     pub attachments: Option<Vec<TurnAttachment>>,
     /// Where the message came from when it is not a local view (a chat group). Absent = the
     /// owner at one of the Runtime's own views. A source whose sender is not in
-    /// `JEEVES_DISPATCHERS` gets an ordinary conversation without the `task` tool.
+    /// `runtime.dispatchers` gets an ordinary conversation without the `task` tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source: Option<InteractionSource>,
@@ -2472,7 +2472,7 @@ pub struct MemoryBackfillResponse {
 #[ts(rename_all = "camelCase", export_to = "v2/")]
 pub struct ModelProfileView {
     pub id: String,
-    /// The provider id in `jeeves-provider` terms.
+    /// The provider id in `jeeves-model` terms.
     pub provider: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,

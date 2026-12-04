@@ -14,7 +14,7 @@ impl EditChecks {
 
     pub async fn set(&self, task_id: &str, checks_json: &str) -> Result<()> {
         sqlx::query(
-            "INSERT INTO task_edit_checks (task_id, checks_json) VALUES (?, ?)
+            "INSERT INTO coding_edit_checks (task_id, checks_json) VALUES (?, ?)
              ON CONFLICT(task_id) DO UPDATE SET checks_json = excluded.checks_json",
         )
         .bind(task_id)
@@ -26,7 +26,7 @@ impl EditChecks {
 
     pub async fn get(&self, task_id: &str) -> Result<Option<String>> {
         Ok(
-            sqlx::query_scalar("SELECT checks_json FROM task_edit_checks WHERE task_id = ?")
+            sqlx::query_scalar("SELECT checks_json FROM coding_edit_checks WHERE task_id = ?")
                 .bind(task_id)
                 .fetch_optional(&self.pool)
                 .await?,

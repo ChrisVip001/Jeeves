@@ -135,3 +135,33 @@ fn an_empty_home_still_refuses_the_disk_root() {
     let roots = sandbox_roots(None, &paths(&[Path::new("/")]), Path::new(""));
     assert!(roots.workspaces.is_empty());
 }
+
+#[test]
+fn scoped_write_ceiling_intersects_the_session_and_excludes_shared_temp() {
+    use super::roots::{WriteAccess, bounded_mounts};
+    let (home, workspace) = dirs();
+    let subset = workspace.path().join("allowed");
+    std::fs::create_dir(&subset).unwrap();
+    let subset = subset.canonicalize().unwrap();
+    let roots = paths(&[workspace.path()]);
+    let mounts = bounded_mounts(
+        &roots,
+        Some(std::slice::from_ref(&subset)),
+        home.path(),
+        true,
+    );
+    assert_eq!(
+        mounts
+            .iter()
+            .filter(|m| m.access == WriteAccess::Workspace)
+            .map(|m| &m.path)
+            .collect::<Vec<_>>(),
+        vec![&subset]
+    );
+    assert!(mounts.iter().all(|m| m.access != WriteAccess::Temporary));
+    assert!(
+        bounded_mounts(&roots, Some(&[]), home.path(), true)
+            .iter()
+            .all(|m| m.access == WriteAccess::Protected)
+    );
+}

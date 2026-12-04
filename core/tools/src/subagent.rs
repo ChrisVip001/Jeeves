@@ -53,7 +53,7 @@ pub trait SubagentRunner: Send + Sync {
     ) -> BoxFut;
 }
 
-/// The `delegate_task` registered into the tool table. Only registered when `JEEVES_DELEGATE=1`
+/// The `delegate_task` registered into the tool table. Only registered when `runtime.delegate_enabled=1`
 /// — when off, the model cannot even see its name (same rule as `run_command`).
 pub fn delegate_task(runner: Arc<dyn SubagentRunner>) -> Tool {
     Tool {

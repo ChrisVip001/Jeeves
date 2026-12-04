@@ -12,6 +12,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+jeeves-connectors.workspace = true
 jeeves-harness.workspace = true
 jeeves-security.workspace = true
 jeeves-hooks.workspace = true
@@ -26,10 +27,10 @@ jeeves-kernel.workspace = true
 jeeves-loop.workspace = true
 jeeves-memory.workspace = true
 jeeves-protocol.workspace = true
-jeeves-provider.workspace = true
+jeeves-model.workspace = true
 jeeves-state.workspace = true
 jeeves-tools.workspace = true
-jeeves-verification.workspace = true
+jeeves-verify.workspace = true
 jeeves-workspace.workspace = true
 serde.workspace = true
 serde_json.workspace = true

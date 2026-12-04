@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
-use jeeves_provider::Resolved;
-use jeeves_provider::mock::Mock;
+use jeeves_model::Resolved;
+use jeeves_model::mock::Mock;
 
 use super::{clean, propose, wants_title};
 
 fn resolved(mock: Mock) -> Resolved {
     Resolved {
-        context_window: jeeves_provider::DEFAULT_CONTEXT_WINDOW,
+        context_window: jeeves_model::DEFAULT_CONTEXT_WINDOW,
         vision: false,
         provider_id: "mock".to_string(),
         client: Arc::new(mock),

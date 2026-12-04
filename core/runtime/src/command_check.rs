@@ -3,7 +3,7 @@
 //! outcome all come back as `Skipped`, never as a pass. Output is kept in the task workspace.
 
 use jeeves_tools::{ToolCtx, ToolRegistry, exec::ExecPolicy};
-use jeeves_verification::verify::{CommandFut, CommandOutcome, CommandRunner};
+use jeeves_verify::verify::{CommandFut, CommandOutcome, CommandRunner};
 use std::{path::PathBuf, sync::Arc};
 
 pub struct ExecRunner {

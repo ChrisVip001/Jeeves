@@ -86,8 +86,7 @@ pub fn verified_summary(
                 }
                 checked.insert(url.clone(), text);
             }
-            if !jeeves_verification::source_supports::contains_verbatim(&checked[url], &claim.quote)
-            {
+            if !jeeves_verify::source_supports::contains_verbatim(&checked[url], &claim.quote) {
                 return Err(format!(
                     "claim {} quote does not match {url}",
                     claim.claim_id

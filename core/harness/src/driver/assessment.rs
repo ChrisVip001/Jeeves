@@ -6,8 +6,8 @@ pub(super) async fn assess<H: RoundHost>(
     ctx: &TaskRounds<'_>,
     host: &mut H,
     full: &H::Output,
-    checks: &[jeeves_verification::verify::CheckResult],
-    observation: &jeeves_verification::observe::Observation,
+    checks: &[jeeves_verify::verify::CheckResult],
+    observation: &jeeves_verify::observe::Observation,
     progress: &mut Progress,
     round_no: i32,
 ) -> Action {
@@ -32,7 +32,7 @@ pub(super) async fn assess<H: RoundHost>(
         match ctx.ledger.current_task(id).await {
             Ok(Some(fresh)) => {
                 goal_condition = fresh.goal_condition.clone();
-                if let Err(over) = jeeves_verification::budget::budget_remaining(&fresh) {
+                if let Err(over) = jeeves_verify::budget::budget_remaining(&fresh) {
                     eprintln!("(jeeves) task {id} stopped on its budget: {over}");
                     if let Err(e) = ctx.ledger.record_budget_stop(id, &over).await {
                         eprintln!("(jeeves) budget event not recorded: {e}");
@@ -58,7 +58,7 @@ pub(super) async fn assess<H: RoundHost>(
         }
     }
 
-    if result.stop_reason == jeeves_provider::StopReason::UncertainEffect {
+    if result.stop_reason == jeeves_model::StopReason::UncertainEffect {
         return Action::Stop(
             TaskDecision::NeedsAttention(
                 "Tool outcome unknown; reconcile external state before continuing".into(),
@@ -140,8 +140,8 @@ pub(super) async fn assess<H: RoundHost>(
         Some("The turn reached its token budget")
     } else {
         match result.stop_reason {
-            jeeves_provider::StopReason::MaxTokens => Some("Model output reached its token limit"),
-            jeeves_provider::StopReason::EndTurn => None,
+            jeeves_model::StopReason::MaxTokens => Some("Model output reached its token limit"),
+            jeeves_model::StopReason::EndTurn => None,
             _ if task.is_some() => Some("Model stopped without a completed response"),
             _ => None,
         }
@@ -155,7 +155,7 @@ pub(super) async fn assess<H: RoundHost>(
 
     let worked = observation.steps.iter().any(|step| step.ok)
         || result.tool_calls.iter().any(|call| call.ok());
-    if let Some(reason) = jeeves_verification::verify::failure_summary(checks) {
+    if let Some(reason) = jeeves_verify::verify::failure_summary(checks) {
         let who = task_id.unwrap_or("(no task)");
         if progress.stalled(&reason, worked) {
             let reason = format!("No progress after {round_no} rounds: {reason}");

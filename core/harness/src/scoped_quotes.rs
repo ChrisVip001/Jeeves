@@ -1,10 +1,10 @@
 //! Pre-dispatch quotation verification for an owner-authorized local research delivery.
 use jeeves_loop::{CheckedResponse, ResponseCheck};
-use jeeves_provider::{
+use jeeves_model::{
     ContentBlock, CreateRequest, CreateResponse, Message, Resolved, StopReason, Usage,
 };
 use jeeves_tools::{ToolRegistry, source_scope::LocalSources};
-use jeeves_verification::source_supports::LocalFindings;
+use jeeves_verify::source_supports::LocalFindings;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, future::Future, pin::Pin};
 
@@ -96,7 +96,7 @@ impl<'a> QuoteCheck<'a> {
                     return Err("Quote repair did not return a complete text result".into());
                 }
                 let text = repaired.text();
-                let json = jeeves_provider::extract_json(&text)
+                let json = jeeves_model::extract_json(&text)
                     .ok_or("Quote repair did not return a JSON object")?;
                 let replacements = serde_json::from_str(&json)
                     .map_err(|e| format!("Invalid quote repair: {e}"))?;
@@ -126,8 +126,8 @@ impl<'a> QuoteCheck<'a> {
         let messages = vec![Message::user_text(
             json!({"failedQuotes": failures, "sources": sources}).to_string(),
         )];
-        let prompt_tokens = jeeves_provider::tokens::estimate_messages(&messages)
-            + jeeves_provider::tokens::estimate_text(REPAIR_SYSTEM);
+        let prompt_tokens = jeeves_model::tokens::estimate_messages(&messages)
+            + jeeves_model::tokens::estimate_text(REPAIR_SYSTEM);
         let available = self
             .context_window
             .min(remaining.unwrap_or(usize::MAX))
@@ -138,7 +138,7 @@ impl<'a> QuoteCheck<'a> {
         }
         Ok(CreateRequest {
             model: self.model.model.clone(),
-            reasoning: jeeves_provider::Reasoning::Direct,
+            reasoning: jeeves_model::Reasoning::Direct,
             cache_prefix: None,
             system: Some(REPAIR_SYSTEM.into()),
             messages,
@@ -186,8 +186,8 @@ impl<'a> QuoteCheck<'a> {
             json!({"userRequest":self.question,"findings":findings,"citations":indexed})
                 .to_string(),
         )];
-        let input = jeeves_provider::tokens::estimate_messages(&messages)
-            + jeeves_provider::tokens::estimate_text(COVERAGE_SYSTEM);
+        let input = jeeves_model::tokens::estimate_messages(&messages)
+            + jeeves_model::tokens::estimate_text(COVERAGE_SYSTEM);
         let spent = (usage.input_tokens.max(0) as usize)
             .saturating_add(usage.output_tokens.max(0) as usize);
         let output_tokens = self
@@ -205,7 +205,7 @@ impl<'a> QuoteCheck<'a> {
             .client
             .create(CreateRequest {
                 model: self.model.model.clone(),
-                reasoning: jeeves_provider::Reasoning::Direct,
+                reasoning: jeeves_model::Reasoning::Direct,
                 cache_prefix: None,
                 system: Some(COVERAGE_SYSTEM.into()),
                 messages,
@@ -232,7 +232,7 @@ impl<'a> QuoteCheck<'a> {
             );
             return None;
         }
-        let edits: Option<CoverageEdits> = jeeves_provider::extract_json(&response.text())
+        let edits: Option<CoverageEdits> = jeeves_model::extract_json(&response.text())
             .and_then(|json| serde_json::from_str(&json).ok());
         match edits.map(|edits| edits.apply(&original, &citations)) {
             Some(Ok(Some(revised))) => {

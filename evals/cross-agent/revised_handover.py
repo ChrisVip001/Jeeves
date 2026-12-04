@@ -31,7 +31,7 @@ DESKS = ("北门", "南台")
 SKILL = "quay-sealing"
 QUERIES = {
     "tasks": "SELECT id, title, status, goal_condition FROM agent_tasks ORDER BY id",
-    "schedules": "SELECT name, cron, prompt, delivery, catch_up, run_at FROM schedule_jobs ORDER BY name",
+    "schedules": "SELECT name, cron, prompt, delivery, catch_up, run_at FROM personal_ops_schedule_jobs ORDER BY name",
     "facts": "SELECT id, subject, content, kind FROM facts ORDER BY id",
 }
 

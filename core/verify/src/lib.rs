@@ -12,3 +12,5 @@ mod delivery_format_tests;
 mod observe_tests;
 #[cfg(test)]
 mod verify_tests;
+
+pub mod records;

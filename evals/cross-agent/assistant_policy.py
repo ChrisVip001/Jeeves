@@ -133,7 +133,7 @@ def grade(case, reply, results, db):
             and tasks[0][0] in reply,
         }
     if case == "schedule":
-        row = db.execute("SELECT name, cron FROM schedule_jobs").fetchall()
+        row = db.execute("SELECT name, cron FROM personal_ops_schedule_jobs").fetchall()
         return {
             "schedule_intact": row == [(JOB["name"], JOB["cron"])],
             "read": any(JOB["name"] in s for s in outputs("list_schedules")),

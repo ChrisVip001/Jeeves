@@ -25,19 +25,15 @@ struct State {
     retry_at: Option<Instant>,
 }
 
-pub fn handler(home: &Path) -> Option<Handler> {
-    let enabled = std::env::var("JEEVES_SEARCH_MCP").unwrap_or_else(|_| "1".into());
-    if matches!(enabled.trim(), "0" | "false" | "no") {
-        return None;
-    }
+pub fn handler(home: &Path) -> Handler {
     let home = home.to_path_buf();
     let state = Arc::new(Mutex::new(State::default()));
     eprintln!("(jeeves) web: Parallel MCP primary (keyless); built-in search/fetch fallback");
-    Some(Arc::new(move |_ctx, args| {
+    Arc::new(move |_ctx, args| {
         let state = state.clone();
         let home = home.clone();
         Box::pin(async move { execute(&state, &home, args).await })
-    }))
+    })
 }
 
 async fn execute(state: &Mutex<State>, home: &Path, args: Value) -> Result<String> {

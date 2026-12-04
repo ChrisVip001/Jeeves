@@ -24,7 +24,7 @@ pub async fn admit(pool: &SqlitePool, claim: Claim<'_>) -> Result<bool, sqlx::Er
     } = claim;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let changed = sqlx::query(
-        "UPDATE responsibilities SET next_due_ms=?,last_slot=? WHERE id=? AND revision=?
+        "UPDATE personal_ops_responsibilities SET next_due_ms=?,last_slot=? WHERE id=? AND revision=?
              AND status='active' AND expires_ms>? AND next_due_ms=?",
     )
     .bind(next)

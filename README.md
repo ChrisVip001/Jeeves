@@ -91,12 +91,12 @@ Tell Jeeves what you need in your own words — even if the request is still vag
 | `grep` | search file contents, returning `path:line: text`; on by default |
 | `find_symbol` / `repo_map` | bounded FTS5 code declaration navigation; on by default ([details](docs/internals/04-tools.md#files-read-find-write-patch)) |
 | `fetch_url` | fetch a page: Parallel MCP extraction first, local HTTP fallback with public-target validation |
-| `job` | read, wait for, list and stop this session's jobs while they hold the workspace lease (`action` = output / list / kill); needs `JEEVES_EXEC=1` |
+| `job` | read, wait for, list and stop this session's jobs while they hold the workspace lease (`action` = output / list / kill); needs `runtime.exec_enabled=1` |
 | `todo_write` | keep a per-session todo list, re-injected every turn |
-| `write_file` / `edit` | write a text file / one unique-match replacement (tolerates line-ending, quote and trailing-space drift); off unless `JEEVES_WRITE=1`, uses the shell’s workspace and temporary write boundaries |
+| `write_file` / `edit` | write a text file / one unique-match replacement (tolerates line-ending, quote and trailing-space drift); off unless `runtime.write_enabled=1`, uses the shell’s workspace and temporary write boundaries |
 | `apply_patch` | apply a patch across files, all or nothing; same boundary and approval as `write_file` |
-| `run_command` | sandboxed, allowlisted Bash commands with `pipefail` when `JEEVES_EXEC=1`, with a configurable [foreground deadline](docs/configuration.md) and [final verification](docs/internals/04-tools.md#run_command) |
-| `delegate_task` | hand self-contained jobs to subagents; off unless `JEEVES_DELEGATE=1` |
+| `run_command` | sandboxed, allowlisted Bash commands with `pipefail` when `runtime.exec_enabled=1`, with a configurable [foreground deadline](docs/configuration.md) and [final verification](docs/internals/04-tools.md#run_command) |
+| `delegate_task` | hand self-contained jobs to subagents; off unless `runtime.delegate_enabled=1` |
 | `browser_observe` / `browser_act` / `browser_batch` | optional task browser with once-only approval, human takeover and bounded multi-step actions; needs the browser components installed |
 | `computer_observe` / `computer_act` | observe and act in the desktop window a person selected for this task ([Mac window controls](docs/operations.md#mac-desktop-app)) |
 | `find_tools` | discover authorized tools for the session under its [tool policy](docs/internals/04-tools.md#deferred-loading) |
@@ -110,7 +110,7 @@ Tool failures return to the model as text; the loop never crashes on one.
 
 The Runtime sizes each model response from the catalog and its available context. [Built-in model defaults](docs/configuration.md#built-in-default-models)
 
-Twelve LLM providers are pre-adapted (`jeeves-provider`), including local Ollama. `<home>/models-catalog.json` patches built-in defaults or adds a provider, and `scripts/gen_catalog.py` generates rows from [models.dev](https://models.dev) ([docs/configuration.md](docs/configuration.md)). In the REPL, `/model` lists configured profiles, `/model add ds deepseek deepseek-flash --env DEEPSEEK_API_KEY` adds one and `/model use ds` switches without a restart; the Web and desktop preferences have the same model menu. Each profile identifies its credential source ([SECURITY.md](SECURITY.md)). `JEEVES_OPS_HOST=0.0.0.0` requires `JEEVES_OPS_TOKEN` at startup ([docs/operations.md](docs/operations.md)).
+Twelve LLM providers are pre-adapted (`jeeves-model`), including local Ollama. `<home>/models-catalog.json` patches built-in defaults or adds a provider, and `scripts/gen_catalog.py` generates rows from [models.dev](https://models.dev) ([docs/configuration.md](docs/configuration.md)). In the REPL, `/model` lists configured profiles, `/model add ds deepseek deepseek-flash --env DEEPSEEK_API_KEY` adds one and `/model use ds` switches without a restart; the Web and desktop preferences have the same model menu. Each profile identifies its credential source ([SECURITY.md](SECURITY.md)). `JEEVES_OPS_HOST=0.0.0.0` requires `JEEVES_OPS_TOKEN` at startup ([docs/operations.md](docs/operations.md)).
 
 Interrupted work with model-specific reasoning resumes on the original model endpoint. [Model fallback and recovery](docs/configuration.md#fallback-models)
 

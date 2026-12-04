@@ -16,7 +16,7 @@
 | 长任务基准 | `evals/long/tasks.jsonl` | 同一套装置，问自主任务能力有没有变好 | 从不 |
 | 跨 agent 基准 | `evals/cross-agent/` | 五个 agent 用同一个模型做同一批任务，由外部检查脚本判定 | 从不 |
 | Judge | `evals/judge/quality.jsonl` | 真实模型作答，裁判模型打 0-10 分 | 从不 |
-| 研究质量 | `evals/research/quality.jsonl` | 真实模型、未见过的材料；引文／审查／综合各自评分 | 从不 |
+| 研究质量 | `capabilities/deep-research/evals/quality/quality.jsonl` | 真实模型、未见过的材料；引文／审查／综合各自评分 | 从不 |
 | 冒烟 | `scripts/smoke*` | 真实进程、真实 stdio 与 HTTP | 发布闸门跑其中一部分 |
 | 覆盖率 | CI 中的 `cargo llvm-cov` | 行覆盖率下限 60% | 是 |
 
@@ -24,7 +24,7 @@
 
 ## 8.2 确定性 eval
 
-入口：`jeeves eval [path]`（默认 `evals/deterministic`；`just eval`）。实现：`products/cli/eval-driver/src/`（`scenario.rs`、`lib.rs`、`jsonl.rs`、`report.rs`）。
+入口：`jeeves eval [path]`（默认 `evals/deterministic`；`just eval`）。实现：`core/eval/src/` 和产品适配 `products/cli/eval-driver/src/lib.rs`。
 
 ### 用例格式
 
@@ -72,7 +72,7 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 
 ### 运行器
 
-每个用例：检查 `prereq`，建临时 home，写入 `files`，用占位 key 打开 server，再把 provider 换成包着 `Mock`（`jeeves-provider`）的记录包装器，它捕获每一次请求。每轮通过事件 sink 跑真实 `run_turn`；中断走 `interrupt_turn`，`apply_patch` 走真实的 `config/write`。套件每个用例打印一行，在 home 下写 `eval_report.json`、`eval_report_<suite>.json` 并追加 `eval_runs.jsonl`，以失败数作为退出码。报告写入失败只告警。
+每个用例：检查 `prereq`，建临时 home，写入 `files`，用占位 key 打开 server，再把 provider 换成包着 `Mock`（`jeeves-model`）的记录包装器，它捕获每一次请求。每轮通过事件 sink 跑真实 `run_turn`；中断走 `interrupt_turn`，`apply_patch` 走真实的 `config/write`。套件每个用例打印一行，在 home 下写 `eval_report.json`、`eval_report_<suite>.json` 并追加 `eval_runs.jsonl`，以失败数作为退出码。报告写入失败只告警。
 
 ### 写一个用例
 
@@ -80,7 +80,7 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 
 ## 8.3 回放 eval
 
-入口：`jeeves eval --replay [path]`（默认 `evals/replay`；`just eval-replay`）。实现：`products/cli/eval-driver/src/replay.rs`。
+入口：`jeeves eval --replay [path]`（默认 `evals/replay`；`just eval-replay`）。实现：`core/eval/src/replay.rs`。
 
 回放行含 `id`、`schemaVersion`、`recorded.turns[]`（`say`、`replies`、`approval`、`cwd`）与 `expect`，以及可选的 `settings`、`files`、`prereq`、`task`。它被转换成同一个 `Scenario`，因此 runner、断言与报告共用。加载器拒绝缺少 `schemaVersion` 的行，也拒绝 `expect.events` 为空的行。
 
@@ -131,7 +131,7 @@ Prompt 断言检查的是模型实际看到了什么：窗口、摘要、技能�
 
 ## 8.6 Research 质量评测
 
-入口：`jeeves research [path]`（默认 `evals/research`；`just eval-research`）。引文、审查与综合各自独立评分，使用的是未见过的新来源：
+入口：`jeeves research [path]`（默认 `capabilities/deep-research/evals/quality`；`just eval-research`）。引文、审查与综合各自独立评分，使用的是未见过的新来源：
 
 - **引文**——每个来源至少要出现该来源点名的一句逐字原文；模型引了同一来源的另一句原文也算命中。机器判定，不采信模型自报。
 - **审查**——独立回合必须返回可解析的 JSON verdict；传输或解码失败只扣这一维。

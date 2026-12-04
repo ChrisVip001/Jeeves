@@ -1,5 +1,29 @@
--- Clean-slate Jeeves Engine Architecture 2.0 initial schema.
+-- Current schema for a new Jeeves scope.
+-- owner runtime: action_grants, agent_definitions, agent_instances, agent_tasks, approval_push_attempts, connector_wait_cursor
+-- owner runtime: context_rollups, conversation_handoffs, device_grants, document_checkpoints, executor_control, job_completions
+-- owner runtime: jobs, pending_approvals, run_model_routes, run_round_accounts, session_context, session_permissions
+-- owner runtime: session_queue, sessions, strategy_control, task_amendments, task_artifacts, task_completions
+-- owner runtime: task_dependencies, task_dispatch, task_input_conditions, task_input_events, task_input_waits, task_job_wait_members
+-- owner runtime: task_job_waits, task_leases, task_pause_fences, task_plan_snapshots, task_review_bases, task_reviews
+-- owner runtime: task_runs, task_sources, trigger_executions, turn_checkpoints, wake_inbox, workbench_documents
+-- owner ledger: approval_log, authorization_decisions, channel_notices, chat_log, deliveries, external_actions
+-- owner ledger: interaction_receipts, ledger, ledger_turns, model_attempts, model_requests, receipts
+-- owner ledger: task_events, task_steps, task_verifications, tool_operations
+-- owner memory: episodes, episodes_fts, facts, facts_fts, memory_episode_contexts, memory_observations
+-- owner memory: memory_suppressions, memory_transient_assessments, memory_validity
 
+CREATE TABLE action_grants (
+    id TEXT PRIMARY KEY,
+    account TEXT NOT NULL,
+    resource TEXT NOT NULL,
+    action TEXT NOT NULL,
+    destination TEXT NOT NULL,
+    content_hash TEXT,
+    scope TEXT NOT NULL CHECK (scope IN ('once', 'session', 'day', 'always')),
+    expires_at INTEGER,
+    revoked_version INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
 
 CREATE TABLE agent_definitions (
     id                    TEXT PRIMARY KEY,
@@ -19,19 +43,6 @@ CREATE TABLE agent_instances (
     workspace_root TEXT,
     status         TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','paused','retired')),
     created_at     TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE action_grants (
-    id TEXT PRIMARY KEY,
-    account TEXT NOT NULL,
-    resource TEXT NOT NULL,
-    action TEXT NOT NULL,
-    destination TEXT NOT NULL,
-    content_hash TEXT,
-    scope TEXT NOT NULL CHECK (scope IN ('once', 'session', 'day', 'always')),
-    expires_at INTEGER,
-    revoked_version INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL
 );
 
 CREATE TABLE agent_tasks (
@@ -85,37 +96,15 @@ CREATE TABLE approval_push_attempts (
   expires_at INTEGER NOT NULL, PRIMARY KEY (grant_id,turn_id,request_id,version)
 );
 
-CREATE TABLE browser_downloads (
-    session_id TEXT NOT NULL,
-    download_id TEXT NOT NULL,
-    task_id TEXT NOT NULL REFERENCES agent_tasks(id),
-    name TEXT NOT NULL,
-    body BLOB,
-    PRIMARY KEY (session_id, download_id)
+CREATE TABLE authorization_decisions (
+    id INTEGER PRIMARY KEY,
+    subject TEXT NOT NULL,
+    run_id TEXT,
+    action TEXT NOT NULL,
+    resource_digest TEXT NOT NULL,
+    decision TEXT NOT NULL CHECK (decision IN ('allow', 'deny', 'approval')),
+    recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-
-CREATE TABLE browser_holds (
-    task_id TEXT PRIMARY KEY,
-    url TEXT NOT NULL,
-    title TEXT NOT NULL DEFAULT '',
-    origins_json TEXT NOT NULL DEFAULT '[]',
-    since TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE browser_sessions (
- id TEXT PRIMARY KEY NOT NULL,
- task_id TEXT NOT NULL UNIQUE REFERENCES agent_tasks(id),
- owner_session_id TEXT NOT NULL,
- generation INTEGER NOT NULL DEFAULT 1,
- status TEXT NOT NULL,
- origins_json TEXT NOT NULL,
- url TEXT NOT NULL,
- title TEXT NOT NULL DEFAULT '',
- observed_at TEXT,
- error TEXT,
- created_at TEXT NOT NULL DEFAULT (datetime('now')),
- updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-, profile_id TEXT, provider TEXT NOT NULL DEFAULT 'local');
 
 CREATE TABLE channel_notices (
     id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
@@ -141,6 +130,78 @@ CREATE TABLE chat_log (
     created_at   TEXT NOT NULL DEFAULT (datetime('now'))
 , consolidation_tries INTEGER NOT NULL DEFAULT 0, consolidation_next_at TEXT, task_id TEXT, consolidation_batch TEXT, consolidation_claimed_at TEXT, notice_key TEXT);
 
+CREATE TABLE "coding_edit_checks" (
+    task_id TEXT PRIMARY KEY,
+    checks_json TEXT NOT NULL
+);
+
+CREATE TABLE "coding_git_checkpoint_boundaries" (
+    task_id TEXT NOT NULL,
+    turn_id TEXT NOT NULL,
+    boundary_digest TEXT NOT NULL,
+    commit_sha TEXT NOT NULL,
+    PRIMARY KEY (task_id, turn_id, boundary_digest)
+);
+
+CREATE TABLE "coding_git_checkpoint_policies" (
+    task_id TEXT PRIMARY KEY,
+    paths_json TEXT NOT NULL
+);
+
+CREATE TABLE "computer_use_browser_downloads" (
+    session_id TEXT NOT NULL,
+    download_id TEXT NOT NULL,
+    task_id TEXT NOT NULL REFERENCES agent_tasks(id),
+    name TEXT NOT NULL,
+    body BLOB,
+    PRIMARY KEY (session_id, download_id)
+);
+
+CREATE TABLE "computer_use_browser_holds" (
+    task_id TEXT PRIMARY KEY,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    origins_json TEXT NOT NULL DEFAULT '[]',
+    since TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE "computer_use_browser_sessions" (
+ id TEXT PRIMARY KEY NOT NULL,
+ task_id TEXT NOT NULL UNIQUE REFERENCES agent_tasks(id),
+ owner_session_id TEXT NOT NULL,
+ generation INTEGER NOT NULL DEFAULT 1,
+ status TEXT NOT NULL,
+ origins_json TEXT NOT NULL,
+ url TEXT NOT NULL,
+ title TEXT NOT NULL DEFAULT '',
+ observed_at TEXT,
+ error TEXT,
+ created_at TEXT NOT NULL DEFAULT (datetime('now')),
+ updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+, profile_id TEXT, provider TEXT NOT NULL DEFAULT 'local');
+
+CREATE TABLE "computer_use_control_leases" (
+    lease_id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    owner_session_id TEXT,
+    device TEXT NOT NULL,
+    epoch INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    reason TEXT,
+    expires_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE "computer_use_desktop_model" (id INTEGER PRIMARY KEY CHECK(id=1), profile_id TEXT);
+
+CREATE TABLE "computer_use_desktop_receipts" (
+    id TEXT PRIMARY KEY NOT NULL,
+    task_id TEXT NOT NULL REFERENCES agent_tasks(id),
+    action TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('unknown','confirmed','rejected'))
+);
+
 CREATE TABLE connector_wait_cursor (
     condition_id TEXT PRIMARY KEY,
     account_digest TEXT NOT NULL,
@@ -155,19 +216,6 @@ CREATE TABLE context_rollups (
     updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE TABLE control_leases (
-    lease_id TEXT PRIMARY KEY,
-    task_id TEXT NOT NULL,
-    owner_session_id TEXT,
-    device TEXT NOT NULL,
-    epoch INTEGER NOT NULL,
-    status TEXT NOT NULL,
-    reason TEXT,
-    expires_at TEXT,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
 CREATE TABLE conversation_handoffs (
     task_id TEXT PRIMARY KEY REFERENCES agent_tasks(id),
     session_id TEXT NOT NULL,
@@ -179,14 +227,25 @@ CREATE TABLE conversation_handoffs (
     UNIQUE(session_id,message_id,instruction)
 );
 
-CREATE TABLE desktop_model (id INTEGER PRIMARY KEY CHECK(id=1), profile_id TEXT);
-INSERT INTO desktop_model VALUES (1, NULL);
+CREATE TABLE "deep_research_run_evidence" (
+    run_id TEXT PRIMARY KEY REFERENCES task_runs(id) ON DELETE CASCADE,
+    task_id TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+    state_json TEXT NOT NULL
+);
 
-CREATE TABLE desktop_receipts (
-    id TEXT PRIMARY KEY NOT NULL,
-    task_id TEXT NOT NULL REFERENCES agent_tasks(id),
-    action TEXT NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('unknown','confirmed','rejected'))
+CREATE TABLE deliveries (
+    id              TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+    target_kind     TEXT NOT NULL,
+    target_address  TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    task_id         TEXT REFERENCES agent_tasks(id),
+    run_id          TEXT REFERENCES task_runs(id),
+    payload_json    TEXT NOT NULL CHECK(json_valid(payload_json)),
+    state           TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','sending','delivered','failed')),
+    remote_id       TEXT,
+    error           TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    delivered_at    TEXT
 );
 
 CREATE TABLE device_grants (
@@ -198,12 +257,19 @@ CREATE TABLE device_grants (
     last_sequence INTEGER NOT NULL DEFAULT 0
 , push_sequence INTEGER);
 
+CREATE TABLE document_checkpoints (
+    id TEXT PRIMARY KEY,
+    revision INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    checkpoint TEXT NOT NULL
+);
+
 CREATE TABLE episodes (
     id          INTEGER PRIMARY KEY,
     happened_at TEXT NOT NULL,         -- ISO 8601 日期
     summary     TEXT NOT NULL,
     created_at  TEXT NOT NULL DEFAULT (datetime('now'))
-);
+, layer TEXT NOT NULL DEFAULT 'personal' CHECK(layer IN ('personal','tenant')));
 
 CREATE VIRTUAL TABLE episodes_fts USING fts5(
     summary, content='episodes', content_rowid='id', tokenize='trigram'
@@ -214,7 +280,16 @@ CREATE TABLE executor_control (
     stopped BOOLEAN NOT NULL,
     generation INTEGER NOT NULL CHECK (generation BETWEEN 0 AND 2147483647)
 );
-INSERT INTO executor_control VALUES (1, FALSE, 0);
+
+CREATE TABLE "external_actions" (
+    id TEXT PRIMARY KEY,
+    task_id TEXT REFERENCES agent_tasks(id) ON DELETE CASCADE,
+    session_id TEXT,
+    account TEXT NOT NULL,
+    envelope TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('queued','started','confirmed','rejected','unknown','draft','unapproved')), workflow_revision TEXT, workflow_cursor TEXT, provider_evidence TEXT, receiver_reference TEXT,
+    CHECK ((task_id IS NULL) <> (session_id IS NULL))
+);
 
 CREATE TABLE facts (
     id         INTEGER PRIMARY KEY,
@@ -222,7 +297,7 @@ CREATE TABLE facts (
     content    TEXT NOT NULL,          -- 事实本身
     source     TEXT NOT NULL DEFAULT 'user',  -- 'user' 直接告诉它 / 'consolidation' 提炼
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
-, embedding TEXT, kind TEXT NOT NULL DEFAULT 'fact', page_path TEXT, digest TEXT, last_confirmed_at TEXT, confirm_count INTEGER NOT NULL DEFAULT 0);
+, embedding TEXT, kind TEXT NOT NULL DEFAULT 'fact', page_path TEXT, digest TEXT, last_confirmed_at TEXT, confirm_count INTEGER NOT NULL DEFAULT 0, layer TEXT NOT NULL DEFAULT 'personal' CHECK(layer IN ('personal','tenant')));
 
 CREATE VIRTUAL TABLE facts_fts USING fts5(
     subject, content, content='facts', content_rowid='id', tokenize='trigram'
@@ -280,16 +355,6 @@ CREATE TABLE ledger_turns (
     consolidation_tries   INTEGER NOT NULL DEFAULT 0,
     consolidation_next_at TEXT,
     PRIMARY KEY (session_id, turn_id)
-);
-
-CREATE TABLE "mail_actions" (
-    id TEXT PRIMARY KEY,
-    task_id TEXT REFERENCES agent_tasks(id) ON DELETE CASCADE,
-    session_id TEXT,
-    account TEXT NOT NULL,
-    envelope TEXT NOT NULL,
-    state TEXT NOT NULL CHECK(state IN ('queued','started','confirmed','rejected','unknown','draft','unapproved')),
-    CHECK ((task_id IS NULL) <> (session_id IS NULL))
 );
 
 CREATE TABLE memory_episode_contexts (
@@ -375,8 +440,25 @@ CREATE TABLE pending_approvals (
     PRIMARY KEY (turn_id, request_id)
 );
 
-CREATE TABLE "periodic_runs" (
-    wake_key TEXT PRIMARY KEY REFERENCES responsibility_runs(wake_key),
+CREATE TABLE "personal_ops_channel_fragments" (
+    account TEXT NOT NULL,
+    id TEXT NOT NULL,
+    seq INTEGER NOT NULL CHECK (seq >= 0),
+    body BLOB NOT NULL,
+    PRIMARY KEY(account,id,seq),
+    FOREIGN KEY(account,id) REFERENCES personal_ops_channel_incoming(account,id)
+);
+
+CREATE TABLE "personal_ops_channel_incoming" (
+    account TEXT NOT NULL,
+    id TEXT NOT NULL,
+    parts INTEGER NOT NULL CHECK (parts > 0),
+    done INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(account,id)
+);
+
+CREATE TABLE "personal_ops_periodic_runs" (
+    wake_key TEXT PRIMARY KEY REFERENCES personal_ops_responsibility_runs(wake_key),
     input TEXT NOT NULL,
     deadline_ms INTEGER NOT NULL,
     revision INTEGER NOT NULL DEFAULT 0,
@@ -385,24 +467,7 @@ CREATE TABLE "periodic_runs" (
     CHECK (delivery_kind IN ('draft','chat','feishu')), chat_message_id INTEGER, generate_report INTEGER NOT NULL DEFAULT 0
     CHECK(generate_report IN (0,1)));
 
-CREATE TABLE receipts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    task_id TEXT NOT NULL,
-    run_id TEXT,
-    kind TEXT NOT NULL,
-    ref TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('claimed', 'confirmed', 'failed')),
-    evidence_path TEXT,
-    observed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-);
-
-CREATE TABLE research_run_evidence (
-    run_id TEXT PRIMARY KEY REFERENCES task_runs(id) ON DELETE CASCADE,
-    task_id TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
-    state_json TEXT NOT NULL
-);
-
-CREATE TABLE responsibilities (
+CREATE TABLE "personal_ops_responsibilities" (
     id TEXT PRIMARY KEY NOT NULL,
     purpose TEXT NOT NULL,
     sources_json TEXT NOT NULL,
@@ -414,14 +479,14 @@ CREATE TABLE responsibilities (
     last_slot INTEGER
 , revision INTEGER NOT NULL DEFAULT 1 CHECK(revision BETWEEN 1 AND 2147483647), digest_json TEXT, research_task_id TEXT, feishu_recipient TEXT CHECK ((research_task_id IS NULL) = (feishu_recipient IS NULL)), clock_owner TEXT NOT NULL DEFAULT 'cron', plan_json TEXT CHECK(plan_json IS NULL OR json_valid(plan_json)), next_due_ms INTEGER, migration_note TEXT, declaration_zone TEXT);
 
-CREATE TABLE responsibility_event_cursors (
+CREATE TABLE "personal_ops_responsibility_event_cursors" (
     source TEXT NOT NULL,
     event_type TEXT NOT NULL,
     cursor TEXT NOT NULL,
     PRIMARY KEY(source,event_type)
 );
 
-CREATE TABLE responsibility_event_positions (
+CREATE TABLE "personal_ops_responsibility_event_positions" (
     source TEXT NOT NULL,
     event_type TEXT NOT NULL,
     event_id TEXT NOT NULL,
@@ -430,7 +495,7 @@ CREATE TABLE responsibility_event_positions (
     PRIMARY KEY(source,event_type,event_id)
 );
 
-CREATE TABLE responsibility_event_samples (
+CREATE TABLE "personal_ops_responsibility_event_samples" (
     source TEXT NOT NULL,
     event_type TEXT NOT NULL,
     fields TEXT NOT NULL CHECK(json_valid(fields)),
@@ -438,12 +503,12 @@ CREATE TABLE responsibility_event_samples (
     PRIMARY KEY(source,event_type)
 );
 
-CREATE TABLE responsibility_predecessors (
+CREATE TABLE "personal_ops_responsibility_predecessors" (
     task_id TEXT PRIMARY KEY REFERENCES agent_tasks(id),
-    responsibility_id TEXT NOT NULL REFERENCES responsibilities(id)
+    responsibility_id TEXT NOT NULL REFERENCES personal_ops_responsibilities(id)
 );
 
-CREATE TABLE responsibility_reviews (
+CREATE TABLE "personal_ops_responsibility_reviews" (
     id TEXT PRIMARY KEY,
     duty_id TEXT NOT NULL,
     expected_revision INTEGER NOT NULL,
@@ -454,16 +519,16 @@ CREATE TABLE responsibility_reviews (
     state TEXT NOT NULL CHECK(state IN ('pending','accepted','superseded','dismissed'))
 );
 
-CREATE TABLE responsibility_revisions (
-    responsibility_id TEXT NOT NULL REFERENCES responsibilities(id),
+CREATE TABLE "personal_ops_responsibility_revisions" (
+    responsibility_id TEXT NOT NULL REFERENCES personal_ops_responsibilities(id),
     revision INTEGER NOT NULL,
     definition TEXT NOT NULL,
     PRIMARY KEY(responsibility_id,revision)
 );
 
-CREATE TABLE "responsibility_runs" (
+CREATE TABLE "personal_ops_responsibility_runs" (
     wake_key TEXT PRIMARY KEY REFERENCES wake_inbox(source_key),
-    responsibility_id TEXT NOT NULL REFERENCES responsibilities(id),
+    responsibility_id TEXT NOT NULL REFERENCES personal_ops_responsibilities(id),
     status TEXT NOT NULL CHECK(status IN ('preparing','draft','awaiting','sending','confirmed','review','denied')),
     body TEXT,
     detail TEXT NOT NULL DEFAULT '',
@@ -471,23 +536,7 @@ CREATE TABLE "responsibility_runs" (
     wall_ms INTEGER NOT NULL DEFAULT 0
 , lease_until_ms INTEGER, progress_ms INTEGER, outcome TEXT);
 
-CREATE TABLE run_model_routes (
-    run_id TEXT PRIMARY KEY REFERENCES task_runs(id),
-    binding TEXT CHECK(binding IS NULL OR json_valid(binding))
-);
-
-CREATE TABLE run_round_accounts (
-    run_id TEXT NOT NULL REFERENCES task_runs(id) ON DELETE CASCADE,
-    round_id TEXT NOT NULL,
-    tokens_in INTEGER NOT NULL DEFAULT 0,
-    tokens_out INTEGER NOT NULL DEFAULT 0,
-    tools_ok INTEGER NOT NULL DEFAULT 0,
-    tools_failed INTEGER NOT NULL DEFAULT 0,
-    wall_ms INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (run_id, round_id)
-);
-
-CREATE TABLE schedule_completions (
+CREATE TABLE "personal_ops_schedule_completions" (
     name TEXT NOT NULL,
     minute TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('produced','empty','needs_attention','reviewed')),
@@ -504,7 +553,7 @@ CREATE TABLE schedule_completions (
     PRIMARY KEY(name,minute)
 );
 
-CREATE TABLE schedule_jobs (
+CREATE TABLE "personal_ops_schedule_jobs" (
     name TEXT PRIMARY KEY,
     cron TEXT NOT NULL,
     prompt TEXT NOT NULL,
@@ -513,14 +562,14 @@ CREATE TABLE schedule_jobs (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 , run_at TEXT);
 
-CREATE TABLE schedule_skips (
+CREATE TABLE "personal_ops_schedule_skips" (
     name TEXT NOT NULL,
     minute TEXT NOT NULL,
     reason TEXT NOT NULL,
     PRIMARY KEY(name,minute,reason)
 );
 
-CREATE TABLE schedule_state (
+CREATE TABLE "personal_ops_schedule_state" (
     name TEXT PRIMARY KEY,
     last_fired_minute TEXT,
     claimed_minute TEXT,
@@ -529,6 +578,33 @@ CREATE TABLE schedule_state (
     -- outbox（默认，写文件）| notify（文件 + 通知器）| quiet（只落盘日志）。
     delivery TEXT NOT NULL DEFAULT 'outbox',
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+CREATE TABLE receipts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT NOT NULL,
+    run_id TEXT,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('claimed', 'confirmed', 'failed')),
+    evidence_path TEXT,
+    observed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE run_model_routes (
+    run_id TEXT PRIMARY KEY REFERENCES task_runs(id),
+    binding TEXT CHECK(binding IS NULL OR json_valid(binding))
+);
+
+CREATE TABLE run_round_accounts (
+    run_id TEXT NOT NULL REFERENCES task_runs(id) ON DELETE CASCADE,
+    round_id TEXT NOT NULL,
+    tokens_in INTEGER NOT NULL DEFAULT 0,
+    tokens_out INTEGER NOT NULL DEFAULT 0,
+    tools_ok INTEGER NOT NULL DEFAULT 0,
+    tools_failed INTEGER NOT NULL DEFAULT 0,
+    wall_ms INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (run_id, round_id)
 );
 
 CREATE TABLE session_context (
@@ -560,6 +636,12 @@ CREATE TABLE sessions (
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     last_at    TEXT
 );
+
+CREATE TABLE strategy_control (
+    run_id TEXT PRIMARY KEY REFERENCES task_runs(id) ON DELETE CASCADE,
+    binding TEXT NOT NULL,
+    gate TEXT NOT NULL DEFAULT 'null'
+, admitted_ms INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE task_amendments (
     task_id TEXT NOT NULL REFERENCES agent_tasks(id),
@@ -616,11 +698,6 @@ CREATE TABLE task_dispatch (
     finished_at TEXT
 , attachments_json TEXT NOT NULL DEFAULT '[]', origin_message_id TEXT, research_parent_run TEXT REFERENCES task_runs(id));
 
-CREATE TABLE task_edit_checks (
-    task_id TEXT PRIMARY KEY,
-    checks_json TEXT NOT NULL
-);
-
 CREATE TABLE task_events (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id  TEXT NOT NULL,
@@ -629,19 +706,6 @@ CREATE TABLE task_events (
     kind     TEXT NOT NULL,
     detail   TEXT,
     at       TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE task_git_checkpoint_boundaries (
-    task_id TEXT NOT NULL,
-    turn_id TEXT NOT NULL,
-    boundary_digest TEXT NOT NULL,
-    commit_sha TEXT NOT NULL,
-    PRIMARY KEY (task_id, turn_id, boundary_digest)
-);
-
-CREATE TABLE task_git_checkpoint_policies (
-    task_id TEXT PRIMARY KEY,
-    paths_json TEXT NOT NULL
 );
 
 CREATE TABLE task_input_conditions (
@@ -795,7 +859,7 @@ CREATE TABLE tool_operations (
     output_digest TEXT,
     evidence TEXT,
     started_at TEXT NOT NULL DEFAULT (datetime('now')),
-    settled_at TEXT, output_preview TEXT, tool_use_id TEXT NOT NULL DEFAULT '',
+    settled_at TEXT, output_preview TEXT, tool_use_id TEXT NOT NULL DEFAULT '', strategy_observation TEXT,
     UNIQUE(turn_id,round_id,execution_key)
 );
 
@@ -841,24 +905,13 @@ CREATE TABLE workbench_documents (
     closed INTEGER NOT NULL DEFAULT 0 CHECK(closed IN (0,1))
 );
 
-CREATE TABLE deliveries (
-    id              TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-    target_kind     TEXT NOT NULL,
-    target_address  TEXT NOT NULL,
-    idempotency_key TEXT NOT NULL UNIQUE,
-    task_id         TEXT REFERENCES agent_tasks(id),
-    run_id          TEXT REFERENCES task_runs(id),
-    payload_json    TEXT NOT NULL CHECK(json_valid(payload_json)),
-    state           TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','sending','delivered','failed')),
-    remote_id       TEXT,
-    error           TEXT,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
-    delivered_at    TEXT
-);
+CREATE INDEX agent_tasks_current_turn ON agent_tasks(current_turn_id) WHERE current_turn_id IS NOT NULL;
 
 CREATE INDEX approval_push_expiry ON approval_push_attempts(expires_at);
 
-CREATE INDEX browser_owner ON browser_sessions(owner_session_id);
+CREATE INDEX authorization_run ON authorization_decisions(run_id, id);
+
+CREATE INDEX browser_owner ON "computer_use_browser_sessions"(owner_session_id);
 
 CREATE INDEX chat_log_consolidated_idx ON chat_log (consolidated);
 
@@ -871,12 +924,13 @@ CREATE INDEX chat_log_task_idx ON chat_log (task_id);
 CREATE UNIQUE INDEX chat_task_notice ON chat_log(session_id,source,task_id,notice_key)
 WHERE notice_key IS NOT NULL;
 
-CREATE INDEX desktop_task_receipts ON desktop_receipts(task_id);
+CREATE INDEX desktop_task_receipts ON "computer_use_desktop_receipts"(task_id);
 
-CREATE UNIQUE INDEX facts_subject_content_unique
-    ON facts (subject, lower(trim(content)));
+CREATE UNIQUE INDEX facts_subject_content_unique ON facts(layer, subject, lower(trim(content)));
 
 CREATE INDEX idx_action_grants_lookup ON action_grants(account, resource, action);
+
+CREATE INDEX idx_agent_instances_def ON agent_instances(definition_id, status);
 
 CREATE INDEX idx_agent_tasks_session_created ON agent_tasks(session_id, created_at DESC);
 
@@ -884,9 +938,13 @@ CREATE INDEX idx_agent_tasks_status ON agent_tasks(status, created_at ASC);
 
 CREATE INDEX idx_approval_log_turn ON approval_log(turn_id, decided_at DESC);
 
-CREATE INDEX idx_control_leases_owner ON control_leases(owner_session_id);
+CREATE INDEX idx_control_leases_owner ON "computer_use_control_leases"(owner_session_id);
 
-CREATE INDEX idx_control_leases_task ON control_leases(task_id);
+CREATE INDEX idx_control_leases_task ON "computer_use_control_leases"(task_id);
+
+CREATE INDEX idx_deliveries_pending ON deliveries(state, created_at) WHERE state IN ('pending','sending');
+
+CREATE INDEX idx_deliveries_task ON deliveries(task_id, created_at DESC);
 
 CREATE INDEX idx_jobs_owner_started ON jobs(owner, started_at DESC);
 
@@ -927,10 +985,10 @@ CREATE INDEX ledger_turn_idx ON ledger (session_id, turn_id, seq);
 
 CREATE INDEX ledger_turns_pending ON ledger_turns (consolidated, at);
 
-CREATE INDEX mail_actions_open_session ON mail_actions(session_id,account)
+CREATE INDEX mail_actions_open_session ON "external_actions"(session_id,account)
     WHERE state IN ('queued','started','unknown') AND session_id IS NOT NULL;
 
-CREATE INDEX mail_actions_task ON mail_actions(task_id);
+CREATE INDEX mail_actions_task ON "external_actions"(task_id);
 
 CREATE INDEX model_attempts_request ON model_attempts(request_id,id);
 
@@ -940,30 +998,32 @@ CREATE INDEX model_requests_owner ON model_requests(run_id,round_id);
 
 CREATE INDEX model_requests_pending ON model_requests(task_id) WHERE charged=0 AND input_tokens IS NOT NULL;
 
+CREATE INDEX pending_channel_incoming ON "personal_ops_channel_incoming"(account,id) WHERE done=0;
+
 CREATE INDEX pending_channel_notices ON channel_notices(account_id) WHERE claimed_at IS NULL;
 
-CREATE INDEX research_evidence_by_task ON research_run_evidence(task_id);
+CREATE INDEX research_evidence_by_task ON "deep_research_run_evidence"(task_id);
 
-CREATE INDEX responsibilities_expiry ON responsibilities(expires_ms) WHERE status != 'expired';
+CREATE INDEX responsibilities_expiry ON "personal_ops_responsibilities"(expires_ms) WHERE status != 'expired';
 
-CREATE INDEX responsibility_clock ON responsibilities(clock_owner,status);
+CREATE INDEX responsibility_clock ON "personal_ops_responsibilities"(clock_owner,status);
 
-CREATE INDEX responsibility_due ON responsibilities(next_due_ms) WHERE status='active';
+CREATE INDEX responsibility_due ON "personal_ops_responsibilities"(next_due_ms) WHERE status='active';
 
-CREATE UNIQUE INDEX responsibility_event_position_cursor ON responsibility_event_positions(source,event_type,cursor);
+CREATE UNIQUE INDEX responsibility_event_position_cursor ON "personal_ops_responsibility_event_positions"(source,event_type,cursor);
 
-CREATE INDEX responsibility_event_subscribers ON responsibilities(
+CREATE INDEX responsibility_event_subscribers ON "personal_ops_responsibilities"(
     json_extract(plan_json,'$.trigger.source'), json_extract(plan_json,'$.trigger.eventType')
 ) WHERE status='active' AND json_extract(plan_json,'$.trigger.kind')='event';
 
 CREATE INDEX responsibility_model_requests ON model_requests(created_at) WHERE purpose='responsibility';
 
-CREATE INDEX responsibility_reviews_pending ON responsibility_reviews(duty_id) WHERE state='pending';
+CREATE INDEX responsibility_reviews_pending ON "personal_ops_responsibility_reviews"(duty_id) WHERE state='pending';
 
-CREATE INDEX responsibility_run_live ON responsibility_runs(responsibility_id, lease_until_ms)
+CREATE INDEX responsibility_run_live ON "personal_ops_responsibility_runs"(responsibility_id, lease_until_ms)
     WHERE status IN ('preparing','awaiting','sending');
 
-CREATE INDEX schedule_completions_pending ON schedule_completions(notify_requested,enqueued_at);
+CREATE INDEX schedule_completions_pending ON "personal_ops_schedule_completions"(notify_requested,enqueued_at);
 
 CREATE INDEX session_queue_fifo ON session_queue (session_id, id);
 
@@ -987,19 +1047,15 @@ CREATE INDEX task_input_waits_pending ON task_input_waits(state,created_at);
 
 CREATE INDEX task_verifications_latest ON task_verifications(task_id,run_id,measured_at);
 
+CREATE INDEX tool_operations_run ON tool_operations(run_id, status);
+
 CREATE INDEX tool_operations_task ON tool_operations(task_id,started_at);
 
 CREATE INDEX tool_operations_wire ON tool_operations(turn_id,round_id,tool_use_id,status);
 
 CREATE INDEX trigger_execution_queue ON trigger_executions(kind,phase,lease_until);
 
-CREATE INDEX weekly_reports_by_duty ON "responsibility_runs"(responsibility_id);
-
-CREATE INDEX idx_deliveries_task ON deliveries(task_id, created_at DESC);
-
-CREATE INDEX idx_deliveries_pending ON deliveries(state, created_at) WHERE state IN ('pending','sending');
-
-CREATE INDEX idx_agent_instances_def ON agent_instances(definition_id, status);
+CREATE INDEX weekly_reports_by_duty ON "personal_ops_responsibility_runs"(responsibility_id);
 
 CREATE VIEW active_document_runs AS
 SELECT r.id,r.task_id,r.turn_id FROM task_runs r
@@ -1013,10 +1069,10 @@ AND (v.valid_until IS NULL OR julianday(v.valid_until)>julianday('now'))
 /* active_facts(id,subject,content,source,created_at,embedding,kind,page_path,digest,last_confirmed_at,confirm_count) */;
 
 CREATE VIEW authorized_periodic_runs AS
-SELECT p.wake_key FROM periodic_runs p
+SELECT p.wake_key FROM personal_ops_periodic_runs p
 JOIN wake_inbox w ON w.source_key=p.wake_key
-JOIN responsibility_runs a ON a.wake_key=w.source_key
-JOIN responsibilities r ON r.id=a.responsibility_id
+JOIN personal_ops_responsibility_runs a ON a.wake_key=w.source_key
+JOIN personal_ops_responsibilities r ON r.id=a.responsibility_id
 WHERE a.status='preparing' AND w.state='pending' AND r.status='active'
 AND r.revision=w.responsibility_revision
 AND min(p.deadline_ms,r.expires_ms)>unixepoch('subsec')*1000;
@@ -1042,7 +1098,7 @@ WHERE d.state='pending' AND t.status='pending'
   AND NOT EXISTS (SELECT 1 FROM pending_task_dependencies w WHERE w.task_id=t.id);
 
 CREATE VIEW received_periodic_runs AS
-SELECT p.wake_key FROM periodic_runs p JOIN responsibility_runs r USING(wake_key)
+SELECT p.wake_key FROM personal_ops_periodic_runs p JOIN personal_ops_responsibility_runs r USING(wake_key)
 WHERE r.status IN ('draft','confirmed') AND
     CASE WHEN json_valid(p.checkpoint)
         THEN json_type(p.checkpoint,'$.phase.Delivered.id')='text'
@@ -1053,15 +1109,15 @@ WHERE r.status IN ('draft','confirmed') AND
     END;
 
 CREATE VIEW research_evidence AS
-SELECT e.task_id, e.state_json FROM research_run_evidence e
-WHERE e.rowid = (SELECT MAX(r.rowid) FROM research_run_evidence r WHERE r.task_id = e.task_id);
+SELECT e.task_id, e.state_json FROM deep_research_run_evidence e
+WHERE e.rowid = (SELECT MAX(r.rowid) FROM deep_research_run_evidence r WHERE r.task_id = e.task_id);
 
 CREATE VIEW responsibility_snapshots AS
 SELECT id,revision,json_object(
     'purpose',purpose,'sources',json(sources_json),'cron',cron,'expiresMs',expires_ms,
     'budget',json(budget_json),'researchTaskId',research_task_id,'feishuRecipient',feishu_recipient,
     'digest',json(digest_json),'status',status,'plan',json(plan_json),'migrationNote',migration_note
-) AS definition FROM responsibilities;
+) AS definition FROM personal_ops_responsibilities;
 
 CREATE VIEW unreviewed_task_usage AS
 SELECT r.task_id, a.id AS attempt_id
@@ -1201,12 +1257,12 @@ BEGIN
     FROM task_sources s WHERE s.task_id=NEW.id AND s.channel='lark' AND length(s.account_id)>0;
 END;
 
-CREATE TRIGGER record_responsibility_creation AFTER INSERT ON responsibilities BEGIN
-    INSERT INTO responsibility_revisions SELECT * FROM responsibility_snapshots WHERE id=NEW.id;
+CREATE TRIGGER record_responsibility_creation AFTER INSERT ON "personal_ops_responsibilities" BEGIN
+    INSERT INTO personal_ops_responsibility_revisions SELECT * FROM responsibility_snapshots WHERE id=NEW.id;
 END;
 
-CREATE TRIGGER record_responsibility_revision AFTER UPDATE OF revision ON responsibilities BEGIN
-    INSERT INTO responsibility_revisions SELECT * FROM responsibility_snapshots WHERE id=NEW.id;
+CREATE TRIGGER record_responsibility_revision AFTER UPDATE OF revision ON "personal_ops_responsibilities" BEGIN
+    INSERT INTO personal_ops_responsibility_revisions SELECT * FROM responsibility_snapshots WHERE id=NEW.id;
 END;
 
 CREATE TRIGGER task_completion_committed AFTER UPDATE OF status ON agent_tasks
@@ -1242,3 +1298,6 @@ BEGIN
         AND checks_json=(SELECT checks_json FROM agent_tasks WHERE id=NEW.task_id) ORDER BY rowid DESC LIMIT 1)
         WHERE id=NEW.id;
 END;
+
+INSERT INTO computer_use_desktop_model (id, profile_id) VALUES (1, NULL);
+INSERT INTO executor_control (id, stopped, generation) VALUES (1, 0, 0);

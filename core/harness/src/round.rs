@@ -3,7 +3,7 @@ use jeeves_config::Settings;
 use jeeves_loop::{
     CheckpointSink, Interrupt, LoopResult, Observer, Resume, Steering, budget::RunLimits,
 };
-use jeeves_provider::{ContentBlock, Message, Resolved, TextSink};
+use jeeves_model::{ContentBlock, Message, Resolved, TextSink};
 use jeeves_tools::{ToolCtx, ToolRegistry};
 use std::sync::{Arc, Mutex};
 
@@ -33,8 +33,8 @@ pub struct Round {
 #[derive(Default)]
 pub struct Reasoning<'a> {
     pub delivery_request: Option<&'a str>,
-    pub chat_pack: Option<&'a dyn jeeves_verification::capability::ChatProcedure>,
-    pub scope: Option<&'a dyn jeeves_verification::capability::EvidenceScopeService>,
+    pub chat_pack: Option<&'a dyn jeeves_verify::capability::ChatProcedure>,
+    pub scope: Option<&'a dyn jeeves_verify::capability::EvidenceScopeService>,
     pub local_quote_repair: Option<(&'a jeeves_tools::source_scope::LocalSources, &'a Resolved)>,
 }
 
@@ -86,7 +86,7 @@ impl Round {
             }
             None => None,
         };
-        let mut projection: Option<Box<dyn jeeves_verification::capability::BoundSession>> = None;
+        let mut projection: Option<Box<dyn jeeves_verify::capability::BoundSession>> = None;
         let mut bound_registry = None;
         if let Some(scope) = scope {
             self.system_prefix = None;
@@ -140,13 +140,13 @@ impl Round {
         }
         let context_budget = budget_tokens(model, settings, self.context_factor)
             .saturating_sub(
-                jeeves_provider::tokens::estimate_text(&self.system)
+                jeeves_model::tokens::estimate_text(&self.system)
                     + self
                         .system_prefix
                         .as_deref()
-                        .map(jeeves_provider::tokens::estimate_text)
+                        .map(jeeves_model::tokens::estimate_text)
                         .unwrap_or(0)
-                    + jeeves_provider::tokens::estimate_tools(&registry.schemas()),
+                    + jeeves_model::tokens::estimate_tools(&registry.schemas()),
             )
             .max(1024);
         let revisions = match &ctx.task_run_id {
@@ -159,9 +159,8 @@ impl Round {
         };
         let delivery = reasoning.delivery_request.and_then(|request| {
             let root = registry.verification_root(&ctx)?.to_owned();
-            let format = Arc::new(
-                jeeves_verification::delivery_format::DeliveryFormat::from_request(request)?,
-            );
+            let format =
+                Arc::new(jeeves_verify::delivery_format::DeliveryFormat::from_request(request)?);
             let check = jeeves_loop::DeliveryCheck::new(root.clone(), move || {
                 let format = format.clone();
                 let root = root.clone();

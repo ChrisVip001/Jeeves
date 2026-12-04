@@ -1,6 +1,6 @@
 //! Rebuild interrupted reads and proven local effects before deciding whether a run can proceed.
 use anyhow::{Context, Result};
-use jeeves_provider::{ContentBlock, Message, Role};
+use jeeves_model::{ContentBlock, Message, Role};
 use jeeves_state::{CheckpointRow, checkpoints::CheckpointWrite, operations::OperationSnapshot};
 use std::collections::BTreeMap;
 
@@ -130,10 +130,7 @@ pub async fn expire_stale(pool: &sqlx::SqlitePool, row: &CheckpointRow) -> Resul
                 .context("Missing task for a stale checkpoint")?;
             if task.status.is_open()
                 && task.status != jeeves_state::TaskStatus::NeedsAttention
-                && matches!(
-                    jeeves_verification::budget::budget_remaining(&task),
-                    Ok(true)
-                )
+                && matches!(jeeves_verify::budget::budget_remaining(&task), Ok(true))
             {
                 return Ok(false);
             }

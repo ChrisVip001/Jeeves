@@ -25,7 +25,7 @@ Each Runtime controls its task store, workspace and configured credentials. The 
 * External reads (gather's GitHub scan) use the user's own `gh` CLI
   credentials, independent of the model-visible tool switches.
 
-## Running commands (JEEVES_EXEC)
+## Running commands (runtime.exec_enabled)
 
 `run_command` is the highest-privilege thing in the project, so it is
 **off by default** and gated three times:
@@ -34,7 +34,7 @@ Each Runtime controls its task store, workspace and configured credentials. The 
    (`sudo`, `mkfs`, `dd`, fork bombs, download-piped-into-shell) never run,
    no matter what is configured. This gate is not configurable; a fuse you
    can switch off is not a fuse.
-2. **Allowlist** — `JEEVES_EXEC_ALLOW` must match, or nothing runs. An empty
+2. **Allowlist** — `runtime.exec_allow` must match, or nothing runs. An empty
    list denies everything; default-deny, never default-allow.
 3. **Sandbox** — commands run under macOS `sandbox-exec` / Linux
    `bubblewrap` with write access confined to the working directory, temp,
@@ -45,10 +45,10 @@ Each Runtime controls its task store, workspace and configured credentials. The 
    unsandboxed "to make it work".
 
 The sandbox also cuts the network: sandboxed commands run offline unless
-`JEEVES_EXEC_NETWORK=1` is set, and extra writable roots can be opened with
-`JEEVES_EXEC_WRITABLE_ROOTS` (each must be an existing absolute directory).
+`runtime.exec_network=1` is set, and extra writable roots can be opened with
+`runtime.exec_writable_roots` (each must be an existing absolute directory).
 
-With `JEEVES_APPROVAL=on-request` the allowlist gate becomes a question instead
+With `runtime.approval=on-request` the allowlist gate becomes a question instead
 of a wall: an unmatched command emits `approvalRequested` and waits (120s by
 default). **No answer means no run** — timeouts, a closed connection, a late
 reply and "no one is listening" all resolve to a refusal. The hard deny list

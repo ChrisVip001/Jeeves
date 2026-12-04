@@ -23,11 +23,13 @@ impl Facts {
         let from = parse(from)?;
         let until = parse(until)?;
         let mut tx = self.pool.begin().await?;
-        let exists = sqlx::query("UPDATE facts SET id=id WHERE id=?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected()
+        let exists = sqlx::query(
+            "UPDATE facts SET id=id WHERE layer=(SELECT name FROM memory_layer) AND id=?",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
             == 1;
         if !exists {
             return Ok(false);
@@ -48,7 +50,7 @@ impl Facts {
 
     pub async fn validity(&self, id: i64) -> Result<(Option<String>, Option<String>)> {
         Ok(
-            sqlx::query_as("SELECT valid_from,valid_until FROM memory_validity WHERE fact_id=?")
+            sqlx::query_as("SELECT valid_from,valid_until FROM memory_validity WHERE fact_id IN (SELECT id FROM scoped_facts) AND fact_id=?")
                 .bind(id)
                 .fetch_optional(&self.pool)
                 .await?
@@ -59,7 +61,7 @@ impl Facts {
     /// Static pages may only expose still-present, unbounded facts.
     pub async fn is_durable(&self, id: i64) -> Result<bool> {
         Ok(
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM durable_facts WHERE id=?)")
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM scoped_durable_facts WHERE id=?)")
                 .bind(id)
                 .fetch_one(&self.pool)
                 .await?,

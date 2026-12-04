@@ -210,7 +210,7 @@ impl CapabilityProbe for FeishuProbe {
             e.now,
         );
         c.manifest = Some(crate::manifest::builtin("feishu").clone());
-        let config = match jeeves_connector::config::load(e.home) {
+        let config = match jeeves_connectors::config::load(e.home) {
             Ok(cfg) => cfg,
             Err(error) => {
                 c.state = CapabilityState::Unknown;
@@ -228,7 +228,7 @@ impl CapabilityProbe for FeishuProbe {
             c.state = CapabilityState::Unauthorized;
             c.detail = Some("the app secret was not found".into());
         } else if feishu.identity().is_ok_and(|i| i == "user") {
-            match jeeves_connector::feishu_oauth::status(e.home) {
+            match jeeves_connectors::feishu_oauth::status(e.home) {
                 None => {
                     c.state = CapabilityState::Unauthorized;
                     c.detail = Some("no user sign-in: run `jeeves connector feishu login`".into());
@@ -264,7 +264,7 @@ impl CapabilityProbe for CalendarProbe {
             e.now,
         );
         c.manifest = Some(crate::manifest::builtin("calendar").clone());
-        let config = match jeeves_connector::config::load(e.home) {
+        let config = match jeeves_connectors::config::load(e.home) {
             Ok(cfg) => cfg,
             Err(error) => {
                 c.state = CapabilityState::Unknown;
@@ -276,7 +276,7 @@ impl CapabilityProbe for CalendarProbe {
             return Vec::new();
         };
         c.identity = Some(calendar.timezone.clone());
-        if calendar.oauth.is_some() && jeeves_connector::oauth2::load(e.home, "calendar").is_none()
+        if calendar.oauth.is_some() && jeeves_connectors::oauth2::load(e.home, "calendar").is_none()
         {
             c.state = CapabilityState::Unauthorized;
             c.detail = Some("not signed in: press Authorize".into());
@@ -297,7 +297,7 @@ impl CapabilityProbe for EmailProbe {
             e.now,
         );
         c.manifest = Some(crate::manifest::builtin("email").clone());
-        let config = match jeeves_connector::config::load(e.home) {
+        let config = match jeeves_connectors::config::load(e.home) {
             Ok(cfg) => cfg,
             Err(error) => {
                 c.state = CapabilityState::Unknown;
@@ -309,7 +309,7 @@ impl CapabilityProbe for EmailProbe {
             return Vec::new();
         };
         c.identity = Some(email.username.clone());
-        if jeeves_connector::oauth2::load(e.home, "email").is_none() {
+        if jeeves_connectors::oauth2::load(e.home, "email").is_none() {
             c.state = CapabilityState::Unauthorized;
             c.detail = Some("not signed in: press Authorize".into());
         } else if email.allow_recipients.is_empty() {

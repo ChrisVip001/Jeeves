@@ -24,9 +24,9 @@ per-layer implementation tutorial is under `docs/internals/`.
    before recovery, so a second execution runtime on the same database fails visibly.
 
 Platform differences live only in the shell/adapter: no `#[cfg(target_os = …)]`, capability
-checks or state in the engine. No shell importing another shell is the target; see [current gaps](#gaps-against-the-target-architecture). The only engine
+checks or state in the engine. The architecture gate enforces independent product dependencies. See the [acceptance record](architecture-acceptance.md). The only engine
 exceptions are the two OS-capability adapters allowlisted by `check_architecture` (credential
-storage in `jeeves-config` and the OAuth browser in `jeeves-connector`); adding another needs
+storage in `jeeves-config` and the OAuth browser in `jeeves-connectors`); adding another needs
 a reason in AGENTS.md. All WebView frontends live under `products/web/` and share the dashboard's
 `src/ui` components and generated protocol types. Native mobile shells will reuse the same
 engine and contract through FFI, not the Vue components: adding a platform adds a shell, never
@@ -82,29 +82,25 @@ Cargo, Go and npm use their workspace or module manifests at the repository root
 | [protocol/](../core/protocol) | Rust wire types, checked-in JSON Schema and TypeScript bindings, plus shared TypeScript event transport helpers. |
 | [products/web/](../products/web) · [products/desktop/](../products/desktop) | Browser and iOS PWA workbench, plus the Tauri Mac device app and source-development shell. |
 | [core/protocol/client/src/](../core/protocol/client/src) | `jeeves-client`: the Rust Runtime RPC clients (HTTP/SSE to `jeeves-ops`, stdio to `jeeves app-server`) shared by the channels and the terminal REPL. |
-| [products/channels/src/](../products/channels/src) | `jeeves-channels`: Feishu and Telegram adapters that drive a Runtime through `jeeves-client`. |
+| [capabilities/personal-ops/channels/src/](../capabilities/personal-ops/channels/src) | `jeeves-channels`: Feishu and Telegram adapters that drive a Runtime through `jeeves-client`. |
 | [products/browser-worker/](../products/browser-worker) | Task browser worker launched and supervised by the Runtime. |
 
-Inside `products/app-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` re-exporting the advisory state lock from `jeeves_state::lock`. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in the corresponding Core, execution, or adapter crates; routes parse protocol params, call those modules and wrap the response without holding business state. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
+Inside `products/cli/app-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` re-exporting the advisory state lock from `jeeves_state::lock`. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in the corresponding Core, execution, or adapter crates; routes parse protocol params, call those modules and wrap the response without holding business state. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
 
 ## Gaps against the target architecture
 
-The [**Jeeves target architecture**](architecture-target.zh.md) is the design baseline. This page's implementation map and dependency graph describe what exists today rather than redefining that target. The target is one reusable execution foundation, multiple execution modes, composable capabilities, and independent product entry points. Each data scope has its own `JEEVES_HOME`, `state.db`, and executing Runtime. Sharing a Runtime means sharing its implementation, not sharing a process or database across products or tenants.
+The [architecture acceptance record](architecture-acceptance.md) lists inputs, results and coverage limits.
 
-The source baseline for milestones M0–M3 is `9fd564d`. Current boundaries are checked from locked Cargo metadata.
+The personal assistant and the independent reconciliation host share the same Core. Each scope owns its home, SQLite database, execution lock and model routing records. Run admission binds the profile, capabilities, graph and verifier revisions. [Design baseline](architecture-target.zh.md)
 
-| Area | Implemented | Subsequent work |
+| Milestone | Implementation | Reproducible checks |
 | --- | --- | --- |
-| Core | Protocol owns wire fields. Config parses profiles. State owns model usage, authorization, operations and checkpoints. Model, Security, Context and Planner have separate responsibilities. Harness depends on these lower layers. | The remaining physical directory changes and product extraction follow the later milestones. |
-| Execution | Autonomous, Workflow and Hybrid implement Runtime’s advance interface. The personal conversation supplies a Harness turn. Durable graph runs advance one checkpoint at a time and pin the pack, profile, strategy and verifier. | Product-neutral route hosting and full profile-driven assembly extend beyond the current product adapters. |
-| Capabilities | The personal and reconciliation profiles select components from TOML. Reconciliation loads its graphs from the pack. Personal document delivery, email and Feishu each select a Hybrid graph from the profile. They freeze the proposed content and check the receiver after approval and dispatch. | M4 expands profile fields and discovery. M5 extracts the four complete capability packs. |
-| State and products | A scope owns its SQLite database and execution lock. The independent inbox commits received documents separately so recovery can read receiver evidence. The reference product links no personal host. | Deployment, gateway and device acceptance follow the product milestone. |
+| M4 Assembly | Profiles select the memory layer, learning policy, planner, capabilities, verifiers and model tiers. Personal and tenant memory have independent read and write views in the same scope database. | `cargo test -p jeeves-config`, `cargo test -p jeeves-state`. Invalid references fail before the state database opens. |
+| M5 Capabilities | Each of the four packs declares its commands, tools and applicable knowledge, skills, graphs, verifiers, tables and evals. Coding owns worktrees, checkpoints and post-edit checks. Recurring responsibilities run against the approved plan revision. | `just eval`, `just eval-responsibility`, `just smoke-browser`, `just smoke-recovery`. |
+| M6 Products | CLI, Web, Desktop, Channels, the browser worker and the Go Agent Server have separate product roots. The reconciliation example links only its selected shared crates and modes. | `just desktop-check`, `just smoke-web`, `just smoke-gateway`, `just go-check`. Real devices and hosted clusters have separate acceptance checks. |
+| M7 Release | Core Eval owns case formats, replay, scoring and reports. The CLI drives the actual product. Pack cases live with their owners and integration cases live in `evals/`. The architecture gate checks table ownership, foreign keys, views and product dependencies. | `just check`. Independent processes exercise both branches of all three modes and verify one receiver receipt. |
 
-### Migration order and acceptance
-
-M0–M3 establish the shared Runtime, three execution modes and durable approval and readback paths. The reference product exercises both branches of each mode in separate processes. Its opt-in live Hybrid test records provider usage and checks one received artifact. The personal host exercises conversation follow-ups and approved document, email and Feishu delivery with controlled receivers.
-
-M4–M7 cover the full profile and skill model, the four complete capability packs, independent product packaging, hosted routing and device acceptance.
+New scopes use `core/state/migrations/0001_init.sql`. Start with a fresh home when switching from an earlier development database and retain the original directory for inspection. Operator-saved settings override profile defaults within the profile’s permission ceiling.
 
 ## Crate dependency graph
 
@@ -122,38 +118,40 @@ client               → protocol
 config               → kernel, protocol
 security             → protocol, state
 channels             → client, protocol, state
-provider             → config, kernel, protocol, state
-context              → config, protocol, provider
-loop                 → config, kernel, provider, workspace
-planner              → provider
-tool-api             → kernel, protocol, provider, state, workspace
-connector            → config, kernel, protocol, state, tool-api
-device-hosts         → config, protocol, provider, state, tool-api
+model                → config, kernel, protocol, state
+channel-gateway      → channels
+context              → config, model, protocol
+eval                 → model, protocol
+loop                 → config, kernel, model, workspace
+planner              → model
+tool-api             → kernel, model, protocol, state, workspace
+connectors           → config, kernel, protocol, state, tool-api
 hooks                → tool-api
-memory               → config, protocol, provider, state, tool-api
-tools                → kernel, protocol, provider, state, tool-api, workspace
-mcp                  → config, connector, protocol, state, tool-api, workspace
-personal-ops         → kernel, memory, state, tool-api
-verification         → kernel, protocol, state, tools, workspace
-harness              → config, context, hooks, kernel, loop, planner, protocol, provider, state, tools, verification
-ops                  → channels, client, config, connector, mcp, memory, protocol
-packs                → verification
-research-pack        → kernel, protocol, state, tool-api, verification, workspace
-runtime              → config, context, harness, hooks, kernel, loop, memory, protocol, provider, security, state, tools, verification, workspace
-exec-autonomous      → config, context, harness, hooks, kernel, loop, memory, protocol, provider, runtime, state, tools, verification
+memory               → config, model, protocol, state, tool-api
+tools                → kernel, model, protocol, state, tool-api, workspace
+mcp                  → config, connectors, protocol, state, tool-api, workspace
+verify               → kernel, protocol, state, tools, workspace
+harness              → config, context, hooks, kernel, loop, model, planner, protocol, state, tools, verify
+ops                  → channels, client, config, connectors, mcp, memory, protocol
+runtime              → config, connectors, context, harness, hooks, kernel, loop, memory, model, protocol, security, state, tools, verify, workspace
+coding               → protocol, runtime, state, tools, verify
+computer-use         → config, model, protocol, runtime, state, tool-api
+deep-research        → kernel, protocol, runtime, state, tool-api, verify, workspace
+exec-autonomous      → config, context, harness, hooks, kernel, loop, memory, model, protocol, runtime, state, tools, verify
 exec-hybrid          → kernel, runtime
 exec-workflow        → kernel, runtime
-engine-host          → config, connector, context, device-hosts, exec-autonomous, exec-hybrid, exec-workflow, harness, hooks, kernel, loop, mcp, memory, personal-ops, protocol, provider, runtime, state, tools, verification, workspace
-engine-local         → config, exec-autonomous (optional), harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), provider (optional), research-pack (optional), runtime (optional), state, tools (optional), verification (optional)
-reconciliation-agent → config, exec-autonomous, exec-hybrid, exec-workflow, kernel, provider, reconciliation, runtime
-assistant            → config, connector, engine-host, engine-local, exec-autonomous, exec-hybrid, exec-workflow, kernel, loop, mcp, memory, packs, personal-ops, protocol, provider, research-pack, runtime, state, tools, verification, workspace
+personal-ops         → config, connectors, kernel, mcp, memory, protocol, runtime, state, tool-api, verify
+engine-host          → coding, computer-use, config, connectors, context, deep-research, exec-autonomous, exec-hybrid, exec-workflow, harness, hooks, kernel, loop, mcp, memory, model, personal-ops, protocol, runtime, state, tools, verify, workspace
+engine-local         → config, deep-research (optional), exec-autonomous (optional), harness (optional), hooks (optional), kernel, loop (optional), mcp (optional), model (optional), runtime (optional), state, tools (optional), verify (optional)
+reconciliation-agent → config, exec-autonomous, exec-hybrid, exec-workflow, kernel, model, reconciliation, runtime
+assistant            → config, connectors, deep-research, engine-host, engine-local, exec-autonomous, exec-hybrid, exec-workflow, kernel, loop, mcp, memory, model, personal-ops, protocol, runtime, state, tools, verify, workspace
 app-server           → assistant (optional), config, engine-host, mcp, memory, protocol, runtime, state
-eval-runner          → app-server, config, protocol, provider, state, tools
-cli                  → app-server, client, config, connector, engine-local, eval-runner, mcp, memory, ops, protocol, provider, state, tools, workspace
+eval-runner          → app-server, config, eval, model, protocol, state, tools
+cli                  → app-server, client, config, connectors, engine-local, eval-runner, mcp, memory, model, ops, personal-ops, protocol, state, tools, workspace
 ```
 <!-- crate-graph:end -->
 
-Capability cards and their probes live in `jeeves-mcp`; the workbench passes only a `CapabilityHost` slice, so probes never see the full server or its stores. Model-routing policy, profile administration and run-route fingerprints live in `jeeves-provider` behind `RoutingHost` and `ModelAdminHost`; the host supplies a narrow slice of settings, profiles, catalog, secrets and route cache. Workbench schedule, approval and usage views live in `jeeves-engine-host::admin`. The edge hosts the Runtime supervises (task browser, selected native window, approval push and their shared control leases) live in `jeeves-device-hosts`; `jeeves-engine-host::hosts` keeps only the device RPCs that need `Server` and hands push delivery a read-only `LiveApprovals` view of the pending questions. The background memory worker and memory-center views live in `jeeves-memory`; host ports supply only model metering, an opaque ownership guard and live state. Native connector settings, MCP tool switches and OAuth target resolution live in `jeeves-mcp` behind host slices that expose only configuration paths and live connection handles.
+Capability cards and their probes live in `jeeves-mcp`; the workbench passes only a `CapabilityHost` slice, so probes never see the full server or its stores. Model-routing policy, profile administration and run-route fingerprints live in `jeeves-model` behind `RoutingHost` and `ModelAdminHost`; the host supplies a narrow slice of settings, profiles, catalog, secrets and route cache. Workbench schedule, approval and usage views live in `jeeves-engine-host::admin`. The edge hosts the Runtime supervises (task browser, selected native window, approval push and their shared control leases) live in `jeeves-computer-use`; `jeeves-engine-host::hosts` keeps only the device RPCs that need `Server` and hands push delivery a read-only `LiveApprovals` view of the pending questions. The background memory worker and memory-center views live in `jeeves-memory`; host ports supply only model metering, an opaque ownership guard and live state. Native connector settings, MCP tool switches and OAuth target resolution live in `jeeves-mcp` behind host slices that expose only configuration paths and live connection handles.
 
 The workbench host — `Server`, task lifecycle, turn execution, adapters and assembly — lives in `jeeves-engine-host` (re-exported as `jeeves_engine_host::workbench`). Main-chat interaction, recurring work and the scheduler live in `jeeves-assistant`, which also re-exports the workbench surface. `jeeves-app-server` supplies stdio framing, the process-ownership lock facade and stable re-exports for existing clients.
 
@@ -200,7 +198,7 @@ user message
         · every tool execution races it too; errors return as text
         · the last allowed step is a wrap-up: tools go away, the model summarizes
   → [ledger] every row appended (user / assistant / tool_use / tool_result);
-      payloads over JEEVES_LEDGER_INLINE_MAX spool to <home>/ledger/
+      payloads over runtime.ledger_inline_max spool to <home>/ledger/
   → [persist] conversation + meta (tools/model/usage) into chat_log
   → [consolidation] every N turns, a small model distills facts + an episode
   → [bundle] the background worker writes those into <home>/memory/ and reindexes
@@ -234,7 +232,7 @@ backend means implementing the traits and running the same tests.
 * **Retrieval** searches local facts and episodes on each fresh turn. When either index
   is unavailable, the other still supplies context. The turn can proceed without memory
   if both are unavailable.
-* **Consolidation**: every N turns (`JEEVES_CONSOLIDATE_EVERY`), unconsolidated dialogue is
+* **Consolidation**: every N turns (`runtime.consolidate_every`), unconsolidated dialogue is
   distilled into facts (source-labelled) and one episode; failure never loses the raw log.
 * **Compaction**: turns pushed out of the working-memory window are folded into a rolling
   per-session summary (stored in `context_rollups`, carried forward, never recomputed from
@@ -258,12 +256,12 @@ the memory center's meter:
 
 | Section | Where it comes from | Knob |
 |---|---|---|
-| soul | `SOUL.md` (thin or full) | `JEEVES_SOUL_MODE` |
-| memory | retrieval hits + the bundle catalog + the skill catalog | `JEEVES_RETRIEVAL_TOP_K` |
+| soul | `SOUL.md` (thin or full) | `runtime.soul_mode` |
+| memory | retrieval hits + the bundle catalog + the skill catalog | `runtime.retrieval_top_k` |
 | skills | the bodies that matched this message | none |
-| tools | JSON schemas of the registered tools | `JEEVES_TOOL_POLICY=deferred` shrinks it |
-| history | the last N conversation turns from `chat_log` | `JEEVES_HISTORY_TURNS` |
-| summary | the rolling compaction summary | `JEEVES_COMPACT_THRESHOLD` |
+| tools | JSON schemas of the registered tools | `runtime.tool_policy=deferred` shrinks it |
+| history | the last N conversation turns from `chat_log` | `runtime.history_turns` |
+| summary | the rolling compaction summary | `runtime.compact_threshold` |
 
 The conversation rules let Jeeves present a tool output, error or effect as current only when a call in this turn returned it; earlier results are attributed to their turn.
 
@@ -301,7 +299,7 @@ The owner's commands and HTTP endpoints from `<home>/hooks.json`, fired at seven
 hook logic lives in this crate: the config and runner, the tool events (`registry.rs`, which
 implements the registry's `ToolHooks` seam) and the turn events (`turn.rs`: `UserPromptSubmit`,
 `Stop`, the subagent events). The seam is in the contract crate
-(`core/tool-api/src/hooks.rs`), so hooks depend on the contract and nothing in the
+(`core/tools/api/src/hooks.rs`), so hooks depend on the contract and nothing in the
 tool layer depends on hooks. The host builds one `Hooks` and passes the same `Arc` to the
 registry (tool events, copied into every view and subagent table) and to the harness (turn
 events, through `Round`, `TurnExecutionHost::hooks` and `Delegated`); the loop only sees a
@@ -383,7 +381,7 @@ So `cargo build` never touches the generators and the binary carries none of the
 
 * **The ledger is the fact.** The `ledger` table, append-only: each turn's user / assistant /
   tool_use / tool_result rows, every row with a `digest` over its canonical payload. Payloads
-  over `JEEVES_LEDGER_INLINE_MAX` move to `<home>/ledger/…` and the row keeps a pointer, digest
+  over `runtime.ledger_inline_max` move to `<home>/ledger/…` and the row keeps a pointer, digest
   and byte count. Any turn can be rebuilt from it. Rows that came through
   `jeeves memory backfill` carry `fidelity: folded`, the honest label for "this tool output only
   exists as a summary".

@@ -112,7 +112,7 @@ smoke: build dashboard-build
 # Shared Engine contract tests (kernel + runtime + recovery).
 smoke-engine-builds:
     cargo test --locked -p jeeves-engine-local --no-default-features
-    {{ python }} {{ justfile_directory() }}/products/engine-local/tests/process.py --builds
+    {{ python }} {{ justfile_directory() }}/products/cli/engine-local/tests/process.py --builds
 
 smoke-recovery: build
     {{ python }} {{ justfile_directory() }}/scripts/smoke-recovery.py
@@ -148,7 +148,7 @@ judge: build
 
 # research-quality: real model researches unseen sources, a separate review round is decoded,
 # and an independent judge scores the brief — each failure mode scored on its own. Needs a key;
-# recorded only, never blocks a release. Cases live in evals/research/.
+# recorded only, never blocks a release. Cases live in capabilities/deep-research/evals/quality/.
 eval-research: build
     cd {{ justfile_directory() }} && cargo run -q --manifest-path {{ root }}/Cargo.toml --bin jeeves -- research
 
@@ -343,7 +343,7 @@ release-package *args:
 
 # Advance a controlled clock over persisted responsibility contracts and reopen the same database.
 eval-responsibility:
-    cd {{ root }} && cargo test -p jeeves-app-server responsibility::
+    cd {{ root }} && cargo test -p jeeves-assistant responsibility::
 
 # ---- Run all checks in one command ----------------------------------------------
 # gate sits last: beyond green tests and lint, the deterministic eval must also pass 100%.

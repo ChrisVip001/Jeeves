@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from layout import workspace_source_roots
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,7 +79,7 @@ INTERNAL = {
 # Below this count the extraction has stopped working (the code was rewritten, a directory
 # moved); that has to be an error rather than a quiet pass — a reconciliation that is always
 # green is worse than none.
-MIN_VARS = 50
+MIN_VARS = 20
 
 def fail(message: str) -> None:
     print(f"✗ {message}", file=sys.stderr)
@@ -89,7 +90,7 @@ def code_vars() -> set[str]:
     found: set[str] = set()
 
     # Search source folders directly, outside build trees.
-    crates = [*(ROOT / "core").glob("*/src"), *(ROOT / "execution").glob("*/src"), *(ROOT / "profiles").glob("*/src"), *(ROOT / "capabilities").glob("*/src"), *(ROOT / "products").glob("*/src"), ROOT / "products/cli/src", ROOT / "products/cli/eval-driver/src", ROOT / "core/protocol/src"]
+    crates = workspace_source_roots(ROOT)
     for path in (p for source in crates for p in source.rglob("*.rs")):
         if path.name.endswith("_tests.rs"):
             continue

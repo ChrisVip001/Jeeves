@@ -35,7 +35,11 @@ pub async fn run(home: &Path, args: &[String]) -> Result<()> {
 /// `jeeves mcp serve`: opens the same state.db (WAL + busy_timeout; multi-process
 /// coexistence is fine by design) and speaks MCP over stdio. Notices go to stderr.
 async fn serve(home: &Path) -> Result<()> {
-    let pool = jeeves_state::open(&home.join("state.db")).await?;
+    let pool = jeeves_state::db::open_layer(
+        &home.join("state.db"),
+        jeeves_config::Settings::load_for(home)?.tenant_memory(),
+    )
+    .await?;
     eprintln!(
         "(jeeves) mcp serve: memory tools are ready (memory_search / remember / forget / list / episodes)"
     );

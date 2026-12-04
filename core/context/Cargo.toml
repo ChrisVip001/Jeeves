@@ -9,7 +9,7 @@ description = "Context window budgeting and usage measurement"
 [dependencies]
 jeeves-config.workspace = true
 jeeves-protocol.workspace = true
-jeeves-provider.workspace = true
+jeeves-model.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,29 @@
+id = "computer-use"
+version = "1"
+summary = "Authorized browser and selected window operations"
+
+[activation]
+commands = ["/computer_use"]
+intents = ["browser", "window", "浏览器", "窗口"]
+
+[provides]
+entry_tools = ["browser_observe", "browser_act", "browser_batch", "computer_observe", "computer_act"]
+tools = ["browser_observe", "browser_act", "browser_batch", "computer_observe", "computer_act"]
+verifiers = ["control-lease"]
+
+[provides.evals]
+deterministic = "evals/deterministic"
+
+[requires]
+tools = []
+permissions = ["device.lease"]
+
+[state]
+tables = [
+    "computer_use_browser_downloads",
+    "computer_use_browser_holds",
+    "computer_use_browser_sessions",
+    "computer_use_desktop_model",
+    "computer_use_desktop_receipts",
+    "computer_use_control_leases",
+]

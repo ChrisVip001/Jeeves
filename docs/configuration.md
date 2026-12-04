@@ -4,6 +4,8 @@ English | [简体中文](configuration.zh.md)
 
 ## Two layers
 
+The `[runtime]` table in `<home>/profiles/jeeves.toml` supplies behavior defaults. Use TOML booleans, integers, strings and arrays. A saved settings patch overrides supported values within the permission profile.
+
 The cockpit menu provides account, device and service connection management. Operators configure models, runtime limits and tool permissions through the CLI or Runtime management interfaces.
 
 Environment variables supply startup defaults. `jeeves-config`
@@ -14,7 +16,7 @@ reads them once at process start and never again. Jeeves **does not read any
 
 ## Model profiles and their keys (`<home>/models.json`)
 
-Providers are **pre-adapted in code** (`PROVIDERS` in `jeeves-provider`; the list is in the
+Providers are **pre-adapted in code** (`PROVIDERS` in `jeeves-model`; the list is in the
 `JEEVES_PROVIDER` row below); all a user does is pick one and supply a key:
 
 ```
@@ -76,8 +78,6 @@ a tier abstraction ("You don't pick the model, the task does"):
 - Missing tier entries fall through a default chain: `reasoning`/`fast` →
   `chat` → the active profile. A route pointing at a deleted profile falls
   back to the active profile and says so in `TurnMeta.routeReason`.
-- `JEEVES_MODEL_ROUTE=auto|fixed` forces the mode from the environment
-  (for CI / unattended hosts where the home file is out of reach).
 - Editing: REPL `/route`, `/route auto|fixed`, `/route set <tier> <id>`
   (the file is re-read every turn — changes take effect immediately).
 - Routing is a **server-side policy**: the model has no tool to switch its
@@ -235,33 +235,33 @@ points cannot disagree.
 
 | Variable | Range |
 |---|---|
-| `JEEVES_MAX_TOKENS` | 0 or 128 – 200000 |
-| `JEEVES_HISTORY_TURNS` | 0 – 1000 |
-| `JEEVES_CONTEXT_WINDOW` | 1024 – 10000000 |
-| `JEEVES_COMPACT_THRESHOLD` | 0.05 – 0.95 |
-| `JEEVES_TOOL_RESULT_TOTAL_CHARS` | 0 – 4000000 |
-| `JEEVES_TOOL_RESULT_MAX_CHARS` | 0 – 1000000 |
-| `JEEVES_LEDGER_INLINE_MAX` | 1024 – 1048576 |
+| `runtime.max_tokens` | 0 or 128 – 200000 |
+| `runtime.history_turns` | 0 – 1000 |
+| `runtime.context_window` | 1024 – 10000000 |
+| `runtime.compact_threshold` | 0.05 – 0.95 |
+| `runtime.tool_result_total_chars` | 0 – 4000000 |
+| `runtime.tool_result_max_chars` | 0 – 1000000 |
+| `runtime.ledger_inline_max` | 1024 – 1048576 |
 | `JEEVES_MAX_TURNS` | 0 – 64 |
 | `JEEVES_TASK_WORKERS` | 1 – 8 |
 | `JEEVES_HOME_MAX_MB` | 0 – 10000000 |
-| `JEEVES_TOOL_RESULT_KEEP_RECENT` | 0 – 50 |
-| `JEEVES_TURN_TOKEN_BUDGET` | 0 – 2000000 |
-| `JEEVES_RESUME_MAX_AGE` | 0 – 10080 |
-| `JEEVES_CONSOLIDATE_EVERY` | 1 – 1000 |
-| `JEEVES_RETRIEVAL_TOP_K` | 1 – 100 |
-| `JEEVES_LLM_TIMEOUT` | 1 – 3600 |
-| `JEEVES_LLM_RETRIES` | 0 – 5 |
-| `JEEVES_THINKING_BUDGET` | 0 – 200000 |
-| `JEEVES_GOAL_MAX_ROUNDS` | 1 – 20 |
-| `JEEVES_EXEC_TIMEOUT` | 1 – 3600 |
-| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | 1 – 3600 |
-| `JEEVES_APPROVAL_TIMEOUT` | 5 – 3600 |
-| `JEEVES_SKILL_INDEX_TOKENS` | 32 – 2000 |
-| `JEEVES_SKILL_BODY_TOKENS` | 64 – 8000 |
-| `JEEVES_CONTEXT_WARN_RATIO` | 50 – 99 |
+| `runtime.tool_result_keep_recent` | 0 – 50 |
+| `runtime.turn_token_budget` | 0 – 2000000 |
+| `runtime.resume_max_age_minutes` | 0 – 10080 |
+| `runtime.consolidate_every` | 1 – 1000 |
+| `runtime.retrieval_top_k` | 1 – 100 |
+| `runtime.llm_timeout_secs` | 1 – 3600 |
+| `runtime.llm_retries` | 0 – 5 |
+| `runtime.thinking_budget` | 0 – 200000 |
+| `runtime.goal_max_rounds` | 1 – 20 |
+| `runtime.exec_timeout_secs` | 1 – 3600 |
+| `runtime.exec_foreground_timeout_secs` | 1 – 3600 |
+| `runtime.approval_timeout_secs` | 5 – 3600 |
+| `runtime.skill_index_tokens` | 32 – 2000 |
+| `runtime.skill_body_tokens` | 64 – 8000 |
+| `runtime.context_warn_ratio` | 50 – 99 |
 
-`JEEVES_APPROVAL` must be `never` or `on-request`, `JEEVES_SOUL_MODE` one of `auto` / `thin` / `full`, `JEEVES_TOOL_POLICY` one of `deferred` / `eager`. `JEEVES_EXEC_ALLOW` is checked too: at most 64 rules, each non-empty, no newlines,
+`runtime.approval` must be `never` or `on-request`, `runtime.soul_mode` one of `auto` / `thin` / `full`, `runtime.tool_policy` one of `deferred` / `eager`. `runtime.exec_allow` is checked too: at most 64 rules, each non-empty, no newlines,
 at most 200 characters. An **empty** allowlist is valid — it means "allow
 nothing", which is the default.
 
@@ -271,30 +271,30 @@ nothing", which is the default.
 |---|---|---|
 | `JEEVES_HOME` | `./.jeeves` | state directory: state.db, SOUL.md, skills/, traces/, outbox/, mcp.json, settings.json |
 | `JEEVES_PROVIDER` | `anthropic` | provider: anthropic / openai / deepseek / gemini / kimi / glm / minimax / xai / openrouter / opencode_zen / opencode_go / ollama. **Only** the fallback when no profile is configured (that is how local models start zero-config); models and keys live in `<home>/models.json` |
-| `JEEVES_LLM_TIMEOUT` | `120` | seconds a model call may go silent (connecting, or between streamed chunks); a reply that keeps streaming is never cut off. Connecting is capped at 30 |
-| `JEEVES_LLM_RETRIES` | `2` | retries on 429/5xx/network hiccups — exponential backoff (500ms, capped at 8s per wait, 30s total), **announced every time**, never a different provider; `0` disables |
-| `JEEVES_THINKING_BUDGET` | `0` | Anthropic Messages thinking for the main model. `0` uses the model default. A value from 1024 to below the request output allowance sets a manual budget on supported models or enables adaptive thinking on Claude 5.5 and MiniMax M3 models. Thinking counts as output. |
-| `JEEVES_GOAL_MAX_ROUNDS` | `5` | how many rounds a goal may continue for; on overrun the status is `round-limit` and the miss is reported honestly |
+| `runtime.llm_timeout_secs` | `120` | seconds a model call may go silent (connecting, or between streamed chunks); a reply that keeps streaming is never cut off. Connecting is capped at 30 |
+| `runtime.llm_retries` | `2` | retries on 429/5xx/network hiccups — exponential backoff (500ms, capped at 8s per wait, 30s total), **announced every time**, never a different provider; `0` disables |
+| `runtime.thinking_budget` | `0` | Anthropic Messages thinking for the main model. `0` uses the model default. A value from 1024 to below the request output allowance sets a manual budget on supported models or enables adaptive thinking on Claude 5.5 and MiniMax M3 models. Thinking counts as output. |
+| `runtime.goal_max_rounds` | `5` | how many rounds a goal may continue for; on overrun the status is `round-limit` and the miss is reported honestly |
 
 ## Behavior knobs
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `JEEVES_MAX_TOKENS` | `0` | optional ceiling on the automatic output allowance. `0` uses the [model catalog](#the-model-catalog-models-catalogjson) and available context |
-| `JEEVES_HISTORY_TURNS` | `12` | working-memory window **ceiling**: only the last N turns enter the prompt (older turns are folded into a rolling summary, not dropped) |
-| `JEEVES_CONTEXT_WINDOW` | provider default | override the context-window estimate (local models differ wildly; the table holds common defaults) |
-| `JEEVES_COMPACT_THRESHOLD` | `0.8` | start compacting at this fraction of the window — tokens are the real gate, turns are the ceiling |
-| `JEEVES_TOOL_RESULT_TOTAL_CHARS` | `200000` | per-turn cap on the total size of tool results; over it the **oldest** results are replaced with stubs, newest kept whole (`0` disables) |
-| `JEEVES_TOOL_RESULT_MAX_CHARS` | `30000` | a single result must exceed this to be stubbed (`0` disables) |
-| `JEEVES_LEDGER_INLINE_MAX` | `32768` | ledger payloads above this (bytes) are written under `<home>/ledger/` and the row keeps a pointer plus digest — one turn should stay one readable row |
+| `runtime.max_tokens` | `0` | optional ceiling on the automatic output allowance. `0` uses the [model catalog](#the-model-catalog-models-catalogjson) and available context |
+| `runtime.history_turns` | `12` | working-memory window **ceiling**: only the last N turns enter the prompt (older turns are folded into a rolling summary, not dropped) |
+| `runtime.context_window` | provider default | override the context-window estimate (local models differ wildly; the table holds common defaults) |
+| `runtime.compact_threshold` | `0.8` | start compacting at this fraction of the window — tokens are the real gate, turns are the ceiling |
+| `runtime.tool_result_total_chars` | `200000` | per-turn cap on the total size of tool results; over it the **oldest** results are replaced with stubs, newest kept whole (`0` disables) |
+| `runtime.tool_result_max_chars` | `30000` | a single result must exceed this to be stubbed (`0` disables) |
+| `runtime.ledger_inline_max` | `32768` | ledger payloads above this (bytes) are written under `<home>/ledger/` and the row keeps a pointer plus digest — one turn should stay one readable row |
 | `JEEVES_MAX_TURNS` | `0` | per-tenant cap on turns running at once across all sessions; a turn over the cap is refused with an error, never queued (`0` = no cap) |
 | `JEEVES_TASK_WORKERS` | `1` | how many human-started tasks run side by side; each holds a lease, see [task workers](operations.md#task-workers-and-leases) |
 | `JEEVES_HOME_MAX_MB` | `0` | MB; once the home directory is this large new turns are refused, while reads, export and cleanup keep working (`0` = no cap) |
-| `JEEVES_TOOL_RESULT_KEEP_RECENT` | `3` | how many of the newest results are never stubbed (trimming is oldest-first) |
-| `JEEVES_TURN_TOKEN_BUDGET` | `0` | Token budget for one turn. As measured usage plus the next estimated input approaches the budget, the model can report progress without tools. `0` disables the budget |
-| `JEEVES_RESUME_MAX_AGE` | `60` | minutes; an `open` turn checkpoint older than this is marked `abandoned` at startup instead of resumed (`0` = always resume) |
-| `JEEVES_CONSOLIDATE_EVERY` | `6` | run consolidation every N new turns |
-| `JEEVES_RETRIEVAL_TOP_K` | `4` | maximum matching facts per turn |
+| `runtime.tool_result_keep_recent` | `3` | how many of the newest results are never stubbed (trimming is oldest-first) |
+| `runtime.turn_token_budget` | `0` | Token budget for one turn. As measured usage plus the next estimated input approaches the budget, the model can report progress without tools. `0` disables the budget |
+| `runtime.resume_max_age_minutes` | `60` | minutes; an `open` turn checkpoint older than this is marked `abandoned` at startup instead of resumed (`0` = always resume) |
+| `runtime.consolidate_every` | `6` | run consolidation every N new turns |
+| `runtime.retrieval_top_k` | `4` | maximum matching facts per turn |
 | `JEEVES_SKILL_DIRS` | — | colon-separated extra skill directories (besides `<home>/skills`); their skills are built-in in the dashboard's Settings (greyed out, read-only) |
 | `JEEVES_MCP_CONFIG` | — | colon-separated extra mcp.json files (besides `<home>/mcp.json`); their servers are built-in in Settings (greyed out, read-only) — the user's file wins on a same-named server |
 
@@ -302,11 +302,11 @@ nothing", which is the default.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `JEEVES_SOUL_MODE` | `auto` | `thin` / `full` / `auto`: how much built-in scaffolding wraps `SOUL.md` |
-| `JEEVES_SKILL_INDEX_TOKENS` | `200` | cap on the always-present skill catalog (name plus one line each) |
-| `JEEVES_SKILL_BODY_TOKENS` | `1200` | cap on one selected skill's body; beyond it, `read_page` returns the rest |
-| `JEEVES_TOOL_POLICY` | `deferred` | Start with permitted workspace tools, `find_tools`, and explicitly enabled, permitted subagent delegation. The reader accompanies readable catalog entries. Discover other schemas by name or keyword. Set `eager` to include them all from the start. |
-| `JEEVES_CONTEXT_WARN_RATIO` | `85` | percentage of the window at which the meter shows a notice |
+| `runtime.soul_mode` | `auto` | `thin` / `full` / `auto`: how much built-in scaffolding wraps `SOUL.md` |
+| `runtime.skill_index_tokens` | `200` | cap on the always-present skill catalog (name plus one line each) |
+| `runtime.skill_body_tokens` | `1200` | cap on one selected skill's body; beyond it, `read_page` returns the rest |
+| `runtime.tool_policy` | `deferred` | Start with permitted workspace tools, `find_tools`, and explicitly enabled, permitted subagent delegation. The reader accompanies readable catalog entries. Discover other schemas by name or keyword. Set `eager` to include them all from the start. |
+| `runtime.context_warn_ratio` | `85` | percentage of the window at which the meter shows a notice |
 
 The system prompt is two halves: a **stable prefix** (soul plus model identity) and a
 per-turn tail (day-granular clock, todo list, memory hits, skill catalog, rolling summary).
@@ -326,12 +326,12 @@ caps itself at 8000 characters and `search_web` caps each snippet at 400, but **
 nobody** — ten calls returning 50k characters each put half a million characters into a
 single request.
 
-When the total size of a turn's tool results exceeds `JEEVES_TOOL_RESULT_TOTAL_CHARS`, the
+When the total size of a turn's tool results exceeds `runtime.tool_result_total_chars`, the
 oldest results are replaced with a stub (newest kept whole): the full text goes to `<home>/spill/<date>/`,
 and the context keeps the head and tail — **complete lines only** — plus
 `…（结果共 N 字符，已截断，省略了 M 行；完整输出在 spill/…）`.
 
-* Only results above `JEEVES_TOOL_RESULT_MAX_CHARS` are touched. A hundred medium results
+* Only results above `runtime.tool_result_max_chars` are touched. A hundred medium results
   overflowing the cap cost more in files than the context they save, so that case is
   logged on stderr and left alone.
 * Never half a line — half a JSON object reads worse than one line fewer.
@@ -343,31 +343,31 @@ and the context keeps the head and tail — **complete lines only** — plus
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `JEEVES_EXEC` | `0` | enable the `run_command` tool (off = the model never sees it). A switch saved with `config/write` overrides the variable and applies from the next request |
-| `JEEVES_WRITE` | `0` (`1` in the dashboard) | enable the `write_file` / `edit` / `apply_patch` tools (off = the model never sees them). Writable boundary: the chosen workspace, system temporary directories and configured extra roots in ordinary sessions, or the managed task worktree; with no folder chosen nothing can be written |
-| `JEEVES_DELEGATE` | `0` | enable the `delegate_task` tool (a subagent gets its own context; it cannot delegate again). Also a Settings switch, same override rule |
-| `JEEVES_EXEC_ALLOW` | — | allowlist, comma separated, trailing `*` wildcards (`cargo test,git status,ls *`); a `*` rule covers plain arguments only, never `;`, `&&`, pipes, redirects or `$(...)`. Empty = deny everything |
-| `JEEVES_EXEC_TIMEOUT` | `30` | per-command timeout in seconds |
-| `JEEVES_EXEC_FOREGROUND_TIMEOUT` | `120` | foreground `run_command` ceiling in seconds. The smaller of the two timeouts applies. |
-| `JEEVES_APPROVAL` | `never` (`on-request` in the dashboard) | what to do when the allowlist does not match: `never` = refuse, `on-request` = ask (no answer = refusal). Never applies to the deny list or the sandbox |
+| `runtime.exec_enabled` | `0` | enable the `run_command` tool (off = the model never sees it). A switch saved with `config/write` overrides the variable and applies from the next request |
+| `runtime.write_enabled` | `0` (`1` in the dashboard) | enable the `write_file` / `edit` / `apply_patch` tools (off = the model never sees them). Writable boundary: the chosen workspace, system temporary directories and configured extra roots in ordinary sessions, or the managed task worktree; with no folder chosen nothing can be written |
+| `runtime.delegate_enabled` | `0` | enable the `delegate_task` tool (a subagent gets its own context; it cannot delegate again). Also a Settings switch, same override rule |
+| `runtime.exec_allow` | — | allowlist, comma separated, trailing `*` wildcards (`cargo test,git status,ls *`); a `*` rule covers plain arguments only, never `;`, `&&`, pipes, redirects or `$(...)`. Empty = deny everything |
+| `runtime.exec_timeout_secs` | `30` | per-command timeout in seconds |
+| `runtime.exec_foreground_timeout_secs` | `120` | foreground `run_command` ceiling in seconds. The smaller of the two timeouts applies. |
+| `runtime.approval` | `never` (`on-request` in the dashboard) | what to do when the allowlist does not match: `never` = refuse, `on-request` = ask (no answer = refusal). Never applies to the deny list or the sandbox |
 | `JEEVES_WEB_PUSH_CONTACT` | unset | VAPID contact URI (operator mailto or HTTPS URL). Enables enrollment for [task approval notifications](protocol.md#task-approval-notifications). |
-| `JEEVES_APPROVAL_TIMEOUT` | `120` | seconds to wait for an answer before treating it as a refusal |
-| `JEEVES_EXEC_NETWORK` | `0` | let sandboxed commands reach the network. **Off by default** — an allowed command should not be able to send your data out |
-| `JEEVES_EXEC_WRITABLE_ROOTS` | — | extra writable directories (colon separated, must be existing absolute paths), e.g. a build cache |
-| `JEEVES_WRITE_ALLOW_DIRS` | — | directories whose writes need no confirmation (colon separated, absolute). A **"don't ask again" list, not a writable root**: outside the boundary nothing lands |
+| `runtime.approval_timeout_secs` | `120` | seconds to wait for an answer before treating it as a refusal |
+| `runtime.exec_network` | `0` | let sandboxed commands reach the network. **Off by default** — an allowed command should not be able to send your data out |
+| `runtime.exec_writable_roots` | — | extra writable directories (colon separated, must be existing absolute paths), e.g. a build cache |
+| `runtime.write_allow_dirs` | — | directories whose writes need no confirmation (colon separated, absolute). A **"don't ask again" list, not a writable root**: outside the boundary nothing lands |
 
 A task created with `repo` or `parentTaskId` restricts file changes, delegated writes, sandbox commands and command checks to its managed Git worktree. Put writable build caches inside the worktree. Sandboxed task commands use it for temporary files. Ordinary sessions retain the shared roots configured above.
 
 Commands always run sandboxed (macOS `sandbox-exec` / Linux `bubblewrap`)
 with writes confined to the working directory, the Jeeves home and temp, and
-**no network** unless `JEEVES_EXEC_NETWORK=1`; a
+**no network** unless `runtime.exec_network=true`; a
 machine without a sandbox refuses to run anything. The hard deny list
 (`sudo`, `mkfs`, download-piped-into-shell, …) is not configurable. See
 [SECURITY.md](../SECURITY.md).
 
 ## Approving a command interactively
 
-By default an unmatched command is simply refused. With `JEEVES_APPROVAL=on-request`
+By default an unmatched command is simply refused. With `runtime.approval=on-request`
 it becomes a question: the turn emits `approvalRequested` (tool, the command
 itself, why it was not allowed, the deadline) and **waits**. The REPL prints
 `y`/`a`/anything-else, the dashboard renders a small confirm bar; both send
@@ -382,25 +382,25 @@ what was approved — the command line, no wildcard; for a write, the **director
 (never the file name). It takes effect immediately, and it never outranks
 hard-deny, the sandbox, or the writable boundary.
 
-## Writing files (`JEEVES_WRITE`)
+## Writing files (`runtime.write_enabled`)
 
-`JEEVES_WRITE=1` registers three tools: `write_file` (whole-file write, overwrites),
+`runtime.write_enabled=true` registers three tools: `write_file` (whole-file write, overwrites),
 `edit` (one exact-match replacement — `old_string` must appear exactly
 once, 0 or several matches are refused, and the reply carries a change hunk) and
 `apply_patch` (several files and hunks, all or nothing).
 The terminal and a bare `jeeves app-server` keep the conservative off-by-default; the **dashboard
 defaults to on**, because a human is watching and can approve (explicit
-`JEEVES_WRITE` / `JEEVES_APPROVAL` environment variables set the default; a switch saved in Settings overrides `JEEVES_WRITE`).
+`runtime.write_enabled` / `runtime.approval` environment variables set the default; a switch saved in Settings overrides `runtime.write_enabled`).
 
 In the dashboard the working directory is a folder-picker button, not a text
 field. File tools require a selected workspace. Ordinary sessions can also write under configured extra roots. A managed coding task stays inside its worktree. Neither the process directory nor Jeeves home is implicitly selected.
 Outside the boundary the write is refused before approval is ever consulted.
 Content must be UTF-8 text (no NUL bytes) and at most 1,000,000 bytes. The dashboard also
-defaults `JEEVES_APPROVAL=on-request`: writes outside previously approved directories request a decision (allow / allow and remember / deny; no answer times out as denial).
+defaults `runtime.approval=on-request`: writes outside previously approved directories request a decision (allow / allow and remember / deny; no answer times out as denial).
 
-## Task execution plans (`JEEVES_PLAN`)
+## Task execution plans (`execution.planner`)
 
-With `JEEVES_PLAN=1`, a long task spends **one extra model call before its first round** asking
+With `execution.planner=1`, a long task spends **one extra model call before its first round** asking
 for a plan: 3–6 short, actionable steps whose completion can be seen. The plan is stored as
 `task_steps` rows (`kind = "plan"`, empty `run_id` — a plan outlives the execution that drew
 it) and appended to that round's message as plain text. A failed round may revise the plan
@@ -412,7 +412,7 @@ not be able to soften them by re-planning.
 
 ## The model catalog (`models-catalog.json`)
 
-The built-in providers ship in the binary (`jeeves-provider`). To add one — or to
+The built-in providers ship in the binary (`jeeves-model`). To add one — or to
 retune a built-in's defaults — without touching code, write
 `<home>/models-catalog.json`: a JSON array, each row either **patches an
 existing id** (any subset of fields) or **adds a new provider** (`wire`,
@@ -478,7 +478,7 @@ OpenRouter and OpenCode Zen use free model IDs. OpenCode Go uses the subscriptio
 
 ## Delegating work to a subagent
 
-`JEEVES_DELEGATE=1` adds `delegate_task`, which hands one self-contained job to a
+`runtime.delegate_enabled=true` adds `delegate_task`, which hands one self-contained job to a
 subagent and brings back only the conclusion — useful when the work would
 otherwise fill the conversation with searching and reading, or when you want it
 done in a fresh context. What the subagent gets:
@@ -536,13 +536,13 @@ which variable to set.
 
 | Variable | Purpose |
 |---|---|
-| `JEEVES_SEARCH_MCP` | `1` by default: Parallel MCP is the primary search/read service; `0` uses built-in web tools only |
+| `runtime.search_mcp` | `1` by default: Parallel MCP is the primary search/read service; `0` uses built-in web tools only |
 | `TAVILY_API_KEY` / `JEEVES_SEARCH_API_KEY` | Tavily in the built-in fallback (without keys: DuckDuckGo Lite, then Bing HTML) |
 | `BRAVE_API_KEY` | second keyed backend in the chain (tried after Tavily) |
-| `JEEVES_SEARCH_MAX_PER_TURN` | per-turn `search_web` cap (default 20; values above 200 are clamped, zero or unparsable falls back to 20) |
-| `JEEVES_SEARCH_BING` | `0` disables the keyless Bing fallback (default on) |
-| `JEEVES_SEARCH_DDG` | `0` disables the keyless DuckDuckGo Lite backend (default on; tried first without keys) |
-| `JEEVES_WEB_PUBLIC_DNS` | `1` enables public DNS lookup for HTTPS hostnames that system DNS resolves exclusively to synthetic `198.18.0.0/15` addresses. Off by default. |
+| `runtime.search_max_per_turn` | per-turn `search_web` cap (default 20; values above 200 are clamped, zero or unparsable falls back to 20) |
+| `runtime.search_bing` | `0` disables the keyless Bing fallback (default on) |
+| `runtime.search_ddg` | `0` disables the keyless DuckDuckGo Lite backend (default on; tried first without keys) |
+| `runtime.public_dns` | `1` enables public DNS lookup for HTTPS hostnames that system DNS resolves exclusively to synthetic `198.18.0.0/15` addresses. Off by default. |
 | `JEEVES_JUDGE_MODEL` | referee model for `jeeves judge` (default: the small model; the referee is not a contestant) |
 
 HTTPS connections use Rustls with bundled and operating-system trust roots. In managed environments, install your organization's trusted proxy CA through the operating system, or configure the platform-supported certificate bundle (for example `SSL_CERT_FILE` pointing to a trusted PEM bundle on Linux). Certificate and hostname verification remain enabled. This does not override network policy or public-URL checks.
@@ -611,10 +611,10 @@ requires verification, the configured backend chain continues.
 |---|---|---|
 | `JEEVES_PORT` | `7777` | Private Runtime port. Both `just local-up` and a Runtime started by the Mac development app set it to `0` for automatic loopback discovery. The Kubernetes example uses `7777` on the private network |
 | `JEEVES_ACCEPTANCE_SOCKET` | unset | Absolute Unix socket of a trusted local acceptance service. Set only for a Runtime whose ordinary workspace turns the service can fully verify. |
-| `JEEVES_NOTIFY` | off | `1` / `true` / `yes` turns it on; then reads `<home>/notify.json` (`{"slack": "webhook URL"}`) and pushes notifications: **approval requests / background-job finish / goal outcomes**. Completion notices persist before delivery and retry after failures/restarts (see [delivery limits](limitations.md#notifications-and-audit)); approval prompts remain best-effort. Network delivery does not block the turn. The URL is admin-configured, so pointing it at a self-hosted intranet endpoint (ntfy/Gotify — anything accepting `{"text": …}`) is legitimate; no SSRF guard applies
+| `runtime.notify_enabled` | off | `1` / `true` / `yes` turns it on; then reads `<home>/notify.json` (`{"slack": "webhook URL"}`) and pushes notifications: **approval requests / background-job finish / goal outcomes**. Completion notices persist before delivery and retry after failures/restarts (see [delivery limits](limitations.md#notifications-and-audit)); approval prompts remain best-effort. Network delivery does not block the turn. The URL is admin-configured, so pointing it at a self-hosted intranet endpoint (ntfy/Gotify — anything accepting `{"text": …}`) is legitimate; no SSRF guard applies
 | `JEEVES_OPS_HOST` | `127.0.0.1` | Private Runtime bind address. The container uses `0.0.0.0` |
 | `JEEVES_OPS_TOKEN` | — | Private bearer credential required on every bind address. Alternatively use an owner-only `<home>/runtime-token` file. The gateway attaches it server-side and browsers use the account session |
-| `JEEVES_DISPATCHERS` | — | Comma-separated chat sender ids (Feishu `open_id`) allowed to hand out tasks from a group. A message from anyone else still gets an answer, but without the `task` tool; empty admits nobody. Local views are never affected. Not in `config/read` |
+| `runtime.dispatchers` | — | Comma-separated chat sender ids (Feishu `open_id`) allowed to hand out tasks from a group. A message from anyone else still gets an answer, but without the `task` tool; empty admits nobody. Local views are never affected. Not in `config/read` |
 | `JEEVES_PERSONAL_HOME` | `~/.local/share/jeeves-personal` | Account and Runtime data directory for `just local-up` |
 | `JEEVES_PERSONAL_PORT` | `8743` | Loopback Go gateway port for `just local-up` |
 | `JEEVES_PERSONAL_BROWSER` | `1` | Open the browser from `just local-up`. Use `0` for an unattended launch after setup |
@@ -838,7 +838,7 @@ The resident Runtime reports connection errors and continues with available serv
 
 ## Lifecycle hooks (`<home>/hooks.json`)
 
-Your own commands or HTTP endpoints, run when the engine reaches a lifecycle point. They are separate from [inbound webhooks](#inbound-webhooks-homewebhooksjson): a webhook is an outside system starting a turn, while a hook is your code running inside one. The JSON contract matches Claude Code's hooks, so a script written for those works here on the events both share. → `core/hooks/src/lib.rs`
+Your own commands or HTTP endpoints, run when the engine reaches a lifecycle point. They are separate from [inbound webhooks](#inbound-webhooks-homewebhooksjson): a webhook is an outside system starting a turn, while a hook is your code running inside one. The JSON contract matches Claude Code's hooks, so a script written for those works here on the events both share. → `core/harness/hooks/src/lib.rs`
 
 ```json
 {
@@ -934,7 +934,7 @@ in `models.json` and returned by `model/profiles`. For an existing profile:
 
 `tools:false` refuses main-model requests containing function declarations before the
 provider is called. `contextWindow` must be positive and replaces the provider's default
-estimate; the existing `JEEVES_CONTEXT_WINDOW` runtime override still applies. Image support
+estimate; the existing `runtime.context_window` runtime override still applies. Image support
 continues to use the profile's `vision` declaration. These are human declarations, not
 capabilities inferred from a model name or proved by a network probe.
 
@@ -962,7 +962,7 @@ Hosted tools, native compaction and asynchronous API tools are still unsupported
 | `JEEVES_BROWSER_HEADLESS` | `0` | Tests only; no visible window exists and human takeover is explicitly refused |
 | `JEEVES_BROWSER_CDP_ATTACH` | `0` | Allow attaching to an already open browser through a literal loopback CDP endpoint (`http://127.0.0.1` / `ws://127.0.0.1` / `[::1]`) |
 | `JEEVES_BROWSER_CHROME_DATA_DIR` | unset | Local Chrome data directory for **Use my Chrome**. The source Mac app supplies the standard Chrome directory |
-| `JEEVES_BROWSER_VIEW_ONLY` | `0` | Observation, navigation and scrolling stay available, but clicks, fills and other browser writes are refused before the approval gate. Subagents inherit the restriction |
+| `runtime.browser_view_only` | `0` | Observation, navigation and scrolling stay available, but clicks, fills and other browser writes are refused before the approval gate. Subagents inherit the restriction |
 
 The task browser runs on the Runtime machine.
 

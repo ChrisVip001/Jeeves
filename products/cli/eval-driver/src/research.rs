@@ -7,14 +7,14 @@
 //!     A transport/decoding failure scores only this dimension, not the whole case.
 //!   * `overall`: does an independent referee judge the brief correct and grounded?
 //!
-//! Uses a fresh, unseen source set in `evals/research/quality.jsonl`. Needs a key;
+//! Uses a fresh, unseen source set in `capabilities/deep-research/evals/quality/quality.jsonl`. Needs a key;
 //! without one it skips honestly. Scores are recorded, never a release gate.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use jeeves_provider::{CreateRequest, Message, Provider, Resolved};
+use jeeves_model::{CreateRequest, Message, Provider, Resolved};
 use serde::Deserialize;
 
 use crate::{judge_model, report, server_from_env};
@@ -239,7 +239,7 @@ pub async fn run_research(paths: &[PathBuf], report_home: &Path) -> Result<i32> 
     let cases = crate::jsonl::read_jsonl(paths, "research case", |_, _| Ok(()))?;
     if cases.is_empty() {
         anyhow::bail!(
-            "no research cases were loaded — check the path (evals/research/)"
+            "no research cases were loaded — check the path (capabilities/deep-research/evals/quality/)"
         );
     }
     let Some(server) = server_from_env(report_home).await? else {

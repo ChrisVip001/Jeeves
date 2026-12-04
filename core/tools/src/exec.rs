@@ -5,7 +5,7 @@
 //!
 //! 1. **Hard-deny list**: catastrophic things never run no matter how it's configured
 //!    (`sudo`, `mkfs`, fork bombs…). Not configurable — a fuse config can switch off isn't a fuse.
-//! 2. **allowlist**: nothing runs unless a rule in `JEEVES_EXEC_ALLOW` matches. An empty
+//! 2. **allowlist**: nothing runs unless a rule in `runtime.exec_allow` matches. An empty
 //!    allowlist = nothing may run (deny by default, not allow by default).
 //! 3. **Sandbox**: the command runs inside macOS `sandbox-exec` / Linux `bubblewrap`,
 //!    writes limited to the working directory and temp dirs. **No sandbox, no run** —
@@ -16,14 +16,14 @@
 //!
 //! ## Boundaries (written honestly here; don't let them quietly grow)
 //!
-//! * **Network off by default** (`JEEVES_EXEC_NETWORK=1` to allow): the sandbox really cuts it
+//! * **Network off by default** (`runtime.exec_network=1` to allow): the sandbox really cuts it
 //!   (seatbelt's `(deny network*)` / bwrap's `--unshare-net`). A behavior change: earlier
 //!   versions only restricted write paths, and commands could still reach the network.
-//! * Writable roots are **the workspace + `JEEVES_EXEC_WRITABLE_ROOTS`, nothing else** — the
+//! * Writable roots are **the workspace + `runtime.exec_writable_roots`, nothing else** — the
 //!   same definition `write_file`/`edit` use (see `crate::roots`). `<home>` is not a root:
 //!   it holds the control plane (`settings.json` = the allow table, `hooks.json` = commands
 //!   on lifecycle events), so a shell that could write it could grant itself more than it
-//!   had. Build caches are why `JEEVES_EXEC_WRITABLE_ROOTS` exists; the refusal text names it.
+//!   had. Build caches are why `runtime.exec_writable_roots` exists; the refusal text names it.
 //! * Hard-deny is **substring matching**: fancy evasions slip past; allowlist and sandbox are the real defense.
 //! * No interactive approval popup (the third gate is expressed by the allowlist).
 //! * Config is read once at startup (`config/write` changes need a process restart).
@@ -50,21 +50,21 @@ const DELTA_MAX_CHARS: usize = 16 * 1024;
 /// few seconds and the human should not stare at nothing.
 const DELTA_INTERVAL: Duration = Duration::from_millis(250);
 
-/// The execution policy fixed at startup (from `JEEVES_EXEC*`).
+/// The execution policy fixed at startup (from `runtime.exec_enabled*`).
 #[derive(Debug, Clone, Default)]
 pub struct ExecPolicy {
-    /// Rules from `JEEVES_EXEC_ALLOW`. Empty = nothing may run. A shared cell: replacing the table
+    /// Rules from `runtime.exec_allow`. Empty = nothing may run. A shared cell: replacing the table
     /// at runtime (`config/write`) must revoke rules for the very next call, not after a restart.
     pub allow: Arc<Mutex<Vec<String>>>,
     pub timeout_secs: i64,
-    /// Whether the sandbox may use the network (`JEEVES_EXEC_NETWORK`). Default **false**: an
+    /// Whether the sandbox may use the network (`runtime.exec_network`). Default **false**: an
     /// allowed command shouldn't default to being able to send data out. Commands like
     /// `cargo test` that download must turn the flag on explicitly.
     pub network: bool,
-    /// When the allowlist doesn't match, may we **ask once** (`JEEVES_APPROVAL=on-request`)?
+    /// When the allowlist doesn't match, may we **ask once** (`runtime.approval=on-request`)?
     /// Default false = deny outright (same as the old behavior).
     pub approval: bool,
-    /// Seconds to wait for a human answer (`JEEVES_APPROVAL_TIMEOUT`).
+    /// Seconds to wait for a human answer (`runtime.approval_timeout_secs`).
     pub approval_timeout_secs: i64,
     /// Where oversized output is spilled (`<home>/spill`). `None` = don't spill, just truncate.
     ///
@@ -73,11 +73,12 @@ pub struct ExecPolicy {
     pub spill_dir: Option<PathBuf>,
     /// Host-assigned task root. Isolated commands receive no shared writable directories.
     pub worktree: Option<PathBuf>,
-    /// Extra writable roots (`JEEVES_EXEC_WRITABLE_ROOTS`): beyond the working dir.
+    /// Extra writable roots (`runtime.exec_writable_roots`): beyond the working dir.
     /// Build caches are the classic case — without it, `cargo build` can't write `~/.cargo`
     /// in the sandbox. Entries that would hand back the control plane are dropped by
     /// `crate::roots` (see [`spawn_sandboxed`]).
     pub extra_roots: Vec<PathBuf>,
+    pub writable_ceiling: Option<Vec<PathBuf>>,
     /// Jeeves's home, carried so the sandbox can keep the **control plane** out of the writable
     /// set (`crate::roots::HOME_CONTROL`). Empty = only the disk root is refused; a real
     /// server always fills it in.
@@ -174,7 +175,7 @@ pub enum Gate {
     Allow,
     /// Deny. The reason goes straight to the model (handed over with an `Error:` prefix).
     Deny(String),
-    /// No allowlist match, but `JEEVES_APPROVAL=on-request` is on: ask once, then decide.
+    /// No allowlist match, but `runtime.approval=on-request` is on: ask once, then decide.
     ///
     /// **Only the allowlist gate may be asked about.** The hard-deny list and the sandbox
     /// returned before this — approval never touches them; a fuse a click can bypass isn't a fuse.
@@ -211,13 +212,13 @@ pub fn vet(command: &str, policy: &ExecPolicy) -> Gate {
             .any(|remembered| remembered.trim() == command.trim());
     if !matched {
         let why = if allow.is_empty() && session_rules.is_empty() {
-            "The exec tool has no command allowed. To allow a class of commands, set JEEVES_EXEC_ALLOW, e.g. JEEVES_EXEC_ALLOW='cargo test,git status,ls *'."
+            "The exec tool has no command allowed. To allow a class of commands, set runtime.exec_allow, e.g. runtime.exec_allow='cargo test,git status,ls *'."
                 .to_string()
         } else {
             let mut known: Vec<String> = allow.clone();
             known.extend(session_rules.iter().map(|c| format!("{c} (this session)")));
             format!(
-                "No allow rule matched. Current rules: {}. To allow it, add a rule to JEEVES_EXEC_ALLOW (a trailing * is accepted).",
+                "No allow rule matched. Current rules: {}. To allow it, add a rule to runtime.exec_allow (a trailing * is accepted).",
                 known.join(", ")
             )
         };
@@ -423,7 +424,7 @@ pub async fn pass_gate(
         Gate::NeedsApproval { reason } => {
             let Some(broker) = approval else {
                 return Err(format!(
-                    "{reason}\n(nor is anyone there to ask: with JEEVES_APPROVAL=on-request, only a prompt from the terminal or the cockpit has somebody to answer it.)"
+                    "{reason}\n(nor is anyone there to ask: with runtime.approval=on-request, only a prompt from the terminal or the cockpit has somebody to answer it.)"
                 ));
             };
             let request = crate::approval::ApprovalRequest {
@@ -489,7 +490,12 @@ fn spawn(
     } else {
         roots = crate::roots::resolve_roots(writable, &policy.extra_roots, &policy.home).workspaces;
     }
-    let mounts = crate::roots::write_mounts(&roots, &policy.home, isolated.is_none());
+    let mounts = crate::roots::bounded_mounts(
+        &roots,
+        policy.writable_ceiling.as_deref(),
+        &policy.home,
+        isolated.is_none(),
+    );
     let argv = sandbox_argv(backend, command, &mounts, policy.network);
     let mut command_builder = if supervised {
         const SUPERVISE: &str = r#"
@@ -845,7 +851,7 @@ pub fn prune_spill(home: &Path, max_age_days: u64) {
     }
 }
 
-/// The `run_command` registered into the tool table. Only registered when `JEEVES_EXEC=1` —
+/// The `run_command` registered into the tool table. Only registered when `runtime.exec_enabled=1` —
 /// when it's off, the model can't even see this tool.
 pub fn run_command(policy: ExecPolicy, foreground_timeout_secs: Option<i64>) -> Tool {
     let policy = Arc::new(policy);
@@ -910,7 +916,7 @@ pub fn run_command(policy: ExecPolicy, foreground_timeout_secs: Option<i64>) -> 
                         return Err(anyhow::anyhow!("{why}"));
                     }
                     let Some(jobs) = ctx.jobs.clone() else {
-                        return Err(anyhow::anyhow!("background jobs are not enabled on this machine (they are switched on together with run_command: JEEVES_EXEC=1)."));
+                        return Err(anyhow::anyhow!("background jobs are not enabled on this machine (they are switched on together with run_command: runtime.exec_enabled=1)."));
                     };
                     let cwd_text = cwd.as_ref().map(|p| p.display().to_string());
                     return match jobs

@@ -24,7 +24,7 @@ pub struct Client {
     http: HttpClient,
     base_url: String,
     api_key: String,
-    /// Max retries on rate limits / transient faults (`JEEVES_LLM_RETRIES`).
+    /// Max retries on rate limits / transient faults (`runtime.llm_retries`).
     max_retries: u32,
     /// Main model and its requested manual thinking budget.
     thinking: Option<(String, u32)>,

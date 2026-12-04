@@ -17,6 +17,7 @@ const LEDGER_DEFAULT_LIMIT: i32 = 30;
 
 /// The state a read-only memory view may touch.
 pub trait MemoryCenterHost {
+    fn tenant_memory(&self) -> bool;
     fn home(&self) -> std::path::PathBuf;
     fn ledger(&self) -> &jeeves_state::Ledger;
     fn context_usage(&self, session_id: &str) -> Option<ContextUsage>;
@@ -26,15 +27,15 @@ pub trait MemoryCenterHost {
 pub trait CompactHost: MemoryCenterHost {
     fn chat(&self) -> &jeeves_state::Chat;
     fn runs(&self) -> &jeeves_state::Runs;
-    fn resolved(&self) -> Option<jeeves_provider::Resolved>;
+    fn resolved(&self) -> Option<jeeves_model::Resolved>;
     fn active_turn_ids(&self, session_id: &str) -> Vec<String>;
     fn meter(
         &self,
-        resolved: &jeeves_provider::Resolved,
+        resolved: &jeeves_model::Resolved,
         session_id: &str,
         turn: &str,
         run: Option<&str>,
-    ) -> jeeves_provider::Resolved;
+    ) -> jeeves_model::Resolved;
     fn new_turn_id(&self) -> String;
 }
 
@@ -116,7 +117,7 @@ pub fn preview_of(payload: &str) -> String {
 }
 
 fn index<H: MemoryCenterHost>(host: &H) -> Result<Value, ErrorObject> {
-    let bundle = crate::bundle::Bundle::new(&host.home());
+    let bundle = crate::bundle::Bundle::for_layer(&host.home(), host.tenant_memory());
     let pages = bundle.pages().map_err(|e| {
         failure(format!(
             "the memory library could not be read ({}): {e}",
@@ -141,7 +142,7 @@ fn index<H: MemoryCenterHost>(host: &H) -> Result<Value, ErrorObject> {
 
 fn page<H: MemoryCenterHost>(host: &H, params: Option<&Value>) -> Result<Value, ErrorObject> {
     let p: MemoryPageParams = parse(params, methods::MEMORY_PAGE)?;
-    let bundle = crate::bundle::Bundle::new(&host.home());
+    let bundle = crate::bundle::Bundle::for_layer(&host.home(), host.tenant_memory());
     let found = bundle.read(&p.page).map_err(|e| {
         failure(format!(
             "could not read the memory page ({}): {e}",
@@ -232,7 +233,7 @@ pub async fn compact_session<H: CompactHost>(
             covered_turns: covered,
             summary_tokens: previous
                 .as_ref()
-                .map(|(_, summary)| narrow(jeeves_provider::tokens::estimate_text(summary) as i64))
+                .map(|(_, summary)| narrow(jeeves_model::tokens::estimate_text(summary) as i64))
                 .unwrap_or(0),
         });
     }
@@ -274,7 +275,7 @@ pub async fn compact_session<H: CompactHost>(
     }
     Ok(SessionCompactResponse {
         covered_turns: covered_now,
-        summary_tokens: narrow(jeeves_provider::tokens::estimate_text(&summary) as i64),
+        summary_tokens: narrow(jeeves_model::tokens::estimate_text(&summary) as i64),
     })
 }
 

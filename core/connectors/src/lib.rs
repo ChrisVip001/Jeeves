@@ -12,19 +12,13 @@
 //!      preview — a card that doesn't say what will happen is a card nobody can judge.
 
 pub mod authorizer;
-mod caldav_discovery;
-pub mod calendar;
 pub mod config;
-pub mod email;
-pub mod feishu;
 pub mod feishu_oauth;
-pub mod input_wait;
 pub mod oauth2;
 pub mod retry;
 pub mod reviewed;
 
 pub use config::{ConnectorConfig, FeishuConfig};
-pub use feishu::feishu_send_tool;
 
 #[cfg(test)]
 #[path = "feishu_oauth_tests.rs"]

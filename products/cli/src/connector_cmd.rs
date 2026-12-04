@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use anyhow::{Result, bail};
-use jeeves_connector::{authorizer, config, feishu_oauth};
+use jeeves_connectors::{authorizer, config, feishu_oauth};
 
 pub async fn run(home: &Path, args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
@@ -75,7 +75,7 @@ async fn calendar_test(home: &Path) -> Result<()> {
     let start = chrono::Utc::now();
     let end = start + chrono::Duration::days(7);
     let events =
-        jeeves_connector::calendar::read_events(home, &calendar, start, end, &calendar.timezone)
+        jeeves_personal_ops::calendar::read_events(home, &calendar, start, end, &calendar.timezone)
             .await?;
     println!(
         "Calendar connection verified (read-only); {} events in the next seven days. No event details displayed.",

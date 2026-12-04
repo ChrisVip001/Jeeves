@@ -13,7 +13,7 @@ fn invalid(error: impl std::fmt::Display) -> ErrorObject {
         data: None,
     }
 }
-use jeeves_provider::Message;
+use jeeves_model::Message;
 use jeeves_state::operations::{OperationOwner, OperationSnapshot, Reconciliation, ToolOperations};
 
 pub async fn inspect<H: TaskHost>(

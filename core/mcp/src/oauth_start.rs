@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 pub enum Target {
-    Connector(Box<dyn jeeves_connector::authorizer::SignIn>),
+    Connector(Box<dyn jeeves_connectors::authorizer::SignIn>),
     Mcp {
         home: PathBuf,
         name: String,
@@ -54,7 +54,7 @@ pub fn target(
     if let Some(connector) = id.strip_prefix("connector:") {
         let declared =
             crate::manifest::builtin_auth(connector) == Some(jeeves_protocol::ConnectorAuth::Oauth);
-        let authorizer = jeeves_connector::authorizer::authorizer(connector)
+        let authorizer = jeeves_connectors::authorizer::authorizer(connector)
             .filter(|_| declared)
             .ok_or("this connector does not support OAuth initiation")?;
         return authorizer.prepare(home).map(Target::Connector);
@@ -114,7 +114,7 @@ mod tests {
                 && e.manifest.auth == Some(jeeves_protocol::ConnectorAuth::Oauth)
         }) {
             assert!(
-                jeeves_connector::authorizer::authorizer(&entry.id).is_some(),
+                jeeves_connectors::authorizer::authorizer(&entry.id).is_some(),
                 "{} declares auth: oauth but has no registered Authorizer",
                 entry.id
             );

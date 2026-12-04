@@ -42,7 +42,7 @@ pub async fn resolve_attachments(
     provider_id: &str,
     vision: bool,
     digests: Option<Vec<String>>,
-) -> Result<Vec<jeeves_provider::ContentBlock>, ErrorObject> {
+) -> Result<Vec<jeeves_model::ContentBlock>, ErrorObject> {
     let Some(attachments) = attachments else {
         return Ok(Vec::new());
     };
@@ -63,7 +63,7 @@ fn load_attachments(
     home: &std::path::Path,
     attachments: &[TurnAttachment],
     digests: Option<&[String]>,
-) -> Result<Vec<jeeves_provider::ContentBlock>, ErrorObject> {
+) -> Result<Vec<jeeves_model::ContentBlock>, ErrorObject> {
     let bad = |message: String| invalid(message);
     let home_real = home
         .canonicalize()
@@ -83,7 +83,7 @@ fn load_attachments(
             {
                 return Err(bad("Video attachment changed since admission".into()));
             }
-            images.push(jeeves_provider::ContentBlock::Text {
+            images.push(jeeves_model::ContentBlock::Text {
                 text: format!("Video attachment: {}", path.display()),
             });
             continue;
@@ -118,24 +118,23 @@ fn load_attachments(
                 bytes.len()
             )));
         }
-        let (width, height) = jeeves_provider::image_meta::size(&bytes).ok_or_else(|| {
+        let (width, height) = jeeves_model::image_meta::size(&bytes).ok_or_else(|| {
             bad(format!(
 "Attachment {} has no readable dimensions — its header is not a complete png / jpg / gif / webp, so it is probably corrupt, or only had its extension changed.",
                 attachment.path
             ))
         })?;
-        if width > jeeves_provider::image_meta::MAX_EDGE
-            || height > jeeves_provider::image_meta::MAX_EDGE
+        if width > jeeves_model::image_meta::MAX_EDGE || height > jeeves_model::image_meta::MAX_EDGE
         {
             return Err(bad(format!(
                 "Attachment {} is {width}×{height}, one side over the local conservative limit of {}: a remote vision model would refuse it outright (a bare \"unsupported image\"), so it is caught here. Send a long screenshot in pieces — a few images no taller than {} keep the text legible; squeezing it into one only blurs it.",
                 attachment.path,
-                jeeves_provider::image_meta::MAX_EDGE,
-                jeeves_provider::image_meta::MAX_EDGE
+                jeeves_model::image_meta::MAX_EDGE,
+                jeeves_model::image_meta::MAX_EDGE
             )));
         }
         use base64::Engine as _;
-        images.push(jeeves_provider::ContentBlock::Image {
+        images.push(jeeves_model::ContentBlock::Image {
             media_type: media_type.to_string(),
             data: base64::engine::general_purpose::STANDARD.encode(&bytes),
         });

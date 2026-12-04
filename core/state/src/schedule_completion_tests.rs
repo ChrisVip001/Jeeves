@@ -11,7 +11,7 @@ async fn schedule_settlement_and_production_rollback_together() {
     let rows = ScheduleCompletions::new(pool.clone());
     schedules.ensure("job", true, "notify").await.unwrap();
     schedules.claim("job", "2026-11-13T08:00").await.unwrap();
-    sqlx::query("CREATE TRIGGER fail_schedule_notice BEFORE INSERT ON schedule_completions BEGIN SELECT RAISE(FAIL,'injected schedule completion failure'); END").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER fail_schedule_notice BEFORE INSERT ON personal_ops_schedule_completions BEGIN SELECT RAISE(FAIL,'injected schedule completion failure'); END").execute(&pool).await.unwrap();
     let completion = || ScheduleCompletion {
         name: "job",
         minute: "2026-11-13T08:00",
@@ -122,11 +122,12 @@ async fn an_uncertain_schedule_stays_claimed_until_human_review() {
             .await
             .unwrap()
     );
-    let reviewed: Option<String> =
-        sqlx::query_scalar("SELECT reviewed_at FROM schedule_completions WHERE name='job'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let reviewed: Option<String> = sqlx::query_scalar(
+        "SELECT reviewed_at FROM personal_ops_schedule_completions WHERE name='job'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert!(reviewed.is_some());
 }
 

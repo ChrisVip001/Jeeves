@@ -1,6 +1,6 @@
 //! Read-only file tools: `read_file` (paged text reads); directory listing lives in `glob` (no pattern).
 //!
-//! Before these two existed, the model had one way to read a file: flip `JEEVES_EXEC=1`, then
+//! Before these two existed, the model had one way to read a file: flip `runtime.exec_enabled=1`, then
 //! `run_command cat` — binding "peek at a file" to the "run a command" gate. Reads have no
 //! side effects (consensus: read-only is zero-friction; approval is for writes and execution),
 //! so these two tools are **registered by default and skip the gate**. Searching a tree
@@ -54,7 +54,7 @@ fn scan_lines(path: PathBuf, offset: u32, limit: u32) -> Result<(Vec<String>, u6
                     concat!(
                         "{:?} is not UTF-8 text (probably binary); read_file only reads text. ",
                         "If it is an image, ask the user to attach it to the message — an image ",
-                        "path cannot be opened here. For raw bytes, run_command needs JEEVES_EXEC=1."
+                        "path cannot be opened here. For raw bytes, run_command needs runtime.exec_enabled=1."
                     ),
                     path
                 ));

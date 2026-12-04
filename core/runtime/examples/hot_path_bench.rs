@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use jeeves_provider::{ContentBlock, Message, Role, ToolSchema, Usage};
+use jeeves_model::{ContentBlock, Message, Role, ToolSchema, Usage};
 
 const RESULT_BYTES: usize = 8 * 1024;
 const TOOLS: usize = 30;
@@ -101,17 +101,17 @@ fn loop_iteration(rounds: usize) -> (f64, f64, f64, f64, f64) {
         std::hint::black_box(model);
     });
     let estimate = median(7, || {
-        std::hint::black_box(jeeves_provider::tokens::estimate_messages(&messages));
+        std::hint::black_box(jeeves_model::tokens::estimate_messages(&messages));
     });
     let tool_estimate = median(15, || {
-        std::hint::black_box(jeeves_provider::tokens::estimate_tools(&tools));
+        std::hint::black_box(jeeves_model::tokens::estimate_tools(&tools));
     });
     let tail = median(15, || {
-        std::hint::black_box(jeeves_provider::tokens::estimate_messages(
+        std::hint::black_box(jeeves_model::tokens::estimate_messages(
             &messages[messages.len() - 2..],
         ));
     });
-    let mut cache = jeeves_provider::tokens::TokenCache::default();
+    let mut cache = jeeves_model::tokens::TokenCache::default();
     cache.messages(&messages[..messages.len() - 2]);
     cache.tools(&tools);
     let cached = median(15, || {

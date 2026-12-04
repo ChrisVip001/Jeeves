@@ -11,7 +11,9 @@
 **/.env.local
 **/control-plane.json
 **/control-plane.json.tmp
-desktop/src-tauri/target/
-desktop/src-tauri/browser-runtime/
+products/desktop/src-tauri/target/
+products/desktop/src-tauri/browser-runtime/
 .claude/
 .codegraph/
+products/desktop/src-tauri/binaries/
+products/desktop/src-tauri/jeeves-browser-*/

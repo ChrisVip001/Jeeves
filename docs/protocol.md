@@ -412,7 +412,7 @@ processes still have no global external-effect deduplication guarantee.
 
 ## Session permissions
 
-`readOnly` admits reviewed built-in reads and tools declared as reads in the owner's [connector manifest](configuration.md#connector-manifests). `standard` requires a real turn approval for each effect invocation, approved once. Both disable delegation and session lifecycle/tool hooks so child execution cannot bypass approvals. `fullAccess` permits automatic execution within enabled capabilities while preserving hard denials, allowed roots and sandbox rules. It never enables `JEEVES_EXEC`, `JEEVES_WRITE` or other capability switches.
+`readOnly` admits reviewed built-in reads and tools declared as reads in the owner's [connector manifest](configuration.md#connector-manifests). `standard` requires a real turn approval for each effect invocation, approved once. Both disable delegation and session lifecycle/tool hooks so child execution cannot bypass approvals. `fullAccess` permits automatic execution within enabled capabilities while preserving hard denials, allowed roots and sandbox rules. It never enables `runtime.exec_enabled`, `runtime.write_enabled` or other capability switches.
 
 `session/permission/set` persists before acknowledgement and emits `permissionChanged`. Stale revisions, missing sessions and unconfirmed elevation are rejected; unreadable permission storage blocks tools. Recheck the revision after approval/resource waits and before invocation. Changes invalidate pending approvals; already-started effects are not rolled back. Only trusted hosts call this API; no model tool exposes it. The main session starts in `standard` mode; a session without a preset keeps legacy runtime rules (`mode:null`).
 

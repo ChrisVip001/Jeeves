@@ -155,6 +155,14 @@ impl Bundle {
         }
     }
 
+    pub fn for_layer(home: &Path, tenant: bool) -> Self {
+        if tenant {
+            Self::from_root(home.join("tenant-memory"))
+        } else {
+            Self::new(home)
+        }
+    }
+
     /// For tests and for `JEEVES_MEMORY_DIR`-style overrides: point at the directory itself.
     pub fn from_root(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }

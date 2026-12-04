@@ -1,6 +1,6 @@
 //! Compaction tests: waterline arithmetic, rolling fold, failure fallback.
 
-use jeeves_provider::mock::Mock;
+use jeeves_model::mock::Mock;
 
 use super::compaction::{newly_evicted, refresh, roll_forward, summary_section};
 

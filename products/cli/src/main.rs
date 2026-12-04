@@ -92,7 +92,7 @@ async fn main() -> Result<()> {
         Some("research") => {
             let mut args: Vec<String> = std::env::args().skip(2).collect();
             if args.is_empty() {
-                args.push("evals/research".to_string());
+                args.push("capabilities/deep-research/evals/quality".to_string());
             }
             let paths: Vec<PathBuf> = args.iter().map(PathBuf::from).collect();
             let code = jeeves_eval_runner::run_research(&paths, &home()).await?;
@@ -112,6 +112,18 @@ async fn main() -> Result<()> {
                     _ => "evals/judge",
                 };
                 args.push(default.to_string());
+                if command.as_deref() == Some("eval") && !replay {
+                    let mut packs: Vec<_> =
+                        std::fs::read_dir("capabilities")?.collect::<std::io::Result<_>>()?;
+                    packs.sort_by_key(|entry| entry.file_name());
+                    for pack in packs {
+                        let source = std::fs::read_to_string(pack.path().join("capability.toml"))?;
+                        let manifest = jeeves_config::profile::Manifest::parse(&source)?;
+                        if let Some(suite) = manifest.provides.evals.get("deterministic") {
+                            args.push(pack.path().join(suite).display().to_string());
+                        }
+                    }
+                }
             }
             let paths: Vec<PathBuf> = args.iter().map(PathBuf::from).collect();
             let report_home = home();
@@ -128,6 +140,10 @@ async fn main() -> Result<()> {
         }
         Some("app-server") => {
             let mut settings = jeeves_config::Settings::from_env();
+            if std::env::args().nth(2).as_deref() == Some("--interactive") {
+                settings.write_enabled = true;
+                settings.approval = "on-request".into();
+            }
             settings.home = home();
             settings.ensure_home()?;
             let mut server = jeeves_app_server::open(&settings).await?;

@@ -27,13 +27,17 @@ use std::path::{Path, PathBuf};
 use crate::ToolCtx;
 
 /// Entries under `<home>` that are the control plane. Never writable through an extra root,
-/// even when a human lists `<home>` (or one of these) in `JEEVES_EXEC_WRITABLE_ROOTS`.
+/// even when a human lists `<home>` (or one of these) in `runtime.exec_writable_roots`.
 ///
 /// The reason is uniform: writing any of them changes what Jeeves will do next, not what the
 /// file says — `settings.json` is the exec allow table, `hooks.json` runs commands on
 /// lifecycle events, `mcp.json`/`connectors.json` decide which servers get launched,
 /// `models.json`/`secrets.json` decide which account is used.
 pub const HOME_CONTROL: &[&str] = &[
+    "profiles",
+    "capabilities",
+    "capability-packs",
+    "tenant-memory",
     "settings.json",
     "hooks.json",
     "mcp.json",
@@ -158,10 +162,41 @@ fn system_temp_roots() -> &'static [PathBuf] {
     })
 }
 
-pub(crate) fn file_mounts(ctx: &ToolCtx, extra: &[PathBuf]) -> Vec<WriteMount> {
+pub(crate) fn bounded_mounts(
+    roots: &[PathBuf],
+    ceiling: Option<&[PathBuf]>,
+    home: &Path,
+    shared_temp: bool,
+) -> Vec<WriteMount> {
+    let Some(ceiling) = ceiling else {
+        return write_mounts(roots, home, shared_temp);
+    };
+    let mut granted = Vec::new();
+    for candidate in roots {
+        let actual = resolve(candidate);
+        for limit in ceiling {
+            if limit.canonicalize().ok().as_ref() != Some(limit) {
+                continue;
+            }
+            if actual.starts_with(limit) {
+                push_unique(&mut granted, &actual);
+            } else if limit.starts_with(&actual) && !is_control(limit, home) {
+                push_unique(&mut granted, limit);
+            }
+        }
+    }
+    write_mounts(&granted, home, false)
+}
+
+pub(crate) fn file_mounts(
+    ctx: &ToolCtx,
+    extra: &[PathBuf],
+    ceiling: Option<&[PathBuf]>,
+) -> Vec<WriteMount> {
     let allowed = workspace_roots(ctx, extra);
-    write_mounts(
+    bounded_mounts(
         &allowed.workspaces,
+        ceiling,
         &ctx.home,
         !allowed.is_empty() && ctx.worktree.is_none(),
     )
@@ -188,7 +223,7 @@ pub fn sandbox_roots(cwd: Option<&Path>, extra: &[PathBuf], home: &Path) -> Writ
 }
 
 /// The rule itself. `dynamic` is what the call decided (this turn's working directory);
-/// `extra` is what the config says (`JEEVES_EXEC_WRITABLE_ROOTS`). The two are checked
+/// `extra` is what the config says (`runtime.exec_writable_roots`). The two are checked
 /// differently on purpose — see the module docs.
 pub fn resolve_roots(dynamic: &[PathBuf], extra: &[PathBuf], home: &Path) -> WriteRoots {
     let mut workspaces: Vec<PathBuf> = Vec::with_capacity(dynamic.len() + extra.len());

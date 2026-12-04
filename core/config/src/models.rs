@@ -75,7 +75,7 @@ impl ModelLine {
 pub struct ModelProfile {
     /// Short name chosen by the user (`ds`, `company-openai`...); used when switching.
     pub id: String,
-    /// Provider id of `jeeves-provider` (one of the 12, or `custom` with base_url).
+    /// Provider id of `jeeves-model` (one of the 12, or `custom` with base_url).
     pub provider: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub model: Option<String>,

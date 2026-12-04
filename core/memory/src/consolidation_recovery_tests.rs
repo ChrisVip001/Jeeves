@@ -1,6 +1,6 @@
 //! Real SQLite boundaries between source admission, derived writes and completion.
 use super::consolidation::consolidate_if_due;
-use jeeves_provider::mock::Mock;
+use jeeves_model::mock::Mock;
 use jeeves_state::{Chat, Episodes, Facts};
 
 async fn fixture() -> (tempfile::TempDir, sqlx::SqlitePool, Chat, Facts, Episodes) {

@@ -26,7 +26,7 @@ impl Episodes {
 
     pub async fn add(&self, happened_at: &str, summary: &str) -> Result<i64> {
         let id = sqlx::query_scalar::<_, i64>(
-            "INSERT INTO episodes (happened_at, summary) VALUES (?, ?) RETURNING id",
+            "INSERT INTO episodes (layer, happened_at, summary) VALUES ((SELECT name FROM memory_layer), ?, ?) RETURNING id",
         )
         .bind(happened_at)
         .bind(summary)
@@ -58,7 +58,7 @@ impl Episodes {
         let refs_json = serde_json::to_string(&refs)?;
         let digest = crate::ledger::digest_of(refs_json.as_bytes());
         let mut tx = self.pool.begin().await?;
-        let inserted = sqlx::query("INSERT INTO memory_episode_contexts(context_digest,source_refs_json) VALUES(?,?) ON CONFLICT DO NOTHING")
+        let inserted = sqlx::query("INSERT INTO memory_episode_contexts(context_digest,source_refs_json) VALUES((SELECT name FROM memory_layer)||':'||?,?) ON CONFLICT DO NOTHING")
             .bind(&digest).bind(refs_json).execute(&mut *tx).await?.rows_affected();
         if inserted == 0 {
             tx.commit().await?;
@@ -68,13 +68,13 @@ impl Episodes {
             return Ok(false);
         }
         let id: i64 = sqlx::query_scalar(
-            "INSERT INTO episodes(happened_at,summary) VALUES(?,?) RETURNING id",
+            "INSERT INTO episodes(layer,happened_at,summary) VALUES((SELECT name FROM memory_layer),?,?) RETURNING id",
         )
         .bind(happened_at)
         .bind(summary)
         .fetch_one(&mut *tx)
         .await?;
-        sqlx::query("UPDATE memory_episode_contexts SET episode_id=? WHERE context_digest=?")
+        sqlx::query("UPDATE memory_episode_contexts SET episode_id=? WHERE context_digest=(SELECT name FROM memory_layer)||':'||?")
             .bind(id)
             .bind(digest)
             .execute(&mut *tx)
@@ -90,7 +90,7 @@ impl Episodes {
                 return Ok(Vec::new());
             }
             let sql = format!(
-                "SELECT id, happened_at, summary, created_at FROM episodes WHERE {}
+                "SELECT id, happened_at, summary, created_at FROM scoped_episodes WHERE {}
                  ORDER BY {} DESC, happened_at DESC, id DESC LIMIT ?",
                 term_filter(&["summary"], terms.len()),
                 term_score(&["summary"], terms.len())
@@ -106,7 +106,7 @@ impl Episodes {
             let hits = sqlx::query_as::<_, EpisodeRow>(
                 "SELECT e.id, e.happened_at, e.summary, e.created_at
                  FROM episodes_fts
-                 JOIN episodes e ON e.id = episodes_fts.rowid
+                 JOIN scoped_episodes e ON e.id = episodes_fts.rowid
                  WHERE episodes_fts MATCH ?
                  ORDER BY bm25(episodes_fts)
                  LIMIT ?",
@@ -125,7 +125,7 @@ impl Episodes {
         };
         sqlx::query_as::<_, EpisodeRow>(
             "SELECT id, happened_at, summary, created_at
-             FROM episodes
+             FROM scoped_episodes
              WHERE summary LIKE ? OR happened_at LIKE ?
              ORDER BY happened_at DESC, id DESC
              LIMIT ?",
@@ -142,7 +142,7 @@ impl Episodes {
     pub async fn recent(&self, limit: u32) -> Result<Vec<EpisodeRow>> {
         sqlx::query_as::<_, EpisodeRow>(
             "SELECT id, happened_at, summary, created_at
-             FROM episodes ORDER BY happened_at DESC, id DESC LIMIT ?",
+             FROM scoped_episodes ORDER BY happened_at DESC, id DESC LIMIT ?",
         )
         .bind(limit as i64)
         .fetch_all(&self.pool)
@@ -152,10 +152,12 @@ impl Episodes {
 
     /// Delete one episode by id. A trigger keeps the FTS index in sync.
     pub async fn delete(&self, id: i64) -> Result<bool> {
-        let done = sqlx::query("DELETE FROM episodes WHERE id = ?")
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
+        let done = sqlx::query(
+            "DELETE FROM episodes WHERE layer=(SELECT name FROM memory_layer) AND id = ?",
+        )
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
         Ok(done.rows_affected() > 0)
     }
 }

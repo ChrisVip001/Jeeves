@@ -11,6 +11,11 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 /// Open (creating if needed) `state.db` at `path` and run migrations.
 pub async fn open(path: &Path) -> Result<SqlitePool> {
+    open_layer(path, false).await
+}
+
+/// Open one scope database. Each connection has an immutable personal or tenant memory view.
+pub async fn open_layer(path: &Path, tenant: bool) -> Result<SqlitePool> {
     if let Some(parent) = path.parent()
         && !parent.is_empty()
     {
@@ -31,8 +36,8 @@ pub async fn open(path: &Path) -> Result<SqlitePool> {
         .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal);
 
     let pool = SqlitePoolOptions::new()
-        .max_connections(8)
-        .connect_with(options)
+        .max_connections(1)
+        .connect_with(options.clone())
         .await
         .with_context(|| format!("could not open database {}", absolute.display()))?;
 
@@ -42,7 +47,26 @@ pub async fn open(path: &Path) -> Result<SqlitePool> {
         anyhow::bail!("database schema {applied} is newer than supported schema {target}");
     }
     MIGRATOR.run(&pool).await.context("migrations failed")?;
-    Ok(pool)
+    pool.close().await;
+    Ok(SqlitePoolOptions::new()
+        .max_connections(8)
+        .after_connect(move |conn, _| {
+            Box::pin(async move {
+                sqlx::query("CREATE TEMP TABLE memory_layer(name TEXT NOT NULL)")
+                    .execute(&mut *conn)
+                    .await?;
+                sqlx::query("INSERT INTO memory_layer VALUES(?)")
+                    .bind(if tenant { "tenant" } else { "personal" })
+                    .execute(&mut *conn)
+                    .await?;
+                for statement in include_str!("../migrations/queries/memory_layer.sql").lines() {
+                    sqlx::query(statement).execute(&mut *conn).await?;
+                }
+                Ok(())
+            })
+        })
+        .connect_with(options)
+        .await?)
 }
 
 async fn applied_version(pool: &SqlitePool) -> Result<i64> {

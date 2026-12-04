@@ -30,7 +30,7 @@ pub async fn list(pool: &SqlitePool, id: &str) -> sqlx::Result<Vec<Report>> {
                 CASE json_extract(p.checkpoint,'$.phase') WHEN 'AwaitingApproval' THEN 'awaiting'
                 WHEN 'Dispatched' THEN 'sending' ELSE a.status END
             ELSE a.status END) AS status,a.body,a.detail,a.tools_used,a.wall_ms
-         FROM responsibility_runs a LEFT JOIN periodic_runs p USING(wake_key)
+         FROM personal_ops_responsibility_runs a LEFT JOIN personal_ops_periodic_runs p USING(wake_key)
          WHERE a.responsibility_id=? ORDER BY a.rowid DESC LIMIT 50",
     )
     .bind(id)
@@ -43,11 +43,11 @@ pub async fn take_on(conn: &mut sqlx::SqliteConnection, now_ms: i64) -> sqlx::Re
     let candidate: Option<Work> = sqlx::query_as(
         "SELECT w.source_key AS wake_key, r.id AS responsibility_id, r.plan_json,w.event_json,w.due_ms,
                 r.budget_json,r.expires_ms,w.created_at
-         FROM wake_inbox w JOIN responsibilities r ON w.target_task='responsibility:' || r.id
+         FROM wake_inbox w JOIN personal_ops_responsibilities r ON w.target_task='responsibility:' || r.id
          WHERE w.state='pending' AND r.plan_json IS NOT NULL
            AND w.responsibility_revision=r.revision AND r.status='active' AND r.expires_ms>?
-           AND NOT EXISTS (SELECT 1 FROM responsibility_runs p WHERE p.wake_key=w.source_key)
-           AND NOT EXISTS (SELECT 1 FROM responsibility_runs p WHERE p.responsibility_id=r.id AND p.status IN ('preparing','awaiting','sending'))
+           AND NOT EXISTS (SELECT 1 FROM personal_ops_responsibility_runs p WHERE p.wake_key=w.source_key)
+           AND NOT EXISTS (SELECT 1 FROM personal_ops_responsibility_runs p WHERE p.responsibility_id=r.id AND p.status IN ('preparing','awaiting','sending'))
          ORDER BY w.rowid LIMIT 1",
     )
     .bind(now_ms)
@@ -55,7 +55,7 @@ pub async fn take_on(conn: &mut sqlx::SqliteConnection, now_ms: i64) -> sqlx::Re
     .await?;
     if let Some(work) = &candidate {
         sqlx::query(
-            "INSERT INTO responsibility_runs(wake_key,responsibility_id,status,lease_until_ms,progress_ms)
+            "INSERT INTO personal_ops_responsibility_runs(wake_key,responsibility_id,status,lease_until_ms,progress_ms)
              VALUES(?,?,'preparing',?,?)",
         ).bind(&work.wake_key).bind(&work.responsibility_id)
             .bind(now_ms + LEASE_MS).bind(now_ms)
@@ -67,8 +67,8 @@ pub async fn take_on(conn: &mut sqlx::SqliteConnection, now_ms: i64) -> sqlx::Re
 const LEASE_MS: i64 = 30_000;
 
 pub async fn active(pool: &SqlitePool, key: &str, now: i64) -> sqlx::Result<bool> {
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM responsibility_runs p JOIN wake_inbox w ON w.source_key=p.wake_key
-        JOIN responsibilities r ON r.id=p.responsibility_id
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM personal_ops_responsibility_runs p JOIN wake_inbox w ON w.source_key=p.wake_key
+        JOIN personal_ops_responsibilities r ON r.id=p.responsibility_id
         WHERE p.wake_key=? AND p.status='preparing' AND EXISTS(SELECT 1 FROM trigger_executions e WHERE e.wake_key=p.wake_key AND e.phase='executing' AND e.lease_until*1000>?) AND w.state='pending'
           AND r.status='active' AND r.revision=w.responsibility_revision AND r.expires_ms>?)")
         .bind(key).bind(now).bind(now).fetch_one(pool).await
@@ -76,8 +76,8 @@ pub async fn active(pool: &SqlitePool, key: &str, now: i64) -> sqlx::Result<bool
 
 pub async fn record_tools(pool: &SqlitePool, key: &str, tools: i32) -> sqlx::Result<()> {
     let updated=sqlx::query(
-        "UPDATE responsibility_runs SET tools_used=? WHERE wake_key=? AND status='preparing'
-         AND NOT EXISTS(SELECT 1 FROM trigger_executions e WHERE e.wake_key=responsibility_runs.wake_key
+        "UPDATE personal_ops_responsibility_runs SET tools_used=? WHERE wake_key=? AND status='preparing'
+         AND NOT EXISTS(SELECT 1 FROM trigger_executions e WHERE e.wake_key=personal_ops_responsibility_runs.wake_key
            AND (e.phase!='executing' OR e.lease_until<=unixepoch()))",
     )
     .bind(tools)
@@ -112,12 +112,12 @@ pub async fn admit_on(
     };
     let inserted = sqlx::query(
         "INSERT INTO wake_inbox(source_key,target_task,responsibility_revision,due_ms,event_json,state,payload)
-         VALUES(?1,'responsibility:'||?2,?3,?4,?5,?6,COALESCE((SELECT purpose FROM responsibilities WHERE id=?2 AND plan_json IS NULL),'')) ON CONFLICT(source_key) DO NOTHING",
+         VALUES(?1,'responsibility:'||?2,?3,?4,?5,?6,COALESCE((SELECT purpose FROM personal_ops_responsibilities WHERE id=?2 AND plan_json IS NULL),'')) ON CONFLICT(source_key) DO NOTHING",
     ).bind(wake.key).bind(wake.id).bind(wake.revision).bind(wake.due_ms)
      .bind(wake.data).bind(state).execute(&mut *conn).await?.rows_affected() == 1;
     if let Some(reason) = wake.skip.filter(|_| inserted) {
         sqlx::query(
-            "INSERT INTO responsibility_runs(wake_key,responsibility_id,status,outcome,detail)
+            "INSERT INTO personal_ops_responsibility_runs(wake_key,responsibility_id,status,outcome,detail)
                      VALUES(?,?,'draft','skipped',?)",
         )
         .bind(wake.key)
@@ -148,7 +148,7 @@ pub async fn finish_on(
     detail: &str,
     wall: i32,
 ) -> sqlx::Result<()> {
-    let finished = sqlx::query("UPDATE responsibility_runs SET status=?,detail=?,wall_ms=? WHERE wake_key=? AND status NOT IN ('confirmed','draft','denied','review')")
+    let finished = sqlx::query("UPDATE personal_ops_responsibility_runs SET status=?,detail=?,wall_ms=? WHERE wake_key=? AND status NOT IN ('confirmed','draft','denied','review')")
         .bind(status)
         .bind(detail)
         .bind(wall)
@@ -183,10 +183,10 @@ pub async fn recover(pool: &SqlitePool) -> sqlx::Result<Vec<String>> {
 pub async fn recover_before(pool: &SqlitePool, cutoff: Option<i64>) -> sqlx::Result<Vec<String>> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let keys: Vec<String> = sqlx::query_scalar(
-        "UPDATE responsibility_runs SET status='review',detail='Interrupted attempt; verify before any further delivery'
+        "UPDATE personal_ops_responsibility_runs SET status='review',detail='Interrupted attempt; verify before any further delivery'
          WHERE status IN ('preparing','awaiting','sending') AND (? IS NULL OR lease_until_ms<=?)
-         AND NOT EXISTS(SELECT 1 FROM periodic_runs p WHERE p.wake_key=responsibility_runs.wake_key)
-         AND NOT EXISTS(SELECT 1 FROM trigger_executions e WHERE e.wake_key=responsibility_runs.wake_key) RETURNING wake_key")
+         AND NOT EXISTS(SELECT 1 FROM personal_ops_periodic_runs p WHERE p.wake_key=personal_ops_responsibility_runs.wake_key)
+         AND NOT EXISTS(SELECT 1 FROM trigger_executions e WHERE e.wake_key=personal_ops_responsibility_runs.wake_key) RETURNING wake_key")
         .bind(cutoff).bind(cutoff).fetch_all(&mut *tx).await?;
     for key in &keys {
         sqlx::query("UPDATE wake_inbox SET state='reconcile',settled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')

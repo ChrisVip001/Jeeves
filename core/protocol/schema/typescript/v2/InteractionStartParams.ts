@@ -20,7 +20,7 @@ export type InteractionStartParams = {
   /**
    * Where the message came from when it is not a local view (a chat group). Absent = the
    * owner at one of the Runtime's own views. A source whose sender is not in
-   * `JEEVES_DISPATCHERS` gets an ordinary conversation without the `task` tool.
+   * `runtime.dispatchers` gets an ordinary conversation without the `task` tool.
    */
   source?: InteractionSource;
 };

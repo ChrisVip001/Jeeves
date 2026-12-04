@@ -28,7 +28,7 @@ impl ScheduleJobs {
     /// Adds or replaces one job (the name is the key).
     pub async fn save(&self, job: &ScheduleJobRow) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "INSERT INTO schedule_jobs (name, cron, prompt, delivery, catch_up, run_at) VALUES (?, ?, ?, ?, ?, ?) \
+            "INSERT INTO personal_ops_schedule_jobs (name, cron, prompt, delivery, catch_up, run_at) VALUES (?, ?, ?, ?, ?, ?) \
              ON CONFLICT(name) DO UPDATE SET cron = excluded.cron, prompt = excluded.prompt, \
              delivery = excluded.delivery, catch_up = excluded.catch_up, run_at = excluded.run_at",
         )
@@ -54,17 +54,18 @@ impl ScheduleJobs {
         name: &str,
         run_at: &str,
     ) -> Result<bool, sqlx::Error> {
-        let done = sqlx::query("DELETE FROM schedule_jobs WHERE name = ? AND run_at = ?")
-            .bind(name)
-            .bind(run_at)
-            .execute(conn)
-            .await?;
+        let done =
+            sqlx::query("DELETE FROM personal_ops_schedule_jobs WHERE name = ? AND run_at = ?")
+                .bind(name)
+                .bind(run_at)
+                .execute(conn)
+                .await?;
         Ok(done.rows_affected() > 0)
     }
 
     /// Deletes one job; `false` when there was none.
     pub async fn remove(&self, name: &str) -> Result<bool, sqlx::Error> {
-        let done = sqlx::query("DELETE FROM schedule_jobs WHERE name = ?")
+        let done = sqlx::query("DELETE FROM personal_ops_schedule_jobs WHERE name = ?")
             .bind(name)
             .execute(&self.pool)
             .await?;
@@ -74,7 +75,7 @@ impl ScheduleJobs {
     /// All jobs, sorted by name.
     pub async fn list(&self) -> Result<Vec<ScheduleJobRow>, sqlx::Error> {
         sqlx::query_as(
-            "SELECT name, cron, prompt, delivery, catch_up, run_at FROM schedule_jobs ORDER BY name",
+            "SELECT name, cron, prompt, delivery, catch_up, run_at FROM personal_ops_schedule_jobs ORDER BY name",
         )
         .fetch_all(&self.pool)
         .await

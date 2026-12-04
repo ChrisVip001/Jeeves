@@ -95,7 +95,7 @@ pub fn apply(current: &str, hunks: &[Hunk]) -> Result<String, String> {
     Ok(out)
 }
 
-/// The `apply_patch` tool. Registered next to `write_file` / `edit`, only when `JEEVES_WRITE=1`.
+/// The `apply_patch` tool. Registered next to `write_file` / `edit`, only when `runtime.write_enabled=1`.
 pub fn apply_patch(policy: WritePolicy) -> Tool {
     let policy = Arc::new(policy);
     Tool {
@@ -173,7 +173,7 @@ pub fn apply_patch(policy: WritePolicy) -> Tool {
                 }
 
                 let approval = ctx.approval.clone();
-                let mounts = crate::roots::file_mounts(&ctx, &policy.extra_roots);
+                let mounts = crate::roots::file_mounts(&ctx, &policy.extra_roots, policy.writable_ceiling.as_deref());
                 let mut targets = Vec::new();
                 for (path, _, new) in &planned {
                     targets.push(pass_write_gate("apply_patch", path, &format!("{} files", planned.len()),

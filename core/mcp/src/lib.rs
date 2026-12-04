@@ -22,7 +22,6 @@
 
 pub mod capability;
 pub mod config;
-pub mod connector_settings;
 pub mod connector_tools;
 mod evidence;
 pub mod live;

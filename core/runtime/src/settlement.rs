@@ -82,7 +82,7 @@ pub async fn settle(
         )
     } else if result.interrupted {
         ("abandoned", Some("interrupted by user"))
-    } else if result.stop_reason == jeeves_provider::StopReason::UncertainEffect {
+    } else if result.stop_reason == jeeves_model::StopReason::UncertainEffect {
         (
             "suspended",
             Some("Tool outcome unknown; reconcile before continuing"),
@@ -314,7 +314,7 @@ pub async fn finish_receipt(
     let summary = reply
         .map(str::trim)
         .filter(|text| !text.is_empty())
-        .map(|text| jeeves_provider::truncate_chars(text, 1200));
+        .map(|text| jeeves_model::truncate_chars(text, 1200));
     let commit = async {
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let stale = jeeves_state::scheduler::cron_worker_expired(&mut tx, run_id).await?;

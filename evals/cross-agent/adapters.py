@@ -197,6 +197,16 @@ def jeeves_runtime(
             }
         )
     )
+    from sys import path as python_path
+    python_path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    from fixture_profile import write_profile
+    runtime = dict(write_enabled=True, exec_enabled=True, approval="on-request", exec_timeout_secs=300)
+    if tool_policy is not None:
+        runtime["tool_policy"] = tool_policy
+    if foreground_timeout is not None:
+        runtime["exec_foreground_timeout_secs"] = foreground_timeout
+    runtime["public_dns"] = public_dns
+    write_profile(home, **runtime)
     env = _env(
         scratch,
         model,
@@ -206,20 +216,10 @@ def jeeves_runtime(
             "JEEVES_PROVIDER": "bench",
             "JEEVES_OPS_TOKEN": secrets.token_hex(16),
             "JEEVES_PORT": "0",
-            "JEEVES_WRITE": "1",
-            "JEEVES_EXEC": "1",
-            "JEEVES_APPROVAL": "on-request",
-            "JEEVES_EXEC_TIMEOUT": "300",
         },
     )
-    if public_dns:
-        env["JEEVES_WEB_PUBLIC_DNS"] = "1"
-    if tool_policy is not None:
-        env["JEEVES_TOOL_POLICY"] = tool_policy
     if acceptance_socket is not None:
         env["JEEVES_ACCEPTANCE_SOCKET"] = str(acceptance_socket)
-    if foreground_timeout is not None:
-        env["JEEVES_EXEC_FOREGROUND_TIMEOUT"] = str(foreground_timeout)
     with open(scratch / "jeeves.stderr.log", "wb") as log:
         proc = subprocess.Popen(
             _argv(model, [binary, "runtime"], env), cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True

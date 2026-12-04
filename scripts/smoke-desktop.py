@@ -147,7 +147,7 @@ class Rpc:
     def __init__(self, binary, home, extra_env=None, *, base_env=None, cwd=None):
         inherited = os.environ if base_env is None else base_env
         env = {k: v for k, v in inherited.items() if not k.startswith('JEEVES_')}
-        env.update(JEEVES_HOME=str(home), JEEVES_PROVIDER='ollama', JEEVES_SEARCH_DDG='0')
+        env.update(JEEVES_HOME=str(home), JEEVES_PROVIDER='ollama')
         env.update(extra_env or {})
         self.proc = subprocess.Popen([str(binary), 'app-server'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env, cwd=cwd)
         self.frames = queue.Queue()
@@ -239,7 +239,7 @@ def run(binary):
             rpc = Rpc(binary, home)
             try:
                 rpc.call('model/save', {'id': 'desktop-fixture', 'provider': 'ollama', 'model': 'fixture', 'smallModel': 'fixture', 'baseUrl': f'http://127.0.0.1:{provider.server_port}/v1', 'makeActive': True})
-                rpc.call('config/write', {'patch': {'consolidateEvery': 1000, 'graphWorkflows': False}})
+                rpc.call('config/write', {'patch': {'consolidateEvery': 1000}})
                 session = rpc.call('session/main', {})['sessionId']
                 policy = rpc.call('session/permission/get', {'sessionId': session})
                 assert policy['mode'] == 'standard' and policy['revision'] == 1

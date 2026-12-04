@@ -11,7 +11,7 @@ export type ContextUsage = {
   ratio: number;
   parts: Array<ContextPart>;
   /**
-   * Set once `ratio` crosses `JEEVES_CONTEXT_WARN_RATIO`: one honest sentence, no dialog.
+   * Set once `ratio` crosses `runtime.context_warn_ratio`: one honest sentence, no dialog.
    */
   notice: string | null;
 };

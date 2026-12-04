@@ -1,8 +1,13 @@
 [agent]
 id = "jeeves"
 version = "1"
+name = "Jeeves"
+persona = "personas/jeeves.zh.md"
 
 [execution]
+planner = "adaptive"
+recovery = true
+checkpoint = true
 mode = "autonomous"
 allowed_modes = ["hybrid"]
 max_steps = 8
@@ -13,7 +18,18 @@ email_send = "workflows/email.json"
 feishu_send = "workflows/feishu.json"
 
 [capabilities]
-list = ["personal-ops"]
+list = ["deep-research", "coding", "computer-use", "personal-ops"]
 
 [verification]
 verifiers = ["receiver-readback"]
+
+[security]
+permission_profile = "personal"
+
+[memory]
+scope = "personal"
+experience_learning = "enabled"
+
+[models]
+default = "main"
+small = "small"

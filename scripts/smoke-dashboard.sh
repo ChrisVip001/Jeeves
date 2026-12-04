@@ -273,7 +273,7 @@ view = json.load(open(sys.argv[1]))
 assert {"my-skill", "builtin-skill"} <= {row["name"] for row in view["skills"]}, view
 assert {row["name"] for row in view["connectors"]} == {"pack-server"}, view
 assert {row["id"] for row in view["switches"]} == {"exec", "write", "delegate"}, view
-assert all(row["source"] in {"env", "settings"} for row in view["switches"]), view
+assert all(isinstance(row["enabled"], bool) and isinstance(row["registered"], bool) for row in view["switches"]), view
 PY
 
 # Add: lands in <home>/mcp.json; filling in both transports is refused (the same gate the

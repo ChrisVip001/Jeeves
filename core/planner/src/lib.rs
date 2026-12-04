@@ -3,7 +3,7 @@
 //!
 //! Three rules keep this from becoming a second execution loop:
 //!
-//! * **Opt-in** (`JEEVES_PLAN`): planning costs one model call per task and changes the prompt.
+//! * **Opt-in** (`execution.planner`): planning costs one model call per task and changes the prompt.
 //!   A capability is switched on by hand, like every other one here.
 //! * **The plan is a ledger, not an executor**: it is stored as `task_steps` rows with
 //!   `kind = "plan"` and injected into the prompt as text. The loop still runs tools and the
@@ -14,7 +14,7 @@
 //! The plan never carries acceptance conditions: those are the human's facts, and a model must
 //! not be able to soften them by re-planning.
 
-use jeeves_provider::{ContentBlock, CreateRequest, Message, Resolved};
+use jeeves_model::{ContentBlock, CreateRequest, Message, Resolved};
 use serde_json::Value;
 
 /// A plan only needs a few lines; a long one is a sign the model is padding.
@@ -100,7 +100,7 @@ pub async fn make(
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let json = jeeves_provider::extract_json(&text).ok_or_else(|| {
+    let json = jeeves_model::extract_json(&text).ok_or_else(|| {
         format!(
             "the planner returned no JSON: {}",
             text.chars().take(200).collect::<String>()

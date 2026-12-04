@@ -1,6 +1,6 @@
 //! Context compaction: conversation beyond the sliding window, folded back into the prompt.
 //!
-//! The sliding window (`JEEVES_HISTORY_TURNS`) is a hard boundary: older turns no longer
+//! The sliding window (`runtime.history_turns`) is a hard boundary: older turns no longer
 //! enter the prompt. Fine for short sessions; amnesia for long ones — "what did we
 //! discuss last week" vanishes from context. Compaction **folds the evicted part
 //! into one summary**, stored per session in state.db and spliced into the system
@@ -19,7 +19,7 @@
 //! into one truncated line (see app-server's turn.rs) — history has no huge blocks.
 
 use anyhow::Result;
-use jeeves_provider::{CreateRequest, Message, Provider};
+use jeeves_model::{CreateRequest, Message, Provider};
 
 /// Char cap for the fallback summary. Enough for a few turns' skeleton, without becoming a bomb.
 const FALLBACK_CHARS: usize = 600;
@@ -146,7 +146,7 @@ fn fallback_summary(previous: &str, newly_evicted: &[(String, String)]) -> Strin
 
 fn clip(text: &str, max: usize) -> String {
     let cleaned = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    jeeves_provider::truncate_chars(&cleaned, max)
+    jeeves_model::truncate_chars(&cleaned, max)
 }
 
 /// Does this session need a summary now? Returns the turns to fold (may be empty).
@@ -172,13 +172,13 @@ pub fn newly_evicted(
 /// evicted ones folded into the summary by `roll_forward`. At least 1 turn is kept —
 /// with nothing current, the model answers "what did you just say" from the summary.
 ///
-/// Estimation is approximate (see `jeeves_provider::tokens`); only magnitude must be right.
+/// Estimation is approximate (see `jeeves_model::tokens`); only magnitude must be right.
 pub fn turns_that_fit(pairs: &[(String, String)], budget: usize) -> usize {
     let mut used = 0usize;
     let mut kept = 0usize;
     for (user, assistant) in pairs.iter().rev() {
-        let cost = jeeves_provider::tokens::estimate_text(user)
-            + jeeves_provider::tokens::estimate_text(assistant)
+        let cost = jeeves_model::tokens::estimate_text(user)
+            + jeeves_model::tokens::estimate_text(assistant)
             + 8;
         if kept > 0 && used + cost > budget {
             break;

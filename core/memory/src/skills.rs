@@ -143,6 +143,26 @@ impl SkillLoader {
         dirs
     }
 
+    pub fn for_turn(home: &Path, pack_skills: &[String]) -> Self {
+        let mut loader = Self::for_home(home);
+        let installed = home.join("skills");
+        for text in pack_skills {
+            if let Some(skill) = parse_skill_text(text) {
+                if loader
+                    .skills
+                    .iter()
+                    .any(|s| s.name == skill.name && s.path.starts_with(&installed))
+                {
+                    continue;
+                }
+                loader.skills.retain(|s| s.name != skill.name);
+                loader.skills.push(skill);
+            }
+        }
+        loader.skills.sort_by(|a, b| a.name.cmp(&b.name));
+        loader
+    }
+
     pub fn for_home(home: &Path) -> Self {
         Self::new(Self::dirs_for(home))
     }
@@ -193,7 +213,7 @@ impl SkillLoader {
                     marks.join(", ")
                 )
             };
-            let cost = jeeves_provider::tokens::estimate_text(&line) + 1;
+            let cost = jeeves_model::tokens::estimate_text(&line) + 1;
             if spent + cost > max_tokens {
                 omitted += 1;
                 continue;
@@ -242,7 +262,7 @@ impl SkillLoader {
         self.hits_capped(message, usize::MAX)
     }
 
-    /// Same, with a ceiling on one body's text (`JEEVES_SKILL_BODY_TOKENS`).
+    /// Same, with a ceiling on one body's text (`runtime.skill_body_tokens`).
     ///
     /// Truncation is by whole lines and always says so: a body cut mid-sentence teaches the
     /// model a broken procedure. An explicit selection authorizes the full body for this turn.
@@ -350,13 +370,13 @@ pub struct SkillHits {
 /// Whole lines, not characters: a procedure cut mid-sentence teaches a broken recipe and
 /// never says why. The catalog reader can return the full selected body.
 fn cap_body(body: &str, max_tokens: usize) -> String {
-    if max_tokens == usize::MAX || jeeves_provider::tokens::estimate_text(body) <= max_tokens {
+    if max_tokens == usize::MAX || jeeves_model::tokens::estimate_text(body) <= max_tokens {
         return body.to_string();
     }
     let mut out = String::new();
     let mut spent = 0usize;
     for line in body.lines() {
-        let cost = jeeves_provider::tokens::estimate_text(line) + 1;
+        let cost = jeeves_model::tokens::estimate_text(line) + 1;
         if spent + cost > max_tokens {
             break;
         }

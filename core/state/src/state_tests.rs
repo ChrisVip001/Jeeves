@@ -1465,33 +1465,6 @@ async fn a_generated_title_lands_only_on_an_unnamed_session_after_its_first_repl
 }
 
 #[tokio::test]
-async fn migration_0002_rewrites_a_stored_feishu_delivery_into_a_connector_delivery() {
-    let dir = tempfile::tempdir().unwrap();
-    let pool = crate::open(&dir.path().join("legacy.db")).await.unwrap();
-    let rewrite = include_str!("../migrations/0002_delivery_connector.sql");
-    sqlx::query(
-        "INSERT INTO responsibilities(id,purpose,sources_json,cron,expires_ms,budget_json,enabled_ms,plan_json)
-         VALUES('r','p','[]','0 8 * * *',1,'{}',0,?)",
-    )
-    .bind(r#"{"trigger":{"kind":"cron"},"delivery":{"kind":"feishu","recipient":"alice"}}"#)
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::raw_sql(rewrite).execute(&pool).await.unwrap();
-    let delivery: String =
-        sqlx::query_scalar("SELECT json_extract(plan_json,'$.delivery') FROM responsibilities")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    let value: serde_json::Value = serde_json::from_str(&delivery).unwrap();
-    assert_eq!(
-        value,
-        serde_json::json!({"kind":"connector","connector":"feishu","recipient":"alice"})
-    );
-    pool.close().await;
-}
-
-#[tokio::test]
 async fn run_and_turn_lookups_use_an_index() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let pool = crate::open(&dir.path().join("state.db")).await?;
@@ -1547,4 +1520,53 @@ async fn cjk_search_ranks_the_best_match_even_when_newer_rows_crowd_it() {
     assert!(top[0].content.contains("花生酱"), "{:?}", top[0].content);
     let top = episodes.search("阿明能吃花生酱吗", 1).await.unwrap();
     assert!(top[0].summary.contains("花生酱"), "{:?}", top[0].summary);
+}
+
+#[tokio::test]
+async fn memory_layers_isolate_recall_mutation_and_suppression_in_one_database()
+-> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let path = home.path().join("state.db");
+    let personal = crate::db::open_layer(&path, false).await?;
+    let tenant = crate::db::open_layer(&path, true).await?;
+    let private_episodes = Episodes::new(personal.clone());
+    let shared_episodes = Episodes::new(tenant.clone());
+    let private = Facts::new(personal);
+    let shared = Facts::new(tenant);
+    let (fact, _) = private
+        .add("project", "orchid private", "user", "fact")
+        .await?;
+    assert!(shared.search("orchid", 3).await?.is_empty());
+    assert!(!shared.update(fact.id, "changed").await?);
+    assert!(!shared.delete(fact.id).await?);
+    assert!(shared.get(fact.id).await?.is_none());
+    let (copy, inserted) = shared
+        .add("project", "orchid private", "user", "fact")
+        .await?;
+    assert!(inserted && copy.id != fact.id);
+    private.forget_subject("project").await?;
+    assert_eq!(shared.count().await?, 1);
+    assert!(
+        shared
+            .add_consolidated("project", "another result", "fact")
+            .await?
+            .is_some()
+    );
+    let episode = private_episodes
+        .add("2026-12-04", "private timeline")
+        .await?;
+    assert!(shared_episodes.search("timeline", 5).await?.is_empty());
+    assert!(!shared_episodes.delete(episode).await?);
+    let refs = ["same-source".to_string()];
+    assert!(
+        private_episodes
+            .add_consolidated("2026-12-04", "personal", &refs)
+            .await?
+    );
+    assert!(
+        shared_episodes
+            .add_consolidated("2026-12-04", "tenant", &refs)
+            .await?
+    );
+    Ok(())
 }

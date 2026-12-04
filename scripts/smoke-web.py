@@ -17,6 +17,7 @@ import urllib.error
 import urllib.request
 import urllib.parse
 
+from fixture_profile import write_profile
 from gateway_fixture import RUNTIME_TOKEN, gateway
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +33,7 @@ def start(home, port, extra_env=None):
     rpc = fixture.Rpc(binary, home)
     try:
         rpc.call('model/save', {'id': 'local-fixture', 'provider': 'ollama', 'model': 'fixture', 'smallModel': 'fixture', 'baseUrl': f'http://127.0.0.1:{provider.server_port}/v1', 'makeActive': True})
-        rpc.call('config/write', {'patch': {'consolidateEvery': 1000, 'graphWorkflows': False}})
+        rpc.call('config/write', {'patch': {'consolidateEvery': 1000}})
     finally:
         rpc.close()
     return provider, start_runtime(home, port, extra_env)
@@ -41,8 +42,9 @@ def start(home, port, extra_env=None):
 def start_runtime(home, port, extra_env=None):
     binary = ROOT / 'target/debug/jeeves' if not os.environ.get('CARGO_TARGET_DIR') else Path(os.environ['CARGO_TARGET_DIR']) / 'debug/jeeves'
     env = {k: v for k, v in os.environ.items() if not k.startswith('JEEVES_')}
-    env.update(JEEVES_HOME=str(home), JEEVES_PORT=str(port), JEEVES_PROVIDER='ollama', JEEVES_OPS_TOKEN=RUNTIME_TOKEN, JEEVES_WRITE='1', JEEVES_SEARCH_DDG='0')
+    env.update(JEEVES_HOME=str(home), JEEVES_PORT=str(port), JEEVES_PROVIDER='ollama', JEEVES_OPS_TOKEN=RUNTIME_TOKEN)
     env.update(extra_env or {})
+    write_profile(home, search_ddg=False, write_enabled=True, approval="on-request")
     with (Path(home) / 'server.log').open('a') as log:
         process = subprocess.Popen([str(binary), 'runtime'], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     return process

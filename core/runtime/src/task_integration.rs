@@ -5,7 +5,7 @@ use crate::task_host::{TaskHost, internal, invalid};
 use crate::task_worktree as worktree;
 use jeeves_protocol::{ErrorObject, TaskGitCheckpointResponse, TaskIntegrateParams};
 use jeeves_state::{TaskRow, TaskStatus};
-use jeeves_verification::verify::{Acceptance, parse_checked};
+use jeeves_verify::verify::{Acceptance, parse_checked};
 use std::path::Path;
 
 async fn reload<H: TaskHost>(host: &H, id: &str) -> Result<TaskRow, ErrorObject> {

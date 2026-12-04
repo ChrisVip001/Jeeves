@@ -50,7 +50,7 @@ pub fn manage_memory() -> Tool {
                 match action.as_str() {
                     "update_fact" => {
                         let content = require_str(&args, "content")?;
-                        let bundle = crate::bundle::Bundle::new(&ctx.home);
+                        let bundle = crate::bundle::Bundle::for_layer(&ctx.home, ctx.tenant_memory);
                         let change = crate::store::Change::Update { id, content: &content };
                         if crate::store::apply(&ctx.facts, &bundle, change).await?
                             == crate::store::Outcome::Updated(true)
@@ -61,7 +61,7 @@ pub fn manage_memory() -> Tool {
                         }
                     }
                     "delete_fact" => {
-                        let bundle = crate::bundle::Bundle::new(&ctx.home);
+                        let bundle = crate::bundle::Bundle::for_layer(&ctx.home, ctx.tenant_memory);
                         if crate::store::apply(&ctx.facts, &bundle, crate::store::Change::Delete { id }).await?
                             == crate::store::Outcome::Deleted(true)
                         {

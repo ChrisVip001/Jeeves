@@ -1,4 +1,4 @@
-# 交互式审批（JEEVES_APPROVAL=on-request）：四档回答里的「没有回答」和「记住多久」。
+# 交互式审批（runtime.approval=on-request）：四档回答里的「没有回答」和「记住多久」。
 # 这些只能在端到端跑：超时由服务端的审批桥负责，而「记住」的生效时机要跨轮、跨进程看。
 # 超时故意压到 1 秒 —— 用例的成本不该是「等两分钟」。
 {"id":"approval-silence-is-a-refusal","description":"没人回答：超时按拒绝算，这一轮照常收尾而不是挂住","settings":{"write_enabled":true,"approval":"on-request","approval_timeout_secs":5},"turns":[{"message":"把这一行写到 {{home}}/silent.md","approval":{"answer":"silence"},"responses":[{"tool_use":{"name":"write_file","args":{"path":"{{home}}/silent.md","content":"不该落盘\n"}}},{"text":"没人点头，这次没写。"}],"cwd":"{{home}}"}],"expect":{"approvals":1,"tools_used":["write_file"],"tool_output_contains":["Nobody answered the approval request"],"reply_contains":["没人点头"]}}

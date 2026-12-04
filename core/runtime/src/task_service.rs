@@ -6,7 +6,7 @@ use jeeves_protocol::{
     TaskViewResponse,
 };
 use jeeves_state::{TaskRow, completions::DeliveryRow};
-use jeeves_verification::verify::Acceptance;
+use jeeves_verify::verify::Acceptance;
 
 fn stored<T: serde::de::DeserializeOwned>(field: &str, json: &str) -> Result<T, ErrorObject> {
     serde_json::from_str(json)

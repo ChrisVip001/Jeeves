@@ -33,6 +33,8 @@ async fn test_ctx() -> ToolCtx {
         chat: jeeves_state::Chat::new(pool.clone()),
         home,
         on_delta: None,
+        tenant_memory: false,
+        delegation_tools: None,
         web_receipt: None,
     }
 }

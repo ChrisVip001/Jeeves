@@ -336,10 +336,10 @@ All persistent tables live in the squashed Architecture 2.0 SQLite baseline (`00
   exists as a summary. **Library**: catalog on top, one page below, and the `ledger:…` chips
   walk back to the rows the page was distilled from. **Context**: the six-section band
   (soul / memory / skills / tools / history / summary) with used, budget and a notice at
-  `JEEVES_CONTEXT_WARN_RATIO`.
+  `runtime.context_warn_ratio`.
 * The band measures what **grows with the session**. Four things ride in every prompt
   uncounted: the clock, the todo board, the capability note (the two or three lines that
-  appear when `JEEVES_EXEC` / `JEEVES_WRITE` are off), and the project-conventions section read
+  appear when `runtime.exec_enabled` / `runtime.write_enabled` are off), and the project-conventions section read
   from `AGENTS.md` / `AGENTS.override.md` / `CLAUDE.md` between your working directory and
   the enclosing `.git`. The first three are a few dozen tokens; the conventions are capped
   at 32 KB — so in a repository with a fat `AGENTS.md` the band *understates* the prompt by
@@ -357,7 +357,7 @@ A task saves its selected model profile, endpoint fingerprint and eligible backu
 
 A checkpoint left `open` means the last process died mid-turn. At startup Jeeves resumes it —
 the human asked for that work, and continuing is not the model assigning itself anything.
-`JEEVES_RESUME_MAX_AGE` (minutes, default `60`, at most `10080`) bounds how old the row may be;
+`runtime.resume_max_age_minutes` (minutes, default `60`, at most `10080`) bounds how old the row may be;
 `0` turns the limit off. Checkpoints of an open task with a budget that still has room are exempt and resume at any age. Turns the human interrupted and turns that failed inside their process
 are marked `abandoned` and not resumed either.
 

@@ -20,6 +20,7 @@ fn policy(allow: &[&str]) -> ExecPolicy {
         worktree: None,
         spill_dir: None,
         extra_roots: Vec::new(),
+        writable_ceiling: None,
         home: std::path::PathBuf::new(),
         session_allow: Default::default(),
         secrets: None,
@@ -53,7 +54,7 @@ fn an_empty_allowlist_denies_everything() {
         panic!("an empty table = refuse by default");
     };
     assert!(
-        error.contains("JEEVES_EXEC_ALLOW"),
+        error.contains("runtime.exec_allow"),
         "it has to say how to open it up: {error}"
     );
 }

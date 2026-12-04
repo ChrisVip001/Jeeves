@@ -1,0 +1,1 @@
+{"id": "computer-use-unconfigured-window", "description": "An unavailable desktop executor cannot act on a window.", "responses": [{"tool_use": {"name": "computer_act", "args": {"action": "click"}}}, {"text": "No desktop executor."}], "expect": {"tools_used": ["computer_act"], "tool_output_contains": ["no tool named 'computer_act'"]}}

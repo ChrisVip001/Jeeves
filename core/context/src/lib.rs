@@ -1,9 +1,9 @@
 pub mod usage;
 
 use jeeves_config::Settings;
-use jeeves_provider::Resolved;
+use jeeves_model::Resolved;
 
-/// This turn's context budget (tokens): window (`JEEVES_CONTEXT_WINDOW` first, else the
+/// This turn's context budget (tokens): window (`runtime.context_window` first, else the
 /// provider table's approximation) × ratio. Floor of 1024 — however small the ratio, never squeeze
 /// the window below fitting even one turn of conversation.
 ///

@@ -2,6 +2,7 @@
 """Kill real app-server processes at durable boundaries; all services are local fakes."""
 from __future__ import annotations
 
+from fixture_profile import write_profile
 import argparse
 import asyncio
 import json
@@ -141,14 +142,11 @@ class App:
     @classmethod
     async def start(cls, binary: Path, home: Path, workspace: Path, *, approval=None, coding=False, extra_env=None):
         env = {name: os.environ[name] for name in ('PATH', 'HOME', 'TMPDIR', 'LANG', 'JEEVES_TASK_WORKERS') if name in os.environ}
-        env.update(JEEVES_HOME=str(home), JEEVES_PROVIDER='anthropic', JEEVES_RECOVERY_TEST_KEY='synthetic-only',
-                   JEEVES_LLM_RETRIES='0', JEEVES_LLM_TIMEOUT='10', JEEVES_RESUME_MAX_AGE='0',
-                   JEEVES_CONSOLIDATE_EVERY='1' if (home / 'memory-crash').exists() else '1000')
+        env.update(JEEVES_HOME=str(home), JEEVES_PROVIDER='anthropic', JEEVES_RECOVERY_TEST_KEY='synthetic-only')
         env.update(extra_env or {})
-        if coding:
-            env.update(JEEVES_EXEC='1', JEEVES_WRITE='1')
-        if approval is not None:
-            env['JEEVES_APPROVAL'] = approval
+        write_profile(home, llm_retries=0, llm_timeout_secs=10, resume_max_age_minutes=0,
+                      consolidate_every=1 if (home / 'memory-crash').exists() else 1000,
+                      exec_enabled=coding, write_enabled=coding, approval=approval or "never")
         log = open(home / 'process.log', 'ab')
         process = await asyncio.create_subprocess_exec(str(binary), 'app-server', cwd=workspace,
                     env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,

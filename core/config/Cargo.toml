@@ -4,7 +4,7 @@ version.workspace = true
 rust-version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "All configuration is environment variables, read once, with no settings framework."
+description = "Scoped agent profiles, deployment configuration and validated operator settings."
 
 [lib]
 name = "jeeves_config"

@@ -56,7 +56,15 @@ def main():
         sums = urllib.request.urlopen(base + 'SHASUMS256.txt', timeout=60).read().decode()
         expected = next(line.split()[0] for line in sums.splitlines() if line.endswith('  ' + archive))
         target = stage / archive
-        urllib.request.urlretrieve(base + archive, target)
+        for attempt in range(3):
+            received = target.stat().st_size if target.exists() else 0
+            request = urllib.request.Request(base + archive, headers={'Range': f'bytes={received}-'} if received else {})
+            with urllib.request.urlopen(request, timeout=90) as response:
+                with target.open('ab' if received and response.status == 206 else 'wb') as output:
+                    shutil.copyfileobj(response, output)
+            if hashlib.sha256(target.read_bytes()).hexdigest() == expected:
+                break
+            print(f'Incomplete Node archive on attempt {attempt + 1}', flush=True)
         if hashlib.sha256(target.read_bytes()).hexdigest() != expected:
             raise SystemExit('Node archive checksum mismatch')
         with tarfile.open(target) as bundle:

@@ -20,10 +20,10 @@ pub async fn stop_all(pool: &SqlitePool) -> Result<bool> {
     .await?
     .rows_affected();
     if changed == 1 {
-        sqlx::query("INSERT OR IGNORE INTO browser_holds(task_id,url,title,origins_json)
-                     SELECT task_id,url,title,origins_json FROM browser_sessions WHERE status NOT IN ('closed','needsAttention')")
+        sqlx::query("INSERT OR IGNORE INTO computer_use_browser_holds(task_id,url,title,origins_json)
+                     SELECT task_id,url,title,origins_json FROM computer_use_browser_sessions WHERE status NOT IN ('closed','needsAttention')")
             .execute(&mut *tx).await?;
-        sqlx::query("UPDATE browser_sessions SET status='needsAttention', generation=generation+1, observed_at=NULL,
+        sqlx::query("UPDATE computer_use_browser_sessions SET status='needsAttention', generation=generation+1, observed_at=NULL,
                       error='Emergency stop; release it and open a fresh browser before continuing', updated_at=datetime('now')
                      WHERE status NOT IN ('closed','needsAttention')")
             .execute(&mut *tx).await?;
@@ -33,11 +33,11 @@ pub async fn stop_all(pool: &SqlitePool) -> Result<bool> {
 }
 
 pub async fn held_tasks(pool: &SqlitePool) -> Result<Vec<String>> {
-    Ok(
-        sqlx::query_scalar("SELECT task_id FROM browser_sessions WHERE status='needsAttention'")
-            .fetch_all(pool)
-            .await?,
+    Ok(sqlx::query_scalar(
+        "SELECT task_id FROM computer_use_browser_sessions WHERE status='needsAttention'",
     )
+    .fetch_all(pool)
+    .await?)
 }
 
 pub async fn release(pool: &SqlitePool, expected: i32) -> Result<bool> {

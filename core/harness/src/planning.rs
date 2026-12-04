@@ -1,7 +1,7 @@
 //! Persisted execution-plan loading and bounded revision.
 
+use jeeves_model::Resolved;
 pub use jeeves_planner::Plan;
-use jeeves_provider::Resolved;
 use jeeves_state::{Steps, TaskRow};
 
 pub fn with_plan(mut message: String, plan: Option<&Plan>) -> String {
@@ -13,18 +13,39 @@ pub fn with_plan(mut message: String, plan: Option<&Plan>) -> String {
 }
 
 pub async fn load_plan(
-    steps: &Steps,
-    enabled: bool,
+    steps_store: &Steps,
+    settings: &jeeves_config::Settings,
     resolved: &Resolved,
     task: Option<&TaskRow>,
-    acceptance: &[jeeves_verification::verify::Acceptance],
+    acceptance: &[jeeves_verify::verify::Acceptance],
 ) -> Option<jeeves_planner::Plan> {
     let mut plan = None;
     if let Some(row) = task {
-        match restore(steps, &row.id).await {
+        match restore(steps_store, &row.id).await {
             Ok(saved) => {
                 plan = saved;
-                if plan.is_none() && enabled {
+                let policy = settings.planner();
+                if plan.is_none() && policy == jeeves_config::profile::Planner::Constrained {
+                    let mut steps: Vec<_> = acceptance.iter().map(|check| check.label()).collect();
+                    if steps.is_empty() {
+                        steps.push(
+                            row.goal_condition
+                                .clone()
+                                .unwrap_or_else(|| row.title.clone()),
+                        );
+                    }
+                    let made = Plan { version: 1, steps };
+                    match record(steps_store, &row.id, &made).await {
+                        Ok(()) => plan = Some(made),
+                        Err(error) => {
+                            eprintln!("(jeeves) constrained plan could not be saved: {error}")
+                        }
+                    }
+                }
+                if plan.is_none()
+                    && policy == jeeves_config::profile::Planner::Adaptive
+                    && (settings.plan_enabled || acceptance.len() > 1)
+                {
                     let labels: Vec<String> = acceptance.iter().map(|item| item.label()).collect();
                     match jeeves_planner::make(
                         resolved,
@@ -36,7 +57,7 @@ pub async fn load_plan(
                     )
                     .await
                     {
-                        Ok(made) => match record(steps, &row.id, &made).await {
+                        Ok(made) => match record(steps_store, &row.id, &made).await {
                             Ok(()) => plan = Some(made),
                             Err(why) => eprintln!(
                                 "(jeeves) plan not committed; continuing without it: {why}"
@@ -61,7 +82,7 @@ pub(crate) async fn revise_plan(
     ledger: &crate::driver::RoundLedger<'_>,
     enabled: bool,
     resolved: &Resolved,
-    acceptance: &[jeeves_verification::verify::Acceptance],
+    acceptance: &[jeeves_verify::verify::Acceptance],
     mut plan: Option<jeeves_planner::Plan>,
     reason: &str,
 ) -> Option<jeeves_planner::Plan> {

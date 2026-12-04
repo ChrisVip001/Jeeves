@@ -5,7 +5,7 @@
 //! directories at all.
 //!
 //! Both tools exist because their absence had a cost: without them "find the file that holds X"
-//! was a `list_dir` staircase, and on a machine with `JEEVES_EXEC` off the honest answer to "search
+//! was a `list_dir` staircase, and on a machine with `runtime.exec_enabled` off the honest answer to "search
 //! for it" was "I have no way to search" — the least defensible sentence an agent can say about
 //! its own working directory. Neither needs a shell: they walk the tree themselves.
 
@@ -48,27 +48,27 @@ const SEARCH_MAX_VISITS: usize = 20_000;
 
 /// Matches `glob` and `grep` return before they stop. Same reasoning as [`READ_MAX_LINES`]:
 /// the model needs the shape of the answer, not the whole thing — it can narrow the query.
-pub(crate) const SEARCH_MAX_MATCHES: usize = 200;
+pub const SEARCH_MAX_MATCHES: usize = 200;
 
 /// Files larger than this are not searched: minified bundles, logs and sqlite blobs are not
 /// where the answer to "where is this defined" lives, and reading them costs more than it gives.
-pub(crate) const GREP_MAX_FILE_BYTES: u64 = 2_000_000;
+pub const GREP_MAX_FILE_BYTES: u64 = 2_000_000;
 
 /// Characters kept per matched line. One line of a minified file can be a megabyte; the
 /// interesting part is where the match starts, not the rest of the line.
-pub(crate) const GREP_MAX_LINE_CHARS: usize = 240;
+pub const GREP_MAX_LINE_CHARS: usize = 240;
 
 /// Context lines `grep` shows either side of a match, at most. More than this turns a search
 /// into a file read; the point of `context` is to spare a `read_file` for the neighbourhood, not
 /// to page through the file.
-pub(crate) const GREP_MAX_CONTEXT: usize = 20;
+pub const GREP_MAX_CONTEXT: usize = 20;
 
 /// Depth-first file walk, sorted at every level so two runs on one tree agree.
 ///
 /// `visit` gets each **file** and returns `false` to stop the walk early (a cap was hit).
 /// Returns whether it stopped early. Symlinks are skipped: a link into `/` would walk the disk
 /// twice, and saying nothing about it is cheaper than explaining a sixty-second tool call.
-pub(crate) fn walk_files(root: &Path, visit: &mut impl FnMut(&Path) -> bool) -> bool {
+pub fn walk_files(root: &Path, visit: &mut impl FnMut(&Path) -> bool) -> bool {
     let mut stack = vec![root.to_path_buf()];
     let mut visits = 0usize;
     while let Some(dir) = stack.pop() {
@@ -139,7 +139,7 @@ pub(crate) fn glob_match(pattern: &str, relative: &str) -> bool {
 }
 
 /// Resolve a search root the same way the other read tools do (`~`, then the turn's cwd).
-pub(crate) fn search_root(ctx: &crate::ToolCtx, args: &Value) -> Result<(String, PathBuf)> {
+pub fn search_root(ctx: &crate::ToolCtx, args: &Value) -> Result<(String, PathBuf)> {
     let raw = args
         .get("path")
         .and_then(Value::as_str)
@@ -156,7 +156,7 @@ pub(crate) fn search_root(ctx: &crate::ToolCtx, args: &Value) -> Result<(String,
 }
 
 /// How a found path is shown: relative to the root, so a hundred results stay readable.
-pub(crate) fn display_path(root: &Path, path: &Path) -> String {
+pub fn display_path(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .to_string_lossy()
@@ -432,71 +432,4 @@ fn context_block(
         }
     }
     block.trim_end().to_string()
-}
-
-/// A bounded, best-effort index of common source declarations. This is not a parser.
-pub(crate) fn declaration(line: &str) -> Option<&str> {
-    let mut text = line.trim_start();
-    for prefix in ["pub ", "export ", "default ", "async ", "static "] {
-        if let Some(rest) = text.strip_prefix(prefix) {
-            text = rest;
-        }
-    }
-    for keyword in [
-        "fn ",
-        "struct ",
-        "enum ",
-        "trait ",
-        "type ",
-        "class ",
-        "interface ",
-        "function ",
-        "def ",
-        "const ",
-        "let ",
-    ] {
-        if let Some(rest) = text.strip_prefix(keyword) {
-            let name = rest
-                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                .next()?;
-            if !name.is_empty() {
-                return Some(name);
-            }
-        }
-    }
-    None
-}
-
-fn code_tool(name: &str, description: &str, symbol: bool) -> Tool {
-    Tool {
-        name: name.to_string(),
-        description: description.to_string(),
-        input_schema: json!({"type":"object","properties":{"path":{"type":"string"},"symbol":{"type":"string"}},"required":if symbol {vec!["symbol"]} else {vec![]}}),
-        handler: Arc::new(move |ctx, args| {
-            Box::pin(async move {
-                let needle = if symbol {
-                    Some(crate::require_str(&args, "symbol")?)
-                } else {
-                    None
-                };
-                let (_, root) = search_root(&ctx, &args)?;
-                crate::code_map::navigate(root, needle).await
-            })
-        }),
-    }
-}
-
-pub fn find_symbol_tool() -> Tool {
-    code_tool(
-        "find_symbol",
-        "Find common source declarations by exact name. Best-effort text parsing; bounded and read-only.",
-        true,
-    )
-}
-pub fn repo_map_tool() -> Tool {
-    code_tool(
-        "repo_map",
-        "List common source declarations under a directory. Best-effort text parsing; bounded and read-only.",
-        false,
-    )
 }

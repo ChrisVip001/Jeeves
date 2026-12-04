@@ -1,0 +1,5 @@
+command = true
+network = true
+write = true
+approval_timeout_secs = 120
+external_effects = ["deliver_document", "email_send", "feishu_send"]

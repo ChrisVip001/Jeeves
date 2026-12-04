@@ -4,7 +4,7 @@ use jeeves_state::{
     Artifacts, Checkpoints, Events, Runs, Steps, TaskRow, TaskStatus, Tasks, Usage,
     completions::Completions,
 };
-use jeeves_verification::verify::CommandRunner;
+use jeeves_verify::verify::CommandRunner;
 use serde_json::Value;
 use sqlx::sqlite::SqlitePool;
 use std::{

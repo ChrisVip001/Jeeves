@@ -12,12 +12,13 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+jeeves-eval.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 jeeves-app-server.workspace = true
 jeeves-config.workspace = true
 jeeves-protocol.workspace = true
-jeeves-provider.workspace = true
+jeeves-model.workspace = true
 jeeves-state.workspace = true
 jeeves-tools.workspace = true
 serde.workspace = true

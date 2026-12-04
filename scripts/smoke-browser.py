@@ -82,7 +82,7 @@ def run(binary=None,runtime=None):
         rpc=desktop.Rpc(binary,home,{'JEEVES_BROWSER_RUNTIME':str(runtime),'JEEVES_BROWSER_HEADLESS':'1','PATH':'/usr/bin:/bin'})
         try:
             rpc.call('model/save',dict(id='browser-fixture',provider='ollama',model='fixture',smallModel='fixture',baseUrl=f'http://127.0.0.1:{fixture.server_port}/v1',makeActive=True))
-            rpc.call('config/write',{'patch':{'consolidateEvery':1000,'graphWorkflows':False}})
+            rpc.call('config/write',{'patch':{'consolidateEvery':1000}})
             owner=rpc.call('session/main', {})['sessionId']
             assert rpc.call('session/permission/get', dict(sessionId=owner))['mode'] == 'standard'
             task=rpc.call('task/create',dict(sessionId=owner,title='Browser fixture'))['task']['id']

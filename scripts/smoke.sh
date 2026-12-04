@@ -93,6 +93,15 @@ with sqlite3.connect(sys.argv[1]) as db:
     db.execute("DROP VIEW active_facts")
     db.execute("INSERT INTO episodes(happened_at, summary) VALUES('2026-01-02', 'fixture episode still available')")
 PY_DB
+JEEVES_PORT=0 JEEVES_OPS_TOKEN=local-smoke-token "$BIN" runtime >"$WORK/runtime.log" 2>&1 &
+runtime_pid=$!
+track_pid "$runtime_pid"
+for _ in $(seq 1 100); do
+  [[ -S "$JEEVES_HOME/runtime.sock" ]] && break
+  kill -0 "$runtime_pid" 2>/dev/null || { cat "$WORK/runtime.log"; fail "resident Runtime stopped"; }
+  sleep 0.1
+done
+[[ -S "$JEEVES_HOME/runtime.sock" ]] || fail "resident Runtime socket did not open"
 READS="$(printf '%s\n' '/memory' '/quit' | "$BIN" 2>&1)"
 grep -q 'Could not read memory' <<<"$READS" || fail "/memory hid a storage failure"
 grep -q 'fixture episode still available' <<<"$READS" || fail "/memory suppressed the healthy episode index"

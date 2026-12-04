@@ -2,17 +2,17 @@
 
 [English](06-app-server.md) | 简体中文
 
-`jeeves-app-server` 是每个 `state.db` 的薄 JSON-RPC 宿主：负责 stdio 分帧、`state.db` 建议锁和按域路由。`Server` 类型与轮的装配在 `jeeves-engine-host`（`products/engine-host/src/workbench_types.rs`）；可选的产品行为（主对话、周期职责、调度器）在 `assistant` feature（默认开）下的 `jeeves-assistant`。客户端（CLI、dashboard、聊天网关、桌面端）说 [01-protocol-and-config](01-protocol-and-config.zh.md) 里的协议；方法与通知表见 [../protocol.zh.md](../protocol.zh.md)，环境变量见 [../configuration.zh.md](../configuration.zh.md)。
+`jeeves-app-server` 是每个 `state.db` 的薄 JSON-RPC 宿主：负责 stdio 分帧、`state.db` 建议锁和按域路由。`Server` 类型与轮的装配在 `jeeves-engine-host`（`products/cli/engine-host/src/workbench_types.rs`）；可选的产品行为（主对话、周期职责、调度器）在 `assistant` feature（默认开）下的 `jeeves-assistant`。客户端（CLI、dashboard、聊天网关、桌面端）说 [01-protocol-and-config](01-protocol-and-config.zh.md) 里的协议；方法与通知表见 [../protocol.zh.md](../protocol.zh.md)，环境变量见 [../configuration.zh.md](../configuration.zh.md)。
 
 ## 目录布局
 
 | 路径 | 负责 |
 |---|---|
-| `products/app-server/src/` | `lib.rs`（重导出与可选助理接线）、`lock.rs`（重导出 `jeeves_state::lock` 中的 `state.db` 所有权锁）、`stdio.rs`（NDJSON 分帧）、`rpc/`（按域的薄解析—调用—响应路由） |
-| `products/engine-host/src/workbench_types.rs` | `Server` 及其 `EngineHandles` / `SessionControls` / `HostConfig` 切片（`server/context.rs`）；启动（`server/runtime.rs`）、工具装配与事件出口 |
+| `products/cli/app-server/src/` | `lib.rs`（重导出与可选助理接线）、`lock.rs`（重导出 `jeeves_state::lock` 中的 `state.db` 所有权锁）、`stdio.rs`（NDJSON 分帧）、`rpc/`（按域的薄解析—调用—响应路由） |
+| `products/cli/engine-host/src/workbench_types.rs` | `Server` 及其 `EngineHandles` / `SessionControls` / `HostConfig` 切片（`server/context.rs`）；启动（`server/runtime.rs`）、工具装配与事件出口 |
 | `core/harness/src/` | 轮入口、执行与回合驱动；子代理循环；检查点对账与恢复 |
 | `core/runtime/src/` | 后台作业与有界输出环、权限、批准桥、账本写入、项目约定发现、等待、任务服务、恢复时长 |
-| `products/assistant/src/` | 主对话、文档交付、实时待批、周期职责与调度器（`assistant` feature，默认开） |
+| `products/cli/assistant/src/` | 主对话、文档交付、实时待批、周期职责与调度器（`assistant` feature，默认开） |
 | `core/memory/src/worker.rs` | 后台记忆 worker 与记忆中心视图 |
 | `core/connectors/src/`、`core/mcp/src/` | 连接器设置、MCP 工具开关与 OAuth 目标解析 |
 

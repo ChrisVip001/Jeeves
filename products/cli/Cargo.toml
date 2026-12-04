@@ -11,19 +11,20 @@ name = "jeeves"
 path = "src/main.rs"
 
 [dependencies]
+jeeves-personal-ops.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 jeeves-app-server.workspace = true
 jeeves-client.workspace = true
 jeeves-config.workspace = true
-jeeves-connector.workspace = true
+jeeves-connectors.workspace = true
 jeeves-engine-local.workspace = true
 jeeves-eval-runner.workspace = true
 jeeves-mcp.workspace = true
 jeeves-memory.workspace = true
 jeeves-ops.workspace = true
 jeeves-protocol.workspace = true
-jeeves-provider.workspace = true
+jeeves-model.workspace = true
 jeeves-state.workspace = true
 jeeves-tools.workspace = true
 jeeves-workspace.workspace = true

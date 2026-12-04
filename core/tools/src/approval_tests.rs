@@ -17,6 +17,7 @@ fn policy(allow: &[&str], approval: bool) -> ExecPolicy {
         worktree: None,
         spill_dir: None,
         extra_roots: Vec::new(),
+        writable_ceiling: None,
         home: std::path::PathBuf::new(),
         session_allow: Default::default(),
         secrets: None,
@@ -195,7 +196,7 @@ async fn without_a_broker_it_refuses_and_says_why() {
     .await;
     assert!(output.starts_with("Error:"), "{output}");
     assert!(
-        output.contains("JEEVES_APPROVAL"),
+        output.contains("runtime.approval"),
         "it has to say how a human would get to answer: {output}"
     );
 }

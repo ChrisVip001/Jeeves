@@ -12,7 +12,7 @@
 
 凭据库按原文精确匹配，从 `run_command` 的输出里抹掉值。命令如果先变换再打印（base64、拆开），脱敏就失效；
 发给远程服务器的密钥也不在 Jeeves 手里。它缩小的是模型能读到的范围，不是对付恶意命令的沙箱。
-→ `core/config/src/vault.rs`、`products/ops/src/api/vault.rs`
+→ `core/config/src/vault.rs`、`products/cli/ops/src/api/vault.rs`
 
 ## 模型与密钥
 
@@ -33,13 +33,13 @@
   开关 `modelAutoSwitchToByok`（默认 false，仅限人工）允许**当轮**回退到用户某个带密钥的 BYOK profile——且只在
   HTTP 429 或网络错误时触发，绝不在 5xx、401/402/403、流中断或已显示文本之后触发。开关关闭时只能手动切换。
   救援 profile 在 fallback 链里带专门标记，因此普通显式 `fallback` 条目仍沿用较宽的切换规则。
-  → `core/model/src/fallback.rs`、`products/engine-host/src/route.rs`
+  → `core/model/src/fallback.rs`、`products/cli/engine-host/src/route.rs`
 * **边界** — 平台可以提供多条能力线（语言、多模态、视频理解、视频生成、决策）。带视频附件的回合**仅在平台 profile
   处于活动状态时**才会路由到平台的 `video-understanding` profile；活动 profile 是 BYOK/本地时绝不重定向到消耗额度的平台线。
   视频附件以绝对路径传给模型，绝不当图片解码。活动 BYOK 模型缺少能力时直接明确拒绝（图片为"你的模型看不了图"，
   视频为"你的模型看不了视频"），不静默借用平台。视频理解与生成最终取决于平台模型支持什么——Jeeves 负责路由和命名能力，
   自身不实现视频推理。
-  → `products/engine-host/src/turn/{capability,attachments,entry}.rs`、`route.rs`
+  → `products/cli/engine-host/src/turn/{capability,attachments,entry}.rs`、`route.rs`
 * **刻意** — 切换模型只重写进程内设置并重新解析 provider；配置存在 `<home>/models.json`，下次启动仍用上次的选择。
   模型不能切换模型：`model/*` 仅限人工，模型看不到密钥。
 * **刻意** — 模型目录（`<home>/models-catalog.json`）启动时读一次；新增条目需要重启。坏行各花一行 stderr 并被跳过；
@@ -48,7 +48,7 @@
 
 ## 通知与同步
 
-* **边界** — 开启 `JEEVES_NOTIFY` 后，作业、定时任务和目标的结果在投递前先提交到 `<home>/outbox/notifications/`。
+* **边界** — 开启 `runtime.notify_enabled` 后，作业、定时任务和目标的结果在投递前先提交到 `<home>/outbox/notifications/`。
   失败每 30 秒及重启时重试，每轮最多 32 条回执。投递是至少一次：远端确认后崩溃可能重复。待发回执保持绑定到配置的
   目的地；改了 webhook，旧回执会保留而不是转发到新目标。审批提示尽力而为，从不重放。支持接收
   `{"text": …}` 的 webhook 端点。outbox 记录的是传输确认，不是用户已读。
@@ -65,10 +65,10 @@
   → `core/state/src/lock.rs`
 * **刻意** — 每个会话同一时刻只跑一轮：`turn/start` 先占会话，第二个调用方得到指明占用者的 `SESSION_BUSY`。
   这道门是进程内的。`turn/interrupt` 不占会话，总能进去。
-  → `products/engine-host/src/server/controls.rs`（`begin_turn`）
+  → `products/cli/engine-host/src/server/controls.rs`（`begin_turn`）
 * **刻意** — 每会话的写段锁只覆盖一轮里的写段（压缩和尾段）。模型调用段从不持有它，否则会卡住会话并把 interrupt
   挡在门外。锁按需创建，从不移除。
-  → `products/engine-host/src/server/controls.rs`（`session_write_lock`）
+  → `products/cli/engine-host/src/server/controls.rs`（`session_write_lock`）
 * **刻意** — SQLite 等锁 10 秒；并发写入者排队而不是失败。不够的话，答案是减少写入者，而不是加长超时。
   → `core/state/src/db.rs`
 * **刻意** — `turn/list`、`turn/steer` 和会话门只看得到本进程内的回合；别的进程里的回合对它们不可见，也不会被转发。
@@ -80,22 +80,22 @@
 不是机密）。`fetch_url` 不经过 `run_command` 沙箱；它的防线是 SSRF 地址检查加外部内容去武器化。它自带的 HTML 转换器
 不如 readability 类库；要高质量抽取，请用 `run_command` 配 curl 或 MCP 抓取服务。
 
-* **刻意** — 沙箱内的命令默认离线（`JEEVES_EXEC_NETWORK=1` 放开网络）；写入限于工作目录、临时目录和
-  `JEEVES_EXEC_WRITABLE_ROOTS`。Jeeves home 不可写：它装着 `settings.json`（exec 允许表）和 `hooks.json`，
+* **刻意** — 沙箱内的命令默认离线（`runtime.exec_network=1` 放开网络）；写入限于工作目录、临时目录和
+  `runtime.exec_writable_roots`。Jeeves home 不可写：它装着 `settings.json`（exec 允许表）和 `hooks.json`，
   能写它的 shell 就能给自己加权。等于 home、home 的祖先或 `HOME_CONTROL` 之一的条目，即使列了也会被丢弃。
   → `core/tools/src/roots.rs`、`exec.rs`（`sandbox_argv`）
 * **刻意** — 没有可用沙箱就什么都不跑。Linux 上 `bwrap` 必须存在且能创建命名空间（Ubuntu 24.04 限制了非特权用户命名空间），
   所以可用性通过每进程实际运行一次来探测。
   → `core/tools/src/exec.rs`（`sandbox_backend`）
-* **刻意** — 写工具（`write_file` / `edit`，`JEEVES_WRITE=1`）没有进程沙箱；硬门是可写根，由所选工作目录和适用的额外根确定。
+* **刻意** — 写工具（`write_file` / `edit`，`runtime.write_enabled=1`）没有进程沙箱；硬门是可写根，由所选工作目录和适用的额外根确定。
   没选文件夹时什么都不可写。可写根之外的写入在询问审批之前就被拒绝。
   → `core/tools/src/roots.rs`、`fs_write.rs`
-* **刻意** — `JEEVES_WRITE_ALLOW_DIRS` 是「不再询问」清单，不是可写根。
+* **刻意** — `runtime.write_allow_dirs` 是「不再询问」清单，不是可写根。
   → `core/tools/src/fs_write.rs`（`pass_write_gate`）
 * **刻意** — 硬拒绝清单是子串匹配加手写的「管道进 shell」检查，所以混淆写法（`bash -c "$(printf …)"`）会漏过。
   它是安全带；真正顶用的是允许表和沙箱。
   → `core/tools/src/exec.rs`（`HARD_DENY`、`pipes_into_a_shell`）
-* **刻意** — `JEEVES_APPROVAL` 取 `never`（默认）或 `on-request`，按模式而不是按工具类别：只有 exec 和写入有门可问。
+* **刻意** — `runtime.approval` 取 `never`（默认）或 `on-request`，按模式而不是按工具类别：只有 exec 和写入有门可问。
   → `core/config/src/lib.rs`
 * **刻意** — 「记住这次」有三个范围：`once`、`session`（进程内，重启即失）、`always`（写入 `settings.json`）。
   记下的正是被批准的内容：不带通配符的命令行，或写入的目录。硬拒绝、沙箱和可写边界仍然先于它执行。
@@ -106,7 +106,7 @@
 * **部分完成** — 邮件与飞书发送审批会记录范围授权，一次性授权记录为已消费；通用命令和目录的“记住这次”仍写入 `settings.json`，而不是 `action_grants`。
   → `core/state/src/grants.rs`
   → `core/runtime/src/approval.rs`
-* **部分完成** — `mcp.json`（或 `JEEVES_MCP_CONFIG`）变化后，MCP 服务器在回合之间重新连接，每次重建都会记录新增和移除的工具；进行中的回合沿用旧表。声明 `tools.listChanged` 的服务器在下一回合边界重新查询工具列表（没有空闲通知监听器）。新回合和新子智能体使用刷新过的连接器及 MCP 工具表。`JEEVES_EXEC_ALLOW` 和飞书后台续期配置仍需重启。
+* **部分完成** — `mcp.json`（或 `JEEVES_MCP_CONFIG`）变化后，MCP 服务器在回合之间重新连接，每次重建都会记录新增和移除的工具；进行中的回合沿用旧表。声明 `tools.listChanged` 的服务器在下一回合边界重新查询工具列表（没有空闲通知监听器）。新回合和新子智能体使用刷新过的连接器及 MCP 工具表。`runtime.exec_allow` 和飞书后台续期配置仍需重启。
   → `core/mcp/src/live.rs`
 * **刻意** — 溢出的命令输出只按时间清理（`spill/` 保留 7 天，启动时清理），不按容量配额。`JEEVES_HOME` 里其他东西都不轮转。
   → `core/tools/src/exec.rs`（`prune_spill`）
@@ -119,7 +119,7 @@
   → `core/mcp/src/transport.rs`、`lib.rs`（`Breaker`）
 * **刻意** — `jeeves mcp serve` 实现了 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`（两个只读记忆视图：`jeeves://memory/facts` 与 `jeeves://memory/episodes`）以及`prompts/list` / `prompts/get`（`recall` 与 `digest`）。sampling 和服务端主动通知未实现：这个服务只暴露记忆，没有理由让客户端采样模型或自行推送变更。MCP OAuth 需要手动 `jeeves mcp login <name>`；refresh token 过期后没有后台重新授权。
   → `core/mcp/src/server.rs`、`oauth.rs`
-* **刻意** — 模型调用只对 429/5xx/网络错误重试，最多 `JEEVES_LLM_RETRIES` 次（默认 2），在 30 秒预算内，
+* **刻意** — 模型调用只对 429/5xx/网络错误重试，最多 `runtime.llm_retries` 次（默认 2），在 30 秒预算内，
   且从不靠切换 provider 来重试。
   → `core/model/src/retry.rs`
 * **刻意** — 沙箱仅限 Unix（macOS `sandbox-exec`、Linux `bubblewrap`）。原生 Windows 上 `jeeves` 二进制拒绝启动（退出码 2）
@@ -144,9 +144,9 @@
 * **刻意** — `steer` 在迭代边界生效；回合结束前一刻补进的话仍会写入 `chat_log`（`meta.steer`）。「做完之后再做这件事」
   用 `turn/follow-up`（持久队列，重启后保留，一次一条）。重启后，不确定的领取保留为 `needs_attention`，从不自动重放。
   排队的 follow-up 只在下一轮开始时才出现在 SSE 流里。
-  → `core/loop/src/lib.rs`（`Steering`）、`core/state/src/queue.rs`
+  → `core/harness/loop/src/lib.rs`（`Steering`）、`core/state/src/queue.rs`
 * **刻意** — `turn/interrupt` 可中断模型调用和运行中的工具。循环开始前的本地记忆查询与历史压缩也会响应取消。
-  → `products/engine-host/src/turn/`
+  → `products/cli/engine-host/src/turn/`
 * **刻意** — 报告加固（`Human:` / `System:` 前缀和控制标记加反斜杠，外加「这是转录」抬头）是减速带，不是沙箱。
   它不判断是否恶意，也不改变任何权限检查。
   → `core/tools/src/report.rs`
@@ -158,11 +158,11 @@
 `model-routes.json` 里 profile 的 `fallback` 列表按顺序给出备选 profile，仅在主 provider 自身重试后仍遇到
 429/5xx/401/402/403、网络错误或流在出现任何文本前断开时启用；已经向用户显示文本后、上下文溢出或其他 4xx 不启用。
 若路由解析不到任何可用 profile，回合退回当前 profile 并明说。
-→ `core/model/src/fallback.rs`、`products/engine-host/src/route.rs`
+→ `core/model/src/fallback.rs`、`products/cli/engine-host/src/route.rs`
 
 * **刻意** — 声明的 `tier` 优先于 `fixed` 模式。`model-routes.json` 中没有该档位条目时，退到当前 profile，
   并由 `TurnMeta.routeReason` 明说，而不是藏起来。
-  → `products/engine-host/src/route.rs`（`resolved_for_turn`）
+  → `products/cli/engine-host/src/route.rs`（`resolved_for_turn`）
 
 ## 文件与上传
 
@@ -208,12 +208,12 @@
   → `core/runtime/src/turn_history.rs`
 * **刻意** — 六段仪表只覆盖随会话增长的部分。时钟、todo 面板、能力说明和项目约定（`AGENTS.md` 等，每轮上限 32 KB）
   不计入而放进提示词，所以在 `AGENTS.md` 很胖的仓库里，仪表会低估提示词那么多。
-  → `products/engine-host/src/memory_center.rs`、`agents_md.rs`
+  → `products/cli/engine-host/src/memory_center.rs`、`agents_md.rs`
 * **刻意** — token 数用一种 tiktoken 编码跨 provider 估算。估算决定何时压缩，从不决定计费；以 provider 报告的 `usage` 为准。
   校准是一个比值，限制在 0.5–2.0。
   → `core/model/src/tokens.rs`、`core/state/src/chat.rs`（`context_factor`）
 * **刻意** — 每回合工具结果预算只处理单个很大的结果；许多中等结果合起来超出上限则不动它们（只打一行 stderr）。
-  → `core/loop/src/budget.rs`
+  → `core/harness/loop/src/budget.rs`
 * **刻意** — 运行时对模型和对人都说英文。数据保持写入时的语言（模型输出、会话标题、任务文本、记忆页面、`AGENTS.md`、手改的
   `SOUL.md`）。唯一的切换器是驾驶舱的中/英按钮；服务端不对错误消息做本地化。**例外**（产品决策 7）：模型缺少本轮所需能力时的
   能力拒绝消息（如"你的模型看不了图"）直接用中文，保证意思不被翻译冲淡；这类消息不是通用错误本地化。
@@ -230,15 +230,15 @@
 * **边界** — 预算每轮检查一次，在下一次模型调用之前，所以单轮可能超出上限；账本如实报告超出，而不是假装在调用中途切断。
   预算不是 provider 计费的预留。
   → `core/runtime/src/contract.rs`
-* **边界** — 崩溃后的恢复发生在进程启动时，且只针对比 `JEEVES_RESUME_MAX_AGE`（默认 60 分钟）更新的检查点——有预算且预算未用完的未结束任务的检查点例外，不论多久都恢复；更老的聊天检查点标为 `abandoned`
+* **边界** — 崩溃后的恢复发生在进程启动时，且只针对比 `runtime.resume_max_age_minutes`（默认 60 分钟）更新的检查点——有预算且预算未用完的未结束任务的检查点例外，不论多久都恢复；更老的聊天检查点标为 `abandoned`
   （一种状态，不是删除）。通知不重放；错过的人去读聊天记录。人工打断，或回合在进程内出错，同样把检查点标为 `abandoned`，
   所以进程结束后仍为 `open` 的检查点只可能意味着崩溃。
-  → `products/engine-host/src/resume.rs`、`turn/finalize.rs`
+  → `products/cli/engine-host/src/resume.rs`、`turn/finalize.rs`
 * **边界** — 重启时 `running` 任务先被标为 `suspended`；有 `open` 检查点的随后恢复。崩溃恢复是自动的，人工暂停不是：
   只有 `task/resume` 能让暂停的任务继续。
-  → `products/engine-host/src/resume.rs`
+  → `products/cli/engine-host/src/resume.rs`
 * **边界** — 后台作业默认不挂在任务的账本上，除非作业在任务内启动，此时它携带该任务的 run 身份，任务也可以等待自己的作业。
-  → `core/state/src/jobs.rs`、`products/engine-host/src/task/`
+  → `core/state/src/jobs.rs`、`products/cli/engine-host/src/task/`
 
 ## 连接器与网关
 
@@ -256,21 +256,21 @@
   （不同于幂等的飞书 token 请求），所以 SMTP 结果未知时只报告，不重放。
   → `core/connectors/src/{calendar,email}.rs`
 * **未做** — Lark 网关从未对接过真实平台，只对假服务测试过。语音网关不存在。
-  → `products/channels/src/`
+  → `capabilities/personal-ops/channels/src/`
 
 ## 运维
 
 * **刻意** — 定时任务按分钟粒度触发，一次认领一个触发。`catch_up` 只补错过且未被认领的触发；未结算的已认领触发可能已经产生了副作用，
   所以从不重放，并阻塞同一任务的后续触发（不影响其他任务），直到复核后用 `jeeves schedule acknowledge <name>` 释放
   （[恢复](operations.zh.md#定时任务恢复与投递)）。
-  → `products/assistant/src/scheduler/`
+  → `products/cli/assistant/src/scheduler/`
 
 ## 生命周期 hooks
 
-* **刻意** — hook 只能收紧：可以拒绝、拦截或改写，不能批准。`allow` 和 `ask` 会被忽略，坏掉的或恶意的 hook 也放不宽会话权限模式允许的范围。→ `core/hooks/src/lib.rs`
+* **刻意** — hook 只能收紧：可以拒绝、拦截或改写，不能批准。`allow` 和 `ask` 会被忽略，坏掉的或恶意的 hook 也放不宽会话权限模式允许的范围。→ `core/harness/hooks/src/lib.rs`
 * **刻意** — 默认失败放行：hook 崩溃或太慢不该挡住主人的工作；必须守住的检查设 `"onFailure": "block"`（只限闸门类事件）。Stop hook 失败时绝不让回合继续。
 * **刻意** — 只读 `<home>/hooks.json`，没有项目级或会话级配置：仓库不能夹带一打开就运行的命令。处理器以 Runtime 用户身份在沙箱外运行，所以该文件放在 `HOME_CONTROL` 中。
-* **刻意** — Stop hook 每回合最多让模型继续 3 次（`MAX_STOP_CONTINUES`），而且只在仍允许用工具、token 预算没用完时才生效。→ `core/loop/src/lib.rs`
+* **刻意** — Stop hook 每回合最多让模型继续 3 次（`MAX_STOP_CONTINUES`），而且只在仍允许用工具、token 预算没用完时才生效。→ `core/harness/loop/src/lib.rs`
 * **未实现** — 没有 `SessionStart`/`SessionEnd`（会话没有可挂靠的生命周期事件）、`PreCompact`/`PostCompact`（回合内压缩是纯投影）、`Notification`（已由 `notify.json` 覆盖）和 `PermissionRequest`（审批留给人）。也没有 `prompt`、`agent`、`mcp_tool` 处理器类型和异步（发出即不管）hook。
 * **未实现** — `PreToolUse` 每次调用只运行一次，在先读后写和审批之前；之后被审批卡拒绝的调用已经被 `PreToolUse` 看到过，但不会触发 `PostToolUse`。
 
@@ -278,11 +278,11 @@
 
 * **刻意** — `/api/run` 和同步 webhook 等回合跑完；「先接受、后投递」是 webhook 的 `callback` 模式。两者都没有作业队列：
   投递失败（或进程先死）就丢了。答案在会话历史里，但不会重新推送。
-  → `products/ops/src/api/stream.rs`（`run_headless`）、`webhooks.rs`
+  → `products/cli/ops/src/api/stream.rs`（`run_headless`）、`webhooks.rs`
 * **刻意** — 重放保护只在 `signature: true` 时存在，新鲜度按本地时钟判断，窗口 ±300 秒。普通 `X-Jeeves-Secret` 模式不拒绝重放。
-  → `products/ops/src/webhooks.rs`（`SIGNATURE_WINDOW`）
+  → `products/cli/ops/src/webhooks.rs`（`SIGNATURE_WINDOW`）
 * **刻意** — webhook 限流是进程内的每分钟计数器，没有按调用方分桶；重启会清零。
-  → `products/ops/src/webhooks.rs`
+  → `products/cli/ops/src/webhooks.rs`
 
 ## 配置
 
@@ -297,7 +297,7 @@
   分开计分。两者都需要密钥，无密钥时诚实跳过。
   → `products/cli/eval-driver/src/`、`evals/`
 * **刻意** — 需要机器上可能没有的东西（python3、shell、可用沙箱）的场景声明 `prereq`，被计为跳过，绝不计为通过。
-  → `evals/deterministic/code-edit-checks.jsonl`
+  → `capabilities/coding/evals/deterministic/code-edit-checks.jsonl`
 
 ## 崩溃恢复与记账
 
@@ -305,7 +305,7 @@
   崩溃后，若一个批次里所有未应答的调用都是已证实的读取，则把它们结算为失败并给出「interrupted」结果，回合继续。MCP 传输错误和超时
   报告结果未知，重连从不重复失败的调用。前台命令超时、输出读取失败或无退出码终止，同样报告效果未知并停止后续工具；杀掉进程不会撤销它此前的写入。
   非零退出是已知失败，不能满足 `toolsOk`。这是保守的批次级保护，不是端到端的恰好一次执行。
-  → `core/loop/src/lib.rs`、`jeeves-mcp/src/lib.rs`、`jeeves-app-server/src/resume.rs`
+  → `core/harness/loop/src/lib.rs`、`jeeves-mcp/src/lib.rs`、`jeeves-app-server/src/resume.rs`
 * **边界** — 轮次账目有稳定的检查点身份；任务和 run 的总数与累计水位线原子提交，恢复只计入新增部分，记账失败会让任务停下等人复核。
   崩溃前丢失的墙钟时间是近似的，provider 从未报告的用量不会被估成已知花费，已耗尽的预算不能靠新回合或恢复绕过。
 * **边界** — 恢复的任务与全新任务用同一个驱动做预算、验收、目标判断和后续轮次。检查失败、预算耗尽、记账失败和判断器失败都变成

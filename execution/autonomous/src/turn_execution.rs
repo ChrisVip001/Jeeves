@@ -6,12 +6,12 @@ use jeeves_context::{budget_tokens, usage};
 use jeeves_harness::driver::RoundOutput;
 use jeeves_harness::{Reasoning, Round};
 use jeeves_loop::{LoopEvent, LoopResult};
+use jeeves_model::meter;
+use jeeves_model::{Resolved, TextSink};
 use jeeves_protocol::{
     ErrorObject, ServerNotification, TextDeltaNotification, ToolCompletedNotification,
     ToolDeltaNotification, ToolStartedNotification, ToolStatus, codes,
 };
-use jeeves_provider::meter;
-use jeeves_provider::{Resolved, TextSink};
 use jeeves_runtime::{
     task_host::narrow,
     turn_context::{PRELOOP_TIMEOUT, TurnFrame, interruptible, retrieve_memory},
@@ -26,6 +26,8 @@ use std::sync::Arc;
 
 pub trait TurnExecutionHost: TurnHost {
     fn runtime(&self) -> &jeeves_runtime::runtime_engine::RuntimeEngine;
+    fn pack_context(&self, message: &str) -> jeeves_config::profile::PackContext;
+    fn restrict_pack_tools(&self, tools: ToolRegistry, message: &str) -> ToolRegistry;
     fn conversation_mode(&self) -> Result<&dyn jeeves_runtime::mode::ExecutionMode, ErrorObject>;
     fn evidence_only<'a>(
         &'a self,
@@ -37,9 +39,9 @@ pub trait TurnExecutionHost: TurnHost {
         &self,
         home: &std::path::Path,
         message: &str,
-    ) -> Option<Arc<dyn jeeves_verification::capability::ChatProcedure>>;
-    fn research_scope(&self) -> Option<&dyn jeeves_verification::capability::EvidenceScopeService>;
-    fn source_check(&self) -> Option<jeeves_verification::verify::SourceCheckFn>;
+    ) -> Option<Arc<dyn jeeves_verify::capability::ChatProcedure>>;
+    fn research_scope(&self) -> Option<&dyn jeeves_verify::capability::EvidenceScopeService>;
+    fn source_check(&self) -> Option<jeeves_verify::verify::SourceCheckFn>;
     fn completion_check(&self, _cwd: std::path::PathBuf) -> Option<jeeves_loop::CompletionCheck> {
         None
     }
@@ -70,7 +72,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
     resolved: &Resolved,
     message: &str,
     owner_request: Option<&str>,
-    user_images: Vec<jeeves_provider::ContentBlock>,
+    user_images: Vec<jeeves_model::ContentBlock>,
     frame: TurnFrame<'_>,
     inner: Option<jeeves_loop::Observer>,
 ) -> Result<FullTurn, ErrorObject> {
@@ -105,7 +107,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
             message: error.to_string(),
             data: None,
         })?;
-    let execution = jeeves_provider::model::with_fallback(
+    let execution = jeeves_model::model::with_fallback(
         host.catalog(),
         settings.max_tokens,
         resolved,
@@ -207,13 +209,20 @@ pub async fn full_turn<H: TurnExecutionHost>(
     );
     let (chat_operations, task_handoff) = (chat_operations?, task_handoff?);
 
-    let skill_loader = jeeves_memory::skills::SkillLoader::new(if shared {
-        Vec::new()
+    let pack_context = host.pack_context(owner_request.unwrap_or(message));
+    let skill_loader = if shared {
+        jeeves_memory::skills::SkillLoader::new(Vec::new())
     } else {
-        jeeves_memory::skills::SkillLoader::dirs_for(&settings.home)
-    });
+        jeeves_memory::skills::SkillLoader::for_turn(&settings.home, &pack_context.skills)
+    };
     let skill_hits = skill_loader.hits_capped(message, settings.skill_body_tokens.max(1) as usize);
-    let skills = skill_hits.section;
+    let mut skills = skill_hits.section;
+    if !shared {
+        for note in pack_context.knowledge {
+            skills.push_str("\n\n");
+            skills.push_str(&note);
+        }
+    }
     let skill_catalog = skill_loader.catalog(settings.skill_index_tokens.max(1) as usize);
     let prompt_message = if skill_hits.hints.is_empty() {
         skill_hits.message.clone()
@@ -230,6 +239,8 @@ pub async fn full_turn<H: TurnExecutionHost>(
 
     let soul = if shared {
         "You are Jeeves. Reply to the current request in the originating chat.".into()
+    } else if let Some(persona) = settings.behavior.as_ref().and_then(|p| p.persona.as_ref()) {
+        persona.clone()
     } else {
         load_soul(
             &settings.home,
@@ -299,7 +310,7 @@ pub async fn full_turn<H: TurnExecutionHost>(
     } else {
         jeeves_memory::mirror::recall_catalog(
             host.facts(),
-            &jeeves_memory::bundle::Bundle::new(&settings.home),
+            &jeeves_memory::bundle::Bundle::for_layer(&settings.home, settings.tenant_memory()),
         )
         .await
         .unwrap_or_else(|error| {
@@ -314,11 +325,12 @@ pub async fn full_turn<H: TurnExecutionHost>(
         } else {
             &[]
         };
+    turn_tools = host.restrict_pack_tools(turn_tools, owner_request.unwrap_or(message));
     let discovery = turn_tools.configure_discovery(&settings.tool_policy, catalog_tools);
-    let reserve = jeeves_provider::tokens::estimate_text(&soul)
-        + jeeves_provider::tokens::estimate_text(&memory_context)
-        + jeeves_provider::tokens::estimate_text(&skills)
-        + jeeves_provider::tokens::estimate_tools(&turn_tools.schemas())
+    let reserve = jeeves_model::tokens::estimate_text(&soul)
+        + jeeves_model::tokens::estimate_text(&memory_context)
+        + jeeves_model::tokens::estimate_text(&skills)
+        + jeeves_model::tokens::estimate_tools(&turn_tools.schemas())
         + SUMMARY_RESERVE_TOKENS;
     let factor = host.chat().context_factor(session_id).await.unwrap_or(None);
     let history_budget = budget_tokens(resolved, &settings, factor).saturating_sub(reserve);
@@ -424,33 +436,27 @@ pub async fn full_turn<H: TurnExecutionHost>(
 
     let usage = usage::usage_of(
         vec![
-            (
-                "soul",
-                jeeves_provider::tokens::estimate_text(&prompt.stable),
-            ),
+            ("soul", jeeves_model::tokens::estimate_text(&prompt.stable)),
             (
                 "memory",
-                jeeves_provider::tokens::estimate_text(&memory_context)
-                    + jeeves_provider::tokens::estimate_text(&memory_index),
+                jeeves_model::tokens::estimate_text(&memory_context)
+                    + jeeves_model::tokens::estimate_text(&memory_index),
             ),
             (
                 "skills",
-                jeeves_provider::tokens::estimate_text(&skill_catalog.text)
-                    + jeeves_provider::tokens::estimate_text(&skills),
+                jeeves_model::tokens::estimate_text(&skill_catalog.text)
+                    + jeeves_model::tokens::estimate_text(&skills),
             ),
             (
                 "tools",
-                jeeves_provider::tokens::estimate_tools(&turn_tools.schemas()),
+                jeeves_model::tokens::estimate_tools(&turn_tools.schemas()),
             ),
-            (
-                "history",
-                jeeves_provider::tokens::estimate_messages(&history),
-            ),
+            ("history", jeeves_model::tokens::estimate_messages(&history)),
             (
                 "summary",
                 summary
                     .as_deref()
-                    .map(jeeves_provider::tokens::estimate_text)
+                    .map(jeeves_model::tokens::estimate_text)
                     .unwrap_or(0),
             ),
         ],
@@ -473,6 +479,9 @@ pub async fn full_turn<H: TurnExecutionHost>(
         turn_cwd.clone(),
         host.session_approval(session_id, turn_id, sink),
     );
+    ctx.delegation_tools = Some(Arc::new(
+        turn_tools.names().into_iter().map(str::to_owned).collect(),
+    ));
     ctx.turn_limits = frame.tool_limits.clone();
     ctx.worktree = if scoped_task {
         turn_cwd.clone()

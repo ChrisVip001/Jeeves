@@ -110,7 +110,7 @@ impl Facts {
 
     /// All derivation contexts for a fact, in insertion order. Deleted facts have none.
     pub async fn observations(&self, id: i64) -> Result<Vec<(String, String, String)>> {
-        Ok(sqlx::query_as("SELECT context_digest,source_refs_json,observed_at FROM memory_observations WHERE fact_id=? ORDER BY rowid")
+        Ok(sqlx::query_as("SELECT context_digest,source_refs_json,observed_at FROM memory_observations WHERE fact_id IN (SELECT id FROM scoped_facts) AND fact_id=? ORDER BY rowid")
             .bind(id).fetch_all(&self.pool).await?)
     }
 
@@ -122,7 +122,7 @@ impl Facts {
         sqlx::query(
             "UPDATE facts
              SET confirm_count = confirm_count + 1, last_confirmed_at = datetime('now')
-             WHERE id = ?",
+             WHERE layer=(SELECT name FROM memory_layer) AND id = ?",
         )
         .bind(id)
         .execute(&self.pool)
@@ -134,7 +134,7 @@ impl Facts {
     pub async fn meta(&self, id: i64) -> Result<Option<FactMeta>> {
         let row = sqlx::query_as::<_, FactMeta>(
             "SELECT id, page_path, digest, last_confirmed_at, confirm_count
-             FROM facts WHERE id = ?",
+             FROM scoped_facts WHERE id = ?",
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -145,7 +145,7 @@ impl Facts {
     /// Record that a fact is mirrored at `page_path` with `digest` — the index side of
     /// "the file is authoritative, the row is the pointer".
     pub async fn set_page(&self, id: i64, page_path: &str, digest: &str) -> Result<()> {
-        sqlx::query("UPDATE facts SET page_path = ?, digest = ? WHERE id = ?")
+        sqlx::query("UPDATE facts SET page_path = ?, digest = ? WHERE layer=(SELECT name FROM memory_layer) AND id = ?")
             .bind(page_path)
             .bind(digest)
             .bind(id)
@@ -158,7 +158,7 @@ impl Facts {
     pub async fn for_subject(&self, subject: &str) -> Result<Vec<FactRow>> {
         let rows = sqlx::query_as::<_, FactRow>(
             "SELECT id, subject, content, source, kind, created_at
-             FROM durable_facts WHERE subject = ? ORDER BY id",
+             FROM scoped_durable_facts WHERE subject = ? ORDER BY id",
         )
         .bind(subject)
         .fetch_all(&self.pool)
@@ -168,7 +168,7 @@ impl Facts {
 
     /// How many facts exist in total — the worker's "did anything change?" probe.
     pub async fn count(&self) -> Result<i64> {
-        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM facts")
+        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM scoped_facts")
             .fetch_one(&self.pool)
             .await?;
         Ok(total)
@@ -178,7 +178,7 @@ impl Facts {
     /// Ordered by subject so a re-run produces the same file order (small git diffs).
     pub async fn subjects(&self) -> Result<Vec<(String, i64)>> {
         let rows = sqlx::query_as::<_, (String, i64)>(
-            "SELECT subject, COUNT(*) FROM durable_facts GROUP BY subject ORDER BY subject",
+            "SELECT subject, COUNT(*) FROM scoped_durable_facts GROUP BY subject ORDER BY subject",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -190,7 +190,7 @@ impl Facts {
     pub async fn stale(&self, days: u32, limit: u32) -> Result<Vec<FactRow>> {
         sqlx::query_as::<_, FactRow>(
             "SELECT id, subject, content, source, kind, created_at
-             FROM active_facts
+             FROM scoped_active_facts
              WHERE last_confirmed_at IS NULL
                 OR last_confirmed_at < datetime('now', ?)
              ORDER BY COALESCE(last_confirmed_at, created_at) LIMIT ?",
@@ -216,7 +216,7 @@ impl Facts {
             let hits = sqlx::query_as::<_, FactRow>(
                 "SELECT f.id, f.subject, f.content, f.source, f.kind, f.created_at
                  FROM facts_fts
-                 JOIN active_facts f ON f.id = facts_fts.rowid
+                 JOIN scoped_active_facts f ON f.id = facts_fts.rowid
                  WHERE facts_fts MATCH ?
                  ORDER BY bm25(facts_fts)
                  LIMIT ?",
@@ -235,7 +235,7 @@ impl Facts {
         };
         sqlx::query_as::<_, FactRow>(
             "SELECT id, subject, content, source, kind, created_at
-             FROM active_facts
+             FROM scoped_active_facts
              WHERE subject LIKE ? OR content LIKE ?
              ORDER BY id DESC
              LIMIT ?",
@@ -256,7 +256,7 @@ impl Facts {
             return Ok(Vec::new());
         }
         let sql = format!(
-            "SELECT id, subject, content, source, kind, created_at FROM active_facts WHERE {}
+            "SELECT id, subject, content, source, kind, created_at FROM scoped_active_facts WHERE {}
              ORDER BY {} DESC, id DESC LIMIT ?",
             term_filter(&["subject", "content"], terms.len()),
             term_score(&["subject", "content"], terms.len())
@@ -272,7 +272,7 @@ impl Facts {
     pub async fn recent(&self, limit: u32, offset: u32) -> Result<Vec<FactRow>> {
         sqlx::query_as::<_, FactRow>(
             "SELECT id, subject, content, source, kind, created_at
-             FROM active_facts ORDER BY id DESC LIMIT ? OFFSET ?",
+             FROM scoped_active_facts ORDER BY id DESC LIMIT ? OFFSET ?",
         )
         .bind(limit as i64)
         .bind(offset as i64)
@@ -285,7 +285,7 @@ impl Facts {
     /// at most six: facts the user stated (never consolidation guesses) of kind `user` or
     /// `feedback`, or filed under the subject `user`. Bounded claims are left to search.
     pub async fn personal_preferences(&self) -> Result<Vec<FactRow>> {
-        Ok(sqlx::query_as("SELECT id,subject,content,source,kind,created_at FROM durable_facts WHERE source='user' AND (kind IN ('user','feedback') OR lower(trim(subject))='user') ORDER BY last_confirmed_at DESC,id DESC LIMIT 6")
+        Ok(sqlx::query_as("SELECT id,subject,content,source,kind,created_at FROM scoped_durable_facts WHERE source='user' AND (kind IN ('user','feedback') OR lower(trim(subject))='user') ORDER BY last_confirmed_at DESC,id DESC LIMIT 6")
             .fetch_all(&self.pool).await?)
     }
 
@@ -294,7 +294,7 @@ impl Facts {
     pub async fn all_by_subject(&self, limit: u32) -> Result<Vec<FactRow>> {
         sqlx::query_as::<_, FactRow>(
             "SELECT id, subject, content, source, kind, created_at
-             FROM durable_facts ORDER BY subject, id LIMIT ?",
+             FROM scoped_durable_facts ORDER BY subject, id LIMIT ?",
         )
         .bind(limit as i64)
         .fetch_all(&self.pool)
@@ -321,7 +321,7 @@ impl Facts {
     /// One fact by id, whatever its validity (`None` when it does not exist).
     pub async fn get(&self, id: i64) -> Result<Option<FactRow>> {
         Ok(sqlx::query_as::<_, FactRow>(
-            "SELECT id, subject, content, source, kind, created_at FROM facts WHERE id = ?",
+            "SELECT id, subject, content, source, kind, created_at FROM scoped_facts WHERE id = ?",
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -377,13 +377,13 @@ impl Facts {
         &self,
         id: i64,
     ) -> Result<Vec<(String, String, String, Option<String>)>> {
-        Ok(sqlx::query_as("SELECT o.context_digest,o.source_refs_json,o.observed_at,a.assessment_json FROM memory_observations o LEFT JOIN memory_transient_assessments a ON a.fact_id=o.fact_id AND a.context_digest=o.context_digest WHERE o.fact_id=? ORDER BY o.rowid")
+        Ok(sqlx::query_as("SELECT o.context_digest,o.source_refs_json,o.observed_at,a.assessment_json FROM memory_observations o LEFT JOIN memory_transient_assessments a ON a.fact_id=o.fact_id AND a.context_digest=o.context_digest WHERE o.fact_id IN (SELECT id FROM scoped_facts) AND o.fact_id=? ORDER BY o.rowid")
             .bind(id).fetch_all(&self.pool).await?)
     }
 
     pub async fn validity_origin(&self, id: i64) -> Result<Option<String>> {
         Ok(
-            sqlx::query_scalar("SELECT origin FROM memory_validity WHERE fact_id=?")
+            sqlx::query_scalar("SELECT origin FROM memory_validity WHERE fact_id IN (SELECT id FROM scoped_facts) AND fact_id=?")
                 .bind(id)
                 .fetch_optional(&self.pool)
                 .await?,

@@ -2,17 +2,17 @@
 
 English | [简体中文](06-app-server.zh.md)
 
-`jeeves-app-server` is the thin JSON-RPC host for one `state.db`: it owns stdio framing, the advisory state lock and per-domain routes. The `Server` type and turn assembly live in `jeeves-engine-host` (`products/engine-host/src/workbench_types.rs`); optional product behavior (main conversation, responsibility, scheduler) lives in `jeeves-assistant` behind the `assistant` feature. Clients (CLI, dashboard, chat gateway, desktop) speak the protocol of [01-protocol-and-config](01-protocol-and-config.md); method and notification tables live in [../protocol.md](../protocol.md), variables in [../configuration.md](../configuration.md).
+`jeeves-app-server` is the thin JSON-RPC host for one `state.db`: it owns stdio framing, the advisory state lock and per-domain routes. The `Server` type and turn assembly live in `jeeves-engine-host` (`products/cli/engine-host/src/workbench_types.rs`); optional product behavior (main conversation, responsibility, scheduler) lives in `jeeves-assistant` behind the `assistant` feature. Clients (CLI, dashboard, chat gateway, desktop) speak the protocol of [01-protocol-and-config](01-protocol-and-config.md); method and notification tables live in [../protocol.md](../protocol.md), variables in [../configuration.md](../configuration.md).
 
 ## Layout
 
 | Path | Owns |
 |---|---|
-| `products/app-server/src/` | `lib.rs` (re-exports and optional assistant wiring), `lock.rs` (re-export of the advisory `state.db` ownership lock in `jeeves_state::lock`), `stdio.rs` (NDJSON framing), `rpc/` (thin per-domain parse–call–respond routes) |
-| `products/engine-host/src/workbench_types.rs` | `Server` and its `EngineHandles` / `SessionControls` / `HostConfig` slices (`server/context.rs`); boot (`server/runtime.rs`), tool assembly and the event sink |
+| `products/cli/app-server/src/` | `lib.rs` (re-exports and optional assistant wiring), `lock.rs` (re-export of the advisory `state.db` ownership lock in `jeeves_state::lock`), `stdio.rs` (NDJSON framing), `rpc/` (thin per-domain parse–call–respond routes) |
+| `products/cli/engine-host/src/workbench_types.rs` | `Server` and its `EngineHandles` / `SessionControls` / `HostConfig` slices (`server/context.rs`); boot (`server/runtime.rs`), tool assembly and the event sink |
 | `core/harness/src/` | turn entry, execution and round driver; subagent loop; checkpoint reconciliation and recovery |
 | `core/runtime/src/` | jobs and bounded output ring, permissions, approval bridge, ledger writer, project-instruction discovery, waits, task service, resume timing |
-| `products/assistant/src/` | main conversation, document delivery, pending approvals, recurring responsibilities and the scheduler (`assistant` feature, default on) |
+| `products/cli/assistant/src/` | main conversation, document delivery, pending approvals, recurring responsibilities and the scheduler (`assistant` feature, default on) |
 | `core/memory/src/worker.rs` | background memory worker and memory-center views |
 | `core/connectors/src/`, `core/mcp/src/` | connector settings, MCP tool switches and OAuth target resolution |
 

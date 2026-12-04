@@ -25,7 +25,7 @@ use crate::Tool;
 /// The answer to the model when no job host is present (background is off by default).
 fn no_registry() -> anyhow::Error {
     anyhow::anyhow!(
-        "background jobs are not enabled on this machine (they are switched on together with run_command: JEEVES_EXEC=1)."
+        "background jobs are not enabled on this machine (they are switched on together with run_command: runtime.exec_enabled=1)."
     )
 }
 
