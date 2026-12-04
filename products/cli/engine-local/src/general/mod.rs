@@ -227,3 +227,32 @@ pub(super) async fn command(home: &Path, args: &[String]) -> Result<()> {
     );
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Binding;
+
+    fn binding(tools: &str) -> Binding {
+        Binding {
+            version: 1,
+            profile: "p".into(),
+            route: "r".into(),
+            tools: tools.into(),
+        }
+    }
+
+    /// An evidence-only task runs on connector tools, so a changed tool connection has to reach
+    /// the same review a changed model route does. Comparing only the route let it through.
+    #[test]
+    fn a_changed_tool_connection_is_a_changed_binding() {
+        assert!(binding("tools-a") != binding("tools-b"));
+        assert!(binding("tools-a") == binding("tools-a"));
+    }
+
+    #[test]
+    fn a_binding_round_trips_through_its_stored_json() {
+        let stored = serde_json::to_string(&binding("tools-a")).expect("serialize");
+        let read: Binding = serde_json::from_str(&stored).expect("deserialize");
+        assert!(read == binding("tools-a"));
+    }
+}

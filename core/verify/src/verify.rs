@@ -58,6 +58,33 @@ pub enum Acceptance {
     ResearchEvidence,
 }
 
+/// Every kind `from_view` accepts. The model-facing tool schema is derived from this list, so a
+/// kind can never be offered to the model without a checker behind it.
+pub const KINDS: &[&str] = &[
+    "fileExists",
+    "fileContains",
+    "jsonEquals",
+    "toolsOk",
+    "receiptConfirmed",
+    "commandSucceeds",
+    "sourceSupports",
+    "researchEvidence",
+];
+
+/// Kinds a model may not declare itself. `researchEvidence` passes only when the host supplies a
+/// research result (`harness::measurement`); a bare declaration fails every round, so offering it
+/// would let the model write a condition that can never be met. The deep-research pack injects it.
+pub const HOST_SUPPLIED: &[&str] = &["researchEvidence"];
+
+/// The kinds a model may declare, in `KINDS` order.
+pub fn model_kinds() -> Vec<&'static str> {
+    KINDS
+        .iter()
+        .copied()
+        .filter(|kind| !HOST_SUPPLIED.contains(kind))
+        .collect()
+}
+
 /// How a command check ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandOutcome {
@@ -180,7 +207,8 @@ impl Acceptance {
                 claims_path: field("path")?,
             }),
             other => Err(format!(
-                "unknown acceptance kind '{other}' (supported: fileExists / fileContains / jsonEquals / toolsOk / receiptConfirmed / commandSucceeds / sourceSupports / researchEvidence)"
+                "unknown acceptance kind '{other}' (supported: {})",
+                KINDS.join(" / ")
             )),
         }
     }

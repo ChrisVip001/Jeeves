@@ -1,4 +1,5 @@
 //! A human-selected native window belongs to one task and one live helper.
+pub mod advice;
 pub mod screen;
 mod tools;
 pub mod worker;

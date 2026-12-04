@@ -37,8 +37,16 @@ pub async fn generate(job: &PeriodicJob<'_>, channel: &str, to: &str) -> Result<
         "responsibility",
     );
     let total = budget.tokens.unwrap_or(16_384).min(16_384);
-    let input_cost = i32::try_from(source.len() + goal.len() + INSTRUCTIONS.len() + 96)
-        .context("Research report input is too large")?;
+    let prompt = |goal: &str, source: &str| {
+        Message::user_text(format!(
+            "Reporting goal:\n{goal}\n\nVerified excerpts:\n{source}"
+        ))
+    };
+    let input_cost = i32::try_from(
+        jeeves_model::tokens::estimate_messages(&[prompt(&goal, &source)])
+            + jeeves_model::tokens::estimate_text(INSTRUCTIONS),
+    )
+    .context("Research report input is too large")?;
     let available = total.saturating_sub(input_cost);
     ensure!(
         available >= 32,
@@ -67,9 +75,7 @@ pub async fn generate(job: &PeriodicJob<'_>, channel: &str, to: &str) -> Result<
                 reasoning: Default::default(),
                 cache_prefix: None,
                 system: Some(INSTRUCTIONS.into()),
-                messages: vec![Message::user_text(format!(
-                    "Reporting goal:\n{goal}\n\nVerified excerpts:\n{source}"
-                ))],
+                messages: vec![prompt(goal, source)],
                 tools: vec![],
                 max_tokens: available.min(2048),
             }),

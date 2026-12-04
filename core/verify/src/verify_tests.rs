@@ -531,3 +531,50 @@ fn malformed_new_conditions_are_errors_with_an_index() {
     let error = crate::verify::parse_checked(bad).unwrap_err();
     assert!(error.contains("#2") && error.contains("argv"), "{error}");
 }
+
+#[test]
+fn every_declared_kind_has_a_checker_behind_it() {
+    for kind in crate::verify::KINDS {
+        let outcome = Acceptance::from_view(&jeeves_protocol::AcceptanceView {
+            kind: (*kind).into(),
+            ..Default::default()
+        });
+        if let Err(refused) = outcome {
+            assert!(
+                !refused.starts_with("unknown acceptance kind"),
+                "{kind} is listed in KINDS but from_view does not match it: {refused}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_undeclared_kind_is_refused_and_the_error_lists_the_declared_ones() {
+    let error = Acceptance::from_view(&jeeves_protocol::AcceptanceView {
+        kind: "fileExist".into(),
+        ..Default::default()
+    })
+    .unwrap_err();
+    assert!(
+        error.starts_with("unknown acceptance kind 'fileExist'"),
+        "{error}"
+    );
+    for kind in crate::verify::KINDS {
+        assert!(error.contains(kind), "{kind} missing from {error}");
+    }
+}
+
+#[test]
+fn the_model_is_never_offered_a_condition_only_the_host_can_satisfy() {
+    let offered = crate::verify::model_kinds();
+    for kind in crate::verify::HOST_SUPPLIED {
+        assert!(
+            !offered.contains(kind),
+            "{kind} needs a host research result; offering it lets the model write an unmeetable condition"
+        );
+    }
+    assert_eq!(
+        offered.len() + crate::verify::HOST_SUPPLIED.len(),
+        crate::verify::KINDS.len()
+    );
+}

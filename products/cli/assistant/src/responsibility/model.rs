@@ -156,7 +156,9 @@ pub const ADAPTER: Adapter = Adapter {
                 "Approved instruction:\n{}\n\nApproved skill:\n{skill_text}\n\nEvent data (JSON):\n{data}",
                 config.text
             );
-            let estimate = request.len() + system.len() + 64;
+            let messages = vec![jeeves_model::Message::user_text(request)];
+            let estimate = jeeves_model::tokens::estimate_messages(&messages)
+                + jeeves_model::tokens::estimate_text(system);
             ensure!(
                 estimate + 32 < total as usize,
                 "Model input exceeds the token budget"
@@ -177,7 +179,7 @@ pub const ADAPTER: Adapter = Adapter {
                     reasoning: Default::default(),
                     cache_prefix: None,
                     system: Some(system.into()),
-                    messages: vec![jeeves_model::Message::user_text(request)],
+                    messages,
                     tools: vec![],
                     max_tokens: (total - estimate as i32).min(2048),
                 })

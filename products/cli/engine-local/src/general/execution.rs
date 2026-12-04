@@ -104,17 +104,11 @@ pub(super) async fn drive(home: &Path, pool: &SqlitePool, id: &str, human: bool)
         }
         Err(error) => return Err(error),
     };
-    let same_model = (bound.version, &bound.profile, &bound.route)
-        == (
-            model.binding.version,
-            &model.binding.profile,
-            &model.binding.route,
-        );
-    if task.evidence_only && !same_model {
+    if task.evidence_only && bound != model.binding {
         jeeves_runtime::contract::hold(
             pool,
             &cp,
-            "Evidence grant requires review: original model route changed",
+            "Evidence grant requires review: original model route or tool connection changed",
         )
         .await?;
         return Ok(());

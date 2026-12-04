@@ -87,12 +87,13 @@ enum Call {
     List,
 }
 
-/// The shared shape of `items[].acceptance` and a follow-up's `acceptance`.
+/// The shared shape of `items[].acceptance` and a follow-up's `acceptance`. The kinds come from
+/// the verifier, so the model is never offered a condition nothing can check.
 fn acceptance_schema() -> Value {
     json!({
         "type":"array", "items":{"type":"object","required":["kind"],"additionalProperties":false,
             "properties":{
-                "kind":{"type":"string","enum":["fileExists","fileContains","jsonEquals","sourceSupports","commandSucceeds","toolsOk","receiptConfirmed"]},
+                "kind":{"type":"string","enum":jeeves_verify::verify::model_kinds()},
                 "path":{"type":"string"},"pattern":{"type":"string"},"min":{"type":"integer"},
                 "pointer":{"type":"string"},"expectedJson":{"type":"string"},
                 "argv":{"type":"array","items":{"type":"string"}},"cwd":{"type":"string"},
@@ -599,5 +600,20 @@ mod tests {
         let actions = schema["properties"]["action"]["enum"].as_array().unwrap();
         assert_eq!(actions, &["create", "continue", "cancel", "list"]);
         assert!(!DESCRIPTION.contains("draft_email"));
+    }
+
+    #[test]
+    fn the_acceptance_kinds_offered_come_from_the_verifier() {
+        let schema = input_schema();
+        let kinds = schema["properties"]["acceptance"]["items"]["properties"]["kind"]["enum"]
+            .as_array()
+            .unwrap();
+        assert_eq!(kinds, &jeeves_verify::verify::model_kinds());
+        for kind in jeeves_verify::verify::HOST_SUPPLIED {
+            assert!(
+                !kinds.iter().any(|offered| offered == kind),
+                "{kind} is satisfiable only by the host"
+            );
+        }
     }
 }
