@@ -3,7 +3,8 @@
 English | [简体中文](architecture.zh.md)
 
 One Runtime per task store handles everyday conversations and delegated work, including assignments that span multiple runs. Its `JEEVES_HOME` holds persistent task state on the chosen host. The Runtime calls configured model providers and routes tool operations to their executors. This document describes the
-software structure; running and configuring it live in
+current implementation. The design baseline is the [Jeeves target architecture](architecture-target.zh.md).
+Running and configuring Jeeves live in
 [operations.md](operations.md) and [configuration.md](configuration.md). The
 per-layer implementation tutorial is under `docs/internals/`.
 
@@ -14,8 +15,7 @@ per-layer implementation tutorial is under `docs/internals/`.
 2. **The protocol has one definition.** `jeeves-protocol` is the single
    source of truth for the cross-language contract: `ts-rs` emits TypeScript,
    `schemars` emits JSON Schema, and the artifacts are checked in.
-3. **One engine, many shells.** `jeeves-app-server` composes the strategies, supplies host adapters and is the
-   only executing runtime for a given `state.db`. The memory MCP opens the same database for memory operations. The private HTTP API (`jeeves-ops`) spawns it as a subprocess
+3. **One engine, many shells.** `jeeves-app-server` is the personal workbench host and composes strategies and adapters. Independent Agents may supply their own host. Only one Runtime may execute on a given `state.db`. The memory MCP opens the same database for memory operations. The private HTTP API (`jeeves-ops`) spawns it as a subprocess
    and speaks newline-delimited JSON-RPC over stdio; the chat gateways reach it through its
    private HTTP endpoint (`/api/gateway/rpc`). The local CLI clients (the terminal REPL,
    `jeeves memory` and `jeeves schedule`) connect to the resident `jeeves runtime` over the
@@ -24,7 +24,7 @@ per-layer implementation tutorial is under `docs/internals/`.
    before recovery, so a second execution runtime on the same database fails visibly.
 
 Platform differences live only in the shell/adapter: no `#[cfg(target_os = …)]`, capability
-checks or state in the engine, and no shell importing another shell. The only engine
+checks or state in the engine. No shell importing another shell is the target; see [current gaps](#gaps-against-the-target-architecture). The only engine
 exceptions are the two OS-capability adapters allowlisted by `check_architecture` (credential
 storage in `jeeves-config` and the OAuth browser in `jeeves-connector`); adding another needs
 a reason in AGENTS.md. All WebView frontends live under `products/web/` and share the dashboard's
@@ -85,19 +85,28 @@ Cargo, Go and npm use their workspace or module manifests at the repository root
 | [products/channels/src/](../products/channels/src) | `jeeves-channels`: Feishu and Telegram adapters that drive a Runtime through `jeeves-client`. |
 | [core/device-hosts/browser-worker/](../core/device-hosts/browser-worker) | Task browser worker launched and supervised by the Runtime. |
 
-Inside `products/app-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` re-exporting the advisory state lock from `jeeves_state::lock`. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in engine or infrastructure crates; routes parse protocol params, call those modules and wrap the response without holding business state. Non-test Rust source under `products/app-server/src/` is 1,725 lines. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
+Inside `products/app-server`, the JSON-RPC host keeps `rpc/mod.rs` and thin per-domain route files under `rpc/`, with `stdio.rs` framing newline-delimited JSON and `lock.rs` re-exporting the advisory state lock from `jeeves_state::lock`. `Server` and the workbench host live in `jeeves-engine-host`, product features in `jeeves-assistant`, and the rest in the corresponding Core, execution, or adapter crates; routes parse protocol params, call those modules and wrap the response without holding business state. HTTP handlers live under `jeeves-ops/src/api/`, grouped by resource.
 
-## Target layers
+## Gaps against the target architecture
 
-| Layer | Owns |
-| --- | --- |
-| `core/` and `protocol/` | Task/run lifecycle, planner and common harness, context and memory, model and tool ports, durable state, evidence and public protocol |
-| `execution/` | Concrete autonomous, deterministic workflow, and hybrid decision strategies against Kernel contracts |
-| `capabilities/` | Independent tools, knowledge, specialist verification and eval fixtures |
-| `profiles/` | Versioned selection of strategy, capabilities and limits; the profile never grants authority |
-| `products/` | Product composition, authenticated entry, API, presentation and deployment-specific wiring |
+The [**Jeeves target architecture**](architecture-target.zh.md) is the design baseline. This page's implementation map and dependency graph describe what exists today rather than redefining that target. The target is one reusable execution foundation, multiple execution modes, composable capabilities, and independent product entry points. Each data scope has its own `JEEVES_HOME`, `state.db`, and executing Runtime. Sharing a Runtime means sharing its implementation, not sharing a process or database across products or tenants.
 
-Production dependencies point towards Core. The Runtime invokes registered strategies and verification ports without importing their implementations. Existing personal turns and the standalone general runner retain their shared conversation harness; the product-independent strategy entry shares the task admission, state, operation and terminal receipt stores. One state home has one execution owner. The [independent reconciliation host](../products/reconciliation-agent) exercises the public entry without linking any other product.
+The following comparison uses the architecture separation branch as its baseline (remote commit `ef49b8a`). Directory layout and interface presence do not establish that the migration is complete.
+
+| Target | Current implementation | Remaining work |
+| --- | --- | --- |
+| **Core and dependency direction** | The current check prohibits Core and protocol from depending on upper layers. Execution modes, packs, and the profile binding library use Core contracts. This is not the target order inside Core. | Edges such as `harness → runtime` and `tools → memory` point against the target order and require lower-level contracts or narrower ports first. Protocol remains at the repository root, model adapters live in `core/provider`, and security, context, and planning responsibilities span multiple crates. The runner in `evaluation/runner` depends on `app-server`; split the reusable evaluation framework from product integration cases. |
+| **State and data isolation** | Hosted tenants already get separate Runtimes and persistent volumes. Hosts use `jeeves-state` for tasks, runs, approvals, operations, and settlement receipts, with an execution lock per database. | Inventory standalone document execution, capability data, receipts, and materialized files such as documents and memory. Make State Engine ownership and migration boundaries explicit. A separate tenant Runtime does not establish Profile-controlled personal versus tenant-wide memory. |
+| **Security and verification** | Session policy, sandboxing, approvals, and audit are distributed across Runtime, tool code, and hosts. The standalone strategy entry checks the bound tool scope and calls `ToolDispatcher::authorize` before dispatch. General verification and research evidence checks exist. | Consolidate authorization and audit behind `Security::authorize`. Actual grants are the upper bound; a Profile may only constrain them. The standalone entry takes a single `VerifierContract` rather than resolving and composing general and specialist verifiers by Profile ID. |
+| **Runtime, Harness, and Execution** | There are two paths. Personal chat and standalone general work share `Round::execute`. Reconciliation uses `RuntimeEngine::submit/drive`, which pins profile, strategy, packs, verifier, and tool scope, takes proposals from `ExecutionStrategy::plan_step`, and currently supports durable step or tool caps. | Shared task, run, and receipt stores do not imply unified execution semantics. The target Runtime drives `ExecutionMode::advance` and modes call the one-turn Harness through `RunContext`. Today's code-assembled sequence and bounded hybrid investigation lack a data-driven workflow graph, a common step state, and per-node goals, acceptance, and time/token budgets. Personal external actions have not all migrated to Hybrid. |
+| **Capabilities and Profiles** | Research packs pin versions and digests and authorize evidence sources. The reconciliation pack has independent domain verification. `profiles/agent` is a Rust binding prototype. The product supplies already resolved modes, packs, grants, and a verifier. | Introduce the target `capability.toml`, `CapabilityRegistry`, and data-only `profiles/<id>.toml`. Move parsing, strict validation, and binding to Core Config. Add explicit-command precedence, dynamic discovery, and `user > pack > builtin` selection without overriding actual grants. Extract research, coding, computer use, and personal operations as packs. Other industry packs remain reserved. |
+| **Products and independent acceptance** | The reconciliation Agent does not link the existing assistant, `engine-host`, `engine-local`, or `app-server`. The personal chain still contains edges such as `assistant → engine-host / engine-local`, `app-server → assistant / engine-host`, and `cli → app-server`. `AssistantExtension` is still a product extension seam. The Go gateway and control plane remain under `platform/`. | Extract reusable contracts, clients, and runtime ports from product hosts so personal and specialist products compose independently. Consolidate the Agent Server deployment entry against the target and update build, deployment, and checks together. Moving directories alone is not decoupling. |
+
+### Migration order and acceptance
+
+1. **Pin the execution contracts before moving dependencies.** Define `ExecutionMode`, `RunContext`, Security, Verifier, and state ownership. Preserve the personal main-chat entry and shared Mac Cowork and read-only iOS task views. Keep baseline checks and target constraints distinct; existing edges slated for migration are not target guarantees.
+2. **Unify a real call path.** Connect a personal open-ended task and an independent specialist task to the same Runtime contract, then wire a workflow graph, capability manifest, data-only Profile, and separate verifiers. Exercise the approval, execution, readback, and uncertain-outcome reconciliation path with both a personal external operation and an independent task. Recovery must not replay an external write.
+3. **Close gaps with build and behavior evidence.** The independent specialist Agent must keep existing product hosts out of its dependency graph, build on its own, and run across processes. Verify that Workflow makes no model call, Hybrid constrains its agent step's tools and budget, scopes do not share state, and checkpoint recovery does not replay confirmed operations. The existing reconciliation reference was built and exercised across processes, but it used a scripted model; this is not acceptance of the complete target, live-model quality, or all production paths.
 
 ## Crate dependency graph
 
@@ -157,7 +166,7 @@ product. The `assistant` Cargo feature is on by default. Building with
 remaining assistant-gated main-chat, document and approval routes fall back to explicit
 unavailable responses.
 
-Admission pins a task run to its executor at admission. Both workbench strategies commit the same task, run and start event with their own checkpoint. Startup selects work from one SQLite snapshot. Chat and RPC decisions resolve the executor from the run. The tool gateway for general ReAct work and the reviewed delivery driver both pass through Engine dispatch admission and observation confirmation. General work stores individual tool observations. Reviewed deliveries retain the approved bytes and receiver readback. Both commit task completion, the run event and the owner receipt together before waking dependants.
+The workbench pins a task run to its executor at admission. Both workbench strategies commit the same task, run and start event with their own checkpoint. Startup selects work from one SQLite snapshot. Chat and RPC decisions resolve the executor from the run. The tool gateway for general ReAct work and the reviewed delivery driver both pass through Engine dispatch admission and observation confirmation. General work stores individual tool observations. Reviewed deliveries retain the approved bytes and receiver readback. Both commit task completion, the run event and the owner receipt together before waking dependants.
 
 The standalone Engine and workbench call `jeeves-harness::Round::execute` for general ReAct tasks. Its lifecycle commands admit the task and original checkpoint atomically, check ownership on recovery, and bind human evidence to the stopped operation and checkpoint digest. Its settlement command records the terminal run, task and delivery receipt. The same runtime/harness split binds model metering, session policy and tool execution. [Lifecycle commands](../core/runtime/src/lifecycle.rs) · [Settlement](../core/runtime/src/settlement.rs) The standalone command supplies the local identity, configured MCP connections and approval input. The workbench supplies its session, approval cards, device integrations and task events. [Standalone general tool tasks](operations.md#standalone-general-tool-tasks)
 

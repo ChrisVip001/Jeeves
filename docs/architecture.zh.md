@@ -3,7 +3,7 @@
 [English](architecture.md) | 简体中文
 
 每个任务库有独立的 Runtime，处理日常对话与委托，包括需要分多次执行的任务。任务状态持久保存在所选宿主的 `JEEVES_HOME` 中。Runtime 调用已配置的模型服务，并把工具操作交给对应的执行器。
-本文描述软件结构；运行与配置见 [operations.md](operations.zh.md) 和
+本文描述当前实现，目标以 [Jeeves 目标架构](architecture-target.zh.md) 为准。运行与配置见 [operations.md](operations.zh.md) 和
 [configuration.md](configuration.zh.md)。逐层的实现教程在 `docs/internals/` 下。
 
 ## 设计原则
@@ -12,13 +12,12 @@
    crate 按职责拆分。
 2. **协议只有一份定义。** `jeeves-protocol` 是跨语言契约的唯一来源：`ts-rs` 生成
    TypeScript，`schemars` 生成 JSON Schema，生成物入库。
-3. **一个引擎，多个外壳。** `jeeves-app-server` 组装执行策略并提供宿主适配器，是每个 `state.db` 的唯一执行 Runtime。记忆 MCP 可独立开库读写记忆。私网 HTTP API（`jeeves-ops`）把它作为子进程拉起，经 stdio 说换行分隔的 JSON-RPC；
+3. **一个引擎，多个外壳。** `jeeves-app-server` 是个人工作台的 Runtime 宿主，负责组装策略和适配器。独立 Agent 可使用自己的宿主；同一个 `state.db` 只有一个执行 Runtime。记忆 MCP 可独立开库读写记忆。私网 HTTP API（`jeeves-ops`）把它作为子进程拉起，经 stdio 说换行分隔的 JSON-RPC；
    聊天网关通过 Runtime 的私网 HTTP 端点（`/api/gateway/rpc`）接入；本机 CLI 客户端（终端 REPL、`jeeves memory`、`jeeves schedule`）
    经仅属主可读写的 `<home>/runtime.sock`（权限 0600）连接常驻的 `jeeves runtime`，没有 Runtime 在运行时报错并提示启动方法；其余原生 CLI 命令在进程内嵌入同一个运行时。运行时在恢复前先对规范化的数据库路径加 OS 建议锁，所以同一数据库上的
    第二个执行运行时会明确失败。
 
-平台差异只允许出现在壳与适配层：引擎里不许有 `#[cfg(target_os = …)]`、能力判断或状态，
-壳之间也不许互相 import。引擎里唯一的例外是 `check_architecture` 放行的两个 OS 能力适配
+平台差异只允许出现在壳与适配层：引擎里不许有 `#[cfg(target_os = …)]`、能力判断或状态。壳之间互不依赖是目标，现有产品依赖见[下文](#与目标架构的差距)。引擎里唯一的例外是 `check_architecture` 放行的两个 OS 能力适配
 （`jeeves-config` 的凭证存储与 `jeeves-connector` 的 OAuth 浏览器）；新增例外需在 AGENTS.md 写明理由。
 所有 WebView 前端放在 `products/web/` 下，共用 dashboard 的 `src/ui` 组件与生成的协议类型。将来的原生
 移动端通过 FFI 复用同一个引擎与契约，而不是 Vue 组件：增加平台只增加壳，不增加引擎。
@@ -73,19 +72,28 @@ Cargo、Go 和 npm 的工作区或模块配置都在仓库根目录。
 | [products/channels/src/](../products/channels/src) | `jeeves-channels`：飞书、Telegram 适配器，经 `jeeves-client` 驱动 Runtime。 |
 | [core/device-hosts/browser-worker/](../core/device-hosts/browser-worker) | 由 Runtime 启动和管理的任务浏览器执行器。 |
 
-`products/app-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 重导出 `jeeves_state::lock` 中 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余在 engine 或 infrastructure crate；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。`products/app-server/src/` 的非测试 Rust 源码为 1,725 行。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
+`products/app-server` 中的 JSON-RPC 宿主保留 `rpc/mod.rs` 与 `rpc/` 下的按域薄路由文件，`stdio.rs` 负责 NDJSON 传输帧，`lock.rs` 重导出 `jeeves_state::lock` 中 `state.db` 的建议锁。`Server` 与工作台宿主位于 `jeeves-engine-host`，产品功能位于 `jeeves-assistant`，其余由相应的 Core、执行或适配 crate 提供；路由只解析协议参数、调用这些模块并包装响应，不持有业务状态。HTTP 处理器在 `jeeves-ops/src/api/` 下，按资源分组。
 
-## 目标分层
+## 与目标架构的差距
 
-| 层 | 归属 |
-| --- | --- |
-| `core/` 和 `protocol/` | 任务生命周期、通用规划与 Harness、上下文、记忆、模型与工具接口、状态、证据和公共协议 |
-| `execution/` | 基于 Kernel 契约的自主、确定性流程和混合决策策略 |
-| `capabilities/` | 可单独选择的专业能力、知识、工具、验证与评测 |
-| `profiles/` | 策略、能力和运行限制的版本化选择，不授予权限 |
-| `products/` | 产品装配、身份入口、API、展示和部署 |
+[**Jeeves 目标架构**](architecture-target.zh.md)是设计基准。本页的模块图和依赖图描述现有实现，不应反过来定义目标。目标是一套执行底座、多个执行模式、可组合的能力包和独立的产品入口。每个数据域（scope）拥有独立的 `JEEVES_HOME`、`state.db` 和执行 Runtime。共享 Runtime 指复用实现，不是多个产品、多个租户共用进程或数据库。
 
-生产依赖指向 Core。Core 通过注册的策略和验证接口执行，不导入实现。个人产品与独立通用任务仍复用现有会话 Harness，新策略入口复用任务接纳、运行账本、操作记录和结算回执。同一状态目录只允许一个执行者。[独立对账 Agent](../products/reconciliation-agent) 通过公共入口执行，不依赖任何既有产品。
+下表以架构拆分分支的实现为基线（远程提交 `ef49b8a`）。目录拆分或接口存在不等于已经迁移。
+
+| 目标 | 当前做到哪一步 | 还要对齐的内容 |
+| --- | --- | --- |
+| **Core 与依赖方向** | 当前检查禁止 Core 与公共协议反向依赖上层，执行模式、能力包和 Profile 绑定代码只依赖 Core 契约。但这不等于已满足目标的 Core 内部顺序。 | 例如 `harness → runtime`、`tools → memory` 与目标顺序相反。应先拆出更底层的契约和窄端口，再反转依赖。Protocol 仍在仓库顶层，模型在 `core/provider`，安全、上下文、Planner 等仍分散在多个 crate 中。评测器在 `evaluation/runner`，目前依赖 `app-server`，需把通用评测框架与产品集成用例拆开。 |
+| **State 与数据隔离** | 托管部署已按租户提供独立 Runtime 和持久卷。现有宿主用 `jeeves-state` 保存任务、运行、审批、操作和结算回执，并对同一数据库加执行锁。 | 盘点独立文档执行、能力数据、回执和文档、记忆等落盘路径，明确 State Engine 的权威记录和迁移边界。不能把已有单租户运行推断为 Profile 支持个人/租户两级记忆。该能力尚未闭环。 |
+| **Security 与 Verification** | 现有会话权限、沙箱、审批和审计分散在 Runtime、工具及宿主。独立策略入口在派发前检查绑定的工具范围，并经 `ToolDispatcher::authorize` 授权。通用验证与研究证据检查已有实现。 | 收敛到统一的 `Security::authorize` 和审计入口，以真实授权为上限，Profile 只能收紧范围。独立入口使用单个 `VerifierContract`，尚不是按 Profile ID 组合通用及领域验证器的机制。 |
+| **Runtime、Harness 与 Execution** | 当前有两条入口。个人聊天与独立通用任务复用 `Round::execute`，对账 Agent 走 `RuntimeEngine::submit/drive`。后者固定 Profile、策略、能力包、验证器及工具范围，由 `ExecutionStrategy::plan_step` 提议下一步，现阶段支持持久化的步数或工具调用上限。 | 两条路径共用部分任务、运行和回执存储，不等于已经统一运行语义。目标是由 Runtime 统一驱动 `ExecutionMode::advance`，模式经 `RunContext` 调用单回合 Harness。现有流程是代码组装的顺序节点，Hybrid 可走受限调查分支，仍缺数据化有向图、统一步骤状态和节点级目标、验收、时间/令牌预算。个人外部操作也尚未全部迁入 Hybrid。 |
+| **Capabilities 与 Profiles** | 研究包已有版本与摘要绑定、证据授权；对账包实现了独立领域验证。`profiles/agent` 是 Rust 绑定原型，产品传入已经解析的模式、能力包、授权和验证器。 | 目标是 `capability.toml`、`CapabilityRegistry` 和纯数据的 `profiles/<id>.toml`。把解析、严格校验和绑定移到 Core Config，补齐显式命令优先、动态发现、`user > pack > builtin` 加载规则。覆盖只能替换获准的实现或配置，不得扩大已授权范围。按研究、编码、计算机操作、个人运维提取能力，其他行业包仍为预留。 |
+| **Products 与独立验收** | 独立对账 Agent 不链接现有个人助理、`engine-host`、`engine-local` 或 `app-server`。个人链路仍有 `assistant → engine-host / engine-local`、`app-server → assistant / engine-host`、`cli → app-server` 等依赖，`AssistantExtension` 仍是该产品的挂载接口。Go 网关和控制面仍在 `platform/`。 | 将公共契约、客户端和运行端口从产品宿主中提取出来，让个人与专业 Agent 各自完成装配，不需要借用另一个产品。按目标收拢 Agent Server 的部署入口，迁路径时同步更新构建、部署和检查，不用改目录名代替解耦。 |
+
+### 迁移顺序与验收
+
+1. **先锁定运行契约，再调依赖。** 明确 `ExecutionMode`、`RunContext`、Security、Verifier 和状态归属。保持个人聊天入口，以及 iOS 任务只读与 Mac Cowork 共用任务内容。把当前边界测试与目标约束分开，待迁移的依赖不得被描述为已有保证。
+2. **统一一条实际调用链。** 将个人开放任务与独立专业任务接到同一个 Runtime 契约上，再把工作流图、能力 manifest、纯数据 Profile 和单独的验证器接入。以个人外部操作与一个独立任务一起验收审批、执行、回读及结果未知时的核对，不允许因恢复而重跑外部写入。
+3. **用编译和行为关闭差距。** 独立专业 Agent 的依赖树不得出现既有产品宿主，并要完成独立编译和跨进程运行。验收 Workflow 不调用模型、Hybrid 只给 Agent 步骤开放获准工具与预算、不同 scope 不共享状态、检查点恢复不重放已经确认的操作。当前对账样例已有编译和跨进程验证，但模型节点用的是脚本模型，不能视为目标架构、真实模型质量或全部生产链路已经验收。
 
 ## crate 依赖图
 
@@ -145,7 +153,7 @@ cli                  → app-server, client, config, connector, engine-local, ev
 
 对于注册的研究流程，共享 ReAct 适配器在准入时解析版本声明、绑定摘要，只向模型提供用户授权且由声明映射的调用。共享任务驱动在交付前按原 Run 的操作记录核实映射来源。各主题的规则与来源映射保存在已安装的声明中。[能力包注册](../capabilities/research-pack/src/capability_pack.rs) · [来源核验](../capabilities/research-pack/src/evidence_scope.rs)
 
-从数据库版本 39 起，任务准入时就固定本次运行的执行策略。工作台的两类策略在同一事务里写入任务、运行、开始事件和各自的检查点。启动恢复从同一份数据库快照选取工作，主聊天和协议审批均按运行记录找到执行方。通用 ReAct 工具调用和审阅后交付都经过 Engine 的派发准入和结果确认。通用工具逐项保存观察结果，审阅交付保留获准的内容和收件方证据。两类任务在同一事务中结算任务、运行事件和所有者回执，提交后再唤醒依赖任务。
+工作台在任务准入时固定该次运行的执行策略。工作台的两类策略在同一事务里写入任务、运行、开始事件和各自的检查点。启动恢复从同一份数据库快照选取工作，主聊天和协议审批均按运行记录找到执行方。通用 ReAct 工具调用和审阅后交付都经过 Engine 的派发准入和结果确认。通用工具逐项保存观察结果，审阅交付保留获准的内容和收件方证据。两类任务在同一事务中结算任务、运行事件和所有者回执，提交后再唤醒依赖任务。
 
 独立 Engine 和工作台的通用 ReAct 任务调用 `jeeves-harness::Round::execute`。该库将任务准入和初始检查点放入同一事务，恢复时校验归属，将人工核对证据绑定到已停止的操作及检查点摘要，并在收尾时记录运行、任务与交付回执。模型计量、会话权限和工具执行也由该层绑定。[生命周期命令](../core/runtime/src/lifecycle.rs) · [任务收尾](../core/runtime/src/settlement.rs)独立命令提供本地账号身份、已配置的 MCP 连接和标准输入审批。工作台提供用户会话、审批卡、设备和任务事件。[独立通用工具任务](operations.zh.md#独立通用工具任务)
 
