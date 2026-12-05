@@ -130,3 +130,62 @@ pub async fn reconcile<H: TaskHost>(
     }
     inspect_inner(host, &params.task_id).await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{invalid, operation_view};
+    use jeeves_protocol::codes;
+
+    fn row(status: &str, preview: Option<&str>) -> jeeves_state::operations::OperationRow {
+        jeeves_state::operations::OperationRow {
+            id: "op1".into(),
+            task_id: Some("t1".into()),
+            run_id: Some("r1".into()),
+            turn_id: "turn1".into(),
+            session_id: "s1".into(),
+            round_id: "1".into(),
+            tool_use_id: "tu1".into(),
+            tool: "read_file".into(),
+            input_json: r#"{"path":"a.md"}"#.into(),
+            input_digest: "d1".into(),
+            origin: "builtin".into(),
+            status: status.into(),
+            output_digest: None,
+            output_preview: preview.map(str::to_string),
+            evidence: None,
+            started_at: "t0".into(),
+            settled_at: Some("t1".into()),
+        }
+    }
+
+    #[test]
+    fn an_unverified_success_is_shown_as_historical_not_confirmed() {
+        let view = operation_view(row("succeeded", None), Some("cp".into()))
+            .expect("a known status maps to a view");
+        assert_eq!(
+            serde_json::to_value(view.status).unwrap(),
+            "historical_unverified"
+        );
+        assert_eq!(view.replay_policy, "never");
+        assert_eq!(view.checkpoint_digest.as_deref(), Some("cp"));
+        assert!(view.arguments.is_object());
+    }
+
+    #[test]
+    fn a_settled_operation_keeps_its_status_and_digest() {
+        let view = operation_view(row("failed", Some("denied")), None)
+            .expect("a known status maps to a view");
+        assert_eq!(serde_json::to_value(view.status).unwrap(), "failed");
+        assert_eq!(view.output_preview.as_deref(), Some("denied"));
+        assert!(view.checkpoint_digest.is_none());
+    }
+
+    #[test]
+    fn malformed_arguments_are_a_client_error_not_a_panic() {
+        let mut bad = row("succeeded", Some("ok"));
+        bad.input_json = "broken".into();
+        let error = operation_view(bad, None).expect_err("malformed stored JSON");
+        assert_eq!(error.code, codes::INVALID_PARAMS);
+        assert_eq!(invalid("nope").code, codes::INVALID_PARAMS);
+    }
+}

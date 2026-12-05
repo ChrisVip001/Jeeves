@@ -293,3 +293,32 @@ use jeeves_protocol::errors::internal;
 fn failure(message: String) -> ErrorObject {
     ErrorObject::new(codes::INTERNAL_ERROR, message)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::preview_of;
+
+    #[test]
+    fn a_ledger_preview_uses_the_payloads_own_text() {
+        assert_eq!(
+            preview_of("{\"text\":\"first line\\nsecond line\"}"),
+            "first line"
+        );
+        assert_eq!(
+            preview_of("{\"preview\":\"ptr → spill/…\",\"bytes\":12}"),
+            "ptr → spill/…"
+        );
+        assert_eq!(preview_of("{\"kind\":\"image\"}"), "{\"kind\":\"image\"}");
+        assert_eq!(
+            preview_of("one line of plain text"),
+            "one line of plain text"
+        );
+    }
+
+    #[test]
+    fn a_long_preview_is_clipped_not_squeezed() {
+        let long = "char".repeat(400);
+        let clipped = preview_of(&format!("{{\"text\":\"{long}\"}}"));
+        assert_eq!(clipped.chars().count(), 160);
+    }
+}

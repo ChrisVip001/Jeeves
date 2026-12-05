@@ -3,9 +3,6 @@
 use crate::{EventSink, Server};
 
 #[cfg(test)]
-pub use jeeves_runtime::contract::checkpoint_usage;
-
-#[cfg(test)]
 pub async fn stop_recovery(
     server: &Server,
     sink: &EventSink,
@@ -13,26 +10,4 @@ pub async fn stop_recovery(
     reason: &str,
 ) {
     jeeves_runtime::contract::stop_recovery(server, sink, row, reason).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::checkpoint_usage;
-
-    #[test]
-    fn stored_usage_accepts_legacy_counters_but_rejects_corruption() {
-        assert_eq!(checkpoint_usage("{}").unwrap().input_tokens, 0);
-        let usage = checkpoint_usage(r#"{"input_tokens":12,"cache_read_input_tokens":3}"#).unwrap();
-        assert_eq!(usage.input_tokens, 12);
-        assert_eq!(usage.cache_read_input_tokens, 3);
-        for invalid in [
-            "null",
-            "[]",
-            "broken",
-            r#"{"input_tokens":-1}"#,
-            r#"{"output_tokens":"ten"}"#,
-        ] {
-            assert!(checkpoint_usage(invalid).is_err(), "{invalid}");
-        }
-    }
 }

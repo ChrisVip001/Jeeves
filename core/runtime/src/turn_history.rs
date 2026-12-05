@@ -285,3 +285,157 @@ pub(super) fn spill_address(output: &str) -> Option<&str> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn outcome(name: &str, output: &str) -> jeeves_kernel::evidence::ToolOutcome {
+        jeeves_kernel::evidence::ToolOutcome {
+            input: serde_json::Value::Null,
+            success: true,
+            tool_use_id: format!("tu-{name}"),
+            name: name.to_string(),
+            output: output.to_string(),
+            duration_ms: 1,
+            web_receipt: None,
+        }
+    }
+
+    #[test]
+    fn a_folded_call_says_what_ran_how_much_and_the_first_line() {
+        let folded = fold_tool_activity(
+            "I have read it.",
+            &[outcome("read_file", "first line\nsecond line\nthird line")],
+            None,
+        );
+        assert!(folded.contains("read_file"), "{folded}");
+        assert!(folded.contains("chars"), "{folded}");
+        assert!(
+            folded.contains("first line"),
+            "the first line has to survive: {folded}"
+        );
+        assert!(
+            !folded.contains("second line"),
+            "only the first line is kept; the body comes back through read_file: {folded}"
+        );
+    }
+
+    #[test]
+    fn a_spilled_result_keeps_the_address_to_read_it_again() {
+        let output = "the first few lines\n…(90000 characters in total, truncated — 41 lines omitted; full output at spill/20261112/exec-101500-42.txt)\nthe last few lines";
+        let folded = fold_tool_activity("done running.", &[outcome("run_command", output)], None);
+        assert!(
+            folded.contains("spill/20261112/exec-101500-42.txt"),
+            "after folding, where to fetch it again has to remain: {folded}"
+        );
+        assert!(folded.contains("run_command"), "{folded}");
+    }
+
+    #[test]
+    fn a_result_without_spill_does_not_invent_an_address() {
+        let folded = fold_tool_activity("all right.", &[outcome("echo", "hi")], None);
+        assert!(
+            !folded.contains("the full thing is at"),
+            "the Chinese spill marker must be gone: {folded}"
+        );
+        assert!(folded.contains("hi"), "{folded}");
+    }
+
+    #[test]
+    fn a_medium_result_is_spilled_on_fold_so_later_turns_can_read_it_back() {
+        let home = tempfile::tempdir().expect("temporary directory");
+        let spill = home.path().join("spill");
+        let body = format!(
+            "fn main() {{\n{}}}\n",
+            "    println!(\"a line the next turn needs\");\n".repeat(80)
+        );
+        assert!(body.chars().count() > FOLD_SPILL_CHARS);
+        let folded = fold_tool_activity("read it.", &[outcome("read_file", &body)], Some(&spill));
+        let address = folded
+            .split("full output at ")
+            .nth(1)
+            .and_then(|rest| rest.split(';').next())
+            .unwrap_or_else(|| panic!("the fold must carry an address: {folded}"));
+        assert!(address.starts_with("spill/"), "relative to home: {address}");
+        let kept = std::fs::read_to_string(home.path().join(address)).expect("spilled file");
+        assert_eq!(kept, body, "the whole body is kept, byte for byte");
+        assert!(folded.contains("first line: fn main() {"), "{folded}");
+    }
+
+    #[test]
+    fn a_short_result_is_not_spilled_on_fold() {
+        let home = tempfile::tempdir().expect("temporary directory");
+        let spill = home.path().join("spill");
+        let folded = fold_tool_activity("ok.", &[outcome("echo", "hi")], Some(&spill));
+        assert!(!folded.contains("full output at"), "{folded}");
+        assert!(
+            !spill.exists(),
+            "no file for a result the model can cheaply re-run"
+        );
+    }
+
+    #[test]
+    fn an_already_spilled_result_is_not_spilled_twice() {
+        let home = tempfile::tempdir().expect("temporary directory");
+        let spill = home.path().join("spill");
+        let output = format!(
+            "{}\n…(truncated; full output at spill/20261112/exec-101500-42.txt)",
+            "x".repeat(3_000)
+        );
+        let folded = fold_tool_activity("done.", &[outcome("run_command", &output)], Some(&spill));
+        assert!(
+            folded.contains("spill/20261112/exec-101500-42.txt"),
+            "the original address is kept: {folded}"
+        );
+        assert!(
+            !spill.exists(),
+            "no second copy of an output that already has a home"
+        );
+    }
+
+    #[test]
+    fn without_a_spill_dir_a_medium_result_folds_as_before() {
+        let body = "y".repeat(3_000);
+        let folded = fold_tool_activity("ok.", &[outcome("read_file", &body)], None);
+        assert!(!folded.contains("full output at"), "{folded}");
+    }
+
+    #[test]
+    fn no_tool_calls_leaves_the_reply_untouched() {
+        assert_eq!(
+            fold_tool_activity("just say one line", &[], None),
+            "just say one line",
+            "nothing to fold leaves it alone"
+        );
+    }
+
+    #[test]
+    fn a_footer_the_model_copied_from_history_is_dropped_before_folding() {
+        let reply = "The edit was refused.\n[tools used: edit(40 chars: Error: Action denied or approval expired)]\n";
+        let stripped = strip_echoed_footer(reply);
+        assert_eq!(stripped, "The edit was refused.");
+        let folded = fold_tool_activity(
+            stripped,
+            &[outcome(
+                "edit",
+                "Error: edit failed: notes.txt changed on disk",
+            )],
+            None,
+        );
+        assert_eq!(folded.matches("[tools used:").count(), 1, "{folded}");
+        assert!(folded.contains("changed on disk"), "{folded}");
+        assert!(!folded.contains("approval expired"), "{folded}");
+    }
+
+    #[test]
+    fn only_trailing_footer_lines_are_dropped() {
+        assert_eq!(
+            strip_echoed_footer("a\n[tools used: x(1 chars: y)]\n[tools used: z(1 chars: w)]"),
+            "a"
+        );
+        let quoted = "The footer looks like `[tools used: …]`.\nThat is all.";
+        assert_eq!(strip_echoed_footer(quoted), quoted);
+        assert_eq!(strip_echoed_footer("[tools used: x(1 chars: y)]"), "");
+    }
+}

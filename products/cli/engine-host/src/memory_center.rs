@@ -4,11 +4,6 @@ use jeeves_memory::center::{CompactHost, MemoryCenterHost};
 use jeeves_protocol::{ContextUsage, ErrorObject};
 use serde_json::Value;
 
-#[cfg(test)]
-pub use jeeves_context::usage::usage_of;
-#[cfg(test)]
-pub use jeeves_memory::center::preview_of;
-
 impl MemoryCenterHost for crate::Server {
     fn tenant_memory(&self) -> bool {
         self.settings().tenant_memory()

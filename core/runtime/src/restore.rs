@@ -147,3 +147,67 @@ pub async fn expire_stale(pool: &sqlx::SqlitePool, row: &CheckpointRow) -> Resul
     }
     Ok(true)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::expire_stale;
+    use jeeves_state::Checkpoints;
+
+    async fn checkpoint(pool: &sqlx::SqlitePool, status: &str) -> jeeves_state::CheckpointRow {
+        Checkpoints::new(pool.clone())
+            .save("turn1", "s1", "go", "[]", 1, "{}", None)
+            .await
+            .expect("save checkpoint");
+        let mut row = Checkpoints::new(pool.clone())
+            .get("turn1")
+            .await
+            .expect("read checkpoint")
+            .expect("checkpoint exists");
+        row.status = status.into();
+        row
+    }
+
+    #[tokio::test]
+    async fn a_checkpoint_without_a_run_expires_even_when_marked_open() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let pool = jeeves_state::open(&dir.path().join("state.db"))
+            .await
+            .expect("open store");
+        let row = checkpoint(&pool, "open").await;
+        assert!(
+            expire_stale(&pool, &row)
+                .await
+                .expect("settle stale checkpoint")
+        );
+        let settled = Checkpoints::new(pool.clone())
+            .get("turn1")
+            .await
+            .expect("read back")
+            .expect("the row stays for the ledger");
+        assert_eq!(settled.status, "abandoned");
+    }
+
+    #[tokio::test]
+    async fn a_changed_checkpoint_is_not_abandoned_by_a_stale_reader() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let pool = jeeves_state::open(&dir.path().join("state.db"))
+            .await
+            .expect("open store");
+        let stale = checkpoint(&pool, "open").await;
+        Checkpoints::new(pool.clone())
+            .save("turn1", "s1", "go", "[fresh]", 2, "{}", None)
+            .await
+            .expect("a newer process moved the checkpoint forward");
+        assert!(
+            expire_stale(&pool, &stale)
+                .await
+                .expect("settle stale checkpoint")
+        );
+        let live = Checkpoints::new(pool.clone())
+            .get("turn1")
+            .await
+            .expect("read back")
+            .expect("the fresh checkpoint survives");
+        assert_eq!(live.messages_json, "[fresh]");
+    }
+}

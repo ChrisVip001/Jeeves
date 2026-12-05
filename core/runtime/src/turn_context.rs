@@ -152,3 +152,46 @@ pub async fn retrieve_memory<H: TurnStores>(
         None => String::new(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_stop_does_not_wait_for_a_slow_preloop_step() {
+        let cancel = jeeves_loop::Interrupt::new();
+        let trigger = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            trigger.cancel();
+        });
+
+        let started = std::time::Instant::now();
+        let result = interruptible(
+            Some(&cancel),
+            "a long test step",
+            tokio::time::sleep(std::time::Duration::from_secs(30)),
+        )
+        .await;
+
+        assert!(
+            result.is_none(),
+            "an interrupted step should not return a result"
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(500),
+            "a stop has to take effect at once, not after the step finishes: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[tokio::test]
+    async fn without_an_interrupt_the_step_just_runs() {
+        let value = interruptible(None, "a test step", async { 7 }).await;
+        assert_eq!(
+            value,
+            Some(7),
+            "with no interrupt signal the behaviour is unchanged"
+        );
+    }
+}

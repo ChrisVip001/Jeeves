@@ -1505,7 +1505,7 @@ async fn failed_model_round_charges_checkpoint_once_and_retains_accounting_fault
         let turn_id: String = sqlx::query_scalar("SELECT turn_id FROM task_runs WHERE task_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1").bind(&created.task.id).fetch_one(&server.engine.pool).await.unwrap();
         let turn = turn_id.as_str();
         let row = server.engine.checkpoints.get(turn).await.unwrap().unwrap();
-        let usage = crate::task::contract::checkpoint_usage(&row.usage_json).unwrap();
+        let usage = jeeves_runtime::contract::checkpoint_usage(&row.usage_json).unwrap();
         let known: i64 = sqlx::query_scalar(
             "SELECT SUM(input_tokens+output_tokens) FROM model_requests WHERE turn_id=?",
         )

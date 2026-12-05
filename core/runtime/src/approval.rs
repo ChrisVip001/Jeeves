@@ -358,3 +358,25 @@ fn next_request_id() -> u64 {
     static COUNTER: AtomicU64 = AtomicU64::new(1);
     COUNTER.fetch_add(1, Ordering::Relaxed)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::yes_key;
+
+    #[test]
+    fn a_one_time_yes_is_scoped_to_the_turn_tool_and_arguments() {
+        let key = yes_key("turn1", "run_command", "echo hi");
+        assert_ne!(key, yes_key("turn2", "run_command", "echo hi"));
+        assert_ne!(key, yes_key("turn1", "write_file", "echo hi"));
+        assert_ne!(key, yes_key("turn1", "run_command", "echo bye"));
+        assert_eq!(key, yes_key("turn1", "run_command", "echo hi"));
+    }
+
+    #[test]
+    fn the_key_is_a_concatenation_not_a_fingerprint() {
+        assert_eq!(
+            yes_key("turn1", "run_command", "echo hi"),
+            "turn1\0run_command\0echo hi"
+        );
+    }
+}

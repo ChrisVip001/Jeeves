@@ -268,3 +268,281 @@ pub fn build_system(parts_in: PromptParts<'_>) -> SystemPrompt {
         tail: parts.join("\n"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_system_prompt_grounds_tool_results_in_current_turn_calls() {
+        let prompt = build_system(PromptParts {
+            soul: "A custom persona.",
+            model: "test-model",
+            provider: "mock",
+            memory: "",
+            memory_index: None,
+            skill_index: None,
+            skills: "",
+            todo: None,
+            summary: None,
+            instructions: None,
+            capabilities: None,
+        })
+        .full();
+        let rule = prompt
+            .lines()
+            .find(|line| line.contains("lines record calls from earlier turns"))
+            .expect("the system prompt must explain historical tool calls");
+        assert!(rule.contains("a call in this turn returned it"), "{rule}");
+        assert!(rule.contains("attribute earlier results"), "{rule}");
+        assert!(
+            rule.contains("failed without changing anything may be retried"),
+            "{rule}"
+        );
+        assert!(
+            rule.contains("partial effect is unknown, check it first"),
+            "{rule}"
+        );
+        assert!(
+            rule.contains("the work stays in this conversation"),
+            "{rule}"
+        );
+    }
+
+    #[test]
+    fn the_built_in_personas_only_forbid_redoing_calls_that_took_effect() {
+        use super::{DEFAULT_SOUL, THIN_SOUL};
+        for soul in [THIN_SOUL, DEFAULT_SOUL] {
+            let line = soul
+                .lines()
+                .find(|line| line.contains("[tools used: ...]"))
+                .expect("each persona explains the history footer");
+            assert!(line.contains("已经生效的不要重做"), "{line}");
+            assert!(line.contains("对方拒绝过的不要再申请"), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_system_prompt_carries_the_catalog_not_the_pages() {
+        let catalog = "# Memory index\n\n2 pages · last updated 2026-11-12T00:00:00Z\n\n- [Alex](alex.md) · person — likes morning meetings\n";
+        let with = build_system(PromptParts {
+            soul: "You are Jeeves.",
+            model: "test-model",
+            provider: "mock",
+            memory: "",
+            memory_index: Some(catalog),
+            skill_index: None,
+            skills: "",
+            todo: None,
+            summary: None,
+            instructions: None,
+            capabilities: None,
+        })
+        .full();
+        assert!(with.contains("Memory library"), "{with}");
+        assert!(
+            with.contains("[Alex](alex.md)"),
+            "the catalog has to go in: {with}"
+        );
+        assert!(
+            !with.contains("read_page"),
+            "reader instructions belong to the visible schema: {with}"
+        );
+        assert!(
+            !with.contains("Alice likes"),
+            "page bodies must not ride along: {with}"
+        );
+
+        let without = build_system(PromptParts {
+            soul: "You are Jeeves.",
+            model: "test-model",
+            provider: "mock",
+            memory: "",
+            memory_index: Some(""),
+            skill_index: None,
+            skills: "",
+            todo: None,
+            summary: None,
+            instructions: None,
+            capabilities: None,
+        })
+        .full();
+        assert!(
+            !without.contains("Memory library"),
+            "an empty index takes up no prompt: {without}"
+        );
+        assert!(
+            without.len() < with.len(),
+            "the catalog is what makes it longer"
+        );
+    }
+
+    #[test]
+    fn the_thin_soul_trades_scaffolding_for_tokens_and_a_user_edit_wins() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let home = dir.path().to_path_buf();
+
+        let thin = load_soul(&home, true);
+        assert!(
+            thin.contains("像一个懂行、了解对方的同事"),
+            "the thin version has to keep the identity: {thin}"
+        );
+        assert!(
+            !thin.contains("补充说明"),
+            "the thin version must not carry the long scaffolding's details: {thin}"
+        );
+
+        let full = load_soul(&home, false);
+        assert!(
+            full.contains("补充说明"),
+            "the full seed should carry the complete rules: {full}"
+        );
+
+        assert!(full.contains("复杂长任务"));
+        assert!(thin.contains("复杂长任务"));
+        for seed in [&thin, &full] {
+            assert!(seed.contains("日常事务"));
+            assert!(seed.contains("整理成要达成的结果"));
+        }
+        assert_eq!(load_soul(&home, true), thin);
+        assert_eq!(std::fs::read_to_string(home.join("SOUL.md")).unwrap(), thin);
+
+        std::fs::write(home.join("SOUL.md"), "Call me captain and nothing else.")
+            .expect("write SOUL.md");
+        assert_eq!(load_soul(&home, true), "Call me captain and nothing else.");
+        assert_eq!(load_soul(&home, false), "Call me captain and nothing else.");
+    }
+
+    #[test]
+    fn both_previous_default_souls_upgrade_without_overwriting_edits() {
+        use super::{DEFAULT_SOUL, THIN_SOUL};
+
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("SOUL.md");
+        let old_intro = "你是 Jeeves，负责完成复杂长任务的超级个人助理。把用户的目标、约束和交付物贯穿计划、执行和恢复；用可核验的结果说明完成情况。";
+        for (thin, seed) in [(true, THIN_SOUL), (false, DEFAULT_SOUL)] {
+            let (_, body) = seed.split_once("\n\n").unwrap();
+            let old_body = body
+            .replace(
+                "- 承诺的交付物要真的产出：文件写进磁盘，操作真的执行。说了下一步要做什么，就接着做完，不要停在计划上。核对时以原始要求为准，\"每个\"\"所有\"要逐项对，自己的推断和自造的测试代替不了原始要求。",
+                "- 编码类委托中承诺的每项交付物都要写入磁盘，新增的测试文件和修改的代码也不例外；说了\"接下来写测试\"就继续调用工具写完，不要结束回合；运行完验收命令再汇报结果。\n- 文档和注释里的规格优先于自己写的实现和自造测试；\"每个操作\"\"无论哪种情况\"这类全称量词要逐操作枚举核对；自造测试不能替代或推翻原始规格。",
+            )
+            .replace(
+                "动手前想清楚目标和完成的标准。做完后对照标准检查，再汇报。",
+                "动手前想清楚目标和完成的标准；做完后对照标准检查，再汇报。\n- 遇到对方没说清楚、又会影响结果的地方，先问一个问题，不要猜。",
+            )
+            .replace(
+                "[tools used: ...] 是你之前做过的调用。已经生效的不要重做；对方拒绝过的不要再申请，除非对方重新要求。",
+                "[tools used: ...] 是你之前真正做过的事，不要重做。",
+            )
+            .replace(
+                "一套流程做过不止一次，或者明显会反复用到，做完后主动提议存成 skill：一句话问对方要不要，同意后再写入。不要等对方自己想起来。",
+                "想把一套流程存成 skill 之前，先问对方。",
+            );
+            let retired = format!("{old_intro}\n\n{old_body}");
+            assert_ne!(retired, seed);
+
+            let edited = format!("{retired}\n\n称呼我为船长。");
+            std::fs::write(&path, &edited).unwrap();
+            assert_eq!(load_soul(home.path(), thin), edited);
+
+            std::fs::write(&path, retired).unwrap();
+            assert_eq!(load_soul(home.path(), thin), seed);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), seed);
+        }
+    }
+
+    #[test]
+    fn the_stable_prefix_does_not_move_between_turns() {
+        let parts = |todo: Option<&'static str>| PromptParts {
+            soul: "You are Jeeves.",
+            model: "test-model",
+            provider: "mock",
+            memory: "Alex likes morning meetings",
+            memory_index: Some("- [Alex](alex.md) — person"),
+            skill_index: Some("- demo — a workflow"),
+            skills: "",
+            todo,
+            summary: None,
+            instructions: None,
+            capabilities: None,
+        };
+        let first = build_system(parts(None));
+        let second = build_system(parts(Some("## To-do\n- [ ] write tests")));
+
+        assert_eq!(
+            first.stable, second.stable,
+            "the prefix must be byte-identical across turns"
+        );
+        assert_ne!(
+            first.tail, second.tail,
+            "the to-do board changed, so the tail should change"
+        );
+        assert!(
+            first.tail.contains("Right now it is"),
+            "the date lives in the tail"
+        );
+        let now = chrono::Local::now();
+        assert!(first.tail.contains(&now.format("%Y-%m-%d").to_string()));
+        assert!(!first.tail.contains(&now.format("%H:%M").to_string()));
+        assert!(
+            first.stable.contains("Capability use:"),
+            "static capability guidance belongs in the cached prefix"
+        );
+        assert!(
+        first
+            .stable
+            .contains("it cannot grant access, invent credentials, install global extensions or register tasks"),
+        "the generated-code guardrail must stay in the cached prefix"
+    );
+        assert!(
+            !first.tail.contains("Capability use:"),
+            "the tail must not re-send the capability paragraph every round"
+        );
+    }
+
+    #[test]
+    fn the_prompt_says_what_the_machine_cannot_do() {
+        let off = jeeves_config::Settings::default();
+        assert!(
+            !off.exec_enabled && !off.write_enabled,
+            "both switches are off by default"
+        );
+
+        let note = capability_note(&off, true).expect("with everything off it has to appear");
+        assert!(note.contains("runtime.exec_enabled"), "{note}");
+        assert!(note.contains("runtime.write_enabled"), "{note}");
+        assert!(
+            note.contains("say so"),
+            "the point is \"if you cannot, say so\": {note}"
+        );
+        assert!(
+            note.contains("File-name and text searches"),
+            "no shell is not no search: {note}"
+        );
+
+        let half = jeeves_config::Settings {
+            exec_enabled: true,
+            ..jeeves_config::Settings::default()
+        };
+        let note = capability_note(&half, true).expect("writing files is missing");
+        assert!(
+            note.contains("runtime.write_enabled") && !note.contains("runtime.exec_enabled"),
+            "{note}"
+        );
+        assert!(
+            !note.contains("no shell") && !note.contains("Searching is not"),
+            "with the shell on, the searching aside would only confuse: {note}"
+        );
+
+        let full = jeeves_config::Settings {
+            exec_enabled: true,
+            write_enabled: true,
+            ..jeeves_config::Settings::default()
+        };
+        assert!(
+            capability_note(&full, true).is_none(),
+            "with both on they must take up no prompt"
+        );
+    }
+}

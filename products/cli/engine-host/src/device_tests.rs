@@ -20,9 +20,18 @@ use serde_json::Value;
 
 fn signed(key: &Ed25519KeyPair, grant: &Value, cap: &str, seq: i32) -> Value {
     let (id, epoch, generation) = (&grant["deviceId"], &grant["grantId"], &grant["generation"]);
-    let payload = json!(["jeeves.device.report.v1", id, epoch, generation, cap, seq]);
+    let capability: jeeves_protocol::DeviceCapability =
+        serde_json::from_value(json!(cap)).expect("granted capability");
+    let payload = crate::hosts::devices::report_payload(
+        id.as_str().expect("device id"),
+        epoch.as_str().expect("grant id"),
+        generation.as_i64().expect("generation") as i32,
+        &capability,
+        seq,
+    )
+    .expect("signable payload");
     json!({"deviceId":id, "grantId":epoch, "generation":generation, "capability":cap,
-        "sequence":seq, "signature":STANDARD.encode(key.sign(payload.to_string().as_bytes()).as_ref())})
+        "sequence":seq, "signature":STANDARD.encode(key.sign(&payload).as_ref())})
 }
 
 #[tokio::test]

@@ -371,36 +371,6 @@ async fn a_zero_limit_keeps_the_old_resume_everything_behaviour() {
     assert_eq!(row.status, "open", "0 means no limit, not never resume");
 }
 
-#[test]
-fn an_unreadable_stamp_is_not_evidence_of_age() {
-    let now = chrono::NaiveDateTime::parse_from_str("2026-11-12 06:00:00", "%Y-%m-%d %H:%M:%S")
-        .expect("parse");
-    assert_eq!(
-        super::resume::age_minutes("not a time", now),
-        None,
-        "an unreadable timestamp is unknown"
-    );
-    assert_eq!(
-        super::resume::age_minutes("2026-11-12 05:30:00", now),
-        Some(30)
-    );
-    assert_eq!(
-        super::resume::age_minutes("2026-11-12 07:00:00", now),
-        Some(-60)
-    );
-}
-
-#[test]
-fn ages_read_as_minutes_hours_and_days() {
-    assert_eq!(super::resume::humanize(0), "0 minutes");
-    assert_eq!(super::resume::humanize(59), "59 minutes");
-    assert_eq!(super::resume::humanize(60), "1 hours");
-    assert_eq!(super::resume::humanize(119), "1 hours");
-    assert_eq!(super::resume::humanize(1_439), "23 hours");
-    assert_eq!(super::resume::humanize(1_440), "1 days");
-    assert_eq!(super::resume::humanize(2_880), "2 days");
-}
-
 #[tokio::test]
 async fn recovered_task_must_pass_acceptance_before_done() {
     for (file_exists, budget, goal, expected) in [

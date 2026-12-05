@@ -31,3 +31,35 @@ pub fn usage_of(parts: Vec<(&str, usize)>, budget_tokens: usize, warn_at: i32) -
         notice,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::usage_of;
+
+    #[test]
+    fn the_meter_warns_at_the_threshold_it_was_given() {
+        let full = usage_of(
+            vec![("soul", 100), ("memory", 50), ("history", 850)],
+            1000,
+            85,
+        );
+        assert_eq!(full.used_tokens, 1_000);
+        assert!(
+            (full.ratio - 1.0).abs() < 1e-9,
+            "the ratio is computed against the budget: {}",
+            full.ratio
+        );
+        assert!(full.notice.is_some(), "100% has to warn");
+
+        let calm = usage_of(vec![("soul", 100), ("history", 400)], 1000, 85);
+        assert_eq!(calm.used_tokens, 500);
+        assert!(calm.notice.is_none(), "50% must not warn");
+    }
+
+    #[test]
+    fn a_missing_budget_reads_as_zero_rather_than_infinity() {
+        let usage = usage_of(vec![("soul", 120)], 0, 85);
+        assert_eq!(usage.ratio, 0.0);
+        assert!(usage.notice.is_none());
+    }
+}

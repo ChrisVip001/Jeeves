@@ -6,13 +6,6 @@ use std::sync::{Arc, RwLock};
 
 pub type Models = Arc<RwLock<cfg::ModelsFile>>;
 pub use crate::secrets::{Secrets, new_secrets};
-#[cfg(test)]
-pub use jeeves_model::models_admin::{
-    current_label, locked_remove_error, locked_save_error, provider_entry, views,
-};
-#[cfg(test)]
-pub use jeeves_protocol::{ModelRemoveParams, ModelRoutesSaveParams, ModelSaveParams};
-
 pub fn new_models(file: cfg::ModelsFile) -> Models {
     Arc::new(RwLock::new(file))
 }

@@ -31,12 +31,17 @@ mod tests {
         let now = chrono::NaiveDateTime::parse_from_str("2026-11-30 12:00:00", "%Y-%m-%d %H:%M:%S")
             .unwrap();
         assert_eq!(age_minutes("2026-11-30 11:59:00", now), Some(1));
+        assert_eq!(age_minutes("2026-11-30 12:30:00", now), Some(-30));
         assert_eq!(age_minutes("broken", now), None);
     }
 
     #[test]
     fn ages_round_down() {
+        assert_eq!(humanize(0), "0 minutes");
+        assert_eq!(humanize(59), "59 minutes");
         assert_eq!(humanize(90), "1 hours");
+        assert_eq!(humanize(1_439), "23 hours");
+        assert_eq!(humanize(1_440), "1 days");
         assert_eq!(humanize(3_000), "2 days");
         assert_eq!(humanize(-1), "0 minutes");
     }

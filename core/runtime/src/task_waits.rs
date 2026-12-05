@@ -67,6 +67,12 @@ pub fn arm(host: Box<dyn TaskWorkerHost>, sink: Box<dyn EventOutlet>, wait: Wake
     });
 }
 
+/// An input wait may only be released while the task is still suspended for that reason. A task
+/// resumed by a human or moved on by another worker must not consume a late connector event.
+fn input_wait_is_pending(status: jeeves_state::TaskStatus, reason: Option<&str>) -> bool {
+    status == jeeves_state::TaskStatus::Suspended && reason == Some(INPUT_WAIT_REASON)
+}
+
 /// Releases the wait with the payload a connector observed, if its task is still suspended on it.
 async fn signal(
     host: &dyn TaskWorkerHost,
@@ -85,9 +91,7 @@ async fn signal(
         .get(&condition.task_id)
         .await?
         .context("task is unavailable")?;
-    if task.status != jeeves_state::TaskStatus::Suspended
-        || task.suspend_reason.as_deref() != Some(INPUT_WAIT_REASON)
-    {
+    if !input_wait_is_pending(task.status, task.suspend_reason.as_deref()) {
         return Ok(false);
     }
     let fresh = ExternalWaits::new(host.pool().clone())
@@ -106,4 +110,28 @@ async fn signal(
         );
     }
     Ok(fresh)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{INPUT_WAIT_REASON, input_wait_is_pending};
+    use jeeves_state::TaskStatus;
+
+    #[test]
+    fn a_late_connector_event_cannot_release_a_resumed_task() {
+        assert!(input_wait_is_pending(
+            TaskStatus::Suspended,
+            Some(INPUT_WAIT_REASON)
+        ));
+        assert!(!input_wait_is_pending(
+            TaskStatus::Running,
+            Some(INPUT_WAIT_REASON)
+        ));
+        assert!(!input_wait_is_pending(
+            TaskStatus::Suspended,
+            Some("paused by the user")
+        ));
+        assert!(!input_wait_is_pending(TaskStatus::Suspended, None));
+        assert!(!input_wait_is_pending(TaskStatus::Done, None));
+    }
 }

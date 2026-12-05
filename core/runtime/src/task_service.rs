@@ -350,3 +350,73 @@ pub async fn artifacts<H: TaskServiceHost>(
         artifacts,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jeeves_protocol::{AcceptanceView, CodeCheckSpec};
+
+    #[test]
+    fn normalising_an_acceptance_fills_only_derived_fields() {
+        let view = AcceptanceView {
+            kind: "fileExists".into(),
+            path: Some("report.md".into()),
+            ..Default::default()
+        };
+        let stored = normalise_acceptance(&[view]).expect("valid acceptance");
+        let back: Vec<AcceptanceView> = serde_json::from_str(&stored).expect("stored JSON");
+        assert_eq!(back[0].label.as_deref(), Some("report.md exists"));
+        assert_eq!(back[0].min, Some(1));
+        assert_eq!(back[0].path.as_deref(), Some("report.md"));
+    }
+
+    #[test]
+    fn normalising_keeps_a_human_label_and_rejects_a_bad_check() {
+        let view = AcceptanceView {
+            kind: "fileExists".into(),
+            path: Some("report.md".into()),
+            label: Some("the human's own wording".into()),
+            min: Some(3),
+            ..Default::default()
+        };
+        let stored = normalise_acceptance(&[view]).expect("valid acceptance");
+        let back: Vec<AcceptanceView> = serde_json::from_str(&stored).expect("stored JSON");
+        assert_eq!(back[0].label.as_deref(), Some("the human's own wording"));
+        assert_eq!(back[0].min, Some(3));
+
+        let bad = AcceptanceView {
+            kind: "notACheck".into(),
+            ..Default::default()
+        };
+        assert!(normalise_acceptance(&[bad]).is_err());
+    }
+
+    #[test]
+    fn split_checks_routes_edit_and_final_without_mixing_them() {
+        let spec = |name: &str, after: &str| CodeCheckSpec {
+            name: name.into(),
+            argv: vec!["true".into()],
+            after: after.into(),
+        };
+        let (edit, last) =
+            split_checks(&[spec("lint", "edit"), spec("verify", "final")]).expect("valid checks");
+        assert_eq!(edit.len(), 1);
+        assert_eq!(edit[0].name, "lint");
+        assert_eq!(last.len(), 1);
+        assert_eq!(last[0].kind, "commandSucceeds");
+        assert!(last[0].label.as_deref().unwrap().contains("verify"));
+    }
+
+    #[test]
+    fn split_checks_refuses_an_unknown_phase_or_empty_command() {
+        let mut bad = CodeCheckSpec {
+            name: "lint".into(),
+            argv: vec!["true".into()],
+            after: "later".into(),
+        };
+        assert!(split_checks(&[bad.clone()]).is_err());
+        bad.after = "edit".into();
+        bad.argv = vec![" ".into()];
+        assert!(split_checks(&[bad]).is_err());
+    }
+}

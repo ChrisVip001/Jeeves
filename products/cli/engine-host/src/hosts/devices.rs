@@ -8,9 +8,9 @@ use crate::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use jeeves_protocol::{
     ApprovalNoticeCheckParams, ApprovalNoticeDecisionParams, ApprovalNoticeParams,
-    ApprovalNoticeStatus, ApprovalNoticeView, ApprovalRespondResponse, DeviceGrantView,
-    DeviceListResponse, DevicePairParams, DeviceReportParams, DeviceReportResponse,
-    DeviceRevokeParams, ErrorObject, PendingApprovalView, RememberScope,
+    ApprovalNoticeStatus, ApprovalNoticeView, ApprovalRespondResponse, DeviceCapability,
+    DeviceGrantView, DeviceListResponse, DevicePairParams, DeviceReportParams,
+    DeviceReportResponse, DeviceRevokeParams, ErrorObject, PendingApprovalView, RememberScope,
 };
 use jeeves_state::{
     approval_push as push,
@@ -25,6 +25,26 @@ fn public_key(id: &str) -> Result<[u8; 32], ErrorObject> {
         return Err(invalid("Expected a base64-encoded Ed25519 public key"));
     }
     Ok(key)
+}
+
+/// The exact bytes a report signs. Kept next to the verifier so a paired device and a test
+/// cannot drift onto different shapes of the same contract.
+pub(crate) fn report_payload(
+    device_id: &str,
+    grant_id: &str,
+    generation: i32,
+    capability: &DeviceCapability,
+    sequence: i32,
+) -> Result<Vec<u8>, ErrorObject> {
+    serde_json::to_vec(&(
+        "jeeves.device.report.v1",
+        device_id,
+        grant_id,
+        generation,
+        capability,
+        sequence,
+    ))
+    .map_err(internal)
 }
 
 fn view(row: DeviceGrant) -> Result<DeviceGrantView, ErrorObject> {
@@ -113,15 +133,13 @@ pub async fn report(
     {
         return Err(denied());
     }
-    let payload = serde_json::to_vec(&(
-        "jeeves.device.report.v1",
+    let payload = report_payload(
         &p.device_id,
         &p.grant_id,
         p.generation,
         &p.capability,
         p.sequence,
-    ))
-    .map_err(internal)?;
+    )?;
     UnparsedPublicKey::new(&ED25519, key)
         .verify(&payload, &signature)
         .map_err(|_| denied())?;

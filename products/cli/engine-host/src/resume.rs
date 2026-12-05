@@ -3,9 +3,6 @@ use jeeves_runtime::events::EventOutlet;
 
 pub use jeeves_exec_autonomous::resume::{reconcile, resume_turn};
 
-#[cfg(test)]
-pub use jeeves_runtime::resume_timing::{age_minutes, humanize};
-
 use crate::Server;
 use jeeves_state::CheckpointRow;
 

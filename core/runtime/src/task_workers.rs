@@ -223,3 +223,15 @@ fn spawn_worker(
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::slot_lock_name;
+
+    #[test]
+    fn slot_zero_keeps_the_historical_lock_name() {
+        assert_eq!(slot_lock_name(0), "background-task-worker");
+        assert_eq!(slot_lock_name(1), "background-task-worker:1");
+        assert_ne!(slot_lock_name(1), slot_lock_name(2));
+    }
+}
