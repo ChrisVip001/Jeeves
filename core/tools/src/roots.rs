@@ -142,8 +142,7 @@ pub(crate) fn write_mounts(
 }
 
 fn system_temp_roots() -> &'static [PathBuf] {
-    static ROOTS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
-    ROOTS.get_or_init(|| {
+    static ROOTS: std::sync::LazyLock<Vec<PathBuf>> = std::sync::LazyLock::new(|| {
         let mut roots: Vec<PathBuf> = Path::new("/tmp").canonicalize().ok().into_iter().collect();
         if Path::new("/usr/bin/sandbox-exec").is_file()
             && let Ok(output) = std::process::Command::new("/usr/bin/getconf")
@@ -159,7 +158,8 @@ fn system_temp_roots() -> &'static [PathBuf] {
             roots.push(real);
         }
         roots
-    })
+    });
+    &ROOTS
 }
 
 pub(crate) fn bounded_mounts(

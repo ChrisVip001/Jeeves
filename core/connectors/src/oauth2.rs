@@ -387,7 +387,7 @@ pub fn base64url_nopad(bytes: &[u8]) -> String {
 }
 
 fn random(bytes: usize) -> String {
-    use rand::RngCore;
+    use rand::Rng;
     let mut buf = vec![0u8; bytes];
     rand::rng().fill_bytes(&mut buf);
     base64url_nopad(&buf)

@@ -49,8 +49,7 @@ pub async fn consolidate_if_due(
     let claimed = chat
         .claim_consolidation(i64::from(every_n.max(1)) * 2)
         .await?;
-    let ids: Vec<i64> = claimed.iter().map(|(id, _, _)| *id).collect();
-    if ids.is_empty() {
+    if claimed.is_empty() {
         return Ok(0);
     }
     let source_refs: Vec<String> = claimed

@@ -234,13 +234,10 @@ impl JobRegistry for Jobs {
                     .filter(|job| job.owner == owner)
                     .map(|job| (job.ring.clone(), job.completion.clone()))
             };
-            let (ring, mut completion) = match found {
-                Some(handles) => handles,
-                None => {
-                    return Self::read_from_ledger(&rows, &owner, &id, cursor)
-                        .await
-                        .map(scrub);
-                }
+            let Some((ring, mut completion)) = found else {
+                return Self::read_from_ledger(&rows, &owner, &id, cursor)
+                    .await
+                    .map(scrub);
             };
 
             if wait {

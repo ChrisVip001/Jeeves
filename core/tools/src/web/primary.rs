@@ -186,7 +186,7 @@ mod tests {
 
     #[tokio::test]
     async fn failure_empty_and_error_text_activate_fallback() {
-        for result in [Ok("".to_string()), Err(anyhow::anyhow!("offline"))] {
+        for result in [Ok(String::new()), Err(anyhow::anyhow!("offline"))] {
             let result = Arc::new(std::sync::Mutex::new(Some(result)));
             let handler: Handler = Arc::new(move |_, _| {
                 let result = result.lock().unwrap().take().unwrap();

@@ -8,12 +8,7 @@ use super::data_lines;
 fn bytes_stream(
     chunks: Vec<&str>,
 ) -> impl futures_util::Stream<Item = Result<Bytes, reqwest::Error>> {
-    stream::iter(
-        chunks
-            .into_iter()
-            .map(|c| Ok(Bytes::from(c.to_string())))
-            .collect::<Vec<_>>(),
-    )
+    stream::iter(chunks.into_iter().map(|c| Ok(Bytes::from(c.to_string()))))
 }
 
 #[tokio::test]

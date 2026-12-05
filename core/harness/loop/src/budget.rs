@@ -309,9 +309,11 @@ fn name_of<'a>(
     block: usize,
     names: &'a HashMap<String, String>,
 ) -> Option<&'a str> {
-    let id = match &messages[message].content[block] {
-        ContentBlock::ToolResult { tool_use_id, .. } => tool_use_id,
-        _ => return None,
+    let ContentBlock::ToolResult {
+        tool_use_id: id, ..
+    } = &messages[message].content[block]
+    else {
+        return None;
     };
     names.get(id).map(String::as_str)
 }

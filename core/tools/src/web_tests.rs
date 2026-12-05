@@ -498,7 +498,7 @@ async fn live_keyless_search_returns_relevant_english_and_chinese_sources() {
 
 #[tokio::test]
 async fn backend_failures_empty_and_invalid_results_fall_through() {
-    let bad = vec![("Bad".into(), "".into(), "javascript:alert(1)".into())];
+    let bad = vec![("Bad".into(), String::new(), "javascript:alert(1)".into())];
     let good = vec![("Tokio".into(), "Docs".into(), "https://tokio.rs/".into())];
     let plan = [
         Backend::Fixture(None),

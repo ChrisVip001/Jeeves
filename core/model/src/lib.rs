@@ -807,22 +807,25 @@ fn resolve_transport(
 }
 
 fn no_key_message(id: &str, key_env: &str, known: &str) -> String {
+    use std::fmt::Write as _;
     let mut msg = format!("provider '{id}' has no API key.\n");
     if let Some(url) = key_url(id) {
-        msg.push_str(&format!("  1. Get a key: {url}\n"));
+        let _ = writeln!(msg, "  1. Get a key: {url}");
     }
-    msg.push_str(&format!(
+    let _ = writeln!(
+        msg,
         "  2. Wire it into Jeeves (`--env {var}` reads the environment and writes nothing; the key goes to the system keychain first):\
-         \n       /model add <name> {id} --env {var}\n",
+         \n       /model add <name> {id} --env {var}",
         var = key_env,
         id = id,
-    ));
-    msg.push_str(&format!(
+    );
+    let _ = writeln!(
+        msg,
         "  3. Or hand the key over directly (without a usable keychain it falls back to a plaintext file, and the UI says which one):\
-         \n       /model add <name> {id} --key your-key\n",
+         \n       /model add <name> {id} --key your-key",
         id = id,
-    ));
-    msg.push_str(&format!("Other providers: {known}"));
+    );
+    let _ = write!(msg, "Other providers: {known}");
     msg.push_str("\nSwitch to another one: /model use <name> (configured in the REPL and <home>/models.json; the cockpit has no model panel).");
     msg
 }

@@ -325,7 +325,7 @@ async fn http_handlers_post_the_payload_and_read_the_reply() {
             body.len()
         );
         socket.write_all(reply.as_bytes()).await.unwrap();
-        String::from_utf8_lossy(&seen).into_owned()
+        String::from_utf8_lossy_owned(seen)
     });
     let home = home_with(one(
         "PreToolUse",

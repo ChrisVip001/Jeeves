@@ -82,9 +82,10 @@ pub async fn roll_forward_with(
     };
     let covered_now = covered_before + newly_evicted.len() as i32;
 
+    use std::fmt::Write as _;
     let mut material = String::new();
     if let Some(focus) = focus.map(str::trim).filter(|f| !f.is_empty()) {
-        material.push_str(&format!("Keep this in mind especially: {focus}\n\n"));
+        let _ = writeln!(material, "Keep this in mind especially: {focus}\n");
     }
     if !previous_summary.trim().is_empty() {
         material.push_str("Earlier summary:\n");
@@ -92,7 +93,7 @@ pub async fn roll_forward_with(
         material.push_str("\n\nNew turns to fold in:\n");
     }
     for (user, assistant) in newly_evicted {
-        material.push_str(&format!("User: {user}\nAssistant: {assistant}\n"));
+        let _ = writeln!(material, "User: {user}\nAssistant: {assistant}");
     }
 
     let request = CreateRequest {
@@ -126,17 +127,19 @@ pub async fn roll_forward_with(
 
 /// The deterministic fallback: truncated concatenation. **No processing**, just "the stuff is still there".
 fn fallback_summary(previous: &str, newly_evicted: &[(String, String)]) -> String {
+    use std::fmt::Write as _;
     let mut text = String::new();
     if !previous.trim().is_empty() {
         text.push_str(previous.trim());
         text.push_str(" … ");
     }
     for (user, assistant) in newly_evicted {
-        text.push_str(&format!(
+        let _ = write!(
+            text,
             "user: {} | assistant: {} ",
             clip(user, 120),
             clip(assistant, 160)
-        ));
+        );
     }
     let clipped = clip(text.trim(), FALLBACK_CHARS);
     format!(

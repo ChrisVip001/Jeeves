@@ -1,5 +1,5 @@
 //! Shared channel primitives: allowlist, deduplication, identity, approval prompts and splitting.
-use rand::Rng;
+use rand::RngExt;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 

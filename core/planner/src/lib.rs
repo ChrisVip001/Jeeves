@@ -33,13 +33,14 @@ impl Plan {
     /// What the model sees each round. Deliberately plain text: the plan is context, not a
     /// protocol object, and a model that ignores it loses nothing but its own checklist.
     pub fn brief(&self) -> String {
+        use std::fmt::Write as _;
         let mut text = format!(
             "Execution plan (v{}, {} steps):\n",
             self.version,
             self.steps.len()
         );
         for (index, step) in self.steps.iter().enumerate() {
-            text.push_str(&format!("{}. {}\n", index + 1, step));
+            let _ = writeln!(text, "{}. {}", index + 1, step);
         }
         text.push_str(
             "Work through the plan; if a step cannot be done, say so — do not skip acceptance to reach the end.",
@@ -61,20 +62,22 @@ pub async fn make(
                   {\"steps\": [\"one sentence per step\", …]}\n\
                   Requirements: 3 to 6 steps; each one short, actionable, and clearly done or not done; \
                   no tool names, do not restate the acceptance criteria, and no filler like \"check whether it is done\". Write in English.";
+    use std::fmt::Write as _;
     let mut user = format!("Task: {title}\n");
     if let Some(goal) = goal {
-        user.push_str(&format!("Goal: {goal}\n"));
+        let _ = writeln!(user, "Goal: {goal}");
     }
     if !acceptance.is_empty() {
         user.push_str("Acceptance criteria (set by the user, not negotiable):\n");
         for line in acceptance {
-            user.push_str(&format!("- {line}\n"));
+            let _ = writeln!(user, "- {line}");
         }
     }
     if let Some(feedback) = feedback {
-        user.push_str(&format!(
+        let _ = write!(
+            user,
             "\nThe previous plan did not get past this: {feedback}\nGive a revised plan (v{version})."
-        ));
+        );
     }
 
     let response = resolved

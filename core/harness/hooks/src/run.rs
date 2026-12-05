@@ -222,8 +222,8 @@ impl Hooks {
         match child.wait_with_output().await {
             Ok(output) => Reply::Answered {
                 code: output.status.code().unwrap_or(-1),
-                stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+                stdout: String::from_utf8_lossy_owned(output.stdout),
+                stderr: String::from_utf8_lossy_owned(output.stderr),
             },
             Err(error) => Reply::Failed(format!("did not finish: {error}")),
         }

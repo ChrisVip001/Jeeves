@@ -673,11 +673,11 @@ impl LoadedProfile {
         let pack = Manifest::parse(manifest)?;
         use jeeves_kernel::graph::Node;
         for node in graph.nodes.values() {
-            let tool = match node {
-                Node::Action { tool, .. }
-                | Node::Approval { tool, .. }
-                | Node::Agent { tool, .. } => tool,
-                _ => continue,
+            let (Node::Action { tool, .. }
+            | Node::Approval { tool, .. }
+            | Node::Agent { tool, .. }) = node
+            else {
+                continue;
             };
             ensure!(
                 pack.provides.tools.contains(tool),

@@ -230,13 +230,15 @@ async fn execute_glob(ctx: &crate::ToolCtx, args: &Value) -> Result<String> {
              dist, build and similar trees.)"
         ));
     }
+    use std::fmt::Write as _;
     let total = matches.len();
     let mut out = matches.join("\n");
-    out.push_str(&format!("\n\n[{total} file(s)]"));
+    let _ = write!(out, "\n\n[{total} file(s)]");
     if truncated {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n[Stopped at {SEARCH_MAX_MATCHES} — narrow the pattern or the path.]"
-        ));
+        );
     }
     Ok(out)
 }
@@ -386,12 +388,14 @@ async fn execute_grep(ctx: &crate::ToolCtx, args: &Value) -> Result<String> {
              dist, build, binary files and anything over 2 MB.)"
         ));
     }
+    use std::fmt::Write as _;
     let mut out = hits.join("\n");
-    out.push_str(&format!("\n\n[{total} match(es)]"));
+    let _ = write!(out, "\n\n[{total} match(es)]");
     if truncated {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n[Stopped at {SEARCH_MAX_MATCHES} — narrow the pattern, the path or the glob.]"
-        ));
+        );
     }
     Ok(out)
 }
@@ -416,6 +420,7 @@ fn context_block(
             _ => ranges.push((start, end)),
         }
     }
+    use std::fmt::Write as _;
     let mut block = String::new();
     let mut next_match = matched.iter().peekable();
     for (start, end) in ranges {
@@ -425,9 +430,9 @@ fn context_block(
             }
             let text = shown(index);
             if next_match.peek().is_some_and(|m| **m == index) {
-                block.push_str(&format!("{relative}:{}: {}\n", index + 1, text.trim_end()));
+                let _ = writeln!(block, "{relative}:{}: {}", index + 1, text.trim_end());
             } else {
-                block.push_str(&format!("{relative}-{}- {}\n", index + 1, text.trim_end()));
+                let _ = writeln!(block, "{relative}-{}- {}", index + 1, text.trim_end());
             }
         }
     }

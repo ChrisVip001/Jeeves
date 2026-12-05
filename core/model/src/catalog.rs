@@ -8,7 +8,7 @@
 //! a broken row costs one stderr line and keeps the built-in table — a typo in a config file
 //! must not take the assistant down, but it must not pass silently either.
 
-use std::{collections::BTreeMap, path::Path, sync::OnceLock};
+use std::{collections::BTreeMap, path::Path, sync::LazyLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -20,11 +20,11 @@ const MAX_OUTPUT_TOKENS: u32 = 256_000;
 /// Exact provider and model IDs from the models.dev catalog shipped by OpenCode.
 /// Unknown IDs use the catalog fallback.
 fn built_in_outputs() -> &'static BTreeMap<String, BTreeMap<String, u32>> {
-    static OUTPUTS: OnceLock<BTreeMap<String, BTreeMap<String, u32>>> = OnceLock::new();
-    OUTPUTS.get_or_init(|| {
+    static OUTPUTS: LazyLock<BTreeMap<String, BTreeMap<String, u32>>> = LazyLock::new(|| {
         serde_json::from_str(include_str!("catalog-output-limits.json"))
             .expect("the bundled output catalog is valid JSON")
-    })
+    });
+    &OUTPUTS
 }
 
 /// Where the local override lives: `<home>/models-catalog.json`.

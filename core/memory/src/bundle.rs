@@ -259,26 +259,30 @@ impl Bundle {
     /// The catalog: what a new session may carry. Regenerated from the pages, so it can
     /// never disagree with them.
     pub fn rewrite_index(&self) -> Result<()> {
+        use std::fmt::Write as _;
         let pages = self.pages()?;
         let mut out = String::from("# Memory catalog\n\n");
-        out.push_str(&format!(
-            "{} pages · last updated {}\n\n",
-            pages.len(),
-            now()
-        ));
+        let _ = writeln!(out, "{} pages · last updated {}\n", pages.len(), now());
         for page in &pages {
-            let summary = if page.summary.trim().is_empty() {
-                String::new()
+            let summary = page.summary.trim();
+            if summary.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "- [{}]({}.md) · {}",
+                    page.title.trim(),
+                    page.slug,
+                    page.kind
+                );
             } else {
-                format!(" — {}", page.summary.trim())
-            };
-            out.push_str(&format!(
-                "- [{}]({}.md) · {}{}\n",
-                page.title.trim(),
-                page.slug,
-                page.kind,
-                summary
-            ));
+                let _ = writeln!(
+                    out,
+                    "- [{}]({}.md) · {} — {}",
+                    page.title.trim(),
+                    page.slug,
+                    page.kind,
+                    summary
+                );
+            }
         }
         fs::create_dir_all(&self.root)?;
         self.write_atomic(&self.root.join(INDEX_FILE), out.as_bytes())

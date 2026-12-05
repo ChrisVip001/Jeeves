@@ -284,18 +284,10 @@ impl Session {
 
     /// Serialize changes to this research session’s budget and evidence cache.
     pub fn restrict(&self, mut tools: ToolRegistry) -> ToolRegistry {
-        for name in tools
-            .names()
-            .into_iter()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-        {
-            if !matches!(name.as_str(), "search_web" | "fetch_url")
-                || (self.urls.is_some() && name == "search_web")
-            {
-                tools.remove(&name);
-            }
-        }
+        tools.retain(|name| {
+            matches!(name, "search_web" | "fetch_url")
+                && !(self.urls.is_some() && name == "search_web")
+        });
         for name in ["search_web", "fetch_url"] {
             let Some(mut tool) = tools.get(name).cloned() else {
                 continue;

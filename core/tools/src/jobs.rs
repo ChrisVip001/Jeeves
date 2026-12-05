@@ -171,25 +171,24 @@ pub fn job(jobs: Option<std::sync::Arc<dyn JobRegistry>>) -> Tool {
 
 /// Render a slice of output into text for the model.
 fn render(read: &JobRead) -> String {
+    use std::fmt::Write as _;
     let mut out = String::new();
     if read.lossy {
-        out.push_str(&format!(
-            "(the first {} bytes were dropped: too much output, so the ring keeps only the most recent)\n",
+        let _ = writeln!(
+            out,
+            "(the first {} bytes were dropped: too much output, so the ring keeps only the most recent)",
             read.dropped
-        ));
+        );
     }
     if read.running {
-        out.push_str(&format!(
-            "job is still running ({} read so far)",
-            read.cursor
-        ));
+        let _ = writeln!(out, "job is still running ({} read so far)", read.cursor);
     } else {
-        out.push_str(&format!(
+        let _ = writeln!(
+            out,
             "job finished (exit code {})",
             read.exit_code.map(|c| c.to_string()).unwrap_or("?".into())
-        ));
+        );
     }
-    out.push('\n');
     if read.text.is_empty() {
         out.push_str("(no new output in this stretch)\n");
     } else {
@@ -199,7 +198,7 @@ fn render(read: &JobRead) -> String {
         }
     }
     if read.running {
-        out.push_str(&format!("(to carry on, pass cursor={})", read.cursor));
+        let _ = write!(out, "(to carry on, pass cursor={})", read.cursor);
     }
     out
 }

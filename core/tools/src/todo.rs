@@ -76,9 +76,10 @@ pub struct TodoList {
 impl TodoList {
     /// Render into the lines shown to the model (injection and tool replies share one rendering).
     pub fn render(&self) -> String {
+        use std::fmt::Write as _;
         let mut out = format!("{INJECTION_HEADER} · revision {}\n", self.revision);
         for item in &self.items {
-            out.push_str(&format!("- {}: {}\n", item.status.as_str(), item.content));
+            let _ = writeln!(out, "- {}: {}", item.status.as_str(), item.content);
         }
         out.trim_end().to_string()
     }

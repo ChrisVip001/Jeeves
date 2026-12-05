@@ -241,9 +241,10 @@ pub fn miss_hint(text: &str, old_string: &str, new_string: &str) -> Option<Strin
         first + 1,
         first + shown
     );
+    use std::fmt::Write as _;
     for (index, line) in file_lines.iter().enumerate().skip(first).take(shown) {
         let clipped: String = line.chars().take(HINT_LINE_CHARS).collect();
-        hint.push_str(&format!("\n{:>6}\t{clipped}", index + 1));
+        let _ = write!(hint, "\n{:>6}\t{clipped}", index + 1);
     }
     Some(hint)
 }

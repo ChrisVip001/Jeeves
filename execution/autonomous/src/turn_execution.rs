@@ -251,14 +251,9 @@ pub async fn full_turn<H: TurnExecutionHost>(
     if channel_chat {
         turn_tools = ToolRegistry::new();
     } else if scoped_task {
-        for name in turn_tools
-            .names()
-            .into_iter()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-        {
-            if !matches!(
-                name.as_str(),
+        turn_tools.retain(|name| {
+            matches!(
+                name,
                 "read_file"
                     | "glob"
                     | "grep"
@@ -267,10 +262,8 @@ pub async fn full_turn<H: TurnExecutionHost>(
                     | "apply_patch"
                     | "run_command"
                     | "todo_write"
-            ) {
-                turn_tools.remove(&name);
-            }
-        }
+            )
+        });
     }
     let explicit_skill = !skill_hits.explicit_bodies.is_empty();
     jeeves_memory::tool::bind_explicit_skills(&mut turn_tools, skill_hits.explicit_bodies);

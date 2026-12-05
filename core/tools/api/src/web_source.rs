@@ -49,13 +49,16 @@ pub fn search_url_key(mut url: reqwest::Url) -> String {
 /// jeeves-mcp — OAuth's authorize URL and search jumps share the rule;
 /// hand-copying it twice only drifts apart.
 pub fn urlencode(text: &str) -> String {
+    use std::fmt::Write as _;
     let mut out = String::new();
     for byte in text.as_bytes() {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
                 out.push(*byte as char)
             }
-            _ => out.push_str(&format!("%{byte:02X}")),
+            _ => {
+                let _ = write!(out, "%{byte:02X}");
+            }
         }
     }
     out

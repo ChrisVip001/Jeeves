@@ -72,13 +72,15 @@ pub async fn mirror_facts(facts: &Facts, bundle: &Bundle) -> Result<MirrorReport
 
 /// Build the prompt catalog from eligible pages at read time, never from a stale index.
 pub async fn recall_catalog(facts: &Facts, bundle: &Bundle) -> Result<String> {
+    use std::fmt::Write as _;
     let mut out = String::new();
     for page in bundle.pages()? {
         if page_is_current(facts, &page).await? {
-            out.push_str(&format!(
-                "- [{}]({}.md) · {} — {}\n",
+            let _ = writeln!(
+                out,
+                "- [{}]({}.md) · {} — {}",
                 page.title, page.slug, page.kind, page.summary
-            ));
+            );
         }
     }
     Ok(out)
@@ -154,10 +156,11 @@ fn relative_path(bundle: &Bundle, slug: &str) -> String {
 }
 
 fn summary_of(rows: &[jeeves_state::FactRow]) -> String {
+    use std::fmt::Write as _;
     let first = rows[0].content.trim();
     let mut summary: String = first.chars().take(60).collect();
     if rows.len() > 1 {
-        summary.push_str(&format!("…({} in total)", rows.len()));
+        let _ = write!(summary, "…({} in total)", rows.len());
     }
     summary
 }
@@ -177,29 +180,32 @@ fn render_body_legacy(subject: &str, rows: &[jeeves_state::FactRow]) -> String {
 }
 
 fn render_with(subject: &str, rows: &[jeeves_state::FactRow], trailers: bool) -> String {
+    use std::fmt::Write as _;
     let mut out = format!("# {subject}\n\n");
     for row in rows {
         if trailers {
-            out.push_str(&format!(
-                "- {} <!-- fact:{} kind={} source={} at={} -->\n",
+            let _ = writeln!(
+                out,
+                "- {} <!-- fact:{} kind={} source={} at={} -->",
                 row.content.trim(),
                 row.id,
                 row.kind,
                 row.source.replace(char::is_whitespace, "_"),
                 row.created_at.as_deref().unwrap_or("-").replace(' ', "T"),
-            ));
+            );
         } else {
-            out.push_str(&format!("- {}\n", row.content.trim()));
+            let _ = writeln!(out, "- {}", row.content.trim());
         }
     }
     out.push_str("\n## Sources\n\n");
     for row in rows {
-        out.push_str(&format!(
-            "- fact:{} · {} · {}\n",
+        let _ = writeln!(
+            out,
+            "- fact:{} · {} · {}",
             row.id,
             row.source,
             row.created_at.as_deref().unwrap_or("-")
-        ));
+        );
     }
     out
 }

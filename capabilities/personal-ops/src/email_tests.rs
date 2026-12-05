@@ -100,7 +100,7 @@ async fn fake_imap() -> u16 {
             if upper.contains("AUTHENTICATE XOAUTH2") {
                 writer.write_all(b"+ \r\n").await.unwrap();
                 let proof = lines.next_line().await.unwrap().unwrap();
-                let decoded = String::from_utf8_lossy(&base64_decode(&proof)).into_owned();
+                let decoded = String::from_utf8_lossy_owned(base64_decode(&proof));
                 assert_eq!(
                     decoded,
                     "user=alice@example.com\x01auth=Bearer fixture-token\x01\x01"

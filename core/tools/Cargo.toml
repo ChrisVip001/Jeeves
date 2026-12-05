@@ -16,7 +16,7 @@ test-support = ["jeeves-tool-api/test-support"]
 
 [dependencies]
 anyhow.workspace = true
-base64 = "0.22"
+base64.workspace = true
 cap-fs-ext = "4.0.3"
 cap-std = "4.0.3"
 chrono.workspace = true

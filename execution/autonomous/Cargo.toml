@@ -9,7 +9,7 @@ description = "Conversational autonomous task strategy and turn recovery"
 [dependencies]
 jeeves-context.workspace = true
 anyhow.workspace = true
-base64 = "0.22"
+base64.workspace = true
 chrono.workspace = true
 jeeves-config.workspace = true
 jeeves-harness.workspace = true

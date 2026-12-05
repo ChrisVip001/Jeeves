@@ -286,6 +286,18 @@ impl ToolRegistry {
         self.exclusive.remove(name);
     }
 
+    /// Retain only tools matching `keep` along with their registration metadata.
+    pub fn retain(&mut self, mut keep: impl FnMut(&str) -> bool) {
+        self.tools.retain(|name, _| keep(name));
+        self.evidence_origins
+            .retain(|name, _| self.tools.contains_key(name));
+        self.validators
+            .retain(|name, _| self.tools.contains_key(name));
+        self.effects.retain(|name, _| self.tools.contains_key(name));
+        self.deferred.retain(|name| self.tools.contains_key(name));
+        self.exclusive.retain(|name| self.tools.contains_key(name));
+    }
+
     pub fn without(&self, name: &str) -> Self {
         let mut copy = self.clone();
         copy.remove(name);
@@ -510,9 +522,11 @@ impl ToolRegistry {
                         schema.description.push_str(&listed.join(", "));
                         let remaining = hidden.count();
                         if remaining > 0 {
-                            schema
-                                .description
-                                .push_str(&format!(" (+{remaining} more; search by keyword)"));
+                            use std::fmt::Write as _;
+                            let _ = write!(
+                                schema.description,
+                                " (+{remaining} more; search by keyword)"
+                            );
                         }
                     }
                 }
@@ -752,7 +766,8 @@ fn describe_violations(validator: &jsonschema::Validator, args: &Value) -> Resul
     let shown = all.len().min(3);
     let mut text = all[..shown].join("；");
     if all.len() > shown {
-        text.push_str(&format!("({} more)", all.len() - shown));
+        use std::fmt::Write as _;
+        let _ = write!(text, "({} more)", all.len() - shown);
     }
     Err(text)
 }

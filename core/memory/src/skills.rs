@@ -224,9 +224,8 @@ impl SkillLoader {
             catalog.text.push('\n');
         }
         if omitted > 0 {
-            catalog
-                .text
-                .push_str(&format!("({omitted} more skills not listed)\n"));
+            use std::fmt::Write as _;
+            let _ = writeln!(catalog.text, "({omitted} more skills not listed)");
         }
         catalog
     }
@@ -384,7 +383,8 @@ fn cap_body(body: &str, max_tokens: usize) -> String {
         out.push_str(line);
         out.push('\n');
     }
-    out.push_str(&format!("[body truncated at {max_tokens} tokens]"));
+    use std::fmt::Write as _;
+    let _ = write!(out, "[body truncated at {max_tokens} tokens]");
     out
 }
 
@@ -420,7 +420,7 @@ fn discover_matching(
                 continue;
             }
         };
-        let root = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        let root = dir.canonicalize().unwrap_or_else(|_| dir.clone());
         let mut folders = entries
             .flatten()
             .map(|entry| entry.path())

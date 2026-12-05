@@ -192,16 +192,7 @@ impl SubagentRunner for Delegated {
                 .child_tools(&tools, &home, &settings, readonly, &task)
                 .session_view();
             if let Some(ceiling) = &parent.delegation_tools {
-                for name in child_tools
-                    .names()
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>()
-                {
-                    if !ceiling.contains(&name) {
-                        child_tools.remove(&name);
-                    }
-                }
+                child_tools.retain(|name| ceiling.contains(name));
             }
             let discovery = child_tools.configure_discovery(&settings.tool_policy, &[]);
             let (system_prefix, prompt_tail) = host.system_prompt(

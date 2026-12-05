@@ -1171,10 +1171,12 @@ fn finish_fetch(text: &str, download_capped: bool) -> PageText {
     let (mut out, body_start) = crate::report::external_body(text);
     let output_capped = out.chars().count() > FETCH_MAX_CHARS;
     if output_capped {
+        use std::fmt::Write as _;
         out = out.chars().take(FETCH_MAX_CHARS).collect();
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n\n[Content truncated at {FETCH_MAX_CHARS} characters. Try a more specific URL (an anchor, a pagination link) instead of forcing the whole page.]"
-        ));
+        );
     }
     if download_capped {
         out.push_str("\n[Source exceeded the 2 MB download cap; content may be incomplete.]");

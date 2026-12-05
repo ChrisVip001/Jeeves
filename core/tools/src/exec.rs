@@ -289,8 +289,7 @@ pub(crate) enum Sandbox {
 }
 
 fn sandbox_backend() -> Option<Sandbox> {
-    static BACKEND: std::sync::OnceLock<Option<Sandbox>> = std::sync::OnceLock::new();
-    *BACKEND.get_or_init(|| {
+    static BACKEND: std::sync::LazyLock<Option<Sandbox>> = std::sync::LazyLock::new(|| {
         if Path::new("/usr/bin/sandbox-exec").exists() {
             return Some(Sandbox::Seatbelt);
         }
@@ -298,7 +297,8 @@ fn sandbox_backend() -> Option<Sandbox> {
             return Some(Sandbox::Bubblewrap);
         }
         None
-    })
+    });
+    *BACKEND
 }
 
 /// Actually launch bubblewrap once (`/bin/true`) and see whether it can build a sandbox.
@@ -734,28 +734,25 @@ pub async fn execute_process(
     })
     .await;
 
-    let (out_result, err_result, status) = match collected {
-        Ok(collected) => collected,
-        Err(_) => {
-            drop(group);
-            drop(child);
-            let mut reason = format!(
-                "The command exceeded {} seconds and was killed",
-                policy.timeout_secs
-            );
-            if !policy.network {
-                reason.push_str(". Inspect partial effects before retrying. For a measurement, try a smaller input or narrower scope first. Use background=true and job only if the full operation needs to run to completion.");
-            }
-            let stderr = String::from_utf8_lossy(&err);
-            if !out.trim().is_empty() || !stderr.trim().is_empty() {
-                reason.push_str("\n--- partial output before timeout ---");
-                reason = command_output(&reason, &out, &stderr, policy);
-            }
-            if policy.network {
-                return unknown(reason);
-            }
-            anyhow::bail!("{reason}");
+    let Ok((out_result, err_result, status)) = collected else {
+        drop(group);
+        drop(child);
+        let mut reason = format!(
+            "The command exceeded {} seconds and was killed",
+            policy.timeout_secs
+        );
+        if !policy.network {
+            reason.push_str(". Inspect partial effects before retrying. For a measurement, try a smaller input or narrower scope first. Use background=true and job only if the full operation needs to run to completion.");
         }
+        let stderr = String::from_utf8_lossy(&err);
+        if !out.trim().is_empty() || !stderr.trim().is_empty() {
+            reason.push_str("\n--- partial output before timeout ---");
+            reason = command_output(&reason, &out, &stderr, policy);
+        }
+        if policy.network {
+            return unknown(reason);
+        }
+        anyhow::bail!("{reason}");
     };
     if let Err(e) = out_result {
         return unknown(format!("Could not read command output: {e}"));

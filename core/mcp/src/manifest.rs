@@ -3,7 +3,7 @@ use jeeves_protocol::{ConnectorCatalogResponse, ConnectorCategory, ConnectorMani
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Component, Path, PathBuf},
-    sync::OnceLock,
+    sync::LazyLock,
 };
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -90,11 +90,11 @@ pub fn validate(manifest: &ConnectorManifest) -> Result<(), String> {
 }
 
 pub fn catalog() -> &'static ConnectorCatalogResponse {
-    static CATALOG: OnceLock<ConnectorCatalogResponse> = OnceLock::new();
-    CATALOG.get_or_init(|| {
+    static CATALOG: LazyLock<ConnectorCatalogResponse> = LazyLock::new(|| {
         serde_json::from_str(include_str!("../catalog/catalog.json"))
             .expect("checked bundled connector catalog")
-    })
+    });
+    &CATALOG
 }
 
 pub fn builtin(id: &str) -> &'static ConnectorManifest {

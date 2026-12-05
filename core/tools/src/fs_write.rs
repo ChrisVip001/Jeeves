@@ -223,9 +223,11 @@ pub(crate) fn render_change(old: Option<&str>, new: &str) -> String {
         hunk_line(&mut out, ' ', line, &mut rendered);
     }
     if rendered > DIFF_MAX_LINES {
-        out.push_str(&format!(
+        use std::fmt::Write as _;
+        let _ = write!(
+            out,
             "\n[diff truncated: rendering the first {DIFF_MAX_LINES} lines only — use read_file for the whole thing.]"
-        ));
+        );
     }
     out
 }

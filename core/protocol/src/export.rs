@@ -469,14 +469,15 @@ fn render_const_module(
     note: &str,
     entries: &[(&str, String)],
 ) -> String {
+    use std::fmt::Write as _;
     let mut text = format!(
         "// Assembled from the ts-rs generated files — do not edit by hand.\n\
          // Generation logic: write_consts in jeeves-protocol/src/export.rs.\n\
-         // Inventory at {source}.{note}\n"
+         // Inventory at {source}.{note}\n\
+         export const {object} = {{\n"
     );
-    text.push_str(&format!("export const {object} = {{\n"));
     for (key, value) in entries {
-        text.push_str(&format!("  {key}: {value},\n"));
+        let _ = writeln!(text, "  {key}: {value},");
     }
     text.push_str("} as const;\n");
     text

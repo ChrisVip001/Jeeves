@@ -155,22 +155,23 @@ async fn execute_read(ctx: &crate::ToolCtx, args: &Value) -> Result<String> {
     if total == 0 {
         return Ok("(empty file, 0 lines)".to_string());
     }
+    use std::fmt::Write as _;
     if rendered.is_empty() {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "[Nothing from line {from} on: the file has {total} lines. The offset is out of range.]"
-        ));
+        );
     } else {
         out.push_str(&rendered.join("\n"));
-        out.push_str(&format!(
-            "\n\n[Showing lines {from}–{last_shown} of {total}]"
-        ));
+        let _ = write!(out, "\n\n[Showing lines {from}–{last_shown} of {total}]");
         if last_shown < total {
-            out.push_str(&format!("\n[Use offset={} to continue.]", last_shown + 1));
+            let _ = write!(out, "\n[Use offset={} to continue.]", last_shown + 1);
         }
         if byte_capped {
-            out.push_str(&format!(
+            let _ = write!(
+                out,
                 "\n[Output capped at {READ_MAX_BYTES} bytes at a line boundary.]"
-            ));
+            );
         }
     }
 

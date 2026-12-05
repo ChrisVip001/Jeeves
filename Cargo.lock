@@ -1373,7 +1373,7 @@ name = "jeeves-assistant"
 version = "0.18.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "futures-util",
  "jeeves-config",
@@ -1424,7 +1424,7 @@ dependencies = [
  "jeeves-client",
  "jeeves-protocol",
  "jeeves-state",
- "rand 0.9.5",
+ "rand 0.10.2",
  "reqwest",
  "serde",
  "serde_json",
@@ -1494,7 +1494,7 @@ name = "jeeves-computer-use"
 version = "0.18.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "jeeves-config",
  "jeeves-model",
@@ -1540,7 +1540,7 @@ dependencies = [
  "jeeves-state",
  "jeeves-tool-api",
  "lettre",
- "rand 0.9.5",
+ "rand 0.10.2",
  "reqwest",
  "serde",
  "serde_json",
@@ -1586,7 +1586,7 @@ name = "jeeves-engine-host"
 version = "0.18.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "jeeves-coding",
  "jeeves-computer-use",
@@ -1683,7 +1683,7 @@ name = "jeeves-exec-autonomous"
 version = "0.18.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "jeeves-config",
  "jeeves-context",
@@ -1731,7 +1731,7 @@ name = "jeeves-harness"
 version = "0.18.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "jeeves-config",
  "jeeves-context",
@@ -1978,7 +1978,7 @@ name = "jeeves-runtime"
 version = "0.18.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "cap-fs-ext",
  "cap-std",
  "chrono",
@@ -2057,7 +2057,7 @@ name = "jeeves-tools"
 version = "0.18.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "cap-fs-ext",
  "cap-std",
  "chrono",
