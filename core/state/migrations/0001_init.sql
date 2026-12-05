@@ -1,5 +1,5 @@
 -- Current schema for a new Jeeves scope.
--- owner runtime: action_grants, agent_definitions, agent_instances, agent_tasks, approval_push_attempts, connector_wait_cursor
+-- owner runtime: action_grants, agent_tasks, approval_push_attempts, connector_wait_cursor
 -- owner runtime: context_rollups, conversation_handoffs, device_grants, document_checkpoints, executor_control, job_completions
 -- owner runtime: jobs, pending_approvals, run_model_routes, run_round_accounts, session_context, session_permissions
 -- owner runtime: session_queue, sessions, strategy_control, task_amendments, task_artifacts, task_completions
@@ -23,26 +23,6 @@ CREATE TABLE action_grants (
     expires_at INTEGER,
     revoked_version INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
-);
-
-CREATE TABLE agent_definitions (
-    id                    TEXT PRIMARY KEY,
-    name                  TEXT NOT NULL,
-    strategy              TEXT NOT NULL DEFAULT 'react'
-                          CHECK(strategy IN ('direct_response','react','plan_and_execute','adaptive_planning','workflow','hybrid','multi_agent','event_driven')),
-    capability_packs_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(capability_packs_json)),
-    policy_profile        TEXT NOT NULL DEFAULT 'standard',
-    system_prompt         TEXT NOT NULL DEFAULT '',
-    created_at            TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE agent_instances (
-    id             TEXT PRIMARY KEY,
-    definition_id  TEXT NOT NULL REFERENCES agent_definitions(id),
-    tenant_id      TEXT NOT NULL DEFAULT 'local',
-    workspace_root TEXT,
-    status         TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','paused','retired')),
-    created_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE agent_tasks (
@@ -78,7 +58,7 @@ CREATE TABLE agent_tasks (
     created_at       TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at       TEXT NOT NULL DEFAULT (datetime('now')),
     finished_at      TEXT
-, completion_notify_requested INTEGER NOT NULL DEFAULT 0, completion_notify_target TEXT, parent_task_id TEXT REFERENCES agent_tasks(id), integrated_commit TEXT, goal_draft TEXT, evidence_reads TEXT, evidence_bindings TEXT, agent_definition_id TEXT REFERENCES agent_definitions(id), agent_instance_id TEXT REFERENCES agent_instances(id));
+, completion_notify_requested INTEGER NOT NULL DEFAULT 0, completion_notify_target TEXT, parent_task_id TEXT REFERENCES agent_tasks(id), integrated_commit TEXT, goal_draft TEXT, evidence_reads TEXT, evidence_bindings TEXT);
 
 CREATE TABLE approval_log (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -930,7 +910,6 @@ CREATE UNIQUE INDEX facts_subject_content_unique ON facts(layer, subject, lower(
 
 CREATE INDEX idx_action_grants_lookup ON action_grants(account, resource, action);
 
-CREATE INDEX idx_agent_instances_def ON agent_instances(definition_id, status);
 
 CREATE INDEX idx_agent_tasks_session_created ON agent_tasks(session_id, created_at DESC);
 

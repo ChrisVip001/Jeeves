@@ -276,23 +276,6 @@ impl Tasks {
         Ok(())
     }
 
-    /// Accumulate what one round cost. Called once per round with that round's numbers —
-    /// the row is the running total, so a restart never loses the spent half.
-    pub async fn add_spent(&self, id: &str, wall_ms: i64, tokens: i64, tools: i64) -> Result<()> {
-        sqlx::query(
-            "UPDATE agent_tasks SET spent_wall_ms = spent_wall_ms + ?,
-             spent_tokens = spent_tokens + ?, spent_tools = spent_tools + ?,
-             updated_at = datetime('now') WHERE id = ?",
-        )
-        .bind(wall_ms.max(0))
-        .bind(tokens.max(0))
-        .bind(tools.max(0))
-        .bind(id)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
     /// Replace the latest measured verdict list (one JSON array, same order as the conditions).
     /// The `/goal` door: change the condition on the live task (the only place a goal lives).
     pub async fn set_goal(&self, id: &str, condition: Option<&str>) -> Result<()> {
@@ -526,9 +509,9 @@ impl Tasks {
             .execute(&mut **tx)
             .await?;
             sqlx::query("UPDATE chat_log SET content=content||char(10)||char(10)||?
-                WHERE session_id='jeeves-main' AND source='task_completion' AND task_id=?
+                WHERE session_id=(SELECT session_id FROM agent_tasks WHERE id=?) AND source='task_completion' AND task_id=?
                 AND notice_key IN (SELECT CAST(id AS TEXT) FROM task_completions WHERE task_id=? AND run_id=? AND id>?)")
-                .bind(summary).bind(id).bind(id).bind(run).bind(previous).execute(&mut **tx).await?;
+                .bind(summary).bind(id).bind(id).bind(id).bind(run).bind(previous).execute(&mut **tx).await?;
         }
         Ok(())
     }
@@ -573,16 +556,6 @@ impl Tasks {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(())
-    }
-
-    /// Why it stopped, without changing the status (used after a normal terminal write).
-    pub async fn set_last_stop(&self, id: &str, reason: &str) -> Result<()> {
-        sqlx::query("UPDATE agent_tasks SET last_stop_reason = ? WHERE id = ?")
-            .bind(reason)
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
         Ok(())
     }
 

@@ -246,6 +246,17 @@ impl CreateResponse {
             })
             .collect()
     }
+
+    pub fn text_joined(&self) -> String {
+        self.content
+            .iter()
+            .filter_map(|b| match b {
+                ContentBlock::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
 }
 
 fn http_client(timeout: Duration) -> reqwest::Result<reqwest::Client> {

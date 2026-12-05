@@ -74,7 +74,7 @@ sandbox for hostile commands.
   DingTalk/WeCom channels are deferred (human decision 2026-11-18), so their signed
   formats are not implemented. The outbox records transport acknowledgement, not user
   readership.
-  → `core/tools/src/notify_queue.rs`
+  → `products/cli/engine-host/src/notify_queue.rs`
 * **Deliberate** — Cross-device sync is a knock, not a feed: `/api/events` pings say
   "something happened" and the client re-pulls what it shows. Task events are the exception: `task/events` reads them from a cursor. There is no message-level delta
   protocol for chat, no offline chat queue or general-purpose chat push. Paired devices can receive [task approval notifications](protocol.md#task-approval-notifications).

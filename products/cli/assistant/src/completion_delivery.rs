@@ -1,7 +1,7 @@
 //! Dispatch only completion receipts committed with their task status.
 use crate::host::AssistantHost;
+use jeeves_runtime::notify::{Notifier, NotifyEvent};
 use jeeves_state::completions::Completions;
-use jeeves_tools::notify::{Notifier, NotifyEvent};
 use std::sync::Arc;
 
 pub use jeeves_engine_host::completion_delivery::approval_decisions;
@@ -121,7 +121,9 @@ pub async fn deliver(rows: &Completions, notifier: &dyn Notifier) {
                             .reserve_notice(&row.name, &row.minute, target.as_deref())
                             .await?
                         {
-                            let receipt = notifier.send_once(event.message()).await;
+                            let receipt = notifier
+                                .send_once(jeeves_engine_host::notify::format_event(&event))
+                                .await;
                             schedules
                                 .record_notice(
                                     &row.name,

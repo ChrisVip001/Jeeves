@@ -37,14 +37,7 @@ impl Target {
     }
 }
 
-pub fn https_url(value: &str) -> bool {
-    reqwest::Url::parse(value).is_ok_and(|u| {
-        u.scheme() == "https"
-            && u.host().is_some()
-            && u.username().is_empty()
-            && u.password().is_none()
-    })
-}
+pub use jeeves_connectors::oauth2::https_url;
 
 pub fn target(
     home: &Path,

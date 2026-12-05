@@ -95,7 +95,7 @@ pub(crate) fn personal_tools(primary: Option<jeeves_tools::Handler>) -> ToolRegi
 pub async fn builtin_tools(
     settings: &Settings,
     pool: sqlx::SqlitePool,
-    notifier: Option<Arc<dyn jeeves_tools::notify::Notifier>>,
+    notifier: Option<Arc<dyn jeeves_runtime::notify::Notifier>>,
     execution_owner: Option<Arc<lock::DaemonLock>>,
 ) -> BuiltinTools {
     let browser = crate::hosts::browser::BrowserHost::new(

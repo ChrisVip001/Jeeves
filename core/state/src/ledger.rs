@@ -96,13 +96,9 @@ pub struct TurnRow {
     pub consolidated: bool,
 }
 
-/// sha256 as lowercase hex. Hex is hand-rolled: the workspace has no hex crate and this
-/// is twelve characters of arithmetic versus a new dependency.
+/// sha256 as lowercase hex.
 pub fn digest_of(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 /// The per-turn digest: hashing the ordered row digests, not the payloads again — so

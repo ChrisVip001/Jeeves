@@ -24,7 +24,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use chrono::Utc;
-use sha2::{Digest as _, Sha256};
 
 use crate::frontmatter;
 
@@ -47,10 +46,7 @@ fn kind_of(raw: &str) -> &'static str {
 
 /// sha256 of the body, lowercase hex — the same shape the ledger uses for its rows.
 pub fn digest_of(body: &str) -> String {
-    Sha256::digest(body.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    jeeves_state::ledger::digest_of(body.as_bytes())
 }
 
 /// The digest of a page body, normalised the same way on the way in and the way out.

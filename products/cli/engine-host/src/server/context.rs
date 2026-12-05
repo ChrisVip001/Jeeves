@@ -128,7 +128,7 @@ pub struct HostConfig {
     /// Capability cards, cached in memory for 60 seconds each.
     pub capabilities: capability::Cards,
     /// Notifier (M3a): a side path; None when unconfigured.
-    pub notifier: Option<Arc<dyn jeeves_tools::notify::Notifier>>,
+    pub notifier: Option<Arc<dyn jeeves_runtime::notify::Notifier>>,
     /// Background job table (switched on/off together with `runtime.exec_enabled`).
     pub jobs: Option<Arc<dyn jeeves_tools::jobs::JobRegistry>>,
     /// The background memory worker (`open()` attaches it; tests and embedders may not).

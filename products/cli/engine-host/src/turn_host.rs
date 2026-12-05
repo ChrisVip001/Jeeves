@@ -7,13 +7,12 @@ use jeeves_protocol::{
 };
 use jeeves_runtime::events::EventOutlet;
 use jeeves_runtime::{
+    notify::Notifier,
     task_host::TaskServiceHost,
     turn_host::{BoxFuture, LiveTurn, ResumeHost, TurnHost},
 };
 use jeeves_state::CheckpointRow;
-use jeeves_tools::{
-    ActivationSet, Tool, ToolCtx, ToolRegistry, approval::ApprovalBroker, notify::Notifier,
-};
+use jeeves_tools::{ActivationSet, Tool, ToolCtx, ToolRegistry, approval::ApprovalBroker};
 use jeeves_verify::capability::{ChatProcedure, EvidenceScopeService};
 use std::{
     path::{Path, PathBuf},

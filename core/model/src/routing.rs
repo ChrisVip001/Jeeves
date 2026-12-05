@@ -82,7 +82,7 @@ pub fn profile_for_tier(routes: &RouteFile, tier: &str, active_id: Option<&str>)
 }
 
 async fn classify_tier(cheap: &Resolved, message: &str) -> Option<String> {
-    use crate::{ContentBlock, CreateRequest, Message};
+    use crate::{CreateRequest, Message};
 
     const MAX_TOKENS: i32 = 256;
     let system = "Decide whether this user message needs deep reasoning (multi-step arithmetic, long chains of derivation, complex planning, code architecture design). Everyday Q&A, tool calls and rewriting all count as chat.\nReply with one word: reasoning or chat. Nothing else.";
@@ -102,15 +102,7 @@ async fn classify_tier(cheap: &Resolved, message: &str) -> Option<String> {
         })
         .await
         .ok()?;
-    let text = response
-        .content
-        .iter()
-        .filter_map(|block| match block {
-            ContentBlock::Text { text } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    let text = response.text_joined();
     parse_tier_reply(&text).map(str::to_string)
 }
 

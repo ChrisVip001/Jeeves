@@ -8,9 +8,10 @@ use jeeves_protocol::{
     AgentTaskView, ApprovalRequestedNotification, ErrorObject, SessionPermissionResponse,
     TaskActionParams, TaskCreateParams, TaskEnvelope, TurnStartParams,
 };
+use jeeves_runtime::notify::Notifier;
 use jeeves_runtime::permissions::Policies;
 use jeeves_state::{Artifacts, Episodes, Facts, Steps, Tasks, completions::Completions};
-use jeeves_tools::{ToolCtx, ToolRegistry, approval::ApprovalBroker, notify::Notifier};
+use jeeves_tools::{ToolCtx, ToolRegistry, approval::ApprovalBroker};
 use sqlx::sqlite::SqlitePool;
 use std::future::Future;
 use std::path::{Path, PathBuf};

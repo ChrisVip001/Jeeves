@@ -35,10 +35,7 @@ pub trait HandoffCommit: Send + Sync {
         id: &'a str,
     ) -> crate::extension::BoxFuture<'a, anyhow::Result<()>>;
 }
-use jeeves_protocol::{
-    ErrorObject, ServerNotification, TaskActionParams, TaskCreateParams, TaskEnvelope,
-    TaskUpdatedNotification,
-};
+use jeeves_protocol::{ErrorObject, TaskActionParams, TaskCreateParams, TaskEnvelope};
 use jeeves_runtime::events::EventOutlet;
 use jeeves_state::{TaskRow, TaskStatus, dispatch::TaskDispatch};
 
@@ -69,15 +66,7 @@ pub async fn publish_state(
     }
 }
 
-pub fn notify(sink: &dyn crate::host::EventOutlet, row: &TaskRow, reason: Option<&str>) {
-    sink.notification(ServerNotification::TaskUpdated(TaskUpdatedNotification {
-        task_id: row.id.clone(),
-        session_id: row.session_id.clone(),
-        status: row.status.as_str().to_string(),
-        rounds_used: row.rounds_used,
-        reason: reason.map(str::to_string),
-    }));
-}
+pub use jeeves_runtime::task_host::notify;
 
 /// Read back the row after a write so the caller answers with the authoritative state.
 /// Same for the budget: a zero or negative cap is a typo, not an intention.

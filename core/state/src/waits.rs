@@ -83,12 +83,6 @@ impl JobWaits {
         .await?;
         Ok(())
     }
-    pub async fn cancel_obsolete(&self, wait: &JobWait) -> Result<()> {
-        sqlx::query("UPDATE task_job_waits SET state='cancelled' WHERE task_id=? AND run_id=? AND turn_id=? AND state='waiting'
-            AND NOT EXISTS(SELECT 1 FROM agent_tasks t WHERE t.id=task_job_waits.task_id AND t.current_turn_id=task_job_waits.turn_id AND t.status='suspended' AND t.suspend_reason=?)")
-            .bind(&wait.task_id).bind(&wait.run_id).bind(&wait.turn_id).bind(JOB_WAIT_REASON).execute(&self.pool).await?;
-        Ok(())
-    }
     /// Called after the session gate and task-control lock are held. A human pause/cancel
     /// changing the task state wins, and concurrent wake attempts can claim only once.
     pub async fn claim(&self, wait: &JobWait, messages_json: &str) -> Result<bool> {

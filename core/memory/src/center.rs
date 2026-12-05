@@ -278,14 +278,11 @@ pub async fn compact_session<H: CompactHost>(
     })
 }
 
+use jeeves_protocol::narrow;
 use jeeves_protocol::parse_params as parse;
 
 fn encode<T: serde::Serialize>(value: T) -> Result<Value, ErrorObject> {
     serde_json::to_value(value).map_err(internal)
-}
-
-fn narrow(value: i64) -> i32 {
-    value.clamp(0, i32::MAX as i64) as i32
 }
 
 use jeeves_protocol::errors::internal;

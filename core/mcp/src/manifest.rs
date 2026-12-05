@@ -35,14 +35,12 @@ impl ManifestSource {
             Self::Inline(manifest) => manifest.clone(),
             Self::File(_) => {
                 let path = self.path(root)?.expect("file manifest");
-                let real = path
+                let contained = jeeves_workspace::inside_workspace(&path, root).map_err(|_| {
+                    "connector manifest resolved outside its configuration directory".to_string()
+                })?;
+                let real = contained
                     .canonicalize()
                     .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-                if !real.starts_with(root.canonicalize().map_err(|e| e.to_string())?) {
-                    return Err(
-                        "connector manifest resolved outside its configuration directory".into(),
-                    );
-                }
                 let (text, _) =
                     jeeves_workspace::FileMeasurement::read_text_limited(&real, 128 * 1024)
                         .map_err(|e| format!("cannot read connector manifest: {e}"))?;

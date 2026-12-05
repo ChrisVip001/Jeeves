@@ -52,7 +52,7 @@ pub struct Jobs {
     jobs: Arc<Mutex<HashMap<JobId, Job>>>,
     rows: Arc<jeeves_state::Jobs>,
     /// Notifier (M3a): pushes job completions outward — a side path; absent means nothing is sent.
-    notify: Option<Arc<dyn jeeves_tools::notify::Notifier>>,
+    notify: Option<Arc<dyn crate::notify::Notifier>>,
     delivery_lock: Arc<tokio::sync::Mutex<()>>,
     /// In-memory snapshot of historical jobs (loaded at reconcile). Ledger queries are async while
     /// `JobRegistry::list` is sync — rather than building a sync bridge, load history once at startup:
@@ -93,10 +93,7 @@ impl Jobs {
     }
 
     /// Attach the notifier (called at boot; not attached in tests).
-    pub fn with_notifier(
-        mut self,
-        notify: Option<Arc<dyn jeeves_tools::notify::Notifier>>,
-    ) -> Self {
+    pub fn with_notifier(mut self, notify: Option<Arc<dyn crate::notify::Notifier>>) -> Self {
         self.notify = notify;
         if let Some(notifier) = &self.notify {
             crate::job_delivery::start(&self.rows, notifier, &self.delivery_lock);

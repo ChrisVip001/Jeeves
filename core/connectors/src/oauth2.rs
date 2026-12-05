@@ -61,7 +61,8 @@ pub struct Endpoints {
     pub scopes: Vec<String>,
 }
 
-fn https(value: &str) -> bool {
+/// Validate an HTTPS endpoint with a host and without embedded credentials or fragments.
+pub fn https_url(value: &str) -> bool {
     reqwest::Url::parse(value).is_ok_and(|u| {
         u.scheme() == "https"
             && u.host().is_some()
@@ -101,7 +102,7 @@ impl OAuthApp {
         };
         let pick = |own: &Option<String>, preset: &str, what: &str| -> Result<String> {
             let value = own.clone().unwrap_or_else(|| preset.to_string());
-            anyhow::ensure!(https(&value), "oauth.{what} must be an HTTPS URL");
+            anyhow::ensure!(https_url(&value), "oauth.{what} must be an HTTPS URL");
             Ok(value)
         };
         let scopes = if self.scopes.is_empty() {
@@ -287,7 +288,7 @@ pub async fn login(
     let secret = app.secret(home)?;
     let state = random(16);
     let verifier = random(32);
-    let challenge = base64url(&Sha256::digest(verifier.as_bytes()));
+    let challenge = base64url_nopad(&Sha256::digest(verifier.as_bytes()));
     let redirect = format!("http://127.0.0.1:{CALLBACK_PORT}{CALLBACK_PATH}");
     let mut url = reqwest::Url::parse(&endpoints.auth_url)?;
     url.query_pairs_mut()
@@ -372,7 +373,8 @@ async fn wait_for_code(listener: TcpListener, expected: &str) -> Result<String> 
     }
 }
 
-fn base64url(bytes: &[u8]) -> String {
+/// base64url, no padding. Alphabet per RFC 4648 §5.
+pub fn base64url_nopad(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
@@ -388,7 +390,7 @@ fn random(bytes: usize) -> String {
     use rand::RngCore;
     let mut buf = vec![0u8; bytes];
     rand::rng().fill_bytes(&mut buf);
-    base64url(&buf)
+    base64url_nopad(&buf)
 }
 
 #[cfg(test)]
@@ -399,7 +401,7 @@ mod tests {
     fn pkce_challenge_matches_the_rfc_vector() {
         let digest = Sha256::digest(b"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
         assert_eq!(
-            base64url(&digest),
+            base64url_nopad(&digest),
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         );
     }

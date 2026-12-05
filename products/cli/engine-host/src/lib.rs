@@ -21,6 +21,8 @@ pub mod mcp_renewal;
 pub mod memory_center;
 mod memory_worker;
 pub mod models;
+pub mod notify;
+mod notify_queue;
 mod permissions;
 mod resources;
 pub mod resume;
@@ -72,6 +74,8 @@ pub mod input_control_tests;
 pub mod input_wake_tests;
 #[cfg(test)]
 pub mod memory_recovery_tests;
+#[cfg(test)]
+mod notify_tests;
 #[cfg(test)]
 pub mod permissions_tests;
 #[cfg(test)]

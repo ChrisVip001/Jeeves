@@ -1,46 +1,43 @@
 //! Notifier tests: message format, load semantics, a real Slack POST (loopback listener).
 
-use super::notify::{Notifier, NotifyEvent, Slack, load};
+use super::notify::{Notifier, NotifyEvent, Slack, format_event, load};
+
 #[test]
 fn messages_carry_the_essentials() {
-    let approval = NotifyEvent::ApprovalRequested {
+    let approval = format_event(&NotifyEvent::ApprovalRequested {
         turn_id: "t1".into(),
         tool: "run_command".into(),
         args_preview: "rm -rf /tmp/x".into(),
         reason: "the allowed table did not cover it".into(),
-    }
-    .message();
+    });
     assert!(approval.contains("run_command"), "{approval}");
     assert!(approval.contains("rm -rf"), "{approval}");
     assert!(approval.contains("asks for approval"), "{approval}");
 
-    let job = NotifyEvent::JobFinished {
+    let job = format_event(&NotifyEvent::JobFinished {
         id: "j1".into(),
         command: "long-task".into(),
         status: "failed".into(),
         exit_code: Some(2),
-    }
-    .message();
+    });
     assert!(
         job.contains("j1") && job.contains("failed") && job.contains("exit 2"),
         "{job}"
     );
 
-    let job = NotifyEvent::JobFinished {
+    let job = format_event(&NotifyEvent::JobFinished {
         id: "j2".into(),
         command: "c".into(),
         status: "interrupted".into(),
         exit_code: None,
-    }
-    .message();
+    });
     assert!(!job.contains("None"), "{job}");
 
-    let goal = NotifyEvent::GoalFinished {
+    let goal = format_event(&NotifyEvent::GoalFinished {
         session_id: "s1".into(),
         status: "round-limit".into(),
         reason: "five continuation rounds and still not there".into(),
-    }
-    .message();
+    });
     assert!(
         goal.contains("round-limit") && goal.contains("rounds"),
         "{goal}"

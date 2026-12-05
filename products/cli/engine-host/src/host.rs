@@ -6,11 +6,12 @@ use jeeves_protocol::{
     TaskActionParams, TaskCreateParams, TaskEnvelope, TurnStartParams,
 };
 pub use jeeves_runtime::events::EventOutlet;
+use jeeves_runtime::notify::Notifier;
 use jeeves_runtime::permissions::Policies;
 use jeeves_state::{
     Artifacts, Checkpoints, Episodes, Facts, Steps, Tasks, completions::Completions,
 };
-use jeeves_tools::{ToolCtx, ToolRegistry, approval::ApprovalBroker, notify::Notifier};
+use jeeves_tools::{ToolCtx, ToolRegistry, approval::ApprovalBroker};
 use sqlx::sqlite::SqlitePool;
 use std::future::Future;
 use std::path::{Path, PathBuf};

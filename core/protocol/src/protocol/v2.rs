@@ -737,6 +737,18 @@ pub struct BudgetView {
     pub tools: Option<i32>,
 }
 
+impl BudgetView {
+    pub fn non_positive_field(&self) -> Option<(&'static str, i32)> {
+        [
+            ("wallMs", self.wall_ms),
+            ("tokens", self.tokens),
+            ("tools", self.tools),
+        ]
+        .into_iter()
+        .find_map(|(name, value)| value.filter(|&v| v <= 0).map(|v| (name, v)))
+    }
+}
+
 /// What the task has consumed so far. Always present (zeroes when nothing ran yet).
 #[crate::wire]
 #[derive(Default)]

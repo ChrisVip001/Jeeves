@@ -23,8 +23,6 @@ pub mod fs_write;
 pub mod handlers;
 pub mod jobs;
 pub mod messages;
-pub mod notify;
-mod notify_queue;
 pub mod patch;
 pub mod report;
 pub mod roots;
@@ -58,10 +56,6 @@ mod approval_tests;
 #[cfg(test)]
 #[path = "report_tests.rs"]
 mod report_tests;
-
-#[cfg(test)]
-#[path = "notify_tests.rs"]
-mod notify_tests;
 
 #[cfg(test)]
 #[path = "todo_tests.rs"]

@@ -114,15 +114,6 @@ impl Deliveries {
         .rows_affected()
             == 1)
     }
-
-    pub async fn list_for_task(&self, task_id: &str) -> Result<Vec<DeliveryRow>> {
-        Ok(sqlx::query_as::<_, DeliveryRow>(&format!(
-            "SELECT {COLS} FROM deliveries WHERE task_id = ? ORDER BY created_at DESC, rowid DESC"
-        ))
-        .bind(task_id)
-        .fetch_all(&self.pool)
-        .await?)
-    }
 }
 
 #[cfg(test)]

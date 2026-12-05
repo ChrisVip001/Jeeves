@@ -83,6 +83,10 @@ pub fn parse_params<T: serde::de::DeserializeOwned>(
         .map_err(|e| errors::invalid(format!("{method} got bad parameters: {e}")))
 }
 
+pub fn narrow(value: i64) -> i32 {
+    value.clamp(0, i32::MAX as i64) as i32
+}
+
 pub mod errors {
     use super::{ErrorObject, codes};
 

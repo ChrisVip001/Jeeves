@@ -74,6 +74,20 @@ pub struct Budget {
     pub tools: Option<i64>,
 }
 
+impl Budget {
+    pub fn validate_positive(&self) -> Result<(), &'static str> {
+        for value in [self.wall_ms, self.tokens, self.tools]
+            .into_iter()
+            .flatten()
+        {
+            if value <= 0 {
+                return Err("Task budget must be positive");
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A top-level objective created via conversation, API, schedule, event, or delegation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -88,16 +102,6 @@ pub struct Task {
 }
 
 /// One concrete execution attempt of a `Task` under a fixed `StrategyKind`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Run {
-    pub id: String,
-    pub task_id: String,
-    pub strategy: StrategyKind,
-    pub status: RunStatus,
-    pub rounds: i32,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StepKind {
@@ -107,26 +111,6 @@ pub enum StepKind {
     ToolDispatch,
     Verification,
     Synthesis,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StepStatus {
-    Running,
-    Succeeded,
-    Failed,
-    Waiting,
-}
-
-/// Trackable execution unit inside a `Run` (reasoning, workflow node, verification, etc.).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Step {
-    pub run_id: String,
-    pub seq: i64,
-    pub kind: StepKind,
-    pub status: StepStatus,
-    pub idempotency_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,54 +182,6 @@ pub struct EvidenceRecord {
     pub verified: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DeliveryState {
-    Pending,
-    Sending,
-    Delivered,
-    Failed,
-}
-
-/// First-class idempotent outbound/channel delivery record.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DeliveryRecord {
-    pub id: String,
-    pub target_kind: String,
-    pub target_address: String,
-    pub idempotency_key: String,
-    pub task_id: Option<String>,
-    pub run_id: Option<String>,
-    pub payload: Value,
-    pub state: DeliveryState,
-    pub remote_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ApprovalScope {
-    Once,
-    Session,
-    Day,
-    Always,
-}
-
-/// Scoped, revocable permission grant bound to policy revision and expiry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApprovalGrant {
-    pub id: String,
-    pub account: String,
-    pub resource: String,
-    pub action: String,
-    pub destination: String,
-    pub content_hash: Option<String>,
-    pub scope: ApprovalScope,
-    pub expires_at: Option<i64>,
-    pub revoked_version: i64,
-}
-
 /// Trigger source definition unifying cron, interval, event-driven, and one-shot duties.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -265,18 +201,6 @@ pub enum TriggerSpec {
     OneShot {
         run_at: String,
     },
-}
-
-/// Persistent recurring or event-driven duty producing scheduled occurrences and tasks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ResponsibilityDef {
-    pub id: String,
-    pub purpose: String,
-    pub trigger: TriggerSpec,
-    pub revision: i64,
-    pub budget: Budget,
-    pub expires_ms: i64,
 }
 
 impl Serialize for TaskStatus {

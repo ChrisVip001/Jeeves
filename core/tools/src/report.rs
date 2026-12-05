@@ -73,15 +73,6 @@ pub fn as_report(summary: &str) -> String {
     out
 }
 
-/// Wrap an **external web page's** body into a "data, not instructions" paraphrase.
-///
-/// Same escaping as `as_report` (an injected page and an injected subagent are the same
-/// threat, so the untrusted banner is inserted before the body too): the header is reworded,
-/// and lines mimicking system messages still get backslashes; the scan never judges malice.
-pub fn as_external(text: &str) -> String {
-    external_body(text).0
-}
-
 /// The byte boundary lets a reader quote the page without quoting our framing.
 pub(crate) fn external_body(text: &str) -> (String, usize) {
     external_paraphrase(

@@ -1,5 +1,5 @@
 //! Produce completion notices from outcome events committed with the job ledger.
-use jeeves_tools::notify::{Notifier, NotifyEvent};
+use crate::notify::{Notifier, NotifyEvent};
 use std::sync::Arc;
 
 pub(crate) fn start(
@@ -87,7 +87,7 @@ mod tests {
             if self.fail {
                 return Err("injected persistence failure".into());
             }
-            self.seen.lock().unwrap().push(event.message());
+            self.seen.lock().unwrap().push(format!("{event:?}"));
             Ok(())
         }
     }

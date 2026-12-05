@@ -57,7 +57,7 @@ impl Authorizer for Feishu {
             .map_err(|_| "invalid connector configuration")?
             .feishu
             .ok_or("Feishu is not configured")?;
-        if config.identity() != Ok("user") || !https(&config.base_url) {
+        if config.identity() != Ok("user") || !crate::oauth2::https_url(&config.base_url) {
             return Err("configure Feishu as a user with an HTTPS service URL first".into());
         }
         Ok(Box::new(FeishuSignIn(config)))
@@ -109,15 +109,6 @@ impl Authorizer for Provider {
             app,
         }))
     }
-}
-
-fn https(value: &str) -> bool {
-    reqwest::Url::parse(value).is_ok_and(|u| {
-        u.scheme() == "https"
-            && u.host().is_some()
-            && u.username().is_empty()
-            && u.password().is_none()
-    })
 }
 
 static REGISTERED: &[&dyn Authorizer] = &[

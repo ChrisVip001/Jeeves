@@ -314,8 +314,8 @@ pub async fn login_with(
     let url = format!(
         "{}/open-apis/authen/v1/authorize?app_id={}&redirect_uri={}&state={}",
         config.base_url.trim_end_matches('/'),
-        percent(&config.app_id),
-        percent(&redirect),
+        jeeves_tool_api::web_source::urlencode(&config.app_id),
+        jeeves_tool_api::web_source::urlencode(&redirect),
         state
     );
 
@@ -447,7 +447,7 @@ fn parse_query(query: &str) -> (Option<String>, Option<String>) {
     let mut state = None;
     for pair in query.split('&') {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        let value = percent_decode(value);
+        let value = jeeves_tool_api::web_source::urldecode(value);
         match key {
             "code" => code = Some(value),
             "state" => state = Some(value),
@@ -455,52 +455,6 @@ fn parse_query(query: &str) -> (Option<String>, Option<String>) {
         }
     }
     (code, state)
-}
-
-fn percent_decode(value: &str) -> String {
-    let bytes = value.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        match bytes[index] {
-            b'%' if index + 2 < bytes.len() => {
-                let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).unwrap_or("");
-                match u8::from_str_radix(hex, 16) {
-                    Ok(byte) => {
-                        out.push(byte);
-                        index += 3;
-                    }
-                    Err(_) => {
-                        out.push(bytes[index]);
-                        index += 1;
-                    }
-                }
-            }
-            b'+' => {
-                out.push(b' ');
-                index += 1;
-            }
-            byte => {
-                out.push(byte);
-                index += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy_owned(out)
-}
-
-/// Percent-encode what a query value must escape (app ids and URLs are ASCII).
-fn percent(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                out.push(byte as char)
-            }
-            other => out.push_str(&format!("%{other:02X}")),
-        }
-    }
-    out
 }
 
 fn random_state() -> String {

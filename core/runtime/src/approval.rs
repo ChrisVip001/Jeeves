@@ -23,13 +23,11 @@ pub trait ApprovalSink: Send + Sync {
     fn notification(&self, notification: ServerNotification);
 }
 
+use jeeves_protocol::narrow;
+
 /// The off-screen approval notification path.
 pub trait ApprovalPush: Send + Sync {
     fn notify(&self, task: &str, row: &jeeves_state::grants::PendingRow);
-}
-
-fn narrow(value: i64) -> i32 {
-    value.clamp(0, i32::MAX as i64) as i32
 }
 
 /// One question currently waiting for a human answer.
@@ -88,7 +86,7 @@ pub struct Bridge {
     pub turn_id: String,
     pub timeout_secs: i64,
     /// People off-screen should also know "approval is being awaited" — a side path; absent means nothing is sent.
-    pub notify: Option<Arc<dyn jeeves_tools::notify::Notifier>>,
+    pub notify: Option<Arc<dyn crate::notify::Notifier>>,
     /// Audit ledger (M3b): all four outcome states each leave one row.
     pub logbook: jeeves_state::Approvals,
     /// Durable copy of the question, so a restart does not lose it.
@@ -184,7 +182,7 @@ impl ApprovalBroker for Bridge {
         let args_preview = notification.args_preview.clone();
         let reason = notification.reason.clone();
         if let Some(notifier) = &self.notify {
-            notifier.notify(jeeves_tools::notify::NotifyEvent::ApprovalRequested {
+            notifier.notify(crate::notify::NotifyEvent::ApprovalRequested {
                 turn_id: self.turn_id.clone(),
                 tool: tool.clone(),
                 args_preview: args_preview.clone(),

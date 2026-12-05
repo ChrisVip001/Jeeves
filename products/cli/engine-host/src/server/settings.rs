@@ -35,7 +35,7 @@ impl Server {
     }
 
     /// The notifier (M3a). Used by the scheduler for job-completion delivery; None when unconfigured.
-    pub fn notifier(&self) -> Option<Arc<dyn jeeves_tools::notify::Notifier>> {
+    pub fn notifier(&self) -> Option<Arc<dyn jeeves_runtime::notify::Notifier>> {
         self.host.notifier.clone()
     }
 

@@ -19,10 +19,6 @@ pub use jeeves_runtime::turn_context as context;
 pub use prompt::PromptParts;
 
 #[cfg(test)]
-pub use history::fold_tool_activity;
-#[cfg(test)]
-pub use history::strip_echoed_footer;
-#[cfg(test)]
 pub use jeeves_runtime::turn_history as history;
 pub use prompt::build_system;
 pub use prompt::capability_note;

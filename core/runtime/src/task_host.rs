@@ -1,8 +1,6 @@
 use crate::events::EventOutlet;
-use jeeves_protocol::{ServerNotification, TaskUpdatedNotification};
 use jeeves_state::{
-    Artifacts, Checkpoints, Events, Runs, Steps, TaskRow, TaskStatus, Tasks, Usage,
-    completions::Completions,
+    Artifacts, Checkpoints, Events, Runs, Steps, TaskRow, Tasks, Usage, completions::Completions,
 };
 use jeeves_verify::verify::CommandRunner;
 use serde_json::Value;
@@ -65,22 +63,18 @@ pub use jeeves_protocol::errors::invalid;
 
 pub use jeeves_protocol::errors::internal;
 
-pub fn narrow(value: i64) -> i32 {
-    value.clamp(0, i32::MAX as i64) as i32
-}
+pub use jeeves_protocol::narrow;
 
 pub fn notify(sink: &dyn EventOutlet, row: &TaskRow, reason: Option<&str>) {
-    sink.notification(ServerNotification::TaskUpdated(TaskUpdatedNotification {
-        task_id: row.id.clone(),
-        session_id: row.session_id.clone(),
-        status: row.status.as_str().to_string(),
-        rounds_used: row.rounds_used,
-        reason: reason.map(str::to_string),
-    }));
-}
-
-pub fn is_stopped(row: &TaskRow) -> bool {
-    row.status != TaskStatus::Done && row.current_turn_id.is_none()
+    sink.notification(jeeves_protocol::ServerNotification::TaskUpdated(
+        jeeves_protocol::TaskUpdatedNotification {
+            task_id: row.id.clone(),
+            session_id: row.session_id.clone(),
+            status: row.status.as_str().to_string(),
+            rounds_used: row.rounds_used,
+            reason: reason.map(str::to_string),
+        },
+    ));
 }
 
 /// Host capabilities needed by the generic task service facade.

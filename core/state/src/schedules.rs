@@ -99,21 +99,6 @@ impl Schedules {
         Ok(changed == 1)
     }
 
-    /// Legacy administrative settlement. Executions use ScheduleCompletions::settle so the
-    /// outcome and production receipt commit with the trigger state.
-    pub async fn confirm(&self, name: &str, minute: &str) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE personal_ops_schedule_state SET last_fired_minute = ?, claimed_minute = NULL, \
-             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE name = ?",
-        )
-        .bind(minute)
-        .bind(name)
-        .execute(&self.pool)
-        .await
-        .map(|_| ())
-    }
-
-    /// A snapshot of all rows (the dashboard's schedule panel). Sorted by name; the caller handles read failures.
     pub async fn list(&self) -> Result<Vec<ScheduleRow>, sqlx::Error> {
         sqlx::query_as(
             "SELECT name, last_fired_minute, claimed_minute, catch_up, delivery              FROM personal_ops_schedule_state ORDER BY name",
@@ -135,9 +120,9 @@ mod tests {
         (Schedules::new(pool), dir)
     }
 
-    /// ensure creates rows, refreshes policy but keeps history; the full claim → pending → confirm chain.
+    /// ensure creates rows, refreshes policy but keeps history; the full claim -> settle chain.
     #[tokio::test]
-    async fn ensure_claim_confirm_round_trip() {
+    async fn ensure_claim_settle_round_trip() {
         let (schedules, _dir) = db().await;
         assert!(
             schedules
@@ -163,8 +148,18 @@ mod tests {
                 .as_deref(),
             Some("2026-10-30T08:00")
         );
-        schedules
-            .confirm("morning", "2026-10-30T08:00")
+        crate::schedule_completions::ScheduleCompletions::new(schedules.pool.clone())
+            .settle(crate::schedule_completions::ScheduleCompletion {
+                name: "morning",
+                minute: "2026-10-30T08:00",
+                status: "produced",
+                detail: "ok",
+                output: "done",
+                preview: "done",
+                output_path: None,
+                notify_requested: false,
+                notify_target: None,
+            })
             .await
             .expect("settle");
         assert!(
@@ -199,39 +194,6 @@ mod tests {
             raw.2.as_deref(),
             Some("2026-10-30T08:00"),
             "the history is not lost"
-        );
-    }
-
-    /// Administrative confirmation can abandon a slot after human review without replay.
-    #[tokio::test]
-    async fn confirm_doubles_as_the_abandon_exit() {
-        let (schedules, _dir) = db().await;
-        schedules
-            .ensure("notify-job", false, "notify")
-            .await
-            .expect("record");
-        schedules
-            .claim("notify-job", "2026-10-30T09:00")
-            .await
-            .expect("claim the slot");
-        schedules
-            .confirm("notify-job", "2026-10-30T09:00")
-            .await
-            .expect("give up");
-        assert!(
-            schedules
-                .pending_claim("notify-job")
-                .await
-                .expect("read")
-                .is_none()
-        );
-        assert_eq!(
-            schedules
-                .last_fired("notify-job")
-                .await
-                .expect("read")
-                .as_deref(),
-            Some("2026-10-30T09:00")
         );
     }
 

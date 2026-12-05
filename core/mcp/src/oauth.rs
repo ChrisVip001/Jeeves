@@ -149,28 +149,7 @@ impl StoredTokens {
     }
 }
 
-/// base64url, no padding. Alphabet per RFC 4648 §5.
-pub fn base64url_nopad(bytes: &[u8]) -> String {
-    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let b = [
-            chunk.first().copied().unwrap_or(0),
-            chunk.get(1).copied().unwrap_or(0),
-            chunk.get(2).copied().unwrap_or(0),
-        ];
-        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
-        out.push(TABLE[(n >> 18) as usize & 63] as char);
-        out.push(TABLE[(n >> 12) as usize & 63] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[(n >> 6) as usize & 63] as char);
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[n as usize & 63] as char);
-        }
-    }
-    out
-}
+pub use jeeves_connectors::oauth2::base64url_nopad;
 
 /// The PKCE verifier: 43-128 unreserved characters. Uses the system entropy source
 /// (/dev/urandom); if unavailable, mixes time + address — weaker, but better than a fixed

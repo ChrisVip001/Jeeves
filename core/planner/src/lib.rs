@@ -14,7 +14,7 @@
 //! The plan never carries acceptance conditions: those are the human's facts, and a model must
 //! not be able to soften them by re-planning.
 
-use jeeves_model::{ContentBlock, CreateRequest, Message, Resolved};
+use jeeves_model::{CreateRequest, Message, Resolved};
 use serde_json::Value;
 
 /// A plan only needs a few lines; a long one is a sign the model is padding.
@@ -91,15 +91,7 @@ pub async fn make(
         .await
         .map_err(|e| format!("the planner call failed: {e}"))?;
 
-    let text = response
-        .content
-        .iter()
-        .filter_map(|block| match block {
-            ContentBlock::Text { text } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    let text = response.text_joined();
     let json = jeeves_model::extract_json(&text).ok_or_else(|| {
         format!(
             "the planner returned no JSON: {}",

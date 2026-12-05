@@ -178,14 +178,6 @@ impl Grants {
         Ok(())
     }
 
-    pub async fn pending_all(&self) -> Result<Vec<PendingRow>> {
-        Ok(
-            sqlx::query_as::<_, PendingRow>("SELECT * FROM pending_approvals ORDER BY expires_at")
-                .fetch_all(&self.pool)
-                .await?,
-        )
-    }
-
     /// Restart: drop what already expired, bump the version of the rest (so an answer to the
     /// pre-restart question is refused), return the survivors.
     pub async fn pending_restore(&self, now: i64) -> Result<Vec<PendingRow>> {

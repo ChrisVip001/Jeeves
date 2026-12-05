@@ -138,12 +138,9 @@ impl RuntimeEngine {
             .all(|s| !s.trim().is_empty()),
             "A run must bind owner, profile, strategy and verifier revisions"
         );
-        for value in [task.budget.wall_ms, task.budget.tokens, task.budget.tools]
-            .into_iter()
-            .flatten()
-        {
-            ensure!(value > 0, "Task budget must be positive");
-        }
+        task.budget
+            .validate_positive()
+            .map_err(anyhow::Error::msg)?;
         ensure!(binding.max_steps > 0, "Execution budget must be positive");
         engine_store::admit(&self.pool, task, run, &binding).await
     }

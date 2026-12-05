@@ -3,16 +3,10 @@ use jeeves_state::TaskRow;
 pub fn task_budget(task: &TaskRow) -> Result<jeeves_protocol::BudgetView, String> {
     let budget: jeeves_protocol::BudgetView =
         serde_json::from_str(&task.budget_json).map_err(|e| format!("Invalid task budget: {e}"))?;
-    for (name, value) in [
-        ("wallMs", budget.wall_ms),
-        ("tokens", budget.tokens),
-        ("tools", budget.tools),
-    ] {
-        if value.is_some_and(|value| value <= 0) {
-            return Err(format!(
-                "Invalid task budget {name}: the cap must be greater than zero"
-            ));
-        }
+    if let Some((name, _)) = budget.non_positive_field() {
+        return Err(format!(
+            "Invalid task budget {name}: the cap must be greater than zero"
+        ));
     }
     Ok(budget)
 }

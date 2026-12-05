@@ -238,7 +238,7 @@ impl Server {
             );
         }
 
-        let notifier = jeeves_tools::notify::load(&snapshot.home, snapshot.notify_enabled);
+        let notifier = crate::notify::load(&snapshot.home, snapshot.notify_enabled);
         let approval_log = jeeves_state::Approvals::new(pool.clone());
         let grants = jeeves_state::Grants::new(pool.clone());
         let restored_approvals = match grants.pending_restore(chrono::Utc::now().timestamp()).await

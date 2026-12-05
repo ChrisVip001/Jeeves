@@ -6,7 +6,6 @@ use crate::{
     waits::{Poll, Wake},
 };
 use anyhow::{Context, Result};
-use jeeves_protocol::{ServerNotification, TaskUpdatedNotification};
 use jeeves_state::external_waits::{ExternalWaits, INPUT_WAIT_REASON, InputCondition};
 
 pub fn arm(host: Box<dyn TaskWorkerHost>, sink: Box<dyn EventOutlet>, wait: Wake) {
@@ -27,15 +26,7 @@ pub fn arm(host: Box<dyn TaskWorkerHost>, sink: Box<dyn EventOutlet>, wait: Wake
                 Ok(Poll::Inactive) => return,
                 Ok(Poll::Reviewed(reason)) => {
                     if let Ok(Some(current)) = host.tasks().get(wait.task_id()).await {
-                        sink.notification(ServerNotification::TaskUpdated(
-                            TaskUpdatedNotification {
-                                task_id: current.id.clone(),
-                                session_id: current.session_id.clone(),
-                                status: current.status.as_str().to_string(),
-                                rounds_used: current.rounds_used,
-                                reason: Some(reason.clone()),
-                            },
-                        ));
+                        crate::task_host::notify(sink.as_ref(), &current, Some(&reason));
                     }
                     return;
                 }
