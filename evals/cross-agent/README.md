@@ -68,3 +68,18 @@ python3 evals/cross-agent/analyze.py cross-agent-results/<time>
 Run `python3 evals/cross-agent/assistant_policy.py --out <new-directory>` with `DEEPSEEK_API_KEY` in the process environment. This paired Jeeves experiment measures public-source research, memory writes, task and schedule lookup, and selecting a skill by meaning. Each policy uses the same binary and fresh Runtime state three times per question. The public case uses the live web. The four local cases check source reads or durable state. Each result records provider tokens, requests, calls and rounds spent only on discovery.
 
 For the complex wave select `--tasks dispatch-replan,research-transfer-cutoff`. To evaluate a correction in an ongoing assistant conversation, run `python3 evals/cross-agent/revised_handover.py --binary target/debug/jeeves --out <new-directory>` with the same model credential. Each policy gets three isolated two-turn conversations with real task, schedule and skill records. The runner denies approval requests and checks the protected records, workspace and outbox after each turn. Add `--restart-between-turns` to measure recovery in a separate output directory.
+
+## Paired handover delivery
+
+Build with `cargo build --locked -p jeeves-cli` and export `DEEPSEEK_API_KEY`. Supply the three USD prices per million tokens applicable during the run (input cache hit, input cache miss and output).
+
+```sh
+python3 evals/cross-agent/handover_baseline.py --binary target/debug/jeeves --out cross-agent-results/handover-new --rates HIT MISS OUTPUT
+python3 evals/cross-agent/handover_baseline.py --analyze cross-agent-results/handover-new
+```
+
+Each of six counterbalanced pairs starts from copies of the same owner records. One session receives a verified initial handover and the correction together. The other must deliver the initial handover before receiving the correction in the same chat. Both must read the revised task and schedule and deliver the exact corrected JSON. The seal may carry over. Both arms share the same per-session limits of 16 model requests, 2,048 output tokens per request and 300 seconds. The terminal delivery score allows a corrected first draft. The report also counts runs passing every checkpoint and checks protected state after each turn.
+
+`protocol.json` identifies the binary, model, rates and limits. `summary.json` reports the total model cost of all attempts divided by successful deliveries, the first failing checkpoint and the first unrelated tool used after all required evidence was available. The last metric is a diagnostic. The offline analysis checks current-turn receipts and reconciles provider usage against the saved run results.
+
+`post_evidence_tool_calls` counts each proposed tool call once the model has received every required receipt, including repeat reads and calls refused at approval. Parallel calls issued before the final receipt arrives are outside this count. Run `python3 evals/cross-agent/evidence_gap.py --binary target/debug/jeeves --out <new-directory>` for separate live controls. These start with partial evidence, a superseded draft, or a missing signed record. Each checks the source observation and the returned value.

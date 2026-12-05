@@ -576,6 +576,7 @@ async fn reading_a_memory_page_carries_its_sources() {
 #[test]
 fn deferred_hides_the_shelf_until_find_tools_opens_it() {
     let mut view = super::personal_tools(None).session_view();
+    view.register(jeeves_tools::exec::run_command(Default::default(), None));
     let activate = view.configure_discovery("deferred", &[]).unwrap();
     let names = |registry: &ToolRegistry| -> Vec<String> {
         registry
@@ -589,10 +590,17 @@ fn deferred_hides_the_shelf_until_find_tools_opens_it() {
         !names(&view).contains(&"send_message".to_string()),
         "a tool not activated under deferred must not enter the request"
     );
-    for hidden in ["memory", "read_page", "schedule_job"] {
+    for hidden in [
+        "memory",
+        "read_page",
+        "schedule_job",
+        "glob",
+        "grep",
+        "run_command",
+    ] {
         assert!(!names(&view).contains(&hidden.to_string()));
     }
-    for always in ["find_tools", "glob", "grep", "read_file"] {
+    for always in ["find_tools", "read_file"] {
         assert!(
             names(&view).contains(&always.to_string()),
             "{always} is an always-on tool and must not be hidden"
@@ -609,6 +617,12 @@ fn deferred_hides_the_shelf_until_find_tools_opens_it() {
     assert_eq!(activate_other("memory"), ["memory"]);
     assert!(!names(&other).contains(&"read_page".to_string()));
     assert_eq!(names(&view), before_miss);
+    assert_eq!(
+        activate("glob,grep,run_command"),
+        ["glob", "grep", "run_command"]
+    );
+    assert!(names(&view).contains(&"run_command".to_string()));
+    assert!(!names(&other).contains(&"run_command".to_string()));
 
     let opened = activate("draft");
     assert_eq!(

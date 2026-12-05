@@ -75,7 +75,8 @@ class _QuietServer(ThreadingHTTPServer):
 
 
 class TraceProxy:
-    def __init__(self, upstream: str, trace: Path, api_key: str, *, model_only: bool = False):
+    def __init__(self, upstream: str, trace: Path, api_key: str, *, model_only: bool = False,
+                 completion_budget: tuple[str, int, int] | None = None):
         parsed = urlparse(upstream)
         self.origin = f"{parsed.scheme}://{parsed.netloc}"
         self.prefix = parsed.path.rstrip("/")
@@ -83,6 +84,9 @@ class TraceProxy:
         self.api_key = api_key
         self.model_only = model_only
         self.client_key = secrets.token_urlsafe(24)
+        self.completion_budget = completion_budget
+        self.completions = 0
+        self.phase = None
         self.sequence = 0
         self.lock = threading.Lock()
         self.server = _QuietServer(("127.0.0.1", 0), self._handler())
@@ -131,6 +135,17 @@ class TraceProxy:
                 if not secrets.compare_digest(authorization, f"Bearer {proxy.client_key}".encode()):
                     self.send_error(401)
                     return
+                phase = proxy.phase
+                if proxy.completion_budget and self.command == "POST":
+                    model, limit, output_cap = proxy.completion_budget
+                    body = json.loads(data)
+                    with proxy.lock:
+                        if body.get("model") != model or proxy.completions >= limit:
+                            self.send_error(400, "Benchmark model or request limit")
+                            return
+                        proxy.completions += 1
+                    body["max_tokens"] = min(body.get("max_tokens") or output_cap, output_cap)
+                    data = json.dumps(body).encode()
                 headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP_HEADERS | {"authorization"}}
                 headers["Authorization"] = f"Bearer {proxy.api_key}"
                 request = urllib.request.Request(proxy.origin + self.path, data=data, headers=headers, method=self.command)
@@ -176,14 +191,19 @@ class TraceProxy:
                             except ValueError:
                                 pass
                     reply = _assemble(chunks)
+                    response_model = next((chunk["model"] for chunk in chunks if chunk.get("model")), None)
                 else:
+                    response_model = None
                     try:
-                        reply = _plain(json.loads(text))
+                        response = json.loads(text)
+                        response_model = response.get("model")
+                        reply = _plain(response)
                     except ValueError:
                         reply = {"error": text[:2000]}
                 proxy._record({
                     "sequence": sequence,
                     "status": status,
+                    **({"phase": phase, "response_model": response_model} if proxy.completion_budget else {}),
                     "seconds": round(time.monotonic() - started, 3),
                     "request": body,
                     "reply": reply,

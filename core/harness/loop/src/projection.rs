@@ -1,6 +1,30 @@
 use jeeves_model::{ContentBlock, Message, Role, tokens};
 use std::collections::BTreeMap;
 
+/// Attach the decision reminder to the projected request, preserving provider tool/result pairing.
+pub(crate) fn review_observations(messages: &mut [Message]) -> bool {
+    let has_results = |message: &Message| {
+        message
+            .content
+            .iter()
+            .any(|block| matches!(block, ContentBlock::ToolResult { .. }))
+    };
+    if !messages.last().is_some_and(has_results) {
+        return false;
+    }
+    let Some(instruction) = messages
+        .iter_mut()
+        .rev()
+        .find(|message| message.role == Role::User && !has_results(message))
+    else {
+        return false;
+    };
+    instruction.content.push(ContentBlock::Text {
+        text: super::AFTER_OBSERVATION.into(),
+    });
+    true
+}
+
 /// Reference a repeated observation only if its exact text and read arguments are still present.
 pub(crate) fn reference_duplicate_reads(messages: &mut [Message]) -> bool {
     let mut reads = std::collections::HashMap::new();

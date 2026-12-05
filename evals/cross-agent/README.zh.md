@@ -57,3 +57,18 @@ python3 evals/cross-agent/analyze.py cross-agent-results/<time>
 在进程环境中提供 `DEEPSEEK_API_KEY`，运行 `python3 evals/cross-agent/assistant_policy.py --out <新目录>` 可以对照 Jeeves 的两种工具策略。五题分别考查公开来源取证、写入记忆、查询任务、查询日程和按语义选读技能。两组使用同一二进制，每题各跑三次，每次使用新的 Runtime 状态。网页题访问公网，其余题检查实际读取或持久状态。结果记录模型请求、工具调用、模型端 token 和仅用于发现工具的轮数。
 
 复杂题组选用 `--tasks dispatch-replan,research-transfer-cutoff`。在相同模型凭据下运行 `python3 evals/cross-agent/revised_handover.py --binary target/debug/jeeves --out <新目录>`，可以检验进行中的助手交班更正。两种策略各跑三段独立的双轮对话，读取真实任务、日程和技能记录。测试端拒绝审批请求，每轮后检查受保护的记录、工作区和发件箱。另选新目录并加 `--restart-between-turns` 可单独测重启恢复。
+
+## 配对交班交付
+
+用 `cargo build --locked -p jeeves-cli` 构建并导出 `DEEPSEEK_API_KEY`。按顺序填写运行时每百万 token 的美元单价，依次为输入缓存命中、输入缓存未命中、输出。
+
+```sh
+python3 evals/cross-agent/handover_baseline.py --binary target/debug/jeeves --out cross-agent-results/handover-new --rates HIT MISS OUTPUT
+python3 evals/cross-agent/handover_baseline.py --analyze cross-agent-results/handover-new
+```
+
+默认做六对实验，每对复制同一组原始业务记录，交替两组的运行顺序。前置组一次收到经过核验的初版交班单和修订要求。全程组须先自行交付初版，再在同一主聊接收修订。两组均须在修订轮读取对应任务和日程，提交完全匹配的 JSON，封签允许沿用。每组每次执行上限均为 16 次模型请求、单次输出 2,048 token、全程 300 秒。终版交付允许修正初稿，另统计全部检查点均通过的次数，每轮结束后核验受保护状态。
+
+`protocol.json` 记录二进制、模型、价格与限额。`summary.json` 用全部尝试的模型费除以成功交付数，并记录首次失败的检查点，以及证据齐备后首次调用其他工具的位置。后者用于诊断额外开销。离线分析会核对修订轮的实际读取记录，并用原始请求轨迹复算用量。
+
+`post_evidence_tool_calls` 逐个统计模型收到全部所需凭据后提议的工具调用，包括重复读取和被审批拒绝的调用。最后一项凭据返回前发出的并行调用另计。运行 `python3 evals/cross-agent/evidence_gap.py --binary target/debug/jeeves --out <新目录>` 可单独验证证据不足的情况。三个真实模型用例分别提供部分信息、已过期的初稿和缺失的签发记录，同时检查读取凭据和最终答复。

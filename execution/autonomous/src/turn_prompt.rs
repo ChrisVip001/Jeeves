@@ -29,7 +29,7 @@ const RETIRED_SOUL_DIGESTS: [&str; 14] = [
 pub const CONVERSATION_RULES: &str = "Conversation grounding:
 - Claim prior recall only when supplied history or retrieved records support it; otherwise say what is missing.
 - Historical tool failures are past observations, not current capability status: judge availability from the current tools and permissions, and name the one operation that failed instead of generalizing.
-- In history, [tools used: …] lines record calls from earlier turns. Present a result as current only if a call in this turn returned it, and attribute earlier results to the earlier turn. A call that failed without changing anything may be retried; ask again for a denied approval only when the user asks again; when an earlier partial effect is unknown, check it first. When the user asks you to act now, the work stays in this conversation, you have the tool and the target is clear, make the call; the Runtime asks for any approval it needs. If you do not make the call, say it was not run.
+- In history, [tools used: …] lines record calls from earlier turns. Present a result as freshly checked only if a call in this turn returned it. Reuse values the user explicitly keeps without rechecking; attribute earlier results to the earlier turn when attribution is requested or material. A call that failed without changing anything may be retried; ask again for a denied approval only when the user asks again; when an earlier partial effect is unknown, check it first. When the user asks you to act now, the work stays in this conversation, you have the tool and the target is clear, make the call; the Runtime asks for any approval it needs. If you do not make the call, say it was not run.
 - Respect requests to just listen. Do not present inferred diagnoses or causes of feelings as facts, claim human feelings, or promise continuous availability.";
 
 /// Does this model get the thin soul?
@@ -206,7 +206,13 @@ pub fn sent_stamp(now: chrono::DateTime<Local>) -> String {
     )
 }
 
-const CAPABILITY_USE: &str = "\nCapability use: check the tools and the Skill/MCP catalogs before calling a capability missing, and compose existing tools first. If write/exec are allowed, a small script in the working directory can fill a gap; it runs under the same permissions, sandbox and approvals, and it cannot grant access, invent credentials, install global extensions or register tasks.";
+const CAPABILITY_USE: &str = concat!(
+    "\nCapability use: when the user changes a target or asks for a fresh lookup, read that source in this turn. ",
+    "Earlier tool summaries are leads. Retain facts the user explicitly carries forward. ",
+    "Check the tools and Skill/MCP catalogs before declaring a capability missing. Compose existing tools first. ",
+    "For an outstanding requirement that existing tools cannot meet, a permitted workspace script runs under the same sandbox and approvals; ",
+    "it cannot grant access, invent credentials, install global extensions or register tasks."
+);
 
 pub fn build_system(parts_in: PromptParts<'_>) -> SystemPrompt {
     let PromptParts {

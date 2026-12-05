@@ -15,7 +15,7 @@ fn tools_with_memory() -> jeeves_tools::ToolRegistry {
 }
 use serde_json::json;
 
-use crate::{LoopEvent, Turn, run};
+use crate::{AFTER_OBSERVATION, LoopEvent, Turn, run};
 
 async fn ctx() -> jeeves_tools::ToolCtx {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -328,6 +328,23 @@ async fn tool_call_round_trip_feeds_result_back() {
     );
 
     let second = mock.received.lock().unwrap()[1].clone();
+    assert_eq!(second.system.as_deref(), Some("You are Jeeves"));
+    assert!(
+        second
+            .messages
+            .iter()
+            .any(|m| m.text().contains(AFTER_OBSERVATION))
+    );
+    assert!(
+        !result
+            .messages
+            .iter()
+            .any(|m| m.text().contains(AFTER_OBSERVATION))
+    );
+    assert!(
+        !second.tools.is_empty(),
+        "a missing fact must still be retrievable"
+    );
     let has_tool_result = second.messages.iter().any(|m| {
         m.content
             .iter()

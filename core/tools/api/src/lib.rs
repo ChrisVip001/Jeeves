@@ -166,11 +166,8 @@ const CORE_TOOLS: &[&str] = &[
     names::DELEGATE_TASK,
     "edit",
     "find_tools",
-    "glob",
-    "grep",
     "job",
     "read_file",
-    "run_command",
     "write_file",
 ];
 

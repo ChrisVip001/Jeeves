@@ -319,6 +319,12 @@ If you were writing a large file or command, split the work into smaller pieces.
 /// Stands in for a cut-off reply that kept no text, so the transcript stays well formed.
 const CUT_OFF_PLACEHOLDER: &str = "(This reply was cut off by the output limit.)";
 
+const AFTER_OBSERVATION: &str = "\n\n[Runtime evidence check] What is still missing for the current request? \
+Read a named source directly. Use its exact values and copy forward facts the user explicitly kept. \
+When the requested facts, actions and checks are supported, deliver now in the exact requested format, including when reporting missing data. \
+Only open another source for a specific missing fact, conflict or requested independent check. \
+When the source is known, a broad search cannot replace reading that source. Complete any pending actions.";
+
 /// Sent once per turn after the model ended its turn with no text and no tool call (a bare
 /// thinking block, or nothing after a tool round), so the person is not left with an empty reply.
 const ANSWER_AFTER_EMPTY: &str = "(Your last reply contained no visible text and no tool call, so the user saw nothing.) \
@@ -648,6 +654,8 @@ async fn run_inner(
             serde_json::to_string(&revisions).expect("strings serialize")
         )));
         let mut request_messages = messages.clone();
+        let after_observation =
+            !finalizing && projection::review_observations(&mut request_messages);
         let trim = budget::trim_tool_results(
             &mut request_messages,
             Some(&turn.operations.spill_dir),
@@ -669,8 +677,11 @@ async fn run_inner(
         let projected_writes = !finalizing
             && tried_write_refs
             && written_files.project(&mut request_messages, turn.operations.gateway.as_ref());
-        let mut projected =
-            projected_writes || trim.trimmed > 0 || revision_message.is_some() || finalizing;
+        let mut projected = projected_writes
+            || trim.trimmed > 0
+            || revision_message.is_some()
+            || finalizing
+            || after_observation;
         if let Some(compacted) = over_budget
             .filter(|limit| !projected_writes || token_cache.messages(&request_messages) > *limit)
             .and_then(|limit| projection::compact(&request_messages, active_from, limit))

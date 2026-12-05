@@ -156,6 +156,8 @@ Per iteration, in order:
 
 Independent reads run concurrently. The client can receive each result as soon as it is recorded. The model receives results in proposal order. Writes, commands and delegation each run exclusively. An uncertain external effect stops the loop with `StopReason::UncertainEffect` at a durable checkpoint for reconciliation.
 
+After a tool result, the next ordinary model request asks which user requirement still needs evidence or action. The model can deliver immediately, retrieve a missing fact, resolve conflicting sources, or complete a required check. A changed target calls for a fresh read. The Runtime adds a labeled reminder to its model-facing copy of the latest instruction and counts it toward the token budget. The stored conversation and tool receipts retain their original text. Existing approval, verification and budget checks still govern the turn.
+
 ## 3.13 Interruption
 
 `Interrupt` is an atomic flag plus a `Notify` (no `CancellationToken`; one flag does not justify a dependency). `wait()` registers `notified()` before re-checking the flag, which closes the lost-wakeup race.

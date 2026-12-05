@@ -83,7 +83,11 @@ async fn default_discovery_works_with_and_without_a_workspace_and_keeps_write_ap
     let output = cwd.join("report.txt");
     let model = Arc::new(Mock::new(vec![
         Mock::text("Ready"),
-        Mock::tool_use("discover", "find_tools", json!({"query":"memory"})),
+        Mock::tool_use(
+            "discover",
+            "find_tools",
+            json!({"query":"memory, glob, grep"}),
+        ),
         Mock::tool_use(
             "write",
             "write_file",
@@ -156,14 +160,14 @@ async fn default_discovery_works_with_and_without_a_workspace_and_keeps_write_ap
             "apply_patch",
             "edit",
             "find_tools",
-            "glob",
-            "grep",
             "read_file",
             "read_page",
             "write_file"
         ]
     );
-    assert!(discovered.tools.iter().any(|tool| tool.name == "memory"));
+    for name in ["memory", "glob", "grep"] {
+        assert!(discovered.tools.iter().any(|tool| tool.name == name));
+    }
     assert!(
         !discovered
             .tools
