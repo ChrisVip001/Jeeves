@@ -45,29 +45,40 @@ impl Completions {
         Ok(())
     }
     pub async fn latest_delivery(&self, task_id: &str) -> Result<Option<DeliveryRow>> {
-        Ok(sqlx::query_as(&format!("SELECT {RECEIPT_APPROVALS} AS approval_decisions, {RECEIPT_STATUS} AS status,
-                           summary, run_id, created_at AS at FROM task_completions c
-                           WHERE task_id=? AND status IN ('done','produced_unverified','failed','cancelled')
-                           ORDER BY id DESC LIMIT 1"))
-            .bind(task_id).fetch_optional(&self.pool).await?)
+        Ok(self.query_deliveries("", task_id, None, 1).await?.pop())
     }
     pub async fn delivery_for_run(
         &self,
         task_id: &str,
         run_id: &str,
     ) -> Result<Option<DeliveryRow>> {
-        Ok(sqlx::query_as(&format!("SELECT {RECEIPT_APPROVALS} AS approval_decisions, {RECEIPT_STATUS} AS status,
-                           summary, run_id, created_at AS at FROM task_completions c
-                           WHERE task_id=? AND run_id=? AND status IN ('done','produced_unverified','failed','cancelled')
-                           ORDER BY id DESC LIMIT 1"))
-            .bind(task_id).bind(run_id).fetch_optional(&self.pool).await?)
+        Ok(self
+            .query_deliveries("AND run_id=? ", task_id, Some(run_id), 1)
+            .await?
+            .pop())
     }
     pub async fn deliveries(&self, task_id: &str, limit: i64) -> Result<Vec<DeliveryRow>> {
-        Ok(sqlx::query_as(&format!("SELECT {RECEIPT_APPROVALS} AS approval_decisions, {RECEIPT_STATUS} AS status,
-                           summary, run_id, created_at AS at FROM task_completions c
-                           WHERE task_id=? AND run_id IS NOT NULL AND status IN ('done','produced_unverified','failed','cancelled')
-                           ORDER BY id DESC LIMIT ?"))
-            .bind(task_id).bind(limit).fetch_all(&self.pool).await?)
+        self.query_deliveries("AND run_id IS NOT NULL ", task_id, None, limit)
+            .await
+    }
+    async fn query_deliveries(
+        &self,
+        extra_where: &str,
+        task_id: &str,
+        run_id: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<DeliveryRow>> {
+        let sql = format!(
+            "SELECT {RECEIPT_APPROVALS} AS approval_decisions, {RECEIPT_STATUS} AS status,
+             summary, run_id, created_at AS at FROM task_completions c
+             WHERE task_id=? {extra_where}AND status IN ('done','produced_unverified','failed','cancelled')
+             ORDER BY id DESC LIMIT ?"
+        );
+        let mut query = sqlx::query_as(&sql).bind(task_id);
+        if let Some(run_id) = run_id {
+            query = query.bind(run_id);
+        }
+        Ok(query.bind(limit).fetch_all(&self.pool).await?)
     }
     pub async fn pending(&self) -> Result<Vec<CompletionRow>> {
         Ok(sqlx::query_as("SELECT id,task_id,session_id,title,is_goal,status,reason,notify_target FROM task_completions WHERE notify_requested=1 AND enqueued_at IS NULL ORDER BY id LIMIT 100")

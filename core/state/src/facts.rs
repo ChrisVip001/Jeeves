@@ -3,7 +3,40 @@
 use anyhow::Result;
 use sqlx::sqlite::SqlitePool;
 
-use crate::fts::{cjk_terms, like_pattern, like_terms, term_filter, term_score, to_match_expr};
+use crate::fts::{SearchSpec, search_fts};
+
+pub(crate) fn canonical_source_refs(
+    source_refs: &[String],
+    label: &str,
+    require_nonempty: bool,
+) -> Result<(Vec<String>, String, String)> {
+    anyhow::ensure!(
+        (!require_nonempty || !source_refs.is_empty()) && source_refs.len() <= 4096,
+        "Invalid {label} extraction context"
+    );
+    let mut refs = source_refs.to_vec();
+    refs.sort();
+    refs.dedup();
+    anyhow::ensure!(
+        refs.iter()
+            .all(|value| !value.is_empty() && value.len() <= 256),
+        "Invalid {label} source reference"
+    );
+    let refs_json = serde_json::to_string(&refs)?;
+    let digest = crate::ledger::digest_of(refs_json.as_bytes());
+    Ok((refs, refs_json, digest))
+}
+
+const FACT_SEARCH: SearchSpec<'_> = SearchSpec {
+    cols: "id, subject, content, source, kind, created_at",
+    fts_cols: "r.id, r.subject, r.content, r.source, r.kind, r.created_at",
+    table: "scoped_active_facts",
+    fts_table: "facts_fts",
+    cjk_cols: &["subject", "content"],
+    cjk_order: "id DESC",
+    like_where: "subject LIKE ? OR content LIKE ?",
+    like_order: "id DESC",
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct FactRow {
@@ -202,64 +235,7 @@ impl Facts {
     ///
     /// An empty query (all punctuation) returns empty results, not errors — the retrieval gate's fail-open depends on it.
     pub async fn search(&self, query: &str, top_k: u32) -> Result<Vec<FactRow>> {
-        if let Some(terms) = cjk_terms(query) {
-            return self.search_terms(&terms, top_k).await;
-        }
-        if let Some(expr) = to_match_expr(query) {
-            let hits = sqlx::query_as::<_, FactRow>(
-                "SELECT f.id, f.subject, f.content, f.source, f.kind, f.created_at
-                 FROM facts_fts
-                 JOIN scoped_active_facts f ON f.id = facts_fts.rowid
-                 WHERE facts_fts MATCH ?
-                 ORDER BY bm25(facts_fts)
-                 LIMIT ?",
-            )
-            .bind(expr)
-            .bind(top_k as i64)
-            .fetch_all(&self.pool)
-            .await?;
-            if !hits.is_empty() {
-                return Ok(hits);
-            }
-        }
-
-        let Some(pattern) = like_pattern(query) else {
-            return Ok(Vec::new());
-        };
-        sqlx::query_as::<_, FactRow>(
-            "SELECT id, subject, content, source, kind, created_at
-             FROM scoped_active_facts
-             WHERE subject LIKE ? OR content LIKE ?
-             ORDER BY id DESC
-             LIMIT ?",
-        )
-        .bind(&pattern)
-        .bind(&pattern)
-        .bind(top_k as i64)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(Into::into)
-    }
-
-    /// A CJK query: rows containing any term, ranked by how many distinct terms they contain
-    /// (newest first on a tie). Ranking happens in SQL over every row, so a crowd of newer
-    /// partial matches cannot push the best one out of a candidate window.
-    async fn search_terms(&self, terms: &[String], top_k: u32) -> Result<Vec<FactRow>> {
-        if terms.is_empty() {
-            return Ok(Vec::new());
-        }
-        let sql = format!(
-            "SELECT id, subject, content, source, kind, created_at FROM scoped_active_facts WHERE {}
-             ORDER BY {} DESC, id DESC LIMIT ?",
-            term_filter(&["subject", "content"], terms.len()),
-            term_score(&["subject", "content"], terms.len())
-        );
-        let mut query = sqlx::query_as::<_, FactRow>(&sql);
-        let patterns = like_terms(2, terms);
-        for pattern in patterns.iter().chain(&patterns) {
-            query = query.bind(pattern.clone());
-        }
-        Ok(query.bind(top_k as i64).fetch_all(&self.pool).await?)
+        search_fts(&self.pool, &FACT_SEARCH, query, top_k).await
     }
 
     pub async fn recent(&self, limit: u32, offset: u32) -> Result<Vec<FactRow>> {

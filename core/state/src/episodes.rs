@@ -3,7 +3,18 @@
 use anyhow::Result;
 use sqlx::sqlite::SqlitePool;
 
-use crate::fts::{cjk_terms, like_pattern, like_terms, term_filter, term_score, to_match_expr};
+use crate::fts::{SearchSpec, search_fts};
+
+const EPISODE_SEARCH: SearchSpec<'_> = SearchSpec {
+    cols: "id, happened_at, summary, created_at",
+    fts_cols: "r.id, r.happened_at, r.summary, r.created_at",
+    table: "scoped_episodes",
+    fts_table: "episodes_fts",
+    cjk_cols: &["summary"],
+    cjk_order: "happened_at DESC, id DESC",
+    like_where: "summary LIKE ? OR happened_at LIKE ?",
+    like_order: "happened_at DESC, id DESC",
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct EpisodeRow {
@@ -35,21 +46,8 @@ impl Episodes {
         summary: &str,
         source_refs: &[String],
     ) -> Result<bool> {
-        anyhow::ensure!(
-            !source_refs.is_empty() && source_refs.len() <= 4096,
-            "Invalid episode extraction context"
-        );
-        anyhow::ensure!(
-            source_refs
-                .iter()
-                .all(|value| !value.is_empty() && value.len() <= 256),
-            "Invalid episode source reference"
-        );
-        let mut refs = source_refs.to_vec();
-        refs.sort();
-        refs.dedup();
-        let refs_json = serde_json::to_string(&refs)?;
-        let digest = crate::ledger::digest_of(refs_json.as_bytes());
+        let (_, refs_json, digest) =
+            crate::facts::canonical_source_refs(source_refs, "episode", true)?;
         let mut tx = self.pool.begin().await?;
         let inserted = sqlx::query("INSERT INTO memory_episode_contexts(context_digest,source_refs_json) VALUES((SELECT name FROM memory_layer)||':'||?,?) ON CONFLICT DO NOTHING")
             .bind(&digest).bind(refs_json).execute(&mut *tx).await?.rows_affected();
@@ -78,57 +76,7 @@ impl Episodes {
 
     /// Same as `Facts::search`: FTS5 (trigram) first, fall back to LIKE on no hits.
     pub async fn search(&self, query: &str, top_k: u32) -> Result<Vec<EpisodeRow>> {
-        if let Some(terms) = cjk_terms(query) {
-            if terms.is_empty() {
-                return Ok(Vec::new());
-            }
-            let sql = format!(
-                "SELECT id, happened_at, summary, created_at FROM scoped_episodes WHERE {}
-                 ORDER BY {} DESC, happened_at DESC, id DESC LIMIT ?",
-                term_filter(&["summary"], terms.len()),
-                term_score(&["summary"], terms.len())
-            );
-            let mut rows = sqlx::query_as::<_, EpisodeRow>(&sql);
-            let patterns = like_terms(1, &terms);
-            for pattern in patterns.iter().chain(&patterns) {
-                rows = rows.bind(pattern.clone());
-            }
-            return Ok(rows.bind(top_k as i64).fetch_all(&self.pool).await?);
-        }
-        if let Some(expr) = to_match_expr(query) {
-            let hits = sqlx::query_as::<_, EpisodeRow>(
-                "SELECT e.id, e.happened_at, e.summary, e.created_at
-                 FROM episodes_fts
-                 JOIN scoped_episodes e ON e.id = episodes_fts.rowid
-                 WHERE episodes_fts MATCH ?
-                 ORDER BY bm25(episodes_fts)
-                 LIMIT ?",
-            )
-            .bind(expr)
-            .bind(top_k as i64)
-            .fetch_all(&self.pool)
-            .await?;
-            if !hits.is_empty() {
-                return Ok(hits);
-            }
-        }
-
-        let Some(pattern) = like_pattern(query) else {
-            return Ok(Vec::new());
-        };
-        sqlx::query_as::<_, EpisodeRow>(
-            "SELECT id, happened_at, summary, created_at
-             FROM scoped_episodes
-             WHERE summary LIKE ? OR happened_at LIKE ?
-             ORDER BY happened_at DESC, id DESC
-             LIMIT ?",
-        )
-        .bind(&pattern)
-        .bind(&pattern)
-        .bind(top_k as i64)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(Into::into)
+        search_fts(&self.pool, &EPISODE_SEARCH, query, top_k).await
     }
 
     /// Most recent events, ignoring the query — powers "what did we talk about last time".

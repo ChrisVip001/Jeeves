@@ -212,24 +212,28 @@ impl Tasks {
 
     /// Newest first — the dashboard's task panel.
     pub async fn list(&self, limit: i64) -> Result<Vec<TaskRow>> {
-        Ok(sqlx::query_as::<_, TaskRow>(&format!(
-            "SELECT {COLS} FROM agent_tasks ORDER BY created_at DESC, rowid DESC LIMIT ?"
-        ))
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?)
+        self.list_filtered(None, limit).await
     }
 
     /// The newest tasks owned by one conversation, even when other sessions are busy.
     pub async fn list_for_session(&self, session_id: &str, limit: i64) -> Result<Vec<TaskRow>> {
-        Ok(sqlx::query_as::<_, TaskRow>(&format!(
-            "SELECT {COLS} FROM agent_tasks WHERE session_id = ?
-             ORDER BY created_at DESC, rowid DESC LIMIT ?"
-        ))
-        .bind(session_id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?)
+        self.list_filtered(Some(session_id), limit).await
+    }
+
+    async fn list_filtered(&self, session_id: Option<&str>, limit: i64) -> Result<Vec<TaskRow>> {
+        let filter = if session_id.is_some() {
+            "WHERE session_id = ? "
+        } else {
+            ""
+        };
+        let sql = format!(
+            "SELECT {COLS} FROM agent_tasks {filter}ORDER BY created_at DESC, rowid DESC LIMIT ?"
+        );
+        let mut query = sqlx::query_as::<_, TaskRow>(&sql);
+        if let Some(session_id) = session_id {
+            query = query.bind(session_id);
+        }
+        Ok(query.bind(limit).fetch_all(&self.pool).await?)
     }
 
     pub async fn page(&self, cursor: Option<&str>, limit: i64) -> Result<Vec<TaskRow>> {
@@ -444,18 +448,7 @@ impl Tasks {
             sqlx::query("UPDATE turn_checkpoints SET status='abandoned',updated_at=datetime('now')
                 WHERE (run_id IN (SELECT id FROM task_runs WHERE task_id=?1) OR (run_id IS NULL AND turn_id=(SELECT current_turn_id FROM agent_tasks WHERE id=?1))) AND status IN ('open','suspended','waiting_input','waiting_jobs')")
                 .bind(id).execute(&mut **tx).await?;
-            sqlx::query(
-                "UPDATE task_job_waits SET state='cancelled' WHERE task_id=? AND state='waiting'",
-            )
-            .bind(id)
-            .execute(&mut **tx)
-            .await?;
-            sqlx::query(
-                "UPDATE task_input_waits SET state='cancelled' WHERE task_id=? AND state='waiting'",
-            )
-            .bind(id)
-            .execute(&mut **tx)
-            .await?;
+            crate::waits::cancel_task_waits_on(tx, id).await?;
             sqlx::query("DELETE FROM task_pause_fences WHERE task_id=?")
                 .bind(id)
                 .execute(&mut **tx)
@@ -524,18 +517,7 @@ impl Tasks {
         let changed=sqlx::query("UPDATE agent_tasks SET status='suspended',suspend_reason=?,last_stop_reason=?,updated_at=datetime('now') WHERE id=? AND status IN ('pending','running','suspended','needs_attention')")
             .bind(reason).bind(reason).bind(id).execute(&mut *tx).await?.rows_affected();
         anyhow::ensure!(changed == 1, "Task has ended or is unavailable for pause");
-        sqlx::query(
-            "UPDATE task_job_waits SET state='cancelled' WHERE task_id=? AND state='waiting'",
-        )
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "UPDATE task_input_waits SET state='cancelled' WHERE task_id=? AND state='waiting'",
-        )
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+        crate::waits::cancel_task_waits_on(&mut tx, id).await?;
         sqlx::query("UPDATE turn_checkpoints SET status='suspended',updated_at=datetime('now') WHERE status IN ('open','suspended','waiting_jobs','waiting_input') AND (run_id=(SELECT id FROM task_runs WHERE task_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1) OR (run_id IS NULL AND turn_id=(SELECT current_turn_id FROM agent_tasks WHERE id=?)))")
             .bind(id).bind(id).execute(&mut *tx).await?;
         tx.commit().await?;

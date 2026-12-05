@@ -124,6 +124,80 @@ pub fn like_terms(columns: usize, terms: &[String]) -> Vec<String> {
         .collect()
 }
 
+pub(crate) struct SearchSpec<'a> {
+    pub cols: &'a str,
+    pub fts_cols: &'a str,
+    pub table: &'a str,
+    pub fts_table: &'a str,
+    pub cjk_cols: &'a [&'a str],
+    pub cjk_order: &'a str,
+    pub like_where: &'a str,
+    pub like_order: &'a str,
+}
+
+/// Shared three-tier search: CJK bigram ranking, FTS5 trigram `MATCH`, then `LIKE` fallback.
+pub(crate) async fn search_fts<T>(
+    pool: &sqlx::SqlitePool,
+    spec: &SearchSpec<'_>,
+    query: &str,
+    top_k: u32,
+) -> anyhow::Result<Vec<T>>
+where
+    T: for<'r> sqlx::FromRow<'r, sqlx::sqlite::SqliteRow> + Send + Unpin,
+{
+    if let Some(terms) = cjk_terms(query) {
+        if terms.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT {} FROM {} WHERE {} ORDER BY {} DESC, {} LIMIT ?",
+            spec.cols,
+            spec.table,
+            term_filter(spec.cjk_cols, terms.len()),
+            term_score(spec.cjk_cols, terms.len()),
+            spec.cjk_order,
+        );
+        let mut q = sqlx::query_as::<_, T>(&sql);
+        let patterns = like_terms(spec.cjk_cols.len(), &terms);
+        for pattern in patterns.iter().chain(&patterns) {
+            q = q.bind(pattern.clone());
+        }
+        return Ok(q.bind(top_k as i64).fetch_all(pool).await?);
+    }
+    if let Some(expr) = to_match_expr(query) {
+        let sql = format!(
+            "SELECT {} FROM {} JOIN {} r ON r.id = {}.rowid WHERE {} MATCH ? ORDER BY bm25({}) LIMIT ?",
+            spec.fts_cols,
+            spec.fts_table,
+            spec.table,
+            spec.fts_table,
+            spec.fts_table,
+            spec.fts_table,
+        );
+        let hits = sqlx::query_as::<_, T>(&sql)
+            .bind(expr)
+            .bind(top_k as i64)
+            .fetch_all(pool)
+            .await?;
+        if !hits.is_empty() {
+            return Ok(hits);
+        }
+    }
+    let Some(pattern) = like_pattern(query) else {
+        return Ok(Vec::new());
+    };
+    let sql = format!(
+        "SELECT {} FROM {} WHERE {} ORDER BY {} LIMIT ?",
+        spec.cols, spec.table, spec.like_where, spec.like_order,
+    );
+    Ok(sqlx::query_as::<_, T>(&sql)
+        .bind(&pattern)
+        .bind(&pattern)
+        .bind(top_k as i64)
+        .fetch_all(pool)
+        .await?)
+}
+
 #[cfg(test)]
 mod fts_tests {
     use super::{like_pattern, to_match_expr};

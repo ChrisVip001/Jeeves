@@ -297,13 +297,8 @@ impl ExternalWaits {
             .bind(task_id).fetch_optional(&self.pool).await?)
     }
     pub async fn cancel(&self, task_id: &str) -> Result<()> {
-        sqlx::query(
-            "UPDATE task_input_waits SET state='cancelled' WHERE task_id=? AND state='waiting'",
-        )
-        .bind(task_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        let mut conn = self.pool.acquire().await?;
+        crate::waits::cancel_wait_on(&mut conn, "task_input_waits", task_id).await
     }
     pub async fn claim(&self, wait: &InputWait, messages_json: &str) -> Result<bool> {
         let mut tx = self.pool.begin().await?;

@@ -62,17 +62,7 @@ impl Artifacts {
 
     /// Newest first across the task's runs.
     pub async fn list(&self, task_id: &str, limit: i64) -> Result<Vec<ArtifactRow>> {
-        Ok(sqlx::query_as::<_, ArtifactRow>(
-            "SELECT id, task_id, NULLIF(run_id, '') AS run_id, path, bytes, written_text, at
-             FROM task_artifacts
-             WHERE task_id = ?
-             ORDER BY id DESC
-             LIMIT ?",
-        )
-        .bind(task_id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?)
+        self.list_filtered(task_id, None, limit).await
     }
 
     /// Artifacts recorded specifically for one execution run of a task, newest first.
@@ -82,17 +72,28 @@ impl Artifacts {
         run_id: &str,
         limit: i64,
     ) -> Result<Vec<ArtifactRow>> {
-        Ok(sqlx::query_as::<_, ArtifactRow>(
+        self.list_filtered(task_id, Some(run_id), limit).await
+    }
+
+    async fn list_filtered(
+        &self,
+        task_id: &str,
+        run_id: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<ArtifactRow>> {
+        let run_filter = if run_id.is_some() {
+            " AND run_id = ?"
+        } else {
+            ""
+        };
+        let sql = format!(
             "SELECT id, task_id, NULLIF(run_id, '') AS run_id, path, bytes, written_text, at
-             FROM task_artifacts
-             WHERE task_id = ? AND run_id = ?
-             ORDER BY id DESC
-             LIMIT ?",
-        )
-        .bind(task_id)
-        .bind(run_id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?)
+             FROM task_artifacts WHERE task_id = ?{run_filter} ORDER BY id DESC LIMIT ?"
+        );
+        let mut query = sqlx::query_as::<_, ArtifactRow>(&sql).bind(task_id);
+        if let Some(run_id) = run_id {
+            query = query.bind(run_id);
+        }
+        Ok(query.bind(limit).fetch_all(&self.pool).await?)
     }
 }

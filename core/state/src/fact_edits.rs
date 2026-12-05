@@ -72,21 +72,8 @@ pub(super) async fn add_observed(
     kind: &str,
     observation: Observation<'_>,
 ) -> Result<Option<(FactRow, bool)>> {
-    let source_refs = observation.refs;
-    anyhow::ensure!(
-        source_refs.len() <= 4096,
-        "Too many memory source references"
-    );
-    let mut refs = source_refs.to_vec();
-    refs.sort();
-    refs.dedup();
-    anyhow::ensure!(
-        refs.iter()
-            .all(|value| !value.is_empty() && value.len() <= 256),
-        "Invalid memory source reference"
-    );
-    let refs_json = serde_json::to_string(&refs)?;
-    let context = crate::ledger::digest_of(refs_json.as_bytes());
+    let (refs, refs_json, context) =
+        super::canonical_source_refs(observation.refs, "memory", false)?;
     let subject_key = key(subject, None);
     let fact_key = key(subject, Some(content));
     let mut tx = facts.pool.begin_with("BEGIN IMMEDIATE").await?;

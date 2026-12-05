@@ -75,13 +75,8 @@ impl JobWaits {
             .bind(task_id).fetch_optional(&self.pool).await?)
     }
     pub async fn cancel(&self, task_id: &str) -> Result<()> {
-        sqlx::query(
-            "UPDATE task_job_waits SET state = 'cancelled' WHERE task_id = ? AND state = 'waiting'",
-        )
-        .bind(task_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        let mut conn = self.pool.acquire().await?;
+        cancel_wait_on(&mut conn, "task_job_waits", task_id).await
     }
     /// Called after the session gate and task-control lock are held. A human pause/cancel
     /// changing the task state wins, and concurrent wake attempts can claim only once.
@@ -112,4 +107,23 @@ impl JobWaits {
         tx.commit().await?;
         Ok(true)
     }
+}
+
+pub(crate) async fn cancel_wait_on(
+    conn: &mut sqlx::SqliteConnection,
+    table: &str,
+    task_id: &str,
+) -> Result<()> {
+    let sql =
+        format!("UPDATE {table} SET state = 'cancelled' WHERE task_id = ? AND state = 'waiting'");
+    sqlx::query(&sql).bind(task_id).execute(conn).await?;
+    Ok(())
+}
+
+pub(crate) async fn cancel_task_waits_on(
+    conn: &mut sqlx::SqliteConnection,
+    task_id: &str,
+) -> Result<()> {
+    cancel_wait_on(conn, "task_job_waits", task_id).await?;
+    cancel_wait_on(conn, "task_input_waits", task_id).await
 }
