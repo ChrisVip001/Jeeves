@@ -1,4 +1,4 @@
-# 评测技能、MCP 与记忆
+# 评测 Harness、技能、MCP 与记忆
 
 [English](README.md)
 
@@ -6,10 +6,15 @@
 
 ## 评测内容
 
-7 个确定性任务检查模型实际收到的指令、项目边界、工具结果和持久化。真实模型的判断能力需要另行评测。
+16 个确定性任务检查真实请求内容、命令结果、独立检查和持久化。模型决策由本地脚本提供。真实决策能力需要另行评测。
 
 | 任务 | 检查内容 |
 |---|---|
+| `window_room` | 窗口充足时，第九次请求仍能看到第二条长回执的中段 |
+| `window_pressure` | 有压力时缩短早期回执，通过日志读回省略行，核对已保存的历史和回执数 |
+| `window_overflow` | 主动拒绝过长请求，核对缩短后的重试与命令执行次数，防止重复执行 |
+| `deliver_code`、`deliver_data`、`deliver_research`、`deliver_document`、`deliver_files` | 比较项目全部文件与预期产物，重启 CLI 后显式检查当前版本，确认再次修改会使结果失效 |
+| `missing_reply` | 写入文件后拒绝下一请求。重启 CLI 后检查文件，验证通过仍保留原始回复失败状态，不重放写入 |
 | `skills_injection_scope` | 信任项目 A 前只加载全局技能。执行 `agent-general trust .` 后，两类技能摘要都出现，超限尾部均未加载。项目 B 仍只看到全局技能 |
 | `skills_read_full_file` | 先核对受信项目的技能摘要已出现，再让模拟模型通过 `bash` 读取完整文件，确认下一次模型请求包含原先省略的标记 |
 | `mcp_discovery_call_error` | MCP 审计日志确认工具发现、参数错误和修正后的重试。模型能收到错误，并使用成功调用的结果作答 |
@@ -21,9 +26,9 @@
 ## 运行
 
 ```bash
-cargo build --locked -p agent-cli --bin agent-general --bin agent-personal
-python3 -B evals/capabilities/run.py                       # 运行全部离线任务
-python3 -B evals/capabilities/run.py --suite skills        # skills | mcp | memory | all
+just check-harness                                        # 构建两个程序并运行全部任务
+python3 -B evals/capabilities/run.py --suite harness       # 三项上下文、五项交付、一次回复丢失
+python3 -B evals/capabilities/run.py --suite skills        # skills | mcp | memory | harness | all
 python3 -B evals/capabilities/run.py --out "$(mktemp -d)"
 ```
 
@@ -39,6 +44,6 @@ python3 -B evals/capabilities/run.py --live-home /path/to/JEEVES_HOME
 
 ## 当前实现边界
 
-- [指令加载](../../hosts/local/src/general/instructions.rs)从每个全局 `skills/*/SKILL.md` 读取最多 1,500 个字符，从受信项目 `.agents/skills/` 或 `.jeeves/skills/` 下的每个技能读取最多 600 个字符。脚本只信任用于技能评测的临时项目。目录信任控制指令加载，Shell 仍按本机用户权限执行。
-- 指令只列出配置好的 MCP 服务名。模型通过 `bash` 调用 `agent-general mcp tools` 和 `agent-general mcp call`。
+- [指令加载](../../hosts/local/src/general/instructions.rs)按名称排序，列出位置和最多 200 字符的描述。检查 `SKILL.md` 开头 8 KiB 的单行描述或标题。受信项目的 `.jeeves/skills`、`.agents/skills` 依次优先于同名全局技能。测试只信任自己的临时项目。
+- 原生模式列出已配置的 MCP 服务。模型通过 `bash` 调用 `agent-general mcp tools` 和 `agent-general mcp call`。原生 Shell 权限与项目信任分别管理。隔离模式见[本地运行](../../docs/local-execution.zh.md)。
 - General 管理会话历史、压缩、恢复和上下文编辑。Personal 独立管理持久化偏好。

@@ -5,7 +5,7 @@
 想边对话边核对改动，可以用桌面端或浏览器。习惯键盘操作可以用终端界面。写脚本用 `-p`，接入编辑器用 `acp`。只要使用相同的 `JEEVES_HOME`，这些入口就能访问同一份 General 会话和设置。
 
 > [!WARNING]
-> General 可以用你的账号权限运行 `/bin/bash -c`、访问网络、修改所选文件夹以外的文件。**没有内置沙箱，也没有逐条命令审批。** 请在容器或虚拟机中处理不可信项目。模型服务商会收到你的请求、相关历史、附件和命令输出。
+> 默认的原生 Shell 以你的账号权限运行 `/bin/bash -c`，可以访问网络及所选目录以外的文件，命令无需逐条审批。macOS 还可限制会话命令。请在容器或虚拟机中处理不可信项目。模型服务商会收到你的请求、相关历史、附件和命令输出。
 
 ## 第一次运行
 
@@ -162,12 +162,35 @@ npm --prefix clients/desktop run bundle:cli
 
 ### 上下文和用量
 
-General 只向模型提供一个工具 `bash`。模型可以在同一次回复里发起多条命令，宿主按顺序执行。每条命令默认超时为 120 秒。[宿主](../hosts/local/src/general_env.rs)接受 1 到 86,400 秒之间的 `timeout_s` 参数，输出较大时会返回预览。[发送给模型的上下文](../context/src/lib.rs)会完整保留最近六组工具结果，更早且超过 1,600 字符的输出可以缩为首尾两段。完整命令日志仍保留在磁盘上。向 DeepSeek 发送带工具的请求时，会回传保留的助手消息中的推理状态。
+General 只向模型提供 `bash`。一次回复可包含多条命令，宿主按序执行。每条命令默认超时 120 秒。[宿主](../hosts/local/src/general_env.rs)接受 1 到 86,400 秒的 `timeout_s`，保留日志并对大段输出返回预览。窗口充足时，[请求视图](../context/src/lib.rs)保留这些回执。接近上限时，较早且带完整日志引用的长成功回执可缩为首尾各 800 字符。保留最近一组、错误和调用配对。向 DeepSeek 发送带工具的请求时，保留助手的原生推理状态。
 
 可以通过应用查看或编辑上下文，也可以用 `/context` 在 `$EDITOR` 中编辑。`/compact` 调用模型总结较早的历史，保留近期记录。当下一次输入接近模型窗口上限时，也可能触发自动压缩。高级设置包括 `compaction.enabled`、`threshold_tokens`、`keep_recent_tokens`，以及按 `provider/model` 配置的 `model_overrides`。
 
 用 `agent-general usage` 单独查看 General 用量。`agent-general stats --days 7 --by-model` 还会读取用户主目录下已有的本地 Codex 和 Claude Code 日志。对话、压缩和建议分项计算，重试和用量缺失是其中的子集。新复制的会话和分支从零开始计量。费用和上下文占比均为估算，需要核算成本时请对照服务商账单。
 
+### 选择命令权限
+
+新建会话时，可在工作台选择隔离 Shell，或在 macOS 运行下面的命令。替换 `DIR` 为现有的独立项目目录。原生模式是默认选项。恢复和分叉沿用会话原有模式。在恢复命令中传入 `--isolated` 会拒绝打开原生会话。
+
+```sh
+agent-general --isolated --cwd DIR -p "列出项目的测试入口" --json
+```
+
+隔离模式使用系统工具和临时主目录。会话命令不能联网，不能写工作区顶层 `.git`，可读本会话的命令日志。受信工作区内的项目说明和技能仍可用。停用全局技能与 MCP 清单、上级指令、生命周期钩子、交互终端和新建链接工作树。缺少系统支持时拒绝启动，不回退到原生。模型连接和用户主动发起的宿主操作仍按原权限运行。详见[安全说明](../SECURITY.zh.md)。
+
+### 核对一次交付
+
+正常结束时，`-p --json` 的结果含 `evidence`。如果写入后模型请求失败，请使用错误结果中的 `sessionId` 运行 `agent-general evidence ID`，核对最近一轮已记录的结果。随后检查通过也不会把失败的回复改记为已交付。`completed` 表示模型给出回答，`no_text` 表示执行后没有文字回复。两者沿用原来的退出码。先看命令失败数、未确认数和改动文件数。`files_changed: null` 意味着无法确定文件范围。命令退出码 0 仅说明命令成功。
+
+```sh
+agent-general sessions list --all
+agent-general evidence ID
+agent-general verify ID 'cargo test --locked'
+```
+
+将 `ID` 替换为会话编号，将示例检查替换为你信任且适合项目的命令。也可以在「改动」中输入检查。检查会真实执行，可能写入文件。它使用当前会话的命令权限，记录在本机，输出不会自动转发给模型。验证前后快照覆盖的文件需保持一致。`verify` 仅在 `passed` 时返回 0。`not_run` 表示尚未独立检查，`failed` 表示检查失败，`stale` 表示文件已变，`unknown` 表示需要核实。重新打开面板或运行 `evidence` 时会复核快照。检查结果仅覆盖选定命令和已跟踪的文件。
+
+工作台可预览当前文件，包括图片、Markdown、CSV 和 TSV。表格要求 UTF-8，最大 2 MB，最多显示 1,000 行和 100 列。查看历史差异时请区分当前文件与当时快照。队列依赖本机服务进程，重启前请保存待发内容。遇到中断提示，先核对已执行的命令和文件，再决定是否重置上下文或新建会话。请一起保留 `progress.json` 和 `progress.jsonl`。
 ## 管理本机服务
 
 `agent-general web` 监听 `127.0.0.1`，并打印一个带本次启动令牌的私密地址。用 `--port N` 指定端口，`--no-open` 关闭自动打开浏览器，`--json` 输出便于程序读取的启动信息。请像保护密码一样保护这个地址。不要公开链接、通过隧道转发端口，或让启动 JSON 出现在共享 CI 日志中。
@@ -183,9 +206,9 @@ General 只向模型提供一个工具 `bash`。模型可以在同一次回复�
 
 ### 项目上下文和自动化
 
-默认不加载未经信任的项目上下文。用 `agent-general trust DIR` 启用项目说明、技能和自定义命令，或用 `agent-general trust --deny DIR` 关闭。系统沿实际路径向上查找，最近的一项明确决定生效。`$JEEVES_HOME/skills/<name>/SKILL.md` 下的全局技能仍然可用。信任设置只控制上下文加载。
+默认不加载未经信任的项目上下文。用 `agent-general trust DIR` 启用项目说明、技能和自定义命令，或用 `agent-general trust --deny DIR` 关闭。系统沿实际路径向上查找，最近的一项明确决定生效。目录信任只控制上下文加载。受信项目同名技能优先级为 `.jeeves/skills`、`.agents/skills`、`$JEEVES_HOME/skills`，最后一项仅在原生模式可用。读取各自 `<name>/SKILL.md` 的开头 8 KiB，提取最多 200 字符的单行 `description` 或一级标题，正文按需读取。
 
-启用自动化前请检查每条命令。`on_session_start`、`pre_bash`、`post_bash` 和 `post_turn` 钩子都在本机执行。`pre_bash` 失败会阻止工具命令运行。每个项目可以在 `project_scripts` 中保存最多 30 条单行命令。链接工作树共用这批脚本，创建时会自动执行标为 `setup` 的条目。请按本机可执行程序的权限要求审查 MCP 服务。用 `agent-general mcp list`、`agent-general mcp tools NAME` 和 `agent-general mcp call NAME TOOL JSON` 可以从命令行查看或调用它们。
+以下操作适用于原生模式。启用自动化前请检查每条命令。`on_session_start`、`pre_bash`、`post_bash` 和 `post_turn` 钩子都在本机执行。`pre_bash` 失败会阻止工具命令运行。每个项目可以在 `project_scripts` 中保存最多 30 条单行命令。链接工作树共用这批脚本，创建时会自动执行标为 `setup` 的条目。请按本机可执行程序的权限要求审查 MCP 服务。用 `agent-general mcp list`、`agent-general mcp tools NAME` 和 `agent-general mcp call NAME TOOL JSON` 可以从命令行查看或调用它们。
 
 ### 本机接口速查
 
@@ -193,9 +216,10 @@ General 只向模型提供一个工具 `bash`。模型可以在同一次回复�
 
 | 功能 | 相关接口和行为 |
 | --- | --- |
-| 会话 | `POST /api/sessions` 支持创建私有工作区 `workspace: true` 或链接工作树 `worktree: {branch, base}`，后者需指定项目目录 `cwd`。工作树位于 `$JEEVES_HOME/worktrees/` 下。 |
+| 会话 | `POST /api/sessions` 可指定 `cwd` 或 `workspace: true`。`shell` 可为 `native`（默认）或 `isolated`。原生模式还可传入项目 `cwd` 和 `worktree: {branch, base}`，在 `$JEEVES_HOME/worktrees/` 下创建链接工作树。 |
 | 事件流 | `GET /api/sessions/<id>/events` 发送含初始状态的 `hello` 和实时 SSE 事件。`Last-Event-ID` 用于请求重放缓冲事件。通过 `queue_changed.queued_messages` 读取待发送消息。向 `unqueue` 同时提交 `text` 与 `mode`，区分本轮补充 `steer` 和下一轮请求 `queue`。 |
 | 上下文和审查 | 在 `/api/sessions/<id>/` 下使用 `context`（`?raw=1` 和 `replace_state` 处理原始状态）、`changes`、`rewind-preview`、`rewind`、`undo`、`put-back`、`revert-files`、`branch` 和 `fork`。 |
+| 检查 | 先读取 `GET /api/sessions/<id>/changes` 返回的 `revision`，再向同会话的 `verify` 发送 `POST` 和 `{"revision":"…","command":"…"}`。缺少快照、版本不符或存在未核实影响时拒绝执行。 |
 | 文件和终端 | `GET /api/workbench/files?session=ID&path=DIR` 最多列出 2,000 项。会话接口包括 `csv`、`file-preview` 和 `terminal/history`。`/api/workbench/terminal` 管理交互式终端。 |
 | Git | `/api/workbench/git`、`git-summary`、`git-diff` 和 `git-commit` 涵盖状态、历史、差异、暂存、提交、远程仓库、储藏和工作树。[Git 处理逻辑](../clients/cli/src/general_web/git.rs)会校验分支名和预期推送目标。 |
 | 扩展 | `GET /api/mcp/<name>/tools` 列出工具。`POST /api/mcp/<name>/call` 接受 `tool` 和 `arguments`。 |
@@ -208,6 +232,7 @@ General 只向模型提供一个工具 `bash`。模型可以在同一次回复�
 | `just rehearse` | 脚本模型驱动的内核示例。 |
 | `just check` | 工作区测试、格式、Clippy、架构、链接和桌面静态检查。 |
 | `just smoke-native` | 本机 Shell 输出预览、超时、取消、凭据过滤和日志故障。 |
+| `just check-harness` | 检查上下文、回放、五类文件交付、技能、MCP 和记忆，使用本机模拟服务。 |
 | `just check-ui` | 使用临时配置、本地模拟模型和身份服务进行浏览器及登录回归。需要 Node 可以加载 Playwright，并已安装配套 Chromium。 |
 
 浏览器测试覆盖 320 到 1440 像素宽的中英文布局、长模型 ID、公式、改动抽屉和排队草稿，还会检查任务中断、撤销及模拟的 ChatGPT、Copilot、Vertex 登录流程。真实账号授权和费用需要单独验证。详见[本地演练](rehearsal.zh.md)与[六题回归报告](../evals/cross-agent/studies/reliability/README.zh.md)中的测试范围。

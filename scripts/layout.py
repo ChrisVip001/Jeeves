@@ -5,7 +5,7 @@ PRODUCTION = {
     "agent-context": ("agent-kernel",),
     "agent-protocol": (),
     "agent-models": ("agent-kernel",),
-    "agent-digital": ("agent-kernel", "agent-context", "agent-protocol"),
+    "agent-digital": (),
     "agent-physical": ("agent-kernel", "agent-runtime"),
     "agent-runtime": ("agent-kernel", "agent-protocol"),
     "agent-general": ("agent-kernel", "agent-protocol", "agent-runtime"),
@@ -17,6 +17,6 @@ PRODUCTION = {
 }
 
 TEST_ONLY = {
-    "agent-cli": ("agent-personal", "agent-digital", "agent-kernel"),
+    "agent-cli": ("agent-personal", "agent-kernel"),
     "agent-local": ("agent-device", "agent-physical"),
 }

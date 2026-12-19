@@ -44,6 +44,7 @@ Run commands from the repository root. Start with the row closest to your change
 | --- | --- | --- |
 | Documentation | `just check-docs` | Relative links and matching heading levels in paired English and Chinese guides |
 | A Rust crate | `cargo test --locked -p agent-kernel` | Tests for that package. Substitute the package you changed. |
+| Request history and delivery | `just check-harness` | Local fixture requests, receipt replay, independent file checks, skills, MCP and memory |
 | Web and desktop | `just check-web` | JavaScript syntax, embedded assets, desktop shell and update logic |
 | Browser behavior | `just check-ui` | Optional Chromium tests with local model and sign-in fixtures. Node must be able to load Playwright with its Chromium browser installed. |
 | Local shell | `just smoke-native` | Output, timeouts, credentials and logging failures. Run after fetching Cargo dependencies. |

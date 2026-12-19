@@ -4,16 +4,20 @@
 
 Start with the question you want to answer. A reliable command runner, a model that chooses the right command, and a working patch are three different results.
 
+## Latest General regression
+
+[Six public tasks against the archived combination](../evals/cross-agent/studies/harness-v1/README.md) yielded five independent passes, up from four, and three deliveries, down from four. Repeated matches fell while cost per delivery rose. The [execution plan](planning/harness.md) tracks acceptance evidence and open issues.
+
 ## Reproduce the local checks
 
 Follow the [walkthrough](rehearsal.md) for the shared loop, interrupted commands, reminders and simulated receipts. For the [capability suite](../evals/capabilities/README.md), build both CLIs so the Personal case is included. The default suite uses a local model fixture. No provider key is needed.
 
 ```sh
-cargo build --locked -p agent-cli --bins
-python3 -B evals/capabilities/run.py --out "$(mktemp -d)"
+just check-harness
+python3 -B evals/capabilities/run.py --suite harness --out "$(mktemp -d)"
 ```
 
-Look at the number of **applicable** checks. The report covers skill visibility, MCP calls, context editing and compaction, session isolation, and forgetting a preference. The fixture determines what the model returns. A pass establishes that the integration works for that sequence.
+Look at the number of **applicable** checks. The full suite has 16 cases. The Harness subset covers three request histories, five delivery types and a lost reply after an edit. It distinguishes answering, changing the expected files, passing the chosen check and invalidating that check after a later edit. The full suite also covers skill visibility, MCP, context, isolation between sessions and forgetting preferences. Scripted responses exercise the path without measuring model judgment.
 
 ## Exercise the interface
 
@@ -23,8 +27,10 @@ Run from the repository root with Node.js 22.12+ and npm. Install the optional b
 tools=$(mktemp -d)
 npm install --prefix "$tools" playwright
 "$tools/node_modules/.bin/playwright" install chromium
-NODE_PATH="$tools/node_modules" just check-ui
+JEEVES_TEST_PLAYWRIGHT="$tools/node_modules/playwright" just check-ui
 ```
+
+If you already have matching Playwright and Chromium versions, skip the downloads. Set `JEEVES_TEST_PLAYWRIGHT` to the absolute package path. Otherwise Node uses its normal resolution order and a local package can shadow external tools.
 
 The [workbench test](../clients/desktop/tests/general-ui.cjs) goes from a request to a real file diff and a checked restore. It exercises narrow layouts, interrupted commands and queued messages. The [sign-in test](../clients/desktop/tests/general-auth.cjs) uses local identity fixtures. Real provider access, account entitlements and OS-level packaging need separate checks.
 

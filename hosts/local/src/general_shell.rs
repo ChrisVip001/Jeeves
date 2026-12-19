@@ -1,5 +1,5 @@
 //! Only the login PATH is cached, in process memory. Never load or refresh
-//! legacy shell-env.json. Shell access is still local user access, not a sandbox.
+//! legacy shell-env.json. Isolated commands skip login and inherited variables.
 use std::ffi::OsString;
 use std::path::Path;
 use tokio::process::Command;
@@ -107,6 +107,95 @@ pub(crate) async fn command(cwd: &Path, script: &str) -> Command {
     }
     command.arg("-c").arg(script).current_dir(cwd);
     command
+}
+
+impl crate::GeneralHost {
+    pub fn isolation_available() -> bool {
+        cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file()
+    }
+
+    pub(crate) fn validate_shell(&self, mode: crate::ShellMode, cwd: &Path) -> Result<(), String> {
+        if mode == crate::ShellMode::Native {
+            return Ok(());
+        }
+        if !Self::isolation_available() {
+            return Err("Isolated shell is unavailable on this host.".into());
+        }
+        let home = self.home().canonicalize().map_err(|e| e.to_string())?;
+        let private = home.join("general/workspaces");
+        let user = std::env::var_os("HOME").and_then(|p| Path::new(&p).canonicalize().ok());
+        if !cwd.canonicalize().is_ok_and(|p| p == cwd)
+            || cwd.parent().is_none()
+            || user.is_some_and(|u| u.starts_with(cwd))
+            || home.starts_with(cwd)
+            || (cwd.starts_with(&home) && cwd.parent() != Some(&private))
+        {
+            return Err(
+                "Select a dedicated workspace outside the home and session data folders.".into(),
+            );
+        }
+        Ok(())
+    }
+
+    pub(crate) fn session_hooks(&self, mode: crate::ShellMode) -> crate::general_hooks::Hooks {
+        match mode {
+            crate::ShellMode::Native => crate::general_hooks::load(self.general_dir()),
+            crate::ShellMode::Isolated => Default::default(),
+        }
+    }
+}
+
+/// Keep the private HOME alive only for this invocation. A missing launcher,
+/// altered path or rejected profile cannot select the native shell.
+pub(crate) async fn session_command(
+    cwd: &Path,
+    script: &str,
+    restricted_logs: Option<&Path>,
+) -> std::io::Result<(Command, Option<tempfile::TempDir>)> {
+    let Some(logs) = restricted_logs else {
+        return Ok((command(cwd, script).await, None));
+    };
+    std::fs::create_dir_all(logs)?;
+    if !crate::GeneralHost::isolation_available()
+        || cwd.canonicalize()? != cwd
+        || logs.is_symlink()
+        || logs.canonicalize()?.starts_with(cwd)
+    {
+        return Err(std::io::Error::other(
+            "Isolated shell cannot use this workspace or output path.",
+        ));
+    }
+    let logs = logs.canonicalize()?;
+    let temp = tempfile::tempdir_in(logs.parent().ok_or(std::io::ErrorKind::InvalidInput)?)?;
+    let mut child = Command::new("/usr/bin/sandbox-exec");
+    child
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+        .env("HOME", temp.path())
+        .env("TMPDIR", temp.path())
+        .env("LANG", "en_US.UTF-8")
+        .env("JEEVES_OUTPUTS", &logs)
+        .current_dir(cwd);
+    for (key, value) in [
+        ("WORK", cwd),
+        ("GIT", &cwd.join(".git")),
+        ("LOGS", logs.as_path()),
+        ("TEMP", temp.path()),
+    ] {
+        let mut arg = OsString::from(format!("{key}="));
+        arg.push(value);
+        child.arg("-D").arg(arg);
+    }
+    child.args([
+        "-p",
+        include_str!("general_shell.sb"),
+        "/bin/bash",
+        "--noprofile",
+        "--norc",
+        "-c",
+        script,
+    ]);
+    Ok((child, Some(temp)))
 }
 
 /// Hooks and explicit user commands keep only a bounded tail.

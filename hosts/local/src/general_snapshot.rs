@@ -315,6 +315,20 @@ impl Snapshots {
     }
 
     pub fn commit_locked(&self, message: &str) -> io::Result<String> {
+        match self.clean_head()? {
+            Some(head) => Ok(head),
+            None => self.capture(message),
+        }
+    }
+
+    /// Compare only the files covered by snapshots. Never create a revision
+    /// just to display, or to validate, a receipt.
+    pub(crate) fn matches(&self, revision: &str) -> io::Result<bool> {
+        let _lock = self.lock()?;
+        Ok(self.clean_head()?.as_deref() == Some(revision))
+    }
+
+    fn clean_head(&self) -> io::Result<Option<String>> {
         if self.git_dir.join("index").is_file()
             && self
                 .run(&["status", "--porcelain=v1", "-z", "--untracked-files=normal"])?
@@ -322,9 +336,11 @@ impl Snapshots {
                 .is_empty()
         {
             let head = self.run(&["rev-parse", "--verify", "HEAD^{commit}"])?;
-            return Ok(String::from_utf8_lossy(&head.stdout).trim().to_owned());
+            return Ok(Some(
+                String::from_utf8_lossy(&head.stdout).trim().to_owned(),
+            ));
         }
-        self.capture(message)
+        Ok(None)
     }
 
     fn capture(&self, message: &str) -> io::Result<String> {

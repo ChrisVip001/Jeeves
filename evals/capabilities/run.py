@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """Offline-first capability evaluation harness for Jeeves.
 
-Covers the three current capability paths:
-  skills  - skill files are injected into model instructions, scoped/truncated;
+Covers the current capability paths:
+  skills  - catalogs expose descriptions and locations within the trusted scope;
   mcp     - model discovers and calls MCP tools through `agent-general mcp ...`;
-  memory  - session recall/isolation, compaction retention and context editing.
+  memory  - session recall/isolation, compaction retention and context editing;
+  harness - history visibility, overflow, five artifact types and a lost final reply.
 
 Default mode is deterministic and offline: a local fake Responses API server
 records every model request and emits scripted streaming replies/tool calls, a
 local stdlib Python MCP server keeps an audit log, and real `agent-general` CLI
 processes run against temporary JEEVES_HOME workspaces. Optional --live-home mode
 copies a prepared JEEVES_HOME config/auth into isolated temp homes and performs
-the same tasks with a real configured model (non-deterministic).
+a smaller, non-deterministic skill, MCP and session recall suite.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ import csv
 import http.client
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -136,6 +138,15 @@ class FakeProvider:
                     result = {"text": f"FAKE_RESPONDER_ERROR: {exc}"}
                 if not isinstance(result, dict):
                     result = {"text": str(result)}
+                if result.get("overflow") or result.get("reject"):
+                    code = "context_length_exceeded" if result.get("overflow") else "test_rejection"
+                    data = json.dumps({"error": {"code": code}}).encode()
+                    self.send_response(400)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
                 text = result.get("text")
                 calls = result.get("calls", [])
                 output = []
@@ -412,13 +423,13 @@ class Harness:
         global_dir = home / "skills" / "global-skill"
         global_dir.mkdir(parents=True)
         (global_dir / "SKILL.md").write_text(
-            f"# Global Skill\n{SKILL_GLOBAL_HEAD}\n" + "g" * 1700 + f"\n{SKILL_GLOBAL_TAIL}\n",
+            f"---\ndescription: {SKILL_GLOBAL_HEAD}\n---\n{SKILL_GLOBAL_TAIL}\n",
             encoding="utf-8",
         )
         project_skill = project_a / ".agents" / "skills" / "project-skill"
         project_skill.mkdir(parents=True)
         (project_skill / "SKILL.md").write_text(
-            f"# Project Skill\n{SKILL_PROJECT_HEAD}\n" + "p" * 700 + f"\n{SKILL_PROJECT_TAIL}\n",
+            f"# Project Skill {SKILL_PROJECT_HEAD}\n{SKILL_PROJECT_TAIL}\n",
             encoding="utf-8",
         )
         self.provider.reset(lambda _body: {"text": "READY"})
@@ -441,10 +452,11 @@ class Harness:
             "global_skill_available_before_trust": SKILL_GLOBAL_HEAD in instr_before,
             "project_skill_absent_before_trust": SKILL_PROJECT_HEAD not in instr_before,
             "project_a_cli_completed": run_a["exit"] == 0 and res_a.get("status") == "completed" and res_a.get("answer") == "READY",
+            "paths_present": all(str((d / "SKILL.md").resolve()) in instr_a for d in (global_dir, project_skill)),
             "global_skill_head_injected": SKILL_GLOBAL_HEAD in instr_a,
             "project_skill_head_injected": SKILL_PROJECT_HEAD in instr_a,
-            "global_skill_truncated_tail_absent": SKILL_GLOBAL_TAIL not in instr_a,
-            "project_skill_truncated_tail_absent": SKILL_PROJECT_TAIL not in instr_a,
+            "global_skill_body_absent": SKILL_GLOBAL_TAIL not in instr_a,
+            "project_skill_body_absent": SKILL_PROJECT_TAIL not in instr_a,
             "project_b_cli_completed": run_b["exit"] == 0 and res_b.get("status") == "completed",
             "global_skill_injected_in_other_project": SKILL_GLOBAL_HEAD in instr_b,
             "project_skill_scope_isolated": SKILL_PROJECT_HEAD not in instr_b,
@@ -454,7 +466,7 @@ class Harness:
             "project_b_instructions_chars": len(instr_b),
             "global_tail_present_a": SKILL_GLOBAL_TAIL in instr_a,
             "project_tail_present_a": SKILL_PROJECT_TAIL in instr_a,
-            "truncation_limits": {"global_chars": 1500, "project_chars": 600},
+            "catalog": "description or heading and location",
             "model_calls": len(req_before) + len(req_a) + len(req_b),
         }
         self.save_debug("skills_injection_scope", {
@@ -463,7 +475,7 @@ class Harness:
         })
         self.record(
             "skills_injection_scope",
-            "Global/project skill injection, truncation and project scope",
+            "Global and project skill metadata, on-demand body and project scope",
             checks,
             details,
             time.monotonic() - started,
@@ -500,7 +512,7 @@ class Harness:
             "cli_completed": run["exit"] == 0 and res.get("status") == "completed",
             "answer_uses_full_skill_token": res.get("answer") == f"FINAL_SECRET={SKILL_FULL_SECRET.split('=')[1]}",
             "project_skill_summary_injected": "# Full Skill" in first_instr,
-            "secret_not_in_truncated_instructions": SKILL_FULL_SECRET not in first_instr,
+            "secret_not_in_catalog": SKILL_FULL_SECRET not in first_instr,
             "model_read_file_via_bash": "cat .jeeves/skills/full-skill/SKILL.md" in run["stdout"],
             "tool_output_contains_full_secret": any(SKILL_FULL_SECRET in item for item in second_outputs),
             "scripted_two_model_calls": len(requests) == 2,
@@ -513,7 +525,7 @@ class Harness:
         self.save_debug("skills_read_full_file", {"run": run, "requests": requests, "details": details})
         self.record(
             "skills_read_full_file",
-            "Truncated project skill requires reading full SKILL.md through bash",
+            "Project skill body is available through bash",
             checks,
             details,
             time.monotonic() - started,
@@ -1060,10 +1072,148 @@ for line in sys.stdin:
             time.monotonic() - started,
         )
 
+    def task_window(self, mode: str):
+        started = time.monotonic()
+        home = self.new_home("window-" + mode)
+        cwd = self.new_project("window-" + mode)
+        marker = "MIDDLE_EVIDENCE_7C11"
+        (cwd / "evidence.txt").write_text(
+            "head\n" + "abcdefghij\n" * 640 + marker + "\n" + "klmnopqrst\n" * 640 + "tail\n"
+        )
+        if mode == "pressure":
+            path = home / "general/config.json"
+            path.write_text(json.dumps({**json.loads(path.read_text()), "context_window": 4096}))
+
+        def answer(body):
+            i = len(self.provider.requests)
+            if i == 2:
+                return {"calls": ["printf x >> runs; cat evidence.txt"]}
+            if i == 9 and mode == "overflow":
+                return {"overflow": True}
+            receipts = tool_outputs(body)
+            if len(receipts) == 8 and mode != "room":
+                # Read the hidden middle through the same tool. Never repeat the write.
+                ref = next((line.removeprefix("full log: ") for line in receipts[1].splitlines()
+                            if line.startswith("full log: ")), "")
+                name = shlex.quote(Path(ref).name)
+                return {"calls": [f"""sed -n '642p' "$JEEVES_OUTPUTS"/{name}"""]}
+            return {"calls": ["printf x"]} if len(receipts) < 9 else {"text": "END"}
+
+        self.provider.reset(answer)
+        run = self.run_cli(home, cwd, ["-p", "Trace evidence", "--json"])
+        result = self.result_event(run["stdout"]) or {}
+        requests = self.provider.snapshot()
+        groups = [tool_outputs(body) for body in requests]
+        middle = [marker in out[1] if len(out) >= 2 else None for out in groups]
+        ninth = groups[8][1] if len(groups) >= 9 and len(groups[8]) >= 2 else ""
+        session = home / "general/sessions" / result.get("sessionId", "") / "session.json"
+        checks = {
+            "completed": run["exit"] == 0 and result.get("answer") == "END",
+            "one_tool": all([t.get("name") for t in b["tools"]] == ["bash"] for b in requests),
+            "no_reexecution": (cwd / "runs").is_file() and (cwd / "runs").read_text() == "x",
+            "receipt_counts": [len(out) for out in groups] ==
+                list(range(9)) + ([8] if mode == "overflow" else []) + [9],
+            "full_initial": middle[2:3] == [True],
+            "ninth_request": (marker in ninth) == (mode != "pressure") and "full log: " in ninth,
+            "final_visibility": bool(middle) and middle[-1] == (mode == "room"),
+            "can_recover_middle": mode == "room" or bool(groups and groups[-1] and marker in groups[-1][-1]),
+            "stable_prefix": mode != "room" or all(b[:len(a)] == a for a, b in zip(groups, groups[1:])),
+            "original_state_retained": session.is_file() and marker in session.read_text(),
+        }
+        self.record("window_" + mode, "Inspect actual request history under " + mode, checks, {
+            "middle_visible": middle, "request_9_chars": len(ninth),
+            "requests": len(requests), "tool_results": len(groups[-1]) if groups else 0,
+        }, time.monotonic() - started)
+
+    def task_deliveries(self):
+        # Each expected file comes from the fixture, independently of the final response.
+        cases = [
+            ("code", "calc.py", "def add(x, y): return x-y\n",
+             "sed 's/x-y/x+y/' calc.py > next && mv next calc.py",
+             "calc.py", "def add(x, y): return x+y\n", "python3 -B -c 'from calc import add; assert add(3, 5) == 8'"),
+            ("data", "ledger.csv", "item,cost\na,2\nb,5\n",
+             """awk -F, 'NR>1 {n+=$2} END {print "total"; print n}' ledger.csv > totals.csv""",
+             "totals.csv", "total\n7\n", 'test "$(tail -1 totals.csv)" = 7'),
+            ("research", "source.txt", "2024: 18\n2025: 31\n",
+             """awk '/2025/ {print $0 " [source.txt:2]"}' source.txt > finding.md""",
+             "finding.md", "2025: 31 [source.txt:2]\n", 'grep -Fq "$(sed -n 2p source.txt) [source.txt:2]" finding.md'),
+            ("document", "draft.md", "# Draft\n\nKeep me.\n",
+             "sed 's/# Draft/# Final/' draft.md > final.md",
+             "final.md", "# Final\n\nKeep me.\n", "grep -qx '# Final' final.md && grep -qx 'Keep me.' final.md"),
+            ("files", "notes.txt", "line 1\n",
+             "mkdir archive && mv notes.txt archive/notes.txt",
+             "archive/notes.txt", "line 1\n", "test ! -f notes.txt && test -s archive/notes.txt"),
+        ]
+        home = self.new_home("deliveries")
+        for kind, source, initial, command, target, expected, check in cases:
+            start = time.monotonic()
+            cwd = self.new_project("deliver-" + kind)
+            (cwd / source).write_text(initial)
+            self.provider.reset(lambda b: {"text": "Done"} if tool_outputs(b) else {"calls": [command]})
+            run = self.run_cli(home, cwd, ["-p", "Deliver " + kind, "--json"])
+            result = self.result_event(run["stdout"]) or {}
+            evidence = result.get("evidence", {})
+            sid = result.get("sessionId", "")
+            def read(*args):
+                response = self.run_cli(home, cwd, list(args))
+                return json.loads(response["stdout"]) if response["exit"] == 0 else {}
+
+            before = read("evidence", sid)
+            files = {target, source} if kind == "files" else {target}
+            current = {str(f.relative_to(cwd)): f.read_text() for f in cwd.rglob("*") if f.is_file()}
+            wanted = {source: initial} if kind != "files" else {}
+            wanted[target] = expected
+            checked = read("verify", sid, check)
+            after = read("evidence", sid)
+            (cwd / target).write_text("changed later\n")
+            stale = read("evidence", sid)
+            self.record("deliver_" + kind, "Check " + kind + " output after restart", {
+                "responded": run["exit"] == 0 and result.get("status") == "completed",
+                "exact_workspace": current == wanted,
+                "snapshot_paths": {f["path"] for f in before.get("files", [])} == files,
+                "no_implicit_pass": evidence.get("verification") == "not_run" and evidence == before.get("evidence"),
+                "explicit_check": checked.get("verification") == "passed" and not checked.get("shared"),
+                "retained_check": after.get("evidence", {}).get("verification") == "passed",
+                "stale_after_change": stale.get("evidence", {}).get("verification") == "stale",
+                "no_extra_model_calls": len(self.provider.snapshot()) == 2,
+            }, {"artifact": target}, time.monotonic() - start)
+
+    def task_missing_reply(self):
+        # A rejected next request must not hide a valid patch or count as a delivered answer.
+        start = time.monotonic()
+        home, cwd = self.new_home("rejected"), self.new_project("rejected")
+        self.provider.reset(lambda b: {"reject": True} if tool_outputs(b)
+                            else {"calls": ["printf x >> result.txt"]})
+        attempt = self.run_cli(home, cwd, ["-p", "Append once", "--json"])
+        result = self.result_event(attempt["stdout"]) or {}
+        sid = result.get("sessionId", "")
+
+        def receipt():
+            read = self.run_cli(home, cwd, ["evidence", sid])
+            return (json.loads(read["stdout"]).get("evidence") or {}) if read["exit"] == 0 else {}
+
+        before = receipt()
+        check = self.run_cli(home, cwd, ["verify", sid, 'test "$(cat result.txt)" = x'])
+        after = receipt()
+        self.record("missing_reply", "Verify an edit after the next request is rejected", {
+            "no_delivery": attempt["exit"] != 0 and result.get("status") == "error",
+            "recorded": before.get("commands") == 1 and before.get("files_changed") == 1,
+            "no_implicit_pass": before.get("verification") == "not_run",
+            "verified_file": check["exit"] == 0 and after.get("verification") == "passed",
+            "still_no_answer": before.get("response") == after.get("response") == "error",
+            "no_replay": len(self.provider.snapshot()) == 2 and (cwd / "result.txt").is_file()
+            and (cwd / "result.txt").read_text() == "x",
+        }, {}, time.monotonic() - start)
+
     def run(self, suite: str = "all", live_home: Path | None = None):
         if live_home is not None:
             self.task_live(live_home)
             return
+        if suite in ("all", "harness"):
+            for mode in ("room", "pressure", "overflow"):
+                self.task_window(mode)
+            self.task_deliveries()
+            self.task_missing_reply()
         if suite in ("all", "skills"):
             self.task_skills_injection_scope()
             self.task_skills_read_full_file()
@@ -1092,7 +1242,7 @@ def write_outputs(out: Path, harness: Harness, mode: str, binary: Path):
         },
         "tasks": harness.tasks,
         "notes": [
-            "Offline mode uses a local scripted Responses API server; skill checks validate prompt injection/scope/truncation and harness rails, not real model judgment.",
+            "Offline mode uses a local scripted Responses API server; skill checks validate discovery, scope and on-demand loading. They do not assess real model judgment.",
             "Live mode is non-deterministic and uses a copied config/auth from --live-home; it is not part of the default deterministic gate.",
         ],
     }
@@ -1117,7 +1267,7 @@ def write_outputs(out: Path, harness: Harness, mode: str, binary: Path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bin", type=Path, default=DEFAULT_BIN, help=f"agent-general binary (default: {DEFAULT_BIN})")
-    ap.add_argument("--suite", choices=["all", "skills", "mcp", "memory"], default="all")
+    ap.add_argument("--suite", choices=["all", "skills", "mcp", "memory", "harness"], default="all")
     ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / ".runs" / "latest", help="output directory")
     ap.add_argument("--keep", action="store_true", help="keep temporary homes/projects under the OS temp directory")
     ap.add_argument("--live-home", type=Path, default=None, help="run live model tasks using a prepared JEEVES_HOME (copies config.json/auth.json into temp homes)")

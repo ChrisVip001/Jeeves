@@ -174,6 +174,7 @@ pub(super) async fn ui_state(host: &GeneralHost, id: &str) -> Result<Value, Stri
         "id": meta.id,
         "title": meta.title,
         "cwd": meta.cwd,
+        "shell": meta.shell,
         "busy": busy,
         "project": project,
         "stopping": false,

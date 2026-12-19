@@ -424,14 +424,12 @@
     "Yes, I trust this folder": "是，我信任这个文件夹", "No": "否",
     "Its AGENTS.md and project skills are loaded": "会加载其中的 AGENTS.md 和项目技能",
     "Its AGENTS.md and project skills are left out": "不会加载其中的 AGENTS.md 和项目技能",
-    ["Either way, commands run with your permissions: Jeeves has no sandbox. Use a container for code you do not "
-      + "trust."]: "无论如何选择，命令都以你的权限运行：Jeeves 没有沙箱。不信任的代码请放在容器中运行。",
+    "Isolate Bash for new conversations": "为新会话启用 Bash 隔离",
+    "Bash can edit this folder. Network, hooks and interactive terminals are disabled.":
+      "Bash 可以修改此目录，禁用命令联网、钩子和交互终端。",
     "Delete this session?": "删除这个会话？", "A title for this session.": "为这个会话起个标题。",
   });
   patterns.push(
-    [new RegExp("^(.+)\\nEither way, commands run with your permissions: Jeeves has no sandbox\\. "
-      + "Use a container for code you do not trust\\.$"),
-     "$1\n无论如何选择，命令都以你的权限运行：Jeeves 没有沙箱。不信任的代码请放在容器中运行。"],
     [new RegExp("^“(.+)”\\nIt is moved to the trash folder in Jeeves's home, not erased\\. "
       + "The files it changed stay as they are\\.$"),
      "“$1”\n它会被移到 Jeeves 主目录的废纸篓，而不是被抹除。它改动过的文件保持原样。"],

@@ -63,6 +63,7 @@ fn preview_content_type(path: &Path) -> Option<&'static str> {
         "js" | "mjs" => "text/javascript; charset=utf-8",
         "json" => "application/json",
         "png" => "image/png",
+        "bmp" => "image/bmp",
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
         "webp" => "image/webp",
@@ -890,13 +891,19 @@ pub(super) fn ws_files_for(cwd: &str, query: &str) -> Value {
     json!({"files": files})
 }
 
-fn parse_csv_text(text: &str, delimiter: char) -> Vec<Vec<String>> {
+fn parse_csv_text(text: &str, delimiter: char) -> (Vec<Vec<String>>, bool) {
     let mut rows = Vec::new();
-    let mut row: Vec<String> = Vec::new();
+    let mut row = Vec::new();
     let mut field = String::new();
     let mut quoted = false;
+    let mut cut = false;
+    let mut pending = false;
     let mut chars = text.chars().peekable();
     while let Some(ch) = chars.next() {
+        if rows.len() == 1000 {
+            return (rows, true);
+        }
+        pending = true;
         if quoted {
             if ch == '"' {
                 if chars.peek() == Some(&'"') {
@@ -910,63 +917,79 @@ fn parse_csv_text(text: &str, delimiter: char) -> Vec<Vec<String>> {
             }
         } else if ch == '"' && field.is_empty() {
             quoted = true;
-        } else if ch == delimiter {
-            row.push(std::mem::take(&mut field));
-            row.truncate(100);
-        } else if ch == '\n' {
-            row.push(std::mem::take(&mut field));
-            row.truncate(100);
-            rows.push(std::mem::take(&mut row));
-            if rows.len() > 1000 {
-                break;
+        } else if ch == delimiter || ch == '\n' || ch == '\r' {
+            if row.len() == 100 {
+                cut = true;
+                field.clear();
+            } else {
+                row.push(std::mem::take(&mut field));
             }
-        } else if ch != '\r' {
+            if ch != delimiter {
+                if ch == '\r' && chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                rows.push(std::mem::take(&mut row));
+                pending = false;
+            }
+        } else {
             field.push(ch);
         }
     }
-    if (!field.is_empty() || !row.is_empty()) && rows.len() < 1000 {
-        row.push(field);
-        row.truncate(100);
+    if pending {
+        if row.len() < 100 {
+            row.push(field);
+        } else {
+            cut = true;
+        }
         rows.push(row);
     }
-    rows
+    (rows, cut)
+}
+
+fn table_preview(path: &Path, label: &str) -> Result<Value, String> {
+    let bytes = read_capped(path, 2_000_000)?;
+    if bytes.len() > 2_000_000 {
+        return Err("CSV preview is limited to 2 MB.".into());
+    }
+    let text = std::str::from_utf8(&bytes).map_err(|_| "CSV must be UTF-8 encoded.")?;
+    let tsv = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("tsv"));
+    let (rows, cut) = parse_csv_text(
+        text.trim_start_matches('\u{feff}'),
+        if tsv { '\t' } else { ',' },
+    );
+    Ok(json!({"rows": rows, "cut": cut, "path": label}))
 }
 
 pub(super) fn csv_preview_json(path: &Path, label: &str) -> Vec<u8> {
-    let meta = match std::fs::metadata(path) {
-        Ok(meta) => meta,
-        Err(error) => {
-            return bad(error.to_string());
-        }
-    };
-    if meta.len() > 2_000_000 {
+    if path.metadata().is_ok_and(|m| m.len() > 2_000_000) {
         return fail("413 Payload Too Large", "CSV preview is limited to 2 MB.");
     }
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            return bad(error.to_string());
-        }
+    match table_preview(path, label) {
+        Ok(table) => ok(table),
+        Err(error) => bad(error),
+    }
+}
+
+pub(super) fn image_response(path: &Path) -> Vec<u8> {
+    let Some(mime) = preview_content_type(path).filter(|m| m.starts_with("image/")) else {
+        return fail("415 Unsupported Media Type", "Not an image.");
     };
-    let text = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(_) => {
-            return bad("CSV must be UTF-8 encoded.");
-        }
-    };
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let delimiter = if path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("tsv"))
-    {
-        '\t'
-    } else {
-        ','
-    };
-    let rows = parse_csv_text(text, delimiter);
-    let cut = rows.len() >= 1000;
-    ok(json!({"rows": rows, "cut": cut, "path": label}))
+    match read_capped(path, IMAGE_PREVIEW_MAX as usize) {
+        Ok(bytes) if bytes.len() as u64 <= IMAGE_PREVIEW_MAX => response(
+            "200 OK",
+            mime,
+            &[
+                ("Content-Security-Policy", "sandbox; default-src 'none'"),
+                ("X-Content-Type-Options", "nosniff"),
+                ("Cache-Control", "no-store"),
+            ],
+            &bytes,
+        ),
+        Ok(_) => fail("413 Payload Too Large", "Image too large."),
+        Err(error) => bad(error),
+    }
 }
 
 fn file_preview_json(path: &Path, label: &str) -> Result<Value, String> {
@@ -1024,7 +1047,12 @@ fn file_preview_json(path: &Path, label: &str) -> Result<Value, String> {
                 value["off"] = json!("Preview is unavailable for this document; use Download.");
             }
         }
-        "text" | "markdown" | "table" | "html" | "svg" => {
+        "table" => {
+            let mut table = table_preview(path, label)?;
+            value["rows"] = table["rows"].take();
+            value["cut"] = table["cut"].take();
+        }
+        "text" | "markdown" | "html" | "svg" => {
             if kind == "html"
                 && let Some(url) = preview_url(path)
             {
@@ -1195,4 +1223,26 @@ pub(super) fn read_workspace_file(root: &Path, relative: &str) -> Result<Value, 
         "truncated": bytes.len() > MAX_TEXT,
         "text": text
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_csv_text;
+
+    #[test]
+    fn table_preview_handles_quotes_line_endings_and_limits() {
+        let (rows, cut) = parse_csv_text("a,b,\r\n\"x,\ny\",\"\"\"z\"\"\",尾\r", ',');
+        assert_eq!(rows, [["a", "b", ""], ["x,\ny", "\"z\"", "尾"]]);
+        assert!(!cut);
+        assert_eq!(parse_csv_text("a\tb\t", '\t').0, [["a", "b", ""]]);
+        let full = "a\n".repeat(1000);
+        assert!(!parse_csv_text(&full, ',').1);
+        let (rows, cut) = parse_csv_text(&(full + "b"), ',');
+        assert!(cut);
+        assert_eq!(rows.len(), 1000);
+        assert!(!parse_csv_text(&",".repeat(99), ',').1);
+        let (rows, cut) = parse_csv_text(&",".repeat(100), ',');
+        assert!(cut);
+        assert_eq!(rows[0].len(), 100);
+    }
 }

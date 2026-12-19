@@ -13,12 +13,13 @@ mod general_snapshot;
 pub mod general_state;
 #[cfg(feature = "personal")]
 pub use account::{account, advice};
-pub use agent_general::SessionMeta;
+pub use agent_general::{SessionMeta, ShellMode};
 pub use agent_models::Client;
 use agent_models::Provider;
 pub use general::{
-    CompactionConfig, GatewayConfig, GeneralConfig, GeneralEvent, GeneralHost, GeneralSessionView,
-    GeneralTurn, ProviderKind, TranscriptEntry, apply_gateway_route,
+    CompactionConfig, ExecutionEvidence, GatewayConfig, GeneralConfig, GeneralEvent, GeneralHost,
+    GeneralSessionView, GeneralTurn, ProviderKind, TranscriptEntry, Verification,
+    apply_gateway_route,
 };
 pub use general_mcp::McpServer;
 use std::io;

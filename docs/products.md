@@ -23,7 +23,7 @@ Ask General to “Fix the export bug, run the failing test and show what changed
 3. Review changes in the Web or desktop workbench, or use Git in the same folder. With Git snapshots available, you can rewind the conversation, files or both. Check for edits made after the turn before restoring.
 4. Resume a saved session with the same local data directory. If General flags an interrupted command, inspect the recorded command and current files first. Repeating an edit can apply it twice.
 
-**Commands run as your OS user without a sandbox or approval prompt.** The selected folder is the starting directory. Use an isolated environment for untrusted inputs. See [local execution](local-execution.md) for setup, login, folder trust, snapshots and shell access.
+**Native mode runs commands with your OS permissions, without approval prompts.** The working directory sets the starting location. macOS also supports a restricted shell for new sessions. For untrusted input, isolate the whole process. See [local execution](local-execution.md) for setup, trust, snapshots and verification.
 
 Try the [CLI and Web integration test](../clients/cli/tests/general.rs). A local model fixture asks General to create `made.txt`. The test checks its contents, resumes a conversation, and exercises the authenticated Web API over loopback.
 

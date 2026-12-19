@@ -1,5 +1,4 @@
-//! Direct host-shell environment for General. Commands edit the selected folder
-//! with the user's own permissions; there is no sandbox or approval prompt.
+//! General exposes one bash action. The session selects its process boundary.
 use agent_kernel::{Action, Call, Dispatch, Environment, Observation};
 use serde_json::{Value, json};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -27,6 +26,7 @@ pub struct GeneralEnv {
     cwd: PathBuf,
     events: EventSink,
     outputs: PathBuf,
+    shell: agent_general::ShellMode,
     hooks: Hooks,
 }
 
@@ -52,11 +52,13 @@ impl GeneralEnv {
             cwd,
             events,
             outputs,
+            shell: agent_general::ShellMode::Native,
             hooks: Hooks::default(),
         }
     }
 
-    pub fn with_hooks(mut self, hooks: Hooks) -> Self {
+    pub fn with_shell(mut self, shell: agent_general::ShellMode, hooks: Hooks) -> Self {
+        self.shell = shell;
         self.hooks = hooks;
         self
     }
@@ -73,7 +75,10 @@ impl GeneralEnv {
             .suffix(".log")
             .tempfile_in(&self.outputs)?;
         let (mut log, path) = file.keep().map_err(|e| e.error)?;
-        let mut process = crate::general_shell::command(&self.cwd, command).await;
+        let restricted =
+            (self.shell == agent_general::ShellMode::Isolated).then_some(self.outputs.as_path());
+        let (mut process, _scratch) =
+            crate::general_shell::session_command(&self.cwd, command, restricted).await?;
         process.env("JEEVES_OUTPUTS", &self.outputs);
         let mut pending = [Vec::new(), Vec::new()];
         let mut emit = |stream: &'static str, bytes: &[u8]| {
@@ -226,8 +231,13 @@ impl Environment for GeneralEnv {
         Some(Action {
             name: "bash".to_owned(),
             description: format!(
-                "Run a bash command in {} with the user's permissions. A reply can include multiple calls. They run in order, each returning its exit status and output. timeout_s defaults to 120.",
-                self.cwd.display()
+                "Run a bash command in {} {}. A reply can include multiple calls. They run in order, each returning its exit status and output. timeout_s defaults to 120.",
+                self.cwd.display(),
+                match self.shell {
+                    agent_general::ShellMode::Native => "with the user's permissions",
+                    agent_general::ShellMode::Isolated =>
+                        "inside the workspace sandbox without network access",
+                }
             ),
             parameters: json!({
                 "type": "object",

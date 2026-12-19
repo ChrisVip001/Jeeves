@@ -5,7 +5,7 @@
 Use the desktop app or a browser to review changes alongside the conversation. Choose the terminal UI for keyboard control, `-p` for a script, or `acp` for an editor. With the same `JEEVES_HOME`, these clients share General’s saved sessions and settings.
 
 > [!WARNING]
-> General can run `/bin/bash -c` under your account, access the network and edit files outside the selected folder. **There is no built-in sandbox or per-command approval.** Use a container or virtual machine for untrusted code. The model provider receives your requests, relevant history, attachments and command output.
+> Native mode runs `/bin/bash -c` with your account's permissions. Commands can access the network and edit files outside the selected directory without individual approval. macOS can also restrict session commands. Run untrusted projects in a VM or container. The provider receives requests, relevant history, attachments and command output.
 
 ## First run
 
@@ -162,12 +162,35 @@ List sessions with `agent-general sessions list --all --limit 20`. Export before
 
 ### Context and usage
 
-General exposes one model tool, `bash`. A reply can request several commands and the host runs them in order. Each command defaults to a 120-second timeout. The [host](../hosts/local/src/general_env.rs) accepts `timeout_s` values from 1 to 86,400 and returns a preview of large outputs. The [request view](../context/src/lib.rs) keeps the six most recent groups of observations intact and can shorten older outputs over 1,600 characters to their beginning and end. Full command logs remain on disk. DeepSeek requests with tools replay reasoning state for retained assistant messages.
+General exposes one model tool, `bash`. A reply can request several commands. The host runs them in order, with a default timeout of 120 seconds. The [host](../hosts/local/src/general_env.rs) accepts `timeout_s` from 1 to 86,400, logs output and returns a bounded preview. The [request view](../context/src/lib.rs) retains these receipts while there is room. Near the context limit it can shorten older successful receipts with full log references to the first and last 800 characters. It preserves the latest group, errors and call pairs. DeepSeek tool requests retain native reasoning state.
 
 Inspect or edit context in the app or use `/context` with `$EDITOR`. `/compact` uses a model to summarize older history while keeping recent entries. Compaction can also run when the next input approaches the model window. Advanced settings include `compaction.enabled`, `threshold_tokens`, `keep_recent_tokens` and `model_overrides` keyed by `provider/model`.
 
 Use `agent-general usage` for General alone. The broader `agent-general stats --days 7 --by-model` also reads local Codex and Claude Code logs under your home directory if present. Conversation, compaction and suggestions are separate categories. Retries and requests without usage data are subsets. New forks and branches start fresh counters. Prices and context usage are estimates. Compare against the provider’s bill when cost matters.
 
+### Choose where commands can run
+
+Select the isolated shell when starting a new session in the workbench, or use the command below on macOS. Replace `DIR` with an existing, dedicated project directory. Native mode is the default. Resume and fork inherit the session mode. Specifying `--isolated` on resume rejects a native session.
+
+```sh
+agent-general --isolated --cwd DIR -p "List this project's test entry points" --json
+```
+
+Isolated commands use system tools and a temporary home. They cannot use the network or write the top-level `.git`. They can read this session's logs. Trusted instructions and skills inside the workspace remain available. Isolated sessions omit global skill and MCP listings, ancestor instructions, lifecycle hooks, interactive terminals and linked worktree creation. If isolation is unavailable, execution stops. Model connections and user-initiated host operations retain their usual permissions. See [security](../SECURITY.md).
+
+### Check a delivery
+
+On normal completion `-p --json` includes `evidence`. If a model request fails after an edit, use the returned `sessionId` with `agent-general evidence ID` to review the latest recorded turn. A subsequent check preserves the original reply status. `completed` means the model answered. `no_text` means execution ended without a text reply. Both retain their prior exit codes. Review failed commands, unconfirmed effects and file counts separately. `files_changed: null` means the file scope is unknown. A zero exit code applies only to that command.
+
+```sh
+agent-general sessions list --all
+agent-general evidence ID
+agent-general verify ID 'cargo test --locked'
+```
+
+Replace `ID` with the session ID and choose a trusted check appropriate for the project. You can also enter one under **Changes**. The command runs with the session's shell permissions and can change files. The host records it locally and keeps the output out of the model conversation. Snapshot-covered files must match before and after execution. `verify` exits with 0 only for `passed`. The other states are `not_run`, `failed`, `stale` for changed files and `unknown` for uncertain evidence. Reopen the panel or run `evidence` to recheck the snapshot. A pass covers only the chosen command and tracked files.
+
+Preview current files including images, Markdown, CSV and TSV. Tables require UTF-8 and are limited to 2 MB, 1,000 rows and 100 columns. A current preview may differ from a historical diff. Queued messages depend on the running service. Save them before restarting. After interruption, review recorded commands and workspace effects before resetting the context or starting a new session. Keep `progress.json` and `progress.jsonl` together.
 ## Manage the local service
 
 `agent-general web` binds to `127.0.0.1` and prints a private URL containing a per-launch token. Use `--port N` to pick a port, `--no-open` to suppress the browser and `--json` for a machine-readable launch record. Protect the URL like a password. Never post it, expose the port through a tunnel or log the JSON to a shared CI console.
@@ -183,9 +206,9 @@ The desktop shell runs `web --background`, which reuses a responding service reg
 
 ### Project context and automation
 
-Project context is off until trusted. Use `agent-general trust DIR` to enable project instructions, skills and custom commands or `agent-general trust --deny DIR` to disable them. The closest explicit decision on the resolved path or its ancestors wins. Global skills under `$JEEVES_HOME/skills/<name>/SKILL.md` remain available. Trust affects context loading only.
+Project context is off until trusted. Use `agent-general trust DIR` to enable project instructions, skills and custom commands or `agent-general trust --deny DIR` to disable them. The closest explicit decision on the resolved path or its ancestors wins. Trust controls context loading only. For matching skill names prefer the trusted project's `.jeeves/skills`, then `.agents/skills`, then `$JEEVES_HOME/skills` in native mode. Each entry uses at most 200 characters from a single-line `description` or heading in the first 8 KiB of `<name>/SKILL.md`. Read the full file on demand.
 
-Audit every command before enabling automation. The hooks `on_session_start`, `pre_bash`, `post_bash` and `post_turn` run locally. A failing `pre_bash` blocks the tool command. Under `project_scripts`, save up to 30 one-line commands per project. Linked worktrees share these scripts and run entries marked `setup` when created. Review configured MCP servers as executables with local authority. Use `agent-general mcp list`, `agent-general mcp tools NAME` and `agent-general mcp call NAME TOOL JSON` to inspect or invoke them through the CLI.
+The following applies to native mode. Audit every command before enabling automation. The hooks `on_session_start`, `pre_bash`, `post_bash` and `post_turn` run locally. A failing `pre_bash` blocks the tool command. Under `project_scripts`, save up to 30 one-line commands per project. Linked worktrees share these scripts and run entries marked `setup` when created. Review configured MCP servers as executables with local authority. Use `agent-general mcp list`, `agent-general mcp tools NAME` and `agent-general mcp call NAME TOOL JSON` to inspect or invoke them through the CLI.
 
 ### Local API reference
 
@@ -193,9 +216,10 @@ The [local HTTP server](../clients/cli/src/general_web.rs) implements the follow
 
 | Area | Relevant routes and behavior |
 | --- | --- |
-| Session | `POST /api/sessions` accepts a private `workspace: true` or a linked `worktree: {branch, base}` with the project’s `cwd`. A linked tree lives under `$JEEVES_HOME/worktrees/`. |
+| Session | `POST /api/sessions` accepts a project `cwd` or private `workspace: true`. Use `shell` set to `native` (default) or `isolated`. Native mode also accepts `worktree: {branch, base}` with a project `cwd` to create a linked tree under `$JEEVES_HOME/worktrees/`. |
 | Streaming | `GET /api/sessions/<id>/events` delivers a `hello` state and live SSE events. `Last-Event-ID` requests buffered replay. Read `queue_changed.queued_messages`. Send `text` and `mode` to `unqueue` to distinguish `steer` from `queue`. |
 | Context and review | Under `/api/sessions/<id>/`, use `context` (`?raw=1` and `replace_state` for raw state), `changes`, `rewind-preview`, `rewind`, `undo`, `put-back`, `revert-files`, `branch` and `fork`. |
+| Check | Read `revision` from `GET /api/sessions/<id>/changes`. Send a `POST` to that session's `verify` route with `{"revision":"…","command":"…"}`. Missing snapshots, a mismatched revision or uncertain effects block execution. |
 | Files and terminal | `GET /api/workbench/files?session=ID&path=DIR` lists up to 2,000 entries. Session routes include `csv`, `file-preview` and `terminal/history`. `/api/workbench/terminal` manages the interactive terminal. |
 | Git | `/api/workbench/git`, `git-summary`, `git-diff` and `git-commit` cover status, history, changes, staging, commits, remotes, stashes and worktrees. The [Git handler](../clients/cli/src/general_web/git.rs) checks branch names and expected push targets. |
 | Extensions | `GET /api/mcp/<name>/tools` lists tools. `POST /api/mcp/<name>/call` accepts `tool` and `arguments`. |
@@ -208,6 +232,7 @@ The [local HTTP server](../clients/cli/src/general_web.rs) implements the follow
 | `just rehearse` | Scripted kernel example. |
 | `just check` | Workspace tests, formatting, Clippy, architecture, links and static desktop checks. |
 | `just smoke-native` | Native shell previews, timeouts, cancellation, credential filtering and log failures. |
+| `just check-harness` | Test context, replay, five artifact types, skills, MCP and memory with local fixtures. |
 | `just check-ui` | Browser and sign-in regressions with temporary profiles, local model and identity fixtures. Requires Node to resolve Playwright and a matching Chromium installation. |
 
 The browser suite checks English and Chinese layouts from 320 to 1440 pixels, long model IDs, math, the changes drawer and queued drafts. It also covers interrupted turns, undo and simulated ChatGPT, Copilot and Vertex flows. Real provider consent and billing require separate verification. See [local rehearsals](rehearsal.md) and the [six-task report](../evals/cross-agent/studies/reliability/README.md) for test scope.

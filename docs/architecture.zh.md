@@ -4,6 +4,16 @@
 
 最小的 Jeeves 程序只需要模型、环境和一段输入。模型决定下一步做什么，环境控制哪些动作可以执行。内核把每次调用与对应的观察结果配对，并在结果未知时等待。宿主决定保存哪些状态、如何授权，以及中断后怎样恢复。
 
+## 薄 Harness 的边界
+
+Jeeves 的目标是**薄 Harness**。从用户输入到模型看到下一条回执，凡是改变模型可见信息、可选动作或执行顺序的代码，都要一起审视。迁移目录不会减少干预。内核可以增加通用机制，只要它能消除重复编排，并让调用方更容易保证一致性。
+
+- **模型选择下一步。** General 提供一个 `bash` 动作，一条回复可有多次调用。读什么、何时修改、如何验证、何时回答都由模型决定。
+- **引擎维护事实。** 内核统一处理状态转换、调用配对和待确认状态。上下文模块生成请求视图。适配器保留厂商原生状态。环境和宿主落实授权，记录执行意图和回执，禁止自动重放结果未知的写入。
+- **产品解释结果。** General 分开报告回答、改动和验证。Personal 保留授权与交办版本检查。Robot-use 依赖独立观察和停止确认。模型的文字不能替代这些证据。
+
+评审时用相同输入对比实际请求、自动插入的模型调用、重复执行、回执丢失和每次完整交付成本。核对改动是否删掉了一个决策点，或让一份事实只由一个地方维护。详见[复审与调整顺序](planning/harness.zh.md#薄-harness-复审)。
+
 ## 跟着一次决策读源码
 
 在仓库根目录运行[库存示例](../examples/minimal.rs)。示例使用脚本模型和内存中的数据，无需账号和远程服务。
@@ -50,19 +60,20 @@ cargo run --locked -p agent-kernel --example minimal
 ### 请求和命令执行
 
 1. [`GeneralHost`](../hosts/local/src/general/turn.rs) 锁定会话，检查上次工作是否中断，解析模型连接，再按规范化路径锁定工作区。它可以恢复已保存的 `AgentState`，也可以开始新会话。
-2. [指令装配](../hosts/local/src/general/instructions.rs)将产品指令与受信任的项目内容组合。项目说明、技能和自定义命令以最近一级明确的目录信任设置为准。全局技能与已配置的 MCP 服务独立管理。模型可以通过 `bash` 调用 CLI 来访问 MCP。
-3. [`EventModel`](../hosts/local/src/general/turn.rs) 加入图片，并从历史生成本次请求视图。最近六组工具结果保持原样，更早的大段输出可缩为首尾摘录。这一步保留原始历史。另一个操作是上下文压缩，模型窗口超限后重试时只总结旧历史，保留本轮调用、回执和新增输入。
+2. [指令装配](../hosts/local/src/general/instructions.rs)合并产品指令与受信任的项目内容。技能按名称列出简短描述和文件位置，正文按需读取。原生模式还可列出全局技能与 MCP 服务，通过 `bash` 调用 CLI。
+3. [`EventModel`](../hosts/local/src/general/turn.rs) 附加图片并通过[上下文视图](../context/src/lib.rs)组装请求。窗口充足时保留原始回执。有压力时只缩短较早且能从日志找回的成功输出，保留最近一组、错误、配对与模型状态。若厂商拒绝超长请求且仍能缩短，先用较小视图重试一次。需要模型摘要时沿用已有的历史压缩，保留本轮调用、回执与新增输入。
 4. [模型适配层](../adapters/models/src/)处理包括 DeepSeek 在内的 Chat Completions、OpenAI Responses 和 Anthropic Messages，保留 DeepSeek 的 `reasoning_content` 等协议回放字段。宿主流式发送文本和推理事件，在重置时撤回临时输出，并[分类记录](../hosts/local/src/general/usage.rs)重试、压缩、后续建议的消耗以及用量缺失的请求。
-5. [`GeneralEnv`](../hosts/local/src/general_env.rs) 只提供 `bash`。宿主通过 [`/bin/bash -c`](../hosts/local/src/general_shell.rs) 顺序执行调用，传入选定的环境变量和缓存的登录 `PATH`。输出实时发给客户端，每条命令单独写日志，模型收到有长度上限的预览。
+5. [`GeneralEnv`](../hosts/local/src/general_env.rs) 只提供 `bash`。[宿主](../hosts/local/src/general_shell.rs)按序执行调用，实时转发输出并分别记录完整日志。模型收到有长度上限的预览。[恢复日志](../hosts/local/src/general/recovery.rs)先写执行意图，再追加结果。存在未核实影响时暂停后续执行。
+6. [交付证据](../hosts/local/src/general/evidence.rs)分别记录回复、命令结果、文件变更和用户选择的检查。会话返回 `completed` 只说明模型给出了回答。检查命令执行前后都要核对工作区快照。
 
-**General 的命令以本机用户权限执行。** 目录信任决定是否加载项目指令。命令和钩子可以访问工作目录以外的资源，没有内置沙箱或逐条审批。处理不可信项目时请使用隔离设备或虚拟机，详见[安全说明](../SECURITY.zh.md)。
+默认原生模式沿用用户权限与登录搜索路径。macOS 可在新建会话时显式选择隔离 Shell。模型连接和用户主动发起的宿主操作单独管理。详见[安全说明](../SECURITY.zh.md)和 [Harness 计划](planning/harness.zh.md)。
 
 ### 状态与恢复
 
 | 记录 | 能回答什么问题 |
 |---|---|
 | [会话与检查点](../hosts/local/src/general/session.rs) | 保存了哪些对话、配置和历史？检查点可以复用不可变的历史前缀，直到上下文被编辑或压缩 |
-| [命令日志](../hosts/local/src/general/recovery.rs) | 命令是否已执行？宿主先向 `progress.json` 写入 `unconfirmed`，取得匹配结果后再记为 `observed`。工作中断时，须先核对才能自动接续 |
+| [命令日志](../hosts/local/src/general/recovery.rs) | `progress.json` 先保留第一条未确认意图，`progress.jsonl` 逐条追加结果和后续意图。两者一起备份。兼容旧式单文件记录，遇到未核实影响、缺失或损坏时暂停，禁止自动重放 |
 | [Git 快照](../hosts/local/src/general_snapshot.rs) · [回退](../hosts/local/src/general/rewind.rs) | 哪些改动可检查或恢复？私有快照支持查看差异、选择性还原和三方合并，需要本机可用的 Git。快照会跳过生成目录、嵌套仓库和超过 1 MiB 的文件 |
 | [Web 服务登记](../clients/cli/src/general_web.rs) | 桌面端可以复用哪个服务？`web-server.json` 保存当前服务的私有启动地址和进程 ID。它的生命周期与会话相互独立 |
 

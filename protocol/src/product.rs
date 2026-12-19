@@ -36,21 +36,6 @@ impl Goal {
     }
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-pub struct CommandRecord {
-    pub id: String,
-    pub command: String,
-    pub approved: bool,
-    /// The sandbox discarded the whole candidate and verified the unchanged tree.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub rolled_back: bool,
-    pub before: String,
-    pub after: String,
-    pub status: String,
-    pub output_ref: String,
-    pub elapsed_ms: u64,
-}
-
 /// The owner explicitly selects records for one question. No previous turns,
 /// grants, source addresses, receipt bodies or evidence are attached.
 #[derive(Clone, Copy, Default)]

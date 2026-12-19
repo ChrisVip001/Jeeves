@@ -1,6 +1,8 @@
 //! General coding-agent host on the shared kernel. Sessions keep the kernel's
 //! persisted `AgentState` plus a compact display transcript and lightweight
 //! workspace snapshots; the model adapter and shell environment are bound only here.
+mod evidence;
+pub use evidence::{ExecutionEvidence, Verification};
 mod images;
 mod instructions;
 mod recovery;
@@ -9,7 +11,7 @@ mod session;
 mod turn;
 mod usage;
 mod workspace;
-use agent_general::{INSTRUCTIONS, SessionMeta, SessionStore, WorktreeMeta};
+use agent_general::{INSTRUCTIONS, SessionMeta, SessionStore, ShellMode, WorktreeMeta};
 use agent_kernel::{Agent, AgentState, Model, Reply, Request};
 use agent_models::{Client, Delta, Error as ModelError, Provider, Reasoning};
 use images::normalize_images;
@@ -295,6 +297,8 @@ pub enum GeneralEvent {
         output: String,
     },
     TurnDone {
+        #[serde(default)]
+        evidence: Box<ExecutionEvidence>,
         status: String,
         answer: Option<String>,
         model_calls: u64,
@@ -343,6 +347,7 @@ pub struct GeneralSessionView {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct GeneralTurn {
+    pub evidence: ExecutionEvidence,
     pub session: GeneralSessionView,
     pub status: String,
     pub answer: Option<String>,
@@ -353,6 +358,8 @@ pub struct GeneralTurn {
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 struct TurnCheckpoint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    evidence: Option<ExecutionEvidence>,
     /// Prefix of the next full checkpoint (or live history). Older files
     /// contain full states and need no migration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1628,9 +1635,19 @@ impl GeneralHost {
         cwd: &Path,
         title: Option<&str>,
     ) -> Result<GeneralSessionView, String> {
+        self.create_session_with_shell(cwd, title, ShellMode::Native)
+            .await
+    }
+
+    pub async fn create_session_with_shell(
+        &self,
+        cwd: &Path,
+        title: Option<&str>,
+        shell: ShellMode,
+    ) -> Result<GeneralSessionView, String> {
         let now = now_ms();
         let id = format!("{:x}-{:x}", now, NEXT_ID.fetch_add(1, Ordering::Relaxed));
-        self.create_session_at(id, cwd, title).await
+        self.create_session_at(id, cwd, title, shell).await
     }
 
     /// A session over a private workspace folder under `$JEEVES_HOME/general/workspaces`.
@@ -1638,6 +1655,18 @@ impl GeneralHost {
         &self,
         title: Option<&str>,
     ) -> Result<GeneralSessionView, String> {
+        self.create_workspace_with_shell(title, ShellMode::Native)
+            .await
+    }
+
+    pub async fn create_workspace_with_shell(
+        &self,
+        title: Option<&str>,
+        shell: ShellMode,
+    ) -> Result<GeneralSessionView, String> {
+        if shell == ShellMode::Isolated && !Self::isolation_available() {
+            return Err("Isolated shell is unavailable on this host.".into());
+        }
         let now = now_ms();
         let id = format!("{:x}-{:x}", now, NEXT_ID.fetch_add(1, Ordering::Relaxed));
         let cwd = self.inner.general_dir.join("workspaces").join(&id);
@@ -1652,7 +1681,7 @@ impl GeneralHost {
             self.register_workspace(&id, &cwd)
                 .map_err(|e| e.to_string())?;
         }
-        self.create_session_at(id, &cwd, title.or(Some("New workspace")))
+        self.create_session_at(id, &cwd, title.or(Some("New workspace")), shell)
             .await
     }
 
@@ -1816,6 +1845,16 @@ impl GeneralHost {
         command: &str,
         share: bool,
     ) -> Result<Value, String> {
+        self.manual_command(id, command, share, None).await
+    }
+
+    async fn manual_command(
+        &self,
+        id: &str,
+        command: &str,
+        share: bool,
+        check_revision: Option<&str>,
+    ) -> Result<Value, String> {
         let command = command.trim();
         if command.is_empty() || command.chars().count() > 20_000 {
             return Err("There is no command.".to_owned());
@@ -1824,11 +1863,61 @@ impl GeneralHost {
         let mut guard = slot.lock().await;
         let _writer = guard.begin_update()?;
         let cwd = PathBuf::from(&guard.stored.meta.cwd);
+        self.validate_shell(guard.stored.meta.shell, &cwd)?;
         // Acquire both owners before a manual command can affect the workspace.
         let location = Snapshots::location(&self.inner.general_dir.join("snapshots"), &cwd)
             .map_err(|e| e.to_string())?;
         let _workspace = location.turn_guard().map_err(|e| e.to_string())?;
-        let (output, rc) = self.execute_shell_raw(&cwd, command).await?;
+        guard.ensure_settled()?;
+        let revision = if let Some(expected) = check_revision {
+            let cp = guard
+                .stored
+                .checkpoints
+                .last()
+                .filter(|cp| cp.revision().as_deref() == Some(expected))
+                .ok_or("Turn changed. Refresh changes first.")?;
+            let after = cp.after.as_ref().ok_or("Missing final snapshot.")?;
+            if cp.snapshot.is_none()
+                || cp.evidence.is_none()
+                || !location.matches(after).map_err(|e| e.to_string())?
+            {
+                return Err("No matching snapshot. Review workspace changes first.".into());
+            }
+            Some(after.clone())
+        } else {
+            None
+        };
+        let mut journal = recovery::Journal::start(&guard, "Manual command", "manual", command)
+            .map_err(|e| e.to_string())?;
+        let logs = guard.path.with_file_name("outputs");
+        let (output, rc) = self
+            .execute_shell_raw(
+                &cwd,
+                command,
+                (guard.stored.meta.shell == ShellMode::Isolated).then_some(logs.as_path()),
+            )
+            .await?;
+        let receipt = rc.map_or_else(|| "no exit code".into(), |code| format!("exit {code}"));
+        journal
+            .observed("manual", &format!("{receipt}\n{output}"))
+            .map_err(|e| e.to_string())?;
+        let mut verification = None;
+        if let Some(after) = revision {
+            let evidence = guard
+                .stored
+                .checkpoints
+                .last_mut()
+                .and_then(|cp| cp.evidence.as_mut())
+                .ok_or("Missing turn evidence.")?;
+            evidence.check = Some(command.into());
+            evidence.verification = match (location.matches(&after), rc) {
+                (Ok(false), _) => Verification::Stale,
+                (Err(_), _) | (_, None) => Verification::Unknown,
+                (Ok(true), Some(0)) => Verification::Passed,
+                (Ok(true), Some(_)) => Verification::Failed,
+            };
+            verification = Some(evidence.verification.clone());
+        }
         let mut shared = false;
         if share
             && let Some(state) = guard.stored.state.as_mut()
@@ -1861,11 +1950,13 @@ impl GeneralHost {
             .store
             .upsert(&guard.stored.meta)
             .map_err(|error| error.to_string())?;
+        guard.clear_progress()?;
         Ok(json!({
             "command": command,
             "output": output,
             "rc": rc,
             "shared": shared,
+            "verification": verification,
         }))
     }
 
@@ -1895,6 +1986,7 @@ impl GeneralHost {
         guard: &mut SessionSlot,
         cwd: &Path,
     ) -> Result<GeneralSessionView, String> {
+        self.validate_shell(guard.stored.meta.shell, cwd)?;
         guard.stored.meta.cwd = cwd.to_string_lossy().into_owned();
         guard.stored.meta.updated_at = now_ms();
         // Checkpoints belong to the old folder's snapshot store.
@@ -1917,6 +2009,7 @@ impl GeneralHost {
         id: String,
         cwd: &Path,
         title: Option<&str>,
+        shell: ShellMode,
     ) -> Result<GeneralSessionView, String> {
         let ownership = self.ownership_lock()?;
         let cwd = std::path::absolute(cwd).map_err(|error| error.to_string())?;
@@ -1926,9 +2019,11 @@ impl GeneralHost {
         if !cwd.is_dir() {
             return Err("workspace must be a directory".to_owned());
         }
+        self.validate_shell(shell, &cwd)?;
         let now = now_ms();
         let config = self.config();
         let meta = SessionMeta {
+            shell,
             id: id.clone(),
             title: title.unwrap_or("New session").trim().to_owned(),
             cwd: cwd.to_string_lossy().into_owned(),
@@ -1959,7 +2054,7 @@ impl GeneralHost {
             .upsert(&meta)
             .map_err(|error| error.to_string())?;
         drop(ownership);
-        let hooks = crate::general_hooks::load(&self.inner.general_dir);
+        let hooks = self.session_hooks(shell);
         if !hooks.on_session_start.trim().is_empty() {
             let event = crate::general_hooks::event(
                 "on_session_start",
@@ -2204,41 +2299,6 @@ impl GeneralHost {
             .map_err(|error| error.to_string())
     }
 
-    pub async fn changes(&self, id: &str) -> Result<Value, String> {
-        let slot = self.slot(id).await?;
-        let guard = slot.lock().await;
-        let Some(checkpoint) = guard.stored.checkpoints.last() else {
-            return Ok(json!({"files": [], "patch": "", "label": ""}));
-        };
-        let (Some(before), Some(after)) = (
-            checkpoint.snapshot.clone(),
-            checkpoint
-                .after
-                .clone()
-                .or_else(|| guard.stored.last_after.clone()),
-        ) else {
-            return Ok(json!({"files": [], "patch": "", "label": checkpoint.user_text}));
-        };
-        let cwd = PathBuf::from(&guard.stored.meta.cwd);
-        let snapshots = self.snapshots_for(&cwd)?;
-        let files: Vec<Value> = snapshots
-            .changed_files(&before, &after)
-            .map(|items| {
-                items
-                    .into_iter()
-                    .map(|(status, path)| json!({"status": status, "path": path}))
-                    .collect()
-            })
-            .map_err(|e| e.to_string())?;
-        let patch = snapshots
-            .review_diff(&before, &after)
-            .map_err(|e| e.to_string())?;
-        Ok(json!({
-            "files": files, "patch": patch, "label": checkpoint.user_text,
-            "n": checkpoint.n, "can_undo": guard.stored.last_after.is_some(),
-        }))
-    }
-
     pub async fn context(&self, id: &str) -> Result<Value, String> {
         let slot = self.slot(id).await?;
         let guard = slot.lock().await;
@@ -2452,12 +2512,16 @@ impl GeneralHost {
         &self,
         cwd: &Path,
         command: &str,
+        restricted_logs: Option<&Path>,
     ) -> Result<(String, Option<i64>), String> {
         let command = command.trim();
         if command.is_empty() {
             return Err("command is empty".to_owned());
         }
-        let process = crate::general_shell::command(cwd, command).await;
+        let (process, _scratch) =
+            crate::general_shell::session_command(cwd, command, restricted_logs)
+                .await
+                .map_err(|e| e.to_string())?;
         let (code, mut text) = crate::general_shell::tail(process, None, 120).await?;
         if code != Some(0) {
             text.insert_str(0, &format!("exit {}\n", code.unwrap_or(-1)));
@@ -2466,7 +2530,7 @@ impl GeneralHost {
     }
 
     pub async fn run_shell(&self, cwd: &Path, command: &str) -> Result<String, String> {
-        self.execute_shell_raw(cwd, command)
+        self.execute_shell_raw(cwd, command, None)
             .await
             .map(|(output, _)| output)
     }

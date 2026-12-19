@@ -6,6 +6,8 @@ This directory defines the unified cross-agent benchmark standard (`cross-agent-
 
 ## Separate regression and generalization
 
+The [Harness regression](studies/harness-v1/README.md) compares the candidate with the archived combination. It includes trial and step data, run metadata and independent grades.
+
 The [six-case General CLI regression](studies/reliability/README.md) includes usage, per-request observations, independent grading and offline performance measurements.
 
 Cases used for tuning, prompt edits, trace analysis or fix validation count as regression cases, including the six public repository tasks and the [optimization-v2](studies/optimization-v2/README.md) task. Historical scores and frozen manifests are retained.

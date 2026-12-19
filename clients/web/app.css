@@ -313,6 +313,9 @@ main { position: relative; display: flex; flex-direction: column; min-width: 0; 
 .welcome { padding: 12px 0 0; text-align: center; color: var(--muted); }
 .welcome-title { margin: 0; font-size: clamp(21px, 2vw, 26px); line-height: 1.25;
   font-weight: 550; letter-spacing: -.7px; color: var(--ink); }
+.shell-option { width: fit-content; max-width: 100%; margin: 12px auto 0; display: flex; align-items: center;
+  gap: 6px; color: var(--ink); font-size: 13px; text-align: left; cursor: pointer; }
+.shell-option input { margin: 0; accent-color: var(--ink); }
 .welcome-scope { margin: 8px auto 0; max-width: 540px; font-size: 12.5px; line-height: 1.5; }
 .welcome .where { margin-top: 18px; padding: 6px 10px; gap: 7px; font-size: 13px; color: var(--muted); }
 .welcome .where b { font-weight: 500; color: var(--ink); white-space: normal; overflow-wrap: anywhere;
@@ -1121,7 +1124,17 @@ a, .file-open { color: var(--link); }
 #drawer-tools .btn.toggle[aria-pressed="true"] { background: var(--press); color: var(--ink); }
 #drawer-tools .tools-rule { width: 1px; height: 16px; margin: 0 4px; background: var(--hair); }
 /* what can be done to one file sits at its foot, quietly, rather than as two more boxes */
-.d-tools { display: flex; justify-content: flex-end; gap: 2px; padding: 4px 6px; border-top: 1px solid var(--hair);
+.turn-evidence { display: grid; gap: 6px; margin: 0 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--hair);
+  grid-template-columns: minmax(0, 1fr); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.turn-evidence .evidence-count { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.turn-evidence code { font: 12px/1.5 var(--mono); white-space: pre-wrap; }
+.turn-evidence[data-verification="failed"] strong { color: var(--red); }
+.turn-evidence[data-verification="passed"] strong { color: var(--ok); }
+.turn-evidence form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+.turn-evidence input { flex: 1 1 13rem; min-width: 0; border-radius: 8px; border: 1px solid var(--hair);
+  background: var(--fill); color: var(--ink); padding: 7px 10px; font: inherit; }
+.turn-evidence .btn { min-height: 32px; padding: 5px 12px; }
+.d-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; padding: 4px 6px; border-top: 1px solid var(--hair);
   background: var(--side); }
 .d-tools:empty { display: none; }
 .d-tools .quiet { font-size: 12px; }

@@ -1,12 +1,9 @@
-//! Request projection over unchanged history. The kernel owns the full log.
-use agent_kernel::{Exchange, Model, Reply, Request};
+//! Project only the request. The immutable transcript remains available for recovery.
+use agent_kernel::Exchange;
 use serde_json::Value;
 use std::borrow::Cow;
 
-/// Earlier tool results are shortened to this many characters; recent groups
-/// and every call/result pairing stay intact.
-const KEEP_RECENT_GROUPS: usize = 6;
-/// Longer observations should carry their full log reference in the head.
+/// The log reference must fit inside the retained head.
 pub const OLD_OUTPUT_LIMIT: usize = 1600;
 
 fn shorten(text: &str) -> String {
@@ -26,34 +23,69 @@ fn shorten(text: &str) -> String {
     format!("{}{marker}{}", &text[..left], &text[right..])
 }
 
-/// Keep recent tool-result groups verbatim. Older observations may be
-/// shortened, but their IDs, calls, order and full original log remain.
-pub fn project(history: &[Exchange<Value>]) -> Vec<Exchange<Value>> {
-    project_view(history).into_owned()
+/// A window is local to a single turn. Only pressure advances the compactable
+/// prefix. Reconstruct earlier pressure points from the receipts after resume.
+pub struct Window {
+    limit: u64,
+    folded: usize,
 }
 
-/// Borrow the common case. Copy only when sending a shorter observation.
-pub fn project_view(history: &[Exchange<Value>]) -> Cow<'_, [Exchange<Value>]> {
-    let Some((end, _)) = history
-        .iter()
-        .enumerate()
-        .rev()
-        .filter(|(_, g)| !g.observations.is_empty())
-        .nth(KEEP_RECENT_GROUPS)
-    else {
-        return Cow::Borrowed(history);
-    };
-    if !history[..=end]
-        .iter()
-        .flat_map(|g| &g.observations)
-        .any(|o| {
-            o.output.len() > OLD_OUTPUT_LIMIT && o.output.chars().nth(OLD_OUTPUT_LIMIT).is_some()
-        })
-    {
+impl Window {
+    pub fn new(limit: u64) -> Self {
+        Self { limit, folded: 0 }
+    }
+
+    /// Prefer actual input usage. Account for new results not yet seen by the
+    /// provider; without usage, accumulate an estimate from visible text.
+    pub fn view<'a>(&mut self, history: &'a [Exchange<Value>]) -> Cow<'a, [Exchange<Value>]> {
+        let mut estimate: u64 = 0;
+        for (index, group) in history.iter().enumerate() {
+            let reply = &group.reply;
+            estimate = reply.usage.input.unwrap_or(estimate).saturating_add(
+                reply
+                    .usage
+                    .output
+                    .unwrap_or((reply.text.len() as u64).div_ceil(3)),
+            );
+            for observation in &group.observations {
+                estimate = estimate.saturating_add((observation.output.len() as u64).div_ceil(3));
+            }
+            if estimate >= self.limit && !group.observations.is_empty() {
+                self.folded = self.folded.max(index);
+            }
+        }
+        project(history, self.folded)
+    }
+
+    /// Retry only when the provider refused the request and a smaller
+    /// representation exists. Never drop the newest group or rerun a tool.
+    pub fn on_overflow(&mut self, history: &[Exchange<Value>]) -> Option<Vec<Exchange<Value>>> {
+        let end = history.iter().rposition(|g| !g.observations.is_empty())?;
+        if end <= self.folded || !history[self.folded..end].iter().any(can_fold) {
+            return None;
+        }
+        self.folded = end;
+        Some(project(history, end).into_owned())
+    }
+}
+
+fn recoverable(output: &str) -> bool {
+    output.starts_with("exit 0\nfull log: ")
+        && output.len() > OLD_OUTPUT_LIMIT + 64
+        && output.chars().nth(OLD_OUTPUT_LIMIT + 64).is_some()
+}
+
+fn can_fold(group: &Exchange<Value>) -> bool {
+    group.observations.iter().any(|o| recoverable(&o.output))
+}
+
+fn project(history: &[Exchange<Value>], end: usize) -> Cow<'_, [Exchange<Value>]> {
+    let prefix = &history[..end.min(history.len())];
+    if !prefix.iter().any(can_fold) {
         return Cow::Borrowed(history);
     }
     let mut view = Vec::with_capacity(history.len());
-    for group in &history[..=end] {
+    for group in prefix {
         view.push(Exchange {
             reply: group.reply.clone(),
             observations: group
@@ -61,46 +93,17 @@ pub fn project_view(history: &[Exchange<Value>]) -> Cow<'_, [Exchange<Value>]> {
                 .iter()
                 .map(|o| agent_kernel::Observation {
                     id: o.id.clone(),
-                    output: shorten(&o.output),
+                    output: if recoverable(&o.output) {
+                        shorten(&o.output)
+                    } else {
+                        o.output.clone()
+                    },
                 })
                 .collect(),
         });
     }
-    view.extend_from_slice(&history[end + 1..]);
+    view.extend_from_slice(&history[prefix.len()..]);
     Cow::Owned(view)
-}
-
-/// Presents a compact request view to the same model. Nothing is persisted or hidden.
-pub struct WorkingModel<'a, M> {
-    inner: &'a mut M,
-}
-
-impl<'a, M> WorkingModel<'a, M> {
-    pub fn new(inner: &'a mut M) -> Self {
-        Self { inner }
-    }
-}
-
-impl<M> Model for WorkingModel<'_, M>
-where
-    M: Model<State = Value> + Send,
-{
-    type State = Value;
-    type Error = M::Error;
-
-    fn take_input(&mut self) -> Option<Value> {
-        self.inner.take_input()
-    }
-
-    async fn complete(&mut self, req: Request<'_, Value>) -> Result<Reply<Value>, M::Error> {
-        let view = project_view(req.history);
-        self.inner
-            .complete(Request {
-                history: &view,
-                ..req
-            })
-            .await
-    }
 }
 
 #[cfg(test)]
@@ -115,7 +118,7 @@ mod tests {
                 text: String::new(),
                 calls: vec![Call {
                     id: id.into(),
-                    name: "run_command".into(),
+                    name: "bash".into(),
                     arguments: json!({"command": "example"}),
                 }],
                 state: Value::Null,
@@ -129,51 +132,6 @@ mod tests {
     }
 
     #[test]
-    fn keeps_recent_outputs_and_shortens_only_older_large_ones() {
-        let big = format!(
-            "exit 0 $JEEVES_OUTPUTS/1/{{stdout,stderr}}\n{}",
-            "line\n".repeat(2000)
-        );
-        let small = "exit 0 $JEEVES_OUTPUTS/2/{stdout,stderr}\nsmall".to_string();
-        let history: Vec<_> = (1..=8)
-            .map(|i| {
-                let output = if i == 1 {
-                    big.clone()
-                } else if i == 2 {
-                    small.clone()
-                } else {
-                    format!("exit 0 group-{i}")
-                };
-                group(&i.to_string(), output)
-            })
-            .collect();
-        let view = project(&history);
-        assert_eq!(view.len(), history.len());
-        assert_eq!(view[0].reply.calls.len(), 1);
-        assert_eq!(view[0].observations[0].id, "1");
-        assert!(view[0].observations[0].output.chars().count() < 1700);
-        assert!(
-            view[0].observations[0]
-                .output
-                .starts_with("exit 0 $JEEVES_OUTPUTS/1/")
-        );
-        assert!(
-            view[0].observations[0]
-                .output
-                .contains("chars of earlier output omitted")
-        );
-        assert_eq!(view[0].observations[0].output.lines().last(), Some("line"));
-        assert_eq!(view[1].observations[0].output, small);
-        for (original, projected) in history[2..].iter().zip(&view[2..]) {
-            assert_eq!(
-                original.observations[0].output,
-                projected.observations[0].output
-            );
-        }
-        assert_eq!(history[0].observations[0].output, big);
-    }
-
-    #[test]
     fn a_preview_preserves_unicode_and_never_expands_the_output() {
         let edge = "x".repeat(OLD_OUTPUT_LIMIT + 1);
         assert_eq!(shorten(&edge), edge);
@@ -183,39 +141,65 @@ mod tests {
         assert!(preview.contains("omitted") && !preview.contains("middle"));
     }
 
+    fn receipt() -> String {
+        format!(
+            "exit 0\nfull log: $JEEVES_OUTPUTS/one.log\n{}CENTER{}",
+            "a".repeat(7000),
+            "b".repeat(7000)
+        )
+    }
+
     #[test]
-    fn recent_groups_and_user_messages_stay_whole() {
-        let large = format!(
-            "exit 0 $JEEVES_OUTPUTS/9/{{stdout,stderr}}\n{}",
-            "x".repeat(5000)
-        );
-        let mut history: Vec<_> = (0..6)
-            .map(|i| group(&i.to_string(), large.clone()))
-            .collect();
-        let user = Exchange {
-            reply: Reply {
-                text: String::new(),
-                calls: vec![],
-                state: json!({"role":"user","content":"next direction"}),
-                usage: Usage::default(),
-            },
-            observations: vec![],
-        };
-        history.insert(0, user);
-        assert!(matches!(project_view(&history), Cow::Borrowed(_)));
-        let view = project(&history);
-        assert_eq!(view[0].reply.state["content"], "next direction");
-        for exchange in &view[1..] {
-            assert_eq!(exchange.observations[0].output, large);
+    fn preserves_the_prefix_without_pressure() {
+        let mut window = Window::new(100_000);
+        let mut history = vec![group("1", "ok".into()), group("2", receipt())];
+        for n in 3..=30 {
+            history.push(group(&n.to_string(), "more".into()));
+            let view = window.view(&history);
+            assert!(matches!(view, Cow::Borrowed(_)));
+            assert!(view[1].observations[0].output.contains("CENTER"));
         }
-        // A seventh tool-result group moves the oldest group out of the window.
-        history.push(group("6", "latest".into()));
-        let view = project(&history);
-        assert!(
-            view[1].observations[0]
-                .output
-                .contains("earlier output omitted")
+    }
+
+    #[test]
+    fn pressure_preserves_raw_data_latest_group_errors_and_replay_state() {
+        let mut history = vec![
+            group("1", receipt()),
+            group("2", receipt().replace("exit 0", "exit 1")),
+            group("3", "no log".repeat(500)),
+            group("4", receipt()),
+        ];
+        history[0].reply.state = json!({"native":123});
+        history[3].reply.usage.input = Some(99_999);
+        let original = history[0].observations[0].output.clone();
+        let view = Window::new(100_000).view(&history);
+        assert!(view[0].observations[0].output.contains("omitted"));
+        assert!(view[0].observations[0].output.contains("full log:"));
+        assert_eq!(view[0].reply.state, history[0].reply.state);
+        assert_eq!(view[0].observations[0].id, view[0].reply.calls[0].id);
+        for (actual, expected) in view[1..].iter().zip(&history[1..]) {
+            assert_eq!(
+                actual.observations[0].output,
+                expected.observations[0].output
+            );
+        }
+        assert_eq!(history[0].observations[0].output, original);
+    }
+
+    #[test]
+    fn overflow_requires_a_new_reduction() {
+        let history = vec![group("1", receipt()), group("2", receipt())];
+        let mut window = Window::new(100_000);
+        assert!(window.on_overflow(&history[..1]).is_none());
+        let short = group("0", format!("exit 0\nfull log: a\n{}", "中".repeat(650)));
+        assert!(window.on_overflow(&[short, history[0].clone()]).is_none());
+        let smaller = window.on_overflow(&history).unwrap();
+        assert!(!smaller[0].observations[0].output.contains("CENTER"));
+        assert!(smaller[1].observations[0].output.contains("CENTER"));
+        assert!(window.on_overflow(&history).is_none());
+        assert_eq!(
+            smaller[0].observations[0].output,
+            window.view(&history)[0].observations[0].output
         );
-        assert_eq!(view[7].observations[0].output, "latest");
     }
 }

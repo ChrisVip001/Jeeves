@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "model": "deepseek-flash",
+  "thinking": "enabled",
+  "reasoning_effort": "medium",
+  "behavior": "single bash tool, no extra skills, CLI -p --json",
+  "cold_start": "fresh home and workspace per task, server cache not controlled",
+  "sampling": "provider defaults, no seed",
+  "maximum_tasks": 6,
+  "requested_rounds": 1,
+  "maximum_input": 1152000,
+  "maximum_output": 73700,
+  "per_task": {
+    "requests": 24,
+    "input": 192000,
+    "output": 12283,
+    "seconds": 240
+  },
+  "transport": "original local metering proxy, HTTPS to api.deepseek.com, no retries on auth error",
+  "grading": "macOS Seatbelt, separate target and regression tests after exit",
+  "runner_sha256": {
+    "fixtures.py": "5ecf69d62b2ede76cde3581fa6da4a1388710cdf7d4db529d4d7163232ef2ad1",
+    "run_public.py": "c370512167aa66bc1bf4f5422c1f13ca3c0d32eba3e3f527f700a1322e812e51",
+    "run.py": "7fc8534436f336e63371b001a4f54e5526a9f2bb471154bef24136ebaf0135af",
+    "setup.py": "f597a0047c7470c5b7aaabaf3a3402e64459be5afdd6a256af2e071256a0605d",
+    "five.py": "71803e8a1fec60746db3fc6f7645e1faadbe5e3019a67296110c4e4598fcaa80",
+    "agents.py": "00f6746c43e9b4c5ad1fe4d22082d7429369726edbc0248212db94e9a406a926",
+    "relay.py": "4b394817a128d6f9563154647a286bbd50d48b2baea471ffacd8914d2f93d829",
+    "coding.py": "d96453b285c8dd3a69d264ff6a5009af411d8a2f2b5f11789e032fd689806ee0",
+    "suite.py": "1083ea8b833bc917674ee5ce6d5f6712887af93841409d14ffebc85ffd248619",
+    "fixture.py": "3dc724c14220e6bdee46db658ec4904ab8dbe79c864732468a71dea076518f87",
+    "source_evidence.py": "ee857ed944703b111772a4f2b8f736bbd86a711c06fc33ac66d01d6386d985dd",
+    "repository_cases.py": "18ad609ded9dbec091c729dc3de07ef687fc78e98fb1cf6b1c34b08141061eeb"
+  },
+  "comparison": "Delivered with independent pass, independent pass, effective edit and test, total and per delivery requests, tokens, cache, time and repeated matches. Observe whether line matches were visible in the input used for the decision.",
+  "pairs": [
+    {
+      "case": "code-01",
+      "public_id": "pytest-dev__pytest-10081",
+      "prompt_sha256": "96c5064dfe2331a926354889b83900d8684a355e6502e12667195dc762a871d5",
+      "workspace_sha256": "0c23f82b534e4c04ef93fb898b801568d175a5ceb73ed6100ac493c57fd1ad5b",
+      "tools_sha256": "541b2f23a9e863a6c4acbe58d96108b1c3aa81aa313888f177f4d4de86357112"
+    },
+    {
+      "case": "code-11",
+      "public_id": "django__django-11087",
+      "prompt_sha256": "5bbe193366394d1cc71c3a9a6487b42f7620d15b808a6bbaf3f79fc1cdd89f93",
+      "workspace_sha256": "cb0b2af6697e7066289fa9bc1859ee057bd3a5c5cb258346aa7b1b1de2d21463",
+      "tools_sha256": "b734d42e3eee8f14026101cc57b73653ba32411db268b90cf1b8ccee4483479f"
+    },
+    {
+      "case": "code-06",
+      "public_id": "sphinx-doc__sphinx-10466",
+      "prompt_sha256": "dd040a1b93bcb56fd19f8c71de89078a65159fe87ca86ee9e70ac088ef299b2e",
+      "workspace_sha256": "7a58fad7595189c3cdb2d921518cb4dc805d1c93652674ea8883bea86ea69f05",
+      "tools_sha256": "c55e5952c3095688aa33fe53e298350bf096544a33fad226c92f8c9ae20e5906"
+    },
+    {
+      "case": "code-12",
+      "public_id": "django__django-11133",
+      "prompt_sha256": "c7592a6db769ce2efaab2388a8ca559b87b065e5536eb3edfc615475ff258196",
+      "workspace_sha256": "57281ae5022b1283c1995f214626fccc130cb6c0caa1b363da21e85c5cbf4bdf",
+      "tools_sha256": "b734d42e3eee8f14026101cc57b73653ba32411db268b90cf1b8ccee4483479f"
+    },
+    {
+      "case": "code-14",
+      "public_id": "django__django-11119",
+      "prompt_sha256": "192233742fc433165f6bf4ebb45d5782b40a2a30336e43d6d4776304fe0c679b",
+      "workspace_sha256": "ac8342d479dbac36d969e5a9cd729d84d8eb70506c1f85bda6e864bcb4c73346",
+      "tools_sha256": "b734d42e3eee8f14026101cc57b73653ba32411db268b90cf1b8ccee4483479f"
+    },
+    {
+      "case": "code-17",
+      "public_id": "sympy__sympy-13647",
+      "prompt_sha256": "bc18d713c753013345166b1f048df9cc203b75d6ae96de88674b4a9c4dd7d080",
+      "workspace_sha256": "f7633eb0998f455e6fce1e66073764ef49a646601d1b03965a19c1f88ebd8103",
+      "tools_sha256": "36d2ea9b16b9d5acbeb39a5161bd70f2245f6875ce3188ae82135efc0ede35dd"
+    }
+  ],
+  "created": "2026-12-19T11:46:47.969130+00:00",
+  "commit": "98da5f4419839192c645643993c5ef0130cf2d58",
+  "worktree": "0.2.0 with reviewed Harness changes, uncommitted",
+  "build": "cargo build --offline --locked --release -p agent-cli --bin agent-general",
+  "image": "2287acaca47fc0726ec9157a61910087a56a1f0ae82cabd2c656648bc8b85d2a",
+  "baseline_image": "8a48d8ef98f007fdb6d0945b572de82c956b0e6f1985e0986f07ae807ea76776",
+  "baseline_manifest": "592a6e0e953f215511bf361a14e7e65c4ff2a1b1afd0ed674253848a0c1ec990",
+  "cargo_lock": "cf3c23402c6c4f0189353c8b251599806b14a3fc32d5e6be4994a93df3e72d5e",
+  "runner_os": "27.2.0",
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "scope": "New General only. Six original public tasks, one attempt each, stop route on auth failure. Earlier combination from archived reports only.",
+  "observer_sha256": "c9adcf714c65234d8e049890b8d0960dc9f375b1a1eb14b92aa032e5c087e156",
+  "isolation_sha256": "90e16397479a0d430796246a451c98022aa00257cd31884ca239a35cd3ec8da5",
+  "preflight": {
+    "0.2.0": {
+      "image": "c6185db5159d6939efad0c2f7a80ce99cdf804870a77f6d35f7d9ed786a3a493",
+      "bytes": 1255680,
+      "calls": 42,
+      "requests": 38,
+      "state_positions": 252
+    },
+    "candidate": {
+      "image": "2287acaca47fc0726ec9157a61910087a56a1f0ae82cabd2c656648bc8b85d2a",
+      "bytes": 1527124,
+      "calls": 42,
+      "requests": 38,
+      "state_positions": 252
+    }
+  },
+  "source_sha256": "eb290af1f5c56e15e7aa0bc674e3136afae11e6331cb7b83735fcb12f9e8c000",
+  "registration_sha256": "7f29e7934d208da298287a3ce8e9d9d2f05b627f966600bd813aea7bbd8901ec",
+  "files": {
+    "trials.csv": "5d3afa14fa08e87aeffe3f7645eca0b629947bf0417e2ba18a2e41e301acdadb",
+    "steps.csv": "80359023569943fbbe961c6885fcdc89c12c290351a4ba1a3707cfed2e9812e5"
+  }
+}

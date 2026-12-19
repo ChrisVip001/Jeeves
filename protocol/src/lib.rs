@@ -2,4 +2,4 @@
 mod delegation;
 mod product;
 pub use delegation::Delegation;
-pub use product::{CommandRecord, ContextSelection, Goal, PersonalCommand};
+pub use product::{ContextSelection, Goal, PersonalCommand};

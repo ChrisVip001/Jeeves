@@ -12,6 +12,16 @@ cargo run --locked -p agent-kernel --example minimal
 
 The [inventory example](../examples/minimal.rs) prints `84 units`. Look at `Snapshot::dispatch`. It returns two observations in reverse order. The model receives them matched to the original calls. Try returning the same ID twice in a scratch copy and inspect how the [kernel](../kernel/src/loop.rs) handles incomplete evidence.
 
+## Inspect history and delivery
+
+```sh
+just check-harness
+cargo test --locked -p agent-local --test general an_answer_is_not_a_check
+cargo test --locked -p agent-local --test general no_text_and_lost_snapshots
+```
+
+Inspect `evals/capabilities/.runs/latest/summary.json` for early receipts in request nine and duplicate effects after overflow. Five delivery cases cover expected contents, extra files and stale checks. The other two tests cover failed commands, blank replies and missing snapshots. No provider credentials are required.
+
 ## Interrupt a command
 
 ```sh

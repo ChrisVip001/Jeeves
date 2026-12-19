@@ -12,6 +12,16 @@ cargo run --locked -p agent-kernel --example minimal
 
 [库存示例](../examples/minimal.rs)会打印 `84 units`。查看 `Snapshot::dispatch` 可以看到，环境故意按相反顺序交回两条结果。内核按原始调用配对后才交给模型。可以在临时副本中试着返回两个相同的 ID，观察[内核](../kernel/src/loop.rs)怎样处理不完整的证据。
 
+## 核对历史与交付
+
+```sh
+just check-harness
+cargo test --locked -p agent-local --test general an_answer_is_not_a_check
+cargo test --locked -p agent-local --test general no_text_and_lost_snapshots
+```
+
+在 `evals/capabilities/.runs/latest/summary.json` 查看第九次请求是否仍然保留早期回执，以及超限后有没有重复执行。五个产物用例同时核对预期内容、额外文件和验证过期。另两项测试检查失败命令、空白回复与快照丢失。以上命令无需厂商凭据。
+
 ## 中断一条命令
 
 ```sh

@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md) · **简体中文** · [快速开始](README.zh.md)
 
+## 尚未发布
+
+- 窗口充足时保留完整命令回执。接近上限时按需缩短早期成功输出，已保存的历史不变。
+- 在「改动」查看本轮结果，或运行 `agent-general evidence ID` 和 `agent-general verify ID 'COMMAND'`。检查只在明确请求时执行，与文件快照关联。
+- macOS 新会话可选择 `--isolated`。默认仍使用原生模式。请先了解[命令权限](SECURITY.zh.md)。
+- 进度日志改为追加写入。技能清单只展示简短信息。工作台支持 CSV、TSV 和图片预览。用 `just check-harness` 运行确定性套件。
+- 私有数字环境库保留进程执行原语，移除未接入的平行执行环境及命令记录类型。详见[改造计划](docs/planning/harness.zh.md)。
+
 ## 0.2.0 · 2026-12-19
 
 这是当前架构的首个源码版本。桌面应用、命令行程序包和内置 Web 服务统一使用 0.2.0，内部 Rust 库各自维护版本。

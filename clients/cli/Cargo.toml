@@ -39,7 +39,6 @@ name = "personal"
 required-features = ["personal"]
 
 [dev-dependencies]
-agent-digital = { path = "../../environments/digital" }
 agent-kernel = { path = "../../kernel" }
 tokio = { version = "1", features = ["time"] }
 agent-personal = { path = "../../agents/personal" }

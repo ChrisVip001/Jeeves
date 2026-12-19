@@ -4,6 +4,16 @@
 
 The smallest Jeeves program needs a model, an environment and a prompt. The model decides what to do next. The environment controls what can run. The kernel pairs each call with an observation and knows when to wait. A host decides what to save, which permissions apply and how to recover.
 
+## What makes a harness thin
+
+Jeeves aims for a **thin harness**. Trace the path from user input to the next observation the model receives. Review everything that changes what the model sees, which actions it can take or when it can act. Moving code leaves that behavior unchanged. The kernel can grow to remove duplicated orchestration and keep callers consistent.
+
+- **The model chooses the next step.** General offers one `bash` action with multiple calls per reply. The model decides what to read, when to edit, how to verify and when to answer.
+- **The engine preserves facts.** The kernel owns state transitions, call pairing and pending effects. Context projects a request. Adapters preserve native provider state. Hosts and environments enforce authority and record intent and receipts. Never replay a write with an uncertain outcome.
+- **Products interpret outcomes.** General reports answers, changes and checks separately. Personal checks authorization and commitment revisions. Robot-use requires independent observations and confirmed stops. Model text cannot replace that evidence.
+
+With fixed inputs, compare actual requests, automatic model calls, repeated actions, lost receipts and cost per completed delivery. Identify which decision point disappeared or which fact now has a single owner. See the [review and proposed sequence](planning/harness.md#thin-harness-review).
+
 ## Follow one decision
 
 Run the [inventory example](../examples/minimal.rs) from the repository root. It uses a scripted model and an in-memory map. No account or network service is involved.
@@ -50,19 +60,20 @@ A command that exits with a test failure can still return a complete observation
 ### Request and execution
 
 1. [`GeneralHost`](../hosts/local/src/general/turn.rs) claims the session, checks for interrupted work, resolves the connection and locks the canonical workspace. It can restore a saved `AgentState` or begin a new conversation.
-2. [Instructions](../hosts/local/src/general/instructions.rs) combine product guidance with trusted project content. The nearest explicit directory decision controls project instructions, skills and custom commands. Global skills and configured MCP servers are separate. The model can reach MCP via the CLI through `bash`.
-3. [`EventModel`](../hosts/local/src/general/turn.rs) attaches images and projects a request view. The six most recent groups of tool results stay intact. Older large observations may shrink to head and tail excerpts. Projection leaves the stored history intact. Compaction is a separate operation that summarizes an older prefix and preserves current calls, receipts and input on a context-limit retry.
+2. [Instructions](../hosts/local/src/general/instructions.rs) combine product guidance with trusted project content. Skills appear by name with a short description and path. The model can read the full file on demand. Native sessions can also list global skills and MCP servers and invoke the CLI through `bash`.
+3. [`EventModel`](../hosts/local/src/general/turn.rs) attaches images and builds a [request view](../context/src/lib.rs). Keep receipts intact while there is room. Under pressure shorten only earlier successful output with a log reference. Keep the latest group, errors, call pairs and native state. On a context rejection retry once if a smaller view exists. Existing model compaction can then summarize older history while retaining this turn's calls, receipts and new input.
 4. [Model adapters](../adapters/models/src/) handle Chat Completions including DeepSeek, OpenAI Responses and Anthropic Messages. They preserve provider replay fields such as DeepSeek's `reasoning_content`. The host streams text and reasoning events, retracts provisional output on a stream reset and [accounts for](../hosts/local/src/general/usage.rs) retries, compaction, suggestions and missing usage.
-5. [`GeneralEnv`](../hosts/local/src/general_env.rs) offers only `bash`. The host runs calls in order via [`/bin/bash -c`](../hosts/local/src/general_shell.rs), with selected environment variables and a cached login `PATH`. It streams output to the client and a per-command log. A bounded preview returns to the model.
+5. [`GeneralEnv`](../hosts/local/src/general_env.rs) exposes only `bash`. The [host](../hosts/local/src/general_shell.rs) executes calls in order, streams results and writes per-command logs. The model receives a bounded preview. The [recovery journal](../hosts/local/src/general/recovery.rs) records intent before execution and appends the outcome. Uncertain effects block further execution.
+6. [Execution evidence](../hosts/local/src/general/evidence.rs) separates replies, command results, file changes and the user's chosen check. `completed` means the model answered. A check compares the workspace with its snapshot before and after execution.
 
-**General runs with the local user's permissions.** Project trust controls instruction loading. Commands and hooks can access resources beyond the working folder without a sandbox or per-command approval. Use an isolated machine or VM for untrusted projects. See [security guidance](../SECURITY.md).
+Native mode uses local account permissions and the login path. New sessions on macOS can explicitly restrict the shell. The host still handles model connections and user-initiated operations. See [security](../SECURITY.md) and the [Harness plan](planning/harness.md).
 
 ### State and recovery
 
 | Record | What it answers |
 |---|---|
 | [Session and checkpoints](../hosts/local/src/general/session.rs) | Which conversation, configuration and history are saved? Checkpoints can reference immutable history prefixes until a context edit or compaction |
-| [Command journal](../hosts/local/src/general/recovery.rs) | Did a command run? The host writes `unconfirmed` to `progress.json` before dispatch and records `observed` with the matching result. Interrupted work requires review before automatic continuation |
+| [Command journal](../hosts/local/src/general/recovery.rs) | `progress.json` holds the first intent. `progress.jsonl` appends receipts and subsequent intents. Back up both together. Legacy single-file records remain readable. Stop for review on missing or corrupt records or uncertain effects. Never replay commands automatically |
 | [Git snapshots](../hosts/local/src/general_snapshot.rs) · [Rewind](../hosts/local/src/general/rewind.rs) | Which changes can be inspected or restored? Private snapshots support diffs, selective restore and three-way merges. Git must be available. Snapshot exclusions include generated directories, nested repositories and files over 1 MiB |
 | [Web service registration](../clients/cli/src/general_web.rs) | Which local service can the desktop reuse? `web-server.json` holds a private launch URL and process ID for the running service. Its lifetime is independent of the conversation |
 

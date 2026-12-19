@@ -1,4 +1,4 @@
-use agent_local::{GeneralEvent, GeneralHost, ProviderKind};
+use agent_local::{GeneralEvent, GeneralHost, ProviderKind, ShellMode};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -138,6 +138,12 @@ fn serve(stream: &mut TcpStream, saw_queued: &Arc<AtomicBool>, index: usize) {
         deepseek_batch(&body, index)
     } else if text == "broken-stream" || (text == "retry-stream" && index == 0) {
         vec![json!({"type":"response.output_text.delta","delta":"failed fragment"})]
+    } else if text == "no-text" && has_tool_result {
+        vec![
+            json!({"type":"response.completed","response":{"status":"completed",
+            "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":""}]}],
+            "usage":{"input_tokens":8,"output_tokens":1}}}),
+        ]
     } else if text == "empty-stream" && index == 0 {
         vec![
             json!({"type":"response.completed","response":{"status":"completed","output":[],
@@ -176,8 +182,25 @@ fn serve(stream: &mut TcpStream, saw_queued: &Arc<AtomicBool>, index: usize) {
                       {"type":"function_call","call_id":"two","name":"bash","arguments":json!({"command":"echo two >> order"}).to_string()}],
             "usage":{"input_tokens":12,"output_tokens":3}}}),
         ]
-    } else if text == "first" || text.contains("after-limit") || text == "interrupt" {
+    } else if text == "isolated"
+        || text == "failed"
+        || text == "no-text"
+        || text == "first"
+        || text.contains("after-limit")
+        || text == "interrupt"
+    {
         let command = match text.as_str() {
+            "isolated" => {
+                assert_eq!(body["tools"].as_array().unwrap().len(), 1);
+                assert!(
+                    body["instructions"]
+                        .as_str()
+                        .unwrap()
+                        .contains("cannot use the network")
+                );
+                "printf ok > artifact && ! cat ../private && test -z \"$JEEVES_HOME$FAKE_TEST_KEY\""
+            }
+            "failed" => "exit 3",
             "first" => "echo queued > queued.txt; sleep 0.1",
             "interrupt" => "echo interrupted >> ran.txt; sleep 5",
             _ => "echo once >> ran.txt",
@@ -435,6 +458,16 @@ async fn uncertain_interrupt_requires_review_across_restart() {
     assert!(result.unwrap_err().contains("interrupted"));
     let reopened = GeneralHost::open(&home).unwrap();
     let calls = model.calls();
+    let evidence = reopened.changes(&id).await.unwrap()["evidence"].clone();
+    assert_eq!(evidence["unconfirmed"], 1);
+    assert_eq!(evidence["verification"], "unknown");
+    assert!(
+        reopened
+            .run_shell_command(&id, "touch replay", false)
+            .await
+            .is_err()
+    );
+    assert!(!cwd.join("replay").exists());
     assert!(
         reopened
             .send_message(&id, "resume", Arc::new(|_| {}))
@@ -759,7 +792,10 @@ fn deepseek_batch(body: &Value, index: usize) -> Vec<Value> {
             assert_eq!(item["tool_call_id"], id);
             let output = item["content"].as_str().unwrap();
             assert!(output.starts_with(status));
-            assert_eq!(output.contains(marker), index <= 6);
+            assert!(
+                output.contains(marker),
+                "the context has room for the original receipt"
+            );
             if index == 7 {
                 let log = output
                     .lines()
@@ -767,7 +803,7 @@ fn deepseek_batch(body: &Value, index: usize) -> Vec<Value> {
                     .unwrap()
                     .strip_prefix("full log: ")
                     .unwrap();
-                assert!(output.len() < 2000);
+                assert!(output.len() > 16_000);
                 assert!(std::fs::read_to_string(log).unwrap().contains(marker));
             }
         }
@@ -809,7 +845,7 @@ fn deepseek_batch(body: &Value, index: usize) -> Vec<Value> {
 }
 
 #[tokio::test]
-async fn deepseek_replays_every_state_even_when_older_tool_results_fold() {
+async fn deepseek_keeps_complete_receipts_and_native_state_with_room() {
     let tmp = tempfile::tempdir().unwrap();
     let model = Fake::start();
     let host = fake_session(&model, &tmp.path().join("home"));
@@ -848,6 +884,8 @@ async fn one_bash_schema_accepts_multiple_calls_in_one_decision() {
         .unwrap();
     assert_eq!(turn.model_calls, 2);
     assert_eq!(turn.answer.as_deref(), Some("Queued done."));
+    assert_eq!(turn.evidence.files_changed, Some(1));
+    assert_eq!(turn.evidence.commands, 2);
     assert_eq!(
         std::fs::read_to_string(cwd.join("order")).unwrap(),
         "one\ntwo\n"
@@ -860,4 +898,238 @@ async fn one_bash_schema_accepts_multiple_calls_in_one_decision() {
             .count(),
         2
     );
+}
+
+#[tokio::test]
+async fn an_answer_is_not_a_check_and_a_check_is_bound_to_its_snapshot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let model = Fake::start();
+    let home = tmp.path().join("home");
+    let host = fake_session(&model, &home);
+    let cwd = tmp.path().join("work");
+    std::fs::create_dir(&cwd).unwrap();
+    let id = host.create_session(&cwd, None).await.unwrap().meta.id;
+    let turn = host
+        .send_message(&id, "failed", Arc::new(|_| {}))
+        .await
+        .unwrap();
+    assert_eq!(turn.status, "completed");
+    assert_eq!(turn.evidence.commands, 1);
+    assert_eq!(turn.evidence.failed, 1);
+    assert_eq!(turn.evidence.files_changed, Some(0));
+    let changes = host.changes(&id).await.unwrap();
+    assert_eq!(changes["evidence"]["verification"], "not_run");
+    let revision = changes["revision"].as_str().unwrap();
+    let stale = format!("{}:wrong", changes["n"]);
+    assert!(host.verify(&id, &stale, "touch unwanted").await.is_err());
+    assert!(!cwd.join("unwanted").exists());
+    assert_eq!(
+        host.verify(&id, revision, "false").await.unwrap()["verification"],
+        "failed"
+    );
+    let result = host
+        .verify(&id, revision, "test ! -e unwanted")
+        .await
+        .unwrap();
+    assert_eq!(result["verification"], "passed");
+    assert_eq!(result["shared"], false);
+    let host = GeneralHost::open(&home).unwrap();
+    assert_eq!(
+        host.changes(&id).await.unwrap()["evidence"]["verification"],
+        "passed"
+    );
+    std::fs::write(cwd.join("external"), "changed").unwrap();
+    assert_eq!(
+        host.changes(&id).await.unwrap()["evidence"]["verification"],
+        "stale"
+    );
+    assert!(host.verify(&id, revision, "touch unwanted").await.is_err());
+    assert!(!cwd.join("unwanted").exists());
+    let turn = host
+        .send_message(&id, "next", Arc::new(|_| {}))
+        .await
+        .unwrap();
+    assert_eq!(turn.evidence.commands, 0);
+    assert!(turn.evidence.check.is_none());
+    let latest = host.evidence(&id).await.unwrap();
+    assert!(latest.get("patch").is_none());
+    assert!(host.verify(&id, revision, "touch unwanted").await.is_err());
+    assert!(!cwd.join("unwanted").exists());
+    assert_eq!(
+        host.verify(&id, latest["revision"].as_str().unwrap(), "touch changed")
+            .await
+            .unwrap()["verification"],
+        "stale"
+    );
+    assert_eq!(model.calls(), 3);
+}
+
+#[tokio::test]
+async fn no_text_and_lost_snapshots_do_not_claim_success() {
+    let tmp = tempfile::tempdir().unwrap();
+    let model = Fake::start();
+    let home = tmp.path().join("home");
+    let host = fake_session(&model, &home);
+    let cwd = tmp.path().join("work");
+    std::fs::create_dir(&cwd).unwrap();
+    let id = host.create_session(&cwd, None).await.unwrap().meta.id;
+    let turn = host
+        .send_message(&id, "no-text", Arc::new(|_| {}))
+        .await
+        .unwrap();
+    assert_eq!(turn.status, "no_text");
+    assert_eq!(turn.evidence.response, "no_text");
+    let changes = host.evidence(&id).await.unwrap();
+    assert_eq!(changes["evidence"]["verification"], "not_run");
+    let revision = changes["revision"].as_str().unwrap();
+    assert_eq!(
+        host.verify(&id, revision, "test -s ran.txt").await.unwrap()["verification"],
+        "passed"
+    );
+    std::fs::rename(
+        home.join("general/snapshots"),
+        tmp.path().join("disconnected"),
+    )
+    .unwrap();
+    let changes = host.changes(&id).await.unwrap();
+    assert_eq!(changes["evidence"]["verification"], "unknown");
+    assert_eq!(changes["can_undo"], false);
+    assert!(changes["revision"].is_null());
+    assert!(changes["off"].is_string());
+    assert!(host.verify(&id, revision, "touch unwanted").await.is_err());
+    assert!(!cwd.join("unwanted").exists());
+    // Only the empty response is retried. The successful command runs once.
+    assert_eq!(model.calls(), 4);
+    assert_eq!(
+        std::fs::read_to_string(cwd.join("ran.txt")).unwrap(),
+        "once\n"
+    );
+}
+
+#[tokio::test]
+async fn isolated_shell_never_downgrades_or_runs_native_hooks() {
+    use std::fs;
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let cwd = tmp.path().join("repo");
+    fs::create_dir(&cwd).unwrap();
+    let model = Fake::start();
+    let host = fake_session(&model, &home);
+    fs::write(
+        home.join("general/hooks.json"),
+        json!({
+            "on_session_start":"touch fired", "pre_bash":"touch fired",
+            "post_bash":"touch fired", "post_turn":"touch fired"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(
+        host.create_session_with_shell(&home, None, ShellMode::Isolated)
+            .await
+            .is_err()
+    );
+    let session = host
+        .create_session_with_shell(&cwd, None, ShellMode::Isolated)
+        .await;
+    if !GeneralHost::isolation_available() {
+        assert!(session.is_err());
+        assert!(!cwd.join("fired").exists());
+        return;
+    }
+    let id = session.unwrap().meta.id;
+    fs::write(tmp.path().join("private"), "synthetic-private").unwrap();
+    std::os::unix::fs::symlink("../private", cwd.join("link")).unwrap();
+    fs::create_dir(cwd.join(".git")).unwrap();
+    fs::write(cwd.join(".git/marker"), "keep").unwrap();
+    let turn = host
+        .send_message(&id, "isolated", Arc::new(|_| {}))
+        .await
+        .unwrap();
+    assert_eq!(turn.evidence.commands, 1, "{:?}", turn.session.transcript);
+    assert_eq!(turn.evidence.failed, 0, "{:?}", turn.session.transcript);
+    assert_eq!(fs::read_to_string(cwd.join("artifact")).unwrap(), "ok");
+    assert!(!cwd.join("fired").exists());
+    let host = GeneralHost::open(&home).unwrap();
+    let fork = host.fork_session(&id).await.unwrap().meta;
+    assert_eq!(fork.shell, ShellMode::Isolated);
+    assert!(host.relocate_session(&id, tmp.path()).await.is_err());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let network = format!("/usr/bin/nc -z -w 1 127.0.0.1 {port}");
+    let native = host.run_shell(&cwd, &network).await.unwrap();
+    assert!(!native.starts_with("exit"), "{native}");
+    listener.accept().unwrap();
+    let result = host
+        .run_shell_command(
+            &fork.id,
+            &format!(
+                r#"
+        test -z "$JEEVES_HOME$FAKE_TEST_KEY" || exit 2
+        echo temp > "$TMPDIR/probe" || exit 3
+        test "$(cat artifact)" = ok || exit 4
+        if cat link; then exit 5; fi
+        if echo leak > ../leak; then exit 6; fi
+        if echo leak > link; then exit 7; fi
+        if echo leak > .git/marker; then exit 8; fi
+        if echo leak > "$JEEVES_OUTPUTS/leak"; then exit 9; fi
+        if {network}; then exit 10; fi
+        if cat ../home/general/auth.json; then exit 11; fi
+        echo finished
+    "#
+            ),
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(result["rc"], 0, "{result}");
+    assert!(result["output"].as_str().unwrap().contains("finished"));
+    assert!(
+        !result["output"]
+            .as_str()
+            .unwrap()
+            .contains("synthetic-private")
+    );
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert_eq!(
+        fs::read_to_string(tmp.path().join("private")).unwrap(),
+        "synthetic-private"
+    );
+    assert_eq!(fs::read_to_string(cwd.join(".git/marker")).unwrap(), "keep");
+    assert!(!tmp.path().join("leak").exists());
+    let changes = host.changes(&id).await.unwrap();
+    let check = host
+        .verify(
+            &id,
+            changes["revision"].as_str().unwrap(),
+            "cat artifact && ! cat link && cat \"$JEEVES_OUTPUTS\"/*.log",
+        )
+        .await
+        .unwrap();
+    assert_eq!(check["verification"], "passed", "{check}");
+    assert!(
+        !check["output"]
+            .as_str()
+            .unwrap()
+            .contains("synthetic-private")
+    );
+}
+
+#[test]
+fn shell_futures_do_not_embed_pipe_buffers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let host = GeneralHost::open(tmp.path()).unwrap();
+    // A single pair of inlined 8 KiB buffers used to inflate each parent
+    // async state and exhaust the test thread stack in a multi-action turn.
+    for size in [
+        std::mem::size_of_val(&host.send_message("", "", Arc::new(|_| {}))),
+        std::mem::size_of_val(&host.verify("", "", "")),
+        std::mem::size_of_val(&host.create_session(tmp.path(), None)),
+    ] {
+        assert!(size < 16 * 1024, "large shell future: {size} bytes");
+    }
 }

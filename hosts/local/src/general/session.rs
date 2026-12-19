@@ -4,8 +4,8 @@ use super::*;
 use std::fs::{self, File};
 use std::os::unix::fs::MetadataExt;
 
-type Stamp = (u64, u64, i64, i64);
-fn stamp(metadata: fs::Metadata) -> Stamp {
+pub(super) type Stamp = (u64, u64, i64, i64);
+pub(super) fn stamp(metadata: fs::Metadata) -> Stamp {
     (
         metadata.ino(),
         metadata.len(),

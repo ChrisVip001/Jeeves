@@ -20,6 +20,7 @@ jobs:
       - run: rustup show
       - run: just check
       - run: just smoke-native
+      - run: just check-harness
       - run: just rehearse
       - run: python3 -B evals/cross-agent/bench.py validate
       - run: cargo build --locked --release -p agent-cli --bin agent-general

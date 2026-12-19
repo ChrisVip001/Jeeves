@@ -3,6 +3,7 @@ use super::*;
 
 pub(super) struct EventModel {
     client: Client,
+    window: agent_context::Window,
     events: EventSink,
     queue: Arc<Mutex<Vec<String>>>,
     images: Vec<String>,
@@ -27,15 +28,35 @@ impl Model for EventModel {
     }
 
     async fn complete(&mut self, req: Request<'_, Value>) -> Result<Reply<Value>, ModelError> {
+        let view = self.window.view(req.history);
+        let result = self.send(&req, &view).await;
+        if matches!(result, Err(ModelError::ContextLimit))
+            && let Some(smaller) = self.window.on_overflow(req.history)
+        {
+            self.events.emit(GeneralEvent::StreamReset);
+            return self.send(&req, &smaller).await;
+        }
+        result
+    }
+}
+
+impl EventModel {
+    fn window(config: &GeneralConfig) -> agent_context::Window {
+        let window = context_window_for(config);
+        let (_, _, reserve, _) = compaction_budget(config);
+        agent_context::Window::new(window - reserve.min(window / 2))
+    }
+
+    async fn send(
+        &mut self,
+        request: &Request<'_, Value>,
+        history: &[agent_kernel::Exchange<Value>],
+    ) -> Result<Reply<Value>, ModelError> {
         let events = self.events.clone();
-        // Keep the kernel's full history, but send a bounded request view:
-        // recent tool groups stay verbatim and older large observations fold
-        // to head/tail previews that still point at the full logs.
-        let view = agent_context::project_view(req.history);
         let req = Request {
-            prompt: req.prompt,
-            history: &view,
-            action: req.action,
+            prompt: request.prompt,
+            history,
+            action: request.action,
             images: &self.images,
         };
         self.client
@@ -177,6 +198,8 @@ impl GeneralHost {
         if !cwd.is_dir() {
             return Err(format!("workspace {} is not available", cwd.display()));
         }
+        let shell = guard.stored.meta.shell;
+        self.validate_shell(shell, &cwd)?;
         let (key, extra_headers, auth_base) = self.resolve_credentials(&config).await?;
         let base = auth_base.or_else(|| config.api_base.clone());
         if config.provider == ProviderKind::Chat
@@ -229,7 +252,7 @@ impl GeneralHost {
             .join("sessions")
             .join(&guard.stored.meta.id)
             .join("outputs");
-        let hooks = crate::general_hooks::load(&self.inner.general_dir);
+        let hooks = self.session_hooks(shell);
 
         let mut prompt = guard.stored.prompt.clone();
         let attempt_state = guard.stored.state.as_ref();
@@ -242,7 +265,7 @@ impl GeneralHost {
                 &key,
                 &extra_headers,
                 base.as_deref(),
-                self.turn_instructions(&cwd),
+                self.turn_instructions(&cwd, shell),
                 reasoning,
                 true,
             )?;
@@ -253,12 +276,13 @@ impl GeneralHost {
             };
             let model = EventModel {
                 client: meter.attach(client),
+                window: EventModel::window(&config),
                 events: record_sink.clone(),
                 queue: self.queue_for(id),
                 images: attempt_images,
             };
             let environment = GeneralEnv::new(cwd.clone(), record_sink.clone(), outputs)
-                .with_hooks(hooks.clone());
+                .with_shell(shell, hooks.clone());
             let mut agent = if let Some(value) = attempt_state {
                 let mut state = AgentState::<Value>::deserialize(value)
                     .map_err(|error| format!("session state could not be restored: {error}"))?;
@@ -281,7 +305,10 @@ impl GeneralHost {
                 guard.stored.prompt_images = images.clone();
                 Agent::new(model, environment, &prompt)
             };
-            let mut result = guard.drive(&mut agent, &interrupt, text).await?;
+            let mut journal = None;
+            let mut result = guard
+                .drive(&mut agent, &interrupt, text, &mut journal)
+                .await?;
             if matches!(
                 result,
                 Err(agent_kernel::Error::Model(ModelError::ContextLimit))
@@ -307,12 +334,15 @@ impl GeneralHost {
                     let model = agent
                         .replace_prefix(prefix, guard.stored.prompt.clone())
                         .ok_or("Cannot safely continue after compaction.")?;
+                    model.window = EventModel::window(&config);
                     if is_follow_up {
                         // Current attachments are on the retained user exchange.
                         // The initial prompt and its images were summarized.
                         model.images.clear();
                     }
-                    result = guard.drive(&mut agent, &interrupt, text).await?;
+                    result = guard
+                        .drive(&mut agent, &interrupt, text, &mut journal)
+                        .await?;
                 }
             }
             let answer = agent.answer().map(str::to_owned);
@@ -361,6 +391,19 @@ impl GeneralHost {
                 message: message.clone(),
             });
         }
+        let files_changed = match (&snapshots, &checkpoint.snapshot, &checkpoint.after) {
+            (Some(_), Some(before), Some(after)) if before == after => Some(0),
+            (Some(s), Some(before), Some(after)) => {
+                s.changed_files(before, after).ok().map(|v| v.len())
+            }
+            _ => None,
+        };
+        let evidence = ExecutionEvidence::from_entries(
+            &entries,
+            outcome.as_deref().unwrap_or("error"),
+            files_changed,
+        );
+        checkpoint.evidence = Some(evidence.clone());
         guard.stored.transcript.append(&mut entries);
         guard.stored.undo_after = None;
         guard.stored.undo_paths.clear();
@@ -388,6 +431,7 @@ impl GeneralHost {
             let _ = crate::general_hooks::run(&hooks.post_turn, "post_turn", &event, &cwd).await;
         }
         events.emit(GeneralEvent::TurnDone {
+            evidence: Box::new(evidence.clone()),
             status: turn_status.clone(),
             answer: answer.clone(),
             model_calls,
@@ -395,6 +439,7 @@ impl GeneralHost {
             output_tokens,
         });
         Ok(GeneralTurn {
+            evidence,
             session: guard.stored.view(),
             status: turn_status,
             answer,

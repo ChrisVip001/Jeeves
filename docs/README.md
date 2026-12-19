@@ -1,6 +1,6 @@
 # Jeeves documentation
 
-**English** · [简体中文](README.zh.md) · [Home](../README.md) · [0.2.0 notes](../CHANGELOG.md)
+**English** · [简体中文](README.zh.md) · [Home](../README.md) · [0.2.0 notes](../CHANGELOG.md) · [Harness plan](planning/harness.md)
 
 ## Choose a starting point
 
@@ -15,7 +15,7 @@
 
 ## Before running a command
 
-General uses your local permissions. Read [Security](../SECURITY.md) before opening an unfamiliar project. The [local guide](local-execution.md) explains where credentials, drafts, sessions and snapshots live.
+General runs commands with local account permissions by default. New macOS sessions can restrict the shell. Read [Security](../SECURITY.md) before opening an unfamiliar project. The [local guide](local-execution.md) covers execution scope, credentials, drafts, sessions and snapshots.
 
 ## For maintainers
 

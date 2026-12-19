@@ -478,8 +478,16 @@ fn general_headless_tools_sessions_and_web() {
         "{status}"
     );
 
-    // Web server + self-developed static UI + SSE bridge.
+    // Keep the limits endpoint away from any installed user account.
+    let bin_dir = temp.path().join("bin");
+    std::fs::create_dir(&bin_dir).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/false", bin_dir.join("codex")).unwrap();
+    let path = std::env::join_paths(std::iter::once(bin_dir).chain(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    )))
+    .unwrap();
     let mut web = Command::new(bin())
+        .env("PATH", path)
         .args(["web", "--port", "0", "--no-open", "--json"])
         .env("JEEVES_HOME", &home)
         .env_remove("OPENAI_API_KEY")

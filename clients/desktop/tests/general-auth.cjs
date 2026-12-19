@@ -8,7 +8,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const readline = require("node:readline");
-const { chromium } = require("playwright");
+const { chromium } = require(process.env.JEEVES_TEST_PLAYWRIGHT || "playwright");
 
 const binary = path.resolve(process.env.CARGO_TARGET_DIR || "target", "debug", "agent-general");
 let step = "start", base, attempts = 0, denied = false, approved = false;
@@ -143,10 +143,12 @@ async function check(browser, id, button) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "general-auth-")));
   const home = path.join(dir, "local"), adc = path.join(dir, "adc.json");
   const auth = path.join(home, "general/auth.json");
+  // The local quota reader must never start a real Codex account or plugin sync.
+  fs.writeFileSync(path.join(dir, "codex"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
   const context = await browser.newContext({ locale: "en-US", reducedMotion: "reduce" });
   const proxy = "http://127.0.0.1:1";
   const service = spawn(binary, ["web", "--port", "0", "--json", "--no-open"], { cwd: dir,
-    env: { HOME: dir, JEEVES_HOME: home, PATH: process.env.PATH, TMPDIR: dir, JEEVES_NO_BROWSER: "1",
+    env: { HOME: dir, JEEVES_HOME: home, PATH: [dir, "/usr/bin", "/bin"].join(path.delimiter), TMPDIR: dir, JEEVES_NO_BROWSER: "1",
       HTTP_PROXY: proxy, HTTPS_PROXY: proxy, NO_PROXY: "127.0.0.1,localhost",
       JEEVES_AUTH_BASE: base, JEEVES_GITHUB_BASE: base, JEEVES_GITHUB_API_BASE: base,
       JEEVES_COPILOT_BASE: base, JEEVES_COPILOT_POLL_MS: "50",
@@ -227,6 +229,7 @@ async function check(browser, id, button) {
     }, current.config.auth);
     assert.equal(readyAfterLogout, false);
     assert.ok(!accountFor(auth, id));
+    assert.ok(!fs.existsSync(path.join(dir, ".codex")));
   } finally {
     const previousStep = step;
     step = id + " cleanup";

@@ -1,5 +1,7 @@
 //! Self-developed local HTTP server and SSE bridge for the General web client.
-use agent_local::{GeneralEvent, GeneralHost, GeneralSessionView, ProviderKind, TranscriptEntry};
+use agent_local::{
+    GeneralEvent, GeneralHost, GeneralSessionView, ProviderKind, ShellMode, TranscriptEntry,
+};
 use base64::Engine as _;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -1289,6 +1291,13 @@ async fn route(
         ("POST", ["api", "sessions"]) => body_or_error!(request, |body| {
             let cwd = body["cwd"].as_str().unwrap_or("").trim();
             let title = body["title"].as_str();
+            let shell = match body.get("shell") {
+                None => ShellMode::Native,
+                Some(value) => match serde_json::from_value::<ShellMode>(value.clone()) {
+                    Ok(mode) => mode,
+                    Err(_) => return Some(bad("Invalid shell mode.")),
+                },
+            };
             let workspace = body["workspace"].as_bool() == Some(true)
                 || (cwd.is_empty() && body["no_project"].as_bool() == Some(true));
             if !workspace
@@ -1303,7 +1312,9 @@ async fn route(
                 ));
             }
             let result = if let Some(worktree) = body.get("worktree").filter(|v| v.is_object()) {
-                if cwd.is_empty() {
+                if shell == ShellMode::Isolated {
+                    Err("Select an existing folder for an isolated session.".to_owned())
+                } else if cwd.is_empty() {
                     Err("Select a project folder before creating a worktree.".to_owned())
                 } else {
                     let branch = worktree["branch"].as_str().unwrap_or("");
@@ -1312,14 +1323,14 @@ async fn route(
                         .await
                 }
             } else if workspace {
-                host.create_workspace_session(title).await
+                host.create_workspace_with_shell(title, shell).await
             } else {
                 let cwd = if cwd.is_empty() {
                     std::env::current_dir().unwrap_or_default()
                 } else {
                     PathBuf::from(cwd)
                 };
-                host.create_session(&cwd, title).await
+                host.create_session_with_shell(&cwd, title, shell).await
             };
             match result {
                 Ok(view) => {
@@ -1751,6 +1762,16 @@ async fn route(
             )),
             Err(error) => not_found(error),
         },
+        ("GET", ["api", "sessions", id, "image"]) => match host.session(id).await {
+            Ok(view) => match resolve_linked(
+                Path::new(&view.meta.cwd),
+                &query_param(query, "path").unwrap_or_default(),
+            ) {
+                Ok(path) => image_response(&path),
+                Err(error) => bad(error),
+            },
+            Err(error) => not_found(error),
+        },
         ("GET", ["api", "sessions", id, "file"]) => match query_param(query, "path") {
             Some(relative) => match host.session(id).await {
                 Ok(view) => match read_workspace_file(Path::new(&view.meta.cwd), &relative) {
@@ -1993,48 +2014,56 @@ async fn route(
                 Err(error) => not_found(error),
             })
         }
-        ("POST", ["api", "sessions", id, "shell"]) => body_or_error!(request, |body| {
-            let command = body["command"].as_str().unwrap_or("");
-            let share = body["share"].as_bool().unwrap_or(true);
-            match host.run_shell_command(id, command, share).await {
-                Ok(result) => {
-                    let mut event = result.clone();
-                    if let Some(map) = event.as_object_mut() {
-                        map.insert("type".to_owned(), json!("shell"));
+        ("POST", ["api", "sessions", id, action @ ("shell" | "verify")]) => {
+            body_or_error!(request, |body| {
+                let command = body["command"].as_str().unwrap_or("");
+                let share = body["share"].as_bool().unwrap_or(true);
+                let result = if *action == "verify" {
+                    match body["revision"].as_str() {
+                        Some(revision) => host.verify(id, revision, command).await,
+                        None => Err("Missing turn revision.".into()),
                     }
-                    publish_event(info, id, event);
-                    let state = ui_state(host, id).await.unwrap_or(Value::Null);
-                    publish_event(info, id, json!({"type": "idle", "state": state}));
-                    ok(result)
+                } else {
+                    host.run_shell_command(id, command, share).await
+                };
+                match result {
+                    Ok(result) => {
+                        let mut event = result.clone();
+                        if let Some(map) = event.as_object_mut() {
+                            map.insert("type".to_owned(), json!("shell"));
+                        }
+                        publish_event(info, id, event);
+                        let state = ui_state(host, id).await.unwrap_or(Value::Null);
+                        publish_event(info, id, json!({"type": "idle", "state": state}));
+                        ok(result)
+                    }
+                    Err(error) => {
+                        let status = if error.contains("no session") || error.contains("not found")
+                        {
+                            "404 Not Found"
+                        } else {
+                            "400 Bad Request"
+                        };
+                        fail(status, error)
+                    }
                 }
-                Err(error) => {
-                    let status = if error.contains("no session") || error.contains("not found") {
-                        "404 Not Found"
-                    } else {
-                        "400 Bad Request"
-                    };
-                    fail(status, error)
-                }
-            }
-        }),
+            })
+        }
         ("POST", ["api", "sessions", id, "terminal"]) => body_or_error!(request, |body| {
             let command = body["command"].as_str().unwrap_or("").trim().to_owned();
             if command.is_empty() {
                 bad("command is required")
             } else {
-                match host.session(id).await {
-                    Ok(view) => {
-                        let cwd = PathBuf::from(&view.meta.cwd);
-                        match host.run_shell(&cwd, &command).await {
-                            Ok(output) => ok(json!({"command": command, "output": output})),
-                            Err(error) => bad(error),
-                        }
-                    }
-                    Err(error) => not_found(error),
+                match host.run_shell_command(id, &command, false).await {
+                    Ok(result) => ok(result),
+                    Err(error) => bad(error),
                 }
             }
         }),
         ("POST", ["api", "sessions", id, "terminal", "start"]) => match host.session(id).await {
+            Ok(view) if view.meta.shell == ShellMode::Isolated => {
+                bad("Interactive terminals are disabled for isolated sessions.")
+            }
             Ok(view) => {
                 let cwd = PathBuf::from(&view.meta.cwd);
                 let terminal_log = host
@@ -2359,33 +2388,12 @@ async fn route(
         }),
         ("GET", ["api", "workbench", "connections"]) => ok(connections_overview(host)),
         ("GET", ["api", "workbench", "skills"]) => {
-            let root = host.home().join("skills");
             let mut items = Vec::new();
-            if let Ok(entries) = std::fs::read_dir(&root) {
-                let mut paths: Vec<PathBuf> = entries
-                    .flatten()
-                    .map(|entry| entry.path())
-                    .filter(|path| !path.is_symlink())
-                    .collect();
-                paths.sort();
-                for path in paths {
-                    let file = path.join("SKILL.md");
-                    if path.is_symlink() || file.is_symlink() || !file.is_file() {
-                        continue;
-                    }
-                    let Ok(meta) = std::fs::metadata(&file) else {
-                        continue;
-                    };
-                    if meta.len() > 1_000_000 {
-                        continue;
-                    }
-                    if let Ok(text) = std::fs::read_to_string(&file) {
-                        items.push(json!({
-                            "name": path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
-                            "text": text,
-                            "path": file.to_string_lossy(),
-                        }));
-                    }
+            for (name, file) in host.global_skill_paths() {
+                if file.metadata().is_ok_and(|meta| meta.len() <= 1_000_000)
+                    && let Ok(text) = std::fs::read_to_string(&file)
+                {
+                    items.push(json!({"name": name, "text": text, "path": file}));
                 }
             }
             ok(json!({"items": items}))
@@ -2706,7 +2714,7 @@ async fn route(
                 let _ = std::fs::create_dir_all(&root);
                 let folder = root.join(name);
                 let target = folder.join("SKILL.md");
-                if folder.is_symlink() || target.is_symlink() {
+                if root.is_symlink() || folder.is_symlink() || target.is_symlink() {
                     bad("A linked skill cannot be edited here.")
                 } else if body["remove"].as_bool() == Some(true) {
                     if body["confirm"].as_bool() != Some(true) {
@@ -2891,6 +2899,9 @@ async fn route(
                 "start" => {
                     let session = body["session"].as_str().unwrap_or("");
                     match host.session(session).await {
+                        Ok(view) if view.meta.shell == ShellMode::Isolated => {
+                            bad("Interactive terminals are disabled for isolated sessions.")
+                        }
                         Ok(view) => {
                             let count = terminals().lock().map(|map| map.len()).unwrap_or(0);
                             if count >= 12 {

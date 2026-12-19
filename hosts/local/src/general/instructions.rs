@@ -1,31 +1,98 @@
 use super::*;
 
-impl GeneralHost {
-    pub(super) fn turn_instructions(&self, cwd: &Path) -> String {
-        let mut instructions = self.project_instructions(cwd);
-        let global_skills = self.inner.home.join("skills");
-        if let Ok(entries) = std::fs::read_dir(&global_skills) {
-            let mut blocks = Vec::new();
-            for entry in entries.flatten() {
-                let file = entry.path().join("SKILL.md");
-                if let Ok(content) = std::fs::read_to_string(&file) {
-                    blocks.push(format!(
-                        "{}:\n{}",
-                        entry.file_name().to_string_lossy(),
-                        content.chars().take(1500).collect::<String>().trim()
-                    ));
-                }
-            }
-            if !blocks.is_empty() {
-                instructions.push_str("\n\nGlobal skills (apply when relevant):\n");
-                instructions.push_str(&blocks.join("\n\n"));
+use std::io::Read;
+
+fn skill_paths(root: &Path, dirs: &[&str]) -> BTreeMap<String, PathBuf> {
+    let mut paths = BTreeMap::new();
+    let Ok(root) = root.canonicalize() else {
+        return paths;
+    };
+    for subdir in dirs {
+        let dir = root.join(subdir);
+        if !dir.canonicalize().is_ok_and(|path| path == dir) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let file = entry.path().join("SKILL.md");
+            if !name.chars().any(char::is_control)
+                && entry.file_type().is_ok_and(|t| t.is_dir())
+                && file.symlink_metadata().is_ok_and(|m| m.is_file())
+            {
+                paths.entry(name).or_insert(file);
             }
         }
-        if let Ok(servers) = crate::general_mcp::list_servers(&self.inner.general_dir)
+    }
+    paths
+}
+
+// One declaration, never a prefix of instructions. Complex YAML falls
+// back to a Markdown title or the directory name. No YAML parser needed.
+fn description(path: &Path) -> Option<String> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(8192)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines = text.lines().peekable();
+    if lines.peek().is_some_and(|l| l.trim() == "---") {
+        lines.next();
+        for line in lines.by_ref().take_while(|l| l.trim() != "---") {
+            if let Some(value) = line.strip_prefix("description:") {
+                let value = value.trim().trim_matches(['\'', '"']);
+                if !value.is_empty() && !value.starts_with(['|', '>']) {
+                    return Some(value.chars().take(200).collect());
+                }
+            }
+        }
+    }
+    lines
+        .find(|line| line.starts_with("# "))
+        .map(|line| line.chars().take(200).collect())
+}
+
+impl GeneralHost {
+    pub fn project_skill_paths(cwd: &Path) -> BTreeMap<String, PathBuf> {
+        skill_paths(cwd, &[".jeeves/skills", ".agents/skills"])
+    }
+
+    pub fn global_skill_paths(&self) -> BTreeMap<String, PathBuf> {
+        skill_paths(&self.inner.home, &["skills"])
+    }
+
+    pub(super) fn turn_instructions(&self, cwd: &Path, shell: ShellMode) -> String {
+        let mut instructions = self.project_instructions(cwd, shell);
+        let mut skills = if shell == ShellMode::Native {
+            self.global_skill_paths()
+        } else {
+            BTreeMap::new()
+        };
+        if self.project_trust(cwd) == Some(true) {
+            skills.extend(Self::project_skill_paths(cwd));
+        }
+        if !skills.is_empty() {
+            instructions.push_str("\n\nAvailable skills (read SKILL.md when relevant):");
+            for (name, path) in skills {
+                let summary = description(&path)
+                    .map(|s| format!(" — {s}"))
+                    .unwrap_or_default();
+                instructions.push_str(&format!("\n- {name}{summary} ({})", path.display()));
+            }
+        }
+        if shell == ShellMode::Native
+            && let Ok(servers) = crate::general_mcp::list_servers(&self.inner.general_dir)
             && !servers.is_empty()
         {
             let names: Vec<String> = servers
                 .into_iter()
+                .filter(|(name, _)| !name.chars().any(char::is_control))
                 .map(|(name, _)| format!("`{name}`"))
                 .collect();
             instructions.push_str(&format!(
@@ -77,14 +144,23 @@ impl GeneralHost {
         expand_custom_command(&cwd, name, args)
     }
 
-    pub(super) fn project_instructions(&self, cwd: &Path) -> String {
+    pub(super) fn project_instructions(&self, cwd: &Path, shell: ShellMode) -> String {
+        let base = match shell {
+            ShellMode::Native => INSTRUCTIONS,
+            ShellMode::Isolated => agent_general::ISOLATED_INSTRUCTIONS,
+        };
         let Some((root, true)) = self.project_scope(cwd) else {
-            return INSTRUCTIONS.to_owned();
+            return base.to_owned();
         };
         let Ok(cwd) = cwd.canonicalize() else {
-            return INSTRUCTIONS.to_owned();
+            return base.to_owned();
         };
 
+        let root = if shell == ShellMode::Isolated {
+            cwd.clone()
+        } else {
+            root
+        };
         let mut extra = String::new();
         let mut ancestors: Vec<&Path> = cwd
             .ancestors()
@@ -106,32 +182,7 @@ impl GeneralHost {
                 }
             }
         }
-        let mut skills = Vec::new();
-        for dir in [
-            cwd.join(".jeeves").join("skills"),
-            cwd.join(".agents").join("skills"),
-        ] {
-            if dir.canonicalize().is_ok_and(|path| path.starts_with(&cwd))
-                && let Ok(entries) = std::fs::read_dir(dir)
-            {
-                for entry in entries.flatten() {
-                    let file = entry.path().join("SKILL.md");
-                    if let Some(text) = read_project_file(&cwd, &file) {
-                        let summary: String = text.chars().take(600).collect();
-                        skills.push(format!(
-                            "{}:\n{}",
-                            entry.file_name().to_string_lossy(),
-                            summary.trim()
-                        ));
-                    }
-                }
-            }
-        }
-        if !skills.is_empty() {
-            extra.push_str("\n\nAvailable project skills (read their SKILL.md before use):\n");
-            extra.push_str(&skills.join("\n\n"));
-        }
-        format!("{INSTRUCTIONS}{extra}")
+        format!("{base}{extra}")
     }
 }
 
@@ -198,23 +249,89 @@ mod tests {
         fs::write(root.join("AGENTS.md"), "repo-guidance").unwrap();
         fs::write(
             project.join(".agents/skills/demo/SKILL.md"),
-            "demo-guidance",
+            "# demo-guidance\nprivate-body",
         )
         .unwrap();
         fs::write(project.join(".agents/commands/demo.md"), "hello").unwrap();
         std::os::unix::fs::symlink(tmp.path().join("AGENTS.md"), project.join("AGENTS.md"))
             .unwrap();
-        assert_eq!(host.project_instructions(&project), INSTRUCTIONS);
+        assert_eq!(
+            host.project_instructions(&project, ShellMode::Native),
+            INSTRUCTIONS
+        );
         host.set_project_trust(&root, true).unwrap();
-        let instructions = host.project_instructions(&project);
+        let instructions = host.turn_instructions(&project, ShellMode::Native);
         assert!(instructions.contains("repo-guidance") && instructions.contains("demo-guidance"));
         assert!(!instructions.contains("parent-secret"));
+        assert!(!instructions.contains("private-body"));
+        assert!(instructions.contains(".agents/skills/demo/SKILL.md"));
         assert_eq!(
             host.expand_command(&project, "demo", "").as_deref(),
             Some("hello")
         );
         host.set_project_trust(&project, false).unwrap();
-        assert_eq!(host.project_instructions(&project), INSTRUCTIONS);
+        assert_eq!(
+            host.project_instructions(&project, ShellMode::Native),
+            INSTRUCTIONS
+        );
+        assert_eq!(
+            host.turn_instructions(&project, ShellMode::Native),
+            INSTRUCTIONS
+        );
         assert!(host.expand_command(&project, "demo", "").is_none());
+    }
+
+    #[test]
+    fn catalog_is_ordered_scoped_and_never_loads_arbitrary_body_text() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let host = GeneralHost::open(&home).unwrap();
+        let cwd = tmp.path().join("repo");
+        for (folder, desc) in [
+            (home.join("skills/shared"), "global"),
+            (home.join("skills/zulu"), "last"),
+            (cwd.join(".agents/skills/shared"), "alternate"),
+            (cwd.join(".jeeves/skills/shared"), "preferred"),
+            (cwd.join(".jeeves/skills/alpha"), "first"),
+        ] {
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(
+                folder.join("SKILL.md"),
+                format!("---\ndescription: '{desc} summary'\n---\nbody-secret"),
+            )
+            .unwrap();
+        }
+        std::os::unix::fs::symlink(
+            home.join("skills/shared"),
+            cwd.join(".jeeves/skills/linked"),
+        )
+        .unwrap();
+        fs::create_dir_all(home.join("skills/escape")).unwrap();
+        std::os::unix::fs::symlink(
+            cwd.join(".jeeves/skills/alpha/SKILL.md"),
+            home.join("skills/escape/SKILL.md"),
+        )
+        .unwrap();
+        let untrusted = host.turn_instructions(&cwd, ShellMode::Native);
+        assert!(untrusted.contains("global summary") && !untrusted.contains("first summary"));
+        host.set_project_trust(&cwd, true).unwrap();
+        let catalog = host.turn_instructions(&cwd, ShellMode::Native);
+        assert_eq!(catalog, host.turn_instructions(&cwd, ShellMode::Native));
+        assert_eq!(catalog.matches("/SKILL.md").count(), 3);
+        for blocked in [
+            "global summary",
+            "alternate summary",
+            "body-secret",
+            "/linked/",
+            "/escape/",
+        ] {
+            assert!(!catalog.contains(blocked));
+        }
+        let private = host.turn_instructions(&cwd, ShellMode::Isolated);
+        assert!(!private.contains("last summary") && private.contains("preferred summary"));
+        assert!(!private.contains("without a sandbox"));
+        let preferred = catalog.find("preferred summary").unwrap();
+        assert!(catalog.find("first summary").unwrap() < preferred);
+        assert!(catalog.find("last summary").unwrap() > preferred);
     }
 }

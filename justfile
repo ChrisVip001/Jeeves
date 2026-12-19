@@ -27,6 +27,11 @@ check-ui:
     node clients/desktop/tests/general-ui.cjs
     node clients/desktop/tests/general-auth.cjs
 
+# Scripted provider only. Independent checks run in disposable workspaces.
+check-harness:
+    cargo build --locked -p agent-cli --bin agent-general --bin agent-personal
+    {{python}} -B evals/capabilities/run.py
+
 # The workspace tests already exercise recovery, device sessions and collaboration.
 rehearse:
     cargo run --locked -p agent-kernel --example minimal

@@ -166,6 +166,7 @@ pub(super) async fn overview(host: &GeneralHost, active_cwd: Option<&str>) -> Va
     json!({
         "version": env!("CARGO_PKG_VERSION"),
         "message_modes": ["steer", "queue"],
+        "isolation_available": GeneralHost::isolation_available(),
         "cwd": active,
         "no_project": {
             "path": null,
@@ -216,20 +217,8 @@ pub(super) fn project_skills(cwd: &Path) -> Vec<Value> {
             break;
         }
     }
-    for dir in [
-        cwd.join(".jeeves").join("skills"),
-        cwd.join(".agents").join("skills"),
-    ] {
-        if in_project(&dir)
-            && let Ok(entries) = std::fs::read_dir(dir)
-        {
-            for entry in entries.flatten() {
-                let file = entry.path().join("SKILL.md");
-                if in_project(&file) && file.is_file() {
-                    items.push(json!({"kind": "skill", "name": entry.file_name().to_string_lossy(), "path": file.to_string_lossy()}));
-                }
-            }
-        }
+    for (name, file) in GeneralHost::project_skill_paths(&cwd) {
+        items.push(json!({"kind": "skill", "name": name, "path": file}));
     }
     for dir in [
         cwd.join(".jeeves").join("commands"),

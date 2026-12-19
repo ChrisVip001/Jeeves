@@ -25,3 +25,8 @@ debug = false
 # Writes and delivery check full workspace digests.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# Keep the large asynchronous CLI entry points in one unit so the linker
+# doesn't ship multiple copies of the same state machines.
+[profile.release.package.agent-cli]
+codegen-units = 1

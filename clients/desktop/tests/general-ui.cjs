@@ -8,7 +8,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const readline = require("node:readline");
-const { chromium } = require("playwright");
+const { chromium } = require(process.env.JEEVES_TEST_PLAYWRIGHT || "playwright");
 
 const binary = path.resolve(process.env.CARGO_TARGET_DIR || "target", "debug", "agent-general");
 const requests = [];
@@ -144,6 +144,7 @@ async function check(browser, configured) {
       assert.deepEqual(errors, []);
       return;
     }
+    assert.ok(!fs.existsSync(path.join(dir, ".codex")), "API key sessions do not launch Codex");
     await shot("ready");
     await checkSettingsLayout(page);
     await page.keyboard.press("Control+/");
@@ -162,7 +163,18 @@ async function check(browser, configured) {
     await shot("result");
     await result.locator(".files").click();
     await find("#drawer .d-file").first().waitFor();
+    await find('.turn-evidence[data-verification="not_run"]').waitFor();
+    const runCheck = async (script, outcome) => {
+      await find(".turn-evidence input").fill(script);
+      await find(".turn-evidence .btn").click();
+      await find('.turn-evidence[data-verification="' + outcome + '"]').waitFor();
+      assert.equal(requests.length, 2, "manual checks must not invoke the model");
+    };
+    await runCheck("grep -q missing status.txt", "failed");
+    await runCheck("grep -q ready status.txt", "passed");
     await shot("diff");
+    await page.setViewportSize({ width: 320, height: 740 });
+    assert.ok(await find(".turn-evidence").evaluate(node => node.scrollWidth <= node.clientWidth + 1));
     await page.setViewportSize({ width: 761, height: 844 });
     assert.ok(await find("#drawer-close").evaluate(el => el.getBoundingClientRect().right <= innerWidth),
       "drawer close button outside viewport");
@@ -298,6 +310,36 @@ async function check(browser, configured) {
     console.log("PASS late guidance returned, nonzero exit, UTF-8 filename and literal ++ content");
 
     await find("#drawer-close").click();
+    await page.setViewportSize({ width: 1240, height: 844 });
+    const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+    fs.writeFileSync(path.join(cwd, "sample"), Buffer.from(pixel, "base64"));
+    fs.writeFileSync(path.join(dir, "external.md"), "outside workspace");
+    command = "printf 'name,value\\n\"Jeeves, General\",42\\n' > totals.csv; printf '# Findings\\n' > report.md; "
+      + "cp sample plot.png; ln -s ../external.md linked.md";
+    await send("输出表格、图和报告");
+    await page.waitForFunction(() => document.querySelector(".turn-result .files")?.textContent.includes("+4"));
+    const preview = async name => {
+      await result.locator(".files").click();
+      await find('.d-file[data-path="' + name + '"] .preview-change').click();
+    };
+    await preview("totals.csv");
+    await find(".file-preview .data-table").waitFor();
+    assert.match(await find(".data-table").innerText(), /Jeeves, General\s+42/);
+    await shot("table");
+    await find("#drawer-close").click();
+    await preview("report.md");
+    await find(".preview-markdown").filter({ hasText: "Findings" }).waitFor();
+    await find("#drawer-close").click();
+    await preview("plot.png");
+    await page.waitForFunction(() => document.querySelector(".picture-stage img")?.naturalWidth === 1);
+    await find(".picture-close").click();
+    await find("#drawer-close").click();
+    await preview("linked.md");
+    await find(".preview-error").waitFor();
+    assert.doesNotMatch(await find(".preview-error").innerText(), /outside workspace$/);
+    await find("#drawer-close").click();
+    assert.equal(requests.length, 11);
+    console.log("PASS independent checks, CSV, image, Markdown, and refusal of an external symlink");
     command = "sleep 15";
     await send("从第二个标签页停止");
     await find(".turn.live [data-kind=tool]").waitFor({ state: "attached" });
@@ -309,9 +351,34 @@ async function check(browser, configured) {
       await idle();
       await other.locator("#log .receipt .again").waitFor();
       assert.equal(await other.locator("#log .receipt .again button").count(), 3);
-      assert.equal(requests.length, 10);
+      assert.equal(requests.length, 12);
     } finally { await other.close(); }
     console.log("PASS stop from a newly opened tab while the active turn owns the history");
+    if (process.platform === "darwin" && fs.existsSync("/usr/bin/sandbox-exec")) {
+      await find("#new").click();
+      await find(".shell-option input").check();
+      await shot("isolated");
+      const created = page.waitForResponse(r => r.request().method() === "POST"
+        && new URL(r.url()).pathname === "/api/sessions" && r.status() === 201);
+      command = "printf allowed > confined.txt; if cat ../external.md; then touch leaked; exit 1; fi";
+      await send("使用隔离模式");
+      const made = await (await created).json();
+      assert.equal(made.meta.shell, "isolated");
+      await find("#log .turn-result .files").waitFor();
+      assert.equal(fs.readFileSync(path.join(cwd, "confined.txt"), "utf8"), "allowed");
+      assert.ok(!fs.existsSync(path.join(cwd, "leaked")));
+      await page.reload();
+      await find("#crumb").filter({ hasText: "隔离" }).waitFor();
+      const terminal = await page.evaluate(async id => {
+        const response = await fetch("/api/sessions/" + id + "/terminal/start", {
+          method: "POST", headers: window.jeevesAuthHeaders(), body: "{}",
+        });
+        return { status: response.status, message: await response.text() };
+      }, made.id);
+      assert.equal(terminal.status, 400);
+      assert.match(terminal.message, /disabled for isolated/);
+      console.log("PASS isolated UI selection, shell access, reload and terminal refusal");
+    }
   } catch (error) {
     await shot("failure");
     console.error("Page errors", errors, "Requests", requests.length, (await find("body").innerText()).slice(-520));

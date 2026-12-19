@@ -5,7 +5,8 @@ mod general_tui;
 mod general_web;
 
 use agent_local::{
-    GeneralConfig, GeneralEvent, GeneralHost, McpServer, ProviderKind, SessionMeta, TranscriptEntry,
+    GeneralConfig, GeneralEvent, GeneralHost, McpServer, ProviderKind, SessionMeta, ShellMode,
+    TranscriptEntry,
 };
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::PathBuf;
@@ -23,6 +24,8 @@ const USAGE: &str = "Usage: agent-general [OPTIONS] [FIRST_MESSAGE]
        agent-general models [--provider NAME] [--sync]
        agent-general usage
        agent-general sessions [list|search QUERY|rm ID|export ID]
+       agent-general evidence ID
+       agent-general verify ID 'COMMAND'
        agent-general trace [ID] [--verify] [--request N] [--json]
        agent-general stats [--days N] [--by-model]
        agent-general skills
@@ -37,6 +40,7 @@ const USAGE: &str = "Usage: agent-general [OPTIONS] [FIRST_MESSAGE]
 
 Options:
   -p, --print TASK        run one task without the interactive UI ('-' reads stdin)
+      --isolated          create a restricted macOS shell session, or require one on resume
       --json              with -p: print one JSON event per line
   -c, --continue          continue the latest session in this folder
       --resume [SESSION]  resume a session by id/prefix (or latest here)
@@ -52,6 +56,7 @@ Options:
 
 #[derive(Default)]
 struct RootArgs {
+    isolated: bool,
     task: Option<String>,
     json: bool,
     cont: bool,
@@ -161,6 +166,7 @@ fn parse_root(args: &[String]) -> Result<RootArgs, String> {
                 let task = take_value(args, &mut index, arg)?;
                 parsed.task = Some(if task == "-" { read_stdin()? } else { task });
             }
+            "--isolated" => parsed.isolated = true,
             "--json" => parsed.json = true,
             "-c" | "--continue" => parsed.cont = true,
             "--fork" | "--fork-session" => parsed.fork = true,
@@ -1088,20 +1094,9 @@ fn cmd_skills(host: &GeneralHost) -> Result<i32, String> {
             break;
         }
     }
-    let skills = cwd.join(".jeeves").join("skills");
-    if skills.is_dir()
-        && let Ok(entries) = std::fs::read_dir(&skills)
-    {
-        for entry in entries.flatten() {
-            if entry.path().join("SKILL.md").is_file() {
-                println!(
-                    "Skill: {} ({})",
-                    entry.file_name().to_string_lossy(),
-                    entry.path().display()
-                );
-                printed = true;
-            }
-        }
+    for (name, path) in GeneralHost::project_skill_paths(&cwd) {
+        println!("Skill: {name} ({})", path.display());
+        printed = true;
     }
     if !printed {
         println!("No AGENTS.md or project skills found in {}.", cwd.display());
@@ -1819,7 +1814,9 @@ async fn headless(
                     serde_json::json!({
                         "type": "result",
                         "sessionId": turn.session.meta.id,
+                        "shell": turn.session.meta.shell,
                         "status": turn.status,
+                        "evidence": turn.evidence,
                         "answer": turn.answer,
                         "modelCalls": turn.model_calls,
                         "inputTokens": turn.input_tokens,
@@ -1837,7 +1834,7 @@ async fn headless(
             if json {
                 println!(
                     "{}",
-                    serde_json::json!({"type": "result", "status": "error", "error": message})
+                    serde_json::json!({"type": "result", "sessionId": session_id, "status": "error", "error": message})
                 );
             } else if !error_seen.load(Ordering::Relaxed) {
                 eprintln!("error: {message}");
@@ -1869,6 +1866,8 @@ async fn run() -> Result<i32, String> {
             | "usage"
             | "sessions"
             | "trace"
+            | "evidence"
+            | "verify"
             | "stats"
             | "skills"
             | "trust"
@@ -1887,6 +1886,22 @@ async fn run() -> Result<i32, String> {
             "models" => cmd_models(&host, &args[1..]).await,
             "usage" => cmd_usage(&host).await,
             "sessions" => cmd_sessions(&host, &args[1..]).await,
+            "evidence" | "verify" => {
+                let check = first == "verify";
+                if args.len() != if check { 3 } else { 2 } {
+                    return Err("usage: agent-general evidence ID | verify ID 'COMMAND'".into());
+                }
+                let id = find_session(&host.list_sessions().await?, &args[1])?.id;
+                let changes = host.evidence(&id).await?;
+                if !check {
+                    println!("{changes}");
+                    return Ok(0);
+                }
+                let revision = changes["revision"].as_str().ok_or("No checkable turn.")?;
+                let result = host.verify(&id, revision, &args[2]).await?;
+                println!("{result}");
+                Ok(i32::from(result["verification"] != "passed"))
+            }
             "trace" => cmd_trace(&host, &args[1..]).await,
             "stats" => cmd_stats(&host, &args[1..]).await,
             "skills" => cmd_skills(&host),
@@ -1949,8 +1964,16 @@ async fn run() -> Result<i32, String> {
             host.session(&meta.id).await?
         }
     } else {
-        host.create_session(&cwd, None).await?
+        let shell = if parsed.isolated {
+            ShellMode::Isolated
+        } else {
+            ShellMode::Native
+        };
+        host.create_session_with_shell(&cwd, None, shell).await?
     };
+    if parsed.isolated && session.meta.shell != ShellMode::Isolated {
+        return Err("This is a native session. Start a new isolated session.".into());
+    }
 
     if has_overrides(&parsed) && (parsed.resume.is_some() || parsed.cont) {
         let provider = validate_overrides(&parsed)?;

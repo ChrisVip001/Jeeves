@@ -5,8 +5,18 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ShellMode {
+    #[default]
+    Native,
+    Isolated,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct SessionMeta {
+    #[serde(default)]
+    pub shell: ShellMode,
     pub id: String,
     pub title: String,
     pub cwd: String,

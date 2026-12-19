@@ -1,4 +1,4 @@
-# Evaluate skills, MCP and memory
+# Exercise the Harness, skills, MCP and memory
 
 [简体中文](README.zh.md)
 
@@ -6,10 +6,15 @@
 
 ## What it measures
 
-Seven deterministic tasks check the instructions sent to the model, project boundaries, tool results and persistence. Assess model judgment separately with live trials.
+Sixteen deterministic tasks check real request contents, command results, independent verification and persistence. The local provider scripts the decisions. Evaluate model judgment separately.
 
 | Task | What is checked |
 |---|---|
+| `window_room` | Keep the middle of the second long receipt in request nine when there is room |
+| `window_pressure` | Under pressure, shorten earlier receipts, recover the hidden line through the log and check persisted history and receipt counts |
+| `window_overflow` | Reject a request, inspect the smaller retry and count executions to detect duplicate effects |
+| `deliver_code`, `deliver_data`, `deliver_research`, `deliver_document`, `deliver_files` | Compare all project files with expected artifacts, restart the CLI, check a revision explicitly and confirm that a later edit invalidates the result |
+| `missing_reply` | Reject the request after an edit. A separate check can pass on restart while the original reply stays failed. The write must run once |
 | `skills_injection_scope` | In project A, only the global skill appears before trust. After `agent-general trust .`, both skill summaries appear and their tails stay out. Project B still sees only the global skill |
 | `skills_read_full_file` | A trusted project exposes a skill summary. The scripted model reads the file through `bash` and the next request contains the previously omitted marker |
 | `mcp_discovery_call_error` | The MCP audit log confirms tool discovery, an invalid call and a corrected retry. The model receives the error and answers from the successful result |
@@ -21,9 +26,9 @@ Seven deterministic tasks check the instructions sent to the model, project boun
 ## Run
 
 ```bash
-cargo build --locked -p agent-cli --bin agent-general --bin agent-personal
-python3 -B evals/capabilities/run.py                       # all offline tasks
-python3 -B evals/capabilities/run.py --suite skills        # skills | mcp | memory | all
+just check-harness                                        # builds both binaries and runs all tasks
+python3 -B evals/capabilities/run.py --suite harness       # 3 context, 5 deliveries, 1 missing reply
+python3 -B evals/capabilities/run.py --suite skills        # skills | mcp | memory | harness | all
 python3 -B evals/capabilities/run.py --out "$(mktemp -d)"
 ```
 
@@ -39,6 +44,6 @@ python3 -B evals/capabilities/run.py --live-home /path/to/JEEVES_HOME
 
 ## Current implementation boundaries
 
-- [Instruction loading](../../hosts/local/src/general/instructions.rs) includes up to 1,500 characters from each global `skills/*/SKILL.md` and 600 from each trusted project skill under `.agents/skills/` or `.jeeves/skills/`. The harness trusts only its temporary skill fixtures. Trust controls instruction loading. Shell commands still run with the local user's permissions.
-- Instructions name the configured MCP servers. The model runs `agent-general mcp tools` and `agent-general mcp call` through `bash`.
+- [Instruction loading](../../hosts/local/src/general/instructions.rs) lists sorted names, paths and descriptions of up to 200 characters. It inspects the first 8 KiB for a single-line description or heading. Trusted project skills under `.jeeves/skills` and `.agents/skills` take precedence over identically named global skills. Only the temporary test project is trusted.
+- Native mode lists configured MCP servers. The model calls `agent-general mcp tools` and `agent-general mcp call` through `bash`. Native shell permissions are independent of project trust. See the [local guide](../../docs/local-execution.md) for isolated mode.
 - General manages session history, compaction, resume and context editing. Personal maintains durable preferences separately.

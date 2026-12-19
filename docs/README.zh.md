@@ -1,6 +1,6 @@
 # Jeeves 文档
 
-[English](README.md) · **简体中文** · [项目首页](../README.zh.md) · [0.2.0 版本说明](../CHANGELOG.zh.md)
+[English](README.md) · **简体中文** · [项目首页](../README.zh.md) · [0.2.0 版本说明](../CHANGELOG.zh.md) · [执行改造计划](planning/harness.zh.md)
 
 ## 按目标选入口
 
@@ -15,7 +15,7 @@
 
 ## 执行第一条命令前
 
-General 使用本机账号权限。打开陌生项目之前，请先阅读[安全说明](../SECURITY.zh.md)。[本机运行指南](local-execution.zh.md)列出了凭据、草稿、会话和快照的位置。
+General 默认用本机账号权限执行命令。macOS 可在新会话中选择隔离 Shell。打开陌生项目前，请先阅读[安全说明](../SECURITY.zh.md)。[本地运行](local-execution.zh.md)列出权限范围、凭据、草稿、会话和快照的位置。
 
 ## 维护者入口
 

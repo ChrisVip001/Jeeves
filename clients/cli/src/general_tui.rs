@@ -1014,7 +1014,12 @@ impl App {
             self.command(&trimmed).await;
         } else if trimmed.starts_with('!') {
             let command = trimmed.trim_start_matches('!').trim().to_owned();
-            match self.host.run_shell(&self.cwd, &command).await {
+            match self
+                .host
+                .run_shell_command(&self.session_id, &command, false)
+                .await
+                .map(|r| r["output"].as_str().unwrap_or_default().to_owned())
+            {
                 Ok(output) => self.push_info(if output.trim().is_empty() {
                     format!("! {command} (no output)")
                 } else {
@@ -1427,17 +1432,8 @@ impl App {
                         break;
                     }
                 }
-                for dir in [
-                    self.cwd.join(".jeeves").join("skills"),
-                    self.cwd.join(".agents").join("skills"),
-                ] {
-                    if let Ok(entries) = std::fs::read_dir(dir) {
-                        for entry in entries.flatten() {
-                            if entry.path().join("SKILL.md").is_file() {
-                                lines.push(format!("Skill: {}", entry.file_name().to_string_lossy()));
-                            }
-                        }
-                    }
+                for name in GeneralHost::project_skill_paths(&self.cwd).keys() {
+                    lines.push(format!("Skill: {name}"));
                 }
                 let commands = self.cwd.join(".jeeves").join("commands");
                 if let Ok(entries) = std::fs::read_dir(commands) {
@@ -2454,7 +2450,11 @@ impl App {
                             .add_modifier(Modifier::BOLD),
                     ),
                     Span::styled(
-                        " General",
+                        if self.meta.shell == agent_local::ShellMode::Isolated {
+                            " General · isolated"
+                        } else {
+                            " General"
+                        },
                         Style::default()
                             .fg(palette.green)
                             .add_modifier(Modifier::BOLD),

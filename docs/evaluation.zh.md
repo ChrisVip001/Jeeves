@@ -4,16 +4,20 @@
 
 先明确要回答的问题。命令能否可靠执行、模型会不会选对命令、最终补丁是否正确，需要分别验证。
 
+## 最新的 General 回归
+
+[候选版与历史组合版的六题对照](../evals/cross-agent/studies/harness-v1/README.zh.md)中，独立通过从 4 题升至 5 题，正常交付从 4 题降至 3 题。重读减少，单次交付开销增加。[升级计划](planning/harness.zh.md)列出每项改造的验收依据和未解决问题。
+
 ## 复现本地检查
 
 [本地演练](rehearsal.zh.md)覆盖共享循环、命令中断、提醒和模拟设备回执。运行[能力评测](../evals/capabilities/README.zh.md)前请构建两个命令行程序，确保 Personal 用例也会执行。默认套件使用本机模拟模型，无需厂商密钥。
 
 ```sh
-cargo build --locked -p agent-cli --bins
-python3 -B evals/capabilities/run.py --out "$(mktemp -d)"
+just check-harness
+python3 -B evals/capabilities/run.py --suite harness --out "$(mktemp -d)"
 ```
 
-先看报告中的**适用用例数**。用例覆盖技能可见性、MCP 调用、上下文编辑与压缩、会话隔离和偏好遗忘。模拟模型的回复由脚本决定，通过只能证明这段交互链路按预期工作。
+先看报告中的**适用用例数**。完整套件共 16 项。Harness 子集覆盖三种请求历史、五类产物和一次修改后的回复丢失，分别检查回复、实际文件、所选命令能否通过和再次修改后验证是否失效。其余用例覆盖技能、MCP、上下文、会话隔离和偏好遗忘。模拟回复只能检验交互链路，真实决策能力需要单独测量。
 
 ## 检查交互界面
 
@@ -23,8 +27,10 @@ python3 -B evals/capabilities/run.py --out "$(mktemp -d)"
 tools=$(mktemp -d)
 npm install --prefix "$tools" playwright
 "$tools/node_modules/.bin/playwright" install chromium
-NODE_PATH="$tools/node_modules" just check-ui
+JEEVES_TEST_PLAYWRIGHT="$tools/node_modules/playwright" just check-ui
 ```
+
+若已有配套的 Playwright 和 Chromium，可跳过下载。只需将 `JEEVES_TEST_PLAYWRIGHT` 指向该包的绝对路径。未指定时沿用 Node 默认查找方式，仓库中的旧包可能优先于外部工具。
 
 [工作台测试](../clients/desktop/tests/general-ui.cjs)从提交请求走到文件实际变更、查看差异和验证恢复，同时检查窄屏布局、命令中断和消息排队。[登录测试](../clients/desktop/tests/general-auth.cjs)使用本机模拟认证服务。真实厂商连接、账号权限和操作系统打包需要分别验证。
 

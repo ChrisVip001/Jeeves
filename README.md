@@ -27,7 +27,7 @@ Expect **`84 units`**. The [example](examples/minimal.rs) asks for two fields in
 ## Work on a project with General
 
 > [!WARNING]
-> General runs Bash with **your account's permissions**, without a sandbox or per-command approval. A working directory does not restrict filesystem access. Use a VM or container for untrusted code. Your model provider receives task context and command output. [Read the security guide](SECURITY.md).
+> The default **native shell** runs with your account's permissions, with no per-command approval. For a restricted shell on macOS, choose **Isolated** when starting a session. The host still sends context and command results to your model. Use a VM or container for untrusted projects. [Execution boundaries](SECURITY.md)
 
 From the checkout, build General and open a fresh workspace in your browser.
 
@@ -40,7 +40,7 @@ trial=$(mktemp -d)
 
 1. Open **Settings → Models → Add connection**. Choose a provider and confirm which connection new conversations use. Provider charges may apply.
 2. Check **Work in**, then try *“Write a function that totals a cart, add a test for zero items, and run it.”*
-3. Open **Execution details** and **Changes**. Check the exit status and diff. Review the paths before undoing a change. Stop the foreground server with Ctrl+C.
+3. Open **Execution details** and **Changes**. Review the diff and any command failures. Enter a check you trust, such as `npm test` for a matching project. Its result applies to the captured files. Stop the foreground server with Ctrl+C.
 
 | To continue | Run from the checkout in the same shell |
 |---|---|
@@ -68,6 +68,7 @@ Read the [agent guide](docs/products.md) or [follow a decision through the sourc
 A useful contribution can start with a single failing case. Can a session recover after an interrupted command? Does a long model name still fit at laptop width? Can another person reproduce the result without your credentials?
 
 - [Run the local checks](docs/rehearsal.md) or [inspect published evaluations](docs/evaluation.md). The reports identify the builds tested and separate passing tests from successful delivery.
+- Follow the [Harness plan](docs/planning/harness.md) for the eight changes after 0.2.0 and the checks behind them.
 - [Choose a first change](CONTRIBUTING.md) or [open an issue](https://github.com/ChrisVip001/Jeeves/issues/new/choose). English and Chinese are both welcome.
 - Report sensitive findings through the [private reporting process](SECURITY.md).
 

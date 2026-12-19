@@ -97,6 +97,7 @@ const recall = (key, fallback) => {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
 };
 const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* not kept */ } };
+view.isolateNew = recall("jeeves.isolateNew", false) === true;
 view.folded = new Set(recall("folded", []));
 view.sectionsFolded = new Set(recall("sectionsFolded", []));   // Pinned, Conversations or Projects, folded
 view.unfolded = new Set();                            // projects showing every session, not only the latest few
@@ -933,7 +934,7 @@ function endTool(tool, data) {
   tool.box.classList.toggle("stopped", stopped);
   tool.box.classList.toggle("failed", data.ok === false && !stopped && !unknown);
   tool.status.textContent = data.status || "";
-  tool.output.textContent = data.output || (data.done === false ? "" : "(no output)");
+  tool.output.textContent = data.output || (data.done === false ? "" : document.documentElement.lang === "zh-CN" ? "（无输出）" : "(no output)");
   tool.box.open = data.ok === false;
 }
 
@@ -1639,7 +1640,7 @@ function bindReplyImages(node) {
       fallback.dataset.alt = img.alt;
       img.replaceWith(fallback);
     }, { once: true });
-    img.src = authURL(`/api/sessions/${view.session}/file?path=${encodeURIComponent(img.dataset.path)}`);
+    img.src = authURL(`/api/sessions/${view.session}/image?path=${encodeURIComponent(img.dataset.path)}`);
   }
 }
 
@@ -1831,11 +1832,15 @@ function showEvent(ev) {
       closeBlocks();
       const tool = addTool("bash", { command: ev.command });
       tool.box.classList.add("shell");
-      endTool(tool, { ok: ev.rc === 0, status: ev.rc === 0 ? "you ran this" : `you ran this · exit ${ev.rc}`,
-                      output: ev.output });
+      const zh = document.documentElement.lang === "zh-CN";
+      const byUser = zh ? "手动运行" : "You ran this";
+      const code = ev.rc ?? (zh ? "未知" : "unknown");
+      const status = ev.rc === 0 ? byUser : byUser + (zh ? " · 退出码 " : " · exit ") + code;
+      endTool(tool, { ok: ev.rc === 0, status, output: ev.output });
       tool.box.open = true;
-      tool.box.append(el("div", "shared", ev.shared ? "The model sees this with your next message"
-        : "Not shared with the model"));
+      tool.box.append(el("div", "shared", ev.shared
+        ? (zh ? "下次发送消息时会一并提供给模型" : "The model sees this with your next message")
+        : (zh ? "未分享给模型" : "Not shared with the model")));
       view.group.classList.add("mine");               // the person's own command: no summary line over it
       endGroup();
       toBottom();
@@ -2299,7 +2304,7 @@ function previewIcon(name, label, action) {
 function previewFile(sid, path) {
   if (sid !== view.session) return;
   if (isImagePath(path)) {
-    void showPicture(authURL(`/api/sessions/${sid}/file?path=${encodeURIComponent(path)}`), baseName(path), path);
+    void showPicture(authURL(`/api/sessions/${sid}/image?path=${encodeURIComponent(path)}`), baseName(path), path);
     return;
   }
   drawerRequest++;
@@ -2317,6 +2322,7 @@ function previewFile(sid, path) {
   tab.requested = true;
   api(`/api/sessions/${sid}/file-preview?path=${encodeURIComponent(path)}`).then((data) => {
     tab.data = tab.info = data;
+    if (data.kind === "html") tab.source = true;
   }).catch((err) => { tab.error = err.message; tab.info = err.file; }).finally(() => {
     tab.loading = false;
     if (view.session === sid && view.drawer === "files" && activeFile === tab) drawFilePreview();
@@ -2332,7 +2338,7 @@ function drawFilePreview() {
     activeFile = fileTabs.filter((t) => t.sid === tab.sid).at(-1) || null;
     if (activeFile) drawFilePreview(); else closeDrawer();
     const { path, name } = tab.data;
-    void showPicture(authURL(`/api/sessions/${tab.sid}/file?path=${encodeURIComponent(path)}`), name, path);
+    void showPicture(tab.data.dataUrl, name, path);
     return;
   }
   const focusTabs = $("drawer-tools").contains(document.activeElement);
@@ -2776,6 +2782,9 @@ function setState(state) {
   setWorking(busy);
   $("composer").classList.toggle("busy", busy);
   $("crumb").textContent = state ? (state.project === null ? "No project" : baseName(state.project || state.cwd)) : "";
+  if (state?.shell === "isolated") {
+    $("crumb").textContent = (document.documentElement.lang === "zh-CN" ? "隔离 · " : "Isolated · ") + $("crumb").textContent;
+  }
   $("crumb").title = state?.cwd || "";
   drawModel();
   $("more").disabled = !state;
@@ -2938,12 +2947,12 @@ async function drawService(name, fresh = false) {
   if (changed) Object.assign(serviceLimits, { name, item: null, at: 0 });
   paintService();
   // asked when the service changes and again when looked at, at most once a minute (the server keeps it that long)
-  if (!name || serviceLimits.asking || !(changed || (fresh && Date.now() - serviceLimits.at > 60000))) return;
+  if (name !== "ChatGPT" || serviceLimits.asking || !(changed || (fresh && Date.now() - serviceLimits.at > 60000))) return;
   serviceLimits.asking = true;
   try {
     const found = await api("/api/workbench/limits");
     if (name !== serviceLimits.name) return;
-    serviceLimits.item = (found.items || []).find((item) => item.service === name) || null;
+    serviceLimits.item = (found.items || []).find((item) => item.name === name) || null;
     serviceLimits.at = Date.now();
     paintService();
   } catch { /* the name stays; a ring that cannot be read is not drawn */ } finally { serviceLimits.asking = false; }
@@ -3537,8 +3546,28 @@ function welcome(still = false, state = view.state) {
     if (cwd === null) where.append(icon("folder"), el("b", "", "Local folder for this conversation"), icon("chev"));
     else where.append(icon("folder"), el("span", "", "Work in"), el("b", "raw", short(cwd)), icon("chev"));
     where.addEventListener("click", () => pickProject(where));
-    box.append(where, el("p", "welcome-scope",
-      "Commands run locally with your permissions, without a sandbox or approval prompt."));
+    const scope = el("p", "welcome-scope");
+    const explain = () => {
+      const isolated = view.session ? state?.shell === "isolated" : view.isolateNew;
+      scope.textContent = isolated
+        ? "Bash can edit this folder. Network, hooks and interactive terminals are disabled."
+        : "Commands run locally with your permissions, without a sandbox or approval prompt.";
+    };
+    box.append(where);
+    if (!view.session && (view.overview.isolation_available || view.isolateNew)) {
+      const option = el("label", "shell-option"), check = el("input");
+      check.type = "checkbox";
+      check.checked = view.isolateNew;
+      check.addEventListener("change", () => {
+        view.isolateNew = check.checked;
+        keep("jeeves.isolateNew", check.checked);
+        explain();
+      });
+      option.append(check, el("span", "", "Isolate Bash for new conversations"));
+      box.append(option);
+    }
+    explain();
+    box.append(scope);
   }
   return box;
 }
@@ -3896,7 +3925,8 @@ function watchServer(id, stream) {
 }
 
 async function createSession() {
-  const extra = window.jeevesNewSession?.() || {};      // a worktree of its own, chosen under the message
+  const extra = { ...window.jeevesNewSession?.(), shell: view.isolateNew ? "isolated" : "native" };
+  if (view.cwd === null) extra.workspace = true;
   const made = (id) => {
     dispatchEvent(new CustomEvent("jeeves-session-created", { detail: { id, ...extra } }));
     return id;
@@ -3910,8 +3940,9 @@ async function createSession() {
     const folder = el("div", "trust-folder");
     folder.title = err.project;
     folder.append(icon("folder"), el("span", "", short(err.project)));
-    about.append(folder, el("p", "", "Either way, commands run with your permissions: Jeeves has no sandbox. "
-      + "Use a container for code you do not trust."));
+    about.append(folder, el("p", "", view.isolateNew
+      ? "Bash can edit this folder. Network, hooks and interactive terminals are disabled."
+      : "Commands run locally with your permissions, without a sandbox or approval prompt."));
     const trusted = await choose("Do you trust the files in this folder?", about, [
       { value: true, label: "Yes, I trust this folder", detail: "Its AGENTS.md and project skills are loaded" },
       { value: false, label: "No", detail: "Its AGENTS.md and project skills are left out" }]);
@@ -5292,7 +5323,7 @@ const refreshChanged = guard(async () => {
   const load = sessionLoad, request = ++changesRequest;
   const data = await api(at("changes")).catch(() => ({ files: [] }));
   if (load !== sessionLoad || request !== changesRequest) return;
-  setChanges({ files: data.files, label: data.label, n: data.n, can_undo: data.can_undo });
+  setChanges({ files: data.files, label: data.label, n: data.n, can_undo: data.can_undo, evidence: data.evidence });
   if (view.drawer === "changes" && !view.drawerCommit) showChanges(null, null, true);
 });
 
@@ -5334,6 +5365,57 @@ async function revertFiles(paths) {
   await refreshChanged();
 }
 
+function checkLabel(state) {
+  const labels = {
+    not_run: ["No independent check", "尚未独立检查"], passed: ["Check passed", "检查通过"],
+    failed: ["Check failed", "检查失败"], stale: ["Files changed · check expired", "文件已变化，检查已过期"],
+    unknown: ["Check unconfirmed", "检查结果待核实"],
+  };
+  return (labels[state] || labels.unknown)[document.documentElement.lang === "zh-CN" ? 1 : 0];
+}
+
+function turnEvidence(data, previous) {
+  const e = data.evidence, zh = document.documentElement.lang === "zh-CN";
+  const section = el("section", "turn-evidence");
+  section.dataset.verification = e.verification;
+  section.dataset.revision = data.revision || "";
+  const response = e.response === "completed" ? (zh ? "已回复" : "Answered")
+    : e.response === "no_text" ? (zh ? "无文字回复" : "No text reply")
+    : (zh ? "未正常结束" : "Incomplete");
+  const counts = zh ? [response, e.commands + " 条命令", e.failed + " 条失败", e.unconfirmed + " 条未确认"]
+    : [response, plural(e.commands, "command"), e.failed + " failed", e.unconfirmed + " unconfirmed"];
+  section.append(el("p", "evidence-count", counts.join(" · ")), el("strong", "", checkLabel(e.verification)));
+  if (e.check) section.append(el("code", "raw", e.check));
+  if (e.unconfirmed || data.off || !data.revision || !Number.isSafeInteger(data.n) || atWork(view.state)) return section;
+  const form = el("form"), input = el("input"), submit = el("button", "btn", zh ? "运行检查" : "Run check");
+  input.type = "text";
+  input.placeholder = zh ? "输入用于检查的 Shell 命令" : "Shell command to check the files";
+  input.setAttribute("aria-label", input.placeholder);
+  input.autocomplete = "off";
+  input.required = true;
+  input.spellcheck = false;
+  if (previous?.dataset.revision === section.dataset.revision) input.value = previous.querySelector("input")?.value || "";
+  form.append(input, submit);
+  section.append(form);
+  const session = view.session, load = sessionLoad;
+  form.addEventListener("submit", guard(async (event) => {
+    event.preventDefault();
+    const command = input.value.trim();
+    if (!command || submit.disabled || atWork(view.state) || session !== view.session || sessionLoad !== load) return;
+    submit.disabled = true;
+    try {
+      const result = await api(at("verify"), { command, revision: data.revision });
+      if (sessionLoad !== load || session !== view.session) return;
+      input.value = "";
+      toast(checkLabel(result.verification));
+    } finally {
+      submit.disabled = false;
+      if (sessionLoad === load && session === view.session) await refreshChanged();
+    }
+  }, true));
+  return section;
+}
+
 function drawChanges(preserve = true) {
   const { data, commit, key } = diffData;
   const pane = $("drawer-body"), scroll = preserve ? pane.scrollTop : 0;
@@ -5345,6 +5427,7 @@ function drawChanges(preserve = true) {
   const old = preserve && [...pane.querySelectorAll(".d-file")].find((n) => n.getBoundingClientRect().bottom > top);
   const anchor = old ? { path: old.dataset.path, y: old.getBoundingClientRect().top } : null;
   const body = [];
+  if (data.evidence && !commit) body.push(turnEvidence(data, preserve ? pane.querySelector(".turn-evidence") : null));
   if (data.off) body.push(panelEmpty("pencil", "Changes are not tracked here", data.off));
   else if (!data.files.length) body.push(panelEmpty("pencil", commit ? "Nothing changed" : "No changes yet",
     "No file has changed" + (commit ? " in that turn." : ` ${since(data.label)}. What the model edits shows up `
@@ -5361,6 +5444,16 @@ function drawChanges(preserve = true) {
       n.open = !folded.has(n.dataset.path);
       n.querySelector(".d-body").scrollLeft = horizontal.get(n.dataset.path) || 0;
       const tools = el("div", "d-tools");
+      if (!commit && data.files.some(f => f.path === n.dataset.path && f.status !== "D")) {
+        const preview = el("button", "quiet preview-change",
+          document.documentElement.lang === "zh-CN" ? "预览当前文件" : "Preview current file");
+        preview.addEventListener("click", () => {
+          const path = n.dataset.path;
+          const tab = fileTabs.find(t => t.sid === view.session && t.path === path);
+          if (tab) refreshFile(tab); else previewFile(view.session, path);
+        });
+        tools.append(preview);
+      }
       if (window.jeevesWorkbench) {
         const comment = el("button", "quiet review-feedback", "Comment / feedback");
         comment.addEventListener("click", () => window.jeevesWorkbench.feedback(n.dataset.path));

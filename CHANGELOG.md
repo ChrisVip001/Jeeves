@@ -2,6 +2,14 @@
 
 **English** · [简体中文](CHANGELOG.zh.md) · [Get started](README.md)
 
+## Unreleased
+
+- General keeps complete command receipts while the window allows. Earlier successful output can be shortened under pressure without changing the saved transcript.
+- Check the latest result in **Changes** or run `agent-general evidence ID` and `agent-general verify ID 'COMMAND'`. A check is tied to a snapshot. The command runs only on request.
+- macOS users can select `--isolated` for a new session. [Review the command boundary](SECURITY.md). Native mode remains the default.
+- Progress writes now append command records. Skill listings use short metadata. The workbench previews CSV, TSV and images. Run `just check-harness` for the deterministic suite.
+- The private digital crate retains process primitives. The unused alternate environment and its command record are removed. See the [plan](docs/planning/harness.md).
+
 ## 0.2.0 · 2026-12-19
 
 The first source release of this Jeeves workspace. The version covers the desktop app, the CLI package and the local Web service it starts. Internal Rust libraries keep their own versions.

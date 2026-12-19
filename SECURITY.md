@@ -3,7 +3,7 @@
 **English** · [简体中文](SECURITY.zh.md) · [Local execution](docs/local-execution.md) · [Architecture](docs/architecture.md)
 
 > [!WARNING]
-> **General runs Bash on your machine without a sandbox or per-command approval.** A command can access the network and read or change anything your account can reach, including files outside the selected folder. For untrusted projects, run the entire agent in a disposable VM or container with only the required files and credentials.
+> **Native Bash runs as your account by default.** Commands can use the network and read or modify files outside the selected directory. There is no per-command approval. Run the entire agent in a disposable container or VM for untrusted projects, with only the required files and credentials.
 
 ## Report a vulnerability privately
 
@@ -15,6 +15,8 @@ If a credential was exposed, revoke or rotate it at the provider. Check for copi
 
 ## Understand what can run
 
+The table describes the default native mode. Trust governs automatic loading of instructions. Select a command boundary separately.
+
 | Surface | Scope and precautions |
 | --- | --- |
 | [Shell](hosts/local/src/general_shell.rs) | General exposes one `bash` action. Commands, hooks and terminals inherit selected environment variables. The list omits `SSH_AUTH_SOCK` but includes `HOME`. Files such as keys under `~/.ssh` remain accessible with your account permissions. Running processes retain their original environment. |
@@ -23,7 +25,13 @@ If a credential was exposed, revoke or rotate it at the provider. Check for copi
 | [Git and worktrees](clients/cli/src/general_web/git.rs) | Workbench Git operations invoke local Git directly and can use your Git configuration, credential helpers and SSH environment. Check the remote, account and branch before pushing. Keep personal keys and agent sockets out of untrusted environments. |
 | Files and recovery | The file browser checks resolved paths, including symlink targets, against the workspace. Shell commands have broader access. Open, editor and save-as actions can launch local apps or write to chosen destinations. [Checkpoints](hosts/local/src/general_snapshot.rs) can borrow Git objects read-only and skip some generated directories, nested repositories and files over 1 MiB. Keep independent backups. Undo cannot reverse a network request. |
 
-Personal stores local commitments and preferences. Protect its account file separately. Robot-use exercises simulated devices only. Historical reports about sandboxed execution or verified delivery describe earlier builds.
+Personal stores local commitments and preferences. Protect its account file separately. Robot-use exercises simulated devices only.
+
+## Isolated shell on macOS
+
+Select `--isolated` for a **new** General session. The [launcher](hosts/local/src/general_shell.rs) applies a [local profile](hosts/local/src/general_shell.sb) to model commands, manual session commands, verification and their children. Each command gets an empty temporary home, a fixed system path and no network access. Commands can read system tools, the workspace and this session's logs. Writes are restricted to the workspace and temporary directory, with the top-level `.git` protected. Keep secrets out of the workspace and logs. Dependencies installed only under your usual home or Homebrew may be unavailable.
+
+The mode persists across resume and fork. A missing launcher or rejected profile stops execution. Isolated sessions omit lifecycle hooks, parent instructions, global skill and MCP listings, linked worktree creation and interactive terminals. The host still handles provider connections, snapshots and user-initiated actions such as Git operations, previews and exports with normal account permissions. Review those actions separately. Historical benchmark isolation uses a different outer test harness.
 
 ## Protect credentials and conversation data
 
