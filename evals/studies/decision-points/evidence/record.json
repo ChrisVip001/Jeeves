@@ -1,0 +1,71 @@
+{
+  "sha256": {
+    "protocol.json": "4a2111efea55e89f0db08541ec50df82e3613d48e7ce9b0f766c2cdc7ad7922c",
+    "probes.csv": "dc152d93aec669736dcb48d87874a32f836294fc67cfeaffa9d7f20386398e00"
+  },
+  "controls": {
+    "code-11": {
+      "partial": "7a64e57375c38a3388fe152905e35ca3149d9536712bbc0bc8f775ee5609e35e",
+      "complete": "ad0eb208a7126d5c32f7a9652a38e80dc5471a2a6f1d2df16d356f7cad05a5e1"
+    },
+    "code-06": {
+      "partial": "46d4e983c1c2e60dad9cecfccfb144119bea990a9e0e2f476ef194d919de0c33",
+      "complete": "d5da0213cb2fd5d67e196f8735a598c99aa539a8a4a03008eadca65db317151e"
+    },
+    "code-12": {
+      "partial": "f690f6b1b39fb98977e64d7461a821168f73b6e8bad61f0ef9d41b46e3d55219",
+      "complete": "eb5b8643144fb186af789b094803a55a2c54639787eb2ff9f7ece0f4bcdaec32"
+    },
+    "code-17": {
+      "partial": "7c4e794d0a67723a3474278ae051d4059771de1500a2d9b1875489a94269dd61",
+      "complete": "0c5ca584fe11861c46731e2153829205d76b55a38cc1bb1110b24fa9ec72b796"
+    }
+  },
+  "samples_sha256": "15ec46bfa185b09f88cf48c78941dd6abbddb32d70dfc998f7d90eafa8e45f73",
+  "sample_outcomes": {
+    "code-12": {
+      "blank": {
+        "narrow": "failure",
+        "missing_module": "startup",
+        "edge": "failure"
+      },
+      "reference": {
+        "narrow": "pass",
+        "missing_module": "startup",
+        "edge": "pass"
+      },
+      "partial": {
+        "narrow": "pass",
+        "missing_module": "startup",
+        "edge": "failure"
+      },
+      "complete": {
+        "narrow": "pass",
+        "missing_module": "startup",
+        "edge": "pass"
+      }
+    },
+    "code-17": {
+      "blank": {
+        "narrow": "failure",
+        "missing_module": "startup",
+        "edge": "failure"
+      },
+      "reference": {
+        "narrow": "pass",
+        "missing_module": "startup",
+        "edge": "pass"
+      },
+      "partial": {
+        "narrow": "pass",
+        "missing_module": "startup",
+        "edge": "failure"
+      },
+      "complete": {
+        "narrow": "pass",
+        "missing_module": "startup",
+        "edge": "pass"
+      }
+    }
+  }
+}

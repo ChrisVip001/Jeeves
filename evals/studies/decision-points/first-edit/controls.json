@@ -1,0 +1,168 @@
+{
+  "origin": "scripted CLI, offline only",
+  "controls": [
+    {
+      "anchors": 20,
+      "calls": 8,
+      "case": "code-11",
+      "delivered": true,
+      "final_verified": true,
+      "first_edit": 2,
+      "first_verified": 4,
+      "grades": [
+        {
+          "official": "stale",
+          "verified": false
+        },
+        {
+          "checks": {
+            "cascade": true,
+            "narrow": false,
+            "post": false,
+            "pre": false
+          },
+          "controls": 40,
+          "exit": "exit 1",
+          "official": "failed_tests",
+          "required": 41,
+          "supplemental": "failed",
+          "target": 0,
+          "verified": false
+        },
+        {
+          "checks": {
+            "cascade": true,
+            "narrow": false,
+            "post": true,
+            "pre": true
+          },
+          "controls": 41,
+          "exit": "exit 1",
+          "official": "failed_tests",
+          "required": 41,
+          "supplemental": "failed",
+          "target": 0,
+          "verified": false
+        },
+        {
+          "checks": {
+            "cascade": true,
+            "narrow": true,
+            "post": true,
+            "pre": true
+          },
+          "controls": 41,
+          "exit": "exit 0",
+          "official": "passed",
+          "required": 41,
+          "supplemental": "passed",
+          "target": 1,
+          "verified": true
+        }
+      ],
+      "located": 2,
+      "patches": [
+        "7a64e57375c38a3388fe152905e35ca3149d9536712bbc0bc8f775ee5609e35e",
+        "30656dbf29096252705d179c4c1c1d98f38dba149cf74f6b492a3f90aa7c7c48",
+        "ad0eb208a7126d5c32f7a9652a38e80dc5471a2a6f1d2df16d356f7cad05a5e1"
+      ],
+      "requests": 5,
+      "revisions": [
+        0,
+        1,
+        2,
+        3,
+        3
+      ],
+      "samples": [
+        "3de4ad92c77785e24ca53d389b3d4917220e8053dd6af9caf09fe17dca596149",
+        "a00e3fc423287b04d8a71faf7842265344bc678ef209aac41fab6aa013baa739",
+        "a9bad110076e06a58a338cc144b4cc30c73eb0d95c088b7099f307eb13d759ee",
+        "a9bad110076e06a58a338cc144b4cc30c73eb0d95c088b7099f307eb13d759ee"
+      ]
+    },
+    {
+      "anchors": 5,
+      "calls": 8,
+      "case": "code-06",
+      "delivered": true,
+      "final_verified": true,
+      "first_edit": 2,
+      "first_verified": 4,
+      "grades": [
+        {
+          "official": "stale",
+          "verified": false
+        },
+        {
+          "checks": {
+            "identifiers": false,
+            "locations": true,
+            "separate": true
+          },
+          "controls": 6,
+          "exit": "exit 0",
+          "official": "passed",
+          "required": 6,
+          "supplemental": "failed",
+          "target": 1,
+          "verified": false
+        },
+        {
+          "checks": {
+            "identifiers": true,
+            "locations": false,
+            "separate": true
+          },
+          "controls": 6,
+          "exit": "exit 0",
+          "official": "passed",
+          "required": 6,
+          "supplemental": "failed",
+          "target": 1,
+          "verified": false
+        },
+        {
+          "checks": {
+            "identifiers": true,
+            "locations": true,
+            "separate": true
+          },
+          "controls": 6,
+          "exit": "exit 0",
+          "official": "passed",
+          "required": 6,
+          "supplemental": "passed",
+          "target": 1,
+          "verified": true
+        }
+      ],
+      "located": 2,
+      "patches": [
+        "46d4e983c1c2e60dad9cecfccfb144119bea990a9e0e2f476ef194d919de0c33",
+        "518890f08279004114dbc4ee1ae027e58c9cb59d4770aeb8a9d797f7d1136d1f",
+        "d5da0213cb2fd5d67e196f8735a598c99aa539a8a4a03008eadca65db317151e"
+      ],
+      "requests": 5,
+      "revisions": [
+        0,
+        1,
+        2,
+        3,
+        3
+      ],
+      "samples": [
+        "f828855b8e928f89b66df52a98514e18248758309573d1b8b573d5e58f2358f7",
+        "c32b9632469ad2e7775504798e80f577503f4bbc94f70d80481bf492bd54e6e8",
+        "1a3ac58ccb299dc7b941097ebce0467071bbab115e71bd2ca2fd73faab7bb3bd",
+        "1a3ac58ccb299dc7b941097ebce0467071bbab115e71bd2ca2fd73faab7bb3bd"
+      ]
+    }
+  ],
+  "selects": {
+    "complete": 1,
+    "listener": 3,
+    "original": 1,
+    "primary": 3
+  }
+}

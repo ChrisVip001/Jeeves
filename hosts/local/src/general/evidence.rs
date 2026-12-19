@@ -90,6 +90,21 @@ impl GeneralHost {
         }))
     }
 
+    /// Pin the current turn without loading a diff or refreshing an old check.
+    /// The command still validates the revision while holding both locks.
+    pub async fn verify_latest(&self, id: &str, command: &str) -> Result<Value, String> {
+        let slot = self.slot(id).await?;
+        let revision = slot
+            .lock()
+            .await
+            .stored
+            .checkpoints
+            .last()
+            .and_then(TurnCheckpoint::revision)
+            .ok_or("No checkable turn.")?;
+        self.verify(id, &revision, command).await
+    }
+
     /// The same ownership and shell path as a person's explicit !command.
     /// A stale browser tab must not run a check on a different turn.
     pub async fn verify(&self, id: &str, revision: &str, command: &str) -> Result<Value, String> {

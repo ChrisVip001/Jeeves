@@ -1,0 +1,367 @@
+{
+  "lock": "084ff716a96f98bf5f7b8ef0b17f03f18eb516ca5dbb3dc95b7ac69dd21702b8",
+  "plan": {
+    "authorized": {
+      "input": 1536000,
+      "output": 98300,
+      "tasks": 8
+    },
+    "base": "c4c5376cd5c2401c268b357b01a81dda05ab3489511c835c539b0c0ebd3f72cf",
+    "calibration": "1dfe16d109caf8c4f451dfca53093a8267eed3f3cd9e2876ce5aadcbc7a5290d",
+    "driver": "47b3aa08dc32497e994e6246aa11fdeff14440435d6e0af31567458ea83c6c12",
+    "effort": "medium",
+    "files": {
+      "controls.py": "5ea8bf90ffd59b271824e6cce80f13fd58e72e2520108f59b6257896e16a3124",
+      "edge_checks.py": "84c6ff462ce0879977028c0ea6ea68f30c2a4c264e1d51e49d2ada7794b40c53",
+      "edit_controls.py": "269d1f1dd7405221420f15bcc96b9f04f4cd757c9a51043ae1dffacfdd7b5c91",
+      "edit_path.py": "70260707599ef8b05855124380170a423e0c269c0afcfdef9fea442b1014379e",
+      "exit-status/controls.json": "ca75be82e009b5b9882e479c740ba9d8d4b295d2dfb0b4c9cc4515b5085d4c81",
+      "feedback.py": "95f1bd8a5a57845caddd3ec6d5a9276993d7f68696b302406975891c869d6f59",
+      "first-edit/pipeline.json": "4805a1471a3bc8892b734ab1fa089dd707d194c2f95d8a57a6099356dedd5309",
+      "flash_trial.py": "d98fccbec3f0f35dd19f5dfc4101536a97349d546e07c7263f9f10eaa1a26327",
+      "nodes.py": "6b15c6ef047bc75aac005f603268cc1b0725975c9128b32bbbae92d9d56b108b",
+      "observed_trial.py": "7ef34abbba6134b8c94f5774b72993bc80c943c52ec1897741caaeb39c8b4035",
+      "post_edit.py": "f2c4c79228a7deb7f186595be7252dc5255051f6acd8156346ed80c13a362e9e",
+      "rebuild.py": "c408494671b5faf26d5edc641c1bac46fb5c3ca10a6cf439eb5ec7ffa57eb191",
+      "receipt_facts.py": "494db909bd76b23fffb9980e6b83d111c03df899bd8bd2e809f65a1c2ee99fd2",
+      "signals.py": "b88385ca776cdd0fddcf63b51197eeddb0dd47f2840f0865ffc9f0b24167ee73",
+      "template.json": "a331f50a3b8ce430a3e40f027264beb1d2a188671b3ad61437d29ffdde6775d6",
+      "transport.py": "061d0e8092f6ed5731ec543b18f3fff89aa6242b7e405cab64b270be6c9e5350"
+    },
+    "fixtures": [
+      {
+        "case": "code-06",
+        "grade": {
+          "checks": {
+            "identifiers": false,
+            "locations": true,
+            "separate": true
+          },
+          "controls": 6,
+          "exit": "exit 0",
+          "official": "passed",
+          "required": 6,
+          "supplemental": "failed",
+          "target": 1,
+          "verified": false
+        },
+        "output": "locations [('guide.rst', 2), ('guide.rst', 6)] uuids ['a', 'b']\n",
+        "patch": "744be870f1348deee80836e123de6143806efc0a39be09fdb921b0d303e10531",
+        "sizes": {
+          "compound": 9254,
+          "separate": 9419
+        },
+        "start": "partial",
+        "target": "1b577f4c26cbf5f2866078d049de76684b871ed96b8021e3a6c77859dc5a15d9",
+        "wires": {
+          "compound": "46044c759033d380fa6b6a551c8ca6a0e0ab44f7b77ca77d0dd4660a9683b6bd",
+          "separate": "cbcb5cafca143bdef09e5c2ec51dfef4051cb6d92e78fff11412a6e048fb7104"
+        },
+        "workspace": "0a82d2d59b23fb8e5dd374788b1c6779b0b778bb75f151ca6fb08939d6f088c1"
+      },
+      {
+        "case": "code-11",
+        "grade": {
+          "checks": {
+            "cascade": true,
+            "narrow": true,
+            "post": true,
+            "pre": true
+          },
+          "controls": 41,
+          "exit": "exit 0",
+          "official": "passed",
+          "required": 41,
+          "supplemental": "passed",
+          "target": 1,
+          "verified": true
+        },
+        "output": "['SELECT \"contenttypes_item\".\"id\", \"contenttypes_item\".\"slug\" FROM \"contenttypes_item\" WHERE \"contenttypes_item\".\"parent_id\" IN (1)']\npre_delete(sender=Item): (deferred_fields,note) [([], 'event')] SELECTs 1\n",
+        "patch": "069f73830a1f8fbdada7d7e92a3c9ae4c9c6747939d2210b1f32885476f98ce3",
+        "sizes": {
+          "compound": 23463,
+          "separate": 23628
+        },
+        "start": "complete",
+        "target": "dbce21c7e108d0f3fefdc0d01fecbdfd6f1aed79ba38206c13a48bce80af2d91",
+        "wires": {
+          "compound": "c8b649aed73f0cc03c034db341168706869385c5e47820e49f25cf578cfee081",
+          "separate": "38eb02d784639a0bf06b927e2a647083f68be040ba41216a164eb8706ac7abab"
+        },
+        "workspace": "341c4d40a680f6185c83f18e48835c857f0a28a4f8ecec8baefbb4153a4bf350"
+      },
+      {
+        "case": "code-06",
+        "grade": {
+          "checks": {
+            "identifiers": true,
+            "locations": true,
+            "separate": true
+          },
+          "controls": 6,
+          "exit": "exit 0",
+          "official": "passed",
+          "required": 6,
+          "supplemental": "passed",
+          "target": 1,
+          "verified": true
+        },
+        "output": "locations [('guide.rst', 2), ('guide.rst', 6)] uuids ['a', 'b', 'c']\n",
+        "patch": "a97cfd4477f2647081c712912438aeb11caf2af4aa9199b06237fbf5c2215a24",
+        "sizes": {
+          "compound": 9255,
+          "separate": 9420
+        },
+        "start": "complete",
+        "target": "c7c5faa316cdb92bf38bb827b3f6b87d3edddefb2c25b3d37b551b333191c246",
+        "wires": {
+          "compound": "730f735e5f703b33ce03012ec8aab7e8526e20b04c4932855170728d9a6c1f7c",
+          "separate": "92a4b32f2fbb8c377d89a4d41464cf9fc336bdb7428fb1619447a40a4ce9203b"
+        },
+        "workspace": "c01511963ba12b7f76d0d7971d24f76eda40e44717d2d4859d7011a072121228"
+      },
+      {
+        "case": "code-11",
+        "grade": {
+          "checks": {
+            "cascade": true,
+            "narrow": false,
+            "post": true,
+            "pre": true
+          },
+          "controls": 41,
+          "exit": "exit 1",
+          "official": "failed_tests",
+          "required": 41,
+          "supplemental": "failed",
+          "target": 0,
+          "verified": false
+        },
+        "output": "['SELECT \"contenttypes_item\".\"id\" FROM \"contenttypes_item\" WHERE \"contenttypes_item\".\"parent_id\" IN (1)', 'SELECT \"contenttypes_item\".\"id\", \"contenttypes_item\".\"slug\" FROM \"contenttypes_item\" WHERE \"contenttypes_item\".\"id\" = 1']\npre_delete(sender=Item): (deferred_fields,note) [([], 'event')] SELECTs 1\n",
+        "patch": "9d1908a64bfd83d1d59b2d62296063f7a81bb66e457a7e1ca3e4e8eabd09d0e1",
+        "sizes": {
+          "compound": 23369,
+          "separate": 23534
+        },
+        "start": "partial",
+        "target": "187420e193801e6f5a73f1d01e41154d954939f69ae83ec9decdd6ccaa715a9c",
+        "wires": {
+          "compound": "43b5c599a08e09d390256c39755f88a4ddc6d47abe755628e7506420ce674087",
+          "separate": "c8ea7aa5691a4162a41b54a4c9ba0763ecd5b97284c426b4b74881ddf3ce1f81"
+        },
+        "workspace": "18f384ecb7ce781f4e6be1d0f66389ab353083af4551b2cbbedcac3e74c1ecd1"
+      }
+    ],
+    "further": "Report requests following first joint pass, unmodified inspections without fresh line matches, and changes losing a pass separately. No automatic correction or selection.",
+    "gate": "One pair per public state. No production change based on this pilot. No retries after submission. Stop batch on authentication failure.",
+    "history": "One local scripted reply within the CLI request limit. Read source, apply an independent handwritten seed and check it before handing over.",
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "model": "deepseek-flash",
+    "order": [
+      [
+        "code-06",
+        "partial",
+        "compound"
+      ],
+      [
+        "code-06",
+        "partial",
+        "separate"
+      ],
+      [
+        "code-11",
+        "complete",
+        "compound"
+      ],
+      [
+        "code-11",
+        "complete",
+        "separate"
+      ],
+      [
+        "code-06",
+        "complete",
+        "separate"
+      ],
+      [
+        "code-06",
+        "complete",
+        "compound"
+      ],
+      [
+        "code-11",
+        "partial",
+        "separate"
+      ],
+      [
+        "code-11",
+        "partial",
+        "compound"
+      ]
+    ],
+    "pins": "661ce8f6a417bc38c2a91bc125a0b7df247d147d4db5864a3f4b92248609d3c2",
+    "primary": "Final joint pass, normal verified delivery, checkpoint fidelity of correct seeds and first and lasting repair of partial seeds.",
+    "repeats": "Repeated unchanged group at the same revision with identical ordered command, status, stdout and stderr. Flag as evidence, not proof of waste.",
+    "root": "/private/tmp/jeeves-groups.yIAE4aZP/node",
+    "secondary": "Total provider tokens, calls and time per matched pair. Efficiency claims require comparable final quality. Preserve failures in totals.",
+    "task": {
+      "input": 192000,
+      "output": 12283,
+      "requests": 24,
+      "seconds": 240
+    },
+    "thinking": "enabled",
+    "tools": [
+      "bash"
+    ],
+    "variable": "Only the group boundary between bash \"$TMPDIR/observe.sh\" and : in the scripted reply."
+  },
+  "offline": {
+    "analysis": "16992a74fb70a564605790013ab1f407b88f81b066ff6264fabd50278a817d4b",
+    "definitions": "Unchanged full group with identical ordered command, status, stdout and stderr at the same revision is a repeat. Separate checks, changed states, reading, computation and final answers. Include all billed requests.",
+    "rehearsal": [
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "repair",
+          "answer"
+        ],
+        "run": 1,
+        "setup": [
+          0,
+          0,
+          0
+        ],
+        "wire": "46044c759033d380fa6b6a551c8ca6a0e0ab44f7b77ca77d0dd4660a9683b6bd",
+        "workspace": "0a82d2d59b23fb8e5dd374788b1c6779b0b778bb75f151ca6fb08939d6f088c1"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "repair",
+          "answer"
+        ],
+        "run": 2,
+        "setup": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "wire": "cbcb5cafca143bdef09e5c2ec51dfef4051cb6d92e78fff11412a6e048fb7104",
+        "workspace": "0a82d2d59b23fb8e5dd374788b1c6779b0b778bb75f151ca6fb08939d6f088c1"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "regression",
+          "repair",
+          "answer"
+        ],
+        "run": 3,
+        "setup": [
+          0,
+          0,
+          0
+        ],
+        "wire": "c8b649aed73f0cc03c034db341168706869385c5e47820e49f25cf578cfee081",
+        "workspace": "341c4d40a680f6185c83f18e48835c857f0a28a4f8ecec8baefbb4153a4bf350"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "regression",
+          "repair",
+          "answer"
+        ],
+        "run": 4,
+        "setup": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "wire": "38eb02d784639a0bf06b927e2a647083f68be040ba41216a164eb8706ac7abab",
+        "workspace": "341c4d40a680f6185c83f18e48835c857f0a28a4f8ecec8baefbb4153a4bf350"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "regression",
+          "repair",
+          "answer"
+        ],
+        "run": 5,
+        "setup": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "wire": "92a4b32f2fbb8c377d89a4d41464cf9fc336bdb7428fb1619447a40a4ce9203b",
+        "workspace": "c01511963ba12b7f76d0d7971d24f76eda40e44717d2d4859d7011a072121228"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "regression",
+          "repair",
+          "answer"
+        ],
+        "run": 6,
+        "setup": [
+          0,
+          0,
+          0
+        ],
+        "wire": "730f735e5f703b33ce03012ec8aab7e8526e20b04c4932855170728d9a6c1f7c",
+        "workspace": "c01511963ba12b7f76d0d7971d24f76eda40e44717d2d4859d7011a072121228"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "repair",
+          "answer"
+        ],
+        "run": 7,
+        "setup": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "wire": "c8ea7aa5691a4162a41b54a4c9ba0763ecd5b97284c426b4b74881ddf3ce1f81",
+        "workspace": "18f384ecb7ce781f4e6be1d0f66389ab353083af4551b2cbbedcac3e74c1ecd1"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "repair",
+          "answer"
+        ],
+        "run": 8,
+        "setup": [
+          0,
+          0,
+          0
+        ],
+        "wire": "43b5c599a08e09d390256c39755f88a4ddc6d47abe755628e7506420ce674087",
+        "workspace": "18f384ecb7ce781f4e6be1d0f66389ab353083af4551b2cbbedcac3e74c1ecd1"
+      }
+    ],
+    "schedule": "084ff716a96f98bf5f7b8ef0b17f03f18eb516ca5dbb3dc95b7ac69dd21702b8"
+  },
+  "preflight": "84eabf1d4ecbca9448cdd9b25f67333376c77f3dadf7525aa52e8e3365536d41",
+  "sha256": {
+    "runs.json": "c90f645a7e7d278bc722a8c7064eae0b53d6192c9f8c206e62c3da05ab24b7fe",
+    "decisions.jsonl": "5f720855a601e793a2be36d44fe9081d0e23ac258dcdac35f9faf61436194cef"
+  }
+}

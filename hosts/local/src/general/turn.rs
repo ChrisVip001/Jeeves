@@ -207,6 +207,19 @@ impl GeneralHost {
         images: Vec<String>,
         emit: Arc<dyn Fn(GeneralEvent) + Send + Sync>,
     ) -> Result<GeneralTurn, String> {
+        let (turn, error) = self.send_message_report(id, text, images, emit).await?;
+        error.map_or(Ok(turn), Err)
+    }
+
+    /// Include evidence from this exact turn when inference failed after a
+    /// command. Admission and persistence errors have no committed report.
+    pub async fn send_message_report(
+        &self,
+        id: &str,
+        text: &str,
+        images: Vec<String>,
+        emit: Arc<dyn Fn(GeneralEvent) + Send + Sync>,
+    ) -> Result<(GeneralTurn, Option<String>), String> {
         let text = text.trim();
         let images = normalize_images(images)?;
         if text.is_empty() && images.is_empty() {
@@ -234,7 +247,7 @@ impl GeneralHost {
             return Err("openai-chat needs --api-base (or api_base in config.json)".to_owned());
         }
         let reasoning = parse_reasoning(&config.reasoning)?;
-        let location = Snapshots::location(&self.inner.general_dir.join("snapshots"), &cwd)
+        let mut location = Snapshots::location(&self.inner.general_dir.join("snapshots"), &cwd)
             .map_err(|e| e.to_string())?;
         let _workspace = location.turn_guard().map_err(|e| e.to_string())?;
         let start = guard.stored.meta.clone();
@@ -316,7 +329,11 @@ impl GeneralHost {
                 guard.journal(text),
                 interrupt.clone(),
             )
-            .with_shell(shell, hooks.clone());
+            .with_shell(
+                shell,
+                hooks.clone(),
+                snapshots.as_ref().is_some_and(|s| s.no_repository),
+            );
             let mut agent = if let Some(value) = attempt_state {
                 let mut state = value.clone();
                 let user_state = if images.is_empty() {
@@ -447,14 +464,25 @@ impl GeneralHost {
             .upsert(&guard.stored.meta)
             .map_err(|error| error.to_string())?;
         guard.clear_progress()?;
-        let turn_status = outcome?.to_owned();
+        let turn = GeneralTurn {
+            evidence,
+            session: guard.stored.view(),
+            status: outcome.as_deref().unwrap_or("error").to_owned(),
+            answer,
+            model_calls,
+            input_tokens,
+            output_tokens,
+        };
+        if let Err(error) = outcome {
+            return Ok((turn, Some(error)));
+        }
         if !hooks.post_turn.trim().is_empty() {
             let event = crate::general_hooks::event(
                 "post_turn",
                 json!({
                     "session": guard.stored.meta.id,
-                    "status": turn_status,
-                    "answer": answer,
+                    "status": turn.status,
+                    "answer": turn.answer,
                     "model_calls": model_calls,
                     "input_tokens": input_tokens,
                     "output_tokens": output_tokens
@@ -463,22 +491,14 @@ impl GeneralHost {
             let _ = crate::general_hooks::run(&hooks.post_turn, "post_turn", &event, &cwd).await;
         }
         events.emit(GeneralEvent::TurnDone {
-            evidence: Box::new(evidence.clone()),
-            status: turn_status.clone(),
-            answer: answer.clone(),
+            evidence: Box::new(turn.evidence.clone()),
+            status: turn.status.clone(),
+            answer: turn.answer.clone(),
             model_calls,
             input_tokens,
             output_tokens,
         });
-        Ok(GeneralTurn {
-            evidence,
-            session: guard.stored.view(),
-            status: turn_status,
-            answer,
-            model_calls,
-            input_tokens,
-            output_tokens,
-        })
+        Ok((turn, None))
     }
 }
 

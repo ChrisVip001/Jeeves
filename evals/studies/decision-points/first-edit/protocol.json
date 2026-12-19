@@ -1,0 +1,71 @@
+{
+  "model": "deepseek-flash",
+  "thinking": "enabled",
+  "effort": "medium",
+  "tools": [
+    "bash"
+  ],
+  "per_task": {
+    "requests": 24,
+    "seconds": 240,
+    "input": 192000,
+    "output": 12283
+  },
+  "round": {
+    "tasks": 6,
+    "input": 1152000,
+    "output": 73700
+  },
+  "cases": [
+    "code-11",
+    "code-06",
+    "code-06",
+    "code-11",
+    "code-11",
+    "code-06"
+  ],
+  "arms": [
+    "current",
+    "current",
+    "ablation",
+    "ablation",
+    "ablation",
+    "ablation"
+  ],
+  "builds": {
+    "current": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "ablation": "c646bcd90ba8e029049b5dc63ed6b62f39c614467a45d094e3a8fe6b62c6eff9"
+  },
+  "role_source": {
+    "file": "agents/general/src/lib.rs",
+    "current": "46c1deb1f6514b1e45b4828670a1e72104be2f2fcc8db19040423d653c81806b",
+    "ablation": "bd571c0de8c679cb5f2d71c0d4a2802950e954c09fa7494520f53929465f6bf4"
+  },
+  "variable": "remove two workflow sentences only",
+  "gate": "Reproducible delivery on both cases and no out-of-scope revisions. Otherwise no default change.",
+  "normalized_fixture_requests": [
+    "e69b1823d046a15d600c6dd175c0452d500e89b05b1be90911282d172f840a70",
+    "9cd800987f8f61d9b5b43582913ce7e64c57cfc6943a2b09ad7b70ccf088a98c",
+    "9b2f7ca4051bcd7bff6c7b0d94d0601b8e3f39b60dfdd804ac304939493ac81c",
+    "60b1df6cef8449ab43df485b3b110767bc7eaf41d1b79f5202bbcb590ca331b2"
+  ],
+  "first_lock": "4542a006ff71bb75b60d65dc6500563c37bca614d1769dc1dc5dcaaa370db3d5",
+  "remaining_lock": "bc9ae2a17171fd43e1cd2771722ea9e6978487d5b38f951cc12392bc4ba80bf2",
+  "original_inputs": "dd1899aba3fd1da06992134b65907e52afbaa7700d48c72272a2271a794c571b",
+  "frozen_implementation": {
+    "controls.py": "5ea8bf90ffd59b271824e6cce80f13fd58e72e2520108f59b6257896e16a3124",
+    "edge_checks.py": "84c6ff462ce0879977028c0ea6ea68f30c2a4c264e1d51e49d2ada7794b40c53",
+    "edit_path.py": "70260707599ef8b05855124380170a423e0c269c0afcfdef9fea442b1014379e",
+    "flash_trial.py": "d98fccbec3f0f35dd19f5dfc4101536a97349d546e07c7263f9f10eaa1a26327",
+    "signals.py": "b88385ca776cdd0fddcf63b51197eeddb0dd47f2840f0865ffc9f0b24167ee73",
+    "transport.py": "061d0e8092f6ed5731ec543b18f3fff89aa6242b7e405cab64b270be6c9e5350",
+    "receipt_facts.py": "494db909bd76b23fffb9980e6b83d111c03df899bd8bd2e809f65a1c2ee99fd2"
+  },
+  "fingerprints": {
+    "decisions.jsonl": "4d24425c8a514aa17e112976999a0663fdb7fe6d1cbd4dd166ed4d6e6c193791",
+    "runs.json": "4077dee765aea79799247d068edef19ae396cb203f8b580873cd9bb1556f6f9e",
+    "controls.json": "e4e511d5b1ac2c3b432627ad0ed03766b99e86ca4dbd57bf40417cb81d401e88",
+    "examples.json": "0fb13715fd7a7c6451831e8d0daa5e052e7d1c85c32f8ee405d5618079e09ae7",
+    "pipeline.json": "4805a1471a3bc8892b734ab1fa089dd707d194c2f95d8a57a6099356dedd5309"
+  }
+}

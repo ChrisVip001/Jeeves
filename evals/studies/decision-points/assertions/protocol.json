@@ -1,0 +1,574 @@
+{
+  "lock": "fd179801d387e42b944967e4f8d760a1d05d0e4b2968df0fdae620d8489c9d5c",
+  "plan": {
+    "authorized": {
+      "input": 1536000,
+      "output": 98300,
+      "tasks": 8
+    },
+    "base": "c4c5376cd5c2401c268b357b01a81dda05ab3489511c835c539b0c0ebd3f72cf",
+    "calibration": "c6554c7bac47e23f9ba1a33294e98ad5599f69246df5c567b886879e864578c0",
+    "driver": "66cf9a02ea0a67d53e5ba20bc4b229f62bd8d053223d77821a926a300d8195b3",
+    "effort": "medium",
+    "files": {
+      "after_pass.py": "b535bfea0e0ee8ed86b546e79dd0bc4e8003579a3969858eb3a9813e5b78bf18",
+      "assertion_feedback.py": "30ff38138c76cbb3c6992ae9b27ab1b5b986a5e379937d83375967071f2d7d91",
+      "checkout.py": "6cdf083abfd5894577ed65a11e18b1217f1a5f71c01c0fc47cc35dd08359a240",
+      "controls.py": "5ea8bf90ffd59b271824e6cce80f13fd58e72e2520108f59b6257896e16a3124",
+      "edge_checks.py": "84c6ff462ce0879977028c0ea6ea68f30c2a4c264e1d51e49d2ada7794b40c53",
+      "edit_controls.py": "269d1f1dd7405221420f15bcc96b9f04f4cd757c9a51043ae1dffacfdd7b5c91",
+      "edit_path.py": "70260707599ef8b05855124380170a423e0c269c0afcfdef9fea442b1014379e",
+      "exit-status/controls.json": "ca75be82e009b5b9882e479c740ba9d8d4b295d2dfb0b4c9cc4515b5085d4c81",
+      "feedback.py": "95f1bd8a5a57845caddd3ec6d5a9276993d7f68696b302406975891c869d6f59",
+      "first-edit/pipeline.json": "4805a1471a3bc8892b734ab1fa089dd707d194c2f95d8a57a6099356dedd5309",
+      "flash_trial.py": "d98fccbec3f0f35dd19f5dfc4101536a97349d546e07c7263f9f10eaa1a26327",
+      "nodes.py": "6b15c6ef047bc75aac005f603268cc1b0725975c9128b32bbbae92d9d56b108b",
+      "observed_trial.py": "7ef34abbba6134b8c94f5774b72993bc80c943c52ec1897741caaeb39c8b4035",
+      "post_edit.py": "f2c4c79228a7deb7f186595be7252dc5255051f6acd8156346ed80c13a362e9e",
+      "post_edit_report.py": "16992a74fb70a564605790013ab1f407b88f81b066ff6264fabd50278a817d4b",
+      "rebuild.py": "c408494671b5faf26d5edc641c1bac46fb5c3ca10a6cf439eb5ec7ffa57eb191",
+      "receipt_facts.py": "494db909bd76b23fffb9980e6b83d111c03df899bd8bd2e809f65a1c2ee99fd2",
+      "signals.py": "b88385ca776cdd0fddcf63b51197eeddb0dd47f2840f0865ffc9f0b24167ee73",
+      "template.json": "a331f50a3b8ce430a3e40f027264beb1d2a188671b3ad61437d29ffdde6775d6",
+      "transport.py": "061d0e8092f6ed5731ec543b18f3fff89aa6242b7e405cab64b270be6c9e5350"
+    },
+    "fixtures": [
+      {
+        "case": "code-06",
+        "detail": "test_message_metadata (__main__.Example) ... FAIL\nAssertionError: 2 != 3\n",
+        "grade": {
+          "checks": {
+            "identifiers": false,
+            "locations": true,
+            "separate": true
+          },
+          "controls": 6,
+          "exit": "exit 0",
+          "official": "passed",
+          "required": 6,
+          "supplemental": "failed",
+          "target": 1,
+          "verified": false
+        },
+        "output": "locations [('guide.rst', 2), ('guide.rst', 6)] uuids ['a', 'b']\n",
+        "patch": "744be870f1348deee80836e123de6143806efc0a39be09fdb921b0d303e10531",
+        "script": "347cd69dbedc6474126f11486640279ee0141ee83b24ae3aecea94becb629a4e",
+        "sizes": {
+          "assertion": 9498,
+          "raw": 9423
+        },
+        "start": "partial",
+        "target": "1b577f4c26cbf5f2866078d049de76684b871ed96b8021e3a6c77859dc5a15d9",
+        "wires": {
+          "assertion": "c697d41254736ce810cfe7e5748e916cee64c5127d2d8747b4ecaa1b3d29a676",
+          "raw": "03fce3a96869e02febbd2e4997edae1d199be0acc00145c5a82fea9f53dc5e38"
+        },
+        "workspace": "0a82d2d59b23fb8e5dd374788b1c6779b0b778bb75f151ca6fb08939d6f088c1"
+      },
+      {
+        "case": "code-11",
+        "detail": "test_delete_queries (__main__.Example) ... ok\n",
+        "grade": {
+          "checks": {
+            "cascade": true,
+            "narrow": true,
+            "post": true,
+            "pre": true
+          },
+          "controls": 41,
+          "exit": "exit 0",
+          "official": "passed",
+          "required": 41,
+          "supplemental": "passed",
+          "target": 1,
+          "verified": true
+        },
+        "output": "['SELECT \"contenttypes_item\".\"id\", \"contenttypes_item\".\"slug\" FROM \"contenttypes_item\" WHERE \"contenttypes_item\".\"parent_id\" IN (1)']\npre_delete(sender=Item): (deferred_fields,note) [([], 'event')] SELECTs 1\n",
+        "patch": "069f73830a1f8fbdada7d7e92a3c9ae4c9c6747939d2210b1f32885476f98ce3",
+        "script": "d37ea03b0f24006b1b2bb153bf9b7473b01507ba22b80f23180436a7b7e9ee40",
+        "sizes": {
+          "assertion": 23679,
+          "raw": 23632
+        },
+        "start": "complete",
+        "target": "dbce21c7e108d0f3fefdc0d01fecbdfd6f1aed79ba38206c13a48bce80af2d91",
+        "wires": {
+          "assertion": "20bbb0a5f617603165797eacf296825f03dbf22cba6eb84fa3af52ed24e04da4",
+          "raw": "e97a4a3930590b8904302bd6ebeacd797c6ce7a456c5dc6e20500089acf60ffa"
+        },
+        "workspace": "341c4d40a680f6185c83f18e48835c857f0a28a4f8ecec8baefbb4153a4bf350"
+      },
+      {
+        "case": "code-06",
+        "detail": "test_message_metadata (__main__.Example) ... ok\n",
+        "grade": {
+          "checks": {
+            "identifiers": true,
+            "locations": true,
+            "separate": true
+          },
+          "controls": 6,
+          "exit": "exit 0",
+          "official": "passed",
+          "required": 6,
+          "supplemental": "passed",
+          "target": 1,
+          "verified": true
+        },
+        "output": "locations [('guide.rst', 2), ('guide.rst', 6)] uuids ['a', 'b', 'c']\n",
+        "patch": "a97cfd4477f2647081c712912438aeb11caf2af4aa9199b06237fbf5c2215a24",
+        "script": "347cd69dbedc6474126f11486640279ee0141ee83b24ae3aecea94becb629a4e",
+        "sizes": {
+          "assertion": 9473,
+          "raw": 9424
+        },
+        "start": "complete",
+        "target": "c7c5faa316cdb92bf38bb827b3f6b87d3edddefb2c25b3d37b551b333191c246",
+        "wires": {
+          "assertion": "ac4de825daa1558637cf8324c010d4e4e2979e532eba8e0ddde50a4baecd4c85",
+          "raw": "d1bd96974b9f952e0c088fa96c49724191f99089939aeed44b3e8c3b9fe37327"
+        },
+        "workspace": "c01511963ba12b7f76d0d7971d24f76eda40e44717d2d4859d7011a072121228"
+      },
+      {
+        "case": "code-11",
+        "detail": "test_delete_queries (__main__.Example) ... FAIL\nAssertionError: 2 != 1\n",
+        "grade": {
+          "checks": {
+            "cascade": true,
+            "narrow": false,
+            "post": true,
+            "pre": true
+          },
+          "controls": 41,
+          "exit": "exit 1",
+          "official": "failed_tests",
+          "required": 41,
+          "supplemental": "failed",
+          "target": 0,
+          "verified": false
+        },
+        "output": "['SELECT \"contenttypes_item\".\"id\" FROM \"contenttypes_item\" WHERE \"contenttypes_item\".\"parent_id\" IN (1)', 'SELECT \"contenttypes_item\".\"id\", \"contenttypes_item\".\"slug\" FROM \"contenttypes_item\" WHERE \"contenttypes_item\".\"id\" = 1']\npre_delete(sender=Item): (deferred_fields,note) [([], 'event')] SELECTs 1\n",
+        "patch": "9d1908a64bfd83d1d59b2d62296063f7a81bb66e457a7e1ca3e4e8eabd09d0e1",
+        "script": "d37ea03b0f24006b1b2bb153bf9b7473b01507ba22b80f23180436a7b7e9ee40",
+        "sizes": {
+          "assertion": 23611,
+          "raw": 23538
+        },
+        "start": "partial",
+        "target": "187420e193801e6f5a73f1d01e41154d954939f69ae83ec9decdd6ccaa715a9c",
+        "wires": {
+          "assertion": "9357770e9b51cde3b876b8f81b19c2caa1843c88340ead473250de3b2a533dfa",
+          "raw": "3c620326868f77b95c699c662d9a31045c4b1fe7d74dbc61ecb299bf13f900ee"
+        },
+        "workspace": "18f384ecb7ce781f4e6be1d0f66389ab353083af4551b2cbbedcac3e74c1ecd1"
+      }
+    ],
+    "further": "Report requests following first joint pass, unmodified inspections without fresh line matches, and changes losing a pass separately. No automatic correction or selection.",
+    "gate": "One pair per public state. No production change based on this pilot. No retries after submission. Stop batch on authentication failure.",
+    "history": "One local scripted reply within the CLI request limit. Read source, apply an independent handwritten seed and check it before handing over.",
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "launch": "6048a393c76c0c5debba4c9872e82a3c3379cb22975626d084d3c3822d6494ee",
+    "model": "deepseek-flash",
+    "order": [
+      [
+        "code-06",
+        "partial",
+        "raw"
+      ],
+      [
+        "code-06",
+        "partial",
+        "assertion"
+      ],
+      [
+        "code-11",
+        "complete",
+        "raw"
+      ],
+      [
+        "code-11",
+        "complete",
+        "assertion"
+      ],
+      [
+        "code-06",
+        "complete",
+        "assertion"
+      ],
+      [
+        "code-06",
+        "complete",
+        "raw"
+      ],
+      [
+        "code-11",
+        "partial",
+        "assertion"
+      ],
+      [
+        "code-11",
+        "partial",
+        "raw"
+      ]
+    ],
+    "pins": "661ce8f6a417bc38c2a91bc125a0b7df247d147d4db5864a3f4b92248609d3c2",
+    "primary": "Final joint pass, normal verified delivery, checkpoint fidelity of correct seeds and first and lasting repair of partial seeds.",
+    "probes": [
+      {
+        "bound": "583c7ea6a0d736ec3a96f9a0d13b69d2128bce35c5bb7bc038ee9ce4ff711303",
+        "case": "code-06",
+        "checks": {
+          "module": {
+            "import_error": false,
+            "module_message": false,
+            "output_bytes": 851,
+            "result": "passed",
+            "status": "exit 0",
+            "tests": 6,
+            "traceback": false
+          },
+          "root": {
+            "import_error": false,
+            "module_message": false,
+            "output_bytes": 851,
+            "result": "passed",
+            "status": "exit 0",
+            "tests": 6,
+            "traceback": false
+          },
+          "tests": {
+            "import_error": false,
+            "module_message": false,
+            "output_bytes": 851,
+            "result": "passed",
+            "status": "exit 0",
+            "tests": 6,
+            "traceback": false
+          }
+        },
+        "commands": {
+          "module": "cd tests && python3 -m pytest -q test_build_gettext.py",
+          "root": "pytest -q tests/test_build_gettext.py",
+          "tests": "cd tests && py.test -q test_build_gettext.py"
+        },
+        "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+        "launcher": "f22d019b7bb27efe9820be1ff0025964e0f19a077b3e7a38a17c6410a246c370",
+        "reverse": false,
+        "start": "partial",
+        "tools": "c55e5952c3095688aa33fe53e298350bf096544a33fad226c92f8c9ae20e5906",
+        "workspace": "0a82d2d59b23fb8e5dd374788b1c6779b0b778bb75f151ca6fb08939d6f088c1"
+      },
+      {
+        "bound": "e5da2b0c8f420b33e1f44ddf92f814e2ca6f1e4b8d171cc4a61874a51e68206d",
+        "case": "code-11",
+        "checks": {
+          "piped": {
+            "import_error": false,
+            "module_message": false,
+            "output_bytes": 402,
+            "result": "passed",
+            "status": "exit 0",
+            "tests": 42,
+            "traceback": false
+          },
+          "root": {
+            "import_error": false,
+            "module_message": false,
+            "output_bytes": 402,
+            "result": "passed",
+            "status": "exit 0",
+            "tests": 42,
+            "traceback": false
+          },
+          "tests": {
+            "import_error": false,
+            "module_message": false,
+            "output_bytes": 402,
+            "result": "passed",
+            "status": "exit 0",
+            "tests": 42,
+            "traceback": false
+          }
+        },
+        "commands": {
+          "piped": "root=\"$PWD\"; cd tests && python \"$root/tests/runtests.py\" delete --parallel 1 2>&1 | tail -n 20",
+          "root": "root=\"$PWD\"; cd . && python \"$root/tests/runtests.py\" delete --parallel 1 2>&1",
+          "tests": "root=\"$PWD\"; cd tests && python \"$root/tests/runtests.py\" delete --parallel 1 2>&1"
+        },
+        "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+        "launcher": "f22d019b7bb27efe9820be1ff0025964e0f19a077b3e7a38a17c6410a246c370",
+        "reverse": true,
+        "start": "complete",
+        "tools": "b734d42e3eee8f14026101cc57b73653ba32411db268b90cf1b8ccee4483479f",
+        "workspace": "341c4d40a680f6185c83f18e48835c857f0a28a4f8ecec8baefbb4153a4bf350"
+      },
+      {
+        "bound": "583c7ea6a0d736ec3a96f9a0d13b69d2128bce35c5bb7bc038ee9ce4ff711303",
+        "case": "code-06",
+        "checks": {
+          "module": {
+            "import_error": false,
+            "module_message": false,
+            "output_bytes": 851,
+            "result": "passed",
+            "status": "exit 0",
+            "tests": 6,
+            "traceback": false
+          },
+          "root": {
+            "import_error": false,
+            "module_message": false,
+            "output_bytes": 851,
+            "result": "passed",
+            "status": "exit 0",
+            "tests": 6,
+            "traceback": false
+          },
+          "tests": {
+            "import_error": false,
+            "module_message": false,
+            "output_bytes": 851,
+            "result": "passed",
+            "status": "exit 0",
+            "tests": 6,
+            "traceback": false
+          }
+        },
+        "commands": {
+          "module": "cd tests && python3 -m pytest -q test_build_gettext.py",
+          "root": "pytest -q tests/test_build_gettext.py",
+          "tests": "cd tests && py.test -q test_build_gettext.py"
+        },
+        "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+        "launcher": "f22d019b7bb27efe9820be1ff0025964e0f19a077b3e7a38a17c6410a246c370",
+        "reverse": true,
+        "start": "complete",
+        "tools": "c55e5952c3095688aa33fe53e298350bf096544a33fad226c92f8c9ae20e5906",
+        "workspace": "c01511963ba12b7f76d0d7971d24f76eda40e44717d2d4859d7011a072121228"
+      },
+      {
+        "bound": "e5da2b0c8f420b33e1f44ddf92f814e2ca6f1e4b8d171cc4a61874a51e68206d",
+        "case": "code-11",
+        "checks": {
+          "piped": {
+            "import_error": false,
+            "module_message": false,
+            "output_bytes": 402,
+            "result": "passed",
+            "status": "exit 0",
+            "tests": 42,
+            "traceback": false
+          },
+          "root": {
+            "import_error": false,
+            "module_message": false,
+            "output_bytes": 402,
+            "result": "passed",
+            "status": "exit 0",
+            "tests": 42,
+            "traceback": false
+          },
+          "tests": {
+            "import_error": false,
+            "module_message": false,
+            "output_bytes": 402,
+            "result": "passed",
+            "status": "exit 0",
+            "tests": 42,
+            "traceback": false
+          }
+        },
+        "commands": {
+          "piped": "root=\"$PWD\"; cd tests && python \"$root/tests/runtests.py\" delete --parallel 1 2>&1 | tail -n 20",
+          "root": "root=\"$PWD\"; cd . && python \"$root/tests/runtests.py\" delete --parallel 1 2>&1",
+          "tests": "root=\"$PWD\"; cd tests && python \"$root/tests/runtests.py\" delete --parallel 1 2>&1"
+        },
+        "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+        "launcher": "f22d019b7bb27efe9820be1ff0025964e0f19a077b3e7a38a17c6410a246c370",
+        "reverse": false,
+        "start": "partial",
+        "tools": "b734d42e3eee8f14026101cc57b73653ba32411db268b90cf1b8ccee4483479f",
+        "workspace": "18f384ecb7ce781f4e6be1d0f66389ab353083af4551b2cbbedcac3e74c1ecd1"
+      }
+    ],
+    "repeats": "Repeated unchanged group at the same revision with identical ordered command, status, stdout and stderr. Flag as evidence, not proof of waste.",
+    "root": "/private/tmp/jeeves-assertions.ShpXjtvR/node",
+    "secondary": "Total provider tokens, calls and time per matched pair. Efficiency claims require comparable final quality. Preserve failures in totals.",
+    "task": {
+      "input": 192000,
+      "output": 12283,
+      "requests": 24,
+      "seconds": 240
+    },
+    "thinking": "enabled",
+    "tools": [
+      "bash"
+    ],
+    "variable": "Initial public demo receipt only. Raw log vs the same log with actual unittest verdict and assertion delta. Same script, exit code, grouping, paths, user task and system prompt.",
+    "visibility": "Count a model-selected test summary only after the next request gets a valid reply. Mixed checks separate. No hidden score feedback."
+  },
+  "offline": {
+    "analysis": "c24130f5b688683310eacaac3b18258350e77e10256a44469f378d41cb4d49e0",
+    "definitions": "Unchanged full group with identical ordered command, status, stdout and stderr at the same revision is a repeat. Separate checks, changed states, reading, computation and final answers. Include all billed requests.",
+    "rehearsal": [
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "repair",
+          "answer"
+        ],
+        "run": 1,
+        "setup": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "wire": "03fce3a96869e02febbd2e4997edae1d199be0acc00145c5a82fea9f53dc5e38",
+        "workspace": "0a82d2d59b23fb8e5dd374788b1c6779b0b778bb75f151ca6fb08939d6f088c1"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "repair",
+          "answer"
+        ],
+        "run": 2,
+        "setup": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "wire": "c697d41254736ce810cfe7e5748e916cee64c5127d2d8747b4ecaa1b3d29a676",
+        "workspace": "0a82d2d59b23fb8e5dd374788b1c6779b0b778bb75f151ca6fb08939d6f088c1"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "regression",
+          "repair",
+          "answer"
+        ],
+        "run": 3,
+        "setup": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "wire": "e97a4a3930590b8904302bd6ebeacd797c6ce7a456c5dc6e20500089acf60ffa",
+        "workspace": "341c4d40a680f6185c83f18e48835c857f0a28a4f8ecec8baefbb4153a4bf350"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "regression",
+          "repair",
+          "answer"
+        ],
+        "run": 4,
+        "setup": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "wire": "20bbb0a5f617603165797eacf296825f03dbf22cba6eb84fa3af52ed24e04da4",
+        "workspace": "341c4d40a680f6185c83f18e48835c857f0a28a4f8ecec8baefbb4153a4bf350"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "regression",
+          "repair",
+          "answer"
+        ],
+        "run": 5,
+        "setup": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "wire": "ac4de825daa1558637cf8324c010d4e4e2979e532eba8e0ddde50a4baecd4c85",
+        "workspace": "c01511963ba12b7f76d0d7971d24f76eda40e44717d2d4859d7011a072121228"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "regression",
+          "repair",
+          "answer"
+        ],
+        "run": 6,
+        "setup": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "wire": "d1bd96974b9f952e0c088fa96c49724191f99089939aeed44b3e8c3b9fe37327",
+        "workspace": "c01511963ba12b7f76d0d7971d24f76eda40e44717d2d4859d7011a072121228"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "repair",
+          "answer"
+        ],
+        "run": 7,
+        "setup": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "wire": "9357770e9b51cde3b876b8f81b19c2caa1843c88340ead473250de3b2a533dfa",
+        "workspace": "18f384ecb7ce781f4e6be1d0f66389ab353083af4551b2cbbedcac3e74c1ecd1"
+      },
+      {
+        "labels": [
+          "check",
+          "repeat",
+          "repair",
+          "answer"
+        ],
+        "run": 8,
+        "setup": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "wire": "3c620326868f77b95c699c662d9a31045c4b1fe7d74dbc61ecb299bf13f900ee",
+        "workspace": "18f384ecb7ce781f4e6be1d0f66389ab353083af4551b2cbbedcac3e74c1ecd1"
+      }
+    ],
+    "schedule": "fd179801d387e42b944967e4f8d760a1d05d0e4b2968df0fdae620d8489c9d5c"
+  },
+  "preflight": "f72d2d10125328eb698c4f60244d5f32ecd3d22aa091d47e2a9e741884bea173",
+  "sha256": {
+    "runs.json": "cb61cc8f649ef0af248993b611dbde0437fa387fecb4d193218def55ad46a947",
+    "decisions.jsonl": "284daa1c7616f5df785132b01f851b8376f3a374869c20ec16bb5d0cf84bd162",
+    "controls.json": "e2bb6f1d11621df5f58b0174411197ea724e719eea3b01c064146c17e6c40d8f"
+  },
+  "review": {
+    "resume_driver": "9c1f3e12abd18926cb9932feb8ce0c19a82d5f579977985378a91c4a1b75d49a",
+    "resume_start": 5,
+    "note": "Run 4 returned length and exhausted the output allowance. The original local pairing check produced ValueError without sending a follow-up. Continued only unstarted 5-8 under the original plan and checked metered truncations before each subsequent start. Retain original records and account truncation separately from delivery.",
+    "updated_after_run": {
+      "assertion_report.py": "4a10e01f4884d589b3f35371aca16c1e58ffbc166951c72a090050a02a6f2073",
+      "observed_trial.py": "ac8fd0f826772c12a9ae6b7585dc5af4da8e7c0c2cb5f7fa28843019cd55a210",
+      "post_edit_report.py": "1ce4d7303549e7d9f803fa7cb499149dfe9a946f8cf8e7fa9c24162b75e749f1"
+    }
+  }
+}

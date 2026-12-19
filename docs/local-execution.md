@@ -132,6 +132,8 @@ In General’s composer or terminal UI, `!command` adds the command and its outp
 
 For automation, check the exit status and the final `result` event. A turn can exit successfully with `completed` or `no_text`. Setup errors can exit before a result event is emitted. On `stream_reset`, discard the provisional output for that provider attempt. Plain text and ACP buffer replies until accepted.
 
+A saved turn can still fail during inference. In that case the final JSON event includes `status: "error"`, the error, this turn’s `evidence` and recorded usage. Request counts include attempts. Only reported tokens contribute to totals. A successful command, a passed check and a delivered answer are separate observations. Use `agent-general evidence ID` to inspect the result without repeating the action.
+
 ## Review changes and recover
 
 General allows a single writer per session and canonical workspace during a turn. It uses private Git repositories under `$JEEVES_HOME/general/snapshots/` for checkpoints. A project can have checkpoints even if it has no `.git` directory. In Git projects snapshots can borrow objects read-only. Git operations that you or the agent explicitly run still affect the repository.
@@ -162,7 +164,13 @@ List sessions with `agent-general sessions list --all --limit 20`. Export before
 
 ### Context and usage
 
-General exposes one model tool, `bash`. A reply can request several commands. The host runs them in order, with a default timeout of 120 seconds. The [host](../hosts/local/src/general_env.rs) accepts `timeout_s` from 1 to 86,400, logs output and returns a bounded preview. The [request view](../context/src/lib.rs) retains these receipts while there is room. Near the context limit it can shorten older successful receipts with full log references to the first and last 800 characters. It preserves the latest group, errors and call pairs. DeepSeek tool requests retain native reasoning state.
+General exposes one model tool, `bash`. A reply can request several commands. The host runs them in order, with a default timeout of 120 seconds. The [host](../hosts/local/src/general_env.rs) accepts `timeout_s` from 1 to 86,400, logs output and returns a bounded preview. If the existing Git probe explicitly reports no repository, the tool description records that fact at the start of the turn. Other probe errors stay private. For commands that exit after at least one second, the model receipt includes elapsed time. Raw logs and hook output are unchanged.
+
+The [request view](../context/src/lib.rs) keeps the entire history while there is room. Under pressure it shortens older successful receipts with available logs to the first and last 800 characters. It first leaves the six most recent tool groups intact. If space is still short, it works forward from the oldest remaining group. The latest group, errors, unbacked previews and call pairs always remain intact. DeepSeek tool requests retain native reasoning state.
+
+Only `command` and `timeout_s` are accepted. An invalid argument in a well-formed group prevents all its commands from starting. Each ID receives a reason. The model can submit a new group. A nonzero exit from a command that did start does not cancel later commands in that group.
+
+For uniform `path:line:text` results, the [preview](../environments/digital/src/lib.rs) can show one path per run of matches. Short results change only if the saving exceeds 256 bytes including the log reference. If the text still exceeds 24,000 bytes, `@` lists middle line numbers without the text when that index fits. This requires a successful command, no stderr and no post hook. Other large results show the edges and a gap with byte offsets. A sample of the last stderr block can appear in that gap. Read the referenced log for exact output. Repeating the original command could repeat a write.
 
 Inspect or edit the current context in the app or with `/context` and `$EDITOR`. The `/compact` command requests a summary and preserves recent groups of calls and receipts. It uses the current model context. Local-only `!!` commands and removed entries stay out of the summary and retained messages.
 

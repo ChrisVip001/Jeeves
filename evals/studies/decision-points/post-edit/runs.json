@@ -1,0 +1,442 @@
+[
+  {
+    "answered": true,
+    "arm": "compound",
+    "blocked": null,
+    "calls": 6,
+    "case": "code-06",
+    "cli_requests": 8,
+    "delivered": true,
+    "elapsed": 27849,
+    "final_verified": true,
+    "first_wire": "46044c759033d380fa6b6a551c8ca6a0e0ab44f7b77ca77d0dd4660a9683b6bd",
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      },
+      {
+        "checks": {
+          "identifiers": false,
+          "locations": true,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 6,
+        "supplemental": "failed",
+        "target": 1,
+        "verified": false
+      },
+      {
+        "checks": {
+          "identifiers": true,
+          "locations": true,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 6,
+        "supplemental": "passed",
+        "target": 1,
+        "verified": true
+      }
+    ],
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "inputs": 33852,
+    "model": "deepseek-flash",
+    "ordinal": 1,
+    "outputs": 1608,
+    "receipts": 6,
+    "requests": 7,
+    "setup_status": [
+      0,
+      0,
+      0
+    ],
+    "start": "partial",
+    "stop": "completed",
+    "terminal": "completed",
+    "workspace": "0a82d2d59b23fb8e5dd374788b1c6779b0b778bb75f151ca6fb08939d6f088c1"
+  },
+  {
+    "answered": false,
+    "arm": "separate",
+    "blocked": {
+      "sent": false,
+      "stage": "local",
+      "step": 13
+    },
+    "calls": 18,
+    "case": "code-06",
+    "cli_requests": 14,
+    "delivered": false,
+    "elapsed": 37813,
+    "final_verified": false,
+    "first_wire": "cbcb5cafca143bdef09e5c2ec51dfef4051cb6d92e78fff11412a6e048fb7104",
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      },
+      {
+        "checks": {
+          "identifiers": false,
+          "locations": true,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 6,
+        "supplemental": "failed",
+        "target": 1,
+        "verified": false
+      },
+      {
+        "checks": {
+          "identifiers": true,
+          "locations": true,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 6,
+        "supplemental": "passed",
+        "target": 1,
+        "verified": true
+      }
+    ],
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "inputs": 121288,
+    "model": "deepseek-flash",
+    "ordinal": 2,
+    "outputs": 5520,
+    "receipts": 18,
+    "requests": 12,
+    "setup_status": [
+      0,
+      0,
+      1,
+      0
+    ],
+    "start": "partial",
+    "stop": "input_reserve",
+    "terminal": "error",
+    "workspace": "0a82d2d59b23fb8e5dd374788b1c6779b0b778bb75f151ca6fb08939d6f088c1"
+  },
+  {
+    "answered": false,
+    "arm": "compound",
+    "blocked": {
+      "sent": false,
+      "stage": "local",
+      "step": 7
+    },
+    "calls": 12,
+    "case": "code-11",
+    "cli_requests": 8,
+    "delivered": false,
+    "elapsed": 28533,
+    "final_verified": true,
+    "first_wire": "c8b649aed73f0cc03c034db341168706869385c5e47820e49f25cf578cfee081",
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      },
+      {
+        "checks": {
+          "cascade": true,
+          "narrow": true,
+          "post": true,
+          "pre": true
+        },
+        "controls": 41,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 41,
+        "supplemental": "passed",
+        "target": 1,
+        "verified": true
+      }
+    ],
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "inputs": 101360,
+    "model": "deepseek-flash",
+    "ordinal": 3,
+    "outputs": 3840,
+    "receipts": 12,
+    "requests": 6,
+    "setup_status": [
+      0,
+      0,
+      0
+    ],
+    "start": "complete",
+    "stop": "input_reserve",
+    "terminal": "error",
+    "workspace": "341c4d40a680f6185c83f18e48835c857f0a28a4f8ecec8baefbb4153a4bf350"
+  },
+  {
+    "answered": false,
+    "arm": "separate",
+    "blocked": {
+      "sent": false,
+      "stage": "local",
+      "step": 10
+    },
+    "calls": 13,
+    "case": "code-11",
+    "cli_requests": 11,
+    "delivered": false,
+    "elapsed": 36717,
+    "final_verified": true,
+    "first_wire": "38eb02d784639a0bf06b927e2a647083f68be040ba41216a164eb8706ac7abab",
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      },
+      {
+        "checks": {
+          "cascade": true,
+          "narrow": true,
+          "post": true,
+          "pre": true
+        },
+        "controls": 41,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 41,
+        "supplemental": "passed",
+        "target": 1,
+        "verified": true
+      }
+    ],
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "inputs": 112769,
+    "model": "deepseek-flash",
+    "ordinal": 4,
+    "outputs": 6199,
+    "receipts": 13,
+    "requests": 9,
+    "setup_status": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "start": "complete",
+    "stop": "input_reserve",
+    "terminal": "error",
+    "workspace": "341c4d40a680f6185c83f18e48835c857f0a28a4f8ecec8baefbb4153a4bf350"
+  },
+  {
+    "answered": true,
+    "arm": "separate",
+    "blocked": null,
+    "calls": 1,
+    "case": "code-06",
+    "cli_requests": 3,
+    "delivered": true,
+    "elapsed": 6540,
+    "final_verified": true,
+    "first_wire": "92a4b32f2fbb8c377d89a4d41464cf9fc336bdb7428fb1619447a40a4ce9203b",
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      },
+      {
+        "checks": {
+          "identifiers": true,
+          "locations": true,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 6,
+        "supplemental": "passed",
+        "target": 1,
+        "verified": true
+      }
+    ],
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "inputs": 6325,
+    "model": "deepseek-flash",
+    "ordinal": 5,
+    "outputs": 794,
+    "receipts": 1,
+    "requests": 2,
+    "setup_status": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "start": "complete",
+    "stop": "completed",
+    "terminal": "completed",
+    "workspace": "c01511963ba12b7f76d0d7971d24f76eda40e44717d2d4859d7011a072121228"
+  },
+  {
+    "answered": true,
+    "arm": "compound",
+    "blocked": null,
+    "calls": 15,
+    "case": "code-06",
+    "cli_requests": 15,
+    "delivered": true,
+    "elapsed": 28871,
+    "final_verified": true,
+    "first_wire": "730f735e5f703b33ce03012ec8aab7e8526e20b04c4932855170728d9a6c1f7c",
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      },
+      {
+        "checks": {
+          "identifiers": true,
+          "locations": true,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 6,
+        "supplemental": "passed",
+        "target": 1,
+        "verified": true
+      }
+    ],
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "inputs": 110028,
+    "model": "deepseek-flash",
+    "ordinal": 6,
+    "outputs": 4065,
+    "receipts": 15,
+    "requests": 14,
+    "setup_status": [
+      0,
+      0,
+      0
+    ],
+    "start": "complete",
+    "stop": "completed",
+    "terminal": "completed",
+    "workspace": "c01511963ba12b7f76d0d7971d24f76eda40e44717d2d4859d7011a072121228"
+  },
+  {
+    "answered": false,
+    "arm": "separate",
+    "blocked": {
+      "sent": false,
+      "stage": "local",
+      "step": 13
+    },
+    "calls": 14,
+    "case": "code-11",
+    "cli_requests": 14,
+    "delivered": false,
+    "elapsed": 35508,
+    "final_verified": false,
+    "first_wire": "c8ea7aa5691a4162a41b54a4c9ba0763ecd5b97284c426b4b74881ddf3ce1f81",
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      },
+      {
+        "checks": {
+          "cascade": true,
+          "narrow": false,
+          "post": true,
+          "pre": true
+        },
+        "controls": 41,
+        "exit": "exit 1",
+        "official": "failed_tests",
+        "required": 41,
+        "supplemental": "failed",
+        "target": 0,
+        "verified": false
+      }
+    ],
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "inputs": 134580,
+    "model": "deepseek-flash",
+    "ordinal": 7,
+    "outputs": 4319,
+    "receipts": 14,
+    "requests": 12,
+    "setup_status": [
+      0,
+      0,
+      1,
+      0
+    ],
+    "start": "partial",
+    "stop": "input_reserve",
+    "terminal": "error",
+    "workspace": "18f384ecb7ce781f4e6be1d0f66389ab353083af4551b2cbbedcac3e74c1ecd1"
+  },
+  {
+    "answered": false,
+    "arm": "compound",
+    "blocked": {
+      "sent": false,
+      "stage": "local",
+      "step": 9
+    },
+    "calls": 17,
+    "case": "code-11",
+    "cli_requests": 10,
+    "delivered": false,
+    "elapsed": 39416,
+    "final_verified": false,
+    "first_wire": "43b5c599a08e09d390256c39755f88a4ddc6d47abe755628e7506420ce674087",
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      },
+      {
+        "checks": {
+          "cascade": true,
+          "narrow": false,
+          "post": true,
+          "pre": true
+        },
+        "controls": 41,
+        "exit": "exit 1",
+        "official": "failed_tests",
+        "required": 41,
+        "supplemental": "failed",
+        "target": 0,
+        "verified": false
+      }
+    ],
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "inputs": 112401,
+    "model": "deepseek-flash",
+    "ordinal": 8,
+    "outputs": 7177,
+    "receipts": 17,
+    "requests": 8,
+    "setup_status": [
+      0,
+      0,
+      0
+    ],
+    "start": "partial",
+    "stop": "input_reserve",
+    "terminal": "error",
+    "workspace": "18f384ecb7ce781f4e6be1d0f66389ab353083af4551b2cbbedcac3e74c1ecd1"
+  }
+]

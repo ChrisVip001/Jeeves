@@ -1,7 +1,7 @@
 //! General exposes one bash action. The session selects its process boundary.
 use agent_kernel::{Action, Call, Dispatch, Environment, Observation};
 use serde_json::{Value, json};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,11 +30,18 @@ pub struct GeneralEnv {
     events: EventSink,
     outputs: PathBuf,
     shell: agent_general::ShellMode,
+    no_repository: bool,
     hooks: Hooks,
 }
 
 fn parse_call(args: &Value) -> Option<(&str, Duration)> {
     let object = args.as_object()?;
+    if object
+        .keys()
+        .any(|k| !matches!(k.as_str(), "command" | "timeout_s"))
+    {
+        return None;
+    }
     let command = object.get("command")?.as_str()?;
     if command.trim().is_empty() || command.contains('\0') {
         return None;
@@ -43,8 +50,7 @@ fn parse_call(args: &Value) -> Option<(&str, Duration)> {
         None | Some(Value::Null) => 120,
         Some(value) => value
             .as_u64()
-            .filter(|seconds| (1..=86_400).contains(seconds))?
-            .min(86_400),
+            .filter(|seconds| (1..=86_400).contains(seconds))?,
     };
     Some((command, Duration::from_secs(timeout)))
 }
@@ -95,11 +101,18 @@ impl GeneralEnv {
             events,
             outputs,
             shell: agent_general::ShellMode::Native,
+            no_repository: false,
             hooks: Hooks::default(),
         }
     }
 
-    pub fn with_shell(mut self, shell: agent_general::ShellMode, hooks: Hooks) -> Self {
+    pub fn with_shell(
+        mut self,
+        shell: agent_general::ShellMode,
+        hooks: Hooks,
+        no_repository: bool,
+    ) -> Self {
+        self.no_repository = no_repository;
         self.shell = shell;
         self.hooks = hooks;
         self
@@ -110,7 +123,7 @@ impl GeneralEnv {
         id: &str,
         command: &str,
         timeout: Duration,
-    ) -> io::Result<(CommandOutcome, String)> {
+    ) -> io::Result<(CommandOutcome, String, Duration)> {
         std::fs::create_dir_all(&self.outputs)?;
         let file = tempfile::Builder::new()
             .prefix("cmd-")
@@ -139,12 +152,27 @@ impl GeneralEnv {
                 carry.drain(..end);
             }
         };
+        let mut written = 0;
+        let mut stderr: Option<std::ops::Range<u64>> = None;
+        // Match the command timeout boundary. Login PATH discovery, hooks
+        // and rendering the log are not the program's running time.
+        let started = std::time::Instant::now();
         let exit = agent_digital::run_piped(process, None, timeout, |stream, bytes| {
             log.write_all(bytes)?;
+            let end = written + bytes.len() as u64;
+            if stream == "stderr" {
+                let start = stderr
+                    .as_ref()
+                    .filter(|r| r.end == written)
+                    .map_or(written, |r| r.start);
+                stderr = Some(start..end);
+            }
+            written = end;
             emit(stream, bytes);
             Ok(())
         })
         .await;
+        let elapsed = started.elapsed();
         emit("stdout", &[]);
         emit("stderr", &[]);
         let status = match exit {
@@ -156,20 +184,6 @@ impl GeneralEnv {
             Err(e) => return Err(e),
         };
         log.flush()?;
-        let len = log.metadata()?.len();
-        // Four bytes of overlap with each clipped edge keep the UTF-8
-        // conversion lossless for valid text. Only the preview enters RAM.
-        const EDGE: usize = 12_004;
-        let mut buf = vec![0; len.min((2 * EDGE) as u64) as usize];
-        log.rewind()?;
-        if len > buf.len() as u64 {
-            log.read_exact(&mut buf[..EDGE])?;
-            log.seek(SeekFrom::End(-(EDGE as i64)))?;
-            log.read_exact(&mut buf[EDGE..])?;
-        } else {
-            log.read_exact(&mut buf)?;
-        }
-        let text = String::from_utf8_lossy(&buf);
         // The projection includes the exit status. Even if an absolute path
         // is unusually long, the reference fits in the retained head.
         let reference = if path.as_os_str().len() > agent_context::OLD_OUTPUT_LIMIT / 3 {
@@ -177,13 +191,14 @@ impl GeneralEnv {
         } else {
             path
         };
-        let mut preview = agent_digital::preview_output(&text, &reference);
-        if preview == text
-            && status.to_string().len() + 1 + text.chars().count() > agent_context::OLD_OUTPUT_LIMIT
-        {
-            preview = format!("full log: {}\n{preview}", reference.display());
-        }
-        Ok((status, preview))
+        let preview = agent_digital::preview_log(
+            &mut log,
+            &reference,
+            agent_context::OLD_OUTPUT_LIMIT - status.to_string().len() - 1,
+            status.succeeded() && self.hooks.post_bash.trim().is_empty(),
+            stderr,
+        )?;
+        Ok((status, preview, elapsed))
     }
 
     async fn run_call(
@@ -191,7 +206,7 @@ impl GeneralEnv {
         id: &str,
         command: &str,
         timeout: Duration,
-    ) -> io::Result<(CommandOutcome, String)> {
+    ) -> io::Result<(CommandOutcome, String, Duration)> {
         if !self.hooks.pre_bash.trim().is_empty() {
             let event = general_hooks::event(
                 "pre_bash",
@@ -210,10 +225,10 @@ impl GeneralEnv {
                 } else {
                     format!("Blocked by pre_bash hook: {}", reason.trim())
                 };
-                return Ok((CommandOutcome::Blocked, output));
+                return Ok((CommandOutcome::Blocked, output, Duration::ZERO));
             }
         }
-        let (outcome, mut visible) = self.execute(id, command, timeout).await?;
+        let (outcome, mut visible, elapsed) = self.execute(id, command, timeout).await?;
         if !self.hooks.post_bash.trim().is_empty() {
             let event = general_hooks::event(
                 "post_bash",
@@ -232,7 +247,7 @@ impl GeneralEnv {
                 visible.push_str(&format!("\n[post_bash] {}", hook_output.trim()));
             }
         }
-        Ok((outcome, visible))
+        Ok((outcome, visible, elapsed))
     }
 
     // Publish the intent before starting hooks or a process. A cancelled
@@ -251,7 +266,7 @@ impl GeneralEnv {
         if self.interrupt.fired() {
             return None;
         }
-        let (outcome, visible) = match self.run_call(&call.id, command, timeout).await {
+        let (outcome, visible, elapsed) = match self.run_call(&call.id, command, timeout).await {
             Ok(result) => result,
             Err(error) => {
                 self.events.emit(GeneralEvent::ToolEnd {
@@ -264,11 +279,16 @@ impl GeneralEnv {
             }
         };
         let status = outcome.to_string();
-        let output = if outcome == CommandOutcome::Blocked {
+        let mut output = if outcome == CommandOutcome::Blocked {
             visible.clone()
         } else {
             format!("{status}\n{visible}")
         };
+        // Record once with the observation. Replaying history never re-times
+        // a command or changes its original output, hook payload or exit code.
+        if matches!(outcome, CommandOutcome::Exit(_)) && elapsed.as_secs() > 0 {
+            output.push_str(&format!("\n[elapsed {:.1}s]", elapsed.as_secs_f64()));
+        }
         if let Err(error) = self.journal.observed(&call.id, &output, outcome) {
             self.journal_error = Some(error.to_string());
             return None;
@@ -291,8 +311,13 @@ impl Environment for GeneralEnv {
         Some(Action {
             name: "bash".to_owned(),
             description: format!(
-                "Run a bash command in {} {}. A reply can include multiple calls. They run in order, each returning its exit status and output. timeout_s defaults to 120.",
+                "Run bash in {}{} {}. Multiple calls per reply run in order, each returning exit status and output. timeout_s defaults to 120.",
                 self.cwd.display(),
+                if self.no_repository {
+                    " (no Git repository at turn start)"
+                } else {
+                    ""
+                },
                 match self.shell {
                     agent_general::ShellMode::Native => "with the user's permissions",
                     agent_general::ShellMode::Isolated =>
@@ -317,7 +342,7 @@ impl Environment for GeneralEnv {
 
     fn argument_error(&self, _previous: &[Call]) -> Option<&'static str> {
         Some(
-            "Not executed: expected a nonempty bash command and an optional timeout_s between 1 and 86400 seconds.",
+            "Not executed: expected only a nonempty command and optional timeout_s (1 to 86400 seconds).",
         )
     }
 
@@ -359,6 +384,22 @@ mod tests {
             Arc::default(),
         )
     }
+    #[test]
+    fn reject_unrecognized_execution_options_before_any_side_effects() {
+        for args in [
+            json!({"command":"pwd","cwd":"elsewhere"}),
+            json!({"command":"true","timeout_s":0}),
+            json!({"command":"true","timeout_s":86401}),
+            json!({"command":"true","timeout_s":"1"}),
+        ] {
+            assert!(parse_call(&args).is_none());
+        }
+        assert_eq!(
+            parse_call(&json!({"command":"pwd","timeout_s":86400})),
+            Some(("pwd", Duration::from_secs(86400)))
+        );
+    }
+
     #[tokio::test]
     async fn native_shell_log_failure_stops_the_group_without_a_false_receipt() {
         let dir = tempfile::tempdir().unwrap();
@@ -421,7 +462,7 @@ mod tests {
             let script = format!(
                 "test -d \"$JEEVES_OUTPUTS\" && head -c 4194304 /dev/zero | tr '\\000' {content}"
             );
-            let (status, preview) = env(root)
+            let (status, preview, _) = env(root)
                 .execute("same-id", &script, Duration::from_secs(10))
                 .await
                 .unwrap();
@@ -439,7 +480,7 @@ mod tests {
             assert_eq!(fs::metadata(&path).unwrap().len(), 4_194_304);
             paths.push(path);
         }
-        let (_, edge) = env(root)
+        let (_, edge, _) = env(root)
             .execute("same-id", "printf '%1599s' x", Duration::from_secs(5))
             .await
             .unwrap();
@@ -464,7 +505,7 @@ mod tests {
         let env = env(dir.path());
         // Warm up the login profile before measuring the process lifetime.
         let _ = crate::general_shell::command(dir.path(), "true").await;
-        let (status, _) = tokio::time::timeout(
+        let (status, _, _) = tokio::time::timeout(
             Duration::from_secs(2),
             env.execute(
                 "t",

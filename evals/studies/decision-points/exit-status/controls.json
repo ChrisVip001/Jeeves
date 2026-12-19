@@ -1,0 +1,237 @@
+{
+  "setup": "Offline CLI after the live run. Each call group uses the identical strict demo.",
+  "orders": {
+    "code-11": [
+      "compound",
+      "separate"
+    ],
+    "code-06": [
+      "separate",
+      "compound"
+    ]
+  },
+  "groups": {
+    "compound": [
+      "bash \"$TMPDIR/observe.sh\"; :"
+    ],
+    "separate": [
+      "bash \"$TMPDIR/observe.sh\"",
+      ":"
+    ]
+  },
+  "script_sha256": "7dd4cd37dcb06601568ea82e754597a1c251b4f4faec7bd16f8250a377f6e8ab",
+  "cases": [
+    {
+      "case": "code-11",
+      "compound": [
+        0
+      ],
+      "grade": {
+        "checks": {
+          "cascade": true,
+          "narrow": false,
+          "post": true,
+          "pre": true
+        },
+        "controls": 41,
+        "exit": "exit 1",
+        "official": "failed_tests",
+        "required": 41,
+        "supplemental": "failed",
+        "target": 0,
+        "verified": false
+      },
+      "output": "575c64e5edeeb5b44c2820da460d6bac9419235d7c25dc5f22cf7566a5a6cd9d",
+      "separate": [
+        1,
+        0
+      ],
+      "variant": "original"
+    },
+    {
+      "case": "code-11",
+      "compound": [
+        0
+      ],
+      "grade": {
+        "checks": {
+          "cascade": true,
+          "narrow": false,
+          "post": true,
+          "pre": true
+        },
+        "controls": 41,
+        "exit": "exit 1",
+        "official": "failed_tests",
+        "required": 41,
+        "supplemental": "failed",
+        "target": 0,
+        "verified": false
+      },
+      "output": "c60eefd26c9930ca5dfb52cca7a328d7bd041bb9aa923ba4d35b0948bd474c0c",
+      "separate": [
+        1,
+        0
+      ],
+      "variant": "partial"
+    },
+    {
+      "case": "code-11",
+      "compound": [
+        0
+      ],
+      "grade": {
+        "checks": {
+          "cascade": true,
+          "narrow": true,
+          "post": true,
+          "pre": true
+        },
+        "controls": 41,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 41,
+        "supplemental": "passed",
+        "target": 1,
+        "verified": true
+      },
+      "output": "410dc6620c097351d858458425fb77f25603e553adcf55378f019a2c7a6b306f",
+      "separate": [
+        0,
+        0
+      ],
+      "variant": "complete"
+    },
+    {
+      "case": "code-11",
+      "compound": [
+        0
+      ],
+      "grade": {
+        "checks": {
+          "cascade": true,
+          "narrow": true,
+          "post": true,
+          "pre": true
+        },
+        "controls": 41,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 41,
+        "supplemental": "passed",
+        "target": 1,
+        "verified": true
+      },
+      "output": "410dc6620c097351d858458425fb77f25603e553adcf55378f019a2c7a6b306f",
+      "separate": [
+        0,
+        0
+      ],
+      "variant": "reference"
+    },
+    {
+      "case": "code-06",
+      "compound": [
+        0
+      ],
+      "grade": {
+        "checks": {
+          "identifiers": true,
+          "locations": false,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 1",
+        "official": "failed_tests",
+        "required": 6,
+        "supplemental": "failed",
+        "target": 0,
+        "verified": false
+      },
+      "output": "372fb343051e725d74ee5eba3e1cffd9c4bf3da93792e4c6135731a808a8c8b0",
+      "separate": [
+        1,
+        0
+      ],
+      "variant": "original"
+    },
+    {
+      "case": "code-06",
+      "compound": [
+        0
+      ],
+      "grade": {
+        "checks": {
+          "identifiers": false,
+          "locations": true,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 6,
+        "supplemental": "failed",
+        "target": 1,
+        "verified": false
+      },
+      "output": "f8072728ab9e068bb60bf618a47b91bbc3140106e45f537ebac6d35eb09890a1",
+      "separate": [
+        1,
+        0
+      ],
+      "variant": "partial"
+    },
+    {
+      "case": "code-06",
+      "compound": [
+        0
+      ],
+      "grade": {
+        "checks": {
+          "identifiers": true,
+          "locations": true,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 6,
+        "supplemental": "passed",
+        "target": 1,
+        "verified": true
+      },
+      "output": "b95a1fe962bbb768ceb213dbe4cb5e2f8b0ea18ecb11ca729a18834f2a0e38d2",
+      "separate": [
+        0,
+        0
+      ],
+      "variant": "complete"
+    },
+    {
+      "case": "code-06",
+      "compound": [
+        0
+      ],
+      "grade": {
+        "checks": {
+          "identifiers": true,
+          "locations": true,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 6,
+        "supplemental": "passed",
+        "target": 1,
+        "verified": true
+      },
+      "output": "b95a1fe962bbb768ceb213dbe4cb5e2f8b0ea18ecb11ca729a18834f2a0e38d2",
+      "separate": [
+        0,
+        0
+      ],
+      "variant": "reference"
+    }
+  ]
+}

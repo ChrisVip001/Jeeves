@@ -51,6 +51,8 @@ impl Drop for Writer {
 pub struct Snapshots {
     git_dir: PathBuf,
     cwd: PathBuf,
+    /// A positive result from Git discovery, never inferred from a missing .git file.
+    pub no_repository: bool,
 }
 
 impl Snapshots {
@@ -61,16 +63,20 @@ impl Snapshots {
         cwd.hash(&mut hash);
         let git_dir = data_dir.join(format!("{:016x}", hash.finish()));
         std::fs::create_dir_all(&git_dir)?;
-        Ok(Self { git_dir, cwd })
+        Ok(Self {
+            git_dir,
+            cwd,
+            no_repository: false,
+        })
     }
 
     pub fn open(data_dir: &Path, cwd: &Path) -> io::Result<Self> {
-        let snapshots = Self::location(data_dir, cwd)?;
+        let mut snapshots = Self::location(data_dir, cwd)?;
         snapshots.initialize()?;
         Ok(snapshots)
     }
 
-    pub fn initialize(&self) -> io::Result<()> {
+    pub fn initialize(&mut self) -> io::Result<()> {
         let snapshots = self;
         let _lock = snapshots.lock()?;
         if !snapshots.git_dir.join("HEAD").is_file() {
@@ -136,8 +142,10 @@ impl Snapshots {
 
     /// In a project Git repository read objects from it instead of storing a
     /// second copy; the project repository is never written to.
-    fn borrow_objects(&self) {
+    fn borrow_objects(&mut self) {
+        self.no_repository = false;
         let Ok(output) = Command::new("git")
+            .env("LC_ALL", "C")
             .args([
                 "-c",
                 "core.fsmonitor=false",
@@ -150,6 +158,13 @@ impl Snapshots {
             return;
         };
         if !output.status.success() {
+            // Neither an inaccessible repository nor another discovery error
+            // proves absence. Never send raw Git diagnostics to the model.
+            self.no_repository = output.status.code() == Some(128)
+                && output
+                    .stderr
+                    .starts_with(b"fatal: not a git repository (or any")
+                && std::env::var_os("GIT_DIR").is_none();
             return;
         }
         let common = String::from_utf8_lossy(&output.stdout).trim().to_owned();

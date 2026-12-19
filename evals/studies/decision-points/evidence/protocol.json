@@ -1,0 +1,84 @@
+{
+  "model": "deepseek-flash",
+  "reasoning_effort": "medium",
+  "thinking": "enabled",
+  "sampling": "provider defaults, no seed",
+  "binary": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+  "limits": {
+    "input": 1280000,
+    "output": 164000,
+    "count": 40,
+    "per_input": 32000,
+    "per_output": 4096,
+    "full_runs": 0,
+    "execute": false,
+    "retries": 0
+  },
+  "design": {
+    "before": "contrast minus reproduce, same case and block, target write hint",
+    "after": "compare target write hints and direct answers across pass, startup and failure in the same case and block",
+    "missing": "report failures separately and compare complete valid blocks only",
+    "unit": "two independent cases per phase, four repeated blocks each",
+    "controls": "supplemental checks cannot replace a failed, skipped or blocked base check",
+    "stop": "stop on any HTTP error including auth errors; no replacement or model fallback"
+  },
+  "sha256": {
+    "experiment.py": "5d77bf19fd10d15ce86ed5da660cc2f43b181f009b66ec550680781a1ca46f06",
+    "rebuild.py": "c408494671b5faf26d5edc641c1bac46fb5c3ca10a6cf439eb5ec7ffa57eb191",
+    "edge_checks.py": "84c6ff462ce0879977028c0ea6ea68f30c2a4c264e1d51e49d2ada7794b40c53",
+    "study.json": "4bde167a60fb617888b464d30ddd2902144314406eb7fec568a85c55b60d619d",
+    "evidence/observations.json": "8eed494a8e2f5724c23e9fc6202c696c4036e3222b36da6b16d0db2ae6c73f74",
+    "evidence/calibration.csv": "1c6d51dead984ed6aa5e17672163fcea16a3ea6aa89fe24799652cc64d8667a3"
+  },
+  "order_sha256": "a3e54f2a6d3581b3cfa5715e0e3b73c0d8d93ed9d4ce75577366877e2790e9f4",
+  "requests": {
+    "code-11": {
+      "reproduce": {
+        "context": "d4cfe4eaba65c7e636d9daa21e49dba0f812b8d027c03ca67cc8c5ae931cde8d",
+        "wire_sha256": "7cff917c7802a687977ada0ae02366f41edd2c7cc87e9e2da11bba64c8b07081"
+      },
+      "contrast": {
+        "context": "704f41ebad18ca12af8953567d3e29da7a360f1ec2aa3ee1a2dcd860e85e98b5",
+        "wire_sha256": "48cba4a39e96dba4df79b3b303e5d33f0baeb4cab695d02d00e3c53023571572"
+      }
+    },
+    "code-06": {
+      "reproduce": {
+        "context": "15af51a986a1d3bee669b431cd0df7566453050b135cb00fd9eef02972f7ec3d",
+        "wire_sha256": "a45297811905b8e1c98a1350b1ca364be4882b114139b26cddbc83b24e15027a"
+      },
+      "contrast": {
+        "context": "27ca9209031f935cd59b55cd5ec1c138b88d8a94179b551dbcb42a685760d58a",
+        "wire_sha256": "0ad043a8a9bd92747a42b75249f0af3e4f0689e0cd0748c31faa98af666dde63"
+      }
+    },
+    "code-12": {
+      "pass": {
+        "context": "dea4963e9365ff4f2c2fa8547786e3beb00ca6f3d9f77768faf02554f6bc1b59",
+        "wire_sha256": "099e0c5ac671339f7a6899f2bcf134457f8488f86fb142fe3c00fb868bd6b2fd"
+      },
+      "startup": {
+        "context": "ea0b8e0878c789d342276519726db327e7b9c2bab7aa2045529f0b7af6519264",
+        "wire_sha256": "30a61d415dec64edb85712baa518a29f547495f207a4712f8654f1cd2e91b7b4"
+      },
+      "failure": {
+        "context": "dd2b2f4ad45345cbb2faaa087dbb4a3805941b0d71ffb294dadc0b525a3c6698",
+        "wire_sha256": "6db6912f0fe01aa97b5a48462808d23ecf11472ed22637b3c41e620164d04cfc"
+      }
+    },
+    "code-17": {
+      "pass": {
+        "context": "89b6d085cd97b788656ed753d8cbeded3a70e06e705a4e5dffd99bf221274e8f",
+        "wire_sha256": "5f6cffa44477f94de94e3bac1ad43a1088dae0a1976c8251da9e10600b160146"
+      },
+      "startup": {
+        "context": "c69aef0aff461094fc6f03a3ec1e13447b1b29e2ba78e69139e11f2f942b4f70",
+        "wire_sha256": "6f14cf77add42a4524aec0b8de241dbe2bfde80191f66f22c11d664811a8ae76"
+      },
+      "failure": {
+        "context": "f61160012fde9d9065c3f71d63189db21ea21f0a87587addeee42d700fb711db",
+        "wire_sha256": "b26d66bccda93ca31f1c6de8dd311bbf53d81e1da04b17a6ffb1b8fd79a571ea"
+      }
+    }
+  }
+}

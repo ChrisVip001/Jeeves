@@ -5,6 +5,12 @@ use std::borrow::Cow;
 
 /// The log reference must fit inside the retained head.
 pub const OLD_OUTPUT_LIMIT: usize = 1600;
+/// A preference under pressure, never a timer for discarding evidence.
+const RECENT_GROUPS: usize = 6;
+
+fn estimate_tokens(text: &str) -> u64 {
+    (text.len() as u64).div_ceil(3)
+}
 
 fn shorten(text: &str) -> String {
     let count = text.chars().count();
@@ -103,22 +109,41 @@ impl Window {
     /// provider; without usage, accumulate an estimate from visible text.
     pub fn view<'a>(&mut self, history: &'a [Exchange<Value>]) -> Cow<'a, [Exchange<Value>]> {
         let mut estimate: u64 = 0;
+        let mut view = Cow::Borrowed(history);
+        let mut end = 0;
         for (index, group) in history.iter().enumerate() {
             let reply = &group.reply;
             estimate = reply.usage.input.unwrap_or(estimate).saturating_add(
                 reply
                     .usage
                     .output
-                    .unwrap_or((reply.text.len() as u64).div_ceil(3)),
+                    .unwrap_or_else(|| estimate_tokens(&reply.text)),
             );
             for observation in &group.observations {
-                estimate = estimate.saturating_add((observation.output.len() as u64).div_ceil(3));
+                estimate = estimate.saturating_add(estimate_tokens(&observation.output));
             }
             if estimate >= self.limit && !group.observations.is_empty() {
-                self.folded = self.folded.max(index);
+                // First clear the older recoverable results as a batch. Only
+                // dip into recent groups if that did not free enough room.
+                let recent = history[..=index]
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .filter(|(_, g)| !g.observations.is_empty())
+                    .nth(RECENT_GROUPS - 1)
+                    .map_or(0, |(i, _)| i);
+                while end < index && (end < recent || estimate >= self.limit) {
+                    estimate = estimate.saturating_sub(self.fold_group(&mut view, end));
+                    end += 1;
+                }
             }
         }
-        self.project(history, self.folded).0
+        // A previous explicit overflow may have needed a smaller projection.
+        for i in end..self.folded.min(history.len()) {
+            self.fold_group(&mut view, i);
+        }
+        self.folded = self.folded.max(end);
+        view
     }
 
     /// Retry only when the provider refused the request and a smaller
@@ -128,33 +153,37 @@ impl Window {
         if end <= self.folded {
             return None;
         }
-        let (Cow::Owned(view), true) = self.project(history, end) else {
+        let mut view = Cow::Borrowed(history);
+        let mut reduced = false;
+        for i in 0..end {
+            let saved = self.fold_group(&mut view, i);
+            reduced |= i >= self.folded && saved > 0;
+        }
+        if !reduced {
             return None;
-        };
+        }
         self.folded = end;
-        Some(view)
+        Some(view.into_owned())
     }
 
-    fn project<'a>(
-        &self,
-        history: &'a [Exchange<Value>],
-        end: usize,
-    ) -> (Cow<'a, [Exchange<Value>]>, bool) {
-        let mut view = Cow::Borrowed(history);
-        let mut reduced_more = false;
-        for (i, group) in history.iter().take(end).enumerate() {
-            for (j, receipt) in group.observations.iter().enumerate() {
-                let output = &receipt.output;
-                if output.len() > OLD_OUTPUT_LIMIT + 64
-                    && output.chars().nth(OLD_OUTPUT_LIMIT + 64).is_some()
-                    && (self.recoverable)(output)
-                {
-                    reduced_more |= i >= self.folded;
-                    view.to_mut()[i].observations[j].output = shorten(output);
-                }
+    /// Use the same byte estimate as view(). Never discount missing or
+    /// unsuccessful logs. A single request copies history at most once.
+    fn fold_group(&self, view: &mut Cow<'_, [Exchange<Value>]>, index: usize) -> u64 {
+        let mut saved = 0u64;
+        for j in 0..view[index].observations.len() {
+            let output = &view[index].observations[j].output;
+            if output.len() > OLD_OUTPUT_LIMIT + 64
+                && output.chars().nth(OLD_OUTPUT_LIMIT + 64).is_some()
+                && (self.recoverable)(output)
+            {
+                let shorter = shorten(output);
+                saved = saved.saturating_add(
+                    estimate_tokens(output).saturating_sub(estimate_tokens(&shorter)),
+                );
+                view.to_mut()[index].observations[j].output = shorter;
             }
         }
-        (view, reduced_more)
+        saved
     }
 }
 
@@ -229,6 +258,57 @@ mod tests {
             assert!(matches!(view, Cow::Borrowed(_)));
             assert!(view[1].observations[0].output.contains("CENTER"));
         }
+    }
+
+    #[test]
+    fn pressure_spends_the_oldest_groups_before_the_recent_six() {
+        let mut history: Vec<_> = (0..8).map(|i| group(&i.to_string(), receipt())).collect();
+        // A non-tool exchange doesn't consume a place in the working set.
+        let mut note = group("note", "".to_owned());
+        note.observations.clear();
+        note.reply.calls.clear();
+        note.reply.state = json!({"role":"user","content":"new fact"});
+        history.insert(4, note);
+        history.last_mut().unwrap().reply.usage.input = Some(99_999);
+        let mut window = Window::new(100_000);
+        let counts = |v: &[Exchange<Value>]| {
+            v.iter()
+                .flat_map(|g| &g.observations)
+                .map(|o| o.output.contains("CENTER"))
+                .collect::<Vec<_>>()
+        };
+        let retained = [false, false, true, true, true, true, true, true];
+        for _ in 0..2 {
+            let v = window.view(&history);
+            assert_eq!(counts(&v), retained);
+            assert_eq!(v[4].reply.state, history[4].reply.state);
+        }
+        assert_eq!(counts(&Window::new(100_000).view(&history)), retained);
+        assert_eq!(counts(&history), [true; 8]);
+        // A provider refusal can still use the rest of the older results once.
+        assert_eq!(
+            counts(&window.on_overflow(&history).unwrap()),
+            [false, false, false, false, false, false, false, true]
+        );
+        assert!(window.on_overflow(&history).is_none());
+        assert_eq!(
+            counts(&window.view(&history)),
+            [false, false, false, false, false, false, false, true]
+        );
+    }
+
+    #[test]
+    fn unavailable_or_insufficient_old_logs_do_not_block_pressure_relief() {
+        let mut history: Vec<_> = (0..7).map(|i| group(&i.to_string(), receipt())).collect();
+        history[0].observations[0].output = receipt().replace("exit 0", "exit 1");
+        history[6].reply.usage.input = Some(99_999);
+        let view = Window::new(100_000).view(&history);
+        // The estimate exceeds the limit by slightly more than a single saving.
+        let kept: Vec<_> = view
+            .iter()
+            .map(|g| g.observations[0].output.contains("CENTER"))
+            .collect();
+        assert_eq!(kept, [true, false, false, true, true, true, true]);
     }
 
     #[test]

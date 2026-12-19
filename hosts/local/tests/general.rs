@@ -894,11 +894,24 @@ fn deepseek_batch(body: &Value, index: usize) -> Vec<Value> {
         };
         "tool_calls"
     };
-    vec![
-        json!({"choices":[{"delta":delta,"finish_reason":null}]}),
-        json!({"choices":[{"delta":{},"finish_reason":finish}],
-            "usage":{"prompt_tokens":10,"completion_tokens":1}}),
-    ]
+    let mut chunks = Vec::new();
+    if index == 0 {
+        // Two streamed calls can finish in the opposite order to their indices.
+        let calls = delta["tool_calls"].as_array_mut().unwrap();
+        let mut tails = Vec::new();
+        for item in calls.iter_mut() {
+            let raw = item["function"]["arguments"].as_str().unwrap().to_owned();
+            item["function"]["arguments"] = raw[..8].into();
+            tails.push(json!({"index":item["index"], "function":{"arguments":&raw[8..]}}));
+        }
+        tails.reverse();
+        chunks.push(json!({"choices":[{"delta":delta,"finish_reason":null}]}));
+        delta = json!({"tool_calls":tails});
+    }
+    chunks.push(json!({"choices":[{"delta":delta,"finish_reason":null}]}));
+    chunks.push(json!({"choices":[{"delta":{},"finish_reason":finish}],
+        "usage":{"prompt_tokens":10,"completion_tokens":1}}));
+    chunks
 }
 
 #[tokio::test]

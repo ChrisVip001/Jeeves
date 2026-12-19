@@ -167,30 +167,36 @@ impl<M: Model, E: Environment> Agent<M, E> {
         if !Call::well_formed(&reply.calls) {
             return Err(Error::InvalidCall);
         }
-        for call in &reply.calls {
-            if call.name != action.name {
-                return Err(Error::InvalidCall);
-            }
-            if !env.accepts(&call.arguments) {
-                if reply.calls.len() != 1 {
-                    return Err(Error::InvalidCall);
-                }
-                let previous = self
-                    .state
-                    .history
-                    .last()
-                    .map_or(&[][..], |e| &e.reply.calls);
-                let message = env.argument_error(previous).ok_or(Error::InvalidCall)?;
-                let rejected = Observation {
+        if reply.calls.iter().any(|call| call.name != action.name) {
+            return Err(Error::InvalidCall);
+        }
+        if reply.calls.iter().any(|call| !env.accepts(&call.arguments)) {
+            let previous = self
+                .state
+                .history
+                .last()
+                .map_or(&[][..], |e| &e.reply.calls);
+            let reason = env.argument_error(previous).ok_or(Error::InvalidCall)?;
+            // Rejection is atomic. Pair every ID so the provider can continue
+            // without treating a skipped sibling as an executed command.
+            let observations = reply
+                .calls
+                .iter()
+                .map(|call| Observation {
                     id: call.id.clone(),
-                    output: message.into(),
-                };
-                self.state.history.push(Exchange {
-                    reply,
-                    observations: vec![rejected],
-                });
-                return Ok(Status::Ready);
-            }
+                    output: if env.accepts(&call.arguments) {
+                        "Not executed: another call in this group has invalid arguments."
+                    } else {
+                        reason
+                    }
+                    .into(),
+                })
+                .collect();
+            self.state.history.push(Exchange {
+                reply,
+                observations,
+            });
+            return Ok(Status::Ready);
         }
         // Store before awaiting. Even dropping this future cannot resend a partial group.
         self.state.phase = Phase::Waiting(reply);

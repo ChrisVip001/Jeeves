@@ -27,10 +27,15 @@ check-ui:
     node clients/desktop/tests/general-ui.cjs
     node clients/desktop/tests/general-auth.cjs
 
-# Scripted provider only. Independent checks run in disposable workspaces.
+# Replay redacted research data offline, then exercise the CLI with a scripted provider.
 check-harness:
+    {{python}} -B -m unittest discover -s evals/studies/decision-points
     cargo build --locked -p agent-cli --bin agent-general --bin agent-personal
     {{python}} -B evals/capabilities/run.py
+
+# Optional fault injection using a temporary certificate and a loopback HTTP server.
+check-eval-tls:
+    {{python}} -B evals/studies/decision-points/check_tls.py
 
 # The workspace tests already exercise recovery, device sessions and collaboration.
 rehearse:

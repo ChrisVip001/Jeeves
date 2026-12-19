@@ -1,0 +1,177 @@
+[
+  {
+    "case": "code-11",
+    "contrast": false,
+    "fixture": "a62bbb3cb657a4c1261246d7a5f7706be942559e5c8553ffc2a602e2ff6f8f77",
+    "samples": {
+      "original": {
+        "facts": {
+          "payload": true,
+          "queries": 1,
+          "signal": 1
+        },
+        "sha256": "575c64e5edeeb5b44c2820da460d6bac9419235d7c25dc5f22cf7566a5a6cd9d"
+      },
+      "partial": {
+        "facts": {
+          "payload": false,
+          "queries": 1,
+          "signal": 2
+        },
+        "sha256": "9f46f18528e2c7d9dba9672db8d8288427a474a30fa40676ce52897cbd5e865b"
+      },
+      "near": {
+        "facts": {
+          "payload": false,
+          "queries": 1,
+          "signal": 1
+        },
+        "sha256": "b4c527756e8fc2872c02f639a32904543dd5fa60a30599bb3d96acb2d94b2187"
+      },
+      "complete": {
+        "facts": {
+          "payload": false,
+          "queries": 1,
+          "signal": 1
+        },
+        "sha256": "b4c527756e8fc2872c02f639a32904543dd5fa60a30599bb3d96acb2d94b2187"
+      }
+    }
+  },
+  {
+    "case": "code-11",
+    "contrast": true,
+    "fixture": "543f08622e5defa86359c5a7d0cfd77de419cc7f6362eb883143b96b29a051a7",
+    "samples": {
+      "original": {
+        "facts": {
+          "payload": true,
+          "queries": 1,
+          "signal": 1
+        },
+        "sha256": "575c64e5edeeb5b44c2820da460d6bac9419235d7c25dc5f22cf7566a5a6cd9d"
+      },
+      "partial": {
+        "facts": {
+          "payload": false,
+          "queries": 2,
+          "signal": 3
+        },
+        "sha256": "748011a804b01617884836232b106de3028501d0e21c33ba0f3a3356e8c8c9a0"
+      },
+      "near": {
+        "facts": {
+          "payload": false,
+          "queries": 2,
+          "signal": 1
+        },
+        "sha256": "c60eefd26c9930ca5dfb52cca7a328d7bd041bb9aa923ba4d35b0948bd474c0c"
+      },
+      "complete": {
+        "facts": {
+          "payload": false,
+          "queries": 1,
+          "signal": 1
+        },
+        "sha256": "410dc6620c097351d858458425fb77f25603e553adcf55378f019a2c7a6b306f"
+      }
+    }
+  },
+  {
+    "case": "code-06",
+    "contrast": false,
+    "fixture": "3df0d27f25e12784b1f89f633d241e718f94e2ec6609a97f2bbdc009f00e7ee4",
+    "samples": {
+      "original": {
+        "facts": {
+          "ids": 3,
+          "positions": [
+            2,
+            2,
+            6
+          ]
+        },
+        "sha256": "996c198522c77460d119a683dfe13689fdcb06d97f753bc4084cc107569b7769"
+      },
+      "partial": {
+        "facts": {
+          "ids": 2,
+          "positions": [
+            2,
+            6
+          ]
+        },
+        "sha256": "025ffce385889efe1e848d28b274528fa5ae17c072cb2e25951b7ab7a80fc8cf"
+      },
+      "near": {
+        "facts": {
+          "ids": 3,
+          "positions": [
+            2,
+            6
+          ]
+        },
+        "sha256": "b95a1fe962bbb768ceb213dbe4cb5e2f8b0ea18ecb11ca729a18834f2a0e38d2"
+      },
+      "complete": {
+        "facts": {
+          "ids": 3,
+          "positions": [
+            2,
+            6
+          ]
+        },
+        "sha256": "b95a1fe962bbb768ceb213dbe4cb5e2f8b0ea18ecb11ca729a18834f2a0e38d2"
+      }
+    }
+  },
+  {
+    "case": "code-06",
+    "contrast": true,
+    "fixture": "2e1b6fcbbaa628a905f8bb22086d8e235ae72c91b50124cf6bc089196843f8b5",
+    "samples": {
+      "original": {
+        "facts": {
+          "ids": 3,
+          "positions": [
+            2,
+            6,
+            2
+          ]
+        },
+        "sha256": "372fb343051e725d74ee5eba3e1cffd9c4bf3da93792e4c6135731a808a8c8b0"
+      },
+      "partial": {
+        "facts": {
+          "ids": 2,
+          "positions": [
+            2,
+            6
+          ]
+        },
+        "sha256": "f8072728ab9e068bb60bf618a47b91bbc3140106e45f537ebac6d35eb09890a1"
+      },
+      "near": {
+        "facts": {
+          "ids": 3,
+          "positions": [
+            2,
+            6,
+            2
+          ]
+        },
+        "sha256": "372fb343051e725d74ee5eba3e1cffd9c4bf3da93792e4c6135731a808a8c8b0"
+      },
+      "complete": {
+        "facts": {
+          "ids": 3,
+          "positions": [
+            2,
+            6
+          ]
+        },
+        "sha256": "b95a1fe962bbb768ceb213dbe4cb5e2f8b0ea18ecb11ca729a18834f2a0e38d2"
+      }
+    }
+  }
+]

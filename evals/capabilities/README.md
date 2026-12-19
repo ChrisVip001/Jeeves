@@ -6,7 +6,7 @@
 
 ## What it measures
 
-Twenty-one deterministic tasks check real request contents, command results, independent verification and persistence. The local provider scripts the decisions. Evaluate model judgment separately.
+Twenty-four deterministic tasks check real request contents, command results, independent verification and persistence. The local provider scripts the decisions. Evaluate model judgment separately.
 
 | Task | What is checked |
 |---|---|
@@ -18,8 +18,11 @@ Twenty-one deterministic tasks check real request contents, command results, ind
 | `interrupted_evidence` | Copy an unfinished session after both receipts. Restart with consistent failure counts and refuse replay |
 | `optional_requests` | Check Web settings, turn-scoped opt-in, reloads and cancellation. Plain replies incur no suggestion request |
 | `context_integrity` | Reject invalid pairs and indices. Check native edits and exclude local commands and replaced content from summaries |
+| `output_view` | Recover all 600 numbered search hits, unaltered source and a buried diagnostic. Check the raw log, net savings on a short listing and stable request prefix |
+| `shell_facts` | Distinguish a plain directory, a nested Git workspace and a broken Git file. Check one timed result, one write and a stable tool declaration |
+| `call_groups` | Reject an invalid group before any effects, pair all IDs, then run only the corrected group in order |
 | `deliver_code`, `deliver_data`, `deliver_research`, `deliver_document`, `deliver_files` | Compare all project files with expected artifacts, restart the CLI, check a revision explicitly and confirm that a later edit invalidates the result |
-| `missing_reply` | Reject the request after an edit. A separate check can pass on restart while the original reply stays failed. The write must run once |
+| `missing_reply` | Reject the request after an edit. Check the final error event against stored evidence and reported usage. A separate check can pass on restart while the original reply stays failed. The write must run once |
 | `skills_injection_scope` | In project A, only the global skill appears before trust. After `agent-general trust .`, both skill summaries appear and their tails stay out. Project B still sees only the global skill |
 | `skills_read_full_file` | A trusted project exposes a skill summary. The scripted model reads the file through `bash` and the next request contains the previously omitted marker |
 | `mcp_discovery_call_error` | The MCP audit log confirms tool discovery, an invalid call and a corrected retry. The model receives the error and answers from the successful result |

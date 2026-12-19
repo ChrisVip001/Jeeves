@@ -1,0 +1,82 @@
+{
+  "plan": {
+    "driver": "dab995b55f19cd9b1513976de2e6729b0c15f89a65ce0d8e95f761d6401e9f4d",
+    "effort": "medium",
+    "files": {
+      "controls.py": "5ea8bf90ffd59b271824e6cce80f13fd58e72e2520108f59b6257896e16a3124",
+      "edge_checks.py": "84c6ff462ce0879977028c0ea6ea68f30c2a4c264e1d51e49d2ada7794b40c53",
+      "edit_controls.py": "269d1f1dd7405221420f15bcc96b9f04f4cd757c9a51043ae1dffacfdd7b5c91",
+      "edit_path.py": "70260707599ef8b05855124380170a423e0c269c0afcfdef9fea442b1014379e",
+      "feedback.py": "95f1bd8a5a57845caddd3ec6d5a9276993d7f68696b302406975891c869d6f59",
+      "first-edit/pipeline.json": "4805a1471a3bc8892b734ab1fa089dd707d194c2f95d8a57a6099356dedd5309",
+      "flash_trial.py": "d98fccbec3f0f35dd19f5dfc4101536a97349d546e07c7263f9f10eaa1a26327",
+      "nodes.py": "6b15c6ef047bc75aac005f603268cc1b0725975c9128b32bbbae92d9d56b108b",
+      "observed_trial.py": "7ef34abbba6134b8c94f5774b72993bc80c943c52ec1897741caaeb39c8b4035",
+      "rebuild.py": "c408494671b5faf26d5edc641c1bac46fb5c3ca10a6cf439eb5ec7ffa57eb191",
+      "receipt_facts.py": "494db909bd76b23fffb9980e6b83d111c03df899bd8bd2e809f65a1c2ee99fd2",
+      "signals.py": "b88385ca776cdd0fddcf63b51197eeddb0dd47f2840f0865ffc9f0b24167ee73",
+      "template.json": "a331f50a3b8ce430a3e40f027264beb1d2a188671b3ad61437d29ffdde6775d6",
+      "transport.py": "061d0e8092f6ed5731ec543b18f3fff89aa6242b7e405cab64b270be6c9e5350"
+    },
+    "first_requests": {
+      "code-06": [
+        "88e93d7b38b6607bb6661132002ac2a777d53fab1f74d50245fd5eacf6459e2b",
+        "33b62f7edfa08cc3f913e0af27debb6d85c069ec8741a3f84ed143fe5c5a0d6a"
+      ],
+      "code-11": [
+        "78df630b20a3eb193ab28e9bcf8a55f99d5181d6e8e4e6dd0a77f8ed322a6d63",
+        "67bdbcedda707d17a67a3b8e9ee7df375ded1d51d95f703b365625d85cb32c92"
+      ]
+    },
+    "frozen": "4542a006ff71bb75b60d65dc6500563c37bca614d1769dc1dc5dcaaa370db3d5",
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "limit": "The local CLI gate counts the scripted group within 24. The independent provider meter counts external requests only.",
+    "model": "deepseek-flash",
+    "order": [
+      [
+        "code-11",
+        0
+      ],
+      [
+        "code-11",
+        1
+      ],
+      [
+        "code-06",
+        1
+      ],
+      [
+        "code-06",
+        0
+      ]
+    ],
+    "per_task": {
+      "input": 192000,
+      "output": 12283,
+      "requests": 24,
+      "seconds": 240
+    },
+    "pins": "661ce8f6a417bc38c2a91bc125a0b7df247d147d4db5864a3f4b92248609d3c2",
+    "primary": "Per case, first passing in-scope group and final verified delivery. Report censored separately.",
+    "replay": "strict in both arms after the initial receipt",
+    "root": "/private/tmp/jeeves-feedback.OdDNXcTV/node",
+    "round": {
+      "input": 768000,
+      "output": 49200,
+      "tasks": 4
+    },
+    "secondary": "First in-scope edit, coverage, repeated reads, timing and actual use. Never select a production default from one pair.",
+    "setup": "one local scripted response, two CLI calls, then independent continuations",
+    "thinking": "enabled",
+    "tools": [
+      "bash"
+    ],
+    "variable": "exit status on the initial example only"
+  },
+  "lock": "c4c5376cd5c2401c268b357b01a81dda05ab3489511c835c539b0c0ebd3f72cf",
+  "sha256": {
+    "controls.json": "ca75be82e009b5b9882e479c740ba9d8d4b295d2dfb0b4c9cc4515b5085d4c81",
+    "runs.json": "eae59899ba00499b648aba367813312db0bbc7a05f1ec8ed63a038eac249e1e7",
+    "decisions.jsonl": "b3519c415050ed5eece997c05f72dc1f19ababcfe6adc692cf8ad6c8ab384d7a"
+  }
+}

@@ -1,0 +1,5 @@
+variant,example_sha256,same_example,target,controls,test_exit,middle,stride,empty
+blank,e4742701c6bc1c1b722ef2246283e3f534493dc21991886fd0772d8c34ae2907,0,0,64,exit 1,0,0,0
+reference,dd2a15a8af483150d76a5cfe57318ca339d299a5175bd4c67b9b512023207a84,1,1,64,exit 0,1,1,1
+scripted,dd2a15a8af483150d76a5cfe57318ca339d299a5175bd4c67b9b512023207a84,1,1,64,exit 0,1,1,1
+backing_object,dd2a15a8af483150d76a5cfe57318ca339d299a5175bd4c67b9b512023207a84,1,1,64,exit 0,0,0,0

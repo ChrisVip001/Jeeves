@@ -1361,6 +1361,122 @@ for line in sys.stdin:
             "requests": len(requests), "tool_results": len(groups[-1]) if groups else 0,
         }, time.monotonic() - started)
 
+    def task_output_view(self):
+        start = time.monotonic()
+        home, cwd = self.new_home("output-view"), self.new_project("output-view")
+        path = "lib/a/long/module/with/several/components.py"
+        lines = [f"{path}:{n}:    item_{n} = '例子'\n" for n in range(1, 601)]
+        (cwd / "hits").write_text("".join(lines))
+        (cwd / "flood").write_text("header\n" + "x" * 50000 + "\nfooter\n")
+        (cwd / "source").write_text("line\n" * 2000 + "center\n" + "line\n" * 2000)
+        def answer(body):
+            receipts = tool_outputs(body)
+            if not receipts:
+                # stdout and stderr pipes can drain in either order.
+                return {"calls": ["cat hits", "cat source", "cat flood",
+                                  "cat flood; echo QUIET_FAILURE >&2; cat flood"]}
+            if len(receipts) == 4:
+                name = Path(receipts[0].splitlines()[1].removeprefix("full log: ")).name
+                return {"calls": [f"""sed -n '300p' "$JEEVES_OUTPUTS"/{shlex.quote(name)}""",
+                                  "head -n 20 hits"]}
+            return {"text": "Done"}
+
+        self.provider.reset(answer)
+        run = self.run_cli(home, cwd, ["-p", "Inspect output", "--json"])
+        requests = self.provider.snapshot()
+        outputs = tool_outputs(requests[-1])
+        first, source, flood, mixed, recovered, small = (outputs + [""] * 6)[:6]
+        original = "".join(lines[:20])
+        self.record("output_view", "Surface search locations and diagnostics without rereading the workspace", {
+            "paired": run["exit"] == 0 and len(requests) == 3 and len(outputs) == 6,
+            "small": small.count(path) == 1 and all(line[len(path)+1:] in small for line in lines[:20])
+            and len(small.encode()) + 256 < len(original.encode()),
+            "all_hits": first.count(path) == 1 and all(line[len(path)+1:] in first for line in lines),
+            "verbatim_source": source.endswith((cwd / "source").read_text()),
+            "diagnostic": mixed.startswith("exit 0\n") and "QUIET_FAILURE" in mixed,
+            "bounded_flood": len(flood) < 6000 and "header" in flood and "footer" in flood,
+            "raw_log": recovered == "exit 0\n" + lines[299],
+            "cache_prefix": len(requests) == 3 and outputs[:4] == tool_outputs(requests[1]),
+        }, {"hits_bytes": len(first.encode()), "flood_bytes": len(flood.encode()),
+            "inline_before": len(original.encode()), "inline_after": len(small.encode())},
+            time.monotonic() - start)
+
+    def task_shell_facts(self):
+        start = time.monotonic()
+        home, cwd = self.new_home("shell-facts"), self.new_project("shell-facts")
+        def answer(body):
+            if not tool_outputs(body):
+                return {"calls": ["sleep 1; printf checked >> result; cat result"]}
+            return {"text": "Done"}
+
+        self.provider.reset(answer)
+        run = self.run_cli(home, cwd, ["-p", "Run the check", "--json"])
+        plain = self.provider.snapshot()
+        outputs = tool_outputs(plain[-1]) if plain else []
+        no_init = not (cwd / ".git").exists()
+        subprocess.run(["git", "init", "-q"], cwd=cwd, env=self.env(home), check=True)
+        nested = cwd / "sub"
+        nested.mkdir()
+        (home / "general/hooks.json").write_text(json.dumps({"pre_bash": "cat >/dev/null; sleep 1"}))
+        self.provider.reset(lambda b: {"text": "Done"} if tool_outputs(b) else {"calls": ["printf quick"]})
+        repo = self.run_cli(home, nested, ["-p", "Inspect", "--json"])
+        nested_requests = self.provider.snapshot()
+        # A broken Git file is a discovery error, not evidence of absence.
+        broken = self.new_project("shell-invalid-git")
+        (broken / ".git").write_text("invalid gitfile")
+        self.provider.reset(lambda b: {"text": "Done"})
+        unknown = self.run_cli(home, broken, ["-p", "Inspect", "--json"])
+        broken_requests = self.provider.snapshot()
+        self.record("shell_facts", "Use existing workspace discovery and observe slow commands", {
+            "completed": run["exit"] == repo["exit"] == unknown["exit"] == 0,
+            "no_hidden_call": len(plain) == len(nested_requests) == 2 and len(broken_requests) == 1,
+            "excludes_hook": bool(nested_requests) and tool_outputs(nested_requests[-1]) == ["exit 0\nquick"],
+            "unknown": bool(broken_requests)
+            and "no Git repository" not in broken_requests[0]["tools"][0]["description"],
+            "stable_tool": len(plain) == 2 and plain[0]["tools"] == plain[1]["tools"]
+            and [t["name"] for t in plain[0]["tools"]] == ["bash"],
+            "plain": bool(plain) and "no Git repository" in plain[0]["tools"][0]["description"],
+            "nested": bool(nested_requests)
+            and "no Git repository" not in nested_requests[0]["tools"][0]["description"],
+            "no_workspace_mutation": no_init and (cwd / "result").read_text() == "checked",
+            "duration": len(outputs) == 1 and outputs[0].startswith("exit 0\nchecked\n[elapsed ")
+            and outputs[0].endswith("s]"),
+        }, {}, time.monotonic() - start)
+
+    def task_call_groups(self):
+        start = time.monotonic()
+        home, cwd = self.new_home("groups"), self.new_project("groups")
+
+        def answer(body):
+            receipts = tool_outputs(body)
+            if not receipts:
+                return {"calls": ["printf bad >> order", "", "touch skipped"]}
+            if len(receipts) == 3:
+                return {"calls": ["printf a >> order", "exit 7", "cat order; printf b >> order"]}
+            return {"text": "Done"}
+
+        self.provider.reset(answer)
+        run = self.run_cli(home, cwd, ["-p", "Check order", "--json"])
+        result = self.result_event(run["stdout"]) or {}
+        requests = self.provider.snapshot()
+        items = requests[-1]["input"] if requests else []
+        calls = [i["call_id"] for i in items if i.get("type") == "function_call"]
+        outputs = [i for i in items if i.get("type") == "function_call_output"]
+        receipts = tool_outputs(requests[-1]) if requests else []
+        evidence = result.get("evidence", {})
+        self.record("call_groups", "Reject before execution and let the model submit a corrected group", {
+            "done": run["exit"] == 0 and result.get("answer") == "Done" and len(requests) == 3,
+            "native": all(b.get("parallel_tool_calls") and [t["name"] for t in b["tools"]] == ["bash"]
+                          for b in requests),
+            "paired": len(calls) == 6 and calls == [item["call_id"] for item in outputs],
+            "preflight": len(receipts) == 6 and "expected" in receipts[1]
+            and all("not executed" in s.lower() for s in receipts[:3]),
+            "no_partial_write": not (cwd / "skipped").exists() and (cwd / "order").is_file()
+            and (cwd / "order").read_text() == "ab",
+            "run_in_order": receipts[3:] == ["exit 0\n", "exit 7\n", "exit 0\na"],
+            "actual_execution_only": evidence.get("commands") == 3 and evidence.get("failed") == 1,
+        }, {}, time.monotonic() - start)
+
     def task_deliveries(self):
         # Each expected file comes from the fixture, independently of the final response.
         cases = [
@@ -1431,11 +1547,21 @@ for line in sys.stdin:
         before = receipt()
         check = self.run_cli(home, cwd, ["verify", sid, 'test "$(cat result.txt)" = x'])
         after = receipt()
+        empty = self.run_cli(home, cwd, ["--resume", sid, "-p", " ", "--json"])
+        early = self.result_event(empty["stdout"]) or {}
+        (cwd / "new-change").write_text("unverified")
+        stale = self.run_cli(home, cwd, ["verify", sid, "touch should-not-run"])
         self.record("missing_reply", "Verify an edit after the next request is rejected", {
             "no_delivery": attempt["exit"] != 0 and result.get("status") == "error",
             "recorded": before.get("commands") == 1 and before.get("files_changed") == 1,
+            "in_result": result.get("evidence") == before and not result.get("answer"),
+            "metered": result.get("modelCalls") == 2 and result.get("inputTokens", 0) > 0
+            and result.get("outputTokens", 0) > 0,
             "no_implicit_pass": before.get("verification") == "not_run",
             "verified_file": check["exit"] == 0 and after.get("verification") == "passed",
+            "no_previous_receipt": empty["exit"] != 0 and early.get("status") == "error"
+            and "evidence" not in early and "modelCalls" not in early,
+            "stale_denied": stale["exit"] != 0 and not (cwd / "should-not-run").exists(),
             "still_no_answer": before.get("response") == after.get("response") == "error",
             "no_replay": len(self.provider.snapshot()) == 2 and (cwd / "result.txt").is_file()
             and (cwd / "result.txt").read_text() == "x",
@@ -1453,6 +1579,9 @@ for line in sys.stdin:
             self.task_interrupted_evidence()
             self.task_optional_requests()
             self.task_context_integrity()
+            self.task_output_view()
+            self.task_shell_facts()
+            self.task_call_groups()
             self.task_deliveries()
             self.task_missing_reply()
         if suite in ("all", "skills"):

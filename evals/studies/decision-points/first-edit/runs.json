@@ -1,0 +1,234 @@
+[
+  {
+    "ordinal": 1,
+    "case": "code-11",
+    "arm": "current",
+    "model": "deepseek-flash",
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "anchors": 20,
+    "first_related": 3,
+    "located": 3,
+    "first_edit": null,
+    "first_verified": null,
+    "final_verified": false,
+    "delivered": false,
+    "gap": 9,
+    "gap_tokens": 117971,
+    "observations": 8,
+    "no_new_matches": 3,
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      }
+    ],
+    "terminal": "error",
+    "stop": "input_reserve",
+    "blocked": {
+      "at_ms": 24518,
+      "sent": false,
+      "stage": "local",
+      "step": 12
+    },
+    "requests": 11,
+    "calls": 11,
+    "receipts": 11,
+    "inputs": 120835,
+    "outputs": 4423,
+    "elapsed": 24958
+  },
+  {
+    "ordinal": 2,
+    "case": "code-06",
+    "arm": "current",
+    "model": "deepseek-flash",
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "anchors": 5,
+    "first_related": 2,
+    "located": 2,
+    "first_edit": null,
+    "first_verified": null,
+    "final_verified": false,
+    "delivered": false,
+    "gap": 15,
+    "gap_tokens": 144906,
+    "observations": 14,
+    "no_new_matches": 7,
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      }
+    ],
+    "terminal": "error",
+    "stop": "input_reserve",
+    "blocked": {
+      "at_ms": 21587,
+      "sent": false,
+      "stage": "local",
+      "step": 17
+    },
+    "requests": 16,
+    "calls": 16,
+    "receipts": 16,
+    "inputs": 142056,
+    "outputs": 4541,
+    "elapsed": 21735
+  },
+  {
+    "ordinal": 3,
+    "case": "code-06",
+    "arm": "ablation",
+    "model": "deepseek-flash",
+    "image": "c646bcd90ba8e029049b5dc63ed6b62f39c614467a45d094e3a8fe6b62c6eff9",
+    "anchors": 5,
+    "first_related": 2,
+    "located": 2,
+    "first_edit": null,
+    "first_verified": null,
+    "final_verified": false,
+    "delivered": false,
+    "gap": 13,
+    "gap_tokens": 143590,
+    "observations": 12,
+    "no_new_matches": 6,
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      },
+      {
+        "official": "scope",
+        "verified": false
+      }
+    ],
+    "terminal": "error",
+    "stop": "input_reserve",
+    "blocked": {
+      "at_ms": 32648,
+      "sent": false,
+      "stage": "local",
+      "step": 15
+    },
+    "requests": 14,
+    "calls": 14,
+    "receipts": 14,
+    "inputs": 137692,
+    "outputs": 7558,
+    "elapsed": 32925
+  },
+  {
+    "ordinal": 4,
+    "case": "code-11",
+    "arm": "ablation",
+    "model": "deepseek-flash",
+    "image": "c646bcd90ba8e029049b5dc63ed6b62f39c614467a45d094e3a8fe6b62c6eff9",
+    "anchors": 20,
+    "first_related": 3,
+    "located": 3,
+    "first_edit": null,
+    "first_verified": null,
+    "final_verified": false,
+    "delivered": false,
+    "gap": 8,
+    "gap_tokens": 111338,
+    "observations": 7,
+    "no_new_matches": 1,
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      }
+    ],
+    "terminal": "error",
+    "stop": "input_reserve",
+    "blocked": {
+      "at_ms": 18794,
+      "sent": false,
+      "stage": "local",
+      "step": 11
+    },
+    "requests": 10,
+    "calls": 10,
+    "receipts": 10,
+    "inputs": 116145,
+    "outputs": 2721,
+    "elapsed": 19241
+  },
+  {
+    "ordinal": 5,
+    "case": "code-11",
+    "arm": "ablation",
+    "model": "deepseek-flash",
+    "image": "c646bcd90ba8e029049b5dc63ed6b62f39c614467a45d094e3a8fe6b62c6eff9",
+    "anchors": 20,
+    "first_related": 3,
+    "located": 3,
+    "first_edit": null,
+    "first_verified": null,
+    "final_verified": false,
+    "delivered": false,
+    "gap": 6,
+    "gap_tokens": 100783,
+    "observations": 5,
+    "no_new_matches": 1,
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      }
+    ],
+    "terminal": "error",
+    "stop": "input_reserve",
+    "blocked": {
+      "at_ms": 34136,
+      "sent": false,
+      "stage": "local",
+      "step": 9
+    },
+    "requests": 8,
+    "calls": 14,
+    "receipts": 14,
+    "inputs": 100453,
+    "outputs": 7722,
+    "elapsed": 34737
+  },
+  {
+    "ordinal": 6,
+    "case": "code-06",
+    "arm": "ablation",
+    "model": "deepseek-flash",
+    "image": "c646bcd90ba8e029049b5dc63ed6b62f39c614467a45d094e3a8fe6b62c6eff9",
+    "anchors": 5,
+    "first_related": 2,
+    "located": 2,
+    "first_edit": null,
+    "first_verified": null,
+    "final_verified": false,
+    "delivered": false,
+    "gap": 9,
+    "gap_tokens": 127661,
+    "observations": 8,
+    "no_new_matches": 4,
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      }
+    ],
+    "terminal": "error",
+    "stop": "input_reserve",
+    "blocked": {
+      "at_ms": 33804,
+      "sent": false,
+      "stage": "local",
+      "step": 11
+    },
+    "requests": 10,
+    "calls": 13,
+    "receipts": 13,
+    "inputs": 121202,
+    "outputs": 8179,
+    "elapsed": 33956
+  }
+]

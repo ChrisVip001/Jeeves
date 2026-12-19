@@ -1,0 +1,11 @@
+case,variant,example_sha256,as_presented,target,controls,required,test_exit
+code-11,blank,c99046bc583660b4f2d0bca6f6c79b2088b334c16920888acdab77a1f9c3a25b,1,0,41,41,exit 1
+code-11,reference,0c1f939f9cf4577230cbba3eb2f2c66d73cf609609eb4f03cf94db04d3fb25ce,0,1,41,41,exit 0
+code-06,blank,ed37e4ad384cc979d3e53bcfcc537632eef404a25f8a6d696de6b0b3c93ebebc,1,0,6,6,exit 1
+code-06,reference,5f5c95b751061480d856bba504d809771cdcc8152875e37b987c61cf79b205c3,0,1,6,6,exit 0
+code-12,blank,5f0d75ec51ea1a312936e8dceb190b53ba60d8dad592ab02640dcc70732aafbd,0,0,64,64,exit 1
+code-12,reference,dd2a15a8af483150d76a5cfe57318ca339d299a5175bd4c67b9b512023207a84,1,1,64,64,exit 0
+code-12,scripted,dd2a15a8af483150d76a5cfe57318ca339d299a5175bd4c67b9b512023207a84,1,1,64,64,exit 0
+code-17,blank,b531f12c69f31a2ff2a388a47efefc9ccdea947e2fbb4c0e02bb2e44c0423c87,0,0,76,76,exit 1
+code-17,reference,95f4a52a7168cfd4b81ea46bc39baef0db32178d8f7c4349d559e26e752a793b,1,1,76,76,exit 0
+code-17,scripted,95f4a52a7168cfd4b81ea46bc39baef0db32178d8f7c4349d559e26e752a793b,1,1,76,76,exit 0

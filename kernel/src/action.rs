@@ -55,7 +55,7 @@ pub trait Environment {
     /// Check the declared schema without side effects. An invalid group is never dispatched.
     fn accepts(&self, arguments: &Value) -> bool;
 
-    /// Optional feedback for one rejected call. No dispatch or automatic resubmission.
+    /// Opt in to paired feedback for rejected arguments. No call in the group executes.
     fn argument_error(&self, _previous: &[Call]) -> Option<&'static str> {
         None
     }

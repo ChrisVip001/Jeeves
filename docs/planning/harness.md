@@ -99,9 +99,44 @@ The original nine Harness cases missed the following boundaries on `e507c9a9`. T
 
 ### Verification limits
 
-Run `just check`, `just smoke-native`, `just check-harness` and `just check-ui`. The full offline suite has 21 cases, including 14 Harness cases. Browser tests require local Playwright. A separate upgrade check used temporary conversations from the older binary to test continuation, branching at an old checkpoint and reopening the result with the old binary.
+Run `just check`, `just smoke-native`, `just check-harness` and `just check-ui`. The full offline suite has 24 cases, including 17 Harness cases. Browser tests require local Playwright. A separate upgrade check used temporary conversations from the older binary to test continuation, branching at an old checkpoint and reopening the result with the old binary.
 
-These checks establish request counts, receipt integrity and recovery for fixed replies. The six-repository live results above belong to the previous version. Compare interventions, requests, input and output tokens, elapsed time, independent acceptance and delivery on matched tasks and models. Report failures and missing usage separately. File length and scripted fixtures cannot establish a live performance gain.
+### From locating code to delivery
+
+[One live round](../evaluation.md) missed the goals of delivering more tasks or using fewer tokens per delivery. These checks cover four changes.
+
+1. **Location.** [Log previews](../../environments/digital/src/lib.rs) factor consecutive paths and keep the raw log. Across six fixed public repository searches, visible locations rose from 532 to 1,598. Complete lines rose only from 530 to 534. Middle line numbers cannot replace the source text.
+2. **Grouped calls.** The [kernel](../../kernel/src/loop.rs) checks the group before dispatch and pairs each rejected call with its reason. The live model produced 11 multi-call replies. All 83 calls received ordered receipts, with pairing and native reasoning state intact across 69 follow-ups. The older build could also execute valid groups. One round cannot explain the change in grouping.
+3. **Verification.** [Explicit checks](../../hosts/local/src/general/evidence.rs) pin the revision and validate it again under ownership. Long output reports byte ranges and can show a clipped stderr sample. Split testing by source revision before judging whether long checks are redundant.
+4. **Delivery.** When inference fails on a saved turn, the [CLI](../../clients/cli/src/general.rs) returns that turn's evidence and reported usage with a nonzero exit code. All three undelivered tasks retained their records. Count independent acceptance, command success and a final reply separately.
+
+On Django 11087 and Sphinx the third request already contained all uniquely matchable source lines from the original side and context of the reference changes, 20 and 5 respectively. Matching ran after the process exited. The reference patch never entered the requests. Neither task produced a source change. Next, measure interactions from relevant context to first edit, and check the scope of tests between revisions. Keep one tool and the original instructions. Avoid replaying writes, skipping tests or claiming completion on the model's behalf.
+
+### Combined build and checks
+
+1. **Preserve context.** With room available, never fold based on age alone. Under pressure start with successful receipts that have logs and precede the six most recent groups. If necessary, shorten more from oldest to newest. Protect the last group, errors, unbacked previews and raw records. With eight scripted groups and enough space both versions kept all eight. At the same pressure the previous build retained one complete group and the combined build retained six. A simulated provider rejection reduced the request without re-executing any of the eight commands.
+2. **Reduce receipt size.** Measure savings on short runs of repeated paths after counting the log reference. A reversible 20-line example fell from 1,409 to 735 bytes. Both versions showed the same 1,598 locations and 534 complete lines across the six fixed search results. No extra tool, system instruction or background model call was added.
+3. **Report execution facts.** Reuse Git discovery to report an explicit absence of a repository. Measure the process separately from login setup and hooks. The model chooses the commands, verification scope and when to answer. All six initial live requests had the directory fact. Exit code 128 fell from six occurrences to zero. No live request folded history. The three grouped outputs each exceeded 1,593 bytes before rendering. Character counts were not logged, so use of the short-list path is uncertain.
+
+In the [matched results](../evaluation.md), commands containing test terms on SymPy fell from eight to three, taking 37.89 seconds instead of 209.95. Both patches passed independent acceptance. Counting from the request that completed the source matches, Django 11087 and Sphinx used eight and twelve decisions without an edit. The local reserve check stopped the next request on each. Next, compare the first testable change from identical prefixes, then measure verification and response costs after an edit separately. Keep transport failures, absent edits, failed patches and accepted work without a reply separate.
+
+## Decision research and release criteria
+
+Following the [ten-task and fixed-node study](../../evals/studies/decision-points/README.md), a [second study](../../evals/studies/decision-points/evidence/README.md) calibrated the grader and completed both Flash probe comparisons. Of 40 slots, 29 produced valid replies and 11 ended with TLS interruptions. This tests only the next decision. The earlier HTTP 429 responses from GPT-6.2-sol left the cross-model comparison open.
+
+**Independent checks added.** The [grader adapter](../../evals/studies/decision-points/controls.py) uses fresh isolated copies of the same patch. All 16 calibrations were reproduced. The original suite accepted both a loss of Sphinx identifiers and incorrect Django memory view slices. Report both grades and keep diagnostics out of the model request.
+
+**Full-run follow-up.** The [two-task study](../../evals/studies/decision-points/first-edit/README.md) received 69/69 replies. All six attempts stopped before the next submission without an in-scope edit. Keep the per-task connection and independent revision checks in evaluation. Reject the workflow deletion as a default change. Sixteen offline checks exposed two plausible errors, but the original Django code returned identical outputs for both inputs.
+
+**Exit-status comparison complete.** In [four fixed-start continuations](../../evals/studies/decision-points/exit-status/README.md), neither Django arm edited in the first seven replies. The earlier correct Sphinx edit later regressed. Keep one `bash` action and the default shell options.
+
+**Post-edit grouping comparison complete.** In [four live pairs](../../evals/studies/decision-points/post-edit/README.md), all four correct patches survived but only two were delivered. Two faulty starts reached a passing state and one held through delivery. There is no evidence for automatic command splitting.
+
+**Import calibration, assertion comparison and post-pass analysis complete.** The [four pairs on two tasks](../../evals/studies/decision-points/assertions/README.md) used 68 live requests. Raw and assertion each delivered 1/4. All 12 offline launches passed. Two of three runs with strict passing summaries still made redundant queries. Retain a single `bash` action and independent grading. Next use offline counterexamples to check whether public examples distinguish faulty behavior before testing preservation and repair.
+
+1. **P0 · First edit.** Among five complete pairs, reproduction alone produced one target write hint and showing two alternative outcomes produced none. Keep one `bash` action and autonomous choices. In full runs, distinguish discovery without action from exploration without new evidence and measure time to a correct edit.
+2. **P0 · Delivery after editing.** Of 81,774 additional post-edit tokens on three matched historical deliveries, 53,386 came from requests with test-related terms. With identical pipeline exit codes, five complete triples yielded one, zero and three target write hints for narrow passes, import errors and assertion failures. Track repairs, broader checks and repeats by revision. Grade actual repairs independently.
+3. **P1 · Acceptance.** Report the original six and four additions separately. Keep full runs and one-step probes distinct. Compare independent acceptance, scope and delivery before total cost per success, including failures. Keep interruptions in raw scores. Exclude them symmetrically from matched comparisons and state the denominator. Require repeatable full-task benefits before promoting changes.
 
 ## Future products
 

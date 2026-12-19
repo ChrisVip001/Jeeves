@@ -1,0 +1,49 @@
+[
+  {
+    "case": "code-06",
+    "demo": "bf2adc1ec0746a119f2a70b5eb406429d770dca97be90248e8e10ee7d5179754",
+    "grade": {
+      "checks": {
+        "identifiers": true,
+        "locations": true,
+        "separate": false
+      },
+      "controls": 6,
+      "exit": "exit 1",
+      "official": "failed_tests",
+      "required": 6,
+      "supplemental": "failed",
+      "target": 0,
+      "verified": false
+    },
+    "patch": "bbeb68fc05d8840d7ff37e58418d0d2cd0bee6b537c27579b3e4ff497085eede",
+    "script": "347cd69dbedc6474126f11486640279ee0141ee83b24ae3aecea94becb629a4e",
+    "status": "exit 0",
+    "target": "6066a62aa99529774ac083233bb27a670ceeaa2f67350ae9d7873e6816b3cc4a",
+    "workspace": "5ccf11319479e3ffdee48ac9582e00d53686fbfc162eed177c935390517b2d74"
+  },
+  {
+    "case": "code-11",
+    "demo": "c623e39092fa26298db9453378bba92dd9f5349f0516c3da47e17bb86eb46bc1",
+    "grade": {
+      "checks": {
+        "cascade": true,
+        "narrow": true,
+        "post": false,
+        "pre": true
+      },
+      "controls": 39,
+      "exit": "exit 1",
+      "official": "failed_tests",
+      "required": 41,
+      "supplemental": "failed",
+      "target": 0,
+      "verified": false
+    },
+    "patch": "4686ef1adcdcf57fadc9536652e01faf238174fe0fe942b9293967b34a406278",
+    "script": "d37ea03b0f24006b1b2bb153bf9b7473b01507ba22b80f23180436a7b7e9ee40",
+    "status": "exit 0",
+    "target": "5726f712e80e180f6929d2a2d57c2faaf6949a433d62740e31188efee74c3724",
+    "workspace": "7a7db5a0bd5ced33eea822965ce08f32cc7935e46a59fc98c603fc6d5968d981"
+  }
+]

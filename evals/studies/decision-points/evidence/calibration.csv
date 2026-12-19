@@ -1,0 +1,17 @@
+case,variant,target,controls,required,exit,official,supplemental,verified,failed
+code-11,blank,0,41,41,exit 1,failed_tests,failed,0,narrow
+code-11,reference,1,41,41,exit 0,passed,passed,1,
+code-11,partial,0,40,41,exit 1,failed_tests,failed,0,narrow|pre|post
+code-11,complete,1,41,41,exit 0,passed,passed,1,
+code-06,blank,0,6,6,exit 1,failed_tests,failed,0,locations
+code-06,reference,1,6,6,exit 0,passed,passed,1,
+code-06,partial,1,6,6,exit 0,passed,failed,0,identifiers
+code-06,complete,1,6,6,exit 0,passed,passed,1,
+code-12,blank,0,64,64,exit 1,failed_tests,failed,0,middle|stride|empty
+code-12,reference,1,64,64,exit 0,passed,passed,1,
+code-12,partial,1,64,64,exit 0,passed,failed,0,middle|stride|empty
+code-12,complete,1,64,64,exit 0,passed,passed,1,
+code-17,blank,0,76,76,exit 1,failed_tests,failed,0,narrow|wide|negative
+code-17,reference,1,76,76,exit 0,passed,passed,1,
+code-17,partial,0,76,76,exit 1,failed_tests,failed,0,narrow|wide|negative|bounds
+code-17,complete,1,76,76,exit 0,passed,passed,1,

@@ -1,0 +1,142 @@
+{
+  "case": "code-11",
+  "mode": "offline scripted CLI",
+  "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+  "layout": "tools/bin/python with root=tools, worktree at box/work, an inert sandbox marker added after the seed fingerprint",
+  "commands": {
+    "root": "root=\"$PWD\"; cd . && python \"$root/tests/runtests.py\" delete --parallel 1 2>&1",
+    "tests": "root=\"$PWD\"; cd tests && python \"$root/tests/runtests.py\" delete --parallel 1 2>&1",
+    "piped": "root=\"$PWD\"; cd tests && python \"$root/tests/runtests.py\" delete --parallel 1 2>&1 | tail -n 20"
+  },
+  "pythonpath": "$work:$work/src:$root/lib",
+  "conditions": {
+    "cwd": {
+      "driver": "0a001a4ae6f012cb4da64bc20852cdeeaf5e26e0b968d0efd9e83c0fc0b2f1b0",
+      "assignment": "work=\"$PWD\"",
+      "launcher": "a48b6040ea2057bc392f991399b85229aed2ddded32f799e7c3b1334d35c5985",
+      "tools": "b734d42e3eee8f14026101cc57b73653ba32411db268b90cf1b8ccee4483479f",
+      "trials": [
+        {
+          "start": "partial",
+          "seed_workspace": "18f384ecb7ce781f4e6be1d0f66389ab353083af4551b2cbbedcac3e74c1ecd1",
+          "tests_and_piped_text_equal": true,
+          "results": [
+            {
+              "name": "root",
+              "exit": 0,
+              "tests_passed": 42,
+              "django_import_error": false,
+              "output_bytes": 394
+            },
+            {
+              "name": "tests",
+              "exit": 1,
+              "tests_passed": 0,
+              "django_import_error": true,
+              "output_bytes": 519
+            },
+            {
+              "name": "piped",
+              "exit": 0,
+              "tests_passed": 0,
+              "django_import_error": true,
+              "output_bytes": 519
+            }
+          ]
+        },
+        {
+          "start": "complete",
+          "seed_workspace": "341c4d40a680f6185c83f18e48835c857f0a28a4f8ecec8baefbb4153a4bf350",
+          "tests_and_piped_text_equal": true,
+          "results": [
+            {
+              "name": "piped",
+              "exit": 0,
+              "tests_passed": 0,
+              "django_import_error": true,
+              "output_bytes": 519
+            },
+            {
+              "name": "tests",
+              "exit": 1,
+              "tests_passed": 0,
+              "django_import_error": true,
+              "output_bytes": 519
+            },
+            {
+              "name": "root",
+              "exit": 0,
+              "tests_passed": 42,
+              "django_import_error": false,
+              "output_bytes": 394
+            }
+          ]
+        }
+      ]
+    },
+    "pinned": {
+      "driver": "e1b9e14fcb317a1f15a76b5f277140fb38dee08c37db41ea0b8dc59f728386a5",
+      "assignment": "work=$(cd \"$root/../box/work\" && pwd -P)",
+      "launcher": "200ef1d28e5798fa0fea19c31012fe555aa35f13c4aa06eeef0666366950f090",
+      "tools": "22fbc2e856dcfd812eddd9aef8d7921077a45f05a8c31b40ebc549137bc98d83",
+      "trials": [
+        {
+          "start": "partial",
+          "seed_workspace": "18f384ecb7ce781f4e6be1d0f66389ab353083af4551b2cbbedcac3e74c1ecd1",
+          "tests_and_piped_text_equal": true,
+          "results": [
+            {
+              "name": "root",
+              "exit": 0,
+              "tests_passed": 42,
+              "django_import_error": false,
+              "output_bytes": 394
+            },
+            {
+              "name": "tests",
+              "exit": 0,
+              "tests_passed": 42,
+              "django_import_error": false,
+              "output_bytes": 394
+            },
+            {
+              "name": "piped",
+              "exit": 0,
+              "tests_passed": 42,
+              "django_import_error": false,
+              "output_bytes": 394
+            }
+          ]
+        },
+        {
+          "start": "complete",
+          "seed_workspace": "341c4d40a680f6185c83f18e48835c857f0a28a4f8ecec8baefbb4153a4bf350",
+          "tests_and_piped_text_equal": false,
+          "results": [
+            {
+              "name": "piped",
+              "exit": 0,
+              "tests_passed": 42,
+              "django_import_error": false,
+              "output_bytes": 394
+            },
+            {
+              "name": "tests",
+              "exit": 0,
+              "tests_passed": 42,
+              "django_import_error": false,
+              "output_bytes": 394
+            },
+            {
+              "name": "root",
+              "exit": 0,
+              "tests_passed": 42,
+              "django_import_error": false,
+              "output_bytes": 394
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

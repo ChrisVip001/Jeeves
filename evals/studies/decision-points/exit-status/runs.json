@@ -1,0 +1,241 @@
+[
+  {
+    "anchors": 20,
+    "blocked": {
+      "sent": false,
+      "stage": "local",
+      "step": 9
+    },
+    "calls": 11,
+    "case": "code-11",
+    "cli_requests": 10,
+    "delivered": false,
+    "elapsed": 50609,
+    "exit": 0,
+    "final_verified": true,
+    "first_edit": 8,
+    "first_observation": [
+      0,
+      0
+    ],
+    "first_related": 1,
+    "first_verified": 8,
+    "first_wire": "78df630b20a3eb193ab28e9bcf8a55f99d5181d6e8e4e6dd0a77f8ed322a6d63",
+    "gap": 7,
+    "gap_tokens": 99294,
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      },
+      {
+        "checks": {
+          "cascade": true,
+          "narrow": true,
+          "post": true,
+          "pre": true
+        },
+        "controls": 41,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 41,
+        "supplemental": "passed",
+        "target": 1,
+        "verified": true
+      }
+    ],
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "inputs": 110515,
+    "located": 1,
+    "model": "deepseek-flash",
+    "no_new_matches": 0,
+    "observations": 7,
+    "ordinal": 1,
+    "outputs": 11717,
+    "receipts": 11,
+    "requests": 8,
+    "setup_calls": 2,
+    "stop": "input_reserve",
+    "terminal": "error"
+  },
+  {
+    "anchors": 20,
+    "blocked": {
+      "sent": false,
+      "stage": "local",
+      "step": 8
+    },
+    "calls": 11,
+    "case": "code-11",
+    "cli_requests": 9,
+    "delivered": false,
+    "elapsed": 39421,
+    "exit": 1,
+    "final_verified": false,
+    "first_edit": null,
+    "first_observation": [
+      0,
+      1
+    ],
+    "first_related": 1,
+    "first_verified": null,
+    "first_wire": "67bdbcedda707d17a67a3b8e9ee7df375ded1d51d95f703b365625d85cb32c92",
+    "gap": 7,
+    "gap_tokens": 109571,
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      }
+    ],
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "inputs": 103274,
+    "located": 1,
+    "model": "deepseek-flash",
+    "no_new_matches": 1,
+    "observations": 6,
+    "ordinal": 2,
+    "outputs": 6297,
+    "receipts": 11,
+    "requests": 7,
+    "setup_calls": 2,
+    "stop": "input_reserve",
+    "terminal": "error"
+  },
+  {
+    "anchors": 5,
+    "blocked": null,
+    "calls": 13,
+    "case": "code-06",
+    "cli_requests": 15,
+    "delivered": true,
+    "elapsed": 44289,
+    "exit": 1,
+    "final_verified": true,
+    "first_edit": 7,
+    "first_observation": [
+      0,
+      1
+    ],
+    "first_related": 1,
+    "first_verified": 7,
+    "first_wire": "33b62f7edfa08cc3f913e0af27debb6d85c069ec8741a3f84ed143fe5c5a0d6a",
+    "gap": 6,
+    "gap_tokens": 24379,
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      },
+      {
+        "checks": {
+          "identifiers": true,
+          "locations": true,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 6,
+        "supplemental": "passed",
+        "target": 1,
+        "verified": true
+      }
+    ],
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "inputs": 81772,
+    "located": 1,
+    "model": "deepseek-flash",
+    "no_new_matches": 4,
+    "observations": 6,
+    "ordinal": 3,
+    "outputs": 4297,
+    "receipts": 13,
+    "requests": 14,
+    "setup_calls": 2,
+    "stop": "completed",
+    "terminal": "completed"
+  },
+  {
+    "anchors": 5,
+    "blocked": null,
+    "calls": 10,
+    "case": "code-06",
+    "cli_requests": 12,
+    "delivered": false,
+    "elapsed": 37952,
+    "exit": 0,
+    "final_verified": false,
+    "first_edit": 2,
+    "first_observation": [
+      0,
+      0
+    ],
+    "first_related": 1,
+    "first_verified": 2,
+    "first_wire": "88e93d7b38b6607bb6661132002ac2a777d53fab1f74d50245fd5eacf6459e2b",
+    "gap": 1,
+    "gap_tokens": 2585,
+    "grades": [
+      {
+        "official": "stale",
+        "verified": false
+      },
+      {
+        "checks": {
+          "identifiers": true,
+          "locations": true,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 6,
+        "supplemental": "passed",
+        "target": 1,
+        "verified": true
+      },
+      {
+        "checks": {
+          "identifiers": false,
+          "locations": true,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 6,
+        "supplemental": "failed",
+        "target": 1,
+        "verified": false
+      },
+      {
+        "checks": {
+          "identifiers": false,
+          "locations": true,
+          "separate": true
+        },
+        "controls": 6,
+        "exit": "exit 0",
+        "official": "passed",
+        "required": 6,
+        "supplemental": "failed",
+        "target": 1,
+        "verified": false
+      }
+    ],
+    "image": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "inputs": 53402,
+    "located": 1,
+    "model": "deepseek-flash",
+    "no_new_matches": 1,
+    "observations": 1,
+    "ordinal": 4,
+    "outputs": 2474,
+    "receipts": 10,
+    "requests": 11,
+    "setup_calls": 2,
+    "stop": "completed",
+    "terminal": "completed"
+  }
+]

@@ -1,0 +1,122 @@
+{
+  "commit": "3cc698234627cec6d2722e88f96c4c572f3595e4",
+  "build": "cargo build --offline --locked --release -p agent-cli --bin agent-general",
+  "source_sha256": "b17a2c42fa4b460c1a41678dff45b9b3d45ef00bf379bc1a0a0d7ec211231c42",
+  "cargo_lock": "cf3c23402c6c4f0189353c8b251599806b14a3fc32d5e6be4994a93df3e72d5e",
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "runner_os": "27.2.0",
+  "sampling": "provider defaults, no seed",
+  "behavior": "single bash tool, no extra skills, CLI -p --json",
+  "model": "deepseek-flash",
+  "thinking": "enabled",
+  "reasoning_effort": "medium",
+  "builds": {
+    "baseline": "8a48d8ef98f007fdb6d0945b572de82c956b0e6f1985e0986f07ae807ea76776",
+    "before": "2287acaca47fc0726ec9157a61910087a56a1f0ae82cabd2c656648bc8b85d2a",
+    "thin": "5aad4b30331a85d84d0c949c9cd1b5e4ed417db8d76ac663be3627e3690cb550",
+    "receipts": "b9a5a0a8e87a4b0087a4e797ae46a850bb1328e545e92df514fde3cfa119483b",
+    "combined": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c",
+    "repeat": "3e584efb7c7da34ec3fd2aa0d52c89432e8fe0416481a4d10f2ad004fa88047c"
+  },
+  "limits": {
+    "runs": 10,
+    "requests": 24,
+    "seconds": 240,
+    "input": 192000,
+    "output": 12283
+  },
+  "probes": {
+    "count": 36,
+    "input": 32000,
+    "output": 4096,
+    "models": [
+      "deepseek-flash",
+      "gpt-6.2-sol"
+    ],
+    "execute": false
+  },
+  "total": {
+    "input": 3072000,
+    "output": 271000
+  },
+  "prefixes": {
+    "code-06": "28de815180d3fd9eafecdbf49677d58c0b75a363157cc7453bf0da9e14b77261",
+    "code-11": "b0ff0960bc490586928fc79bb7d2446572a2e161f00c62c51906fc4349b17522",
+    "code-12": "5b45cd4e31ac610d1ddf42f1efbb1c51dd7bebb25aa6c4bf4356d0f1d6e8a51f",
+    "code-17": "a783d6975ec01673c9d4736c30369e6ded6d7481902015b2bf86a1df5867802b"
+  },
+  "mock_requests": {
+    "code-11": {
+      "flash_full": "b30d3b7baa71b57a036817b10102a4c80be61759a0dba9c61681c484a0435339",
+      "flash_status": "8d528adab5e3d8aa664aaf833cbff32a55924d4d394850894deeab2aa392e2ae",
+      "sol_full": "ab7f9778fe7e8cbbe00c6851278d62b26fcde61c0c37080f7505ae5d97a739b1"
+    },
+    "code-06": {
+      "flash_status": "fa5b525047366d64dbdbac68497aacfb82aaee19cc292cc10b5318c8aaf63dcf",
+      "sol_full": "336d8691f2bb1443b71cc176166c8f15ceadb86cb89a7ab140e694797caf4a16",
+      "flash_full": "8a039f268ae6aba3d2ab3d7313921f5be9c3163fd2f9487f9aa444dc86435dbe"
+    },
+    "code-12": {
+      "sol_full": "31026a41cb53334bec52bb66a6d0db4b6b965ecdb6043df3fdd7f554941fb3f5",
+      "flash_full": "a9d49a4dfe3ee3020708dd26364a62266bdd3b44f5a3ea5afa331582562b3c9f",
+      "flash_status": "9079ae71c88d7dc165f42219f9df1462f4131a8ce51fef772a6720d1b2d0f9e9"
+    },
+    "code-17": {
+      "flash_full": "0fd0162475d85796210fb63b24b722b20497c8f971bc7e8134941b5555c788b1",
+      "flash_status": "f5d197dfb22157c04eece0929cc82f4296e82d4aee69bb6e64fe59540a42bcaa",
+      "sol_full": "8723236631dfae914c08e072bc51790e1f508bf9696c5359682e1665fb8bed10"
+    }
+  },
+  "inputs": {
+    "code-02.tgz": "160415366a032d5701056064cbdfc5f5b59c2321fbff973dc4f012418e855fb9",
+    "code-07.tgz": "359cbab386cded2741bf6e9e51a059962fc0c4e74074f1e9005eb29455b54879",
+    "code-13.tgz": "27704b4b7dbfa16b5c4dcd066b38b6ba50a29f76e266c126866b55faaa157808",
+    "code-19.tgz": "7e7de26b2ec2bbb9e4824ce46a0afc4a038b408561ee451453bf5e43a3b91616",
+    "alabaster-0.7.12-py2.py3-none-any.whl": "446438bdcca0e05bd45ea2de1668c1d9b032e1a9154c2c259092d77031ddd359",
+    "atomicwrites-1.4.0-py2.py3-none-any.whl": "6d1784dea7c0c8d4a5172b6c620f40b6e4cbfdf96d783691f2e1302a7b88e197",
+    "importlib_metadata-4.13.0-py3-none-any.whl": "8a8a81bcf996e74fee46f0d16bd3eaa382a7eb20fd82445c3ad11f4090334116",
+    "mock-4.0.3-py3-none-any.whl": "122fcb64ee37cfad5b3f48d7a7d51875d7031aaf3d8be7c42e2bee25044eee62",
+    "more_itertools-8.14.0-py3-none-any.whl": "1bc4f91ee5b1b31ac7ceacc17c09befe6a40a503907baf9c839c229b5095cfd2",
+    "pluggy-0.13.1-py2.py3-none-any.whl": "966c145cd83c96502c3c3868f50408687b38434af77734af1e9ca461a4081d2d",
+    "sphinxcontrib_applehelp-1.0.2-py2.py3-none-any.whl": "806111e5e962be97c29ec4c1e7fe277bfd19e9652fb1a4392105b43e01af885a",
+    "sphinxcontrib_devhelp-1.0.2-py2.py3-none-any.whl": "8165223f9a335cc1af7ffe1ed31d2871f325254c0423bc0c4c7cd1c1e4734a2e",
+    "sphinxcontrib_htmlhelp-1.0.3-py2.py3-none-any.whl": "3c0bc24a2c41e340ac37c85ced6dafc879ab485c095b1d65d2461ac2f7cca86f",
+    "sphinxcontrib_jsmath-1.0.1-py2.py3-none-any.whl": "2ec2eaebfb78f3f2078e73666b1415417a116cc848b72e5172e596c871103178",
+    "sphinxcontrib_qthelp-1.0.3-py2.py3-none-any.whl": "bd9fc24bcb748a8d51fd4ecaade681350aa63009a347a8c14e637895444dfab6",
+    "sphinxcontrib_serializinghtml-1.1.5-py2.py3-none-any.whl": "352a9a00ae864471d3a7ead8d7d79f5fc0b57e8b3f95e9867eb9eb28999b92fd",
+    "wcwidth-0.2.13-py2.py3-none-any.whl": "3da69048e4540d84af32131829ff948f1e022c1c6bdb8d6102117aac784f6859",
+    "zipp-3.15.0-py3-none-any.whl": "48904fc76a60e542af151aded95726c1a5c34ed43ab4134b597665c86d7ad556"
+  },
+  "meter_sha256": {
+    "approved.json": "a5c7f91b1851b5df8cfdf1cf650abf772032522623521a93edf39db3ef228ab2",
+    "probe-lock.json": "48c9cb0ff9b183e8995542a522086a98272c9351ee5b140c900e975e6126a209",
+    "transport-lock.json": "0d4a92b2de24e0a31d72adfc7cf754bfaa288d4f4808bb73710041504dec58ab",
+    "run_public.py": "c370512167aa66bc1bf4f5422c1f13ca3c0d32eba3e3f527f700a1322e812e51",
+    "research.py": "5cabac8d81289f58ec9cf73cd69ff7d20cad7d267fb5727fc6d0668e69855b67",
+    "diagnostics.py": "e752e7d41ad0e64db04530dc7de80c0d37bebe1ba362f1c9f68f6a4fb9ffc314",
+    "expand.py": "a632d2eb539b7628ce65e3daaa2df516cb9d3dfdcd1a92b644f653b855e78552",
+    "pin.py": "f089f9c1f330ffb916bf4d130238730ec4f02319642dc77c02ea075ed13e4c10",
+    "frozen.py": "3c8d17cf45c7c2026bed2398b70ea1ae4b07bc6eabed740b541a3c70a30e6924",
+    "probe_native.py": "d7db35cbe80b778c389d36542a3b8a8b4783b4c048fdb816b22ae2135d4a5f86",
+    "remaining_sol.py": "5c1d175ba9db6a799550117e607d2abfbe49b97031e4713eef5121d096290342",
+    "calibration.py": "8d87cf8072473ba25630e54a0e721efdc1403b4f6e895879d6601fde6aad29c5",
+    "slice_check.py": "ed8cad5ab3d3c9a08ca682e670e084cdb3adb66cd66e8b0ab7d6f2ce84a22105",
+    "verify_slices.py": "b3f257fdfbf5944f984387c649406217c42c0ee21a5d3992a907f7b88a4710df",
+    "evaluator/relay.py": "4b394817a128d6f9563154647a286bbd50d48b2baea471ffacd8914d2f93d829",
+    "evaluator/isolation.py": "90e16397479a0d430796246a451c98022aa00257cd31884ca239a35cd3ec8da5",
+    "target/agent-next/five/five.py": "71803e8a1fec60746db3fc6f7645e1faadbe5e3019a67296110c4e4598fcaa80"
+  },
+  "sha256": {
+    "tasks.csv": "dd1899aba3fd1da06992134b65907e52afbaa7700d48c72272a2271a794c571b",
+    "runs.csv": "86a879425ffd7b60b9fe49c4805c09dbedc1b0891a66288ad057ecf663b6768d",
+    "steps.csv": "76bd4a44dc4c58c875a27c00efe1da4963d4e6dbfff8b00397fbba756b893bad",
+    "calls.csv": "ff071f4ea6c852f67a28acfbbaf43857edc90d15f344434c5120296495ab3a44",
+    "probes.csv": "c77088d245f5b043e49098b71fa553a5e68d36d8a9a2ece30378f5d94278e0a3",
+    "calibration.csv": "424b580de88a41fcc801d25b0588e555459811c9516ed102d47b9665bcbbaff9",
+    "slices.csv": "b11700ad2d9b0d308f19a93a6cde32161296d1a0c33d338d635d302fdcaa5ee7",
+    "view_checks.py": "00d36bf79920040f46b543d50e996d4632efe8ceaf77118c4b755085335af1af",
+    "template.json": "a331f50a3b8ce430a3e40f027264beb1d2a188671b3ad61437d29ffdde6775d6",
+    "nodes.py": "6b15c6ef047bc75aac005f603268cc1b0725975c9128b32bbbae92d9d56b108b",
+    "signals.py": "b88385ca776cdd0fddcf63b51197eeddb0dd47f2840f0865ffc9f0b24167ee73"
+  }
+}

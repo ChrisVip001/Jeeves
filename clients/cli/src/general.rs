@@ -1805,24 +1805,27 @@ async fn headless(
     } else {
         committed_events(move |event| emitter(event))
     };
-    let result = host.send_message(session_id, task, emitter).await;
+    let result = host
+        .send_message_report(session_id, task, Vec::new(), emitter)
+        .await;
     match result {
-        Ok(turn) => {
+        Ok((turn, error)) => {
             if json {
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "type": "result",
-                        "sessionId": turn.session.meta.id,
-                        "shell": turn.session.meta.shell,
-                        "status": turn.status,
-                        "evidence": turn.evidence,
-                        "answer": turn.answer,
-                        "modelCalls": turn.model_calls,
-                        "inputTokens": turn.input_tokens,
-                        "outputTokens": turn.output_tokens,
-                    })
-                );
+                let mut result = serde_json::json!({
+                    "type": "result",
+                    "sessionId": turn.session.meta.id,
+                    "shell": turn.session.meta.shell,
+                    "status": turn.status,
+                    "evidence": turn.evidence,
+                    "answer": turn.answer,
+                    "modelCalls": turn.model_calls,
+                    "inputTokens": turn.input_tokens,
+                    "outputTokens": turn.output_tokens,
+                });
+                if let Some(error) = error {
+                    result["error"] = error.into();
+                }
+                println!("{result}");
             }
             Ok(if matches!(turn.status.as_str(), "completed" | "no_text") {
                 0
@@ -1892,13 +1895,11 @@ async fn run() -> Result<i32, String> {
                     return Err("usage: agent-general evidence ID | verify ID 'COMMAND'".into());
                 }
                 let id = find_session(&host.list_sessions().await?, &args[1])?.id;
-                let changes = host.evidence(&id).await?;
                 if !check {
-                    println!("{changes}");
+                    println!("{}", host.evidence(&id).await?);
                     return Ok(0);
                 }
-                let revision = changes["revision"].as_str().ok_or("No checkable turn.")?;
-                let result = host.verify(&id, revision, &args[2]).await?;
+                let result = host.verify_latest(&id, &args[2]).await?;
                 println!("{result}");
                 Ok(i32::from(result["verification"] != "passed"))
             }
