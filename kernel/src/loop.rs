@@ -1,6 +1,6 @@
 use super::{Call, Dispatch, Environment, Exchange, Model, Observation, Request, Usage};
 use crate::state::{AgentState, Phase};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Ready,
@@ -63,13 +63,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
         }
     }
     pub fn status(&self) -> Status {
-        match self.state.phase {
-            Phase::Ready => Status::Ready,
-            Phase::Waiting(_) => Status::Waiting,
-            Phase::Answered(_) => Status::Answered,
-            Phase::Cancelled => Status::Cancelled,
-            Phase::NoText => Status::NoText,
-        }
+        self.state.status()
     }
     pub fn answer(&self) -> Option<&str> {
         match &self.state.phase {
@@ -106,7 +100,16 @@ impl<M: Model, E: Environment> Agent<M, E> {
         self.status()
     }
     pub async fn run(&mut self) -> Result<Status, Error<M::Error>> {
+        self.run_until(|| false).await
+    }
+
+    /// Check between decisions even if dispatch and inference are immediately
+    /// ready in the same poll. A pending group still requires reconciliation.
+    pub async fn run_until(&mut self, stop: impl Fn() -> bool) -> Result<Status, Error<M::Error>> {
         while self.status() == Status::Ready {
+            if stop() {
+                return Ok(self.cancel());
+            }
             self.step().await?;
         }
         Ok(self.status())
@@ -119,8 +122,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
         let Some(input) = self.model.take_input() else {
             return false;
         };
-        self.state.input(input);
-        true
+        self.state.append_input(input)
     }
     /// One complete model decision. Hosts can stop or checkpoint between steps.
     pub async fn step(&mut self) -> Result<Status, Error<M::Error>> {
@@ -162,13 +164,11 @@ impl<M: Model, E: Environment> Agent<M, E> {
             return Ok(self.status());
         }
         let action = action.as_ref().ok_or(Error::InvalidCall)?;
-        let mut ids = HashSet::new();
+        if !Call::well_formed(&reply.calls) {
+            return Err(Error::InvalidCall);
+        }
         for call in &reply.calls {
-            if call.name != action.name
-                || call.id.trim().is_empty()
-                || (reply.calls.len() > 1 && !ids.insert(&call.id))
-                || !call.arguments.is_object()
-            {
+            if call.name != action.name {
                 return Err(Error::InvalidCall);
             }
             if !env.accepts(&call.arguments) {
@@ -221,7 +221,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
             return Err(Error::InvalidResults);
         }
         // A single call and ordered batches need no index or second result buffer.
-        let observations = if calls.iter().zip(&results).all(|(c, r)| c.id == r.id) {
+        let observations = if Call::paired(calls, &results) {
             results
         } else {
             let mut by_id: HashMap<_, _> = results.into_iter().map(|r| (r.id, r.output)).collect();

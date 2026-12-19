@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::general::GeneralEvent;
+use crate::general::{GeneralEvent, Interrupt, Journal};
 use crate::general_hooks::{self, Hooks};
+use agent_general::CommandOutcome;
 
 #[derive(Clone)]
 pub struct EventSink(Arc<dyn Fn(GeneralEvent) + Send + Sync>);
@@ -21,8 +22,10 @@ impl EventSink {
     }
 }
 
-#[derive(Clone)]
 pub struct GeneralEnv {
+    pub(crate) journal: Journal,
+    pub(crate) journal_error: Option<String>,
+    interrupt: Arc<Interrupt>,
     cwd: PathBuf,
     events: EventSink,
     outputs: PathBuf,
@@ -47,8 +50,47 @@ fn parse_call(args: &Value) -> Option<(&str, Duration)> {
 }
 
 impl GeneralEnv {
-    pub fn new(cwd: PathBuf, events: EventSink, outputs: PathBuf) -> Self {
+    /// The model-visible receipt keeps its existing format. Only the exact
+    /// successful log header is a recovery marker. A failed command, an
+    /// unlogged hook addition or a lost log must keep its entire preview.
+    pub(crate) fn recoverable(outputs: &std::path::Path, receipt: &str) -> bool {
+        static HEADER: std::sync::LazyLock<String> =
+            std::sync::LazyLock::new(|| format!("{}\nfull log: ", CommandOutcome::Exit(0)));
+        let Some((name, content)) = receipt
+            .strip_prefix(HEADER.as_str())
+            .and_then(|s| s.split_once('\n'))
+        else {
+            return false;
+        };
+        if content.contains("\n[post_bash] ") {
+            return false;
+        }
+        let path = std::path::Path::new(name);
+        let Some(file) = path.file_name() else {
+            return false;
+        };
+        if !path.parent().is_some_and(|parent| {
+            parent == outputs || parent == std::path::Path::new("$JEEVES_OUTPUTS")
+        }) {
+            return false;
+        }
+        outputs
+            .join(file)
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+    }
+
+    pub fn new(
+        cwd: PathBuf,
+        events: EventSink,
+        outputs: PathBuf,
+        journal: Journal,
+        interrupt: Arc<Interrupt>,
+    ) -> Self {
         Self {
+            journal,
+            interrupt,
+            journal_error: None,
             cwd,
             events,
             outputs,
@@ -68,7 +110,7 @@ impl GeneralEnv {
         id: &str,
         command: &str,
         timeout: Duration,
-    ) -> io::Result<(String, String)> {
+    ) -> io::Result<(CommandOutcome, String)> {
         std::fs::create_dir_all(&self.outputs)?;
         let file = tempfile::Builder::new()
             .prefix("cmd-")
@@ -106,9 +148,10 @@ impl GeneralEnv {
         emit("stdout", &[]);
         emit("stderr", &[]);
         let status = match exit {
-            Ok(exit) => format!("exit {}", exit.code().unwrap_or(-1)),
+            // Preserve the existing bash wire value for signal termination.
+            Ok(exit) => CommandOutcome::Exit(exit.code().unwrap_or(-1).into()),
             Err(e) if e.kind() == io::ErrorKind::TimedOut => {
-                format!("timed out after {}s", timeout.as_secs())
+                CommandOutcome::TimedOut(timeout.as_secs())
             }
             Err(e) => return Err(e),
         };
@@ -136,19 +179,19 @@ impl GeneralEnv {
         };
         let mut preview = agent_digital::preview_output(&text, &reference);
         if preview == text
-            && status.len() + 1 + text.chars().count() > agent_context::OLD_OUTPUT_LIMIT
+            && status.to_string().len() + 1 + text.chars().count() > agent_context::OLD_OUTPUT_LIMIT
         {
             preview = format!("full log: {}\n{preview}", reference.display());
         }
         Ok((status, preview))
     }
 
-    async fn run_call(&mut self, call: &Call) -> Option<Observation> {
-        let (command, timeout) = parse_call(&call.arguments)?;
-        self.events.emit(GeneralEvent::ToolStart {
-            id: call.id.clone(),
-            command: command.to_owned(),
-        });
+    async fn run_call(
+        &self,
+        id: &str,
+        command: &str,
+        timeout: Duration,
+    ) -> io::Result<(CommandOutcome, String)> {
         if !self.hooks.pre_bash.trim().is_empty() {
             let event = general_hooks::event(
                 "pre_bash",
@@ -167,40 +210,17 @@ impl GeneralEnv {
                 } else {
                     format!("Blocked by pre_bash hook: {}", reason.trim())
                 };
-                self.events.emit(GeneralEvent::ToolEnd {
-                    id: call.id.clone(),
-                    ok: false,
-                    status: "blocked by hook".to_owned(),
-                    output: output.clone(),
-                });
-                return Some(Observation {
-                    id: call.id.clone(),
-                    output,
-                });
+                return Ok((CommandOutcome::Blocked, output));
             }
         }
-        let (status, mut visible) = match self.execute(&call.id, command, timeout).await {
-            Ok(result) => result,
-            Err(e) => {
-                // A failed pipe or log write does not tell us which effects
-                // already happened. Keep the pending group for human review.
-                self.events.emit(GeneralEvent::ToolEnd {
-                    id: call.id.clone(),
-                    ok: false,
-                    status: "unconfirmed".into(),
-                    output: format!("Command or output recording failed: {e}"),
-                });
-                return None;
-            }
-        };
-        let ok = status == "exit 0";
+        let (outcome, mut visible) = self.execute(id, command, timeout).await?;
         if !self.hooks.post_bash.trim().is_empty() {
             let event = general_hooks::event(
                 "post_bash",
                 json!({
                     "command": command,
-                    "status": status,
-                    "ok": ok,
+                    "status": outcome.to_string(),
+                    "ok": outcome.succeeded(),
                     "output": visible,
                     "cwd": self.cwd.to_string_lossy()
                 }),
@@ -212,16 +232,56 @@ impl GeneralEnv {
                 visible.push_str(&format!("\n[post_bash] {}", hook_output.trim()));
             }
         }
-        let observation = format!("{status}\n{visible}");
+        Ok((outcome, visible))
+    }
+
+    // Publish the intent before starting hooks or a process. A cancelled
+    // future or failed log write must never yield a successful observation.
+    async fn recorded_call(&mut self, call: &Call) -> Option<Observation> {
+        let (command, timeout) = parse_call(&call.arguments)?;
+        if let Err(error) = self.journal.begin(&call.id, command) {
+            self.journal_error = Some(error.to_string());
+            return None;
+        }
+        self.events.emit(GeneralEvent::ToolStart {
+            id: call.id.clone(),
+            command: command.into(),
+        });
+        // ToolStart listeners may synchronously request cancellation.
+        if self.interrupt.fired() {
+            return None;
+        }
+        let (outcome, visible) = match self.run_call(&call.id, command, timeout).await {
+            Ok(result) => result,
+            Err(error) => {
+                self.events.emit(GeneralEvent::ToolEnd {
+                    id: call.id.clone(),
+                    ok: false,
+                    status: "unconfirmed".into(),
+                    output: format!("Command or output recording failed: {error}"),
+                });
+                return None;
+            }
+        };
+        let status = outcome.to_string();
+        let output = if outcome == CommandOutcome::Blocked {
+            visible.clone()
+        } else {
+            format!("{status}\n{visible}")
+        };
+        if let Err(error) = self.journal.observed(&call.id, &output, outcome) {
+            self.journal_error = Some(error.to_string());
+            return None;
+        }
         self.events.emit(GeneralEvent::ToolEnd {
             id: call.id.clone(),
-            ok,
-            status: status.clone(),
+            ok: outcome.succeeded(),
+            status,
             output: visible,
         });
         Some(Observation {
             id: call.id.clone(),
-            output: observation,
+            output,
         })
     }
 }
@@ -270,7 +330,14 @@ impl Environment for GeneralEnv {
         }
         let mut results = Vec::with_capacity(calls.len());
         for call in calls {
-            let Some(receipt) = self.run_call(call).await else {
+            if self.interrupt.fired() {
+                return if results.is_empty() {
+                    Dispatch::Cancelled
+                } else {
+                    Dispatch::Pending
+                };
+            }
+            let Some(receipt) = self.recorded_call(call).await else {
                 return Dispatch::Pending;
             };
             results.push(receipt);
@@ -288,6 +355,8 @@ mod tests {
             root.to_owned(),
             EventSink::new(Arc::new(|_| {})),
             root.join("outputs"),
+            Journal::new(root.join("session.json"), 0, "test"),
+            Arc::default(),
         )
     }
     #[tokio::test]
@@ -309,6 +378,40 @@ mod tests {
         assert_eq!(fs::read(root.join("outputs")).unwrap(), b"occupied");
     }
 
+    #[test]
+    fn only_existing_success_logs_back_a_projected_receipt() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join("cmd-one.log");
+        let text = format!(
+            "{}\nfull log: {}\ntext",
+            CommandOutcome::Exit(0),
+            path.display()
+        );
+        assert!(!GeneralEnv::recoverable(root, &text));
+        fs::write(&path, "text").unwrap();
+        assert!(GeneralEnv::recoverable(root, &text));
+        let portable = text.replace(&root.display().to_string(), "$JEEVES_OUTPUTS");
+        assert!(GeneralEnv::recoverable(root, &portable));
+        assert!(!GeneralEnv::recoverable(
+            root,
+            &portable.replace("exit 0", "exit 1")
+        ));
+        assert!(!GeneralEnv::recoverable(
+            root,
+            &format!("{text}\n[post_bash] extra")
+        ));
+        assert!(!GeneralEnv::recoverable(
+            root,
+            &portable.replace("$JEEVES_OUTPUTS", "..")
+        ));
+        std::os::unix::fs::symlink(&path, root.join("link")).unwrap();
+        assert!(!GeneralEnv::recoverable(
+            root,
+            &portable.replace("cmd-one.log", "link")
+        ));
+    }
+
     #[tokio::test]
     async fn native_shell_bounded_preview_retains_unique_full_logs() {
         let dir = tempfile::tempdir().unwrap();
@@ -322,7 +425,7 @@ mod tests {
                 .execute("same-id", &script, Duration::from_secs(10))
                 .await
                 .unwrap();
-            assert_eq!(status, "exit 0");
+            assert_eq!(status, CommandOutcome::Exit(0));
             assert!(preview.len() < 25_000);
             assert!(preview.ends_with(content));
             let path = PathBuf::from(
@@ -372,7 +475,7 @@ mod tests {
         .await
         .expect("reader remained open")
         .unwrap();
-        assert!(status.contains("timed out"));
+        assert!(matches!(status, CommandOutcome::TimedOut(_)));
         let task = env.execute(
             "t",
             "(sleep 0.5; touch leaked2) & wait",

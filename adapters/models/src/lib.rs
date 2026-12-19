@@ -2,6 +2,8 @@
 mod anthropic;
 mod chat;
 mod gpt;
+mod history;
+pub use history::{set_call_argument, set_reply_text};
 pub(crate) mod stream;
 use agent_kernel::{Call, Exchange, Model, Reply, Request, Usage};
 use futures_util::StreamExt;

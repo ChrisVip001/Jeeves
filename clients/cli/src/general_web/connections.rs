@@ -252,6 +252,40 @@ pub(super) fn advanced_view(host: &GeneralHost) -> Value {
     })
 }
 
+pub(super) fn compaction_setting(
+    value: &Value,
+) -> Result<Option<agent_local::CompactionConfig>, String> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    let compaction: agent_local::CompactionConfig = serde_json::from_value(value.clone()).map_err(
+        |_| "compaction must be an object with enabled/threshold_tokens/reserve_tokens.",
+    )?;
+    let invalid_base = compaction.reserve_tokens > 10_000_000
+        || compaction.keep_recent_tokens > 100_000_000
+        || compaction
+            .threshold_tokens
+            .is_some_and(|threshold| threshold == 0 || threshold > 100_000_000);
+    let invalid_overrides = compaction.model_overrides.iter().any(|(key, value)| {
+        key.split_once('/')
+            .is_none_or(|(provider, model)| provider.trim().is_empty() || model.trim().is_empty())
+            || key.len() > 200
+            || value
+                .reserve_tokens
+                .is_some_and(|amount| amount > 10_000_000)
+            || value
+                .keep_recent_tokens
+                .is_some_and(|amount| amount > 100_000_000)
+            || value
+                .threshold_tokens
+                .is_some_and(|threshold| threshold == 0 || threshold > 100_000_000)
+    });
+    if invalid_base || invalid_overrides {
+        return Err("Invalid compaction token budget.".to_owned());
+    }
+    Ok(Some(compaction))
+}
+
 pub(super) fn apply_advanced(host: &GeneralHost, body: &Value) -> Result<Value, String> {
     let values = body["values"]
         .as_object()
@@ -384,38 +418,7 @@ pub(super) fn apply_advanced(host: &GeneralHost, body: &Value) -> Result<Value, 
                     next.context_window = Some(window);
                 }
             }
-            "compaction" => {
-                if value.is_null() {
-                    next.compaction = None;
-                } else {
-                    let compaction: agent_local::CompactionConfig =
-                        serde_json::from_value(value.clone())
-                            .map_err(|_| "compaction must be an object with enabled/threshold_tokens/reserve_tokens.")?;
-                    let invalid_base = compaction.reserve_tokens > 10_000_000
-                        || compaction.keep_recent_tokens > 100_000_000
-                        || compaction
-                            .threshold_tokens
-                            .is_some_and(|threshold| threshold == 0 || threshold > 100_000_000);
-                    let invalid_overrides =
-                        compaction.model_overrides.iter().any(|(key, value)| {
-                            !key.contains('/')
-                                || key.len() > 200
-                                || value
-                                    .reserve_tokens
-                                    .is_some_and(|amount| amount > 10_000_000)
-                                || value
-                                    .keep_recent_tokens
-                                    .is_some_and(|amount| amount > 100_000_000)
-                                || value.threshold_tokens.is_some_and(|threshold| {
-                                    threshold == 0 || threshold > 100_000_000
-                                })
-                        });
-                    if invalid_base || invalid_overrides {
-                        return Err("Invalid compaction token budget.".to_owned());
-                    }
-                    next.compaction = Some(compaction);
-                }
-            }
+            "compaction" => next.compaction = compaction_setting(value)?,
             "gateway" => {
                 if value.is_null() {
                     next.gateway = None;

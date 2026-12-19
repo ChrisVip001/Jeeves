@@ -1666,20 +1666,38 @@ async fn route(
             }
         }),
         ("POST", ["api", "sessions", id, "suggestion"]) => body_or_error!(request, |body| {
-            if body["cancel"].as_bool() == Some(true) {
-                ok(json!({"suggestions": []}))
+            let turn = body["turn"].as_str();
+            let result = if body["cancel"].as_bool() == Some(true) {
+                host.dismiss_suggestion(id, turn).await
             } else {
-                let turn = body["turn"].as_str();
-                match host.suggestion(id, turn).await {
-                    Ok(result) => ok(result),
-                    Err(error) => bad(error),
-                }
+                host.suggestion(id, turn).await
+            };
+            match result {
+                Ok(result) => ok(result),
+                Err(error) => bad(error),
             }
         }),
         ("POST", ["api", "sessions", id, "config"]) => body_or_error!(request, |body| {
             let key = body["key"].as_str().unwrap_or("");
             let value = body.get("value").cloned().unwrap_or(Value::Null);
+            if key == "next_question" {
+                let Some(enabled) = value.as_bool() else {
+                    return Some(bad("expected a boolean setting"));
+                };
+                return Some(match host.set_next_question(id, enabled).await {
+                    Ok(()) => ok(json!({"state": ui_state(host, id).await.unwrap_or(Value::Null)})),
+                    Err(error) => bad(error),
+                });
+            }
+            let mut compaction = None;
             let validation = match key {
+                "compaction" => match compaction_setting(&value) {
+                    Ok(setting) => {
+                        compaction = setting;
+                        Ok(())
+                    }
+                    Err(error) => return Some(bad(error)),
+                },
                 "model" => match value.as_str().filter(|value| !value.trim().is_empty()) {
                     Some(_) => Ok(()),
                     None => Err("model must be a nonempty string"),
@@ -1702,6 +1720,7 @@ async fn route(
                     let key = key.to_owned();
                     match host
                         .update_session_config(id, move |config| match key.as_str() {
+                            "compaction" => config.compaction = compaction,
                             "model" => {
                                 if let Some(model) = snapshot.as_str() {
                                     config.model = model.trim().to_owned();

@@ -19,7 +19,8 @@ const model = http.createServer(async (req, res) => {
   for await (const chunk of req) body += chunk;
   requests.push(JSON.parse(body));
   if (holdReply) await holdReply;
-  const text = command ? "我会更新状态文件并读回内容。" : "已完成本轮操作。" +
+  const text = !requests.at(-1).tools?.length ? '["检查改动"]'
+    : command ? "我会更新状态文件并读回内容。" : "已完成本轮操作。" +
     (requests.length === 2 ? "\n\n$x=1" + "+1".repeat(80) + "$" : "");
   const output = [{ type: "message", role: "assistant", content: [{ type: "output_text", text }] }];
   if (command) {
@@ -379,6 +380,42 @@ async function check(browser, configured) {
       assert.match(terminal.message, /disabled for isolated/);
       console.log("PASS isolated UI selection, shell access, reload and terminal refusal");
     }
+    const baseline = requests.length;
+    await find("#new").click();
+    await send("关闭自动建议时只应发送这条消息");
+    await find("#log").getByText("已完成本轮操作。", {exact: true}).first().waitFor();
+    await idle();
+    assert.equal(requests.length, baseline + 1);
+    const settings = find("dialog.settings");
+    await find("#settings").click();
+    await settings.locator("nav [data-tab=context]").click();
+    const panel = settings.locator(".pane[data-tab=context]");
+    await panel.locator(".switch").click();
+    await panel.locator("input[type=number]").first().fill("9000");
+    await panel.locator(".settings-actions .ink").click();
+    await panel.getByText(/9000 tokens/).waitFor();
+    await settings.locator("nav [data-tab=defaults]").click();
+    const toggle = settings.locator(".suggestion-setting .switch");
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute("aria-checked"), "false");
+    await toggle.click();
+    await page.keyboard.press("Escape");
+    assert.equal(await toggle.getAttribute("aria-checked"), "false");
+    await toggle.click();
+    await find("dialog[open]:not(.settings) .btn.ink").click();
+    await settings.locator('.suggestion-setting [aria-checked="true"]').waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(requests.length, baseline + 1, "enabling must not submit past turns");
+    await send("现在可以显示建议");
+    await find("#next-question").waitFor();
+    assert.equal(await find("#next-question-text").textContent(), "检查改动");
+    assert.equal(requests.length, baseline + 3);
+    await page.reload();
+    await find("#next-question").waitFor();
+    await input.press("Tab");
+    assert.equal(await input.inputValue(), "检查改动");
+    assert.equal(requests.length, baseline + 3, "a reload or accepted draft never submits another request");
+    console.log("PASS saved context threshold, explicit opt-in, cached suggestion and draft-only acceptance");
   } catch (error) {
     await shot("failure");
     console.error("Page errors", errors, "Requests", requests.length, (await find("body").innerText()).slice(-520));

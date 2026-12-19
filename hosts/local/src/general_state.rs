@@ -17,7 +17,9 @@ pub struct Settings {
     pub notify: String,
     #[serde(default = "default_true")]
     pub progress_updates: bool,
-    #[serde(default = "default_true")]
+    // Older files wrote next_question=true on unrelated saves. A fresh
+    // explicit opt-in is required before a new conversation can incur cost.
+    #[serde(default, rename = "next_question_opt_in")]
     pub next_question: bool,
 }
 
@@ -41,7 +43,7 @@ impl Default for Settings {
             show_thinking: default_thinking(),
             notify: default_notify(),
             progress_updates: true,
-            next_question: true,
+            next_question: false,
         }
     }
 }
@@ -127,7 +129,7 @@ pub fn save_setting(
             }
             "progress_updates" | "next_question" => {
                 let boolean = match value {
-                    None => true,
+                    None => key == "progress_updates",
                     Some(v) => v.as_bool().ok_or("expected a boolean setting")?,
                 };
                 if key == "progress_updates" {

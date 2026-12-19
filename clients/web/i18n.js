@@ -492,13 +492,13 @@
     "Next question": "下一问建议", "Enable next-question suggestions?": "开启下一问建议？",
     "Enable suggestions": "开启建议", "Next-question suggestions saved": "下一问建议设置已保存",
     "Apply next-question suggestions to": "下一问建议应用于", "Suggested next message": "下一条消息建议",
-    ["A suggested next message after a reply. Tab or → accepts; nothing is sent automatically. Off by default."]:
-      "回复后显示一条下一问建议。按 Tab、→ 或点击采用，不会自动发送。默认关闭。",
+    ["Suggest a message after the next reply. Tab or → accepts it as a draft. Off by default."]:
+      "从下一次回复开始显示建议。按 Tab、→ 或点击即可填入草稿，不会自动发送。默认关闭。",
     ["This may increase your costs. Each suggestion sends recent conversation text to this conversation's "
-      + "model in a separate request, not included in its cost counter. Cancelling cannot undo tokens already "
+      + "model in a separate request counted in session usage. Cancelling cannot undo tokens already "
       + "billed. Suggestions never send themselves."]:
       "这可能会增加您的费用。每条建议会通过独立请求，将近期对话文字发给当前会话所用的模型，"
-      + "不计入会话内的费用统计。取消无法撤销已计费的 tokens。建议绝不会自动发送。",
+      + "用量计入本次会话。取消无法撤销已经产生的费用。建议不会自动发送。",
     ["Restart the local service to use next-question suggestions. Reloading the window only refreshes "
       + "the interface."]: "重启本地服务后即可使用下一问建议，仅重新加载窗口不会更新后端服务。",
     ["Restart the local service to use next-question suggestions. Reloading the window only refreshes "

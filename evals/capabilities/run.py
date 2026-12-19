@@ -5,7 +5,7 @@ Covers the current capability paths:
   skills  - catalogs expose descriptions and locations within the trusted scope;
   mcp     - model discovers and calls MCP tools through `agent-general mcp ...`;
   memory  - session recall/isolation, compaction retention and context editing;
-  harness - history visibility, overflow, five artifact types and a lost final reply.
+  harness - context, optional calls, interrupted receipts, five artifact types and a lost reply.
 
 Default mode is deterministic and offline: a local fake Responses API server
 records every model request and emits scripted streaming replies/tool calls, a
@@ -1072,6 +1072,242 @@ for line in sys.stdin:
             time.monotonic() - started,
         )
 
+    def task_window_settings(self):
+        started = time.monotonic()
+        checks, counts = {}, {}
+        for name, compaction, expected in (
+            ("off", {"enabled": False}, 0),
+            ("auto", {"enabled": True}, 0),
+            ("override", {"enabled": True, "threshold_tokens": 90000,
+                          "model_overrides": {"openai-responses/gpt-eval": {"threshold_tokens": 1}}}, 2),
+        ):
+            home = self.new_home("config-" + name)
+            cwd = self.new_project("config-" + name)
+            path = home / "general/config.json"
+            path.write_text(json.dumps({**json.loads(path.read_text()), "context_window": 8192,
+                                        "compaction": compaction}))
+            self.provider.reset(lambda body: {"text": "OK"})
+            sid = None
+            for index in range(3):
+                args = ["--resume", sid] if sid else []
+                run = self.run_cli(home, cwd, [*args, "-p", f"short {index}", "--json"])
+                result = self.result_event(run["stdout"]) or {}
+                sid = result.get("sessionId")
+                if not sid or run["exit"] or result.get("answer") != "OK":
+                    break
+            kinds = [bool(b.get("tools")) for b in self.provider.snapshot()]
+            counts[name] = {"answers": kinds.count(True), "summaries": kinds.count(False)}
+            checks[name] = bool(sid) and result.get("answer") == "OK" and kinds == (
+                [True, False, True, False, True] if expected else [True] * 3)
+        self.record("window_settings", "Resolve the small window and model-specific trigger once",
+                    checks, counts, time.monotonic() - started)
+
+    def task_summary_requests(self):
+        started = time.monotonic()
+        home = self.new_home("projection-first")
+        cwd = self.new_project("projection-first")
+        path = home / "general/config.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()),
+                                    "compaction": {"enabled": True, "threshold_tokens": 2500}}))
+        (cwd / "data").write_text("a" * 6000 + "CENTER" + "b" * 6000)
+
+        def answer(body):
+            if not body.get("tools"):
+                return {"text": "unexpected summary"}
+            receipts = tool_outputs(body)
+            if not receipts:
+                return {"calls": ["cat data"]}
+            return {"calls": ["printf latest"]} if len(receipts) == 1 else {"text": "Done"}
+
+        self.provider.reset(answer)
+        first = self.run_cli(home, cwd, ["-p", "Read", "--json"])
+        sid = self.result_event(first["stdout"])["sessionId"]
+        resumed = self.run_cli(home, cwd, ["--resume", sid, "-p", "Continue", "--json"])
+        trace = self.provider.snapshot()
+        receipts = [tool_outputs(b) for b in trace]
+        checks = {"no_summary": resumed["exit"] == 0 and len(trace) == 4 and all(b.get("tools") for b in trace),
+                  "fold_older_only": [len(group) for group in receipts] == [0, 1, 2, 2] and "CENTER" in receipts[1][0]
+                  and len(receipts[2]) == 2 and "CENTER" not in receipts[2][0]
+                  and "full log: " in receipts[2][0] and receipts[2][-1] == "exit 0\nlatest"
+                  and receipts[2] == receipts[3]}
+
+        # A refused proactive summary followed by a true context limit must
+        # not request the same unchanged summary for a second time.
+        home = self.new_home("summary-once")
+        path = home / "general/config.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()),
+                                    "compaction": {"enabled": True, "threshold_tokens": 1}}))
+        self.provider.reset(lambda body: {"text": "OK"})
+        first = self.run_cli(home, cwd, ["-p", "Start", "--json"])
+        sid = self.result_event(first["stdout"])["sessionId"]
+        self.provider.reset(lambda body: {"overflow": True} if body.get("tools") else {"reject": True})
+        resumed = self.run_cli(home, cwd, ["--resume", sid, "-p", "Continue", "--json"])
+        attempts = [bool(b.get("tools")) for b in self.provider.snapshot()]
+        checks["no_repeat"] = resumed["exit"] != 0 and attempts == [False, True]
+        self.record("summary_requests", "Project first and never repeat a rejected summary in the same turn",
+                    checks, {"projected_requests": len(trace), "refusal_requests": len(attempts)},
+                    time.monotonic() - started)
+
+    def task_interrupted_evidence(self):
+        started = time.monotonic()
+        home = self.new_home("receipts")
+        cwd = self.new_project("receipts")
+        interrupted = self.root / "receipt-copy"
+
+        def reply(body):
+            if not tool_outputs(body):
+                return {"calls": ["exit 7", "printf ok"]}
+            # Simulate termination after durable receipts, before the final reply.
+            shutil.copytree(home, interrupted)
+            return {"text": "OK"}
+
+        self.provider.reset(reply)
+        run = self.run_cli(home, cwd, ["-p", "Run both", "--json"])
+        sid = (self.result_event(run["stdout"]) or {}).get("sessionId", "")
+
+        def evidence(root):
+            read = self.run_cli(root, cwd, ["evidence", sid])
+            return json.loads(read["stdout"]).get("evidence", {}) if read["exit"] == 0 else {}
+
+        settled, copy = evidence(home), evidence(interrupted)
+        resumed = self.run_cli(interrupted, cwd, ["--resume", sid, "-p", "continue", "--json"])
+        requests = self.provider.snapshot()
+        self.record("interrupted_evidence", "Keep command outcomes across interruption", {
+            "ordered": len(requests) == 2 and tool_outputs(requests[1]) == ["exit 7\n", "exit 0\nok"],
+            "settled": settled.get("commands") == 2 and settled.get("failed") == 1,
+            "interrupted": copy.get("commands") == 2 and copy.get("failed") == 1,
+            "unknown": copy.get("verification") == "unknown" and copy.get("response") == "interrupted",
+            "no_replay": resumed["exit"] != 0 and len(requests) == 2,
+        }, {}, time.monotonic() - started)
+
+    def task_optional_requests(self):
+        started = time.monotonic()
+        home = self.new_home("optional")
+        cwd = self.new_project("optional")
+        # Old settings files wrote true even if nobody had opted in.
+        (home / "general/settings.json").write_text(json.dumps({"next_question": True}))
+        sending, release = threading.Event(), threading.Event()
+
+        def answer(body):
+            if body.get("tools"):
+                return {"text": "Done"}
+            if "fourth" in request_text(body):
+                sending.set()
+                release.wait(timeout=10)
+            return {"text": '["Review the changes"]'}
+
+        self.provider.reset(answer)
+        first = self.run_cli(home, cwd, ["-p", "first", "--json"])
+        sid = (self.result_event(first["stdout"]) or {}).get("sessionId", "")
+        path = "/api/sessions/" + sid
+        web, port, token = self.start_web(home, cwd)
+
+        def state():
+            return self.http_json(port, token, "GET", path)[1]["state"]
+
+        def configure(key, value):
+            return self.http_json(port, token, "POST", path + "/config", {"key": key, "value": value})
+
+        def suggest(turn, cancel=False):
+            return self.http_json(port, token, "POST", path + "/suggestion", {"turn": turn, "cancel": cancel})
+
+        initial = state()
+        checks = {"off": not initial["next_question"] and initial["suggestion_turn"] is None}
+        suggest("unrelated")
+        checks["no_implicit_request"] = len(self.provider.snapshot()) == 1
+        override = {"threshold_tokens": 9000, "reserve_tokens": 1100, "keep_recent_tokens": 500}
+        raw = {"enabled": True, "model_overrides": {"openai-responses/gpt-eval": override}}
+        checks["config"] = configure("compaction", raw)[0] == 200
+        checks["invalid"] = configure("compaction", {"bogus": 1})[0] == 400
+        checks["resolved"] = state().get("effective_compaction") == {"enabled": True, **override}
+        checks["opt_in"] = configure("next_question", True)[0] == 200 and state()["suggestion_turn"] is None
+        self.run_cli(home, cwd, ["--resume", sid, "-p", "second", "--json"])
+        current = state()
+        turn = current["suggestion_turn"]
+        checks["completed_only"] = current["next_question"] and bool(turn) and len(self.provider.snapshot()) == 2
+        if turn:
+            code, ready = suggest(turn)
+            self.stop_web(web)
+            web, port, token = self.start_web(home, cwd)
+            checks["cached"] = code == 200 and ready.get("turn") == turn and ready.get("status") == "ready" \
+                and ready.get("text") == "Review the changes" and suggest(turn)[1] == ready
+            self.run_cli(home, cwd, ["--resume", sid, "-p", "third", "--json"])
+            latest = state()["suggestion_turn"]
+            suggest(turn)
+            suggest(latest, cancel=True)
+            suggest(latest)
+            checks["stale_cancel"] = latest and latest != turn and len(self.provider.snapshot()) == 4
+            self.run_cli(home, cwd, ["--resume", sid, "-p", "fourth", "--json"])
+            offer = state()["suggestion_turn"]
+            replies = []
+            inflight = threading.Thread(target=lambda: replies.append(suggest(offer)))
+            inflight.start()
+            try:
+                checks["started"] = sending.wait(timeout=5)
+                checks["concurrent"] = suggest(offer)[1].get("status") == "skipped"
+                checks["disabled"] = configure("next_question", False)[0] == 200 and not state()["next_question"]
+            finally:
+                release.set()
+                inflight.join(timeout=10)
+            checks["no_stale_reply"] = bool(replies) and replies[0][1].get("status") == "skipped"
+            suggest(offer)
+            requests = self.provider.snapshot()
+            checks["once_per_offer"] = [bool(b.get("tools")) for b in requests] == [
+                True, True, False, True, True, False] and turn not in json.dumps(requests[2])
+            totals = self.http_json(port, token, "GET", path + "/context")[1]["usage_details"]
+            checks["metered"] = totals["suggestions"]["calls"] == 2 and totals["inference"]["calls"] == 4
+        self.stop_web(web)
+        self.record("optional_requests", "Opt in, match the turn and never bill a refresh twice",
+                    checks, {"requests": len(self.provider.snapshot())}, time.monotonic() - started)
+
+    def task_context_integrity(self):
+        started = time.monotonic()
+        home = self.new_home("context-integrity")
+        cwd = self.new_project("context-integrity")
+        self.provider.reset(lambda body: (
+            {"text": "Summary"} if not body.get("tools") else
+            {"text": "Done"} if tool_outputs(body) else {"calls": ["printf first", "printf second"]}))
+        run = self.run_cli(home, cwd, ["-p", "Start", "--json"])
+        sid = self.result_event(run["stdout"])["sessionId"]
+        path = "/api/sessions/" + sid
+        web, port, token = self.start_web(home, cwd)
+
+        def context(payload=None):
+            return self.http_json(port, token, "POST" if payload else "GET",
+                                  path + ("/context" if payload else "/context?raw=1"), payload)
+
+        initial = context()[1]["raw_state"]
+        invalid = json.loads(json.dumps(initial))
+        invalid["history"][0]["observations"].reverse()
+        checks = {"bad_pair": context({"action": "replace_state", "state": invalid})[0] == 400,
+                  "bad_index": context({"action": "drop", "indices": [0, 999]})[0] == 400,
+                  "unchanged": context()[1]["raw_state"] == initial}
+        checks["edit"] = context({"action": "edit", "kind": "call", "index": 0, "call_index": 1,
+                                  "text": "printf corrected"})[0] == 200
+        edited = context()[1]["raw_state"]["history"][0]
+        calls = edited["reply"]["calls"]
+        native = [x for x in edited["reply"]["state"] if x.get("type") == "function_call"]
+        checks["paired"] = [c["id"] for c in calls] == [o["id"] for o in edited["observations"]]
+        checks["native"] = json.loads(native[1]["arguments"]) == calls[1]["arguments"] \
+            and calls[1]["arguments"]["command"] == "printf corrected"
+        # The recent exchange fits as a whole. Its result must not be clipped
+        # to the shorter preview used when sending older groups to the summarizer.
+        recent = "exit 7\n" + "甲" * 3100 + "KEEP_LAST_ERROR"
+        checks["edit_result"] = context({"action": "edit", "kind": "result", "index": 0,
+                                         "obs_index": 1, "text": recent})[0] == 200
+        checks["local_shell"] = self.http_json(port, token, "POST", path + "/shell",
+                                               {"command": "printf PRIVATE_ONLY", "share": False})[0] == 200
+        checks["compact"] = context({"action": "compact"})[0] == 200
+        summary_request = request_text(self.provider.snapshot()[-1])
+        prompt = context()[1]["raw_prompt"]
+        checks["recent_verbatim"] = recent in prompt and recent not in summary_request
+        checks["no_resurrection"] = "printf corrected" in prompt and all(
+            excluded not in summary_request + prompt for excluded in ["PRIVATE_ONLY", "printf second"])
+        checks["one_summary"] = [bool(b.get("tools")) for b in self.provider.snapshot()] == [True, True, False]
+        self.stop_web(web)
+        self.record("context_integrity", "Preserve pairings and summarize only current model-visible context",
+                    checks, {}, time.monotonic() - started)
+
     def task_window(self, mode: str):
         started = time.monotonic()
         home = self.new_home("window-" + mode)
@@ -1212,6 +1448,11 @@ for line in sys.stdin:
         if suite in ("all", "harness"):
             for mode in ("room", "pressure", "overflow"):
                 self.task_window(mode)
+            self.task_window_settings()
+            self.task_summary_requests()
+            self.task_interrupted_evidence()
+            self.task_optional_requests()
+            self.task_context_integrity()
             self.task_deliveries()
             self.task_missing_reply()
         if suite in ("all", "skills"):

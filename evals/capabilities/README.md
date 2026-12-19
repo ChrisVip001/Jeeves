@@ -6,13 +6,18 @@
 
 ## What it measures
 
-Sixteen deterministic tasks check real request contents, command results, independent verification and persistence. The local provider scripts the decisions. Evaluate model judgment separately.
+Twenty-one deterministic tasks check real request contents, command results, independent verification and persistence. The local provider scripts the decisions. Evaluate model judgment separately.
 
 | Task | What is checked |
 |---|---|
 | `window_room` | Keep the middle of the second long receipt in request nine when there is room |
 | `window_pressure` | Under pressure, shorten earlier receipts, recover the hidden line through the log and check persisted history and receipt counts |
 | `window_overflow` | Reject a request, inspect the smaller retry and count executions to detect duplicate effects |
+| `window_settings` | Compare off, automatic and per-model thresholds in an 8,192-token window |
+| `summary_requests` | Prefer a recoverable projection and avoid duplicate summaries after rejection |
+| `interrupted_evidence` | Copy an unfinished session after both receipts. Restart with consistent failure counts and refuse replay |
+| `optional_requests` | Check Web settings, turn-scoped opt-in, reloads and cancellation. Plain replies incur no suggestion request |
+| `context_integrity` | Reject invalid pairs and indices. Check native edits and exclude local commands and replaced content from summaries |
 | `deliver_code`, `deliver_data`, `deliver_research`, `deliver_document`, `deliver_files` | Compare all project files with expected artifacts, restart the CLI, check a revision explicitly and confirm that a later edit invalidates the result |
 | `missing_reply` | Reject the request after an edit. A separate check can pass on restart while the original reply stays failed. The write must run once |
 | `skills_injection_scope` | In project A, only the global skill appears before trust. After `agent-general trust .`, both skill summaries appear and their tails stay out. Project B still sees only the global skill |

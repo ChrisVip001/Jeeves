@@ -164,7 +164,11 @@ npm --prefix clients/desktop run bundle:cli
 
 General 只向模型提供 `bash`。一次回复可包含多条命令，宿主按序执行。每条命令默认超时 120 秒。[宿主](../hosts/local/src/general_env.rs)接受 1 到 86,400 秒的 `timeout_s`，保留日志并对大段输出返回预览。窗口充足时，[请求视图](../context/src/lib.rs)保留这些回执。接近上限时，较早且带完整日志引用的长成功回执可缩为首尾各 800 字符。保留最近一组、错误和调用配对。向 DeepSeek 发送带工具的请求时，保留助手的原生推理状态。
 
-可以通过应用查看或编辑上下文，也可以用 `/context` 在 `$EDITOR` 中编辑。`/compact` 调用模型总结较早的历史，保留近期记录。当下一次输入接近模型窗口上限时，也可能触发自动压缩。高级设置包括 `compaction.enabled`、`threshold_tokens`、`keep_recent_tokens`，以及按 `provider/model` 配置的 `model_overrides`。
+通过应用或 `/context` 查看、编辑当前上下文。`/compact` 会发起一次摘要请求，保留近期的整组调用和回执。摘要取自当前模型可见的内容。仅保存在展示记录里的 `!!` 命令和已删除的条目不会因此回到请求中。
+
+“设置 → 上下文”中的自动压缩默认关闭。关闭时仍可手动压缩，模型明确拒绝超长输入后也可以恢复。开启后，`compaction.model_overrides` 按实际路由的 `provider/model` 覆盖全局 `threshold_tokens`、`reserve_tokens`、`keep_recent_tokens`。实际预留最多为窗口的一半。阈值留空使用剩余空间，超过剩余空间时按剩余空间计算。例如窗口为 8,192、配置预留 16,384 时，实际预留和默认触发点均为 4,096。
+
+“设置 → 通用 → 下一问建议”默认关闭。升级前自动保存的开关不会触发新请求。开启后从下一次完成的回复开始，在输入框空闲时可以用一条单独的模型请求生成建议。刷新和重启复用同一轮的结果。按 Tab 或 → 只填入草稿。取消可以隐藏建议，已产生的用量仍计入会话。
 
 用 `agent-general usage` 单独查看 General 用量。`agent-general stats --days 7 --by-model` 还会读取用户主目录下已有的本地 Codex 和 Claude Code 日志。对话、压缩和建议分项计算，重试和用量缺失是其中的子集。新复制的会话和分支从零开始计量。费用和上下文占比均为估算，需要核算成本时请对照服务商账单。
 

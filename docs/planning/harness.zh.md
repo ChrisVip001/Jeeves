@@ -76,36 +76,32 @@
 
 ## 薄 Harness 复审
 
-**2026-12-19，以下为复审结果和待实施项。** 保留现有 13 个工作区包。优先在原有模块里消除额外决策和重复状态。暂不增加顶层 `harness/`、新 crate 或监督模型。内核可以接收可复用的状态操作，宿主继续负责文件、进程、授权和故障恢复。
+**2026-12-19 · 已完成四阶段改造，验收使用本机模拟服务。** 保留 13 个工作区包。General 继续只声明一个 `bash`，同一回复可以包含多个调用。模型决定读取、修改、验证和作答的时机。宿主管理授权、进程和恢复。实现没有引入监督模型或新的顶层 Harness 包。
 
-### 离线复现
+### 复现与验收
 
-使用当前候选版的 `agent-general`、[本地模拟服务](../../evals/capabilities/run.py)和临时会话。下表记录 CLI 或本地 Web 实际发出的请求。现有 9 个 Harness 场景全部通过，以下是另外检查的边界。没有调用真实厂商，这些现象也不能直接解释之前六题的耗时。
+改造前在 `e507c9a9` 上复现了以下问题。原来的 9 项 Harness 场景没有覆盖这些边界。[离线套件](../../evals/capabilities/run.py)增加了 5 项，用真实 CLI、本机 Web 服务、临时目录和脚本化回复检查请求内容、执行次数和磁盘记录。
 
-| 检查 | 实际观察 | 应补的回归条件 |
+| 场景 | 复审时观察 | 现在的检查 |
 |---|---|---|
-| 短对话 | 连续三次发送短文本，后两次用 `--resume`。默认配置 3 次请求。仅设窗口 8,192，主动压缩仍关闭，出现 3 次问答和 2 次摘要 | 三条短消息应只有 3 次请求。显式压缩与真实溢出分别测试 |
-| 按模型配置 | 开启主动压缩，全局阈值 90,000，给 `openai-responses/gpt-eval` 指定阈值 1，未触发摘要。把 1 设在全局则触发两次 | 同一个有效配置应同时用于触发判断、请求视图和设置展示 |
-| 中断后的失败数 | 同一回复依次执行 `exit 7`、`printf ok`。两条回执落盘后、最终回答前复制临时会话。原会话显示 1 次失败，副本显示 0 次。副本验证状态为未知，恢复被阻止且未发新请求 | 两边都显示 2 条命令、1 次失败。继续阻止未核实的重放 |
-| 后续建议 | 完成一轮后，本地 Web 状态为 `next_question=true`、`suggestion_turn=null`。手动调用建议接口多发 1 次请求，返回 `suggestions` 数组。[客户端](../../clients/web/suggestions.js)要求轮次、状态及单条文本 | 普通回答不附带建议调用。显式启用时，接口和客户端必须使用同一轮次与结果格式 |
+| `window_settings` | 窗口为 8,192 时，关闭主动压缩仍多发两次摘要。模型专属阈值被忽略 | 三轮短消息，关闭与自动阈值两组均为 3 次问答、0 次摘要。只把该模型的阈值设为 1，得到 3 次问答、2 次摘要 |
+| `summary_requests` | 请求视图和主动摘要使用不同判断 | 较早的长成功输出可从完整日志恢复时，先缩短请求视图，保留最近一组。主动摘要失败后遇到窗口拒绝，同一轮不重复申请相同摘要 |
+| `interrupted_evidence` | 依次运行 `exit 7`、`printf ok`，收到回执后中断，重启少记 1 次失败 | 原会话和中断副本均为 2 条命令、1 次失败。原会话只需 2 次模型请求。副本的验证结果未知，禁止自动重放 |
+| `context_integrity` | 从展示记录重建摘要可能重新带入本地命令和被编辑掉的内容 | 拒绝错配回执及部分无效的删除请求。只编辑第二条调用时保留原生配对。摘要和保留的近期内容都排除 `!!` 命令及旧值 |
+| `optional_requests` | 后端默认开关为真但没有轮次。手动请求只返回数组，页面得不到对应轮次的建议 | 默认关闭，旧版自动写入的真值需要重新选择。开启后仅对之后完成的回复生成轮次标识。过期、取消、刷新和重启不重复请求，计量归入建议 |
 
-### 调整顺序
+### 实施顺序与职责
 
-1. **P0，统一上下文判断。** [宿主配置](../../hosts/local/src/general.rs)的 `compaction_budget` 没有读取按模型设置的阈值。`needs_compaction` 直接减去默认预留 16,384，小窗口下触发点降为零。[请求入口](../../hosts/local/src/general/turn.rs)却将预留限制为半个窗口。让 [context](../../context/src/lib.rs) 接收一份已解析的窗口配置，统一判断实际压力。正常路径保留原生历史，优先生成可恢复的请求视图。摘要单独计量，保留显式操作和真正溢出时的恢复。无需调整外部评测上限。
-2. **P0，统一命令回执。** [执行环境](../../hosts/local/src/general_env.rs)知道命令结果，[日志](../../hosts/local/src/general/recovery.rs)只将收到结果标为 `observed`，[交付统计](../../hosts/local/src/general/evidence.rs)又按显示文字判断失败。用一份有类型的结果分别表达是否收到回执和命令是否成功。日志、显示、统计和可折叠标记从同一结果生成。旧记录缺信息时标为未知。保持模型可见的文本及原有会话可读。
-3. **P1，收回重复的状态操作。** [内核](../../kernel/src/loop.rs)能整组执行。[General](../../hosts/local/src/general/recovery.rs)逐条记命令日志，[运行时](../../runtime/src/recovery.rs)还要核对租约、授权和环境版本。这是不同执行路径。先由 [AgentState](../../kernel/src/state.rs) 提供历史长度、等待状态和追加输入等受检操作，逐步去掉宿主直接读写 `history`、`phase` 的做法。再提取确实重复的单条回执校验。保留批量下发、取消、中断和恢复各自的约束。
-4. **P2，整理文件与可选功能。** [general.rs](../../hosts/local/src/general.rs) 共 3,046 行（含测试），同时管理模型配置、账号、队列、工作区和上下文。保留现有公开导出，按下表随问题修复逐步迁移。将[建议接口](../../clients/cli/src/general_web.rs)与主执行路径分开验证。
+1. **P0 · 窗口判断。** [配置](../../hosts/local/src/general/config.rs)按最终路由的 `provider/model` 解析覆盖项。[上下文](../../context/src/lib.rs)统一计算预留、输入空间和主动阈值。始终保留最新一组、失败输出和缺失日志的预览。显式摘要和真实溢出恢复均可用。
+2. **P0 · 命令结果。** [执行环境](../../hosts/local/src/general_env.rs)产生结构化结果。[日志](../../hosts/local/src/general/recovery.rs)按顺序持久化意图和匹配的回执，只有读取旧记录时才从既有输出头恢复结果。无法判断时保留未知。[General 产品](../../agents/general/src/delivery.rs)分别计算回复、失败、未确认和验证状态。[宿主](../../hosts/local/src/general/evidence.rs)核对工作区版本。
+3. **P1 · 通用状态。** [AgentState](../../kernel/src/state.rs)提供追加输入、受检编辑、整组删除和检查点前缀恢复。[执行循环](../../kernel/src/loop.rs)负责组内配对和决策间取消。[持久运行时](../../runtime/src/recovery.rs)在继续执行前核对已完成的前缀，保留租约、授权和环境版本检查。[模型适配器](../../adapters/models/src/history.rs)负责编辑后同步原生回放字段。
+4. **P2 · 宿主与可选请求。** [GeneralHost](../../hosts/local/src/general.rs)保留公开入口。[连接](../../hosts/local/src/general/connections.rs)、[会话与队列](../../hosts/local/src/general/session.rs)、[工作区](../../hosts/local/src/general/workspace.rs)、[上下文](../../hosts/local/src/general/context.rs)、[建议](../../hosts/local/src/general/suggestions.rs)各自维护相关操作。[单轮执行](../../hosts/local/src/general/turn.rs)复用内核循环。建议请求只使用当前可见的对话文字，接受后只填入草稿。
 
-### 文件归属建议
+### 复验边界
 
-| 当前职责 | 建议位置 | 约束 |
-|---|---|---|
-| `general.rs` 中的连接配置、队列和工作区操作 | 配置放到 `general/config.rs`，队列和工作区操作分别归现有 `general/session.rs` 和 `general/workspace.rs` | 保留 `GeneralHost` 入口。账号凭据留在宿主 |
-| `general/recovery.rs` 的 `SessionSlot::drive` | 由 `general/turn.rs` 协调执行，`general/recovery.rs` 记录意图、回执和中断 | 复用内核的调用配对，避免额外循环。写入前先落盘 |
-| `general_env.rs` 的命令结果和 `general/evidence.rs` 的交付统计 | 命令结果归执行环境，交付含义归 `agents/general/src/`，快照核对留在宿主 | 产品不解析命令显示文字。内核不依赖 Bash、Git 或模型厂商 |
-| 分散在宿主中的历史读写、窗口判断 | 状态操作归 `kernel/src/state.rs`，窗口判断归 `context/src/lib.rs` | 旧会话兼容转换只在读取存档时进行。保留原生推理状态和多调用配对 |
+运行 `just check`、`just smoke-native`、`just check-harness` 和 `just check-ui`。完整离线套件有 21 项，其中 Harness 14 项。浏览器回归需要本机 Playwright。升级兼容性另用旧版程序创建临时会话，检查新版续聊、旧检查点分支及旧版回读。
 
-每次只改一条路径。用相同模拟回复比较请求数、调用顺序、失败计数、重启和权限。单条回复包含两次 `bash` 调用时，本轮基线为两次模型请求、两条有序回执。检查独立验收和完整交付时继续沿用上面的评分标准。
+这些结果验证了固定输入下的请求、回执与恢复。前文六道仓库题的真实模型统计仍属于上一个版本。下一轮按相同模型和任务比较干预次数、交互次数、输入与输出 Token、耗时、独立通过和完整交付，另列失败与未报告用量。不要以文件行数或单条离线场景推算真实提效。
 
 ## 后续产品
 

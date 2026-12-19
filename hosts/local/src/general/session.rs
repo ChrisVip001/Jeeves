@@ -48,6 +48,14 @@ impl SessionSlot {
         if path.parent().and_then(Path::file_name) != Some(std::ffi::OsStr::new(&stored.meta.id)) {
             return Err(invalid("session ID does not match its directory"));
         }
+        if stored
+            .state
+            .iter()
+            .chain(stored.checkpoints.iter().filter_map(|cp| cp.state.as_ref()))
+            .any(|s| !s.valid_history())
+        {
+            return Err(invalid("session has unpaired command receipts"));
+        }
         stored.load_images(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
         Ok(Self {
             stored,
@@ -93,6 +101,22 @@ impl SessionSlot {
     }
 }
 
+// Earlier shared checkpoints stored phase and usage but omitted the empty
+// history. Only that on-disk header may omit it, never a live session.
+pub(super) fn checkpoint_state<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<Option<AgentState<Value>>, D::Error> {
+    let Some(mut raw) = Option::<Value>::deserialize(de)? else {
+        return Ok(None);
+    };
+    if let Some(object) = raw.as_object_mut() {
+        object.entry("history").or_insert_with(|| json!([]));
+    }
+    serde_json::from_value(raw)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
 impl StoredSession {
     /// A settled turn only appends exchanges. Share its immutable history
     /// and original attachments until an edit, reset or compaction.
@@ -104,19 +128,10 @@ impl StoredSession {
             user_text: text.to_owned(),
             ..Default::default()
         };
-        if let Some(state) = self.state.as_ref().and_then(Value::as_object)
-            && let Some(history) = state.get("history").and_then(Value::as_array)
-        {
-            cp.history_prefix = Some(history.len());
-            cp.state = Some(Value::Object(
-                state
-                    .iter()
-                    .filter(|(k, _)| k.as_str() != "history")
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .collect(),
-            ));
+        if let Some(state) = &self.state {
+            cp.history_prefix = Some(state.history().len());
+            cp.state = Some(state.without_history());
         } else {
-            cp.state = self.state.clone();
             cp.prompt = self.prompt.clone();
             cp.prompt_images = self.prompt_images.clone();
         }
@@ -135,17 +150,11 @@ impl StoredSession {
                 .find(|c| c.history_prefix.is_none())
                 .map(|c| (&c.state, &c.prompt, &c.prompt_images))
                 .unwrap_or((&self.state, &self.prompt, &self.prompt_images));
-            let history = state
-                .as_ref()
-                .and_then(|s| s["history"].as_array())
-                .and_then(|h| h.get(..len))
-                .ok_or("Checkpoint history is incomplete.")?;
-            let dest = cp
-                .state
-                .as_mut()
-                .and_then(Value::as_object_mut)
-                .ok_or("Invalid checkpoint state.")?;
-            dest.insert("history".into(), Value::Array(history.to_vec()));
+            let source = state.as_ref().ok_or("Checkpoint history is incomplete.")?;
+            let dest = cp.state.as_mut().ok_or("Invalid checkpoint state.")?;
+            if !dest.restore_prefix(source, len) {
+                return Err("Checkpoint history is incomplete.".into());
+            }
             cp.prompt.clone_from(prompt);
             cp.prompt_images.clone_from(images);
         }
@@ -166,6 +175,12 @@ impl StoredSession {
 
     pub(super) fn push_checkpoint(&mut self, cp: TurnCheckpoint) {
         self.next_turn = cp.n + 1;
+        self.suggestion = (self.next_question
+            && cp
+                .evidence
+                .as_ref()
+                .is_some_and(|e| e.response == "completed"))
+        .then(|| suggestions::Suggestion::new(&self.meta.id, cp.n));
         self.checkpoints.push(cp);
         let excess = self.checkpoints.len().saturating_sub(100);
         self.checkpoints.drain(..excess);
@@ -230,6 +245,7 @@ impl GeneralHost {
         let mut stored = StoredSession {
             meta: meta.clone(),
             config: source.config.clone(),
+            next_question: self.settings().next_question,
             checkpoints: source.checkpoints[..end].to_vec(),
             ..Default::default()
         };
@@ -269,6 +285,465 @@ impl GeneralHost {
     }
 }
 
+impl GeneralHost {
+    pub(super) fn session_path(&self, id: &str) -> io::Result<PathBuf> {
+        if id.is_empty()
+            || !id
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        {
+            return Err(invalid("invalid session id"));
+        }
+        Ok(self
+            .inner
+            .general_dir
+            .join("sessions")
+            .join(id)
+            .join("session.json"))
+    }
+
+    pub(super) async fn slot(&self, id: &str) -> Result<Arc<AsyncMutex<SessionSlot>>, String> {
+        let cached = self.inner.sessions.lock().await.get(id).cloned();
+        if let Some(slot) = cached {
+            if let Ok(mut guard) = slot.try_lock() {
+                guard.refresh().map_err(|e| e.to_string())?;
+            }
+            return Ok(slot);
+        }
+        let path = self.session_path(id).map_err(|e| e.to_string())?;
+        let slot = Arc::new(AsyncMutex::new(
+            SessionSlot::load(path).map_err(|e| e.to_string())?,
+        ));
+        let mut sessions = self.inner.sessions.lock().await;
+        Ok(sessions.entry(id.to_owned()).or_insert(slot).clone())
+    }
+
+    pub(super) fn queue_for(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
+        let mut queues = self
+            .inner
+            .queues
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        queues
+            .entry(id.to_owned())
+            .or_insert_with(|| Arc::new(Mutex::new(Vec::new())))
+            .clone()
+    }
+
+    /// Queue a user message for delivery at the kernel model's next decision step.
+    pub fn enqueue_message(&self, id: &str, text: &str) -> bool {
+        let text = text.trim();
+        if text.is_empty() {
+            return false;
+        }
+        self.queue_for(id)
+            .lock()
+            .map(|mut queue| {
+                queue.push(text.to_owned());
+                true
+            })
+            .unwrap_or(false)
+    }
+
+    fn pending_for(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
+        let mut queues = self
+            .inner
+            .pending_queues
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        queues
+            .entry(id.to_owned())
+            .or_insert_with(|| Arc::new(Mutex::new(Vec::new())))
+            .clone()
+    }
+
+    /// Queue a whole follow-up turn for after the running turn finishes.
+    pub fn enqueue_pending(&self, id: &str, text: &str) -> bool {
+        let text = text.trim();
+        if text.is_empty() {
+            return false;
+        }
+        self.pending_for(id)
+            .lock()
+            .map(|mut queue| {
+                queue.push(text.to_owned());
+                true
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn take_pending(&self, id: &str) -> Option<String> {
+        self.pending_for(id).lock().ok().and_then(|mut queue| {
+            if queue.is_empty() {
+                None
+            } else {
+                Some(queue.remove(0))
+            }
+        })
+    }
+
+    pub fn take_queued(&self, id: &str) -> Vec<String> {
+        self.queue_for(id)
+            .lock()
+            .map(|mut queue| queue.drain(..).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn queued_messages(&self, id: &str) -> Vec<String> {
+        let mut items = self.steering_messages(id);
+        if let Ok(pending) = self.pending_for(id).lock() {
+            items.extend(pending.iter().cloned());
+        }
+        items
+    }
+
+    pub fn steering_messages(&self, id: &str) -> Vec<String> {
+        self.queue_for(id)
+            .lock()
+            .map(|queue| queue.clone())
+            .unwrap_or_default()
+    }
+
+    /// An in-flight edit must never fall through to the next unrelated turn.
+    pub fn enqueue_while_busy(&self, id: &str, text: &str, next_turn: bool) -> bool {
+        let Ok(busy) = self.inner.busy.lock() else {
+            return false;
+        };
+        busy.contains(id)
+            && if next_turn {
+                self.enqueue_pending(id, text)
+            } else {
+                self.enqueue_message(id, text)
+            }
+    }
+
+    pub fn pending_messages(&self, id: &str) -> Vec<String> {
+        self.pending_for(id)
+            .lock()
+            .map(|queue| queue.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn is_busy(&self, id: &str) -> bool {
+        self.inner
+            .busy
+            .lock()
+            .map(|busy| busy.contains(id))
+            .unwrap_or(false)
+    }
+
+    pub fn any_busy(&self) -> bool {
+        self.inner
+            .busy
+            .lock()
+            .map(|busy| !busy.is_empty())
+            .unwrap_or(false)
+    }
+
+    /// Remove a queued message by exact text, or the newest queued message
+    /// when *text* is empty, from either queue (steer or pending turn).
+    pub fn unqueue(&self, id: &str, text: &str) -> bool {
+        self.unqueue_message(id, text, true) || self.unqueue_message(id, text, false)
+    }
+
+    pub fn unqueue_message(&self, id: &str, text: &str, next_turn: bool) -> bool {
+        let text = text.trim();
+        let remove = |queue: &mut Vec<String>| -> bool {
+            if text.is_empty() {
+                return queue.pop().is_some();
+            }
+            if let Some(at) = queue.iter().rposition(|item| item.trim() == text) {
+                queue.remove(at);
+                true
+            } else {
+                false
+            }
+        };
+        let queue = if next_turn {
+            self.pending_for(id)
+        } else {
+            self.queue_for(id)
+        };
+        queue
+            .lock()
+            .map(|mut queue| remove(&mut queue))
+            .unwrap_or(false)
+    }
+
+    /// Ask a running turn of *id* to stop. Returns true if a turn was busy.
+    pub fn interrupt(&self, id: &str) -> bool {
+        if !self.is_busy(id) {
+            return false;
+        }
+        let map = self
+            .inner
+            .interrupts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(interrupt) = map.get(id) {
+            interrupt.fire();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub async fn set_flag(
+        &self,
+        id: &str,
+        name: &str,
+        on: bool,
+    ) -> Result<GeneralSessionView, String> {
+        let slot = self.slot(id).await?;
+        let mut guard = slot.lock().await;
+        let _writer = guard.begin_update()?;
+        match name {
+            "pinned" => guard.stored.meta.pinned = on,
+            "archived" => guard.stored.meta.archived = on,
+            _ => return Err("a session can be pinned or archived".to_owned()),
+        }
+        guard.stored.meta.updated_at = now_ms();
+        guard.save().map_err(|error| error.to_string())?;
+        self.inner
+            .store
+            .upsert(&guard.stored.meta)
+            .map_err(|error| error.to_string())?;
+        Ok(guard.stored.view())
+    }
+
+    /// Session details beyond the transcript: queue, busy flag and the
+    /// checkpoint list the web UI uses for per-message rewind/branch.
+    pub async fn session_extras(&self, id: &str) -> Result<Value, String> {
+        let slot = self.slot(id).await?;
+        let guard = slot.lock().await;
+        let checkpoints: Vec<Value> = guard
+            .stored
+            .checkpoints
+            .iter()
+            .map(|checkpoint| {
+                json!({
+                    "n": checkpoint.n,
+                    "transcript_index": checkpoint.transcript_len,
+                    "has_snapshot": checkpoint.snapshot.is_some(),
+                    "has_after": checkpoint.after.is_some(),
+                    "input_tokens": checkpoint.input_tokens,
+                    "output_tokens": checkpoint.output_tokens,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "queued": self.queued_messages(id),
+            "pending": self.pending_messages(id),
+            "busy": self.is_busy(id),
+            "checkpoints": checkpoints,
+            "next_turn": guard.stored.next_turn,
+            "next_question": guard.stored.next_question,
+            "suggestion_turn": guard.stored.suggestion.as_ref().map(|s| &s.turn),
+            "undo_available": guard.stored.undo_after.is_some(),
+            "last_input_tokens": guard.stored.last_input,
+            "last_cached_tokens": guard.stored.last_cached,
+        }))
+    }
+
+    pub async fn rename_session(
+        &self,
+        id: &str,
+        title: &str,
+    ) -> Result<GeneralSessionView, String> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err("title cannot be empty".to_owned());
+        }
+        let slot = self.slot(id).await?;
+        let mut guard = slot.lock().await;
+        let _writer = guard.begin_update()?;
+        guard.stored.meta.title = title.to_owned();
+        guard.stored.meta.updated_at = now_ms();
+        guard.save().map_err(|error| error.to_string())?;
+        self.inner
+            .store
+            .upsert(&guard.stored.meta)
+            .map_err(|error| error.to_string())?;
+        Ok(guard.stored.view())
+    }
+
+    pub async fn list_sessions(&self) -> Result<Vec<SessionMeta>, String> {
+        self.inner.store.list().map_err(|error| error.to_string())
+    }
+
+    pub async fn latest_session_for(&self, cwd: &Path) -> Result<Option<SessionMeta>, String> {
+        let cwd = cwd
+            .canonicalize()
+            .map_err(|error| error.to_string())?
+            .to_string_lossy()
+            .into_owned();
+        let sessions = self.list_sessions().await?;
+        Ok(sessions
+            .into_iter()
+            .filter(|meta| meta.cwd == cwd)
+            .max_by_key(|meta| meta.updated_at))
+    }
+
+    pub async fn session(&self, id: &str) -> Result<GeneralSessionView, String> {
+        let slot = self.slot(id).await?;
+        let guard = slot.lock().await;
+        let mut view = guard.stored.view();
+        view.transcript.extend(guard.interrupted()?);
+        Ok(view)
+    }
+
+    pub async fn delete_session(&self, id: &str) -> Result<(), String> {
+        let slot = self.slot(id).await?;
+        let mut guard = slot.lock().await;
+        let _writer = guard.begin_update()?;
+        let mut sessions = self.inner.sessions.lock().await;
+        let _lock = self.ownership_lock()?;
+        let dir = guard.path.parent().ok_or("invalid session directory")?;
+        let trash = self.inner.general_dir.join("trash");
+        std::fs::create_dir_all(&trash).map_err(|e| e.to_string())?;
+        let target = trash.join(id);
+        if target.try_exists().map_err(|e| e.to_string())? {
+            return Err("A trash entry with this ID already exists.".into());
+        }
+        std::fs::rename(dir, &target).map_err(|e| e.to_string())?;
+        if let Err(error) = self.inner.store.remove(id) {
+            std::fs::rename(target, dir).map_err(|e| format!("{error}; restore failed: {e}"))?;
+            return Err(error.to_string());
+        }
+        sessions.remove(id);
+        Ok(())
+    }
+
+    pub fn trash_list(&self) -> Vec<Value> {
+        let trash = self.inner.general_dir.join("trash");
+        let Ok(entries) = std::fs::read_dir(&trash) else {
+            return Vec::new();
+        };
+        let mut items = Vec::new();
+        for entry in entries.flatten() {
+            let id = entry.file_name().to_string_lossy().into_owned();
+            let meta_path = entry.path().join("session.json");
+            let meta: Option<SessionMeta> = std::fs::read_to_string(&meta_path)
+                .ok()
+                .and_then(|text| serde_json::from_str::<StoredSession>(&text).ok())
+                .map(|stored| stored.meta);
+            items.push(json!({
+                "id": id,
+                "title": meta.as_ref().map(|meta| meta.title.clone()).unwrap_or_default(),
+                "cwd": meta.as_ref().map(|meta| meta.cwd.clone()).unwrap_or_default(),
+                "deleted_at": std::fs::metadata(entry.path())
+                    .and_then(|meta| meta.modified())
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_millis() as u64)
+                    .unwrap_or(0),
+            }));
+        }
+        items.sort_by_key(|item| std::cmp::Reverse(item["deleted_at"].as_u64().unwrap_or(0)));
+        items
+    }
+
+    pub async fn restore_session(&self, id: &str) -> Result<GeneralSessionView, String> {
+        if id.is_empty()
+            || !id
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        {
+            return Err("invalid session id".to_owned());
+        }
+        let mut sessions = self.inner.sessions.lock().await;
+        let _lock = self.ownership_lock()?;
+        let source = self.inner.general_dir.join("trash").join(id);
+        let path = self.session_path(id).map_err(|error| error.to_string())?;
+        let dir = path.parent().ok_or("invalid session path")?;
+        let stored = SessionSlot::load(source.join("session.json"))
+            .map_err(|error| format!("invalid trashed session: {error}"))?
+            .stored;
+        if dir.try_exists().map_err(|e| e.to_string())? {
+            return Err("An active session with this ID already exists.".into());
+        }
+        std::fs::create_dir_all(self.inner.general_dir.join("sessions"))
+            .map_err(|error| error.to_string())?;
+        std::fs::rename(&source, dir).map_err(|error| error.to_string())?;
+        if let Err(error) = self.inner.store.upsert(&stored.meta) {
+            std::fs::rename(dir, &source).map_err(|e| format!("{error}, rollback failed: {e}"))?;
+            return Err(error.to_string());
+        }
+        sessions.remove(id);
+        Ok(stored.view())
+    }
+
+    pub fn empty_trash(&self) -> Result<usize, String> {
+        let _lock = self.ownership_lock()?;
+        let trash = self.inner.general_dir.join("trash");
+        let entries = match std::fs::read_dir(&trash) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut folders = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|e| e.to_string())?;
+            if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+                SessionSlot::load(entry.path().join("session.json")).map_err(|e| e.to_string())?;
+                folders.push(entry.path());
+            }
+        }
+        for folder in &folders {
+            std::fs::remove_dir_all(folder).map_err(|e| e.to_string())?;
+        }
+        Ok(folders.len())
+    }
+
+    /// Simple session search across title, workspace, model and transcript text.
+    pub async fn search_sessions(&self, query: &str) -> Result<Vec<SessionMeta>, String> {
+        let needle = query.trim().to_lowercase();
+        let sessions = self.list_sessions().await?;
+        if needle.is_empty() {
+            return Ok(sessions.into_iter().take(30).collect());
+        }
+        let mut hits = Vec::new();
+        for meta in sessions {
+            let haystack =
+                format!("{} {} {} {}", meta.id, meta.title, meta.cwd, meta.model).to_lowercase();
+            let mut matched = haystack.contains(&needle);
+            if !matched
+                && let Ok(path) = self.session_path(&meta.id)
+                && let Ok(text) = std::fs::read_to_string(path)
+            {
+                matched = text.to_lowercase().contains(&needle);
+            }
+            if matched {
+                hits.push(meta);
+                if hits.len() >= 60 {
+                    break;
+                }
+            }
+        }
+        Ok(hits)
+    }
+
+    /// Delete a session for good (skip the trash): used by `sessions rm`.
+    pub async fn purge_session(&self, id: &str) -> Result<(), String> {
+        let slot = self.slot(id).await?;
+        let mut guard = slot.try_lock().map_err(|_| "Session is busy.")?;
+        let _writer = guard.begin_update()?;
+        let mut sessions = self.inner.sessions.lock().await;
+        let _lock = self.ownership_lock()?;
+        let dir = guard.path.parent().ok_or("invalid session directory")?;
+        self.inner.store.remove(id).map_err(|e| e.to_string())?;
+        if let Err(error) = std::fs::remove_dir_all(dir) {
+            self.inner
+                .store
+                .upsert(&guard.stored.meta)
+                .map_err(|e| e.to_string())?;
+            return Err(error.to_string());
+        }
+        sessions.remove(id);
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,7 +752,9 @@ mod tests {
         let mut session = StoredSession {
             prompt: "original".into(),
             prompt_images: vec!["attachment".into()],
-            state: Some(json!({"history":[],"phase":"Ready","usage":[]})),
+            state: Some(
+                serde_json::from_value(json!({"history":[],"phase":"Ready","usage":[]})).unwrap(),
+            ),
             ..Default::default()
         };
         for i in 0..turns {
@@ -290,8 +767,13 @@ mod tests {
             }
             session.push_checkpoint(cp);
             let text = format!("{i}-{}", "x".repeat(1024));
-            session.state.as_mut().unwrap()["history"].as_array_mut().unwrap().push(
-                json!({"reply":{"text":text,"calls":[],"state":null,"usage":{}},"observations":[]}));
+            assert!(
+                session
+                    .state
+                    .as_mut()
+                    .unwrap()
+                    .append_input(json!({"role":"user","content":text}))
+            );
             session.transcript.push(TranscriptEntry::Assistant { text });
         }
         session
@@ -303,12 +785,21 @@ mod tests {
         let mut stored = sample(10, false);
         let encoded = serde_json::to_vec(&stored).unwrap();
         assert!(encoded.len() * 2 < serde_json::to_vec(&old).unwrap().len());
+        let mut legacy = json!(stored);
+        for cp in legacy["checkpoints"].as_array_mut().unwrap() {
+            cp["state"].as_object_mut().unwrap().remove("history");
+        }
+        let legacy: StoredSession = serde_json::from_value(legacy).unwrap();
         let loaded: StoredSession =
             serde_json::from_slice(&serde_json::to_vec(&old).unwrap()).unwrap();
         for index in 0..10 {
             let a = stored.checkpoint_at(index).unwrap();
             let b = loaded.checkpoint_at(index).unwrap();
-            assert_eq!(a.state, b.state);
+            assert_eq!(json!(a.state), json!(b.state));
+            assert_eq!(
+                json!(legacy.checkpoint_at(index).unwrap().state),
+                json!(b.state)
+            );
             assert_eq!(a.prompt_images, b.prompt_images);
             assert_eq!(a.prompt, b.prompt);
         }
@@ -316,14 +807,16 @@ mod tests {
         stored.state = None;
         stored.prompt_images.clear();
         let restored = stored.checkpoint_at(7).unwrap();
-        assert_eq!(restored.state, old.checkpoints[7].state);
+        assert_eq!(json!(restored.state), json!(old.checkpoints[7].state));
         assert_eq!(restored.prompt_images, old.prompt_images);
         let mut long = sample(500, false);
         assert_eq!(long.checkpoints.len(), 100);
         assert_eq!(
-            long.checkpoint_at(0).unwrap().state.unwrap()["history"]
-                .as_array()
+            long.checkpoint_at(0)
                 .unwrap()
+                .state
+                .unwrap()
+                .history()
                 .len(),
             400
         );
@@ -355,9 +848,8 @@ mod tests {
                 .checkpoint_at(stored.checkpoints.len() - 1)
                 .unwrap()
                 .state
-                .unwrap()["history"]
-                .as_array()
                 .unwrap()
+                .history()
                 .len(),
             turns - 1
         );

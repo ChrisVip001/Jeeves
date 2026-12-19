@@ -1246,8 +1246,11 @@
         recent.setAttribute("aria-label", tr("Keep recent (tokens)", "保留最近（tokens）"));
         const overrides = field(tr("Per-model overrides (JSON)", "按模型覆盖（JSON）"),
           saved.model_overrides ? JSON.stringify(saved.model_overrides, null, 2) : "", "textarea");
-        overrides.input.placeholder = '{ "model-name": { "threshold_tokens": 150000 } }';
+        overrides.input.placeholder = '{ "openai-responses/model-name": { "threshold_tokens": 150000 } }';
         const tuning = el("div", "settings-block");
+        const effective = current && view.state.effective_compaction;
+        if (effective?.enabled) tuning.append(text(tr("Saved threshold for this model", "此模型已生效的触发阈值")
+          + " · " + effective.threshold_tokens + " tokens"));
         tuning.append(el("h3", "", tr("When to summarize", "何时压缩")),
           card(tr("Start at", "触发阈值"), tr("Tokens in context. Empty: the window, less the headroom",
             "上下文中的 tokens。留空：窗口减去预留空间"), unit(threshold, "tokens")),
@@ -1268,18 +1271,17 @@
           if (current) {
             const result = await api(`/api/sessions/${sid}/config`, { key: "compaction", value: next });
             if (view.session === sid) setState(result.state);
-            toast(result.state.busy ? tr("Applies after the current turn", "将在当前轮次结束后生效")
-              : tr("Context settings saved", "上下文设置已保存"));
-          } else {
-            await post("advanced", { values: { compaction: next } });
-            defaults = next;
-            toast(tr("Defaults saved for new conversations", "已保存新会话默认值"));
           }
+          await post("advanced", { values: { compaction: next } });
+          defaults = next;
+          if (active(body)) draw();
+          toast(current ? tr("Context settings saved", "上下文设置已保存")
+            : tr("Defaults saved for new conversations", "已保存新会话默认值"));
         }, "ink");
         body.replaceChildren(
-          card(tr("Summarize automatically", "自动压缩"), tr("Off: the model manages its own context. On: older "
-            + "messages are summarized once the context fills up, and the original is archived.", "关闭：模型自主管理"
-            + "上下文。开启：上下文将满时总结较早消息，并归档原文。"), toggle(enabled, (on) => {
+          card(tr("Summarize automatically", "自动压缩"), tr("Allow a separate summary request before a turn. "
+            + "Manual summaries and recovery after a context limit remain available.", "允许在回合开始前发起额外的摘要请求。"
+            + "关闭后仍可手动压缩，遇到模型窗口溢出时仍可恢复。"), toggle(enabled, (on) => {
             enabled = on; tuning.hidden = !on;
           }, tr("Summarize automatically", "自动压缩"))),
           ...(sid ? [card(tr("Apply to", "应用于"), "", target)] : []),

@@ -1,7 +1,7 @@
 //! Only the active command group and confirmed receipts for this turn need
 //! durable writes between model decisions. Never replay a lost shell response.
 use super::*;
-use agent_kernel::{Dispatch, Environment, Status};
+
 use agent_runtime::Store;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
@@ -10,49 +10,159 @@ use std::io::{BufRead, BufReader, Write};
 struct Progress {
     turn: u64,
     text: String,
-    entries: Vec<TranscriptEntry>,
+    entries: Vec<CommandRecord>,
     #[serde(default)]
     streamed: bool,
 }
 
-const REVIEW: &str = "Shell work was interrupted. Review the recorded commands and workspace before resetting the context or starting a new session. No command was retried.";
+pub(super) const REVIEW: &str = "Shell work was interrupted. Review the recorded commands and workspace before resetting the context or starting a new session. No command was retried.";
+
+// Keep the original tool entry envelope for readers of progress.json[l].
+// Only this storage boundary interprets pre-outcome records.
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename = "tool")]
+struct CommandRecord {
+    id: String,
+    command: String,
+    status: String,
+    output: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    outcome: Option<CommandOutcome>,
+}
+
+impl CommandRecord {
+    fn pending(id: &str, command: &str) -> Self {
+        Self {
+            id: id.into(),
+            command: command.into(),
+            status: "unconfirmed".into(),
+            output: String::new(),
+            outcome: None,
+        }
+    }
+
+    fn outcome(&self) -> CommandOutcome {
+        if self.status != "observed" {
+            return CommandOutcome::Unconfirmed;
+        }
+        self.outcome.unwrap_or_else(|| {
+            let first = self.output.lines().next().unwrap_or_default();
+            if let Some(code) = first.strip_prefix("exit ").and_then(|x| x.parse().ok()) {
+                CommandOutcome::Exit(code)
+            } else if let Some(sec) = first
+                .strip_prefix("timed out after ")
+                .and_then(|x| x.strip_suffix('s'))
+                .and_then(|x| x.parse().ok())
+            {
+                CommandOutcome::TimedOut(sec)
+            } else if first == "Blocked by pre_bash hook."
+                || first.starts_with("Blocked by pre_bash hook: ")
+            {
+                CommandOutcome::Blocked
+            } else if first == "no exit code" {
+                CommandOutcome::NoExitCode
+            } else {
+                CommandOutcome::Unconfirmed
+            }
+        })
+    }
+}
+
+/// Open lazily so a text-only turn does not touch the command log.
+pub(crate) struct Journal {
+    path: PathBuf,
+    turn: u64,
+    text: String,
+    log: Option<Log>,
+    active: Option<String>,
+    pub(crate) outcomes: Vec<CommandOutcome>,
+}
+
+impl Journal {
+    pub(crate) fn new(path: PathBuf, turn: u64, text: &str) -> Self {
+        Self {
+            path,
+            turn,
+            text: text.into(),
+            log: None,
+            active: None,
+            outcomes: Vec::new(),
+        }
+    }
+
+    pub(crate) fn begin(&mut self, id: &str, command: &str) -> io::Result<()> {
+        if id.trim().is_empty() || self.active.is_some() {
+            return Err(invalid(
+                "Cannot start another command without a paired receipt.",
+            ));
+        }
+        let record = CommandRecord::pending(id, command);
+        if let Some(log) = self.log.as_mut() {
+            log.append(record)?;
+        } else {
+            self.log = Some(Log::start(&self.path, self.turn, &self.text, record)?);
+        }
+        self.active = Some(id.to_owned());
+        self.outcomes.push(CommandOutcome::Unconfirmed);
+        Ok(())
+    }
+
+    pub(crate) fn observed(
+        &mut self,
+        id: &str,
+        output: &str,
+        outcome: CommandOutcome,
+    ) -> io::Result<()> {
+        if self.active.as_deref() != Some(id) || outcome == CommandOutcome::Unconfirmed {
+            return Err(invalid("No matching command intent."));
+        }
+        let last = self
+            .outcomes
+            .last_mut()
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        self.log
+            .as_mut()
+            .ok_or(io::ErrorKind::InvalidInput)?
+            .append(CommandRecord {
+                id: id.into(),
+                command: String::new(),
+                status: "observed".into(),
+                output: output.into(),
+                outcome: Some(outcome),
+            })?;
+        *last = outcome;
+        self.active = None;
+        Ok(())
+    }
+}
 
 /// The session writer is held for the entire turn. Publish the first pending
 /// command through Store so older clients and lost-file checks still block.
 /// Subsequent records append once, avoiding a rewrite of every old preview.
-pub(super) struct Journal {
+struct Log {
     file: File,
     path: PathBuf,
     header: session::Stamp,
     length: u64,
 }
 
-impl Journal {
-    pub(super) fn start(
-        slot: &SessionSlot,
-        text: &str,
-        id: &str,
-        command: &str,
-    ) -> io::Result<Self> {
-        let tmp = tempfile::NamedTempFile::new_in(
-            slot.path.parent().ok_or(io::ErrorKind::InvalidInput)?,
-        )?;
-        let path = slot.path.with_file_name("progress.jsonl");
+impl Log {
+    fn start(session: &Path, turn: u64, text: &str, record: CommandRecord) -> io::Result<Self> {
+        let tmp =
+            tempfile::NamedTempFile::new_in(session.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+        let path = session.with_file_name("progress.jsonl");
         let file = tmp.persist(&path)?;
-        slot.progress()?.update(|p| {
+        let progress = session.with_file_name("progress.json");
+        Store::<Progress>::open(&progress)?.update(|p| {
             *p = Progress {
-                turn: slot.stored.next_turn,
-                text: text.to_owned(),
-                entries: vec![pending(id, command)],
+                turn,
+                text: text.into(),
+                entries: vec![record],
                 streamed: true,
             };
             Ok(())
         })?;
-        let header = session::stamp(
-            slot.path
-                .with_file_name("progress.json")
-                .symlink_metadata()?,
-        );
+        let header = session::stamp(progress.symlink_metadata()?);
         Ok(Self {
             file,
             path,
@@ -61,7 +171,7 @@ impl Journal {
         })
     }
 
-    fn append(&mut self, entry: TranscriptEntry) -> io::Result<()> {
+    fn append(&mut self, entry: CommandRecord) -> io::Result<()> {
         // A renamed/unlinked file descriptor still accepts writes. Never
         // authorize another effect if its journal would not survive a restart.
         use std::os::unix::fs::MetadataExt;
@@ -82,50 +192,21 @@ impl Journal {
         self.length += bytes.len() as u64;
         Ok(())
     }
-
-    pub(super) fn observed(&mut self, id: &str, output: &str) -> io::Result<()> {
-        self.append(TranscriptEntry::Tool {
-            id: id.into(),
-            command: String::new(),
-            status: "observed".into(),
-            output: output.into(),
-        })
-    }
 }
 
-fn pending(id: &str, command: &str) -> TranscriptEntry {
-    TranscriptEntry::Tool {
-        id: id.into(),
-        command: command.into(),
-        status: "unconfirmed".into(),
-        output: String::new(),
-    }
-}
-
-fn read_receipts(path: &Path, entries: &mut Vec<TranscriptEntry>) -> io::Result<()> {
+fn read_receipts(path: &Path, entries: &mut Vec<CommandRecord>) -> io::Result<()> {
     if !path.symlink_metadata()?.is_file() {
         return Err(invalid("Invalid command journal."));
     }
     for line in BufReader::new(File::open(path)?).lines() {
-        let row: TranscriptEntry = serde_json::from_str(&line?)?;
-        match (&row, entries.last_mut()) {
-            (
-                TranscriptEntry::Tool { status, .. },
-                Some(TranscriptEntry::Tool { status: last, .. }),
-            ) if status == "unconfirmed" && last == "observed" => entries.push(row),
-            (
-                TranscriptEntry::Tool {
-                    id, status, output, ..
-                },
-                Some(TranscriptEntry::Tool {
-                    id: prior,
-                    status: last,
-                    output: result,
-                    ..
-                }),
-            ) if status == "observed" && last == "unconfirmed" && id == prior => {
-                last.clone_from(status);
-                result.clone_from(output);
+        let row: CommandRecord = serde_json::from_str(&line?)?;
+        let last = entries.last_mut().ok_or(io::ErrorKind::InvalidData)?;
+        match (last.status.as_str(), row.status.as_str()) {
+            ("observed", "unconfirmed") if row.outcome.is_none() => entries.push(row),
+            ("unconfirmed", "observed") if row.id == last.id => {
+                last.status = row.status;
+                last.output = row.output;
+                last.outcome = row.outcome;
             }
             _ => return Err(invalid("Inconsistent command journal.")),
         }
@@ -134,6 +215,10 @@ fn read_receipts(path: &Path, entries: &mut Vec<TranscriptEntry>) -> io::Result<
 }
 
 impl SessionSlot {
+    pub(super) fn journal(&self, text: &str) -> Journal {
+        Journal::new(self.path.clone(), self.stored.next_turn, text)
+    }
+
     fn progress(&self) -> io::Result<Store<Progress>> {
         Store::open(self.path.with_file_name("progress.json"))
     }
@@ -150,26 +235,42 @@ impl SessionSlot {
     }
 
     pub(super) fn interrupted(&self) -> Result<Vec<TranscriptEntry>, String> {
+        self.interrupted_work().map(|(entries, _)| entries)
+    }
+
+    pub(super) fn interrupted_work(
+        &self,
+    ) -> Result<(Vec<TranscriptEntry>, Vec<CommandOutcome>), String> {
         let Some(store) = self.existing_progress().map_err(|e| e.to_string())? else {
-            return Ok(Vec::new());
+            return Ok(Default::default());
         };
         let mut p = store.read().map_err(|e| e.to_string())?;
         if p.turn != self.stored.next_turn || p.entries.is_empty() {
-            return Ok(Vec::new());
+            return Ok(Default::default());
         }
-        if p.streamed
-            && read_receipts(&self.path.with_file_name("progress.jsonl"), &mut p.entries).is_err()
-        {
-            p.entries.push(TranscriptEntry::Error {
+        let damaged = p.streamed
+            && read_receipts(&self.path.with_file_name("progress.jsonl"), &mut p.entries).is_err();
+        let mut entries = vec![TranscriptEntry::User { text: p.text }];
+        let mut outcomes = Vec::with_capacity(p.entries.len());
+        for row in p.entries {
+            let outcome = row.outcome();
+            outcomes.push(outcome);
+            entries.push(TranscriptEntry::Tool {
+                id: row.id,
+                command: row.command,
+                status: outcome.to_string(),
+                output: row.output,
+            });
+        }
+        if damaged {
+            entries.push(TranscriptEntry::Error {
                 message: "Incomplete command journal. Later effects may be unknown.".into(),
             });
         }
-        let mut entries = vec![TranscriptEntry::User { text: p.text }];
-        entries.extend(p.entries);
         entries.push(TranscriptEntry::Error {
             message: REVIEW.into(),
         });
-        Ok(entries)
+        Ok((entries, outcomes))
     }
 
     pub(super) fn ensure_settled(&self) -> Result<(), String> {
@@ -177,7 +278,7 @@ impl SessionSlot {
             .stored
             .state
             .as_ref()
-            .is_some_and(|state| state["phase"].get("Waiting").is_some())
+            .is_some_and(|state| state.status() == agent_kernel::Status::Waiting)
             || !self.interrupted()?.is_empty()
         {
             return Err(REVIEW.into());
@@ -200,85 +301,6 @@ impl SessionSlot {
         }
         Ok(())
     }
-
-    pub(super) async fn drive(
-        &self,
-        agent: &mut Agent<EventModel, GeneralEnv>,
-        interrupt: &Interrupt,
-        text: &str,
-        journal: &mut Option<Journal>,
-    ) -> Result<Result<Status, agent_kernel::Error<ModelError>>, String> {
-        while agent.status() == Status::Ready {
-            agent.collect_input();
-            let decision = tokio::select! {
-                biased;
-                _ = interrupt.wait() => return Ok(Ok(agent.cancel())),
-                result = agent.decide() => result,
-            };
-            if let Err(e) = decision {
-                return Ok(Err(e));
-            }
-            let Some((env, calls)) = agent.pending_group() else {
-                continue;
-            };
-            let mut observations = Vec::with_capacity(calls.len());
-            for call in calls {
-                if interrupt.flag.load(Ordering::SeqCst) && observations.is_empty() {
-                    return Ok(agent.accept(Dispatch::Cancelled));
-                }
-                let command = call.arguments["command"].as_str().unwrap_or_default();
-                let log = match journal {
-                    Some(log) => {
-                        log.append(pending(&call.id, command))
-                            .map_err(|e| e.to_string())?;
-                        log
-                    }
-                    None => journal.insert(
-                        Journal::start(self, text, &call.id, command).map_err(|e| e.to_string())?,
-                    ),
-                };
-                let result = tokio::select! {
-                    biased;
-                    _ = interrupt.wait() => return Ok(Ok(Status::Waiting)),
-                    result = env.dispatch(std::slice::from_ref(call)) => result,
-                };
-                let Dispatch::Complete(mut group) = result else {
-                    return Ok(Ok(Status::Waiting));
-                };
-                if group.len() != 1 || group[0].id != call.id {
-                    return Ok(Ok(Status::Waiting));
-                }
-                let receipt = group.pop().unwrap();
-                log.observed(&receipt.id, &receipt.output)
-                    .map_err(|e| e.to_string())?;
-                observations.push(receipt);
-            }
-            if let Err(e) = agent.accept(Dispatch::Complete(observations)) {
-                return Ok(Err(e));
-            }
-        }
-        Ok(Ok(agent.status()))
-    }
-}
-
-pub(super) fn status(
-    result: Result<Status, agent_kernel::Error<ModelError>>,
-) -> Result<&'static str, String> {
-    match result {
-        Ok(Status::Answered) => Ok("completed"),
-        Ok(Status::NoText) => Ok("no_text"),
-        Ok(Status::Cancelled) => Ok("cancelled"),
-        Ok(Status::Waiting) => Err(REVIEW.into()),
-        Ok(Status::Ready) => Err("unfinished decision".into()),
-        Err(error) => Err(match error {
-            agent_kernel::Error::Model(error) => model_error_text(error),
-            agent_kernel::Error::InvalidInput => "invalid model input".into(),
-            agent_kernel::Error::InvalidCall => "model made an invalid tool call".into(),
-            agent_kernel::Error::EmptyReply => "model returned an empty reply".into(),
-            agent_kernel::Error::InvalidResults => "tool results did not match the call".into(),
-            agent_kernel::Error::NotWaiting => "session state was not waiting".into(),
-        }),
-    }
 }
 
 #[cfg(test)]
@@ -297,12 +319,7 @@ mod tests {
         slot.progress()?.update(|p| {
             p.turn = slot.stored.next_turn;
             p.text = "request".into();
-            p.entries.push(TranscriptEntry::Tool {
-                id: "call".into(),
-                command: "example".into(),
-                status: "unconfirmed".into(),
-                output: String::new(),
-            });
+            p.entries.push(CommandRecord::pending("call", "example"));
             Ok(())
         })?;
         let reopened = SessionSlot::load(path.clone())?;
@@ -326,12 +343,36 @@ mod tests {
     }
 
     #[test]
+    fn only_a_matching_confirmed_receipt_closes_an_intent() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let slot = session(dir.path())?;
+        let mut log = slot.journal("request");
+        log.begin("a", "one")?;
+        assert!(log.begin("b", "two").is_err());
+        assert!(log.observed("b", "", CommandOutcome::Exit(0)).is_err());
+        assert!(log.observed("a", "", CommandOutcome::Unconfirmed).is_err());
+        assert_eq!(log.outcomes, [CommandOutcome::Unconfirmed]);
+        log.observed("a", "exit 7", CommandOutcome::Exit(7))?;
+        assert!(
+            log.observed("a", "exit 0", CommandOutcome::Exit(0))
+                .is_err()
+        );
+        assert_eq!(
+            slot.interrupted_work().unwrap().1,
+            [CommandOutcome::Exit(7)]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_live_writer_refuses_a_replaced_or_truncated_journal() -> io::Result<()> {
         for action in ["replace", "truncate", "header"] {
             let dir = tempfile::tempdir()?;
             let slot = session(dir.path())?;
-            let mut log = Journal::start(&slot, "request", "1", "one")?;
-            log.observed("1", "exit 0")?;
+            let mut log = slot.journal("request");
+            log.begin("1", "one")?;
+            log.observed("1", "exit 0", CommandOutcome::Exit(0))?;
+            let log = log.log.as_mut().unwrap();
             match action {
                 "replace" => {
                     std::fs::rename(&log.path, log.path.with_extension("backup"))?;
@@ -340,7 +381,7 @@ mod tests {
                 "truncate" => log.file.set_len(0)?,
                 _ => std::fs::write(log.path.with_extension("json"), "{")?,
             }
-            assert!(log.append(pending("2", "two")).is_err());
+            assert!(log.append(CommandRecord::pending("2", "two")).is_err());
             assert!(slot.ensure_settled().is_err());
         }
         Ok(())
@@ -350,14 +391,15 @@ mod tests {
     fn journal_recovers_multiple_receipts_and_blocks_on_damage() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let slot = session(dir.path())?;
-        let mut log = Journal::start(&slot, "request", "1", "one")?;
-        log.observed("1", "exit 0\nreceived")?;
-        log.append(pending("2", "two"))?;
+        let mut log = slot.journal("request");
+        log.begin("1", "one")?;
+        log.observed("1", "exit 0\nreceived", CommandOutcome::Exit(0))?;
+        log.begin("2", "two")?;
         drop(log);
         let reopened = SessionSlot::load(slot.path.clone())?;
         let items = reopened.interrupted().unwrap();
         assert!(
-            matches!(&items[1], TranscriptEntry::Tool { status, output, .. } if status == "observed" && output.ends_with("received"))
+            matches!(&items[1], TranscriptEntry::Tool { status, output, .. } if status == "exit 0" && output.ends_with("received"))
         );
         assert!(
             matches!(&items[2], TranscriptEntry::Tool { status, .. } if status == "unconfirmed")
@@ -377,21 +419,51 @@ mod tests {
     }
 
     #[test]
+    fn structured_results_outrank_text_and_legacy_unknowns_remain_unconfirmed() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let slot = session(dir.path())?;
+        let mut log = slot.journal("request");
+        log.begin("1", "one")?;
+        log.observed("1", "exit 0\nnot authoritative", CommandOutcome::Exit(7))?;
+        assert_eq!(
+            slot.interrupted_work().unwrap().1,
+            [CommandOutcome::Exit(7)]
+        );
+        drop(log);
+        // The old stream carried the command result in the output only.
+        let records = [
+            json!({"kind":"tool","id":"1","command":"","status":"observed","output":"exit 9\nerror"}),
+            json!({"kind":"tool","id":"2","command":"two","status":"unconfirmed","output":""}),
+            json!({"kind":"tool","id":"2","command":"","status":"observed","output":"unknown"}),
+        ];
+        let data = records
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(slot.path.with_file_name("progress.jsonl"), data)?;
+        assert_eq!(
+            slot.interrupted_work().unwrap().1,
+            [CommandOutcome::Exit(9), CommandOutcome::Unconfirmed]
+        );
+        assert!(slot.ensure_settled().is_err());
+        Ok(())
+    }
+
+    #[test]
     #[ignore = "progress journal scaling measurement, use release mode"]
     fn journal_measure() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let slot = session(dir.path())?;
         let now = std::time::Instant::now();
-        let mut log = Journal::start(&slot, "request", "1", "cat file")?;
+        let mut log = slot.journal("request");
         for n in 1..=300 {
             let id = n.to_string();
-            if n > 1 {
-                log.append(pending(&id, "cat file"))?;
-            }
-            log.observed(&id, &"x".repeat(4096))?;
+            log.begin(&id, "cat file")?;
+            log.observed(&id, &"x".repeat(4096), CommandOutcome::Exit(0))?;
             if [10, 50, 100, 300].contains(&n) {
                 let written = slot.path.with_file_name("progress.json").metadata()?.len()
-                    + log.file.metadata()?.len();
+                    + log.log.as_ref().unwrap().file.metadata()?.len();
                 let t = std::time::Instant::now();
                 assert_eq!(slot.interrupted().unwrap().len(), n + 2);
                 println!(

@@ -12,7 +12,7 @@ Jeeves aims for a **thin harness**. Trace the path from user input to the next o
 - **The engine preserves facts.** The kernel owns state transitions, call pairing and pending effects. Context projects a request. Adapters preserve native provider state. Hosts and environments enforce authority and record intent and receipts. Never replay a write with an uncertain outcome.
 - **Products interpret outcomes.** General reports answers, changes and checks separately. Personal checks authorization and commitment revisions. Robot-use requires independent observations and confirmed stops. Model text cannot replace that evidence.
 
-With fixed inputs, compare actual requests, automatic model calls, repeated actions, lost receipts and cost per completed delivery. Identify which decision point disappeared or which fact now has a single owner. See the [review and proposed sequence](planning/harness.md#thin-harness-review).
+With fixed inputs, compare actual requests, automatic model calls, repeated actions, lost receipts and cost per completed delivery. Identify which decision point disappeared or which fact now has a single owner. See the [review and implementation checks](planning/harness.md#thin-harness-review).
 
 ## Follow one decision
 
@@ -43,7 +43,7 @@ The [dependency rules](../scripts/layout.py) and [architecture check](../scripts
 
 ## Where execution can stop
 
-[`Agent::run`](../kernel/src/loop.rs) steps while the agent is `Ready`. A host that needs to record intent before execution can split a step into `decide`, `pending_group` and `accept`.
+[`Agent::run`](../kernel/src/loop.rs) steps while the agent is `Ready`. General uses `run_until` to stop between decisions. The environment checks cancellation between calls in the same group. Hosts that persist a decision and authorize individual actions can use `decide`, `pending_group` and `accept`. Recovery validates the completed prefix before dispatching the next action.
 
 | Condition | What the kernel does |
 |---|---|
@@ -64,7 +64,9 @@ A command that exits with a test failure can still return a complete observation
 3. [`EventModel`](../hosts/local/src/general/turn.rs) attaches images and builds a [request view](../context/src/lib.rs). Keep receipts intact while there is room. Under pressure shorten only earlier successful output with a log reference. Keep the latest group, errors, call pairs and native state. On a context rejection retry once if a smaller view exists. Existing model compaction can then summarize older history while retaining this turn's calls, receipts and new input.
 4. [Model adapters](../adapters/models/src/) handle Chat Completions including DeepSeek, OpenAI Responses and Anthropic Messages. They preserve provider replay fields such as DeepSeek's `reasoning_content`. The host streams text and reasoning events, retracts provisional output on a stream reset and [accounts for](../hosts/local/src/general/usage.rs) retries, compaction, suggestions and missing usage.
 5. [`GeneralEnv`](../hosts/local/src/general_env.rs) exposes only `bash`. The [host](../hosts/local/src/general_shell.rs) executes calls in order, streams results and writes per-command logs. The model receives a bounded preview. The [recovery journal](../hosts/local/src/general/recovery.rs) records intent before execution and appends the outcome. Uncertain effects block further execution.
-6. [Execution evidence](../hosts/local/src/general/evidence.rs) separates replies, command results, file changes and the user's chosen check. `completed` means the model answered. A check compares the workspace with its snapshot before and after execution.
+6. [General](../agents/general/src/delivery.rs) derives success, failure and unresolved counts from typed receipts. `completed` means the model answered. The [host](../hosts/local/src/general/evidence.rs) compares the workspace with its snapshot before and after the user's check.
+
+[Configuration](../hosts/local/src/general/config.rs) resolves a single set of window limits for the routed model. [Context edits](../hosts/local/src/general/context.rs) use kernel operations on whole exchanges. [Adapters](../adapters/models/src/history.rs) synchronize native replay fields. Summaries use only the current model context. [Follow-up suggestions](../hosts/local/src/general/suggestions.rs) require opt-in, deduplicate by turn and record usage separately.
 
 Native mode uses local account permissions and the login path. New sessions on macOS can explicitly restrict the shell. The host still handles model connections and user-initiated operations. See [security](../SECURITY.md) and the [Harness plan](planning/harness.md).
 

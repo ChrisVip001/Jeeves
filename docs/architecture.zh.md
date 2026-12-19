@@ -12,7 +12,7 @@ Jeeves 的目标是**薄 Harness**。从用户输入到模型看到下一条回�
 - **引擎维护事实。** 内核统一处理状态转换、调用配对和待确认状态。上下文模块生成请求视图。适配器保留厂商原生状态。环境和宿主落实授权，记录执行意图和回执，禁止自动重放结果未知的写入。
 - **产品解释结果。** General 分开报告回答、改动和验证。Personal 保留授权与交办版本检查。Robot-use 依赖独立观察和停止确认。模型的文字不能替代这些证据。
 
-评审时用相同输入对比实际请求、自动插入的模型调用、重复执行、回执丢失和每次完整交付成本。核对改动是否删掉了一个决策点，或让一份事实只由一个地方维护。详见[复审与调整顺序](planning/harness.zh.md#薄-harness-复审)。
+评审时用相同输入对比实际请求、自动插入的模型调用、重复执行、回执丢失和每次完整交付成本。核对改动是否删掉了一个决策点，或让一份事实只由一个地方维护。详见[复审与实施验收](planning/harness.zh.md#薄-harness-复审)。
 
 ## 跟着一次决策读源码
 
@@ -43,7 +43,7 @@ cargo run --locked -p agent-kernel --example minimal
 
 ## 内核什么时候停下来
 
-[`Agent::run`](../kernel/src/loop.rs) 在状态为 `Ready` 时持续推进。若宿主需要先记录执行意图，再调用环境，可以把一步拆成 `decide`、`pending_group` 和 `accept`。
+[`Agent::run`](../kernel/src/loop.rs) 在状态为 `Ready` 时持续推进。General 使用 `run_until` 在两次决策之间响应取消，环境在同一组命令之间再次检查。需要持久化整组决策与单条授权的宿主仍可使用 `decide`、`pending_group` 和 `accept`。恢复时先校验已完成的前缀，再执行下一条调用。
 
 | 遇到的情况 | 内核如何处理 |
 |---|---|
@@ -64,7 +64,9 @@ cargo run --locked -p agent-kernel --example minimal
 3. [`EventModel`](../hosts/local/src/general/turn.rs) 附加图片并通过[上下文视图](../context/src/lib.rs)组装请求。窗口充足时保留原始回执。有压力时只缩短较早且能从日志找回的成功输出，保留最近一组、错误、配对与模型状态。若厂商拒绝超长请求且仍能缩短，先用较小视图重试一次。需要模型摘要时沿用已有的历史压缩，保留本轮调用、回执与新增输入。
 4. [模型适配层](../adapters/models/src/)处理包括 DeepSeek 在内的 Chat Completions、OpenAI Responses 和 Anthropic Messages，保留 DeepSeek 的 `reasoning_content` 等协议回放字段。宿主流式发送文本和推理事件，在重置时撤回临时输出，并[分类记录](../hosts/local/src/general/usage.rs)重试、压缩、后续建议的消耗以及用量缺失的请求。
 5. [`GeneralEnv`](../hosts/local/src/general_env.rs) 只提供 `bash`。[宿主](../hosts/local/src/general_shell.rs)按序执行调用，实时转发输出并分别记录完整日志。模型收到有长度上限的预览。[恢复日志](../hosts/local/src/general/recovery.rs)先写执行意图，再追加结果。存在未核实影响时暂停后续执行。
-6. [交付证据](../hosts/local/src/general/evidence.rs)分别记录回复、命令结果、文件变更和用户选择的检查。会话返回 `completed` 只说明模型给出了回答。检查命令执行前后都要核对工作区快照。
+6. [General 产品](../agents/general/src/delivery.rs)从结构化回执统计成功、失败和未确认的命令。`completed` 只说明模型给出了回答。[宿主](../hosts/local/src/general/evidence.rs)在运行用户选择的检查前后核对工作区快照。
+
+[配置](../hosts/local/src/general/config.rs)统一解析实际模型的窗口参数。[上下文编辑](../hosts/local/src/general/context.rs)通过内核修改完整交互，由[适配器](../adapters/models/src/history.rs)同步原生回放字段。摘要只读取当前模型上下文。[后续建议](../hosts/local/src/general/suggestions.rs)需要显式开启，按轮次去重，独立计量。
 
 默认原生模式沿用用户权限与登录搜索路径。macOS 可在新建会话时显式选择隔离 Shell。模型连接和用户主动发起的宿主操作单独管理。详见[安全说明](../SECURITY.zh.md)和 [Harness 计划](planning/harness.zh.md)。
 

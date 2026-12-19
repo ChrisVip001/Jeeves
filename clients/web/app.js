@@ -5873,9 +5873,9 @@ async function openSettings(tab = null, adding = null) {
         communicationSetting("next_question", {
           title: "Next question", question: "Enable next-question suggestions?", enable: "Enable suggestions",
           saved: "Next-question suggestions saved", apply: "Apply next-question suggestions to",
-          detail: "A suggested next message after a reply. Tab or → accepts; nothing is sent automatically. Off by default.",
+          detail: "Suggest a message after the next reply. Tab or → accepts it as a draft. Off by default.",
           warning: "This may increase your costs. Each suggestion sends recent conversation text to this conversation's "
-            + "model in a separate request, not included in its cost counter. Cancelling cannot undo tokens already "
+            + "model in a separate request counted in session usage. Cancelling cannot undo tokens already "
             + "billed. Suggestions never send themselves.",
           restart: "Restart the local service to use next-question suggestions. Reloading the window only refreshes "
             + "the interface.",

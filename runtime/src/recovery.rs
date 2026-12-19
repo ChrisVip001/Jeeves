@@ -97,7 +97,7 @@ impl Lease<'_> {
         }
         let mut state: agent_kernel::AgentState<S> =
             serde_json::from_value(cp.agent_state.take().ok_or_else(denied)?)?;
-        if !state.follow_up(input) {
+        if !state.valid_history() || !state.follow_up(input) {
             return Ok(false);
         }
         cp.agent_state = Some(serde_json::to_value(state)?);
@@ -159,6 +159,18 @@ impl Lease<'_> {
             ),
             None => Agent::new(model, environment, &goal.text),
         };
+        if !agent.state().valid_history()
+            || (agent.status() != Status::Cancelled
+                && !agent.state().matches_completed(&cp.completed))
+            || cp.pending.as_ref().is_some_and(|(_, id)| {
+                agent
+                    .pending()
+                    .and_then(|calls| calls.get(cp.completed.len()))
+                    .is_none_or(|call| call.id != *id)
+            })
+        {
+            return Err(denied());
+        }
         loop {
             self.access(|_| Ok(()))?;
             if cp.pending.is_some() {
@@ -194,7 +206,7 @@ impl Lease<'_> {
                         self.save(&mut cp)?;
                         match environment.dispatch(std::slice::from_ref(call)).await {
                             Dispatch::Complete(mut results)
-                                if results.len() == 1 && results[0].id == call.id =>
+                                if results.len() == 1 && call.matches(&results[0]) =>
                             {
                                 cp.completed.push(results.pop().unwrap());
                                 cp.version = environment.version()?;

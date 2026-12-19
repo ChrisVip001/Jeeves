@@ -502,6 +502,7 @@ impl GeneralHost {
             guard.stored.last_before = None;
             guard.stored.last_after = None;
         }
+        guard.stored.suggestion = None;
         if conversation {
             guard.stored.prompt = checkpoint.prompt.clone();
             guard.stored.prompt_images = checkpoint.prompt_images.clone();
@@ -531,6 +532,84 @@ impl GeneralHost {
             "n": checkpoint.n,
             "state": guard.stored.view(),
         }))
+    }
+}
+
+impl GeneralHost {
+    /// Diff for the TUI: the last message, every recorded turn (`all`), or
+    /// one workspace path.
+    pub async fn diff_range(
+        &self,
+        id: &str,
+        all: bool,
+        path: Option<&str>,
+    ) -> Result<String, String> {
+        if let Some(path) = path {
+            let relative = Path::new(path);
+            if path.trim().is_empty()
+                || relative.is_absolute()
+                || path
+                    .split(['/', '\\'])
+                    .any(|part| part == ".." || part == ".git")
+            {
+                return Err("Use a relative workspace file path.".to_owned());
+            }
+        }
+        let slot = self.slot(id).await?;
+        let guard = slot.lock().await;
+        let Some(last) = guard.stored.checkpoints.last() else {
+            return Ok(String::new());
+        };
+        let cwd = PathBuf::from(&guard.stored.meta.cwd);
+        let snapshots = self.snapshots_for(&cwd)?;
+        let before = if all {
+            guard
+                .stored
+                .checkpoints
+                .first()
+                .and_then(|checkpoint| checkpoint.snapshot.clone())
+        } else {
+            last.snapshot.clone()
+        };
+        let after = last
+            .after
+            .clone()
+            .or_else(|| guard.stored.last_after.clone());
+        let (Some(before), Some(after)) = (before, after) else {
+            return Ok(String::new());
+        };
+        match path {
+            Some(path) => snapshots.diff_path(&before, &after, path),
+            None => snapshots.diff(&before, &after),
+        }
+        .map_err(|error| error.to_string())
+    }
+
+    pub async fn diff_session(&self, id: &str) -> Result<String, String> {
+        let slot = self.slot(id).await?;
+        let guard = slot.lock().await;
+        let (Some(before), Some(after)) = (&guard.stored.last_before, &guard.stored.last_after)
+        else {
+            return Ok("No changes recorded for this message yet.".to_owned());
+        };
+        let cwd = PathBuf::from(&guard.stored.meta.cwd);
+        let snapshots = Snapshots::open(&self.inner.general_dir.join("snapshots"), &cwd)
+            .map_err(|error| error.to_string())?;
+        snapshots
+            .diff(before, after)
+            .map_err(|error| error.to_string())
+    }
+
+    pub(super) fn snapshots_for(&self, cwd: &Path) -> Result<Snapshots, String> {
+        Snapshots::open(&self.inner.general_dir.join("snapshots"), cwd)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Rewind the latest user message: restore kernel state, transcript and
+    /// workspace snapshot recorded before that message.
+    pub async fn rewind_session(&self, id: &str) -> Result<GeneralSessionView, String> {
+        self.rewind_to(id, None, "both", false).await?;
+        self.session(id).await
     }
 }
 

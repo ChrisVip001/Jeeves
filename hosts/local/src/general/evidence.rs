@@ -2,57 +2,6 @@
 //! Only a user-requested check can establish a result for a captured revision.
 use super::*;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Verification {
-    #[default]
-    NotRun,
-    Passed,
-    Failed,
-    Stale,
-    Unknown,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct ExecutionEvidence {
-    pub response: String,
-    pub commands: usize,
-    pub failed: usize,
-    pub unconfirmed: usize,
-    pub files_changed: Option<usize>,
-    pub verification: Verification,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub check: Option<String>,
-}
-
-impl ExecutionEvidence {
-    pub(super) fn from_entries(
-        entries: &[TranscriptEntry],
-        response: &str,
-        files_changed: Option<usize>,
-    ) -> Self {
-        let mut evidence = Self {
-            response: response.into(),
-            files_changed,
-            ..Self::default()
-        };
-        for entry in entries {
-            if let TranscriptEntry::Tool { status, .. } = entry {
-                evidence.commands += 1;
-                match status.as_str() {
-                    "exit 0" | "observed" => {}
-                    "unconfirmed" | "failed (unconfirmed)" => evidence.unconfirmed += 1,
-                    _ => evidence.failed += 1,
-                }
-            }
-        }
-        if evidence.unconfirmed > 0 || response == "interrupted" {
-            evidence.verification = Verification::Unknown;
-        }
-        evidence
-    }
-}
-
 impl TurnCheckpoint {
     // Rewind may reuse the turn number. A result belongs to both the turn and the file revision.
     pub(super) fn revision(&self) -> Option<String> {
@@ -79,12 +28,12 @@ impl GeneralHost {
     async fn review(&self, id: &str, include_patch: bool) -> Result<Value, String> {
         let slot = self.slot(id).await?;
         let guard = slot.lock().await;
-        let interrupted = guard.interrupted()?;
+        let (interrupted, outcomes) = guard.interrupted_work()?;
         if !interrupted.is_empty() {
             return Ok(
                 json!({"files": [], "patch": "", "label": "", "can_undo": false,
                 "off": "Interrupted shell work needs review.",
-                "evidence": ExecutionEvidence::from_entries(&interrupted, "interrupted", None)}),
+                "evidence": ExecutionEvidence::for_turn(&outcomes, "interrupted", None)}),
             );
         }
         let Some(cp) = guard.stored.checkpoints.last() else {

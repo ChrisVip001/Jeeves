@@ -94,14 +94,11 @@ fn image_ref(dir: &Path, url: &str) -> io::Result<String> {
 }
 
 // Only user attachment fields are eligible. Never interpret model or tool text as a path.
-fn user_images(state: &mut Option<Value>) -> impl Iterator<Item = &mut String> {
+fn user_images(state: &mut Option<AgentState<Value>>) -> impl Iterator<Item = &mut String> {
     state
-        .as_mut()
-        .and_then(|s| s.get_mut("history")?.as_array_mut())
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| {
-            let msg = entry.get_mut("reply")?.get_mut("state")?;
+        .iter_mut()
+        .flat_map(AgentState::model_states_mut)
+        .filter_map(|msg| {
             if msg.get("role")? != "user" {
                 return None;
             }
@@ -183,9 +180,10 @@ mod tests {
         );
         let mut stored = StoredSession {
             prompt_images: vec![url.clone()],
-            state: Some(
-                json!({"history":[{"reply":{"state":{"role":"user","images":[url],"content":"jeeves-image:example"}}}]}),
-            ),
+            state: Some(serde_json::from_value(json!({
+                "history":[{"reply":{"text":"","calls":[],"usage":{},"state":{"role":"user","images":[url],"content":"jeeves-image:example"}},"observations":[]}],
+                "phase":"Ready","usage":[]
+            })).unwrap()),
             ..Default::default()
         };
         stored.meta.id = "case".into();

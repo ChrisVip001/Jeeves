@@ -1,5 +1,6 @@
 //! One user turn, from admission to a saved transcript.
 use super::*;
+use agent_kernel::Status;
 
 pub(super) struct EventModel {
     client: Client,
@@ -41,12 +42,6 @@ impl Model for EventModel {
 }
 
 impl EventModel {
-    fn window(config: &GeneralConfig) -> agent_context::Window {
-        let window = context_window_for(config);
-        let (_, _, reserve, _) = compaction_budget(config);
-        agent_context::Window::new(window - reserve.min(window / 2))
-    }
-
     async fn send(
         &mut self,
         request: &Request<'_, Value>,
@@ -134,6 +129,37 @@ fn record(entries: &mut Vec<TranscriptEntry>, event: &GeneralEvent) {
     }
 }
 
+// The kernel drives the whole group. The environment journals individual
+// effects and stops between calls when interrupted.
+async fn drive(
+    agent: &mut Agent<EventModel, GeneralEnv>,
+    interrupt: &Interrupt,
+) -> Result<Status, agent_kernel::Error<ModelError>> {
+    tokio::select! {
+        biased;
+        _ = interrupt.wait() => Ok(agent.cancel()),
+        result = agent.run_until(|| interrupt.fired()) => result,
+    }
+}
+
+fn status(result: Result<Status, agent_kernel::Error<ModelError>>) -> Result<&'static str, String> {
+    match result {
+        Ok(Status::Answered) => Ok("completed"),
+        Ok(Status::NoText) => Ok("no_text"),
+        Ok(Status::Cancelled) => Ok("cancelled"),
+        Ok(Status::Waiting) => Err(recovery::REVIEW.into()),
+        Ok(Status::Ready) => Err("unfinished decision".into()),
+        Err(error) => Err(match error {
+            agent_kernel::Error::Model(error) => model_error_text(error),
+            agent_kernel::Error::InvalidInput => "invalid model input".into(),
+            agent_kernel::Error::InvalidCall => "model made an invalid tool call".into(),
+            agent_kernel::Error::EmptyReply => "model returned an empty reply".into(),
+            agent_kernel::Error::InvalidResults => "tool results did not match the call".into(),
+            agent_kernel::Error::NotWaiting => "session state was not waiting".into(),
+        }),
+    }
+}
+
 impl GeneralHost {
     fn claim_turn(&self, id: &str) -> Result<(BusyGuard, Arc<Interrupt>), String> {
         let interrupt = {
@@ -213,9 +239,10 @@ impl GeneralHost {
         let _workspace = location.turn_guard().map_err(|e| e.to_string())?;
         let start = guard.stored.meta.clone();
         let meter = Meter::default();
-        // Compact automatically before a turn that would not fit the window,
-        // or when opt-in compaction passes its threshold.
-        if Self::needs_compaction(&guard.stored, &config, text) {
+        let limits = config.limits();
+        let summary_attempted =
+            guard.stored.state.is_some() && limits.needs_summary(guard.stored.last_input, text);
+        if summary_attempted {
             // Preemptive compaction is optional. Its requests still count.
             let _ = self.compact_stored(&mut guard.stored, &config).await;
         }
@@ -256,10 +283,8 @@ impl GeneralHost {
 
         let mut prompt = guard.stored.prompt.clone();
         let attempt_state = guard.stored.state.as_ref();
-        let prefix = attempt_state
-            .and_then(|state| state["history"].as_array())
-            .map_or(0, Vec::len);
-        let (result, answer, new_state) = {
+        let prefix = attempt_state.map_or(0, |s| s.history().len());
+        let (result, answer, new_state, outcomes) = {
             let client = build_general_client(
                 &config,
                 &key,
@@ -276,16 +301,24 @@ impl GeneralHost {
             };
             let model = EventModel {
                 client: meter.attach(client),
-                window: EventModel::window(&config),
+                window: limits.window().with_recovery({
+                    let outputs = outputs.clone();
+                    move |text| GeneralEnv::recoverable(&outputs, text)
+                }),
                 events: record_sink.clone(),
                 queue: self.queue_for(id),
                 images: attempt_images,
             };
-            let environment = GeneralEnv::new(cwd.clone(), record_sink.clone(), outputs)
-                .with_shell(shell, hooks.clone());
+            let environment = GeneralEnv::new(
+                cwd.clone(),
+                record_sink.clone(),
+                outputs,
+                guard.journal(text),
+                interrupt.clone(),
+            )
+            .with_shell(shell, hooks.clone());
             let mut agent = if let Some(value) = attempt_state {
-                let mut state = AgentState::<Value>::deserialize(value)
-                    .map_err(|error| format!("session state could not be restored: {error}"))?;
+                let mut state = value.clone();
                 let user_state = if images.is_empty() {
                     json!({"role": "user", "content": text})
                 } else {
@@ -305,14 +338,15 @@ impl GeneralHost {
                 guard.stored.prompt_images = images.clone();
                 Agent::new(model, environment, &prompt)
             };
-            let mut journal = None;
-            let mut result = guard
-                .drive(&mut agent, &interrupt, text, &mut journal)
-                .await?;
-            if matches!(
-                result,
-                Err(agent_kernel::Error::Model(ModelError::ContextLimit))
-            ) {
+            let mut result = drive(&mut agent, &interrupt).await;
+            if is_follow_up
+                && !summary_attempted
+                && !interrupt.fired()
+                && matches!(
+                    result,
+                    Err(agent_kernel::Error::Model(ModelError::ContextLimit))
+                )
+            {
                 // This checkpoint is still local. Keep its pre-compaction state
                 // before replacing the immutable prefix.
                 if checkpoint.history_prefix.take().is_some() {
@@ -327,28 +361,23 @@ impl GeneralHost {
                     .await
                     .is_ok()
                 {
-                    if !is_follow_up {
-                        guard.stored.prompt.push_str(&format!("\n\nUser: {text}"));
-                        guard.stored.prompt_images = images.clone();
-                    }
                     let model = agent
                         .replace_prefix(prefix, guard.stored.prompt.clone())
                         .ok_or("Cannot safely continue after compaction.")?;
-                    model.window = EventModel::window(&config);
-                    if is_follow_up {
-                        // Current attachments are on the retained user exchange.
-                        // The initial prompt and its images were summarized.
-                        model.images.clear();
-                    }
-                    result = guard
-                        .drive(&mut agent, &interrupt, text, &mut journal)
-                        .await?;
+                    model.window.reset();
+                    // Current attachments are on the retained user exchange.
+                    // The initial prompt and its images were summarized.
+                    model.images.clear();
+                    result = drive(&mut agent, &interrupt).await;
                 }
             }
             let answer = agent.answer().map(str::to_owned);
-            let new_state = serde_json::to_value(agent.state())
-                .map_err(|error| format!("session state could not be saved: {error}"))?;
-            (result, answer, new_state)
+            let env = agent.environment();
+            if let Some(error) = &env.journal_error {
+                return Err(format!("Command journal could not be saved: {error}"));
+            }
+            let outcomes = env.journal.outcomes.clone();
+            (result, answer, agent.into_state(), outcomes)
         };
         meter.record(&mut guard.stored, &config, Purpose::Turn);
         let input_tokens = guard.stored.meta.input_tokens - start.input_tokens;
@@ -364,7 +393,8 @@ impl GeneralHost {
             guard.stored.meta.title = first.chars().take(60).collect();
         }
 
-        let outcome = recovery::status(result);
+        let interrupted = matches!(result, Ok(Status::Waiting));
+        let outcome = status(result);
         if let Some(after) = snapshots
             .as_ref()
             .and_then(|snapshots| snapshots.commit("after message").ok())
@@ -398,9 +428,11 @@ impl GeneralHost {
             }
             _ => None,
         };
-        let evidence = ExecutionEvidence::from_entries(
-            &entries,
-            outcome.as_deref().unwrap_or("error"),
+        let evidence = ExecutionEvidence::for_turn(
+            &outcomes,
+            outcome
+                .as_deref()
+                .unwrap_or(if interrupted { "interrupted" } else { "error" }),
             files_changed,
         );
         checkpoint.evidence = Some(evidence.clone());

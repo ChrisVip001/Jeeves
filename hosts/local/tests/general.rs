@@ -434,6 +434,59 @@ async fn context_limit_retains_current_receipts_without_replaying_shell() {
 }
 
 #[tokio::test]
+async fn cancellation_on_a_receipt_stops_before_another_effect_or_request() {
+    for stop in ["one", "two"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let model = Fake::start();
+        let home = tmp.path().join("home");
+        let host = fake_session(&model, &home);
+        let cwd = tmp.path().join("work");
+        std::fs::create_dir(&cwd).unwrap();
+        let id = host.create_session(&cwd, None).await.unwrap().meta.id;
+        let signal = host.clone();
+        let target = id.clone();
+        let result = host
+            .send_message(
+                &id,
+                "two-actions",
+                Arc::new(move |event| {
+                    if matches!(event, GeneralEvent::ToolEnd { ref id, .. } if id == stop) {
+                        assert!(signal.interrupt(&target));
+                    }
+                }),
+            )
+            .await;
+        assert_eq!(model.calls(), 1);
+        let reopened = GeneralHost::open(&home).unwrap();
+        let evidence = reopened.evidence(&id).await.unwrap()["evidence"].clone();
+        assert_eq!(evidence["failed"], 0);
+        assert_eq!(evidence["unconfirmed"], 0);
+        if stop == "one" {
+            assert!(result.unwrap_err().contains("interrupted"));
+            assert_eq!(evidence["commands"], 1);
+            assert_eq!(evidence["verification"], "unknown");
+            assert!(
+                reopened
+                    .send_message(&id, "continue", Arc::new(|_| {}))
+                    .await
+                    .is_err()
+            );
+            assert_eq!(std::fs::read_to_string(cwd.join("order")).unwrap(), "one\n");
+        } else {
+            let turn = result.unwrap();
+            assert_eq!(turn.status, "cancelled");
+            assert_eq!(turn.model_calls, 1);
+            assert_eq!(evidence["commands"], 2);
+            assert_eq!(
+                std::fs::read_to_string(cwd.join("order")).unwrap(),
+                "one\ntwo\n"
+            );
+        }
+        assert_eq!(model.calls(), 1);
+    }
+}
+
+#[tokio::test]
 async fn uncertain_interrupt_requires_review_across_restart() {
     let tmp = tempfile::tempdir().unwrap();
     let model = Fake::start();
@@ -456,6 +509,10 @@ async fn uncertain_interrupt_requires_review_across_restart() {
         )
         .await;
     assert!(result.unwrap_err().contains("interrupted"));
+    assert!(
+        !cwd.join("ran.txt").exists(),
+        "cancelled intent must not start a process"
+    );
     let reopened = GeneralHost::open(&home).unwrap();
     let calls = model.calls();
     let evidence = reopened.changes(&id).await.unwrap()["evidence"].clone();

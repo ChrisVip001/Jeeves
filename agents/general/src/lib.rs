@@ -1,8 +1,10 @@
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 //! Jeeves: a highly intelligent and autonomous agent. The shared kernel owns
 //! the loop; the host binds the workspace shell and provider.
+mod delivery;
 mod session;
 use agent_protocol::Goal;
+pub use delivery::{CommandOutcome, ExecutionEvidence, Verification};
 pub use session::{SessionMeta, SessionStore, ShellMode, WorktreeMeta};
 use sha2::{Digest, Sha256};
 

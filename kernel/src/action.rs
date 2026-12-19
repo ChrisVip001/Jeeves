@@ -21,6 +21,25 @@ pub struct Observation {
     pub output: String,
 }
 
+impl Call {
+    pub(crate) fn well_formed(calls: &[Call]) -> bool {
+        let mut ids = std::collections::HashSet::new();
+        calls.iter().all(|c| {
+            !c.id.trim().is_empty()
+                && (calls.len() == 1 || ids.insert(&c.id))
+                && c.arguments.is_object()
+        })
+    }
+
+    pub fn matches(&self, receipt: &Observation) -> bool {
+        self.id == receipt.id
+    }
+
+    pub(crate) fn paired(calls: &[Call], results: &[Observation]) -> bool {
+        calls.len() == results.len() && calls.iter().zip(results).all(|(c, r)| c.matches(r))
+    }
+}
+
 pub enum Dispatch {
     /// Include ordinary execution errors as observations for the model.
     Complete(Vec<Observation>),
