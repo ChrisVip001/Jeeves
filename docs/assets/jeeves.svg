@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="238" viewBox="0 0 1200 238" role="img" aria-labelledby="title desc">
+  <title id="title">Jeeves</title>
+  <desc id="desc">A mint thread passes through a pause, branches into parallel paths and rejoins at a check mark.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".25">
+      <stop stop-color="#102424"/><stop offset="1" stop-color="#103b3b"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse" x="8" y="9">
+      <circle cx="2" cy="2" r="1.2" fill="#a8e4db" opacity=".22"/>
+    </pattern>
+    <linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="581" x2="1098">
+      <stop stop-color="#83ead5" stop-opacity="0"/><stop offset=".26" stop-color="#83ead5"/>
+    </linearGradient>
+    <path id="branch" d="M714 119 C785 119 776 35 856 35 S932 119 1000 119"/>
+  </defs>
+  <rect width="1200" height="238" rx="22" fill="url(#bg)"/>
+  <rect x="517" width="660" height="238" fill="url(#dots)"/>
+  <g transform="translate(42 33) scale(.168)">
+    <rect x="80" y="80" width="864" height="864" rx="198" fill="#93eed7"/>
+    <circle cx="630" cy="286" r="61" fill="#102d2b"/>
+    <path d="M630 443v178c0 108-66 164-160 148-60-10-103-50-120-103" fill="none" stroke="#102d2b" stroke-width="104" stroke-linecap="round"/>
+  </g>
+  <text x="231" y="153" font-family="Helvetica Neue,Arial,sans-serif" font-size="101" font-weight="700" letter-spacing="-5" fill="#f2fffa">Jeeves</text>
+  <g fill="none" stroke="#83ead5" stroke-width="3">
+    <path d="M581 119H1098" stroke="url(#fade)"/>
+    <use href="#branch"/><use href="#branch" transform="translate(0 238) scale(1 -1)"/>
+    <path d="M714 119 C785 119 789 77 856 77 S932 119 1000 119 M714 119 C785 119 789 161 856 161 S932 119 1000 119" opacity=".55" stroke-dasharray="4 7"/>
+    <circle cx="856" cy="35" r="7" fill="#103b3b"/><circle cx="856" cy="203" r="7" fill="#103b3b"/>
+    <circle cx="856" cy="119" r="5" fill="#83ead5"/>
+    <circle cx="714" cy="119" r="22" fill="#133534" stroke="#ffd591"/>
+    <path d="M708 111v16m12-16v16" stroke="#ffd591" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="1098" cy="119" r="39" opacity=".22"/>
+    <circle cx="1098" cy="119" r="27" fill="#83ead5"/>
+    <path d="m1086 119 8 8 16-17" stroke="#102d2b" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
+  </g>
+</svg>

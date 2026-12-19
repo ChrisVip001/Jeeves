@@ -1,0 +1,213 @@
+# Run Jeeves General locally
+
+**English** · [简体中文](local-execution.zh.md) · [Docs](README.md) · [Security](../SECURITY.md)
+
+Use the desktop app or a browser to review changes alongside the conversation. Choose the terminal UI for keyboard control, `-p` for a script, or `acp` for an editor. With the same `JEEVES_HOME`, these clients share General’s saved sessions and settings.
+
+> [!WARNING]
+> General can run `/bin/bash -c` under your account, access the network and edit files outside the selected folder. **There is no built-in sandbox or per-command approval.** Use a container or virtual machine for untrusted code. The model provider receives your requests, relevant history, attachments and command output.
+
+## First run
+
+### Desktop
+
+1. Open **Jeeves General**. Under **Work in**, select a disposable working folder for your first task. If you are starting from a checkout, follow [Build the desktop app](#build-the-desktop-app).
+2. Choose a service on the welcome screen or go to **Settings → Models → Add connection**. Complete [sign-in](#choose-a-connection) and check the connection shown under **New conversations use**.
+3. Ask General to “Create a file named `hello.txt` containing `Hello, Jeeves`. Read it back and report the contents.” This uses the selected provider and may incur charges.
+4. Expand the command details and inspect **Changes**. Open the file independently to confirm what was written. If you want to discard the edit, preview **Undo** and check the paths first.
+
+To try the kernel without a provider or file edits, run `cargo run --locked -p agent-kernel --example minimal` in the repository root. The scripted example calculates **84 units** from an in-memory inventory.
+
+### Build the CLI and open the browser
+
+Use macOS or Linux with Rust 1.100 or newer, Cargo, Bash and Git. The first build may download dependencies. Run these commands at the repository root. The `PATH` change lasts for this shell.
+
+```sh
+cargo build --locked --release -p agent-cli --bin agent-general
+export PATH="$PWD/target/release:$PATH"
+agent-general --version
+agent-general doctor
+```
+
+For a first trial, use a new folder and a separate data directory. The browser opens the local app. Check **Work in** before sending anything.
+
+```sh
+trial=$(mktemp -d)
+mkdir "$trial/project"
+cd "$trial/project"
+JEEVES_HOME="$trial/data" agent-general web
+```
+
+Stop this foreground server with Ctrl+C. Keep the trial directory private if you signed in. To revisit that profile from this shell, use the same `JEEVES_HOME="$trial/data"` prefix. With no override, General uses `~/.jeeves`. Changing the data directory separates profiles but leaves the shell’s permissions unchanged.
+
+### Build the desktop app
+
+From the repository root, with Node.js 22 and npm in addition to the CLI prerequisites, run the following in a graphical session.
+
+```sh
+npm --prefix clients/desktop ci
+npm --prefix clients/desktop run app
+```
+
+`run app` builds the release CLI and opens Electron from source. Quit the existing desktop instance before testing another build. The app uses a single-instance lock and can reuse a local service that is already running.
+
+To build a macOS directory bundle locally without publishing, run these from the repository root.
+
+```sh
+npm --prefix clients/desktop run bundle:cli
+(
+  cd clients/desktop
+  CSC_IDENTITY_AUTO_DISCOVERY=false npm exec --offline -- electron-builder --mac --dir --publish never
+)
+```
+
+Look under `clients/desktop/dist/mac*/Jeeves General.app`. The builder may need to download Electron or packaging tools on the first run. A local directory build does not establish Developer ID signing, notarization or support for in-place updates. The [desktop manifest](../clients/desktop/package.json) also defines Linux packaging targets. [CI](../.github/workflows/ci.yml) runs workspace checks on macOS and Linux and the desktop bundle check on macOS.
+
+## Choose a connection
+
+### Browser and desktop
+
+Keep the General window open during sign-in. Check the account, workspace and requested permissions on the provider’s page.
+
+| Connection | What to do |
+| --- | --- |
+| ChatGPT | Select **Sign in with ChatGPT → Open sign-in page**. Complete the browser flow on the machine running General so the callback reaches the local service. |
+| GitHub Copilot | Choose **Sign in with GitHub** and enter the displayed code on GitHub’s device page. A GitHub account also needs Copilot access. Cancel an expired flow before requesting a new code. |
+| Vertex AI | Set up [Google Application Default Credentials](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment) locally, enter the project ID if needed and choose **Verify Google credentials**. General reads the local ADC file. |
+| API key | Choose the matching service and model. Verify the destination before saving the key, especially for a custom endpoint. |
+
+**Signed in** describes one connection. **Default** selects the connection for new conversations. When adding a connection, check **Use for new conversations**. For a saved connection, select **Make default** and start a new conversation. Existing sessions keep their own settings.
+
+For example, if ChatGPT shows **Signed in** while OpenAI shows **Needs an API key**, you have two separate connections. Pick ChatGPT as the default to use that sign-in. The **Local model catalog** includes known and cached entries. **Model list** controls which entries appear in the picker. Neither listing a model nor signing in proves that your account can run it.
+
+### Terminal
+
+Choose one login command. Each successful CLI login sets the service for new sessions.
+
+| Command | Purpose |
+| --- | --- |
+| `agent-general login chatgpt` | Browser sign-in. Add `--new-account` to keep the previous account in the account pool. |
+| `agent-general login copilot` | GitHub device flow. |
+| `agent-general login vertex --project PROJECT_ID` | Use the local ADC configuration with this project. |
+| `agent-general login deepseek` | Save a key read from standard input. Other presets include `openai`, `anthropic` and `openrouter`. |
+
+**The CLI key prompt echoes input.** Prefer the app’s key field or supply the appropriate environment variable through your secret manager. For API-key connections, a nonempty variable such as `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` or `ANTHROPIC_API_KEY` takes precedence over a saved key of the same name. During login, `--key-env NAME` names the saved key. The value still comes from standard input. Avoid literal secrets in shell history.
+
+- `agent-general status` shows the current profile, model, account and key source. `doctor` checks the installation and Git. Its key check alone cannot establish account access.
+- `agent-general models` lists models. `models --sync` asks the configured service for its list. **`agent-general check` sends a real model request** and can cost money.
+- Use `--provider`, `--model`, `--api-base`, `--api-key-env` and `--effort low|medium|high` for a session. Overrides supplied on resume also update that session. See the [CLI presets](../clients/cli/src/general.rs) for region, resource, project and deployment options.
+- The optional `gateway` in advanced settings routes Claude model names to Anthropic Messages, Gemini to Chat Completions and other models to Responses. Check `api_base`, any `anthropic_api_base` override and the key source before enabling it.
+
+## Work on a task
+
+### Browser and desktop
+
+| When | What you can do |
+| --- | --- |
+| Before sending | Check the folder and model. If a service is missing, closing the chooser keeps your draft. Attach images by dropping them or pasting from the clipboard. |
+| During execution | Enter adds guidance at the next model decision. **Next turn** or Cmd/Ctrl+Enter queues a separate request after successful completion. Withdraw pending items before the model reads them. |
+| When interrupted | Use **Stop** and inspect the command log and workspace. Unread guidance and unstarted follow-ups return to the draft. **Edit and continue** rewinds the conversation after confirmation. **Resend original** can repeat commands. Both leave existing edits and external effects in place. Reattach any missing images. |
+| During review | Open the change counts below the reply to inspect the diff. Exit code 0 only describes the command. Run the relevant tests and check the deliverable before accepting it. Feedback first goes into the draft. |
+
+On a wide screen the sidebar can collapse during a task. Hover at the left edge or pin it. On a narrow screen use the top-left sessions control. Cmd/Ctrl+K opens search. Start a new conversation with Cmd/Ctrl+N in the app or Cmd/Ctrl+Shift+O in the browser.
+
+The workbench provides a terminal, a Git panel and folder-by-folder browsing. Preview Markdown, images, PDF, CSV/TSV and Office files. Office extraction depends on local ZIP tools. HTML previews use a separate loopback origin and a short-lived path grant. Opening an external application or saving a copy uses your account permissions.
+
+### Terminal and scripts
+
+With the CLI on `PATH`, run these commands from the intended project. Each row is independent.
+
+| Command | Result |
+| --- | --- |
+| `agent-general --cwd .` | Start the full-screen terminal UI in this directory. Use `--help` to see all flags. |
+| `agent-general -p "Explain how to run the tests"` | Run one task. The answer goes to stdout and command activity to stderr. |
+| `agent-general -p - --json` | Read the task from stdin and emit one JSON event per line. |
+| `agent-general -c` | Continue the most recent session in this folder. |
+| `agent-general --resume ID --fork` | Copy the selected conversation. Use a unique ID prefix. The copy can still modify the same working files. |
+| `agent-general acp` | Serve an editor over stdio using the [ACP adapter](../clients/cli/src/general_acp.rs). |
+
+In the terminal UI, Enter sends, Alt+Enter inserts a line, Tab completes `@path`, Ctrl+O expands tools, Ctrl+C or Esc stops the turn, and Ctrl+D quits. Use `/help` for commands. Try `/model`, `/provider`, `/effort`, `/sessions`, `/diff [all|PATH]`, `/copy code` or `/export review.md`. The terminal accepts `/attach PATH` or Ctrl+V for clipboard images. Up to eight PNG, JPEG, GIF or WebP images of 20 MiB each can accompany one message.
+
+In General’s composer or terminal UI, `!command` adds the command and its output to the next model input when the session has model history. `!!command` leaves them out of that input. **Both persist in the transcript and exports.** Type these shortcuts inside General, not at a system shell prompt.
+
+For automation, check the exit status and the final `result` event. A turn can exit successfully with `completed` or `no_text`. Setup errors can exit before a result event is emitted. On `stream_reset`, discard the provisional output for that provider attempt. Plain text and ACP buffer replies until accepted.
+
+## Review changes and recover
+
+General allows a single writer per session and canonical workspace during a turn. It uses private Git repositories under `$JEEVES_HOME/general/snapshots/` for checkpoints. A project can have checkpoints even if it has no `.git` directory. In Git projects snapshots can borrow objects read-only. Git operations that you or the agent explicitly run still affect the repository.
+
+| Goal | Choose |
+| --- | --- |
+| Try a different answer without moving files | Branch the conversation or rewind only the conversation. Use a separate worktree if both attempts need independent files. |
+| Restore files | Inspect **Changes** and the undo or rewind preview. Web requests carry a plan ID. If files change, review a fresh preview. |
+| Preserve your own edits | Non-overlapping edits can merge with `git merge-file`. Overlap or delete/modify conflicts block a normal restore. Inspect both versions before forcing an overwrite. `put-back` can restore the last overwritten snapshot. |
+| Investigate an uncertain command | Inspect its transcript, logs and effects before resending, resetting context or opening another session. File rewind cannot reverse network calls or other external effects. |
+
+Git is required for workspace diff and undo. Snapshots skip nested repositories, generated folders such as `node_modules` and `.venv`, some caches and files over 1 MiB. Keep independent backups. In the terminal, `/undo` restores files and `/rewind` rolls back the latest user turn including its workspace snapshot.
+
+### Data and cleanup
+
+The following paths are relative to `$JEEVES_HOME/general/`. Keep this directory private. Stop writers before backing up durable JSON files and keep their sibling `.lock` files together.
+
+| Location | Contents |
+| --- | --- |
+| `auth.json` | Saved API keys and account credentials, mode `0600`. Keep them out of reports and repositories. |
+| `config.json`, `hooks.json` | Defaults, project scripts and lifecycle hooks. |
+| `sessions/<id>/` | Kernel state, display transcript, attachments and `outputs/` logs. The shell sees the log directory as `$JEEVES_OUTPUTS`. Back up the entire session directory. |
+| `terminals/<id>.log` | Terminal scrollback. The terminal keeps 2 MiB in memory and trims the log after 4 MiB. |
+| `web-server.json` | Temporary process registration, including a private launch URL. Never share it or restore it as a running service. |
+| `trash/`, `retired-workspaces/` | Recoverable deletions from the UI and retired private workspaces. Workspace cleanup checks registration, live references and Trash. |
+
+List sessions with `agent-general sessions list --all --limit 20`. Export before cleanup with `agent-general sessions export ID -o review.md`, or add `--html` for HTML. Review exported content for secrets. **`agent-general sessions rm ID` permanently deletes the session and skips Trash.** Preview garbage collection with `agent-general gc --days 30 --dry-run`. Removing `--dry-run` can delete old sessions, orphan directories, old trash and stale snapshot repositories.
+
+### Context and usage
+
+General exposes one model tool, `bash`. A reply can request several commands and the host runs them in order. Each command defaults to a 120-second timeout. The [host](../hosts/local/src/general_env.rs) accepts `timeout_s` values from 1 to 86,400 and returns a preview of large outputs. The [request view](../context/src/lib.rs) keeps the six most recent groups of observations intact and can shorten older outputs over 1,600 characters to their beginning and end. Full command logs remain on disk. DeepSeek requests with tools replay reasoning state for retained assistant messages.
+
+Inspect or edit context in the app or use `/context` with `$EDITOR`. `/compact` uses a model to summarize older history while keeping recent entries. Compaction can also run when the next input approaches the model window. Advanced settings include `compaction.enabled`, `threshold_tokens`, `keep_recent_tokens` and `model_overrides` keyed by `provider/model`.
+
+Use `agent-general usage` for General alone. The broader `agent-general stats --days 7 --by-model` also reads local Codex and Claude Code logs under your home directory if present. Conversation, compaction and suggestions are separate categories. Retries and requests without usage data are subsets. New forks and branches start fresh counters. Prices and context usage are estimates. Compare against the provider’s bill when cost matters.
+
+## Manage the local service
+
+`agent-general web` binds to `127.0.0.1` and prints a private URL containing a per-launch token. Use `--port N` to pick a port, `--no-open` to suppress the browser and `--json` for a machine-readable launch record. Protect the URL like a password. Never post it, expose the port through a tunnel or log the JSON to a shared CI console.
+
+The desktop shell runs `web --background`, which reuses a responding service registered in the same profile or starts a new one. Closing the window can leave it running. With the window open, the shell checks `/api/ping` and attempts recovery after two missed checks.
+
+- **After rebuilding**, check **Settings → About → Local service**. Wait for idle, save terminal work, then choose **Restart service…**. A restart closes local terminals. Conversations and saved drafts remain. Verify the process ID changed.
+- **If the wrong binary starts**, check `JEEVES_GENERAL_BIN` and `JEEVES_BIN`. The [desktop launcher](../clients/desktop/main.js) checks those before the bundled CLI, then the checkout’s debug and release binaries. A foreground web server must also be stopped and relaunched after rebuilding.
+- **If configuration is invalid**, provider calls stop. **Back up and reset…** saves the invalid file before resetting it. Restore a missing previously initialized file from backup. Deleting its lock can hide data loss.
+- **If a tool cannot be found**, check the environment of the service process. Commands inherit selected variables and a login `PATH` cached in memory. Relaunch the service after changing the environment. Running commands keep their original environment.
+
+## Extend General
+
+### Project context and automation
+
+Project context is off until trusted. Use `agent-general trust DIR` to enable project instructions, skills and custom commands or `agent-general trust --deny DIR` to disable them. The closest explicit decision on the resolved path or its ancestors wins. Global skills under `$JEEVES_HOME/skills/<name>/SKILL.md` remain available. Trust affects context loading only.
+
+Audit every command before enabling automation. The hooks `on_session_start`, `pre_bash`, `post_bash` and `post_turn` run locally. A failing `pre_bash` blocks the tool command. Under `project_scripts`, save up to 30 one-line commands per project. Linked worktrees share these scripts and run entries marked `setup` when created. Review configured MCP servers as executables with local authority. Use `agent-general mcp list`, `agent-general mcp tools NAME` and `agent-general mcp call NAME TOOL JSON` to inspect or invoke them through the CLI.
+
+### Local API reference
+
+The [local HTTP server](../clients/cli/src/general_web.rs) implements the following routes for the bundled clients. Use the launch token in the `Authorization: Bearer` header. The server checks `Host` and `Origin`. Read-only assets and events can use scoped short-lived tickets. The desktop app uses a context-isolated bridge.
+
+| Area | Relevant routes and behavior |
+| --- | --- |
+| Session | `POST /api/sessions` accepts a private `workspace: true` or a linked `worktree: {branch, base}` with the project’s `cwd`. A linked tree lives under `$JEEVES_HOME/worktrees/`. |
+| Streaming | `GET /api/sessions/<id>/events` delivers a `hello` state and live SSE events. `Last-Event-ID` requests buffered replay. Read `queue_changed.queued_messages`. Send `text` and `mode` to `unqueue` to distinguish `steer` from `queue`. |
+| Context and review | Under `/api/sessions/<id>/`, use `context` (`?raw=1` and `replace_state` for raw state), `changes`, `rewind-preview`, `rewind`, `undo`, `put-back`, `revert-files`, `branch` and `fork`. |
+| Files and terminal | `GET /api/workbench/files?session=ID&path=DIR` lists up to 2,000 entries. Session routes include `csv`, `file-preview` and `terminal/history`. `/api/workbench/terminal` manages the interactive terminal. |
+| Git | `/api/workbench/git`, `git-summary`, `git-diff` and `git-commit` cover status, history, changes, staging, commits, remotes, stashes and worktrees. The [Git handler](../clients/cli/src/general_web/git.rs) checks branch names and expected push targets. |
+| Extensions | `GET /api/mcp/<name>/tools` lists tools. `POST /api/mcp/<name>/call` accepts `tool` and `arguments`. |
+| Settings | Under `/api/workbench/`, use `health`, `repair-config`, `state`, `connections`, `connection`, `accounts`, `account`, `endpoint-key`, `advanced`, `model-metadata`, `scripts`, `usage` and `workspaces`. `limits` can read plan data through the Codex CLI. `limits-install` requires explicit confirmation for global npm installation. |
+
+## Verify locally
+
+| From the repository root | What it checks |
+| --- | --- |
+| `just rehearse` | Scripted kernel example. |
+| `just check` | Workspace tests, formatting, Clippy, architecture, links and static desktop checks. |
+| `just smoke-native` | Native shell previews, timeouts, cancellation, credential filtering and log failures. |
+| `just check-ui` | Browser and sign-in regressions with temporary profiles, local model and identity fixtures. Requires Node to resolve Playwright and a matching Chromium installation. |
+
+The browser suite checks English and Chinese layouts from 320 to 1440 pixels, long model IDs, math, the changes drawer and queued drafts. It also covers interrupted turns, undo and simulated ChatGPT, Copilot and Vertex flows. Real provider consent and billing require separate verification. See [local rehearsals](rehearsal.md) and the [six-task report](../evals/cross-agent/studies/reliability/README.md) for test scope.

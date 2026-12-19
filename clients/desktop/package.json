@@ -1,0 +1,79 @@
+{
+  "name": "jeeves-general-desktop",
+  "productName": "Jeeves General",
+  "version": "0.2.0",
+  "description": "Local desktop workspace for Jeeves General, a coding agent built in Rust",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "check": "node test.mjs && node tests/updates.test.js",
+    "test": "node test.mjs && node tests/updates.test.js",
+    "smoke": "JEEVES_DESKTOP_SMOKE=1 electron .",
+    "app": "npm run bundle:cli && node scripts/dev-app.js",
+    "dist": "npm run bundle:cli && electron-builder",
+    "bundle:cli": "sh scripts/bundle-cli.sh",
+    "release:updates": "node scripts/release-updates.js",
+    "render-icons": "python3 scripts/render-icons.py"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.jeeves.general",
+    "productName": "Jeeves General",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "notice.js",
+      "notice.html",
+      "notice-preload.js",
+      "recovery.js",
+      "updates.js",
+      "package.json",
+      "build/icon.png",
+      "build/icon-mac.png"
+    ],
+    "extraResources": [
+      {
+        "from": "../../target/release/agent-general",
+        "to": "bin/agent-general"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "build/icon-mac.png",
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
+    },
+    "linux": {
+      "category": "Development",
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm"
+      ],
+      "icon": "build/icon.png",
+      "maintainer": "Jeeves <noreply@jeeves.local>"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "ChrisVip001",
+      "repo": "Jeeves"
+    }
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
+  },
+  "author": "Jeeves <noreply@jeeves.local>"
+}

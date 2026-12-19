@@ -1,0 +1,12 @@
+harness,model,reward,exception,agent_exec_s,agent_setup_s,input_tokens,cache_tokens,output_tokens,cost_usd,artifact_written,note
+jeeves,gpt-6.2-sol,0.0,,59.3,0.7,41187,,2452,,1,
+freehand,gpt-6.2-sol,0.0,,109.4,0.6,45358,29061,5046,0.444331,1,
+pi,gpt-6.2-sol,0.0,,63.8,233.5,45783,36477,1737,0.0442692,1,
+opencode,gpt-6.2-sol,0.0,AgentTimeoutError,288.0,598.8,110084,110042,1892,,1,agent execution cap 288s
+codex,gpt-6.2-sol,0.0,NonZeroAgentExitCodeError,12.5,577.4,,,,,0,codex platform auth restriction: codex_byok_restricted_by_api_credit_promo
+jeeves,deepseek-flash,0.0,,252.3,0.7,234225,,56043,,1,
+freehand,deepseek-flash,0.0,AgentTimeoutError,288.7,0.6,440860,423936,54675,3.326926,0,agent execution cap 288s
+pi,deepseek-flash,0.0,AgentTimeoutError,288.0,246.6,412267,393088,47058,0.064581828,0,agent execution cap 288s
+opencode,deepseek-flash,0.0,AgentTimeoutError,288.0,541.0,194350,178432,2705,0.032375796,0,agent execution cap 288s
+codex,deepseek-flash,0.0,AgentTimeoutError,288.7,494.6,503648,475392,50963,,0,agent execution cap 288s
+oracle,,1.0,,47.3,0.0,,,,,1,

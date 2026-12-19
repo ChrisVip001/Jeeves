@@ -1,0 +1,26 @@
+model,suite,run,source,passed,wall_s,model_calls,tool_calls,input_tokens_norm,output_tokens,cost_usd,note
+deepseek-flash,complex-v1,archived-jeeves-before,archived,6/6,109.35,39,33,204033,29441,,before changes
+deepseek-flash,entry-v1,archived-jeeves-before,archived,11/11,18.97,21,14,19037,1186,,before changes
+gpt-6.2-sol,complex-v1,archived-jeeves-before,archived,6/6,173.66,31,23,68255,11302,,before changes
+gpt-6.2-sol,entry-v1,archived-jeeves-before,archived,11/11,48.9,17,10,8983,832,,before changes
+deepseek-flash,complex-v1,opt-complex-1,optimized,6/6,62.71,30,22,84611,15381,,
+deepseek-flash,complex-v1,opt-complex-2,optimized,6/6,62.88,29,22,85529,17429,,
+deepseek-flash,entry-v1,opt-entry-1,optimized,11/11,22.99,23,16,21639,2142,,
+deepseek-flash,entry-v1,opt-entry-2,optimized,11/11,20.91,21,14,18387,1395,,
+deepseek-flash,entry-v1,opt-entry-3,optimized,11/11,18.64,21,14,17953,1369,,
+gpt-6.2-sol,entry-v1,opt-entry-1,optimized,11/11,52.75,17,10,8805,856,,
+gpt-6.2-sol,entry-v1,opt-entry-2,optimized,11/11,53.05,18,11,9448,872,,
+gpt-6.2-sol,entry-v1,opt-entry-3,optimized,11/11,54.13,18,11,9258,804,,
+gpt-6.2-sol,complex-v1,opt-complex-1,optimized,6/6,189.94,30,22,74051,11670,,
+deepseek-flash,complex-v1,archived-codex,archived-reference,6/6,382.81,69,61,1291780,114627,,same-suite archived reference
+deepseek-flash,complex-v1,archived-freehand,archived-reference,6/6,119.89,33,25,212571,31524,,same-suite archived reference
+deepseek-flash,complex-v1,archived-opencode,archived-reference,5/6,97.88,37,58,346467,25633,0.023603,same-suite archived reference
+deepseek-flash,complex-v1,archived-pi,archived-reference,6/6,71.87,31,32,130440,18259,0.029056,same-suite archived reference
+deepseek-flash,entry-v1,archived-freehand,archived-reference,11/11,29.82,20,13,30930,2014,,same-suite archived reference
+deepseek-flash,entry-v1,archived-pi,archived-reference,10/10,21.19,24,18,48862,1649,0.005611,same-suite archived reference
+gpt-6.2-sol,complex-v1,archived-codex,archived-reference,0/0,0,0,0,0,0,,same-suite archived reference
+gpt-6.2-sol,complex-v1,archived-freehand,archived-reference,6/6,303.27,33,25,114712,18752,0.316512,same-suite archived reference
+gpt-6.2-sol,complex-v1,archived-opencode,archived-reference,6/6,190.55,37,52,263665,11312,0.373527,same-suite archived reference
+gpt-6.2-sol,complex-v1,archived-pi,archived-reference,6/6,195.43,38,52,118654,11793,,same-suite archived reference
+gpt-6.2-sol,entry-v1,archived-freehand,archived-reference,11/11,66.57,17,10,18106,796,0.045323,same-suite archived reference
+gpt-6.2-sol,entry-v1,archived-pi,archived-reference,10/10,51.42,24,18,35278,829,,same-suite archived reference

@@ -1,0 +1,33 @@
+name: Check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  workspace:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: extractions/setup-just@v3
+      - run: rustup show
+      - run: just check
+      - run: just smoke-native
+      - run: just rehearse
+      - run: python3 -B evals/cross-agent/bench.py validate
+      - run: cargo build --locked --release -p agent-cli --bin agent-general
+      - if: runner.os == 'macOS'
+        working-directory: clients/desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm ci
+          npm exec --offline -- electron-builder --mac --dir --publish never
+          JEEVES_HOME="$RUNNER_TEMP/jeeves-smoke" npm run smoke

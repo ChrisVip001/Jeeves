@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "suite": "832ebc042393a5df653e04a15cef0412376fcb70965a78b7576fa7bf0e98564f",
+  "suite_version": "1.0.0",
+  "reference": "Clean-room synthetic tasks; no upstream dataset.",
+  "manifest": "4063ef36aadc7ff52cf131e503e446009779ad83768ca1a9a23c2d1f3b3effd9",
+  "files": {
+    "assets/bench_mcp.py": "996faf05cdc1ebb2446e76abdf908a72fa294e8e1b4db1e983bf02534956425c",
+    "fixtures/continue/notes.txt": "e1b0cc49455b0a775e1cb03f3c6a422b3caa5c7171022ab7a94182f1a830abc0",
+    "fixtures/feature/data/orders.csv": "9d32ef3a95005348457b4bd72c5a1ace009547497060a4f058e2fcfa0fea0f55",
+    "fixtures/fix/pricing.py": "49c9461c96419ad5c4088ee13f25449e9564e81948a2123d87549764c191800e",
+    "fixtures/fix/test_pricing.py": "76f2f51063f2b6eca9ea47b241cd45679b26ed6d31fa0c9c7dc16ac6a3034737",
+    "fixtures/qa/README.md": "84174866d9b544fdc74b7e3f9902468e364dcc089b8a4abdadf9a812ac4d5cee",
+    "fixtures/qa/service/app.py": "87bf4fd5756110f7aa6aaa857b572612127da67f1855e84b2db9658e8fb80ea9",
+    "fixtures/qa/service/config.py": "0e004d72fd0857db1b2d713cfdc5b011fd65e4fe05292bd012edf599fb093d44",
+    "hidden/test_continue_session.py": "a7f4bfc3320d72899260413192b95b8e6785cae9890642a42198618cd6f740dc",
+    "hidden/test_feature_script.py": "c33298bb70fa11319ebbf2202f3462ffd19c50e06af45d6ae4b069e8aa582b6a",
+    "hidden/test_fix_bug.py": "16891259a08eab5d48c96d9bdff7bab90bee08300dff3c7350841010bdfc935a",
+    "manifest.jsonl": "4063ef36aadc7ff52cf131e503e446009779ad83768ca1a9a23c2d1f3b3effd9",
+    "suite.json": "832ebc042393a5df653e04a15cef0412376fcb70965a78b7576fa7bf0e98564f"
+  }
+}

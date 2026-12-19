@@ -1,0 +1,70 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;padding:0;background:transparent;overflow:hidden;font:13px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#e6edf7}
+#stack{display:flex;flex-direction:column;gap:8px;padding:10px;box-sizing:border-box;width:100vw}
+.card{background:rgba(19,26,36,.97);border:1px solid #2f4059;border-left:4px solid #5cc8ff;border-radius:12px;padding:10px 12px;box-shadow:0 12px 32px rgba(0,0,0,.45);cursor:pointer;animation:slide .22s ease-out}
+.card:hover{border-color:#5cc8ff;background:#1a2736}
+.title{font-weight:650;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.body{color:#9eb0c7;font-size:12px;max-height:44px;overflow:hidden;white-space:pre-wrap}
+@keyframes slide{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+</style></head><body><div id="stack"></div><script>
+const cards = new Map();
+const stack = document.getElementById("stack");
+function report() {
+  stack.querySelectorAll(".card").forEach((el) => {
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom > window.innerHeight - 4) window.resizeTo(window.outerWidth, Math.ceil(rect.bottom + 14));
+  });
+  window.jeevesNotice.resize(Math.ceil(Math.max(0, ...Array.from(stack.children, (el) => el.getBoundingClientRect().bottom)) + 14));
+}
+function paint() {
+  stack.textContent = "";
+  for (const note of cards.values()) {
+    const card = document.createElement("div");
+    card.className = "card";
+    const title = document.createElement("div");
+    title.className = "title";
+    title.textContent = note.title || "Jeeves General";
+    const body = document.createElement("div");
+    body.className = "body";
+    body.textContent = note.body || "";
+    card.append(title, body);
+    card.addEventListener("click", () => {
+      window.jeevesNotice.clicked(note.id || "");
+      cards.delete(note.id);
+      paint();
+    });
+    card.addEventListener("mouseenter", () => window.jeevesNotice.pointer(true));
+    card.addEventListener("mouseleave", () => window.jeevesNotice.pointer(false));
+    stack.append(card);
+  }
+  const height = Array.from(stack.children).reduce((sum, el) => sum + el.getBoundingClientRect().height + 8, 20);
+  window.jeevesNotice.resize(height);
+}
+let audio = null;
+function chime(look) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const notes = look === "warn" ? [440, 330] : look === "err" ? [330, 220] : [660, 880];
+    notes.forEach((freq, index) => {
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.frequency.value = freq;
+      osc.type = "sine";
+      gain.gain.value = 0.045;
+      osc.connect(gain); gain.connect(audio.destination);
+      const at = audio.currentTime + index * 0.12;
+      osc.start(at); gain.gain.exponentialRampToValueAtTime(0.001, at + 0.35); osc.stop(at + 0.36);
+    });
+  } catch {}
+}
+window.jeevesNotice.onNotice((note) => {
+  if (!note || !note.title) return;
+  const id = String(note.id || `${Date.now()}-${Math.random()}`);
+  cards.set(id, { ...note, id });
+  while (cards.size > 3) cards.delete(cards.keys().next().value);
+  paint();
+  chime(note.look);
+});
+window.jeevesNotice.onClear(() => { cards.clear(); stack.textContent = ""; window.jeevesNotice.resize(0); });
+</script></body></html>

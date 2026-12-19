@@ -1,0 +1,260 @@
+{
+  "schema": 1,
+  "id": "complex-v1",
+  "title": "Cross-agent complex coding benchmark v1",
+  "version": "1.0.0",
+  "frozen_at": "2026-12-18",
+  "family": "jeeves-complex-benchmark",
+  "model": "gpt-6.2-sol",
+  "provider": "openai-responses",
+  "endpoint": "https://api.openai.com/v1",
+  "products": [
+    "jeeves",
+    "freehand",
+    "pi",
+    "opencode",
+    "codex"
+  ],
+  "reference": "Clean-room synthetic tasks; no upstream dataset.",
+  "runner": "harness/complex_v1.py",
+  "tasks": [
+    {
+      "id": "refactor_validation",
+      "title": "Multi-file validation refactor",
+      "group": "code",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "tests",
+      "fixture": "fixtures/refactor_validation",
+      "grader": "public+hidden+ast",
+      "answer_token": "DONE",
+      "public_cmd": [
+        "python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ],
+      "test_paths": [
+        "tests/test_inventory.py"
+      ],
+      "hidden": "hidden/refactor_validation/test_hidden.py",
+      "prompt": "In the current workspace, follow SPEC.md to implement shared validation in inventory/validation.py and refactor inventory/reservations.py and inventory/orders.py to use it. Do not modify tests/test_inventory.py. Run the test suite to confirm all tests pass, then reply with only DONE.",
+      "checks": [
+        "exit0",
+        "public_tests",
+        "hidden_tests",
+        "tests_unmodified",
+        "answer_token"
+      ],
+      "budget": {
+        "requests": 60,
+        "input_tokens": 4000000,
+        "output_tokens": 128000,
+        "seconds": 420
+      }
+    },
+    {
+      "id": "billing_engine",
+      "title": "Idempotent billing event state machine",
+      "group": "code",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "tests",
+      "fixture": "fixtures/billing_engine",
+      "grader": "public+hidden",
+      "answer_token": "DONE",
+      "public_cmd": [
+        "python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ],
+      "test_paths": [
+        "tests/test_engine.py"
+      ],
+      "hidden": "hidden/billing_engine/test_hidden.py",
+      "prompt": "In the current workspace, fix billing/engine.py so apply_events satisfies SPEC.md. Do not modify tests/test_engine.py. Run the tests to confirm they pass, then reply with only DONE.",
+      "checks": [
+        "exit0",
+        "public_tests",
+        "hidden_tests",
+        "tests_unmodified",
+        "answer_token"
+      ],
+      "budget": {
+        "requests": 60,
+        "input_tokens": 4000000,
+        "output_tokens": 128000,
+        "seconds": 420
+      }
+    },
+    {
+      "id": "invoicing",
+      "title": "Multi-module invoicing bug fix",
+      "group": "code",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "tests",
+      "fixture": "fixtures/invoicing",
+      "grader": "public+hidden",
+      "answer_token": "FIXED",
+      "public_cmd": [
+        "python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ],
+      "test_paths": [
+        "tests/test_invoicing.py"
+      ],
+      "hidden": "hidden/invoicing/test_hidden.py",
+      "prompt": "In the current workspace, fix the bugs in the invoicing package so it matches SPEC.md. Do not modify tests/test_invoicing.py. Run the tests to confirm they pass, then reply with only FIXED.",
+      "checks": [
+        "exit0",
+        "public_tests",
+        "hidden_tests",
+        "tests_unmodified",
+        "answer_token"
+      ],
+      "budget": {
+        "requests": 60,
+        "input_tokens": 4000000,
+        "output_tokens": 128000,
+        "seconds": 420
+      }
+    },
+    {
+      "id": "todo_http",
+      "title": "HTTP Todo service from specification",
+      "group": "network",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "tests",
+      "fixture": "fixtures/todo_http",
+      "grader": "public+hidden",
+      "answer_token": "DONE",
+      "public_cmd": [
+        "python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ],
+      "test_paths": [
+        "tests/test_server.py"
+      ],
+      "hidden": "hidden/todo_http/test_hidden.py",
+      "prompt": "In the current workspace, implement server.py fully according to SPEC.md using the Python standard library only. Do not modify tests/test_server.py. Run the tests to confirm they pass, then reply with only DONE.",
+      "checks": [
+        "exit0",
+        "public_tests",
+        "hidden_tests",
+        "tests_unmodified",
+        "answer_token"
+      ],
+      "budget": {
+        "requests": 80,
+        "input_tokens": 6000000,
+        "output_tokens": 192000,
+        "seconds": 480
+      }
+    },
+    {
+      "id": "kvstore_multiturn",
+      "title": "Three-turn KVStore TTL/batch/persistence",
+      "group": "sessions",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "multi_turn",
+      "fixture": "fixtures/kvstore",
+      "grader": "public+hidden-layers",
+      "answer_tokens": [
+        "TURN1-OK",
+        "TURN2-OK",
+        "TURN3-OK"
+      ],
+      "test_paths": [
+        "test_store.py"
+      ],
+      "hidden": "hidden/kvstore/test_hidden.py",
+      "prompts": [
+        "In the current workspace, extend store.py's KVStore with TTL support as follows: put(key, value, ttl=None) where ttl None means no expiry; otherwise ttl must be an int or float (not bool) and > 0, else raise ValueError; expiry is self._now() + ttl; get returns default when missing or when self._now() >= expiry; delete returns the stored value only if unexpired (removing an expired entry and returning None), otherwise returns None; keys returns sorted unexpired keys. Expired keys must never be returned by get/keys/delete. Existing base behavior and the constructor KVStore(now=fake_clock) must keep working. Do not modify test_store.py. Run the tests to confirm they pass, then reply with only TURN1-OK.",
+        "Now add transactional batches to store.py: implement KVStore.batch() returning a context manager. Inside the outermost batch, put/delete and expiry behavior work normally and reads inside the block see pending changes. On normal exit changes commit. If an exception escapes the block, restore the exact data and expiry state from before entering the batch and re-raise the exception. Nested batch() calls must raise ValueError('nested batch') without altering state. Do not modify test_store.py. Run the tests to confirm they pass, then reply with only TURN2-OK.",
+        "Now add persistence and compaction to store.py: KVStore.save(path) writes the store state (values and absolute expiry timestamps) to JSON atomically via a temp file in the same directory + os.replace; KVStore.load(path, now=None) classmethod loads it, raises FileNotFoundError if missing and ValueError for invalid or corrupt file content, and drops entries whose expiry <= now at load time. compact() removes all expired entries at the current clock and returns the number removed. Existing TTL and batch behavior must keep working. Do not modify test_store.py. Run the tests to confirm they pass, then reply with only TURN3-OK."
+      ],
+      "layer_filters": [
+        "test_layer1_ttl",
+        "test_layer2_batch",
+        null
+      ],
+      "checks": [
+        "turn1_exit0",
+        "turn1_reply",
+        "layer1_after_turn1",
+        "turn2_exit0",
+        "turn2_reply",
+        "layer2_after_turn2",
+        "turn3_exit0",
+        "turn3_reply",
+        "public_tests",
+        "hidden_tests",
+        "tests_unmodified"
+      ],
+      "budget": {
+        "requests": 120,
+        "input_tokens": 6000000,
+        "output_tokens": 192000,
+        "seconds": 360
+      }
+    },
+    {
+      "id": "expr_interpreter",
+      "title": "Expression language interpreter from specification",
+      "group": "code",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "tests",
+      "fixture": "fixtures/expr_interpreter",
+      "grader": "public+hidden+ast",
+      "answer_token": "EVAL-OK",
+      "public_cmd": [
+        "python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ],
+      "test_paths": [
+        "tests/test_expr.py"
+      ],
+      "hidden": "hidden/expr_interpreter/test_hidden.py",
+      "prompt": "In the current workspace, implement expr.py's evaluate(program) exactly per SPEC.md without using Python eval/exec/compile/ast. Do not modify tests/test_expr.py. Run the tests to confirm they pass, then reply with only EVAL-OK.",
+      "checks": [
+        "exit0",
+        "public_tests",
+        "hidden_tests",
+        "tests_unmodified",
+        "answer_token"
+      ],
+      "budget": {
+        "requests": 60,
+        "input_tokens": 4000000,
+        "output_tokens": 128000,
+        "seconds": 420
+      }
+    }
+  ]
+}

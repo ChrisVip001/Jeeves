@@ -1,0 +1,44 @@
+# Evaluate skills, MCP and memory
+
+[简体中文](README.zh.md)
+
+`run.py` runs the real `agent-general` CLI and Web API in temporary homes and projects. The default suite uses a scripted Responses-compatible model and an audited Python MCP server on loopback. It needs local ports but no external service or provider credentials.
+
+## What it measures
+
+Seven deterministic tasks check the instructions sent to the model, project boundaries, tool results and persistence. Assess model judgment separately with live trials.
+
+| Task | What is checked |
+|---|---|
+| `skills_injection_scope` | In project A, only the global skill appears before trust. After `agent-general trust .`, both skill summaries appear and their tails stay out. Project B still sees only the global skill |
+| `skills_read_full_file` | A trusted project exposes a skill summary. The scripted model reads the file through `bash` and the next request contains the previously omitted marker |
+| `mcp_discovery_call_error` | The MCP audit log confirms tool discovery, an invalid call and a corrected retry. The model receives the error and answers from the successful result |
+| `memory_session_recall_isolation` | A fact survives `--resume`. A new session in another project cannot see it |
+| `memory_compaction_summary` | `POST /api/sessions/<id>/context {"action":"compact"}` calls the summarizer, retains the fact in the summary, stores the compaction prompt, and `--resume` continues with it |
+| `memory_context_edit` | Editing a user context item via `POST /api/sessions/<id>/context` replaces the old fact in the next model request |
+| `personal_preference_forget` | With `agent-personal` available, verify the source, reject a stale revision and check that forgetting clears the value and advances its revision |
+
+## Run
+
+```bash
+cargo build --locked -p agent-cli --bin agent-general --bin agent-personal
+python3 -B evals/capabilities/run.py                       # all offline tasks
+python3 -B evals/capabilities/run.py --suite skills        # skills | mcp | memory | all
+python3 -B evals/capabilities/run.py --out "$(mktemp -d)"
+```
+
+The script uses `target/debug/agent-general` by default. Override it with `--bin`. Look under `evals/capabilities/.runs/latest` or the path passed to `--out` for `summary.json`, `results.csv` and logs in `raw/`. Any applicable failure produces a nonzero exit code. If the sibling `agent-personal` binary is missing, its task is marked `n/a`.
+
+### Optional live model mode
+
+```bash
+python3 -B evals/capabilities/run.py --live-home /path/to/JEEVES_HOME
+```
+
+**This mode can incur charges.** Prepare a dedicated test account with limited credentials. The script copies `general/config.json` and `general/auth.json` into temporary homes to test skill scope, MCP calls and session recall with a real model. `--keep` retains those copies and the temporary projects. Keep these files private and inspect reports before sharing.
+
+## Current implementation boundaries
+
+- [Instruction loading](../../hosts/local/src/general/instructions.rs) includes up to 1,500 characters from each global `skills/*/SKILL.md` and 600 from each trusted project skill under `.agents/skills/` or `.jeeves/skills/`. The harness trusts only its temporary skill fixtures. Trust controls instruction loading. Shell commands still run with the local user's permissions.
+- Instructions name the configured MCP servers. The model runs `agent-general mcp tools` and `agent-general mcp call` through `bash`.
+- General manages session history, compaction, resume and context editing. Personal maintains durable preferences separately.

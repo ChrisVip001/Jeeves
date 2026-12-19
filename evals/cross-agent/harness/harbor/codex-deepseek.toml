@@ -1,0 +1,10 @@
+model = "deepseek-flash"
+model_provider = "deepseek"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+
+[model_providers.deepseek]
+name = "DeepSeek"
+base_url = "https://api.deepseek.com"
+env_key = "DEEPSEEK_API_KEY"
+wire_api = "responses"

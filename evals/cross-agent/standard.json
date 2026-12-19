@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "standard": "cross-agent-bench-v1",
+  "name": "Jeeves cross-agent evaluation standard",
+  "model_default": "gpt-6.2-sol",
+  "provider": "openai-responses",
+  "endpoint": "https://api.openai.com/v1",
+  "statuses": [
+    "pass",
+    "fail",
+    "n/a",
+    "blocked"
+  ],
+  "difficulty_levels": [
+    "basic",
+    "complex"
+  ],
+  "result_columns": [
+    "suite",
+    "model",
+    "product",
+    "product_version",
+    "task",
+    "title",
+    "group",
+    "difficulty",
+    "model_driven",
+    "applicable",
+    "status",
+    "passed",
+    "wall_s",
+    "model_calls",
+    "tool_calls",
+    "input_tokens_norm",
+    "input_tokens_raw",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "output_tokens",
+    "cost_usd",
+    "checks_passed",
+    "checks_total",
+    "failed_checks",
+    "status_detail"
+  ],
+  "suite_layout": {
+    "suite.json": "task definitions, prompts, fixture and hidden-test paths, budgets",
+    "manifest.jsonl": "one canonical task digest per task (id, sha256, family, grader, group, difficulty, budget)",
+    "lock.json": "sha256 digests of every suite file, manifest and suite.json",
+    "fixtures/": "clean starting workspaces (public tests included)",
+    "hidden/": "hidden verification tests/scripts",
+    "assets/": "shared protocol fixtures such as the stdio MCP server"
+  },
+  "results_layout": {
+    "directory": "results/<suite-id>/<model-id>/",
+    "summary.json": "canonical normalized records, checks and per-product aggregates for one model",
+    "results.csv": "flat one-row-per-product-task table derived from summary.json",
+    "codex_probe.json": "optional blocked-product probe evidence (sanitized, gpt-6.2-sol complex-v1)"
+  },
+  "rules": [
+    "Every task starts from a clean copy of its fixture; public tests and repository metadata must remain unmodified.",
+    "Hidden tests are applied by the evaluator after the agent finishes; a pass requires independent grading, not agent claims.",
+    "Each product uses its real user-facing command-line entry; no test-only harness shortcuts.",
+    "Runs use isolated HOME/config directories and workspaces, one declared model/provider per result set, and no credentials in artifacts.",
+    "A product-task cell is either pass, fail, n/a, or blocked; n/a and blocked cells are excluded from pass-rate denominators.",
+    "Only sanitized results are committed: no API keys, auth copies, reasoning content, raw commands or full transcripts.",
+    "Any change to a suite requires re-freezing its manifest.jsonl and lock.json; frozen v1 datasets under evals/cross-agent/*.jsonl are immutable.",
+    "Result sets are stored per model under results/<suite-id>/<model-id>/; model-specific provider configuration lives only in the harness."
+  ],
+  "metric_definitions": {
+    "wall_s": "elapsed seconds from launching the real agent entry until it exits; includes startup, model wait and tool execution; excludes evaluator grading",
+    "model_calls": "model requests/steps reported by the product or counted from its JSON event stream (per-turn/cumulative normalized where needed); codex is derived as completed tool items plus final agent message because its JSON stream exposes turn-level usage only",
+    "tool_calls": "tool invocations counted from the product event stream in the evaluated invocation(s)",
+    "input_tokens_raw": "input tokens as reported by the product's own usage record (sum of per-turn deltas for session-cumulative reporters); codex input_tokens includes cached input as a subset",
+    "input_tokens_norm": "input_tokens_raw for Jeeves/FreeHand/codex; input + cache_read + cache_write for pi/opencode which split cached prompt tokens",
+    "output_tokens": "output tokens as reported (includes reasoning where the product reports it in output)",
+    "cost_usd": "product-reported USD cost; null when the product/entry does not report cost or the model has no pricing metadata (gpt-6.2-sol pi custom model; deepseek-flash FreeHand and codex/Jeeves)"
+  },
+  "models_supported": [
+    "gpt-6.2-sol",
+    "deepseek-flash"
+  ]
+}

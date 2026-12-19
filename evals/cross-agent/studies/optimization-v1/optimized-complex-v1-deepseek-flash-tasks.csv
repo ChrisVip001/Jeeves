@@ -1,0 +1,7 @@
+task,passed,status,wall_s,model_calls,tool_calls,input_tokens_norm,output_tokens
+refactor_validation,True,pass,5.96,4,3,8712,1357
+billing_engine,True,pass,5.48,3,2,5902,1211
+invoicing,True,pass,5.42,4,3,8925,1138
+todo_http,True,pass,9.5,3,2,8990,3112
+kvstore_multiturn,True,pass,24.41,11,8,33968,4973
+expr_interpreter,True,pass,11.94,5,4,18114,3590

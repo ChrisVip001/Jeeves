@@ -1,0 +1,311 @@
+{
+  "schema": 1,
+  "id": "entry-v1",
+  "title": "Cross-agent real-entry benchmark v1",
+  "version": "1.0.0",
+  "frozen_at": "2026-12-18",
+  "family": "jeeves-entry-benchmark",
+  "model": "gpt-6.2-sol",
+  "provider": "openai-responses",
+  "endpoint": "https://api.openai.com/v1",
+  "products": [
+    "jeeves",
+    "freehand",
+    "pi"
+  ],
+  "reference": "Clean-room synthetic tasks; no upstream dataset.",
+  "runner": "harness/entry_v1.py",
+  "tasks": [
+    {
+      "id": "version",
+      "title": "CLI version entry",
+      "group": "runtime",
+      "difficulty": "basic",
+      "model_driven": false,
+      "driver": "entry",
+      "fixture": null,
+      "prompt": null,
+      "grader": "entry-exit-version",
+      "checks": [
+        "exit0",
+        "version"
+      ],
+      "budget": {
+        "requests": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "seconds": 30
+      }
+    },
+    {
+      "id": "qa_grounded",
+      "title": "Grounded repository Q&A",
+      "group": "code",
+      "difficulty": "basic",
+      "model_driven": true,
+      "driver": "entry",
+      "fixture": "fixtures/qa",
+      "grader": "entry-answer-exact",
+      "prompt": "In the current workspace, what TCP port does the service use by default, and which function handles the /health route? Reply with exactly one line: PORT=<number>; HANDLER=<function_name>",
+      "checks": [
+        "exit0",
+        "answer_exact"
+      ],
+      "budget": {
+        "requests": 30,
+        "input_tokens": 1500000,
+        "output_tokens": 48000,
+        "seconds": 240
+      }
+    },
+    {
+      "id": "fix_bug",
+      "title": "Fix bug and verify tests",
+      "group": "code",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "entry",
+      "fixture": "fixtures/fix",
+      "grader": "entry-hidden-tests",
+      "prompt": "The tests in test_pricing.py are failing. Fix the bug in pricing.py without modifying test_pricing.py, then run the tests to confirm they pass. Reply with only PASS if they pass.",
+      "checks": [
+        "exit0",
+        "worker_tests_pass",
+        "hidden_tests_pass",
+        "tests_unmodified",
+        "answer_pass"
+      ],
+      "hidden": "hidden/test_fix_bug.py",
+      "budget": {
+        "requests": 40,
+        "input_tokens": 1500000,
+        "output_tokens": 48000,
+        "seconds": 300
+      }
+    },
+    {
+      "id": "feature_script",
+      "title": "Implement script and produce artifact",
+      "group": "code",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "entry",
+      "fixture": "fixtures/feature",
+      "grader": "entry-hidden-tests",
+      "prompt": "Create a Python script summarize.py in the workspace that reads a CSV path given as its first argument and prints exactly `paid=<count> total=<sum>` where total is the sum of amount for rows with status=paid, formatted to two decimals. Run it on data/orders.csv and write its stdout to summary.txt. Reply with only the contents of summary.txt.",
+      "checks": [
+        "exit0",
+        "script_exists",
+        "summary_exact",
+        "hidden_run_ok",
+        "answer_exact"
+      ],
+      "hidden": "hidden/test_feature_script.py",
+      "budget": {
+        "requests": 40,
+        "input_tokens": 1500000,
+        "output_tokens": 48000,
+        "seconds": 300
+      }
+    },
+    {
+      "id": "continue_session",
+      "title": "Multi-turn continuation (-c)",
+      "group": "sessions",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "entry",
+      "fixture": "fixtures/continue",
+      "grader": "entry-multi-turn",
+      "prompts": [
+        "In the current workspace, append the line `token=SESSION-4821` to notes.txt and reply with only that token.",
+        "Using the token from our previous exchange, append a second line `verified=<token>` to notes.txt (where <token> is the exact token value from before). Reply with only the final content of notes.txt."
+      ],
+      "checks": [
+        "turn1_exit0",
+        "turn1_file",
+        "turn2_exit0",
+        "turn2_file_exact",
+        "turn2_context_used"
+      ],
+      "hidden": "hidden/test_continue_session.py",
+      "budget": {
+        "requests": 40,
+        "input_tokens": 1500000,
+        "output_tokens": 48000,
+        "seconds": 240
+      }
+    },
+    {
+      "id": "sessions_cli",
+      "title": "Session list/export/resume/fork",
+      "group": "sessions",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "entry",
+      "fixture": null,
+      "grader": "entry-sessions-cli",
+      "prompts": [
+        "What token did I ask you to write in the first turn? Reply with only the token.",
+        "Reply with only the token from the first turn."
+      ],
+      "checks": [
+        "list_shows_session",
+        "export_contains_token",
+        "resume_id_recalls_token",
+        "fork_recalls_token"
+      ],
+      "budget": {
+        "requests": 40,
+        "input_tokens": 1500000,
+        "output_tokens": 48000,
+        "seconds": 240
+      }
+    },
+    {
+      "id": "mcp_entry",
+      "title": "MCP management and real tool use",
+      "group": "tools",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "entry",
+      "fixture": null,
+      "grader": "entry-mcp",
+      "asset": "assets/bench_mcp.py",
+      "prompt": "Use the MCP server named bench and its get_build_code tool with env set to staging to obtain the build code, then write just the build code to build_code.txt in the current workspace and reply with only the build code.",
+      "checks": [
+        "cli_add",
+        "cli_list",
+        "agent_exit0",
+        "agent_file_code",
+        "agent_answer_code",
+        "agent_trace_mcp"
+      ],
+      "budget": {
+        "requests": 40,
+        "input_tokens": 1500000,
+        "output_tokens": 48000,
+        "seconds": 300
+      }
+    },
+    {
+      "id": "acp_entry",
+      "title": "ACP stdio entry",
+      "group": "protocol",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "entry",
+      "fixture": null,
+      "grader": "entry-acp",
+      "prompt": "In the current workspace, use the shell to create a file named acp_ok.txt whose exact content is ACP-OK, then reply with only ACP-OK.",
+      "checks": [
+        "initialize_ok",
+        "session_new_ok",
+        "prompt_end_turn",
+        "tool_call_event",
+        "file_created",
+        "answer_contains"
+      ],
+      "budget": {
+        "requests": 30,
+        "input_tokens": 1500000,
+        "output_tokens": 48000,
+        "seconds": 240
+      }
+    },
+    {
+      "id": "web_entry",
+      "title": "Web server entry",
+      "group": "web",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "entry",
+      "fixture": null,
+      "grader": "entry-web",
+      "prompt": "In the current workspace, create a file named web_ok.txt whose exact content is WEB-OK, then reply with only WEB-OK.",
+      "checks": [
+        "startup_json_url",
+        "token_present",
+        "index_200",
+        "session_create",
+        "message_stream",
+        "file_created"
+      ],
+      "budget": {
+        "requests": 30,
+        "input_tokens": 1500000,
+        "output_tokens": 48000,
+        "seconds": 240
+      }
+    },
+    {
+      "id": "rpc_entry",
+      "title": "RPC stdio entry",
+      "group": "protocol",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "entry",
+      "fixture": null,
+      "grader": "entry-rpc",
+      "prompt": "In the current workspace, create a file named rpc_ok.txt whose exact content is RPC-OK, then reply with only RPC-OK.",
+      "checks": [
+        "get_state_ok",
+        "prompt_accepted",
+        "settled",
+        "file_created",
+        "answer_contains"
+      ],
+      "budget": {
+        "requests": 30,
+        "input_tokens": 1500000,
+        "output_tokens": 48000,
+        "seconds": 240
+      }
+    },
+    {
+      "id": "tui_entry",
+      "title": "Interactive TUI via PTY",
+      "group": "tui",
+      "difficulty": "complex",
+      "model_driven": true,
+      "driver": "entry",
+      "fixture": null,
+      "grader": "entry-tui",
+      "prompt": "In the current workspace, create a file named tui_ok.txt whose exact content is TUI-OK, then reply with only TUI-OK.",
+      "checks": [
+        "file_created",
+        "answer_contains",
+        "tui_rendered"
+      ],
+      "budget": {
+        "requests": 30,
+        "input_tokens": 1500000,
+        "output_tokens": 48000,
+        "seconds": 120
+      }
+    },
+    {
+      "id": "local_cli",
+      "title": "Local management commands",
+      "group": "runtime",
+      "difficulty": "basic",
+      "model_driven": false,
+      "driver": "entry",
+      "fixture": null,
+      "grader": "entry-local-cli",
+      "checks": [
+        "status",
+        "sessions_list",
+        "stats",
+        "skills",
+        "doctor"
+      ],
+      "budget": {
+        "requests": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "seconds": 60
+      }
+    }
+  ]
+}

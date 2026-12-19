@@ -1,0 +1,47 @@
+# Rust
+target/
+
+# Python
+__pycache__/
+.venv/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Local credentials, sessions and reports
+.jeeves/
+.env
+.env.*
+*.pem
+*.key
+*.db*
+*.sqlite*
+secrets.json
+vault.json
+/output/
+.playwright-cli/
+.aoci/
+aoci*.txt
+# Local editor and agent state
+.DS_Store
+.commitmsg
+.codebuddy/
+.workbuddy/
+.codegraph/
+.cursor/
+.claude/
+.codex/
+.mcp.json
+.mcp.json.backup.*
+AGENTS.md
+AGENTS.zh.md
+AGENTS.override.md
+CLAUDE.md
+
+# Local benchmark archives and sealed material
+/.benchmark-private/
+cross-agent-results/
+
+# Node dependencies
+node_modules/
+clients/desktop/dist/

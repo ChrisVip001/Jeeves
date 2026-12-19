@@ -1,0 +1,31 @@
+suite,model,product,product_version,task,title,group,difficulty,model_driven,applicable,status,passed,wall_s,model_calls,tool_calls,input_tokens_norm,input_tokens_raw,cache_read_tokens,cache_write_tokens,output_tokens,cost_usd,checks_passed,checks_total,failed_checks,status_detail
+complex-v1,gpt-6.2-sol,jeeves,0.1.0,refactor_validation,Multi-file validation refactor,code,complex,1,1,pass,1,13.29,4,3,6292,6292,,,727,,5,5,,
+complex-v1,gpt-6.2-sol,jeeves,0.1.0,billing_engine,Idempotent billing event state machine,code,complex,1,1,pass,1,12.88,4,3,5870,5870,,,671,,5,5,,
+complex-v1,gpt-6.2-sol,jeeves,0.1.0,invoicing,Multi-module invoicing bug fix,code,complex,1,1,pass,1,22.2,5,4,12152,12152,,,1418,,5,5,,
+complex-v1,gpt-6.2-sol,jeeves,0.1.0,todo_http,HTTP Todo service from specification,network,complex,1,1,pass,1,36.56,4,3,8870,8870,,,2599,,5,5,,
+complex-v1,gpt-6.2-sol,jeeves,0.1.0,kvstore_multiturn,Three-turn KVStore TTL/batch/persistence,sessions,complex,1,1,pass,1,51.07,9,6,22539,22539,,,3180,,11,11,,
+complex-v1,gpt-6.2-sol,jeeves,0.1.0,expr_interpreter,Expression language interpreter from specification,code,complex,1,1,pass,1,37.66,5,4,12532,12532,,,2707,,5,5,,
+complex-v1,gpt-6.2-sol,freehand,0.1.5,refactor_validation,Multi-file validation refactor,code,complex,1,1,pass,1,19.75,4,3,9302,9302,3713,,1042,0.023831,5,5,,
+complex-v1,gpt-6.2-sol,freehand,0.1.5,billing_engine,Idempotent billing event state machine,code,complex,1,1,pass,1,28.51,5,4,12250,12250,5223,,1667,0.033383,5,5,,
+complex-v1,gpt-6.2-sol,freehand,0.1.5,invoicing,Multi-module invoicing bug fix,code,complex,1,1,pass,1,33.66,5,4,15752,15752,7114,,1972,0.040547,5,5,,
+complex-v1,gpt-6.2-sol,freehand,0.1.5,todo_http,HTTP Todo service from specification,network,complex,1,1,pass,1,72.38,6,5,28425,28425,17290,,4883,0.077107,5,5,,
+complex-v1,gpt-6.2-sol,freehand,0.1.5,kvstore_multiturn,Three-turn KVStore TTL/batch/persistence,sessions,complex,1,1,pass,1,83.54,9,6,34277,34277,21929,,5158,0.082307,11,11,,
+complex-v1,gpt-6.2-sol,freehand,0.1.5,expr_interpreter,Expression language interpreter from specification,code,complex,1,1,pass,1,65.43,4,3,14706,14706,6998,,4030,0.059337,5,5,,
+complex-v1,gpt-6.2-sol,pi,1.5.0,refactor_validation,Multi-file validation refactor,code,complex,1,1,pass,1,17.83,5,10,13952,15,9679,4258,1033,,5,5,,
+complex-v1,gpt-6.2-sol,pi,1.5.0,billing_engine,Idempotent billing event state machine,code,complex,1,1,pass,1,17.28,5,6,11881,15,8363,3503,877,,5,5,,
+complex-v1,gpt-6.2-sol,pi,1.5.0,invoicing,Multi-module invoicing bug fix,code,complex,1,1,pass,1,19.84,5,13,14877,15,10352,4510,1053,,5,5,,
+complex-v1,gpt-6.2-sol,pi,1.5.0,todo_http,HTTP Todo service from specification,network,complex,1,1,pass,1,34.27,5,6,17057,15,11296,5746,2342,,5,5,,
+complex-v1,gpt-6.2-sol,pi,1.5.0,kvstore_multiturn,Three-turn KVStore TTL/batch/persistence,sessions,complex,1,1,pass,1,62.62,12,10,39915,36,33576,6303,3653,,11,11,,
+complex-v1,gpt-6.2-sol,pi,1.5.0,expr_interpreter,Expression language interpreter from specification,code,complex,1,1,pass,1,43.59,6,7,20972,18,15342,5612,2835,,5,5,,
+complex-v1,gpt-6.2-sol,opencode,2.2.5,refactor_validation,Multi-file validation refactor,code,complex,1,1,pass,1,23.06,5,8,34985,11490,17157,6338,1254,0.0413297,5,5,,
+complex-v1,gpt-6.2-sol,opencode,2.2.5,billing_engine,Idempotent billing event state machine,code,complex,1,1,pass,1,16.31,5,6,31041,11490,14465,5086,772,0.0448615,5,5,,
+complex-v1,gpt-6.2-sol,opencode,2.2.5,invoicing,Multi-module invoicing bug fix,code,complex,1,1,pass,1,16.67,5,11,34689,11490,17152,6047,844,0.048252699999999996,5,5,,
+complex-v1,gpt-6.2-sol,opencode,2.2.5,todo_http,HTTP Todo service from specification,network,complex,1,1,pass,1,35.64,4,6,31883,9192,15002,7689,2595,0.0650567,5,5,,
+complex-v1,gpt-6.2-sol,opencode,2.2.5,kvstore_multiturn,Three-turn KVStore TTL/batch/persistence,sessions,complex,1,1,pass,1,60.15,13,14,92840,29874,54897,8069,3125,0.11666019999999999,11,11,,
+complex-v1,gpt-6.2-sol,opencode,2.2.5,expr_interpreter,Expression language interpreter from specification,code,complex,1,1,pass,1,38.72,5,7,38227,11500,19833,6894,2722,0.0573658,5,5,,
+complex-v1,gpt-6.2-sol,codex,0.171.0,refactor_validation,Multi-file validation refactor,code,complex,1,1,blocked,,,,,,,,,,,0,0,,codex_byok_restricted_by_api_credit_promo;chatgpt_usage_limit
+complex-v1,gpt-6.2-sol,codex,0.171.0,billing_engine,Idempotent billing event state machine,code,complex,1,1,blocked,,,,,,,,,,,0,0,,codex_byok_restricted_by_api_credit_promo;chatgpt_usage_limit
+complex-v1,gpt-6.2-sol,codex,0.171.0,invoicing,Multi-module invoicing bug fix,code,complex,1,1,blocked,,,,,,,,,,,0,0,,codex_byok_restricted_by_api_credit_promo;chatgpt_usage_limit
+complex-v1,gpt-6.2-sol,codex,0.171.0,todo_http,HTTP Todo service from specification,network,complex,1,1,blocked,,,,,,,,,,,0,0,,codex_byok_restricted_by_api_credit_promo;chatgpt_usage_limit
+complex-v1,gpt-6.2-sol,codex,0.171.0,kvstore_multiturn,Three-turn KVStore TTL/batch/persistence,sessions,complex,1,1,blocked,,,,,,,,,,,0,0,,codex_byok_restricted_by_api_credit_promo;chatgpt_usage_limit
+complex-v1,gpt-6.2-sol,codex,0.171.0,expr_interpreter,Expression language interpreter from specification,code,complex,1,1,blocked,,,,,,,,,,,0,0,,codex_byok_restricted_by_api_credit_promo;chatgpt_usage_limit

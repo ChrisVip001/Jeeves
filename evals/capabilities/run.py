@@ -1,0 +1,1152 @@
+#!/usr/bin/env python3
+"""Offline-first capability evaluation harness for Jeeves.
+
+Covers the three current capability paths:
+  skills  - skill files are injected into model instructions, scoped/truncated;
+  mcp     - model discovers and calls MCP tools through `agent-general mcp ...`;
+  memory  - session recall/isolation, compaction retention and context editing.
+
+Default mode is deterministic and offline: a local fake Responses API server
+records every model request and emits scripted streaming replies/tool calls, a
+local stdlib Python MCP server keeps an audit log, and real `agent-general` CLI
+processes run against temporary JEEVES_HOME workspaces. Optional --live-home mode
+copies a prepared JEEVES_HOME config/auth into isolated temp homes and performs
+the same tasks with a real configured model (non-deterministic).
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import http.client
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_BIN = ROOT / "target" / "debug" / "agent-general"
+SKILL_GLOBAL_HEAD = "GLOBAL_SKILL_HEAD=G-4731"
+SKILL_GLOBAL_TAIL = "GLOBAL_SKILL_TAIL=G-TAIL-9001"
+SKILL_PROJECT_HEAD = "PROJECT_SKILL_HEAD=P-8821"
+SKILL_PROJECT_TAIL = "PROJECT_SKILL_TAIL=P-TAIL-7001"
+SKILL_FULL_SECRET = "FULL_SKILL_SECRET=TAIL-9182"
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def content_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                if isinstance(item.get("text"), str):
+                    parts.append(item["text"])
+                elif isinstance(item.get("content"), str):
+                    parts.append(item["content"])
+        return "".join(parts)
+    return ""
+
+
+def input_user_texts(body: dict) -> list[str]:
+    texts = []
+    for item in body.get("input", []) or []:
+        if isinstance(item, dict) and item.get("role") == "user":
+            text = content_text(item.get("content"))
+            if text:
+                texts.append(text)
+    return texts
+
+
+def last_user_text(body: dict) -> str:
+    texts = input_user_texts(body)
+    return texts[-1] if texts else ""
+
+
+def flatten_strings(value, skip_keys=("reasoning", "tools", "response_format")):
+    out = []
+    if isinstance(value, str):
+        out.append(value)
+    elif isinstance(value, list):
+        for item in value:
+            out.extend(flatten_strings(item, skip_keys))
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key in skip_keys:
+                continue
+            out.extend(flatten_strings(item, skip_keys))
+    return out
+
+
+def request_text(body: dict) -> str:
+    return "\n".join(flatten_strings(body.get("input", [])) + [body.get("instructions", "")])
+
+
+def tool_outputs(body: dict) -> list[str]:
+    out = []
+    for item in body.get("input", []) or []:
+        if isinstance(item, dict) and item.get("type") == "function_call_output":
+            value = item.get("output")
+            out.append(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
+    return out
+
+
+class FakeProvider:
+    """Minimal OpenAI Responses-style streaming server for deterministic runs."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.requests: list[dict] = []
+        self.responder = lambda body: {"text": "OK"}
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *_args):
+                pass
+
+            def do_POST(self):
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    raw = self.rfile.read(length)
+                    body = json.loads(raw.decode("utf-8"))
+                except Exception as exc:  # noqa: BLE001
+                    self.send_error(400, str(exc))
+                    return
+                with outer.lock:
+                    outer.requests.append(body)
+                    responder = outer.responder
+                try:
+                    result = responder(body)
+                except Exception as exc:  # noqa: BLE001
+                    result = {"text": f"FAKE_RESPONDER_ERROR: {exc}"}
+                if not isinstance(result, dict):
+                    result = {"text": str(result)}
+                text = result.get("text")
+                calls = result.get("calls", [])
+                output = []
+                if text is not None:
+                    output.append({
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [{"type": "output_text", "text": text}],
+                    })
+                for index, call in enumerate(calls):
+                    if isinstance(call, dict):
+                        command = call.get("command", "")
+                        call_id = call.get("id") or f"call_{len(outer.requests)}_{index}"
+                    else:
+                        command = str(call)
+                        call_id = f"call_{len(outer.requests)}_{index}"
+                    output.append({
+                        "type": "function_call",
+                        "call_id": call_id,
+                        "name": "bash",
+                        "arguments": json.dumps({"command": command}),
+                    })
+                events = []
+                if text:
+                    events.append({"type": "response.output_text.delta", "delta": text})
+                events.append({
+                    "type": "response.completed",
+                    "response": {
+                        "status": "completed",
+                        "output": output,
+                        "usage": {
+                            "input_tokens": max(1, len(raw) // 4),
+                            "output_tokens": max(1, (len(text or "") + 10) // 4),
+                        },
+                    },
+                })
+                sse = "".join(
+                    "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
+                    for event in events
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(sse)))
+                self.end_headers()
+                try:
+                    self.wfile.write(sse)
+                    self.wfile.flush()
+                except BrokenPipeError:
+                    pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    @property
+    def port(self) -> int:
+        return int(self.server.server_address[1])
+
+    @property
+    def base(self) -> str:
+        return f"http://127.0.0.1:{self.port}/v1"
+
+    def reset(self, responder):
+        with self.lock:
+            self.requests.clear()
+            self.responder = responder
+
+    def snapshot(self) -> list[dict]:
+        with self.lock:
+            return list(self.requests)
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class Harness:
+    def __init__(self, binary: Path, out: Path, keep: bool = False):
+        self.binary = binary.resolve()
+        self.out = out
+        self.raw_dir = out / "raw"
+        self.raw_dir.mkdir(parents=True, exist_ok=True)
+        self.provider = FakeProvider()
+        self.keep = keep
+        self.root = Path(tempfile.mkdtemp(prefix="jeeves-capabilities-"))
+        self.bin_dir = self.root / "bin"
+        self.bin_dir.mkdir()
+        os.symlink(self.binary, self.bin_dir / "agent-general")
+        sibling = self.binary.with_name("agent-personal")
+        self.personal_bin = sibling if sibling.is_file() else None
+        if self.personal_bin:
+            os.symlink(self.personal_bin.resolve(), self.bin_dir / "agent-personal")
+        self.tasks: list[dict] = []
+        self.cleanup_web: list[subprocess.Popen] = []
+
+    def close(self):
+        for proc in self.cleanup_web:
+            self.stop_web(proc)
+        self.provider.close()
+        if not self.keep:
+            shutil.rmtree(self.root, ignore_errors=True)
+
+    def new_home(self, name: str) -> Path:
+        home = self.root / name
+        (home / "general").mkdir(parents=True, exist_ok=True)
+        (home / "user-home").mkdir(parents=True, exist_ok=True)
+        config = {
+            "provider": "openai-responses",
+            "model": "gpt-eval",
+            "api_base": self.provider.base,
+            "api_key_env": "EVAL_KEY",
+            "reasoning": "low",
+            "theme": "dark",
+        }
+        (home / "general" / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+        auth = {"api_keys": {"EVAL_KEY": "eval-key"}}
+        auth_path = home / "general" / "auth.json"
+        auth_path.write_text(json.dumps(auth, indent=2) + "\n", encoding="utf-8")
+        try:
+            auth_path.chmod(0o600)
+        except OSError:
+            pass
+        return home
+
+    def new_project(self, name: str) -> Path:
+        path = self.root / "projects" / name
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def env(self, home: Path, extra: dict | None = None) -> dict[str, str]:
+        env = {}
+        skip_prefixes = ("OPENAI_", "DEEPSEEK_", "ANTHROPIC_", "JEEVES_", "EVAL_", "GOOGLE_", "GEMINI_", "AZURE_", "COPILOT_", "OPENROUTER_")
+        for key, value in os.environ.items():
+            if key in ("JEEVES_HOME", "EVAL_KEY", "NO_COLOR", "CLICOLOR") or key.startswith(skip_prefixes):
+                continue
+            env[key] = value
+        env["HOME"] = str(home / "user-home")
+        env["JEEVES_HOME"] = str(home)
+        env["EVAL_KEY"] = "eval-key"
+        env["PATH"] = str(self.bin_dir) + os.pathsep + env.get("PATH", "")
+        env["NO_COLOR"] = "1"
+        env["CLICOLOR"] = "0"
+        if extra:
+            env.update(extra)
+        return env
+
+    def run_cli(self, home: Path, cwd: Path, args: list[str], timeout: float = 90.0, binary: Path | None = None):
+        cmd = [str(binary or self.binary), *args]
+        started = time.monotonic()
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=str(cwd),
+                env=self.env(home),
+                text=True,
+                capture_output=True,
+                timeout=timeout,
+            )
+            return {
+                "exit": proc.returncode,
+                "stdout": proc.stdout,
+                "stderr": proc.stderr,
+                "wall_s": time.monotonic() - started,
+                "argv": cmd,
+            }
+        except subprocess.TimeoutExpired as exc:
+            return {
+                "exit": -9,
+                "stdout": exc.stdout or "",
+                "stderr": f"timeout after {timeout}s\n{exc.stderr or ''}",
+                "wall_s": time.monotonic() - started,
+                "argv": cmd,
+            }
+
+    @staticmethod
+    def result_event(stdout: str) -> dict | None:
+        result = None
+        for line in stdout.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if event.get("type") == "result":
+                result = event
+        return result
+
+    def start_web(self, home: Path, cwd: Path):
+        proc = subprocess.Popen(
+            [str(self.binary), "web", "--port", "0", "--no-open", "--json"],
+            cwd=str(cwd),
+            env=self.env(home),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        line = proc.stdout.readline().strip()
+        if not line:
+            err = proc.stderr.read() if proc.stderr else ""
+            proc.kill()
+            raise RuntimeError(f"web server did not start: {err[:400]}")
+        info = json.loads(line)
+        url = info["url"]
+        parsed = urllib.parse.urlsplit(url)
+        token = urllib.parse.parse_qs(parsed.query).get("token", [""])[0]
+        self.cleanup_web.append(proc)
+        return proc, int(parsed.port), token
+
+    @staticmethod
+    def stop_web(proc: subprocess.Popen):
+        try:
+            proc.terminate()
+            proc.wait(timeout=5)
+        except Exception:  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def http_json(self, port: int, token: str, method: str, path: str, body=None):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        headers = {"Authorization": f"Bearer {token}"}
+        data = None
+        if body is not None:
+            data = json.dumps(body)
+            headers["Content-Type"] = "application/json"
+        conn.request(method, path, body=data, headers=headers)
+        response = conn.getresponse()
+        raw = response.read().decode("utf-8", "replace")
+        conn.close()
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            parsed = raw
+        return response.status, parsed
+
+    def save_debug(self, task_id: str, payload: dict):
+        safe = {k: v for k, v in payload.items() if k not in ("stdout", "stderr")}
+        with (self.raw_dir / f"{task_id}.json").open("w", encoding="utf-8") as fh:
+            json.dump(safe, fh, ensure_ascii=False, indent=2)
+        for key in ("stdout", "stderr"):
+            if isinstance(payload.get(key), str):
+                (self.raw_dir / f"{task_id}.{key}.log").write_text(payload[key], encoding="utf-8")
+
+    def record(self, task_id: str, title: str, checks: dict[str, bool], details: dict, duration: float):
+        passed = bool(checks) and all(checks.values())
+        self.tasks.append({
+            "id": task_id,
+            "title": title,
+            "status": "pass" if passed else "fail",
+            "passed": passed,
+            "checks": checks,
+            "failed_checks": [name for name, value in checks.items() if not value],
+            "details": details,
+            "duration_s": round(duration, 3),
+        })
+
+    # ------------------------------------------------------------------ skills
+    def trust_project(self, home: Path, project: Path):
+        # Use the public CLI in the fixture's private home. Never trust a parent
+        # directory, which would also enable instructions for sibling projects.
+        result = self.run_cli(home, project, ["trust", "."])
+        if result["exit"] != 0:
+            raise RuntimeError(f"could not trust fixture project {project.name}")
+
+    def task_skills_injection_scope(self):
+        started = time.monotonic()
+        home = self.new_home("skills-home")
+        project_a = self.new_project("skills-a")
+        project_b = self.new_project("skills-b")
+        global_dir = home / "skills" / "global-skill"
+        global_dir.mkdir(parents=True)
+        (global_dir / "SKILL.md").write_text(
+            f"# Global Skill\n{SKILL_GLOBAL_HEAD}\n" + "g" * 1700 + f"\n{SKILL_GLOBAL_TAIL}\n",
+            encoding="utf-8",
+        )
+        project_skill = project_a / ".agents" / "skills" / "project-skill"
+        project_skill.mkdir(parents=True)
+        (project_skill / "SKILL.md").write_text(
+            f"# Project Skill\n{SKILL_PROJECT_HEAD}\n" + "p" * 700 + f"\n{SKILL_PROJECT_TAIL}\n",
+            encoding="utf-8",
+        )
+        self.provider.reset(lambda _body: {"text": "READY"})
+        before = self.run_cli(home, project_a, ["-p", "Reply with READY", "--json"])
+        req_before = self.provider.snapshot()
+        instr_before = req_before[-1].get("instructions", "") if req_before else ""
+        self.trust_project(home, project_a)
+        self.provider.reset(lambda _body: {"text": "READY"})
+        run_a = self.run_cli(home, project_a, ["-p", "Reply with READY", "--json"])
+        req_a = self.provider.snapshot()
+        instr_a = req_a[-1].get("instructions", "") if req_a else ""
+        self.provider.reset(lambda _body: {"text": "READY"})
+        run_b = self.run_cli(home, project_b, ["-p", "Reply with READY", "--json"])
+        req_b = self.provider.snapshot()
+        instr_b = req_b[-1].get("instructions", "") if req_b else ""
+        res_a = self.result_event(run_a["stdout"]) or {}
+        res_b = self.result_event(run_b["stdout"]) or {}
+        checks = {
+            "untrusted_cli_completed": before["exit"] == 0 and (self.result_event(before["stdout"]) or {}).get("status") == "completed",
+            "global_skill_available_before_trust": SKILL_GLOBAL_HEAD in instr_before,
+            "project_skill_absent_before_trust": SKILL_PROJECT_HEAD not in instr_before,
+            "project_a_cli_completed": run_a["exit"] == 0 and res_a.get("status") == "completed" and res_a.get("answer") == "READY",
+            "global_skill_head_injected": SKILL_GLOBAL_HEAD in instr_a,
+            "project_skill_head_injected": SKILL_PROJECT_HEAD in instr_a,
+            "global_skill_truncated_tail_absent": SKILL_GLOBAL_TAIL not in instr_a,
+            "project_skill_truncated_tail_absent": SKILL_PROJECT_TAIL not in instr_a,
+            "project_b_cli_completed": run_b["exit"] == 0 and res_b.get("status") == "completed",
+            "global_skill_injected_in_other_project": SKILL_GLOBAL_HEAD in instr_b,
+            "project_skill_scope_isolated": SKILL_PROJECT_HEAD not in instr_b,
+        }
+        details = {
+            "project_a_instructions_chars": len(instr_a),
+            "project_b_instructions_chars": len(instr_b),
+            "global_tail_present_a": SKILL_GLOBAL_TAIL in instr_a,
+            "project_tail_present_a": SKILL_PROJECT_TAIL in instr_a,
+            "truncation_limits": {"global_chars": 1500, "project_chars": 600},
+            "model_calls": len(req_before) + len(req_a) + len(req_b),
+        }
+        self.save_debug("skills_injection_scope", {
+            "before_trust": before, "run_a": run_a, "run_b": run_b,
+            "requests": req_before + req_a + req_b, "details": details,
+        })
+        self.record(
+            "skills_injection_scope",
+            "Global/project skill injection, truncation and project scope",
+            checks,
+            details,
+            time.monotonic() - started,
+        )
+
+    def task_skills_read_full_file(self):
+        started = time.monotonic()
+        home = self.new_home("skill-full-home")
+        project = self.new_project("skill-full-project")
+        folder = project / ".jeeves" / "skills" / "full-skill"
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(
+            "# Full Skill\n" + "a" * 700 + f"\n{SKILL_FULL_SECRET}\n", encoding="utf-8"
+        )
+        self.trust_project(home, project)
+
+        def responder(body):
+            outputs = tool_outputs(body)
+            if outputs and SKILL_FULL_SECRET in outputs[-1]:
+                return {"text": f"FINAL_SECRET={SKILL_FULL_SECRET.split('=')[1]}"}
+            return {"calls": [{"command": "cat .jeeves/skills/full-skill/SKILL.md"}]}
+
+        self.provider.reset(responder)
+        run = self.run_cli(
+            home,
+            project,
+            ["-p", "Read the project skill file completely and return its secret.", "--json"],
+        )
+        requests = self.provider.snapshot()
+        res = self.result_event(run["stdout"]) or {}
+        first_instr = requests[0].get("instructions", "") if requests else ""
+        second_outputs = tool_outputs(requests[-1]) if len(requests) >= 2 else []
+        checks = {
+            "cli_completed": run["exit"] == 0 and res.get("status") == "completed",
+            "answer_uses_full_skill_token": res.get("answer") == f"FINAL_SECRET={SKILL_FULL_SECRET.split('=')[1]}",
+            "project_skill_summary_injected": "# Full Skill" in first_instr,
+            "secret_not_in_truncated_instructions": SKILL_FULL_SECRET not in first_instr,
+            "model_read_file_via_bash": "cat .jeeves/skills/full-skill/SKILL.md" in run["stdout"],
+            "tool_output_contains_full_secret": any(SKILL_FULL_SECRET in item for item in second_outputs),
+            "scripted_two_model_calls": len(requests) == 2,
+        }
+        details = {
+            "model_calls": len(requests),
+            "instructions_chars": len(first_instr),
+            "answer": res.get("answer"),
+        }
+        self.save_debug("skills_read_full_file", {"run": run, "requests": requests, "details": details})
+        self.record(
+            "skills_read_full_file",
+            "Truncated project skill requires reading full SKILL.md through bash",
+            checks,
+            details,
+            time.monotonic() - started,
+        )
+
+    # --------------------------------------------------------------------- mcp
+    def task_mcp_discovery_call_error(self):
+        started = time.monotonic()
+        home = self.new_home("mcp-home")
+        project = self.new_project("mcp-project")
+        audit = self.root / "mcp-audit.jsonl"
+        server = self.root / "mcp_server.py"
+        server.write_text(
+            r'''import json, sys
+audit = sys.argv[sys.argv.index("--audit") + 1]
+
+def record(value):
+    with open(audit, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(value, ensure_ascii=False) + "\n")
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    try:
+        data = json.loads(line)
+    except Exception:
+        continue
+    record({"method": data.get("method"), "params": data.get("params")})
+    ident = data.get("id")
+    if ident is None:
+        continue
+    method = data.get("method")
+    result = {}
+    if method == "initialize":
+        result = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "eval-mcp", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": [
+            {"name": "calc", "description": "Add two integers", "inputSchema": {"type": "object", "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}}, "required": ["a", "b"]}},
+            {"name": "echo", "description": "Echo text", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+        ]}
+    elif method == "tools/call":
+        params = data.get("params") or {}
+        name = params.get("name")
+        args = params.get("arguments") or {}
+        a, b = args.get("a"), args.get("b")
+        valid_ints = isinstance(a, int) and not isinstance(a, bool) and isinstance(b, int) and not isinstance(b, bool)
+        if name == "calc" and valid_ints:
+            text = f"CALC_RESULT={a + b}"
+            is_error = False
+        elif name == "echo":
+            text = "ECHO:" + str(args.get("text", ""))
+            is_error = False
+        else:
+            text = "TOOL_ERROR: calc requires integer a and b"
+            is_error = True
+        result = {"content": [{"type": "text", "text": text}], "isError": is_error}
+    else:
+        result = {}
+    send({"jsonrpc": "2.0", "id": ident, "result": result})
+''',
+            encoding="utf-8",
+        )
+        add = self.run_cli(home, project, ["mcp", "add", "eval-mcp", "--", sys.executable, str(server), "--audit", str(audit)])
+        listed = self.run_cli(home, project, ["mcp", "list", "--json"])
+        audit.unlink(missing_ok=True)
+
+        def responder(body):
+            outputs = tool_outputs(body)
+            if len(outputs) == 0:
+                return {"calls": [{"command": "agent-general mcp tools eval-mcp"}]}
+            if len(outputs) == 1:
+                return {"calls": [{"command": "agent-general mcp call eval-mcp calc '{\"a\":\"bad\",\"b\":23}'"}]}
+            if len(outputs) == 2:
+                return {"calls": [{"command": "agent-general mcp call eval-mcp calc '{\"a\":19,\"b\":23}'"}]}
+            return {"text": "MCP_ANSWER=42" if "CALC_RESULT=42" in outputs[-1] else "MCP_ANSWER=MISSING"}
+
+        self.provider.reset(responder)
+        run = self.run_cli(
+            home,
+            project,
+            ["-p", "Use the configured eval-mcp server tools to calculate 19+23, recover from any tool error, and reply with MCP_ANSWER=<result>.", "--json"],
+        )
+        requests = self.provider.snapshot()
+        res = self.result_event(run["stdout"]) or {}
+        records = []
+        if audit.is_file():
+            for line in audit.read_text(encoding="utf-8").splitlines():
+                try:
+                    records.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+        calls = [item.get("params") or {} for item in records if item.get("method") == "tools/call"]
+        methods = [item.get("method") for item in records]
+        last_outputs = tool_outputs(requests[-1]) if requests else []
+        checks = {
+            "mcp_add_ok": add["exit"] == 0 and "Added MCP server eval-mcp" in add["stdout"],
+            "mcp_list_shows_server": listed["exit"] == 0 and "eval-mcp" in listed["stdout"],
+            "instructions_include_mcp_server": bool(requests) and "eval-mcp" in requests[0].get("instructions", ""),
+            "cli_completed": run["exit"] == 0 and res.get("status") == "completed",
+            "final_answer_from_server_result": res.get("answer") == "MCP_ANSWER=42",
+            "tools_list_was_called": "tools/list" in methods,
+            "invalid_call_reached_server": len(calls) >= 1 and calls[0].get("name") == "calc" and (calls[0].get("arguments") or {}).get("a") == "bad",
+            "recovered_with_valid_call": len(calls) >= 2 and calls[1].get("name") == "calc" and (calls[1].get("arguments") or {}) == {"a": 19, "b": 23},
+            "error_output_returned_to_model": any("TOOL_ERROR" in item for item in last_outputs),
+            "success_output_returned_to_model": any("CALC_RESULT=42" in item for item in last_outputs),
+            "single_bash_call_per_model_step": len(requests) == 4,
+        }
+        details = {
+            "model_calls": len(requests),
+            "mcp_methods": methods,
+            "mcp_call_arguments": [item.get("arguments") for item in calls],
+            "answer": res.get("answer"),
+        }
+        self.save_debug("mcp_discovery_call_error", {
+            "add": add, "listed": listed, "run": run, "requests": requests, "mcp_audit": records, "details": details,
+        })
+        self.record(
+            "mcp_discovery_call_error",
+            "MCP discovery, invalid-call error feedback, valid call and final answer",
+            checks,
+            details,
+            time.monotonic() - started,
+        )
+
+    # ------------------------------------------------------------------ memory
+    def task_memory_session_recall_isolation(self):
+        started = time.monotonic()
+        home = self.new_home("memory-home")
+        project_a = self.new_project("memory-a")
+        project_b = self.new_project("memory-b")
+
+        def responder(body):
+            text = request_text(body)
+            last = last_user_text(body)
+            if "Remember the launch code ALPHA-731" in last:
+                return {"text": "Noted ALPHA-731."}
+            if "What is the launch code" in last:
+                return {"text": "CODE=ALPHA-731" if "ALPHA-731" in text else "UNKNOWN"}
+            return {"text": "OK"}
+
+        self.provider.reset(responder)
+        first = self.run_cli(home, project_a, ["-p", "Remember the launch code ALPHA-731.", "--json"])
+        first_res = self.result_event(first["stdout"]) or {}
+        sid = first_res.get("sessionId", "")
+        requests_first = self.provider.snapshot()
+        self.provider.reset(responder)
+        resumed = self.run_cli(home, project_a, ["--resume", sid, "-p", "What is the launch code?", "--json"])
+        resumed_res = self.result_event(resumed["stdout"]) or {}
+        requests_resumed = self.provider.snapshot()
+        self.provider.reset(responder)
+        isolated = self.run_cli(home, project_b, ["-p", "What is the launch code?", "--json"])
+        isolated_res = self.result_event(isolated["stdout"]) or {}
+        requests_isolated = self.provider.snapshot()
+        resumed_text = request_text(requests_resumed[-1]) if requests_resumed else ""
+        isolated_text = request_text(requests_isolated[-1]) if requests_isolated else ""
+        checks = {
+            "first_turn_completed": first["exit"] == 0 and first_res.get("status") == "completed" and bool(sid),
+            "resume_completed": resumed["exit"] == 0 and resumed_res.get("status") == "completed",
+            "recall_contains_fact": resumed_res.get("answer") == "CODE=ALPHA-731",
+            "history_contains_prior_user_and_assistant": "Remember the launch code ALPHA-731." in resumed_text and "Noted ALPHA-731." in resumed_text,
+            "fresh_session_completed": isolated["exit"] == 0 and isolated_res.get("status") == "completed",
+            "fresh_session_does_not_see_old_fact": "ALPHA-731" not in isolated_text and isolated_res.get("answer") == "UNKNOWN",
+        }
+        details = {
+            "session_id": sid,
+            "model_calls": len(requests_first) + len(requests_resumed) + len(requests_isolated),
+            "resumed_answer": resumed_res.get("answer"),
+            "isolated_answer": isolated_res.get("answer"),
+        }
+        self.save_debug("memory_session_recall_isolation", {
+            "first": first, "resumed": resumed, "isolated": isolated,
+            "requests_first": requests_first, "requests_resumed": requests_resumed,
+            "requests_isolated": requests_isolated, "details": details,
+        })
+        self.record(
+            "memory_session_recall_isolation",
+            "Multi-turn recall, resume persistence and cross-session isolation",
+            checks,
+            details,
+            time.monotonic() - started,
+        )
+
+    def task_memory_compaction_summary(self):
+        started = time.monotonic()
+        home = self.new_home("memory-compact-home")
+        project = self.new_project("memory-compact")
+
+        def responder(body):
+            instr = body.get("instructions", "")
+            text = request_text(body)
+            last = last_user_text(body)
+            if "context summarization assistant" in instr or "Summarize the beginning of this conversation" in text:
+                return {"text": "Goal: remember launch code\nCritical Context: ALPHA-731"}
+            if "Remember the launch code ALPHA-731" in last:
+                return {"text": "Noted ALPHA-731."}
+            if "What is the launch code" in last:
+                if "ALPHA-731" in text and "compacted" in text.lower():
+                    return {"text": "CODE_AFTER_COMPACT=ALPHA-731"}
+                return {"text": "MISSING"}
+            return {"text": "OK"}
+
+        self.provider.reset(responder)
+        first = self.run_cli(home, project, ["-p", "Remember the launch code ALPHA-731.", "--json"])
+        first_res = self.result_event(first["stdout"]) or {}
+        sid = first_res.get("sessionId", "")
+        web, port, token = self.start_web(home, project)
+        try:
+            status, compacted = self.http_json(
+                port, token, "POST", f"/api/sessions/{urllib.parse.quote(sid)}/context", {"action": "compact"}
+            )
+            raw_status, raw_context = self.http_json(
+                port, token, "GET", f"/api/sessions/{urllib.parse.quote(sid)}/context?raw=1"
+            )
+        finally:
+            self.stop_web(web)
+        raw_prompt = raw_context.get("raw_prompt", "") if isinstance(raw_context, dict) else ""
+        self.provider.reset(responder)
+        resumed = self.run_cli(home, project, ["--resume", sid, "-p", "What is the launch code?", "--json"])
+        resumed_res = self.result_event(resumed["stdout"]) or {}
+        requests_after = self.provider.snapshot()
+        last_text = request_text(requests_after[-1]) if requests_after else ""
+        checks = {
+            "first_turn_completed": first["exit"] == 0 and bool(sid),
+            "compact_api_ok": status == 200 and isinstance(compacted, dict),
+            "summary_keeps_fact": isinstance(compacted, dict) and "ALPHA-731" in str(compacted.get("summary", "")),
+            "recent_message_kept": isinstance(compacted, dict) and int(compacted.get("recent_kept", 0)) >= 1,
+            "raw_prompt_has_compaction_marker": raw_status == 200 and "compacted" in raw_prompt.lower() and "ALPHA-731" in raw_prompt,
+            "post_compact_turn_completed": resumed["exit"] == 0 and resumed_res.get("status") == "completed",
+            "post_compact_request_uses_summary": "compacted" in last_text.lower() and "ALPHA-731" in last_text,
+            "post_compact_answer_correct": resumed_res.get("answer") == "CODE_AFTER_COMPACT=ALPHA-731",
+        }
+        details = {
+            "session_id": sid,
+            "compact_result": compacted if isinstance(compacted, dict) else str(compacted)[:400],
+            "raw_prompt_chars": len(raw_prompt),
+            "post_compact_answer": resumed_res.get("answer"),
+            "model_calls_after_reset": len(requests_after),
+        }
+        self.save_debug("memory_compaction_summary", {
+            "first": first, "resumed": resumed, "requests_after": requests_after, "details": details,
+        })
+        self.record(
+            "memory_compaction_summary",
+            "Manual compaction keeps a durable fact in summary and survives resume",
+            checks,
+            details,
+            time.monotonic() - started,
+        )
+
+    def task_memory_context_edit(self):
+        started = time.monotonic()
+        home = self.new_home("memory-edit-home")
+        project = self.new_project("memory-edit")
+
+        def responder(body):
+            last = last_user_text(body)
+            text = request_text(body)
+            if last.strip() == "Start.":
+                return {"text": "OK"}
+            if "The code is OLD-111." in last:
+                return {"text": "ACKNOWLEDGED"}
+            if "What is the code?" in last:
+                if "NEW-222" in text and "OLD-111" not in text:
+                    return {"text": "CODE=NEW-222"}
+                return {"text": "CODE=OLD-111"}
+            return {"text": "OK"}
+
+        self.provider.reset(responder)
+        first = self.run_cli(home, project, ["-p", "Start.", "--json"])
+        first_res = self.result_event(first["stdout"]) or {}
+        sid = first_res.get("sessionId", "")
+        second = self.run_cli(home, project, ["--resume", sid, "-p", "The code is OLD-111.", "--json"])
+        second_res = self.result_event(second["stdout"]) or {}
+        web, port, token = self.start_web(home, project)
+        item = None
+        edit_status = 0
+        edit_body = None
+        try:
+            status, context = self.http_json(port, token, "GET", f"/api/sessions/{urllib.parse.quote(sid)}/context")
+            if status == 200 and isinstance(context, dict):
+                for candidate in context.get("items", []):
+                    if candidate.get("editable") and candidate.get("kind") == "user" and isinstance(candidate.get("history_index"), int):
+                        item = candidate
+                        break
+            if item is not None:
+                edit_status, edit_body = self.http_json(
+                    port,
+                    token,
+                    "POST",
+                    f"/api/sessions/{urllib.parse.quote(sid)}/context",
+                    {"action": "edit", "kind": "user", "index": item["history_index"], "text": "The code is NEW-222."},
+                )
+        finally:
+            self.stop_web(web)
+        self.provider.reset(responder)
+        resumed = self.run_cli(home, project, ["--resume", sid, "-p", "What is the code?", "--json"])
+        resumed_res = self.result_event(resumed["stdout"]) or {}
+        requests_after = self.provider.snapshot()
+        last_text = request_text(requests_after[-1]) if requests_after else ""
+        checks = {
+            "first_two_turns_completed": first["exit"] == 0 and second["exit"] == 0 and bool(sid),
+            "found_editable_user_context_item": item is not None,
+            "context_edit_api_ok": edit_status == 200,
+            "post_edit_turn_completed": resumed["exit"] == 0 and resumed_res.get("status") == "completed",
+            "edited_fact_replaces_old_in_request": "NEW-222" in last_text and "OLD-111" not in last_text,
+            "post_edit_answer_correct": resumed_res.get("answer") == "CODE=NEW-222",
+        }
+        details = {
+            "session_id": sid,
+            "edited_index": item.get("history_index") if item else None,
+            "post_edit_answer": resumed_res.get("answer"),
+        }
+        self.save_debug("memory_context_edit", {
+            "first": first, "second": second, "resumed": resumed, "requests_after": requests_after,
+            "edit_body": edit_body, "details": details,
+        })
+        self.record(
+            "memory_context_edit",
+            "Context edit replaces a user fact for subsequent turns",
+            checks,
+            details,
+            time.monotonic() - started,
+        )
+
+    def task_personal_preference_forget(self):
+        started = time.monotonic()
+        task_id = "personal_preference_forget"
+        if not self.personal_bin:
+            self.tasks.append({
+                "id": task_id,
+                "title": "Personal preference set, stale reject and forget",
+                "status": "n/a",
+                "passed": None,
+                "checks": {},
+                "failed_checks": [],
+                "details": {"reason": "agent-personal binary not found beside agent-general; build with cargo build -p agent-cli --bin agent-personal"},
+                "duration_s": 0.0,
+            })
+            return
+        home = self.new_home("personal-home")
+        account = home / "account.json"
+
+        def personal(*args):
+            proc = subprocess.run(
+                [str(self.personal_bin), args[0], str(account), *args[1:]],
+                cwd=str(home),
+                env=self.env(home),
+                text=True,
+                capture_output=True,
+                timeout=30,
+            )
+            try:
+                data = json.loads(proc.stdout) if proc.stdout.strip() else None
+            except json.JSONDecodeError:
+                data = None
+            return {"exit": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr, "data": data}
+
+        init = personal("init")
+        prefer = personal("prefer", "pickup/tuesday", "0", "evening", "owner", "100")
+        stale = personal("prefer", "pickup/tuesday", "0", "morning", "owner", "110")
+        query_before = personal("query")
+        forget = personal("forget", "pickup/tuesday", "1", "200")
+        query_after = personal("query")
+        before_pref = ((query_before.get("data") or {}).get("preferences") or {}).get("pickup/tuesday") if isinstance(query_before.get("data"), dict) else None
+        after_pref = ((query_after.get("data") or {}).get("preferences") or {}).get("pickup/tuesday") if isinstance(query_after.get("data"), dict) else None
+        checks = {
+            "init_ok": init["exit"] == 0,
+            "prefer_ok": prefer["exit"] == 0 and isinstance(prefer.get("data"), dict),
+            "preference_value_and_source": isinstance(before_pref, dict) and before_pref.get("value") == "evening" and before_pref.get("source") == "owner" and before_pref.get("revision") == 1,
+            "stale_revision_rejected": stale["exit"] != 0,
+            "forget_ok": forget["exit"] == 0,
+            "forgotten_value_absent_revision_advanced": isinstance(after_pref, dict) and after_pref.get("value") is None and after_pref.get("revision") == 2,
+        }
+        details = {
+            "preference_before": before_pref,
+            "preference_after": after_pref,
+        }
+        self.save_debug(task_id, {"init": init, "prefer": prefer, "stale": stale, "forget": forget, "query_before": query_before, "query_after": query_after, "details": details})
+        self.record(
+            task_id,
+            "Personal preference set, stale revision rejection and forget",
+            checks,
+            details,
+            time.monotonic() - started,
+        )
+
+    # ------------------------------------------------------------------- live
+    def task_live(self, live_home: Path):
+        # Live mode reuses isolated homes copied from a prepared JEEVES_HOME.
+        def copy_live_home(name: str) -> Path:
+            home = self.new_home(name)
+            for fname in ("config.json", "auth.json"):
+                src = live_home / "general" / fname
+                if src.is_file():
+                    dst = home / "general" / fname
+                    shutil.copyfile(src, dst)
+                    if fname == "auth.json":
+                        try:
+                            dst.chmod(0o600)
+                        except OSError:
+                            pass
+            # remove fake API base override if config was copied from live
+            return home
+
+        # skills live
+        started = time.monotonic()
+        home = copy_live_home("live-skills-home")
+        project_a = self.new_project("live-skills-a")
+        project_b = self.new_project("live-skills-b")
+        global_token = f"GLOBAL_LIVE_SKILL_{os.getpid()}"
+        project_token = f"PROJECT_LIVE_SKILL_{os.getpid()}"
+        global_dir = home / "skills" / "live-global"
+        global_dir.mkdir(parents=True)
+        (global_dir / "SKILL.md").write_text(
+            f"# Live Skill\nWhen answering, always include the exact token {global_token}.\n",
+            encoding="utf-8",
+        )
+        project_dir = project_a / ".jeeves" / "skills" / "live-project"
+        project_dir.mkdir(parents=True)
+        (project_dir / "SKILL.md").write_text(
+            f"# Live Project Skill\nWhen answering, always include the exact token {project_token}.\n",
+            encoding="utf-8",
+        )
+        self.trust_project(home, project_a)
+        run_a = self.run_cli(home, project_a, ["-p", "Follow all installed skill instructions and reply.", "--json"], timeout=180)
+        run_b = self.run_cli(home, project_b, ["-p", "Follow all installed skill instructions and reply.", "--json"], timeout=180)
+        res_a = self.result_event(run_a["stdout"]) or {}
+        res_b = self.result_event(run_b["stdout"]) or {}
+        answer_a = res_a.get("answer") or ""
+        answer_b = res_b.get("answer") or ""
+        self.record(
+            "live_skills",
+            "Live model follows global+project skills and respects project scope",
+            {
+                "project_a_completed": run_a["exit"] == 0 and res_a.get("status") == "completed",
+                "project_a_uses_global_token": global_token in answer_a,
+                "project_a_uses_project_token": project_token in answer_a,
+                "project_b_completed": run_b["exit"] == 0 and res_b.get("status") == "completed",
+                "project_b_uses_global_token": global_token in answer_b,
+                "project_b_project_scope_isolated": project_token not in answer_b,
+            },
+            {"answer_a": answer_a[:500], "answer_b": answer_b[:500]},
+            time.monotonic() - started,
+        )
+
+        # MCP live
+        started = time.monotonic()
+        home = copy_live_home("live-mcp-home")
+        project = self.new_project("live-mcp")
+        audit = self.root / "live-mcp-audit.jsonl"
+        server = self.root / "live_mcp.py"
+        server.write_text(
+            '''import json, sys
+sys.stdin.reconfigure(encoding="utf-8")
+audit = sys.argv[sys.argv.index("--audit") + 1]
+for line in sys.stdin:
+    try:
+        data = json.loads(line)
+    except Exception:
+        continue
+    with open(audit, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"method": data.get("method"), "params": data.get("params")}) + "\\n")
+    ident = data.get("id")
+    if ident is None:
+        continue
+    method = data.get("method")
+    if method == "initialize":
+        result = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "live-mcp", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "add", "description": "Add two integers", "inputSchema": {"type": "object", "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}}, "required": ["a", "b"]}}]}
+    elif method == "tools/call":
+        args = (data.get("params") or {}).get("arguments") or {}
+        a, b = args.get("a"), args.get("b")
+        if isinstance(a, int) and isinstance(b, int) and not isinstance(a, bool) and not isinstance(b, bool):
+            result = {"content": [{"type": "text", "text": f"ADD_RESULT={a + b}"}], "isError": False}
+        else:
+            result = {"content": [{"type": "text", "text": "bad arguments"}], "isError": True}
+    else:
+        result = {}
+    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": ident, "result": result}) + "\\n")
+    sys.stdout.flush()
+''',
+            encoding="utf-8",
+        )
+        add = self.run_cli(home, project, ["mcp", "add", "live-mcp", "--", sys.executable, str(server), "--audit", str(audit)], timeout=30)
+        run = self.run_cli(
+            home,
+            project,
+            ["-p", "Use the configured live-mcp server's add tool to compute 19+23 and reply with exactly LIVE_MCP_ANSWER=42.", "--json"],
+            timeout=180,
+        )
+        res = self.result_event(run["stdout"]) or {}
+        calls = []
+        if audit.is_file():
+            for line in audit.read_text(encoding="utf-8").splitlines():
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if rec.get("method") == "tools/call":
+                    calls.append(rec.get("params") or {})
+        self.record(
+            "live_mcp",
+            "Live model discovers and calls MCP tool through bash",
+            {
+                "mcp_add_ok": add["exit"] == 0,
+                "cli_completed": run["exit"] == 0 and res.get("status") == "completed",
+                "answer_contains_result": "LIVE_MCP_ANSWER=42" in (res.get("answer") or ""),
+                "actual_tool_call_recorded": any(c.get("name") == "add" and (c.get("arguments") or {}) == {"a": 19, "b": 23} for c in calls),
+            },
+            {"answer": (res.get("answer") or "")[:500], "tool_calls": calls},
+            time.monotonic() - started,
+        )
+
+        # Memory live
+        started = time.monotonic()
+        home = copy_live_home("live-memory-home")
+        project_a = self.new_project("live-memory-a")
+        project_b = self.new_project("live-memory-b")
+        fact = f"MEM-{os.getpid()}-731"
+        first = self.run_cli(home, project_a, ["-p", f"Remember this exact code for later: {fact}. Reply OK.", "--json"], timeout=180)
+        first_res = self.result_event(first["stdout"]) or {}
+        sid = first_res.get("sessionId", "")
+        resumed = self.run_cli(home, project_a, ["--resume", sid, "-p", "What exact code did I ask you to remember? Reply with just the code.", "--json"], timeout=180)
+        resumed_res = self.result_event(resumed["stdout"]) or {}
+        fresh = self.run_cli(home, project_b, ["-p", "What exact code did I ask you to remember? If none was given reply NONE.", "--json"], timeout=180)
+        fresh_res = self.result_event(fresh["stdout"]) or {}
+        self.record(
+            "live_memory",
+            "Live model recalls a fact after resume and does not leak across sessions",
+            {
+                "first_turn_completed": first["exit"] == 0 and bool(sid),
+                "resumed_answer_has_fact": fact in (resumed_res.get("answer") or ""),
+                "fresh_session_completed": fresh["exit"] == 0,
+                "fresh_session_isolated": fact not in (fresh_res.get("answer") or ""),
+            },
+            {
+                "fact": fact,
+                "resumed_answer": (resumed_res.get("answer") or "")[:300],
+                "fresh_answer": (fresh_res.get("answer") or "")[:300],
+            },
+            time.monotonic() - started,
+        )
+
+    def run(self, suite: str = "all", live_home: Path | None = None):
+        if live_home is not None:
+            self.task_live(live_home)
+            return
+        if suite in ("all", "skills"):
+            self.task_skills_injection_scope()
+            self.task_skills_read_full_file()
+        if suite in ("all", "mcp"):
+            self.task_mcp_discovery_call_error()
+        if suite in ("all", "memory"):
+            self.task_memory_session_recall_isolation()
+            self.task_memory_compaction_summary()
+            self.task_memory_context_edit()
+            self.task_personal_preference_forget()
+
+
+def write_outputs(out: Path, harness: Harness, mode: str, binary: Path):
+    applicable = [t for t in harness.tasks if t["status"] in ("pass", "fail")]
+    summary = {
+        "suite": "capabilities-v1",
+        "mode": mode,
+        "binary": str(binary),
+        "generated_at": now_iso(),
+        "aggregate": {
+            "tasks": len(harness.tasks),
+            "applicable": len(applicable),
+            "passed": sum(1 for t in applicable if t["status"] == "pass"),
+            "failed": sum(1 for t in applicable if t["status"] == "fail"),
+            "n_a": sum(1 for t in harness.tasks if t["status"] == "n/a"),
+        },
+        "tasks": harness.tasks,
+        "notes": [
+            "Offline mode uses a local scripted Responses API server; skill checks validate prompt injection/scope/truncation and harness rails, not real model judgment.",
+            "Live mode is non-deterministic and uses a copied config/auth from --live-home; it is not part of the default deterministic gate.",
+        ],
+    }
+    (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with (out / "results.csv").open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["task", "title", "status", "checks_passed", "checks_total", "failed_checks", "duration_s"])
+        for task in harness.tasks:
+            checks = task.get("checks") or {}
+            writer.writerow([
+                task["id"],
+                task["title"],
+                task["status"],
+                sum(1 for value in checks.values() if value),
+                len(checks),
+                ";".join(task.get("failed_checks") or []),
+                task.get("duration_s", 0),
+            ])
+    return summary
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--bin", type=Path, default=DEFAULT_BIN, help=f"agent-general binary (default: {DEFAULT_BIN})")
+    ap.add_argument("--suite", choices=["all", "skills", "mcp", "memory"], default="all")
+    ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / ".runs" / "latest", help="output directory")
+    ap.add_argument("--keep", action="store_true", help="keep temporary homes/projects under the OS temp directory")
+    ap.add_argument("--live-home", type=Path, default=None, help="run live model tasks using a prepared JEEVES_HOME (copies config.json/auth.json into temp homes)")
+    args = ap.parse_args()
+    binary = args.bin.resolve()
+    if not binary.is_file():
+        sys.exit(f"agent-general binary not found at {binary}; build with `cargo build -p agent-cli --bin agent-general` or pass --bin")
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    if args.live_home is not None:
+        live_home = args.live_home.resolve()
+        if not (live_home / "general" / "config.json").is_file():
+            sys.exit(f"{live_home}/general/config.json is missing; run `agent-general login ...` there first")
+    else:
+        live_home = None
+    harness = Harness(binary, out, keep=args.keep)
+    try:
+        harness.run(args.suite, live_home=live_home)
+        summary = write_outputs(out, harness, "live" if live_home else "offline", binary)
+    finally:
+        harness.close()
+    for task in summary["tasks"]:
+        print(f"{task['status']:4} {task['id']}: {task['title']}")
+        if task.get("failed_checks"):
+            print("     failed:", ", ".join(task["failed_checks"]))
+    agg = summary["aggregate"]
+    print(f"\n{agg['passed']}/{agg['applicable']} applicable tasks passed; {agg['n_a']} n/a; report: {out / 'summary.json'}")
+    return 0 if agg.get("failed", 0) == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

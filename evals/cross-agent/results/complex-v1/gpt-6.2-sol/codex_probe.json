@@ -1,0 +1,26 @@
+{
+  "product": "codex",
+  "version": "0.171.0",
+  "model": "gpt-6.2-sol",
+  "status": "blocked",
+  "cases": [
+    {
+      "case": "byok_api_key",
+      "exit": 1,
+      "wall_s": 2.19,
+      "errors": [
+        "{\n  \"error\": {\n    \"code\": \"codex_byok_restricted_by_api_credit_promo\",\n    \"message\": \"This organization cannot be used for Codex usage because it is enrolled in the monthly API Credits benefit with ChatGPT subscriptions. To enable Codex usage, an Organization Owner must cancel the benefit on https://platform.openai.com/settings/organization/billing/overview.\",\n    \"param\": null,\n    \"type\": \"invalid_request_error\"\n  }\n}",
+        "{'message': '{\\n  \"error\": {\\n    \"code\": \"codex_byok_restricted_by_api_credit_promo\",\\n    \"message\": \"This organization cannot be used for Codex usage because it is enrolled in the monthly API Credits benefit with ChatGPT subscriptions. To enable Codex usage, an Organization Owner must cancel the benefit on https://platform.openai.com/settings/organization/billing/overview.\",\\n    \"param\": null,\\n    \"type\": \"invalid_request_error\"\\n  }\\n}'}"
+      ]
+    },
+    {
+      "case": "chatgpt_auth",
+      "exit": 1,
+      "wall_s": 11.87,
+      "errors": [
+        "You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 19th, 2026 12:31 PM.",
+        "{'message': 'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 19th, 2026 12:31 PM.'}"
+      ]
+    }
+  ]
+}

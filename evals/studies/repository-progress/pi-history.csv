@@ -1,0 +1,42 @@
+model,case,request,tools,input,output
+deepseek-flash,code-01,1,bash bash,2367,144
+deepseek-flash,code-01,2,bash bash,5901,230
+deepseek-flash,code-01,3,edit,6535,1714
+deepseek-flash,code-01,4,bash,8294,200
+deepseek-flash,code-01,5,,9328,141
+deepseek-flash,code-06,1,bash bash,2578,182
+deepseek-flash,code-06,2,bash bash,2944,165
+deepseek-flash,code-06,3,bash bash,5942,343
+deepseek-flash,code-06,4,bash bash,8493,1093
+deepseek-flash,code-06,5,bash bash,31697,282
+deepseek-flash,code-06,6,bash bash,32833,707
+deepseek-flash,code-11,1,bash,4106,83
+deepseek-flash,code-11,2,bash bash bash,4901,185
+deepseek-flash,code-11,3,bash bash bash,8371,911
+deepseek-flash,code-11,4,bash bash bash,13184,319
+deepseek-flash,code-11,5,bash,22074,884
+deepseek-flash,code-11,6,bash,22996,1273
+deepseek-flash,code-11,7,bash bash bash,24314,319
+gpt-6.2-sol,code-01,1,bash,1733,47
+gpt-6.2-sol,code-01,2,read,2118,26
+gpt-6.2-sol,code-01,3,bash,5313,91
+gpt-6.2-sol,code-01,4,edit,5593,100
+gpt-6.2-sol,code-01,5,read,5718,30
+gpt-6.2-sol,code-01,6,bash bash,6585,270
+gpt-6.2-sol,code-01,7,bash,6972,198
+gpt-6.2-sol,code-01,8,,7196,96
+gpt-6.2-sol,code-06,1,bash,1826,43
+gpt-6.2-sol,code-06,2,read,2028,23
+gpt-6.2-sol,code-06,3,bash,4556,50
+gpt-6.2-sol,code-06,4,edit,4632,52
+gpt-6.2-sol,code-06,5,bash,4710,48
+gpt-6.2-sol,code-06,6,bash,4977,142
+gpt-6.2-sol,code-06,7,,5133,75
+gpt-6.2-sol,code-11,1,read,3451,22
+gpt-6.2-sol,code-11,2,bash,6264,104
+gpt-6.2-sol,code-11,3,read read read read,6535,119
+gpt-6.2-sol,code-11,4,read read,8573,94
+gpt-6.2-sol,code-11,5,read,16266,276
+gpt-6.2-sol,code-11,6,read,16905,63
+gpt-6.2-sol,code-11,7,bash,18252,104
+gpt-6.2-sol,code-11,8,edit,18927,970

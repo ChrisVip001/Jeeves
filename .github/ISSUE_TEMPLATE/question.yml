@@ -1,0 +1,29 @@
+name: Question or setup help / 使用咨询
+description: Ask about setup, configuration or behavior / 咨询安装、配置或产品行为
+title: "[question] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        See the [local guide](https://github.com/ChrisVip001/Jeeves/blob/main/docs/local-execution.md). Please omit keys, sign-in URLs, device codes, private chats and raw logs.
+
+        可先查看[本地运行指南](https://github.com/ChrisVip001/Jeeves/blob/main/docs/local-execution.zh.md)。不要粘贴密钥、登录链接、设备码、私人对话或原始日志。
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like help with? / 你想了解什么？
+      description: Tell us what you want to do and where you got stuck. / 描述目标和遇到的困难。
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Setup / 使用环境
+      description: App or command, version and operating system if relevant / 如有帮助，请提供应用或命令、版本和操作系统
+      placeholder: General web · Linux x86_64 · Chromium
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried? / 已尝试的方法
+      description: A link to the guide or a short redacted example helps us follow along. / 可附文档链接或简短的脱敏示例。

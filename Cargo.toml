@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "kernel",
+    "context",
+    "adapters/models",
+    "runtime",
+    "environments/digital",
+    "environments/physical",
+    "agents/general",
+    "agents/personal",
+    "agents/robot",
+    "protocol",
+    "hosts/local",
+    "hosts/device",
+    "clients/cli",
+]
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# Writes and delivery check full workspace digests.
+[profile.dev.package.sha2]
+opt-level = 3

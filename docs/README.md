@@ -1,0 +1,22 @@
+# Jeeves documentation
+
+**English** · [简体中文](README.zh.md) · [Home](../README.md) · [0.2.0 notes](../CHANGELOG.md)
+
+## Choose a starting point
+
+| Your goal | First step | What you can check |
+|---|---|---|
+| Run without credentials | [Local walkthrough](rehearsal.md) | Match two results, move a reminder, reject an invalid device receipt |
+| Work on a repository | [Run General](local-execution.md) | Connect a provider, inspect a diff and resume a session |
+| Choose an agent | [Agent guide](products.md) | What each agent can actually do and what requires another host |
+| Embed the Rust engine | [Architecture](architecture.md) | Follow a request from model decision through dispatch to observation |
+| Reproduce a result | [Evaluation](evaluation.md) | Run deterministic checks and audit the evidence behind a reported score |
+| Fix a bug | [Contribution guide](../CONTRIBUTING.md) | Pick a small change, find a regression test and send a pull request |
+
+## Before running a command
+
+General uses your local permissions. Read [Security](../SECURITY.md) before opening an unfamiliar project. The [local guide](local-execution.md) explains where credentials, drafts, sessions and snapshots live.
+
+## For maintainers
+
+[Workspace checks](../justfile) · [CI](../.github/workflows/ci.yml) · [Architecture rules](../scripts/layout.py) · [Evaluation archive](evaluation-history.md) · [Report a problem](https://github.com/ChrisVip001/Jeeves/issues/new/choose)

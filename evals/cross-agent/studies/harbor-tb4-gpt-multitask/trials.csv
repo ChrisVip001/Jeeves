@@ -1,0 +1,15 @@
+﻿task,category,expert_hours,reward,status,exception,agent_exec_s,model_calls,input_tokens,output_tokens,note
+foodstuff-beta-activity,Science,1.5,1.0,pass,,39.5,7,20879,1930,official verifier 1.0
+html-js-filter,Security,0.75,1.0,pass,,262.6,7,37875,15942,official verifier 1.0
+intrastat-meldung,Operations,3.0,1.0,pass,,411.5,78,2985674,14852,official verifier 1.0; major token usage
+bun-sourcemap-leak,Software,1.5,0.0,fail,,193.8,19,136643,10824,official verifier 0.0
+cargo-flight-dispatch,Operations,2.5,0.0,fail,,96.4,7,60657,6947,official verifier 0.0
+cad-model,Hardware,2.0,0.0,timeout,AgentTimeoutError,481.0,,,,"agent cap 480.96s; no calls recorded because agent was killed"
+interleaved-vigenere,Security,2.0,0.0,timeout,AgentTimeoutError,481.0,,,,"agent cap 480.96s; no calls recorded because agent was killed"
+music-harmony,Media,1.0,,blocked_credits,RuntimeError,128.0,,,,"interrupted at 128.0s by OpenAI 429 credit_balance_exhausted; retry failed at 2.7s"
+payments-pipeline-fix,Software,2.0,,blocked_credits,RuntimeError,1.8,,,,"first model call failed with 429 credit_balance_exhausted"
+photonic-waveguide-routing,Software,0.75,,blocked_credits,RuntimeError,1.9,,,,"first model call failed with 429 credit_balance_exhausted"
+production-planning,Operations,4.0,,blocked_credits,RuntimeError,1.6,,,,"first model call failed with 429 credit_balance_exhausted"
+protein-autointerp-disulfide,Science,2.0,,blocked_credits,RuntimeError,2.0,,,,"first model call failed with 429 credit_balance_exhausted"
+vpp-loss-divergence,ML,2.0,,blocked_credits,RuntimeError,2.6,,,,"first model call failed with 429 credit_balance_exhausted"
+risk-scorer-replay,ML,4.0,,blocked_credits,RuntimeError,1.8,,,,"first attempt failed adapter chmod on USER nobody (fixed); retry hit 429 credit_balance_exhausted"

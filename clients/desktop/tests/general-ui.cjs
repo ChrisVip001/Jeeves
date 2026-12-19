@@ -1,0 +1,343 @@
+// Optional end-to-end regression. The real local service serves its embedded UI.
+// A loopback provider returns fixed replies and shell commands in a disposable workspace.
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const readline = require("node:readline");
+const { chromium } = require("playwright");
+
+const binary = path.resolve(process.env.CARGO_TARGET_DIR || "target", "debug", "agent-general");
+const requests = [];
+let command = "", holdReply;
+const model = http.createServer(async (req, res) => {
+  if (req.method !== "POST") return res.end(JSON.stringify({ data: [{ id: "gpt-6.2-sol" }] }));
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  requests.push(JSON.parse(body));
+  if (holdReply) await holdReply;
+  const text = command ? "我会更新状态文件并读回内容。" : "已完成本轮操作。" +
+    (requests.length === 2 ? "\n\n$x=1" + "+1".repeat(80) + "$" : "");
+  const output = [{ type: "message", role: "assistant", content: [{ type: "output_text", text }] }];
+  if (command) {
+    output.push({ type: "function_call", call_id: "call_" + requests.length, name: "bash",
+      arguments: JSON.stringify({ command }) });
+    command = "";
+  }
+  res.writeHead(200, { "Content-Type": "text/event-stream" });
+  for (const part of [{ type: "response.output_text.delta", delta: text },
+    { type: "response.completed", response: { status: "completed", output,
+      usage: { input_tokens: 1420, output_tokens: 87 } } }]) {
+    res.write("data: " + JSON.stringify(part) + "\n\n");
+  }
+  res.end();
+});
+
+async function checkSettingsLayout(page) {
+  const desktop = page.viewportSize();
+  const settings = page.locator("dialog.settings");
+  await page.locator("#settings").click();
+  for (const language of ["en", "zh"]) {
+    await settings.locator("nav [data-tab=appearance]").click();
+    await settings.locator(".pane select:has(option[value=zh])").selectOption(language);
+    await page.waitForFunction(lang => document.documentElement.lang === lang, language === "zh" ? "zh-CN" : "en");
+    for (const [tab, ready] of [["appearance", "select"], ["defaults", ".card"], ["account", ".model-conn"]]) {
+      await settings.locator(`nav [data-tab="${tab}"]`).click();
+      const pane = settings.locator(`.pane[data-tab="${tab}"]`);
+      await pane.locator(ready).first().waitFor();
+      if (tab === "account") {
+        const connection = pane.locator(".model-conn").first();
+        if (await connection.getAttribute("aria-expanded") !== "true") await connection.locator(".what").click();
+        await pane.locator(".model-checklist-row").first().waitFor();
+        const add = pane.locator(".model-list-tools input[type=text]");
+        await add.fill("custom/" + "model".repeat(32));
+        await add.press("Enter");
+        assert.ok(await pane.locator('.model-checklist input[data-name^="custom/"]').isChecked());
+      }
+      for (const width of [1440, 761, 390, 320]) {
+        await page.setViewportSize({ ...desktop, width });
+        const issues = await pane.evaluate(root => {
+          const problems = [];
+          for (const el of root.querySelectorAll(".card, .seg, .wb-field, .model-checklist, .appearance-row")) {
+            if (el.clientWidth && el.scrollWidth > el.clientWidth + 1) problems.push(el.className);
+          }
+          // A squeezed heading can wrap one letter per line without overflowing its card.
+          const label = root.querySelector(".model-list-card .what");
+          if (label && label.clientWidth < label.parentElement.clientWidth * .7) problems.push("model list heading");
+          return problems;
+        });
+        assert.deepEqual(issues, [], `${language} ${tab} at ${width}px: ${issues.join(", ")}`);
+      }
+      if (tab === "account") {
+        // Exercise both actions at the smallest width, putting the fixture back for the next check.
+        await pane.locator(".model-list-actions .ink").click();
+        await pane.locator(".model-list-actions button:not(.ink):enabled").click();
+        await pane.locator('.model-checklist input[data-name^="custom/"]').waitFor({ state: "detached" });
+      }
+      await page.setViewportSize(desktop);
+    }
+  }
+  await page.keyboard.press("Escape");
+  console.log("PASS bilingual settings layout and long model IDs on desktop, split and mobile widths");
+}
+
+async function check(browser, configured) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "general-ui-")));
+  const cwd = path.join(dir, "workspace"), home = path.join(dir, "local");
+  fs.mkdirSync(cwd);
+  const status = path.join(cwd, "status.txt");
+  fs.writeFileSync(status, "pending\n");
+  if (configured) {
+    fs.mkdirSync(path.join(home, "general"), { recursive: true });
+    fs.writeFileSync(path.join(home, "general/config.json"), JSON.stringify({
+      provider: "openai-responses", model: "gpt-6.2-sol", reasoning: "medium",
+      api_base: "http://127.0.0.1:" + model.address().port + "/v1", api_key_env: "OPENAI_API_KEY",
+    }));
+  }
+  const service = spawn(binary, ["web", "--port", "0", "--json", "--no-open"], { cwd,
+    env: { HOME: dir, JEEVES_HOME: home, PATH: process.env.PATH, TMPDIR: dir,
+      ...(configured && { OPENAI_API_KEY: "local-test-example" }) },
+    stdio: ["ignore", "pipe", "inherit"] });
+  const errors = [];
+  const context = await browser.newContext({ viewport: { width: configured ? 1400 : 390, height: 844 },
+    reducedMotion: "reduce", hasTouch: !configured });
+  const page = await context.newPage();
+  page.setDefaultTimeout(7000);
+  page.on("pageerror", error => errors.push(error.message));
+  const find = selector => page.locator(selector);
+  const input = find("#input");
+  const send = async text => { await input.fill(text); await input.press("Enter"); };
+  const shot = async name => {
+    if (process.env.JEEVES_UI_SCREENSHOTS) await page.screenshot({
+      path: path.join(process.env.JEEVES_UI_SCREENSHOTS, name + ".png") });
+  };
+  const idle = () => find("#stop").waitFor({ state: "hidden" });
+  const narrow = async () => assert.ok(await page.evaluate(() =>
+    document.documentElement.scrollWidth <= innerWidth && document.querySelector("#composer").scrollWidth
+      <= document.querySelector("#composer").clientWidth + 1), "composer overflow");
+  try {
+    const lines = readline.createInterface({ input: service.stdout });
+    const [line] = await once(lines, "line", { signal: AbortSignal.timeout(10000) });
+    const { url } = JSON.parse(line);
+    await page.addInitScript(() => {
+      localStorage.setItem("jeeves.appearance", JSON.stringify({
+        language: "zh", font: "system", size: 14, density: "comfortable",
+      }));
+      sessionStorage.setItem("jeeves.splashed", "1");
+    });
+    await page.goto(url);
+    await find(".welcome-scope").waitFor();
+    if (!configured) {
+      await input.fill("保留这份草稿");
+      await narrow();
+      await shot("welcome");
+      await input.press("Enter");
+      await find("dialog .service-tile").first().waitFor();
+      assert.ok(await find("dialog .service-tile").count() > 1);
+      await shot("picker");
+      await page.keyboard.press("Escape");
+      assert.equal(await input.inputValue(), "保留这份草稿");
+      assert.equal(requests.length, 0);
+      assert.deepEqual(errors, []);
+      return;
+    }
+    await shot("ready");
+    await checkSettingsLayout(page);
+    await page.keyboard.press("Control+/");
+    await find("dialog .list").waitFor();
+    assert.ok((await find("dialog .list").innerText()).includes(await find("#new kbd").innerText()));
+    await page.keyboard.press("Escape");
+    command = "printf 'ready\\n' > status.txt && cat status.txt";
+    await send("更新 status.txt 并读回结果");
+    await page.waitForSelector(".trust-folder, .you");
+    if (await find(".trust-folder").isVisible()) await find("dialog .choices button").last().click();
+    const result = find("#log .turn-result");
+    await result.waitFor();
+    assert.match(await result.innerText(), /\+1.*−1/s);
+    assert.equal(await find("#log .turn .exit-ok").count(), 1);
+    assert.equal(fs.readFileSync(status, "utf8"), "ready\n");
+    await shot("result");
+    await result.locator(".files").click();
+    await find("#drawer .d-file").first().waitFor();
+    await shot("diff");
+    await page.setViewportSize({ width: 761, height: 844 });
+    assert.ok(await find("#drawer-close").evaluate(el => el.getBoundingClientRect().right <= innerWidth),
+      "drawer close button outside viewport");
+    assert.ok(await find("#log span.math").first().evaluate(el => {
+      const log = el.closest("#log");
+      return el.scrollWidth > el.clientWidth && log.scrollWidth <= log.clientWidth + 1;
+    }), "wide inline math should scroll locally");
+    await find("#drawer-close").click();
+    await page.setViewportSize({ width: 1400, height: 844 });
+    await result.locator(".quiet").first().click();
+    await find("dialog input").fill("请检查格式");
+    await find("dialog .ink").click();
+    assert.match(await input.inputValue(), /status\.txt.*请检查格式/s);
+    await input.fill("");
+    await result.locator(".quiet").last().click();
+    await find("dialog .files-list").waitFor();
+    await find("dialog .ink").click();
+    await page.waitForFunction(() => document.querySelectorAll(".turn-result .quiet").length === 1);
+    assert.equal(fs.readFileSync(status, "utf8"), "pending\n");
+    assert.equal(requests.length, 2);
+    console.log("PASS actual diff, command evidence, feedback draft and verified restore");
+
+    const wait = "for i in {1..150}; do [ -f ../release ] && break; sleep .1; done";
+    command = wait;
+    await send("等待检查");
+    await find(".turn.live [data-kind=tool]").waitFor({ state: "attached" });
+    await find("#app.noside").waitFor();
+    await page.mouse.move(3, 250);
+    await find("#app.nav #pin-side").click();
+    await find("#app:not(.noside)").waitFor();
+    await find("#pin-side").click();
+    await page.mouse.move(600, 310);
+    await find("#app.noside").waitFor();
+    await send("核对编码");
+    const steering = find('#outbox [data-mode="steer"]'), queue = find('#outbox [data-mode="queue"]');
+    await steering.waitFor();
+    await find("#delivery").selectOption("queue");
+    await send("核对编码");
+    await queue.waitFor();
+    await shot("queue");
+    await input.fill("多行草稿\n".repeat(28));
+    await page.setViewportSize({ width: 720, height: 470 });
+    for (const control of ["#stop", "#send"]) {
+      assert.ok(await find(control).evaluate(el => el.getBoundingClientRect().bottom <= innerHeight),
+        `${control} below a long draft`);
+    }
+    await input.fill("");
+    await page.setViewportSize({ width: 1400, height: 844 });
+    await queue.locator(".link").click();
+    await queue.waitFor({ state: "detached" });
+    assert.equal(await input.inputValue(), "核对编码");
+    assert.equal(await steering.count(), 1);
+    await find("#delivery").selectOption("queue");
+    await send("下一步检查文件大小");
+    await queue.waitFor();
+    fs.writeFileSync(path.join(dir, "release"), "");
+    await idle();
+    assert.equal(requests.length, 5);
+    assert.match(JSON.stringify(requests[3].input), /核对编码/);
+    assert.doesNotMatch(JSON.stringify(requests[3].input), /下一步检查文件大小/);
+    assert.match(JSON.stringify(requests[4].input), /下一步检查文件大小/);
+    assert.equal(await find("#log .you.queued").count(), 1);
+    await page.reload();
+    await find("#log .you.queued").waitFor();
+    assert.deepEqual(await find("#log .you:not(.queued)").evaluateAll(nodes => nodes.map(n => n.dataset.n)),
+      ["0", "1", "2"]);
+    console.log("PASS sidebar, steer, identical queued text, take back, next turn, reload");
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    command = "printf 'started\\n' > status.txt; sleep 15";
+    await send("开始可中断操作");
+    await find(".turn.live [data-kind=tool]").waitFor({ state: "attached" });
+    await find("#delivery").selectOption("queue");
+    await send("这条消息不能自动执行");
+    await queue.waitFor();
+    await input.fill("保留我输入的补充");
+    await page.setViewportSize({ width: 320, height: 740 });
+    await narrow();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await narrow();
+    await shot("running");
+    await find("#stop").click();
+    await idle();
+    assert.equal(await input.inputValue(), "这条消息不能自动执行\n\n保留我输入的补充");
+    assert.equal(await find("#outbox .queued").count(), 0);
+    await find(".turn .warn").filter({ hasText: "结果待核对" }).waitFor();
+    const actions = find("#log .receipt .again");
+    await actions.getByText("查看命令").click();
+    assert.match(await find("#log .turn[open] .cmd").last().innerText(), /status.txt/);
+    await find("#log .turn[open] > summary").last().click();
+    await result.waitFor();
+    if (await find("#latest").isVisible()) await find("#latest").click();
+    await shot("stopped");
+    await actions.getByText("重发原请求").click();
+    await find("dialog .danger").waitFor();
+    await shot("confirm");
+    await page.keyboard.press("Escape");
+    assert.equal(requests.length, 6);
+    // A new request is refused while command side effects require review.
+    await input.press("Enter");
+    await page.waitForFunction(() => document.querySelectorAll(".receipt.err").length === 2);
+    await idle();
+    assert.equal(requests.length, 6);
+    assert.match(await input.inputValue(), /保留我输入的补充/);
+    await actions.getByText("修改后继续").click();
+    await find("dialog .ink").click();
+    await page.waitForFunction(() => document.querySelector("#input").value.includes("开始可中断操作"));
+    assert.match(await input.inputValue(), /保留我输入的补充/);
+    assert.equal(fs.readFileSync(status, "utf8"), "started\n");
+    assert.equal(requests.length, 6);
+    console.log("PASS mobile stop, review, cancelled resend, conversation-only recovery and draft");
+
+    let release;
+    holdReply = new Promise(resolve => { release = resolve; });
+    await send("等待最后一次回复");
+    await find(".turn.live").filter({ hasText: "等待模型回复" }).waitFor();
+    await send("迟到的要求");
+    await steering.waitFor();
+    release();
+    holdReply = null;
+    await idle();
+    assert.equal(await input.inputValue(), "迟到的要求");
+    assert.equal(requests.length, 7);
+    command = "printf '++ new\\n' > 状态.txt; exit 7";
+    await send("记录一次失败的命令");
+    await result.waitFor();
+    assert.match(await result.innerText(), /\+1.*−0/s);
+    await find(".turn .warn").filter({ hasText: "1 条失败" }).waitFor();
+    await result.locator(".files").click();
+    await find('#drawer .d-file[data-path="状态.txt"] .d-add').first().waitFor();
+    assert.equal(requests.length, 9);
+    assert.doesNotMatch(JSON.stringify(requests[7].input), /迟到的要求/);
+    console.log("PASS late guidance returned, nonzero exit, UTF-8 filename and literal ++ content");
+
+    await find("#drawer-close").click();
+    command = "sleep 15";
+    await send("从第二个标签页停止");
+    await find(".turn.live [data-kind=tool]").waitFor({ state: "attached" });
+    const other = await context.newPage();
+    other.setDefaultTimeout(7000);
+    try {
+      await other.goto(page.url());
+      await other.locator(".loading-stop").click();
+      await idle();
+      await other.locator("#log .receipt .again").waitFor();
+      assert.equal(await other.locator("#log .receipt .again button").count(), 3);
+      assert.equal(requests.length, 10);
+    } finally { await other.close(); }
+    console.log("PASS stop from a newly opened tab while the active turn owns the history");
+  } catch (error) {
+    await shot("failure");
+    console.error("Page errors", errors, "Requests", requests.length, (await find("body").innerText()).slice(-520));
+    throw error;
+  } finally {
+    await context.close();
+    if (service.exitCode === null && service.signalCode === null) {
+      const exited = once(service, "exit");
+      service.kill();
+      await exited;
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.deepEqual(errors, []);
+}
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    model.listen(0, "127.0.0.1");
+    await once(model, "listening");
+    await check(browser, false);
+    console.log("PASS first connection, draft and narrow screen");
+    await check(browser, true);
+  } finally {
+    model.close();
+    model.closeAllConnections();
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

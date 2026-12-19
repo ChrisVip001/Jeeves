@@ -1,0 +1,52 @@
+name: Bug report / 问题反馈
+description: Reproduce a failure, including installation or layout issues / 报告故障、安装或排版问题
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please use fictional data. Leave out credentials, sign-in URLs, private chats and raw logs. Report vulnerabilities [privately](https://github.com/ChrisVip001/Jeeves/blob/main/SECURITY.md).
+
+        请使用虚构数据，不要粘贴凭据、登录链接、私人对话或原始日志。安全漏洞请[私下报告](https://github.com/ChrisVip001/Jeeves/blob/main/SECURITY.zh.md)。
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did it happen? / 在哪里遇到问题？
+      options:
+        - General desktop / 桌面端
+        - General web / 网页端
+        - General CLI or TUI / 命令行或终端界面
+        - Personal / 个人助理
+        - Robot-use simulation / 设备仿真
+        - Rust library or example / Rust 库或示例
+        - Build or installation / 构建或安装
+        - Evaluation / 评测
+        - Other / 其他
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version and environment / 版本与环境
+      description: App version or commit, operating system and relevant browser or toolchain / 应用版本或提交号、操作系统，必要时附浏览器或工具链版本
+      placeholder: macOS arm64 · desktop 0.2.0
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Smallest reproduction / 最小复现步骤
+      description: Include the command or clicks and any sample input. For layout, give the language, window size and zoom. / 写明命令或操作步骤及示例输入。排版问题请注明语言、窗口大小和缩放比例。
+      placeholder: |
+        1. Open Settings → Models / 打开设置 → 模型
+        2. Resize the window to 760 × 520 at 100% zoom / 在 100% 缩放下将窗口调至 760 × 520
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual behavior / 预期结果和实际结果
+      description: Include a short redacted error or cropped screenshot if useful. / 可附脱敏后的简短报错或局部截图。
+    validations:
+      required: true

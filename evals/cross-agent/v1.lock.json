@@ -1,0 +1,20 @@
+{
+  "manifest": "68aeda2ef4421e5740d95914584786d07f2dc6a00df1fba2b2f0c181c4d45f90",
+  "public": "79e6469133560e104cc1ce6b95648390908ad8400d21371184cfd572602bf8b1",
+  "sources": {
+    "jeeves": {
+      "source": "Original isolated evaluation fixtures, version 1",
+      "terms": "MIT"
+    },
+    "manual-regression": {
+      "source": "Studio autonomy pilot, 2026-12-13, synthetic merge packet",
+      "terms": "MIT"
+    },
+    "verified": {
+      "sha256": "a45b1fe4e2f0c8390b2b2938ac83e92ed5979000856808f3679c07812e9e6dcd",
+      "source": "https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified/resolve/c104f840cc67f8b6eec6f759ebc8b2693d585d4a/data/test-00000-of-00001.parquet",
+      "terms": "Local evaluation only. Upstream dataset and per-repository terms apply. No source, statements or patches redistributed."
+    }
+  },
+  "version": 1
+}

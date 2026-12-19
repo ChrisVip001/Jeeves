@@ -1,0 +1,45 @@
+name: Feature proposal / 功能提议
+description: Describe a task and how we could improve it / 描述任务和希望改进的地方
+title: "[idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A small fictional example is enough. Please omit credentials, sign-in URLs, conversation exports and private files.
+
+        给一个简短的虚构示例即可。不要上传凭据、登录链接、对话导出文件或私人文件。
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do? / 你想完成什么任务？
+      description: Which part of the current workflow gets in the way? / 目前在哪一步遇到困难？
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would success look like? / 怎样算解决了问题？
+      description: Describe a result someone else could verify. An implementation plan is optional. / 描述一个他人能验证的结果。可以附上实现思路。
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area / 涉及的部分
+      multiple: true
+      options:
+        - General CLI, web or desktop / 命令行、网页端或桌面端
+        - Personal / 个人助理
+        - Robot-use simulation / 设备仿真
+        - Kernel, context or runtime / 内核、上下文或运行时
+        - Model adapters and sign-in / 模型适配和登录
+        - Hosts and environments / 宿主和执行环境
+        - Evaluation / 评测
+        - Docs or packaging / 文档或打包
+        - Unsure / 暂不确定
+  - type: textarea
+    id: tradeoffs
+    attributes:
+      label: Tradeoffs / 需要权衡的地方
+      description: Would this change what Jeeves can read, run, send or store? / 这会改变 Jeeves 可以读取、执行、发送或保存的内容吗？

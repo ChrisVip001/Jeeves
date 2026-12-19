@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability privately / 私下报告安全漏洞
+    url: https://github.com/ChrisVip001/Jeeves/blob/main/SECURITY.md
+    about: Follow the security guide before sharing details. / 请先查看安全指南，勿公开漏洞细节。

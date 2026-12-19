@@ -1,0 +1,4 @@
+model,agent,case,stop,sent,metered,input,output,elapsed_ms
+gpt-6.2-sol,General,docs-01,SSLEOFError,1,0,0,0,117184
+gpt-6.2-sol,OpenCode,data-01,SSLEOFError,4,3,13542,83,19015
+gpt-6.2-sol,OpenCode,code-06,SSLEOFError,1,0,0,0,4203
