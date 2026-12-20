@@ -82,6 +82,8 @@ cargo run --locked -p jeeves-kernel --example minimal
 
 切换进度汇报从下一轮起只替换沟通区段。GPT‑6.2 及更新的 Responses 模型把工作约定和工作区区段放在第一条 `developer` 消息里，把沟通区段放进本轮的 `instructions` 字段，模型看到它时已读过可复用的历史。同一会话使用同一模型时，跨轮沿用缓存键。[OpenAI 提示缓存](https://developers.openai.com/api/docs/guides/prompt-caching)
 
+DeepSeek Flash 的官方 Chat Completions 路径把工作约定及 Shell 权限放在第一条系统消息。当前受信任的项目说明、可用技能、MCP 服务和沟通规则放在最新用户输入之后、本轮助手回复和工具回执之前。宿主每轮按当前授权重建这条系统消息，会话历史只保存原有消息和回执。这样配置变化时，前面的历史仍可形成相同前缀。其他 DeepSeek 路径沿用首条系统消息。实际命中取决于厂商已保存的前缀。[DeepSeek 工具调用](https://api-docs.deepseek.com/zh-cn/guides/tool_calls/) · [DeepSeek 上下文缓存](https://api-docs.deepseek.com/zh-cn/guides/kv_cache/)
+
 默认原生模式沿用用户权限与登录搜索路径。macOS 可在新建会话时显式选择隔离 Shell。模型连接和用户主动发起的宿主操作单独管理。详见[安全说明](../SECURITY.zh.md)和 [Harness 计划](planning/harness.zh.md)。
 
 ### 状态与恢复

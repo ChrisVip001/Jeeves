@@ -15,6 +15,7 @@ use reqwest::{
 };
 use serde_json::{Value, json};
 use std::{
+    borrow::Cow,
     hash::{DefaultHasher, Hash, Hasher},
     sync::{Arc, Mutex, atomic::Ordering},
     time::Duration,
@@ -345,6 +346,7 @@ impl Client {
         communication: String,
     ) -> Self {
         let (prefix, current) = match self.provider {
+            Provider::DeepSeek => (contract, join_instructions(workspace, communication)),
             Provider::Gpt if gpt::instructions_follow_input(&self.model) => {
                 (join_instructions(contract, workspace), communication)
             }
@@ -392,11 +394,33 @@ impl Client {
         let (url, mut body) = match self.provider {
             Provider::DeepSeek => {
                 let mut body = chat::encode(&self.model, Some(self.effort.wire()), req);
-                if !self.instructions.is_empty() {
-                    body["messages"]
-                        .as_array_mut()
-                        .ok_or(Error::Configuration)?
-                        .insert(0, json!({"role":"system","content": self.instructions}));
+                let messages = body["messages"]
+                    .as_array_mut()
+                    .ok_or(Error::Configuration)?;
+                let leading = match &self.instruction_prefix {
+                    // Flash's official endpoint supports mid-conversation system messages.
+                    // Keep compatible gateways on the leading-message layout.
+                    Some(prefix)
+                        if self.model == "deepseek-flash"
+                            && matches!(
+                                self.api_base.as_deref(),
+                                None | Some(
+                                    "https://api.deepseek.com" | "https://api.deepseek.com/v1"
+                                )
+                            ) =>
+                    {
+                        if !self.instructions.is_empty() {
+                            chat::insert_turn_system_message(messages, &self.instructions)?;
+                        }
+                        Cow::Borrowed(prefix.as_str())
+                    }
+                    Some(prefix) => {
+                        Cow::Owned(join_instructions(prefix.clone(), self.instructions.clone()))
+                    }
+                    None => Cow::Borrowed(self.instructions.as_str()),
+                };
+                if !leading.is_empty() {
+                    messages.insert(0, json!({"role":"system","content": leading}));
                 }
                 (
                     self.endpoint(

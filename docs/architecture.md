@@ -82,6 +82,8 @@ A command that exits with a test failure can still return a complete observation
 
 Switching progress updates changes only the communication section for the next turn. On GPT-6.2 and later Responses models, the contract and workspace sections go in the first developer message and communication goes in the request's `instructions` field, after the replayable history in the rendered context. Turns in the same session using the same model share a cache key. [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
 
+The official DeepSeek Flash Chat Completions route keeps the contract, including the shell authority, in the first system message. It sends current trusted project guidance, available skills, MCP servers and communication in a system message after the latest user input and before that input's assistant responses and tool receipts. Jeeves rebuilds that message per turn from the current authorization and excludes it from saved history. Earlier history can then remain a matching prefix when settings change. Other DeepSeek routes keep the sections together in the first system message. Actual cache hits depend on the provider's stored prefixes. [DeepSeek tool calls](https://api-docs.deepseek.com/guides/tool_calls/) · [DeepSeek context caching](https://api-docs.deepseek.com/guides/kv_cache/)
+
 Native mode uses local account permissions and the login path. New sessions on macOS can explicitly restrict the shell. The host still handles model connections and user-initiated operations. See [security](../SECURITY.md) and the [Harness plan](planning/harness.md).
 
 ### State and recovery

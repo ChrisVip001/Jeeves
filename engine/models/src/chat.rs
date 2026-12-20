@@ -125,6 +125,20 @@ pub(super) fn encode(
     body
 }
 
+/// Place the current instructions after the latest input and before any
+/// assistant/tool messages from that turn. Do not split a tool exchange.
+pub(super) fn insert_turn_system_message(
+    messages: &mut Vec<Value>,
+    instructions: &str,
+) -> Result<(), Error> {
+    let user = messages
+        .iter()
+        .rposition(|message| message["role"] == "user")
+        .ok_or(Error::Configuration)?;
+    messages.insert(user + 1, json!({"role": "system", "content": instructions}));
+    Ok(())
+}
+
 #[derive(Default)]
 struct PartialCall {
     id: String,
@@ -254,6 +268,7 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Client, Provider};
     use jeeves_kernel::{Action, Call, Exchange, Observation, Reply, Request, Usage};
 
     #[test]
@@ -449,6 +464,53 @@ mod tests {
         assert_eq!(replay[5]["reasoning_content"], "answer state");
         assert_eq!(replay[6], json!({"role":"user","content":"next"}));
 
+        let mut continued = with_user.clone();
+        continued.push(Exchange {
+            reply: call("c3", "current thought"),
+            observations: vec![Observation {
+                id: "c3".into(),
+                output: "third".into(),
+            }],
+        });
+        let active = Request {
+            prompt: req.prompt,
+            history: &continued,
+            action: req.action,
+            images: req.images,
+        };
+        let prepare = |workspace: &str| {
+            let client = Client::anonymous(Provider::DeepSeek, "deepseek-flash")
+                .unwrap()
+                .with_instruction_sections(
+                    "fixed contract".to_owned(),
+                    workspace.to_owned(),
+                    "current communication".to_owned(),
+                );
+            prepared_body(&client, &active)
+        };
+        let trusted = prepare("previous workspace instructions");
+        let revoked = prepare("");
+        let before = trusted["messages"].as_array().unwrap();
+        let after = revoked["messages"].as_array().unwrap();
+        assert_eq!(
+            before[0],
+            json!({"role":"system","content":"fixed contract"})
+        );
+        assert_eq!(&before[1..8], replay.as_slice());
+        assert_eq!(&before[..8], &after[..8]);
+        assert_eq!(
+            before[8],
+            json!({"role":"system","content":"previous workspace instructions\n\ncurrent communication"})
+        );
+        assert_eq!(
+            after[8],
+            json!({"role":"system","content":"current communication"})
+        );
+        assert_eq!(&before[9..], &after[9..]);
+        assert_eq!(after[9]["reasoning_content"], "current thought");
+        assert_eq!(after[9]["tool_calls"][0]["id"], after[10]["tool_call_id"]);
+        assert_eq!(trusted["tools"], revoked["tools"]);
+
         // The provider-specific state must not cross into other protocols.
         let generic = encode("other", None, &req);
         let plain = encode(
@@ -468,5 +530,55 @@ mod tests {
                     .all(|m| m.get("reasoning_content").is_none())
             );
         }
+    }
+
+    #[test]
+    fn deepseek_flash_keeps_a_leading_system_message_on_compatible_gateways() {
+        let req = Request {
+            prompt: "first user input",
+            action: None,
+            history: &[],
+            images: &[],
+        };
+        let client = Client::anonymous(Provider::DeepSeek, "deepseek-flash")
+            .unwrap()
+            .with_instruction_sections(
+                "contract".into(),
+                "workspace".into(),
+                "communication".into(),
+            );
+        for base in ["https://api.deepseek.com", "https://api.deepseek.com/v1"] {
+            let body = prepared_body(&client.clone().with_api_base(base).unwrap(), &req);
+            assert_eq!(
+                body["messages"],
+                json!([
+                    {"role":"system","content":"contract"},
+                    {"role":"user","content":"first user input"},
+                    {"role":"system","content":"workspace\n\ncommunication"}
+                ])
+            );
+        }
+        let legacy = Client::anonymous(Provider::DeepSeek, "deepseek-chat")
+            .unwrap()
+            .with_instruction_sections(
+                "contract".into(),
+                "workspace".into(),
+                "communication".into(),
+            );
+        let gateway = client.with_api_base("http://127.0.0.1:8080").unwrap();
+        for client in [gateway, legacy] {
+            assert_eq!(
+                prepared_body(&client, &req)["messages"],
+                json!([
+                    {"role":"system","content":"contract\n\nworkspace\n\ncommunication"},
+                    {"role":"user","content":"first user input"}
+                ])
+            );
+        }
+    }
+
+    fn prepared_body(client: &Client, req: &Request<'_, Value>) -> Value {
+        let request = client.prepare(req).unwrap();
+        serde_json::from_slice(request.body().and_then(reqwest::Body::as_bytes).unwrap()).unwrap()
     }
 }
