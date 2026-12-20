@@ -9,9 +9,9 @@ You can reproduce a bug, clarify a guide or add a regression test without a mode
 | What you want to improve | Where to start | A small, reviewable change |
 | --- | --- | --- |
 | Getting started | [Walkthrough](docs/rehearsal.md) | Try one command from a clean checkout and correct the first unclear step in both languages. |
-| General on the web or desktop | [Web client](clients/web/) and [browser tests](clients/desktop/tests/general-ui.cjs) | Reproduce a clipped setting with a long model name and test it in a narrow window. |
-| Session recovery | [Local host tests](hosts/local/tests/general.rs) | Check what happens to a user edit when a checkpoint is restored. |
-| Personal or Robot-use | [Personal CLI tests](clients/cli/tests/personal.rs) and [simulated receipts](agents/robot/tests/receipt.rs) | Add a fictional reminder or a mismatched receipt and check the outcome. |
+| Workbench on the web or desktop | [Web client](clients/web/) and [browser tests](clients/desktop/tests/general-ui.cjs) | Reproduce a clipped setting with a long model name and test it in a narrow window. |
+| Session recovery | [Local host tests](jeeves/tests/workbench.rs) | Check what happens to a user edit when a checkpoint is restored. |
+| Commitments or Handoff | [Commitment tests](jeeves/tests/work.rs) and [simulated receipts](environments/physical/tests/handoff.rs) | Add a fictional reminder or a mismatched receipt and check the outcome. |
 
 For a larger change, describe the task, the limitation today and a way to tell when the new behavior works in a [feature proposal](https://github.com/ChrisVip001/Jeeves/issues/new?template=feature_request.yml). A small fix can go straight to a pull request.
 
@@ -28,11 +28,11 @@ just rehearse
 
 The first build may download dependencies. The [minimal example](examples/minimal.rs) uses a scripted model to read two inventory fields. It should print `84 units`. If `python3` points to an older version, use `just python=python3.11 check` when running the checks below.
 
-**General runs real commands with your account permissions.** Its working folder does not confine those commands. Review unfamiliar code before running it and use a disposable VM or container for untrusted projects. See [local execution](docs/local-execution.md).
+**Jeeves runs real commands with your account permissions.** Its working folder does not confine those commands. Review unfamiliar code before running it and use a disposable VM or container for untrusted projects. See [local execution](docs/local-execution.md).
 
 ## Keep the change focused
 
-Follow the [dependency rules](scripts/layout.py). The kernel owns the loop. Agents decide product behavior, adapters translate provider messages, environments implement actions and hosts connect the pieces. Keep General's model-facing interface to one `bash` action.
+Follow the [dependency rules](scripts/layout.py). The kernel owns the loop. Domain modules decide product behavior, adapters translate provider messages, environments implement actions and the product crate connects the pieces. Keep Jeeves's model-facing interface to one `bash` action.
 
 Put a regression test next to the affected module or in its crate's `tests/` directory. Keep the introductory example short. Use [evals/](evals/) for benchmark tasks, with synthetic inputs and a way to verify the outcome independently. Get authorization before any paid run. Most changes need no live calls.
 
@@ -43,14 +43,14 @@ Run commands from the repository root. Start with the row closest to your change
 | Change | Command | What it checks |
 | --- | --- | --- |
 | Documentation | `just check-docs` | Relative links and matching heading levels in paired English and Chinese guides |
-| A Rust crate | `cargo test --locked -p agent-kernel` | Tests for that package. Substitute the package you changed. |
+| A Rust crate | `cargo test --locked -p jeeves-kernel` | Tests for that package. Substitute the package you changed. |
 | Request history and delivery | `just check-harness` | Local fixture requests, receipt replay, independent file checks, skills, MCP and memory |
 | Web and desktop | `just check-web` | JavaScript syntax, embedded assets, desktop shell and update logic |
 | Browser behavior | `just check-ui` | Optional Chromium tests with local model and sign-in fixtures. Node must be able to load Playwright with its Chromium browser installed. |
 | Local shell | `just smoke-native` | Output, timeouts, credentials and logging failures. Run after fetching Cargo dependencies. |
 | Benchmark definitions | `python3 -B evals/cross-agent/bench.py validate` | Validation without a live benchmark run |
 
-`just check` covers dependency direction, docs, web checks, Rust formatting, Clippy, workspace tests and builds with selected default features disabled. [CI](.github/workflows/ci.yml) also runs the example, shell checks, benchmark validation and the General release build on Linux and macOS. The macOS job builds the desktop directory bundle and launches an Electron smoke test. The browser suite runs separately.
+`just check` covers dependency direction, docs, web checks, Rust formatting, Clippy, workspace tests, the kernel build without default features and the CLI build. [CI](.github/workflows/ci.yml) also runs the example, shell checks, benchmark validation and the Jeeves release build on Linux and macOS. The macOS job builds the desktop directory bundle and launches an Electron smoke test. The browser suite runs separately.
 
 ## Send a patch or file a report
 

@@ -1,8 +1,8 @@
-# 在本机运行 Jeeves General
+# 在本机运行 Jeeves
 
 [English](local-execution.md) · **简体中文** · [文档](README.zh.md) · [安全说明](../SECURITY.zh.md)
 
-想边对话边核对改动，可以用桌面端或浏览器。习惯键盘操作可以用终端界面。写脚本用 `-p`，接入编辑器用 `acp`。只要使用相同的 `JEEVES_HOME`，这些入口就能访问同一份 General 会话和设置。
+想边对话边核对改动，可以用桌面端或浏览器。习惯键盘操作可以用终端界面。写脚本用 `-p`，接入编辑器用 `acp`。只要使用相同的 `JEEVES_HOME`，这些入口就能访问同一份 Jeeves 会话和设置。
 
 > [!WARNING]
 > 默认的原生 Shell 以你的账号权限运行 `/bin/bash -c`，可以访问网络及所选目录以外的文件，命令无需逐条审批。macOS 还可限制会话命令。请在容器或虚拟机中处理不可信项目。模型服务商会收到你的请求、相关历史、附件和命令输出。
@@ -11,31 +11,31 @@
 
 ### 桌面端
 
-1. 打开 **Jeeves General**，在欢迎页的「工作于」中选择一个专供试用的目录。如果手头只有源码，先看[构建桌面端](#构建桌面端)。
+1. 打开 **Jeeves**，在欢迎页的「工作于」中选择一个专供试用的目录。如果手头只有源码，先看[构建桌面端](#构建桌面端)。
 2. 在欢迎页选择服务，或打开 **设置 → 模型 → 添加连接**。[完成登录](#选择模型连接)后，核对「新会话将使用」下方显示的连接。
 3. 试着发送「请新建 `hello.txt`，写入 `Hello, Jeeves`，然后重新读取文件并告诉我内容」。这一步会请求所选模型，可能产生费用。
 4. 展开执行记录，查看「改动」，再自行打开文件确认内容。想放弃本次改动时，先预览「撤销」清单并核对路径。
 
-只想体验内核时，在仓库根目录运行 `cargo run --locked -p agent-kernel --example minimal`。示例使用脚本模型，根据内存中的库存算出 **84 件**，无需模型账号，也不会让模型编辑文件。
+只想体验内核时，在仓库根目录运行 `cargo run --locked -p jeeves-kernel --example minimal`。示例使用脚本模型，根据内存中的库存算出 **84 件**，无需模型账号，也不会让模型编辑文件。
 
 ### 构建命令行工具并打开浏览器
 
 准备好 macOS 或 Linux、Rust 1.100 及以上版本、Cargo、Bash 和 Git。在仓库根目录运行以下命令。首次构建可能需要下载依赖。这里对 `PATH` 的修改仅在当前终端生效。
 
 ```sh
-cargo build --locked --release -p agent-cli --bin agent-general
+cargo build --locked --release -p jeeves-cli --bin jeeves
 export PATH="$PWD/target/release:$PATH"
-agent-general --version
-agent-general doctor
+jeeves --version
+jeeves doctor
 ```
 
-第一次试用时，可以分开存放测试项目和 General 数据。浏览器打开本地界面后，发送前先确认工作目录。
+第一次试用时，可以分开存放测试项目和 Jeeves 数据。浏览器打开本地界面后，发送前先确认工作目录。
 
 ```sh
 trial=$(mktemp -d)
 mkdir "$trial/project"
 cd "$trial/project"
-JEEVES_HOME="$trial/data" agent-general web
+JEEVES_HOME="$trial/data" jeeves web
 ```
 
 按 Ctrl+C 可停止这个前台服务。登录后请妥善保管临时目录。在当前终端内再次访问这份配置时，给命令加上相同的 `JEEVES_HOME="$trial/data"` 前缀。未指定时使用 `~/.jeeves`。单独的数据目录可以分开保存配置，但不会限制命令执行权限。
@@ -61,19 +61,21 @@ npm --prefix clients/desktop run bundle:cli
 )
 ```
 
-应用包位于 `clients/desktop/dist/mac*/Jeeves General.app`。打包工具首次运行时可能需要下载 Electron 或其他组件。本地构建成功不代表已完成 Developer ID 签名、Apple 公证或应用内更新验证。[桌面端配置](../clients/desktop/package.json)也列出了 Linux 打包目标。[CI](../.github/workflows/ci.yml) 对 macOS 和 Linux 运行工作区检查，在 macOS 上另外检查桌面打包。
+应用包位于 `clients/desktop/dist/mac*/Jeeves.app`。打包工具首次运行时可能需要下载 Electron 或其他组件。本地构建成功不代表已完成 Developer ID 签名、Apple 公证或应用内更新验证。[桌面端配置](../clients/desktop/package.json)也列出了 Linux 打包目标。[CI](../.github/workflows/ci.yml) 对 macOS 和 Linux 运行工作区检查，在 macOS 上另外检查桌面打包。
+
+升级后，桌面应用会沿用旧版 Jeeves 的窗口和偏好目录。若工作台仍连接旧版服务，先等正在执行的任务结束，再从 **File → Restart Local Service** 重启本机服务。默认构建会显示[跟进入口](products.zh.md)。
 
 ## 选择模型连接
 
 ### 浏览器和桌面端
 
-登录期间请保持 General 窗口打开。在服务商的页面核对账号、工作区和授权范围。
+登录期间请保持 Jeeves 窗口打开。在服务商的页面核对账号、工作区和授权范围。
 
 | 连接方式 | 操作 |
 | --- | --- |
-| ChatGPT | 选择「使用 ChatGPT 登录 → 打开登录页面」。请在运行 General 的同一台电脑上完成浏览器授权，确保回调能到达本机服务。 |
+| ChatGPT | 选择「使用 ChatGPT 登录 → 打开登录页面」。请在运行 Jeeves 的同一台电脑上完成浏览器授权，确保回调能到达本机服务。 |
 | GitHub Copilot | 选择「使用 GitHub 登录」，在 GitHub 设备授权页输入界面显示的设备码。该账号还需要 Copilot 访问权限。设备码过期时请取消并重新发起。 |
-| Vertex AI | 先在本机配置 [Google 应用默认凭据](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment)，按需填写项目 ID，再点击「验证 Google 凭据」。General 读取本机 ADC 文件。 |
+| Vertex AI | 先在本机配置 [Google 应用默认凭据](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment)，按需填写项目 ID，再点击「验证 Google 凭据」。Jeeves 读取本机 ADC 文件。 |
 | API 密钥 | 选择对应的服务和模型。保存密钥前先核对请求要发往的地址，使用自定义地址时尤其要注意。 |
 
 **已登录**显示某个连接的认证状态。**默认**决定新会话使用哪个连接。添加连接时可以勾选「用于新会话」。如果连接已保存，选择「设为默认」，再新建会话。已打开的会话保留原有配置。
@@ -86,16 +88,16 @@ npm --prefix clients/desktop run bundle:cli
 
 | 命令 | 用途 |
 | --- | --- |
-| `agent-general login chatgpt` | 在浏览器登录。加上 `--new-account` 可将之前的账号保留在账号池中。 |
-| `agent-general login copilot` | 通过 GitHub 设备码授权。 |
-| `agent-general login vertex --project PROJECT_ID` | 用本机 ADC 配置访问指定项目。 |
-| `agent-general login deepseek` | 从标准输入读取并保存密钥。其他预设包括 `openai`、`anthropic` 和 `openrouter`。 |
+| `jeeves login chatgpt` | 在浏览器登录。加上 `--new-account` 可将之前的账号保留在账号池中。 |
+| `jeeves login copilot` | 通过 GitHub 设备码授权。 |
+| `jeeves login vertex --project PROJECT_ID` | 用本机 ADC 配置访问指定项目。 |
+| `jeeves login deepseek` | 从标准输入读取并保存密钥。其他预设包括 `openai`、`anthropic` 和 `openrouter`。 |
 
 **命令行的密钥输入提示会回显输入内容。** 建议使用应用内密钥输入框，或通过密钥管理器提供环境变量。用 API 密钥连接时，非空的 `OPENAI_API_KEY`、`DEEPSEEK_API_KEY`、`ANTHROPIC_API_KEY` 等环境变量优先于保存的同名密钥。登录参数 `--key-env NAME` 指定保存时的名称，密钥值仍从标准输入读取。避免把密钥原文写入命令历史。
 
-- `agent-general status` 显示当前数据目录、模型、账号和密钥来源。`doctor` 检查安装环境及 Git，仅凭它的密钥检查无法判断账号权限。
-- `agent-general models` 列出模型，`models --sync` 向配置的服务请求列表。**`agent-general check` 会发起真实模型请求**，可能产生费用。
-- 可用 `--provider`、`--model`、`--api-base`、`--api-key-env` 和 `--effort low|medium|high` 指定会话参数。续接时传入的参数也会更新该会话。地区、资源、项目和部署选项见[命令行预设](../clients/cli/src/general.rs)。
+- `jeeves status` 显示当前数据目录、模型、账号和密钥来源。`doctor` 检查安装环境及 Git，仅凭它的密钥检查无法判断账号权限。
+- `jeeves models` 列出模型，`models --sync` 向配置的服务请求列表。**`jeeves check` 会发起真实模型请求**，可能产生费用。
+- 可用 `--provider`、`--model`、`--api-base`、`--api-key-env` 和 `--effort low|medium|high` 指定会话参数。续接时传入的参数也会更新该会话。地区、资源、项目和部署选项见[命令行预设](../clients/cli/src/main.rs)。
 - 高级设置中的 `gateway` 可按模型名称选择协议。Claude 使用 Anthropic Messages，Gemini 使用 Chat Completions，其余使用 Responses。启用前请核对 `api_base`、可选的 `anthropic_api_base` 和密钥来源。
 
 ## 执行任务
@@ -119,24 +121,24 @@ npm --prefix clients/desktop run bundle:cli
 
 | 命令 | 效果 |
 | --- | --- |
-| `agent-general --cwd .` | 从当前目录启动全屏终端界面。用 `--help` 查看完整参数。 |
-| `agent-general -p "说明如何运行测试"` | 执行一次任务。回答写入标准输出，命令活动写入标准错误。 |
-| `agent-general -p - --json` | 从标准输入读取任务，每行输出一个 JSON 事件。 |
-| `agent-general -c` | 继续当前目录最近的会话。 |
-| `agent-general --resume ID --fork` | 用唯一的 ID 前缀选择并复制会话。复制后的会话仍可修改同一批工作文件。 |
-| `agent-general acp` | 通过[ACP 适配器](../clients/cli/src/general_acp.rs)连接编辑器，使用标准输入输出通信。 |
+| `jeeves --cwd .` | 从当前目录启动全屏终端界面。用 `--help` 查看完整参数。 |
+| `jeeves -p "说明如何运行测试"` | 执行一次任务。回答写入标准输出，命令活动写入标准错误。 |
+| `jeeves -p - --json` | 从标准输入读取任务，每行输出一个 JSON 事件。 |
+| `jeeves -c` | 继续当前目录最近的会话。 |
+| `jeeves --resume ID --fork` | 用唯一的 ID 前缀选择并复制会话。复制后的会话仍可修改同一批工作文件。 |
+| `jeeves acp` | 通过[ACP 适配器](../clients/cli/src/acp.rs)连接编辑器，使用标准输入输出通信。 |
 
 在终端界面中，Enter 发送，Alt+Enter 换行，Tab 补全 `@path`，Ctrl+O 展开工具详情，Ctrl+C 或 Esc 停止当前轮，Ctrl+D 退出。用 `/help` 查看命令，常用的有 `/model`、`/provider`、`/effort`、`/sessions`、`/diff [all|PATH]`、`/copy code` 和 `/export review.md`。可用 `/attach PATH` 或 Ctrl+V 添加图片。每条消息最多附加八张 PNG、JPEG、GIF 或 WebP 图片，单张上限 20 MiB。
 
-在已有模型历史的会话中，用 General 输入框或终端界面执行 `!command` 会将命令和输出加入下一次模型请求，`!!command` 会把它们排除在这次输入之外。**两种方式都会保存在会话记录和导出文件里。** 这些快捷方式请在 General 内使用，避免在系统 Shell 提示符后直接输入。
+在已有模型历史的会话中，用 Jeeves 输入框或终端界面执行 `!command` 会将命令和输出加入下一次模型请求，`!!command` 会把它们排除在这次输入之外。**两种方式都会保存在会话记录和导出文件里。** 这些快捷方式请在 Jeeves 内使用，避免在系统 Shell 提示符后直接输入。
 
 编写自动化脚本时，请同时检查退出码和末尾的 `result` 事件。`completed` 或 `no_text` 都可能以成功状态退出。初始化失败时可能没有结果事件。收到 `stream_reset` 后，应撤回当次请求尚未确认的临时输出。纯文本和 ACP 会等回复确认后再输出。
 
-命令执行后，即使后续模型请求失败，已保存轮次的最终 JSON 事件仍会返回 `status: "error"`、错误信息、本轮 `evidence` 和已记录用量。请求次数包含尝试次数，Token 仅累计厂商已报告的值。命令成功、验证通过和收到最终答复是三件独立的事。可用 `agent-general evidence ID` 查看结果，无需重复执行原命令。
+命令执行后，即使后续模型请求失败，已保存轮次的最终 JSON 事件仍会返回 `status: "error"`、错误信息、本轮 `evidence` 和已记录用量。请求次数包含尝试次数，Token 仅累计厂商已报告的值。命令成功、验证通过和收到最终答复是三件独立的事。可用 `jeeves evidence ID` 查看结果，无需重复执行原命令。
 
 ## 检查和恢复改动
 
-任务执行期间，每个会话和每个解析后的实际工作目录都只允许一个写入者。General 在 `$JEEVES_HOME/general/snapshots/` 下用独立的 Git 仓库保存检查点。即使项目中没有 `.git` 目录也能保存。在 Git 项目中，快照可只读借用原仓库对象。你或模型明确执行的 Git 操作仍会影响原仓库。
+任务执行期间，每个会话和每个解析后的实际工作目录都只允许一个写入者。Jeeves 在 `$JEEVES_HOME/general/snapshots/` 下用独立的 Git 仓库保存检查点。即使项目中没有 `.git` 目录也能保存。在 Git 项目中，快照可只读借用原仓库对象。你或模型明确执行的 Git 操作仍会影响原仓库。
 
 | 目标 | 操作 |
 | --- | --- |
@@ -160,13 +162,13 @@ npm --prefix clients/desktop run bundle:cli
 | `web-server.json` | 当前进程的临时登记，包含私密启动链接。请勿分享，也不要将它当成运行中的服务从备份恢复。 |
 | `trash/`、`retired-workspaces/` | 界面中可恢复的删除项和停用的私有工作区。清理工作区前会核对登记、活动引用和回收站。 |
 
-运行 `agent-general sessions list --all --limit 20` 列出会话。清理前用 `agent-general sessions export ID -o review.md` 导出，另加 `--html` 可选择 HTML 格式。分享前请检查导出内容是否含有敏感信息。**`agent-general sessions rm ID` 会跳过回收站并永久删除会话。** 先用 `agent-general gc --days 30 --dry-run` 预览清理范围。去掉 `--dry-run` 可能删除旧会话、孤立目录、旧回收站条目和失效的快照仓库。
+运行 `jeeves sessions list --all --limit 20` 列出会话。清理前用 `jeeves sessions export ID -o review.md` 导出，另加 `--html` 可选择 HTML 格式。分享前请检查导出内容是否含有敏感信息。**`jeeves sessions rm ID` 会跳过回收站并永久删除会话。** 先用 `jeeves gc --days 30 --dry-run` 预览清理范围。去掉 `--dry-run` 可能删除旧会话、孤立目录、旧回收站条目和失效的快照仓库。
 
 ### 上下文和用量
 
-General 只向模型提供 `bash`。一次回复可包含多条命令，宿主按序执行。每条命令默认超时 120 秒。[宿主](../hosts/local/src/general_env.rs)接受 1 到 86,400 秒的 `timeout_s`，保留日志并对大段输出返回预览。宿主复用已有的 Git 探测。只有 Git 明确报告没有仓库时，工具说明才会注明本轮开始时的目录状态。其他探测错误不会发送给模型。有退出码且用时至少一秒的调用会在模型回执末尾标出耗时。原始日志和钩子输出保持原样。
+Jeeves 只向模型提供 `bash`。一次回复可包含多条命令，宿主按序执行。每条命令默认超时 120 秒。[宿主](../jeeves/src/workbench/env.rs)接受 1 到 86,400 秒的 `timeout_s`，保留日志并对大段输出返回预览。宿主复用已有的 Git 探测。只有 Git 明确报告没有仓库时，工具说明才会注明本轮开始时的目录状态。其他探测错误不会发送给模型。有退出码且用时至少一秒的调用会在模型回执末尾标出耗时。原始日志和钩子输出保持原样。
 
-窗口充足时，[请求视图](../context/src/lib.rs)保留全部历史。接近上限时，较早且能读取完整日志的长成功回执可缩为首尾各 800 字符。优先保留最近六组工具结果，空间仍不足才从中较早的组继续缩短。始终保留最新一组、错误、缺失日志的预览和调用配对。向 DeepSeek 发送带工具的请求时，保留助手的原生推理状态。
+窗口充足时，[请求视图](../engine/kernel/src/context.rs)保留全部历史。接近上限时，较早且能读取完整日志的长成功回执可缩为首尾各 800 字符。优先保留最近六组工具结果，空间仍不足才从中较早的组继续缩短。始终保留最新一组、错误、缺失日志的预览和调用配对。向 DeepSeek 发送带工具的请求时，保留助手的原生推理状态。
 
 仅接受 `command` 和 `timeout_s`。当一组调用的名称与标识符有效，但某条参数有误时，整组都不会执行。每个调用都会收到对应原因，模型可以自行修正并重新提交。已经启动的命令返回非零退出码时，后续命令仍按约定执行。
 
@@ -178,26 +180,26 @@ General 只向模型提供 `bash`。一次回复可包含多条命令，宿主�
 
 “设置 → 通用 → 下一问建议”默认关闭。升级前自动保存的开关不会触发新请求。开启后从下一次完成的回复开始，在输入框空闲时可以用一条单独的模型请求生成建议。刷新和重启复用同一轮的结果。按 Tab 或 → 只填入草稿。取消可以隐藏建议，已产生的用量仍计入会话。
 
-用 `agent-general usage` 单独查看 General 用量。`agent-general stats --days 7 --by-model` 还会读取用户主目录下已有的本地 Codex 和 Claude Code 日志。对话、压缩和建议分项计算，重试和用量缺失是其中的子集。新复制的会话和分支从零开始计量。费用和上下文占比均为估算，需要核算成本时请对照服务商账单。
+用 `jeeves usage` 单独查看 Jeeves 工作台用量。`jeeves stats --days 7 --by-model` 还会读取用户主目录下已有的本地 Codex 和 Claude Code 日志。对话、压缩和建议分项计算，重试和用量缺失是其中的子集。新复制的会话和分支从零开始计量。费用和上下文占比均为估算，需要核算成本时请对照服务商账单。
 
 ### 选择命令权限
 
 新建会话时，可在工作台选择隔离 Shell，或在 macOS 运行下面的命令。替换 `DIR` 为现有的独立项目目录。原生模式是默认选项。恢复和分叉沿用会话原有模式。在恢复命令中传入 `--isolated` 会拒绝打开原生会话。
 
 ```sh
-agent-general --isolated --cwd DIR -p "列出项目的测试入口" --json
+jeeves --isolated --cwd DIR -p "列出项目的测试入口" --json
 ```
 
 隔离模式使用系统工具和临时主目录。会话命令不能联网，不能写工作区顶层 `.git`，可读本会话的命令日志。受信工作区内的项目说明和技能仍可用。停用全局技能与 MCP 清单、上级指令、生命周期钩子、交互终端和新建链接工作树。缺少系统支持时拒绝启动，不回退到原生。模型连接和用户主动发起的宿主操作仍按原权限运行。详见[安全说明](../SECURITY.zh.md)。
 
 ### 核对一次交付
 
-正常结束时，`-p --json` 的结果含 `evidence`。如果写入后模型请求失败，请使用错误结果中的 `sessionId` 运行 `agent-general evidence ID`，核对最近一轮已记录的结果。随后检查通过也不会把失败的回复改记为已交付。`completed` 表示模型给出回答，`no_text` 表示执行后没有文字回复。两者沿用原来的退出码。先看命令失败数、未确认数和改动文件数。`files_changed: null` 意味着无法确定文件范围。命令退出码 0 仅说明命令成功。
+正常结束时，`-p --json` 的结果含 `evidence`。如果写入后模型请求失败，请使用错误结果中的 `sessionId` 运行 `jeeves evidence ID`，核对最近一轮已记录的结果。随后检查通过也不会把失败的回复改记为已交付。`completed` 表示模型给出回答，`no_text` 表示执行后没有文字回复。两者沿用原来的退出码。先看命令失败数、未确认数和改动文件数。`files_changed: null` 意味着无法确定文件范围。命令退出码 0 仅说明命令成功。
 
 ```sh
-agent-general sessions list --all
-agent-general evidence ID
-agent-general verify ID 'cargo test --locked'
+jeeves sessions list --all
+jeeves evidence ID
+jeeves verify ID 'cargo test --locked'
 ```
 
 将 `ID` 替换为会话编号，将示例检查替换为你信任且适合项目的命令。也可以在「改动」中输入检查。检查会真实执行，可能写入文件。它使用当前会话的命令权限，记录在本机，输出不会自动转发给模型。验证前后快照覆盖的文件需保持一致。`verify` 仅在 `passed` 时返回 0。`not_run` 表示尚未独立检查，`failed` 表示检查失败，`stale` 表示文件已变，`unknown` 表示需要核实。重新打开面板或运行 `evidence` 时会复核快照。检查结果仅覆盖选定命令和已跟踪的文件。
@@ -205,26 +207,26 @@ agent-general verify ID 'cargo test --locked'
 工作台可预览当前文件，包括图片、Markdown、CSV 和 TSV。表格要求 UTF-8，最大 2 MB，最多显示 1,000 行和 100 列。查看历史差异时请区分当前文件与当时快照。队列依赖本机服务进程，重启前请保存待发内容。遇到中断提示，先核对已执行的命令和文件，再决定是否重置上下文或新建会话。请一起保留 `progress.json` 和 `progress.jsonl`。
 ## 管理本机服务
 
-`agent-general web` 监听 `127.0.0.1`，并打印一个带本次启动令牌的私密地址。用 `--port N` 指定端口，`--no-open` 关闭自动打开浏览器，`--json` 输出便于程序读取的启动信息。请像保护密码一样保护这个地址。不要公开链接、通过隧道转发端口，或让启动 JSON 出现在共享 CI 日志中。
+`jeeves web` 监听 `127.0.0.1`，并打印一个带本次启动令牌的私密地址。用 `--port N` 指定端口，`--no-open` 关闭自动打开浏览器，`--json` 输出便于程序读取的启动信息。请像保护密码一样保护这个地址。不要公开链接、通过隧道转发端口，或让启动 JSON 出现在共享 CI 日志中。
 
-桌面端通过 `web --background` 复用同一数据目录中登记且有响应的服务，找不到时才启动新进程。关闭窗口后服务可能继续工作。窗口打开期间，桌面端会检查 `/api/ping`，连续两次检查失败后尝试恢复。
+桌面端通过 `jeevesd --background` 复用同一数据目录中登记且有响应的服务，找不到时才启动新进程。关闭窗口后服务可能继续工作。窗口打开期间，桌面端会检查 `/api/ping`，连续两次检查失败后尝试恢复。
 
 - **重新构建后**，打开「设置 → 关于 → 本机服务」。等状态变为空闲并保存终端工作后，再点「重启服务…」。重启会关闭本地终端，会话和已保存的草稿仍保留。确认进程 ID 已变化。
 - **启动了错误的程序时**，检查 `JEEVES_GENERAL_BIN` 和 `JEEVES_BIN`。[桌面启动器](../clients/desktop/main.js)先检查这两个变量，再检查应用内置程序，之后是源码目录中的 debug 和 release 版本。前台运行的 Web 服务在构建后也要停止再启动。
 - **配置无效时**，宿主会停止请求模型。「备份并重置…」会先保存无效文件再重置。如果原本已有的文件丢失，请从备份恢复。擅自删除锁文件可能掩盖数据丢失。
 - **找不到命令时**，检查服务进程的环境。命令会继承部分环境变量和缓存在内存中的登录 `PATH`。修改环境后重新启动服务。已经运行的命令仍使用原有环境。
 
-## 扩展 General
+## 扩展 Jeeves
 
 ### 项目上下文和自动化
 
-默认不加载未经信任的项目上下文。用 `agent-general trust DIR` 启用项目说明、技能和自定义命令，或用 `agent-general trust --deny DIR` 关闭。系统沿实际路径向上查找，最近的一项明确决定生效。目录信任只控制上下文加载。受信项目同名技能优先级为 `.jeeves/skills`、`.agents/skills`、`$JEEVES_HOME/skills`，最后一项仅在原生模式可用。读取各自 `<name>/SKILL.md` 的开头 8 KiB，提取最多 200 字符的单行 `description` 或一级标题，正文按需读取。
+默认不加载未经信任的项目上下文。用 `jeeves trust DIR` 启用项目说明、技能和自定义命令，或用 `jeeves trust --deny DIR` 关闭。系统沿实际路径向上查找，最近的一项明确决定生效。目录信任只控制上下文加载。受信项目同名技能优先级为 `.jeeves/skills`、`.agents/skills`、`$JEEVES_HOME/skills`，最后一项仅在原生模式可用。读取各自 `<name>/SKILL.md` 的开头 8 KiB，提取最多 200 字符的单行 `description` 或一级标题，正文按需读取。
 
-以下操作适用于原生模式。启用自动化前请检查每条命令。`on_session_start`、`pre_bash`、`post_bash` 和 `post_turn` 钩子都在本机执行。`pre_bash` 失败会阻止工具命令运行。每个项目可以在 `project_scripts` 中保存最多 30 条单行命令。链接工作树共用这批脚本，创建时会自动执行标为 `setup` 的条目。请按本机可执行程序的权限要求审查 MCP 服务。用 `agent-general mcp list`、`agent-general mcp tools NAME` 和 `agent-general mcp call NAME TOOL JSON` 可以从命令行查看或调用它们。
+以下操作适用于原生模式。启用自动化前请检查每条命令。`on_session_start`、`pre_bash`、`post_bash` 和 `post_turn` 钩子都在本机执行。`pre_bash` 失败会阻止工具命令运行。每个项目可以在 `project_scripts` 中保存最多 30 条单行命令。链接工作树共用这批脚本，创建时会自动执行标为 `setup` 的条目。请按本机可执行程序的权限要求审查 MCP 服务。用 `jeeves mcp list`、`jeeves mcp tools NAME` 和 `jeeves mcp call NAME TOOL JSON` 可以从命令行查看或调用它们。
 
 ### 本机接口速查
 
-[本机 HTTP 服务](../clients/cli/src/general_web.rs)为内置客户端提供下列接口。请求使用 `Authorization: Bearer` 头携带启动令牌。服务会校验 `Host` 和 `Origin`。只读资源和事件可以使用有范围限制的短期票据。桌面端通过上下文隔离的桥接层访问原生功能。
+[本机 HTTP 服务](../jeeves/src/service/mod.rs)为内置客户端提供下列接口。请求使用 `Authorization: Bearer` 头携带启动令牌。服务会校验 `Host` 和 `Origin`。只读资源和事件可以使用有范围限制的短期票据。桌面端通过上下文隔离的桥接层访问原生功能。
 
 | 功能 | 相关接口和行为 |
 | --- | --- |
@@ -233,7 +235,7 @@ agent-general verify ID 'cargo test --locked'
 | 上下文和审查 | 在 `/api/sessions/<id>/` 下使用 `context`（`?raw=1` 和 `replace_state` 处理原始状态）、`changes`、`rewind-preview`、`rewind`、`undo`、`put-back`、`revert-files`、`branch` 和 `fork`。 |
 | 检查 | 先读取 `GET /api/sessions/<id>/changes` 返回的 `revision`，再向同会话的 `verify` 发送 `POST` 和 `{"revision":"…","command":"…"}`。缺少快照、版本不符或存在未核实影响时拒绝执行。 |
 | 文件和终端 | `GET /api/workbench/files?session=ID&path=DIR` 最多列出 2,000 项。会话接口包括 `csv`、`file-preview` 和 `terminal/history`。`/api/workbench/terminal` 管理交互式终端。 |
-| Git | `/api/workbench/git`、`git-summary`、`git-diff` 和 `git-commit` 涵盖状态、历史、差异、暂存、提交、远程仓库、储藏和工作树。[Git 处理逻辑](../clients/cli/src/general_web/git.rs)会校验分支名和预期推送目标。 |
+| Git | `/api/workbench/git`、`git-summary`、`git-diff` 和 `git-commit` 涵盖状态、历史、差异、暂存、提交、远程仓库、储藏和工作树。[Git 处理逻辑](../jeeves/src/service/git.rs)会校验分支名和预期推送目标。 |
 | 扩展 | `GET /api/mcp/<name>/tools` 列出工具。`POST /api/mcp/<name>/call` 接受 `tool` 和 `arguments`。 |
 | 设置 | `/api/workbench/` 下包括 `health`、`repair-config`、`state`、`connections`、`connection`、`accounts`、`account`、`endpoint-key`、`advanced`、`model-metadata`、`scripts`、`usage` 和 `workspaces`。`limits` 可通过 Codex CLI 读取套餐限额，`limits-install` 需明确确认后才会通过 npm 全局安装。 |
 

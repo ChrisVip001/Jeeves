@@ -3,162 +3,6 @@
 version = 4
 
 [[package]]
-name = "agent-cli"
-version = "0.2.0"
-dependencies = [
- "agent-kernel",
- "agent-local",
- "agent-personal",
- "agent-protocol",
- "base64",
- "crossterm",
- "nix",
- "ratatui",
- "rustix 1.1.5",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "agent-context"
-version = "0.1.0"
-dependencies = [
- "agent-kernel",
- "serde_json",
-]
-
-[[package]]
-name = "agent-device"
-version = "0.1.0"
-dependencies = [
- "agent-kernel",
- "agent-physical",
- "agent-robot",
- "agent-runtime",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "agent-digital"
-version = "0.1.0"
-dependencies = [
- "rustix 1.1.5",
- "tokio",
-]
-
-[[package]]
-name = "agent-general"
-version = "0.1.0"
-dependencies = [
- "agent-protocol",
- "agent-runtime",
- "serde",
- "sha2",
-]
-
-[[package]]
-name = "agent-kernel"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "agent-local"
-version = "0.1.0"
-dependencies = [
- "agent-context",
- "agent-digital",
- "agent-general",
- "agent-kernel",
- "agent-models",
- "agent-personal",
- "agent-protocol",
- "agent-runtime",
- "base64",
- "jsonwebtoken",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "agent-models"
-version = "0.1.0"
-dependencies = [
- "agent-kernel",
- "futures-util",
- "http",
- "reqwest",
- "serde_json",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "agent-personal"
-version = "0.1.0"
-dependencies = [
- "agent-kernel",
- "agent-protocol",
- "agent-runtime",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "agent-physical"
-version = "0.1.0"
-dependencies = [
- "agent-kernel",
- "agent-runtime",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "agent-protocol"
-version = "0.1.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "agent-robot"
-version = "0.1.0"
-dependencies = [
- "agent-kernel",
- "agent-protocol",
- "agent-runtime",
- "serde",
-]
-
-[[package]]
-name = "agent-runtime"
-version = "0.1.0"
-dependencies = [
- "agent-kernel",
- "agent-protocol",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "tokio",
-]
-
-[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -786,6 +630,96 @@ name = "itoa"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
+
+[[package]]
+name = "jeeves"
+version = "0.2.0"
+dependencies = [
+ "base64",
+ "jeeves-digital",
+ "jeeves-kernel",
+ "jeeves-models",
+ "jeeves-physical",
+ "jeeves-runtime",
+ "jsonwebtoken",
+ "nix",
+ "reqwest",
+ "rustix 1.1.5",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "jeeves-cli"
+version = "0.2.0"
+dependencies = [
+ "base64",
+ "crossterm",
+ "jeeves",
+ "jeeves-kernel",
+ "nix",
+ "ratatui",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "jeeves-digital"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.5",
+ "tokio",
+]
+
+[[package]]
+name = "jeeves-kernel"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "jeeves-models"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "http",
+ "jeeves-kernel",
+ "reqwest",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "jeeves-physical"
+version = "0.1.0"
+dependencies = [
+ "jeeves-kernel",
+ "jeeves-runtime",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "jeeves-runtime"
+version = "0.1.0"
+dependencies = [
+ "jeeves-kernel",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "js-sys"

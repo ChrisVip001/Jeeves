@@ -2,8 +2,11 @@
 //! Only the `act` adapter is exposed to a model. The host drives time, site
 //! changes and the receiver independently, including while disconnected.
 mod act;
+pub mod device;
+pub mod handoff;
+pub mod protocol;
 pub mod qualification;
-use agent_runtime::Store;
+use jeeves_runtime::Store;
 use serde::{Deserialize, Serialize};
 use std::{io, path::Path, sync::Arc};
 pub const DEVICE: &str = "sim://handoff-bay";

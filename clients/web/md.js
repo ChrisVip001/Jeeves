@@ -1,4 +1,4 @@
-// Text into markup, for the page of `agent-general web`: the model's Markdown, language-aware code, and diffs.
+// Text into markup, for the page of `jeeves web`: the model's Markdown, language-aware code, and diffs.
 // Everything is escaped first and only then given the few tags below, so nothing the model (or a file) writes becomes
 // markup of its own; web links are http(s), and local links are buttons whose paths are checked by the server.
 "use strict";

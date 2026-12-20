@@ -272,7 +272,7 @@ fn respond_json(stream: &mut TcpStream, status: u16, value: &Value) {
 }
 
 fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_agent-general")
+    env!("CARGO_BIN_EXE_jeeves")
 }
 
 fn run_env(

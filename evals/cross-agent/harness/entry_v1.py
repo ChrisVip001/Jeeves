@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Entry-v1 benchmark runner (real CLI entries for Jeeves General, FreeHand and pi).
+"""Entry-v1 benchmark runner (real CLI entries for Jeeves workbench, FreeHand and pi).
 
 See ../README.md for the unified standard. Credentials come from the selected provider environment variable or
 an explicit JEEVES_EVAL_KEY_FILE. Output goes to JEEVES_EVAL_OUT
@@ -39,7 +39,7 @@ DEEPSEEK = MODEL.startswith("deepseek")
 KEY_ENV = "DEEPSEEK_API_KEY" if DEEPSEEK else "OPENAI_API_KEY"
 KEY_FILE = os.environ.get("JEEVES_EVAL_KEY_FILE")
 
-JEEVES_BIN = os.environ.get("JEEVES_BIN", str(REPO_ROOT / "target" / "debug" / "agent-general"))
+JEEVES_BIN = os.environ.get("JEEVES_BIN", str(REPO_ROOT / "target" / "debug" / "jeeves"))
 FREEHAND_SRC = os.environ.get("FREEHAND_SRC", str(REPO_ROOT.parent / "FreeHand" / "src"))
 PI_BIN = os.environ.get("PI_BIN") or shutil.which("pi") or str(Path.home() / ".local" / "bin" / "pi")
 PYTHON = sys.executable or "python3"

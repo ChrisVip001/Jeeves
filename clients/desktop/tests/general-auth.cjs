@@ -10,7 +10,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { chromium } = require(process.env.JEEVES_TEST_PLAYWRIGHT || "playwright");
 
-const binary = path.resolve(process.env.CARGO_TARGET_DIR || "target", "debug", "agent-general");
+const binary = path.resolve(process.env.CARGO_TARGET_DIR || "target", "debug", "jeeves");
 let step = "start", base, attempts = 0, denied = false, approved = false;
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const jwk = { ...publicKey.export({ format: "jwk" }), kid: "fixture", alg: "RS256", use: "sig" };
@@ -191,7 +191,7 @@ async function check(browser, id, button) {
       assert.ok(!accountFor(auth, id));
       const [popup] = await Promise.all([context.waitForEvent("page"), link.click()]);
       if (id === "chatgpt") {
-        await popup.getByText(/Signed in to Jeeves General/).waitFor();
+        await popup.getByText(/Signed in to Jeeves/).waitFor();
       } else {
         await once(provider, "pending", { signal: AbortSignal.timeout(5000) });
         const code = await status.locator("code").innerText();

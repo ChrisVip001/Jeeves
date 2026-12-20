@@ -1,22 +1,21 @@
 """Allowed internal crate dependencies."""
 
 PRODUCTION = {
-    "agent-kernel": (),
-    "agent-context": ("agent-kernel",),
-    "agent-protocol": (),
-    "agent-models": ("agent-kernel",),
-    "agent-digital": (),
-    "agent-physical": ("agent-kernel", "agent-runtime"),
-    "agent-runtime": ("agent-kernel", "agent-protocol"),
-    "agent-general": ("agent-kernel", "agent-protocol", "agent-runtime"),
-    "agent-personal": ("agent-kernel", "agent-protocol", "agent-runtime"),
-    "agent-robot": ("agent-kernel", "agent-protocol", "agent-runtime"),
-    "agent-local": ("agent-kernel", "agent-protocol", "agent-runtime", "agent-models", "agent-digital", "agent-general", "agent-personal", "agent-context"),
-    "agent-device": ("agent-kernel", "agent-physical", "agent-runtime", "agent-robot"),
-    "agent-cli": ("agent-local", "agent-protocol"),
+    "jeeves-kernel": (),
+    "jeeves-models": ("jeeves-kernel",),
+    "jeeves-runtime": ("jeeves-kernel",),
+    "jeeves-digital": (),
+    "jeeves-physical": ("jeeves-kernel", "jeeves-runtime"),
+    "jeeves": (
+        "jeeves-kernel",
+        "jeeves-models",
+        "jeeves-runtime",
+        "jeeves-digital",
+        "jeeves-physical",
+    ),
+    "jeeves-cli": ("jeeves",),
 }
 
 TEST_ONLY = {
-    "agent-cli": ("agent-personal", "agent-kernel"),
-    "agent-local": ("agent-device", "agent-physical"),
+    "jeeves-cli": ("jeeves-kernel",),
 }

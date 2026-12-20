@@ -8,7 +8,7 @@ This directory defines the unified cross-agent benchmark standard (`cross-agent-
 
 The [Harness regression](studies/harness-v1/README.md) compares the candidate with the archived combination. It includes trial and step data, run metadata and independent grades.
 
-The [six-case General CLI regression](studies/reliability/README.md) includes usage, per-request observations, independent grading and offline performance measurements.
+The [six-case Jeeves workbench CLI regression](studies/reliability/README.md) includes usage, per-request observations, independent grading and offline performance measurements.
 
 Cases used for tuning, prompt edits, trace analysis or fix validation count as regression cases, including the six public repository tasks and the [optimization-v2](studies/optimization-v2/README.md) task. Historical scores and frozen manifests are retained.
 
@@ -38,7 +38,7 @@ evals/cross-agent/
 
 ## Unified rules
 
-1. **Start from real user entries**: Jeeves uses `agent-general -p ... --json`, FreeHand uses `python3 -m freehand -p ... --json`, pi uses `pi -p ... --mode json`, and opencode uses `opencode run --standalone --auto --format json`; their real TUI/Web/ACP/RPC/MCP/session entries are exercised separately. Internal kernel shortcuts are not substitutes.
+1. **Start from real user entries**: Jeeves uses `jeeves -p ... --json`, FreeHand uses `python3 -m freehand -p ... --json`, pi uses `pi -p ... --mode json`, and opencode uses `opencode run --standalone --auto --format json`; their real TUI/Web/ACP/RPC/MCP/session entries are exercised separately. Internal kernel shortcuts are not substitutes.
 2. **Within-run same model and isolated environment**: archived sets cover `gpt-6.2-sol` (OpenAI Responses, https://api.openai.com/v1) and `deepseek-flash` (DeepSeek Chat Completions/Responses, https://api.deepseek.com); every product in a run shares one model; each product gets isolated HOME/config directories and an independent workspace with host skills/caches excluded. Unrunnable products are recorded as `blocked`.
 3. **Independent objective grading**: tasks include public tests and hidden acceptance (edge cases, expected files/answers, protocol events, AST checks); agent self-reports do not count as passes and tests/repository metadata must remain unmodified.
 4. **Unified statuses**: `pass`, `fail`, `n/a` (entry not offered by that product; excluded from denominators), `blocked` (upstream/environment blocker; recorded but excluded from denominators).

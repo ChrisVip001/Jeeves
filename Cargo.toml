@@ -1,18 +1,12 @@
 [workspace]
 resolver = "2"
 members = [
-    "kernel",
-    "context",
-    "adapters/models",
-    "runtime",
+    "engine/kernel",
+    "engine/models",
+    "engine/runtime",
+    "jeeves",
     "environments/digital",
     "environments/physical",
-    "agents/general",
-    "agents/personal",
-    "agents/robot",
-    "protocol",
-    "hosts/local",
-    "hosts/device",
     "clients/cli",
 ]
 
@@ -28,5 +22,5 @@ opt-level = 3
 
 # Keep the large asynchronous CLI entry points in one unit so the linker
 # doesn't ship multiple copies of the same state machines.
-[profile.release.package.agent-cli]
+[profile.release.package.jeeves-cli]
 codegen-units = 1

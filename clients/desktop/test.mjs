@@ -7,6 +7,9 @@ import { fileURLToPath } from "node:url";
 const root = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 assert.equal(pkg.name, "jeeves-general-desktop");
+assert.equal(pkg.productName, "Jeeves");
+assert.equal(pkg.build.productName, pkg.productName);
+assert.equal(pkg.build.appId, "com.jeeves.general");
 const lock = JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"), "utf8"));
 const cli = fs.readFileSync(path.join(root, "../cli/Cargo.toml"), "utf8");
 assert.equal(lock.version, pkg.version);
@@ -16,7 +19,7 @@ assert.equal(pkg.main, "main.js");
 assert.ok(fs.existsSync(path.join(root, "preload.js")));
 const main = fs.readFileSync(path.join(root, "main.js"), "utf8");
 const preload = fs.readFileSync(path.join(root, "preload.js"), "utf8");
-assert.match(main, /agent-general/);
+assert.match(main, /jeevesd/);
 assert.match(main, /contextIsolation:\s*true/);
 assert.match(main, /nodeIntegration:\s*false/);
 assert.match(main, /requestSingleInstanceLock/);
@@ -35,7 +38,7 @@ const web = path.join(root, "..", "web");
 // The Rust embedding table is the asset list. A loose working-tree file
 // must not be enough to pass validation in a Git checkout.
 const repo = path.resolve(root, "../..");
-const table = path.join(repo, "clients/cli/src/general_web/assets.rs");
+const table = path.join(repo, "jeeves/src/service/assets.rs");
 const entries = fs.readFileSync(table, "utf8").matchAll(/include_(?:str|bytes)!\(\s*"([^"]+)"\s*\)/g);
 const assets = new Set(Array.from(entries, ([, file]) => path.resolve(path.dirname(table), file)));
 const index = path.join(web, "index.html");

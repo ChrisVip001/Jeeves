@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/workbench.css">
 <link rel="stylesheet" href="/panels.css">
+<link rel="stylesheet" href="/follow.css">
 <link rel="stylesheet" href="/file-icons.css">
 </head>
 <body>
@@ -36,6 +37,7 @@
       <button id="quick" class="nav-action" type="button" title="Quick switcher" aria-label="Quick switcher"></button>
       <button id="inbox" class="nav-action" type="button" title="Activity: running, failed and unread conversations"
               aria-label="Activity"><span>Activity</span></button>
+      <button id="follow-ups" class="nav-action" type="button" hidden></button>
     </nav>
     <label class="find" hidden><span class="sr">Search sessions</span>
       <input id="find" type="search" placeholder="Search sessions" autocomplete="off" spellcheck="false">
@@ -151,5 +153,8 @@
 <script src="/workbench.js"></script>
 <script src="/terminal.js"></script>
 <script src="/panels.js"></script>
+<script src="/follow-weekly.js"></script>
+<script src="/follow-device.js"></script>
+<script src="/follow.js"></script>
 </body>
 </html>

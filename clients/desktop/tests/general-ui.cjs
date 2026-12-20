@@ -10,7 +10,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { chromium } = require(process.env.JEEVES_TEST_PLAYWRIGHT || "playwright");
 
-const binary = path.resolve(process.env.CARGO_TARGET_DIR || "target", "debug", "agent-general");
+const binary = path.resolve(process.env.CARGO_TARGET_DIR || "target", "debug", "jeeves");
 const requests = [];
 let command = "", holdReply;
 const model = http.createServer(async (req, res) => {

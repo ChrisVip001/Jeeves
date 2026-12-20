@@ -1,5 +1,5 @@
 use super::{Simulator, Source, invalid};
-use agent_kernel::{Action, Call, Dispatch, Environment, Observation};
+use jeeves_kernel::{Action, Call, Dispatch, Environment, Observation};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io;

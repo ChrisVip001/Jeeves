@@ -1,5 +1,5 @@
 //! Offline review records only. This package has no physical device adapter.
-use agent_runtime::Store;
+use jeeves_runtime::Store;
 use serde::{Deserialize, Serialize};
 use std::{io, path::Path};
 

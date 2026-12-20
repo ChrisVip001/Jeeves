@@ -1,5 +1,5 @@
 //! An offline, in-memory run. Replace either implementation without changing the loop.
-use agent_kernel::{
+use jeeves_kernel::{
     Action, Agent, Call, Dispatch, Environment, Model, Observation, Reply, Request, Status, Usage,
 };
 use serde_json::{Value, json};

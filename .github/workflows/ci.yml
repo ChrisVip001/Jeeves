@@ -23,7 +23,8 @@ jobs:
       - run: just check-harness
       - run: just rehearse
       - run: python3 -B evals/cross-agent/bench.py validate
-      - run: cargo build --locked --release -p agent-cli --bin agent-general
+      - run: cargo build --locked --release -p jeeves-cli --bin jeeves
+      - run: cargo build --locked --release -p jeeves --bin jeevesd
       - if: runner.os == 'macOS'
         working-directory: clients/desktop
         env:

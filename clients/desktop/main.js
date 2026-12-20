@@ -1,5 +1,5 @@
-// Self-developed Electron shell for Jeeves General.
-// It starts the local agent-general web service in the background and shows it
+// Self-developed Electron shell for Jeeves.
+// It starts the local Jeeves service in the background and shows it
 // in an isolated window; the service outlives the window so turns keep running.
 const {
   app,
@@ -115,10 +115,10 @@ function dataFolder() {
 
 function findBinary() {
   const candidates = [process.env.JEEVES_GENERAL_BIN, process.env.JEEVES_BIN];
-  if (app.isPackaged) candidates.push(path.join(process.resourcesPath, "bin", "agent-general"));
+  if (app.isPackaged) candidates.push(path.join(process.resourcesPath, "bin", "jeevesd"));
   candidates.push(
-    path.join(__dirname, "..", "..", "target", "debug", "agent-general"),
-    path.join(__dirname, "..", "..", "target", "release", "agent-general"),
+    path.join(__dirname, "..", "..", "target", "debug", "jeevesd"),
+    path.join(__dirname, "..", "..", "target", "release", "jeevesd"),
   );
   const chosen = readState().cli;
   if (chosen) candidates.push(chosen);
@@ -132,7 +132,7 @@ function startServer(bin) {
   return new Promise((resolve, reject) => {
     let out = "";
     let err = "";
-    const run = spawn(bin, ["web", "--background"], {
+    const run = spawn(bin, ["--background"], {
       cwd: lastFolder(),
       stdio: ["ignore", "pipe", "pipe"],
       env: process.env,
@@ -168,7 +168,7 @@ function startServer(bin) {
         reject(
           new Error(
             err.trim() ||
-              `agent-general web --background exited with status ${code}${out ? `: ${out.trim().slice(0, 200)}` : ""}`,
+              `jeevesd --background exited with status ${code}${out ? `: ${out.trim().slice(0, 200)}` : ""}`,
           ),
         );
       }
@@ -408,7 +408,7 @@ ipcMain.on("notify", (event, title, body, id, look) => {
   if (!trusted(event) || !win || win.isFocused()) return;
   const style = look && typeof look === "object" ? look : {};
   notices.show({
-    title: String(title || "Jeeves General").slice(0, 200),
+    title: String(title || "Jeeves").slice(0, 200),
     body: String(body || "").slice(0, 500),
     id: String(id || ""),
     look: style.ok === false ? "err" : style.warn ? "warn" : "ok",
@@ -512,7 +512,7 @@ function createWindow(url) {
     minWidth: 760,
     minHeight: 520,
     show: false,
-    title: "Jeeves General",
+    title: "Jeeves",
     icon: path.join(__dirname, "build", "icon.png"),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#0d1117" : "#f4f6f9",
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" } : {}),
@@ -549,7 +549,10 @@ function createWindow(url) {
         );
         const shortcuts = readState().shortcuts;
         report.shortcuts = ["new", "settings", "files", "git", "terminal"].every(key => shortcuts?.[key]);
-        const ready = report.shortcuts && report.page && report.actions && report.ready && report.signedIn;
+        const capabilities = await callService("/api/follow-ups");
+        report.follow = capabilities.enabled && capabilities.device_enabled && capabilities.items.length === 0;
+        const ready = report.follow && report.shortcuts && report.page && report.actions && report.ready && report.signedIn;
+        await callService("/api/shutdown", {});
         console.log(JSON.stringify(report));
         app.exit(ready && report.bridge === "function" ? 0 : 1);
       } catch (error) {
@@ -613,11 +616,11 @@ async function launchWithRecovery() {
         error = failure.message;
       }
     } else {
-      error = "agent-general binary not found. Build it with `cargo build -p agent-cli --bin agent-general`, or set JEEVES_GENERAL_BIN.";
+      error = "jeevesd binary not found. Build it with `cargo build -p jeeves --bin jeevesd`, or set JEEVES_GENERAL_BIN.";
     }
     const answer = await dialog.showMessageBox({
       type: "error",
-      title: "Jeeves General recovery",
+      title: "Jeeves recovery",
       message: "The local service could not start",
       detail: `${error}\n\nConversations and credentials were not removed.`,
       buttons: ["Retry", "Choose CLI…", "Open data folder", "Quit"],
@@ -630,7 +633,7 @@ async function launchWithRecovery() {
     }
     if (answer.response === 1) {
       const chosen = await dialog.showOpenDialog({
-        title: "Choose the agent-general executable",
+        title: "Choose the jeevesd executable",
         properties: ["openFile"],
       });
       if (!chosen.canceled && chosen.filePaths[0]) rememberState({ cli: chosen.filePaths[0] });
@@ -639,8 +642,18 @@ async function launchWithRecovery() {
   }
 }
 
+// Keep existing window state, web storage and the single-instance lock
+// across the product rename. Honor a custom user-data directory.
+const legacyProfile = path.join(app.getPath("appData"), "Jeeves General");
 if (SMOKE) {
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "jeeves-general-smoke-")));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "jeeves-general-smoke-"));
+  app.setPath("userData", profile);
+  app.setPath("sessionData", profile);
+  process.env.JEEVES_HOME = path.join(profile, "owner");
+} else if (app.getPath("userData") === path.join(app.getPath("appData"), "Jeeves") &&
+    fs.existsSync(legacyProfile)) {
+  app.setPath("userData", legacyProfile);
+  app.setPath("sessionData", legacyProfile);
 }
 
 const gotLock = app.requestSingleInstanceLock();
@@ -664,7 +677,7 @@ if (!gotLock) {
         allowedOrigin = new URL(address).origin;
         createWindow(address + (readState().hash || ""));
       } catch (error) {
-        dialog.showErrorBox("Jeeves General could not start", error.message);
+        dialog.showErrorBox("Jeeves could not start", error.message);
       }
     }
   });

@@ -9,6 +9,7 @@ const el = (tag, cls, text) => {
   return node;
 };
 const ICONS = {
+  clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.5 2",
   menu: "M4 7h16M4 12h16M4 17h16", more: "M5 12h.01M12 12h.01M19 12h.01", send: "M12 19V5M5 12l7-7 7 7",
   moreVertical: "M12 5h.01M12 12h.01M12 19h.01", overview: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5",
   stop: "M8.5 8.5h7v7h-7z", close: "M6 6l12 12M18 6L6 18", check: "M5 12.5l4.5 4.5L19 7.5",
@@ -127,8 +128,8 @@ async function api(path, body) {
   }
   return readResponse(response);
 }
-const GONE = "Jeeves's server cannot be reached. Is `agent-general web` still running? What you typed is kept.";
-const STALE = "This page is from a server that has since restarted. Open the address `agent-general web` printed "
+const GONE = "Jeeves's server cannot be reached. Is `jeeves web` still running? What you typed is kept.";
+const STALE = "This page is from a server that has since restarted. Open the address `jeeves web` printed "
   + "(running it again prints it); what you typed is kept.";
 const at = (path) => `/api/sessions/${view.session}/${path}`;
 const withTicket = (path, ticket) => `${path}${path.includes("?") ? "&" : "?"}ticket=${encodeURIComponent(ticket)}`;
@@ -2419,6 +2420,7 @@ function drawFilePreview() {
   if (tab.info?.can_browse) {
     tools.append(previewIcon("external", "Open in browser", () => fileAction(tab.sid, tab.path, "browser")));
   }
+  if (tab.data && window.jeevesFollow?.enabled()) tools.append(window.jeevesFollow.fileButton(tab));
   tools.append(refresh, more);
   toolbar.append(files, breadcrumb, tools);
   if (!tab.panel || tab.panelLoading !== tab.loading) {
@@ -3569,6 +3571,7 @@ function welcome(still = false, state = view.state) {
     explain();
     box.append(scope);
   }
+  window.jeevesFollow?.summary(box);
   return box;
 }
 
@@ -4495,6 +4498,11 @@ async function send(mode = $("delivery").value) {
     notice("Wait for this turn to finish before sending images.");
     return;
   }
+  if (!whileBusy && text && !view.images.length && !view.files.length) {
+    const proposal = window.jeevesFollow?.propose?.(text);
+    if (proposal && await window.jeevesFollow.review(proposal, text)) return;
+    if (proposal && (view.state?.busy || view.sending || view.state?.stopping)) return;
+  }
   if (text) rememberSent(text);
   backlog.at = -1;
   notice("");
@@ -4589,7 +4597,7 @@ async function send(mode = $("delivery").value) {
     giveBack();
     if (sentSession && view.session !== sentSession) return;
     notice(err.message);
-    if (/agent-general login/.test(err.message)) connect();
+    if (/jeeves login/.test(err.message)) connect();
   } finally {
     view.sending = false;
   }
@@ -5632,7 +5640,7 @@ const SETTINGS_HEADS = {
   shortcuts: ["Shortcuts", "Keys for what you do most. Choose one and press the new keys."],
   account: ["Models", "The model new conversations use, and how Jeeves reaches it. Open conversations keep theirs."],
   context: ["Context", "What happens when a long conversation outgrows the model's context window."],
-  mcp: ["MCP servers", "Tools from MCP servers. The model reaches them from bash with agent-general mcp."],
+  mcp: ["MCP servers", "Tools from MCP servers. The model reaches them from bash with jeeves mcp."],
   skills: ["Skills", "Instructions you keep for particular kinds of task, read by the model when one matches."],
   usage: ["Usage", "What your conversations cost, estimated from the tokens they used."],
   workspaces: ["Workspaces", "Folders Jeeves made so a conversation could work apart from your checkout."],
@@ -5838,7 +5846,7 @@ async function openSettings(tab = null, adding = null) {
               });
             } else {
               shown = el("span", "hand", "Restart required");
-              detail += " Stop and restart agent-general web, then reopen its address.";
+              detail += " Stop and restart jeeves web, then reopen its address.";
             }
           }
           const row = card(words.title, detail, shown);
@@ -6027,8 +6035,8 @@ async function openSettings(tab = null, adding = null) {
           row.querySelector(".what span")?.classList.add("mono");
           pane.append(row);
         }
-        pane.append(el("p", "lede", "The terminal has the same conversations: agent-general -c continues the latest one "
-          + "here, agent-general --resume picks one."));
+        pane.append(el("p", "lede", "The terminal has the same conversations: jeeves -c continues the latest one "
+          + "here, jeeves --resume picks one."));
       },
     };
 

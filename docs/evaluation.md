@@ -4,7 +4,7 @@
 
 Start with the question you want to answer. A reliable command runner, a model that chooses the right command, and a working patch are three different results.
 
-## Latest General regression
+## Latest Jeeves workbench regression
 
 **2026-12-20 · Public logs and native assertions.** In [four post-edit pairs](../evals/studies/decision-points/assertions/README.md), both DeepSeek Flash arms finished with 2/4 passing patches and 1/4 verified deliveries. Assertions used 11.3% fewer total tokens, just 73 fewer uncached inputs and 10.3% more time. Two of three runs with strict passing summaries still had faulty patches at that point. Keep model autonomy and count visible summaries separately from independent grades. Import-path calibration was offline only, with 12/12 successful launches.
 
@@ -26,7 +26,7 @@ The [fixed decision study](../evals/studies/decision-points/README.md) covers 30
 
 ### Previous combined build regression
 
-**2026-12-20 · The combined build delivered SymPy. Two tasks still produced no source edit.** General release `3e584efb7c7d` started all six public tasks once. Three passed and delivered. Django 11119 lost its TLS connection on request 3. The first two requests reported 1,704 tokens. Across all six attempts 64 of 65 requests reported usage, totaling at least 557,357 tokens. The incomplete attempt stays in the six-task score.
+**2026-12-20 · The combined build delivered SymPy. Two tasks still produced no source edit.** Jeeves workbench release `3e584efb7c7d` started all six public tasks once. Three passed and delivered. Django 11119 lost its TLS connection on request 3. The first two requests reported 1,704 tokens. Across all six attempts 64 of 65 requests reported usage, totaling at least 557,357 tokens. The incomplete attempt stays in the six-task score.
 
 For a matched cost comparison, remove Django 11119 from **every** round. Only the combined build ran again. The model, workspace and tools, task text, checks, and per-task limits match the study below. The first four rows are historical. Delivery requires an independently passing change and a final response. Costs include failed attempts in the selected set.
 
@@ -44,7 +44,7 @@ Django 11087 and Sphinx still stopped without edits. By requests 4 and 2 respect
 
 ### Previous regression with receipt fixes
 
-**2026-12-20 · Delivery was flat and total cost in tokens rose.** The General build with receipt fixes (release SHA-256 prefix `b9a5a0a8e87a`) ran once against archived results for `3cc69823` (build `5aad4b30331a`). Only the new build made paid calls. Both rounds used the same six public tasks, isolated workspaces and independent checks. DeepSeek Flash ran with thinking enabled and requested `medium` effort. Each task allowed 24 requests, 240 seconds, 192,000 input and 12,283 output tokens. Sampling and provider caching were uncontrolled.
+**2026-12-20 · Delivery was flat and total cost in tokens rose.** The Jeeves workbench build with receipt fixes (release SHA-256 prefix `b9a5a0a8e87a`) ran once against archived results for `3cc69823` (build `5aad4b30331a`). Only the new build made paid calls. Both rounds used the same six public tasks, isolated workspaces and independent checks. DeepSeek Flash ran with thinking enabled and requested `medium` effort. Each task allowed 24 requests, 240 seconds, 192,000 input and 12,283 output tokens. Sampling and provider caching were uncontrolled.
 
 | Public task | Outcome in both rounds | First source edit | Requests sent | Total tokens | Seconds |
 |---|---|---:|---:|---:|---:|
@@ -62,7 +62,7 @@ SymPy alone took an extra 179.16 seconds. Source changes followed requests 7 and
 
 ## Reproduce the local checks
 
-Follow the [walkthrough](rehearsal.md) for the shared loop, interrupted commands, reminders and simulated receipts. For the [capability suite](../evals/capabilities/README.md), build both CLIs so the Personal case is included. The default suite uses a local model fixture. No provider key is needed.
+Follow the [walkthrough](rehearsal.md) for the shared loop, interrupted commands, reminders and simulated receipts. For the [capability suite](../evals/capabilities/README.md), build `jeeves` (`cargo build -p jeeves-cli --bin jeeves`); the preference case uses `jeeves follow`. The default suite uses a local model fixture. No provider key is needed.
 
 ```sh
 just check-harness
@@ -100,7 +100,7 @@ python3 -B evals/cross-agent/bench.py validate
 python3 -B evals/cross-agent/bench.py stats
 ```
 
-These commands check existing data without starting agents. In one historical [complex-task study](../evals/cross-agent/studies/complex-v1/README.md), General passed all six fixtures. In the [repository regression](../evals/cross-agent/studies/reliability/README.md) it delivered two of six. Different cases and grading rules explain why one number cannot stand in for the other. Neither is a fresh 0.2.0 model evaluation.
+These commands check existing data without starting agents. In one historical [complex-task study](../evals/cross-agent/studies/complex-v1/README.md), the Jeeves workbench passed all six fixtures. In the [repository regression](../evals/cross-agent/studies/reliability/README.md) it delivered two of six. Different cases and grading rules explain why one number cannot stand in for the other. Neither is a fresh 0.2.0 model evaluation.
 
 ## Report a new experiment
 

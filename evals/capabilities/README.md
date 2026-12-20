@@ -2,7 +2,7 @@
 
 [简体中文](README.zh.md)
 
-`run.py` runs the real `agent-general` CLI and Web API in temporary homes and projects. The default suite uses a scripted Responses-compatible model and an audited Python MCP server on loopback. It needs local ports but no external service or provider credentials.
+`run.py` runs the real `jeeves` CLI and Web API in temporary homes and projects. The default suite uses a scripted Responses-compatible model and an audited Python MCP server on loopback. It needs local ports but no external service or provider credentials.
 
 ## What it measures
 
@@ -23,13 +23,13 @@ Twenty-four deterministic tasks check real request contents, command results, in
 | `call_groups` | Reject an invalid group before any effects, pair all IDs, then run only the corrected group in order |
 | `deliver_code`, `deliver_data`, `deliver_research`, `deliver_document`, `deliver_files` | Compare all project files with expected artifacts, restart the CLI, check a revision explicitly and confirm that a later edit invalidates the result |
 | `missing_reply` | Reject the request after an edit. Check the final error event against stored evidence and reported usage. A separate check can pass on restart while the original reply stays failed. The write must run once |
-| `skills_injection_scope` | In project A, only the global skill appears before trust. After `agent-general trust .`, both skill summaries appear and their tails stay out. Project B still sees only the global skill |
+| `skills_injection_scope` | In project A, only the global skill appears before trust. After `jeeves trust .`, both skill summaries appear and their tails stay out. Project B still sees only the global skill |
 | `skills_read_full_file` | A trusted project exposes a skill summary. The scripted model reads the file through `bash` and the next request contains the previously omitted marker |
 | `mcp_discovery_call_error` | The MCP audit log confirms tool discovery, an invalid call and a corrected retry. The model receives the error and answers from the successful result |
 | `memory_session_recall_isolation` | A fact survives `--resume`. A new session in another project cannot see it |
 | `memory_compaction_summary` | `POST /api/sessions/<id>/context {"action":"compact"}` calls the summarizer, retains the fact in the summary, stores the compaction prompt, and `--resume` continues with it |
 | `memory_context_edit` | Editing a user context item via `POST /api/sessions/<id>/context` replaces the old fact in the next model request |
-| `personal_preference_forget` | With `agent-personal` available, verify the source, reject a stale revision and check that forgetting clears the value and advances its revision |
+| `personal_preference_forget` | Verify the source through `jeeves follow`, reject a stale revision and check that forgetting clears the value and advances its revision |
 
 ## Run
 
@@ -40,7 +40,7 @@ python3 -B evals/capabilities/run.py --suite skills        # skills | mcp | memo
 python3 -B evals/capabilities/run.py --out "$(mktemp -d)"
 ```
 
-The script uses `target/debug/agent-general` by default. Override it with `--bin`. Look under `evals/capabilities/.runs/latest` or the path passed to `--out` for `summary.json`, `results.csv` and logs in `raw/`. Any applicable failure produces a nonzero exit code. If the sibling `agent-personal` binary is missing, its task is marked `n/a`.
+The script uses `target/debug/jeeves` by default. Override it with `--bin`. Look under `evals/capabilities/.runs/latest` or the path passed to `--out` for `summary.json`, `results.csv` and logs in `raw/`. Any applicable failure produces a nonzero exit code.
 
 ### Optional live model mode
 
@@ -52,6 +52,6 @@ python3 -B evals/capabilities/run.py --live-home /path/to/JEEVES_HOME
 
 ## Current implementation boundaries
 
-- [Instruction loading](../../hosts/local/src/general/instructions.rs) lists sorted names, paths and descriptions of up to 200 characters. It inspects the first 8 KiB for a single-line description or heading. Trusted project skills under `.jeeves/skills` and `.agents/skills` take precedence over identically named global skills. Only the temporary test project is trusted.
-- Native mode lists configured MCP servers. The model calls `agent-general mcp tools` and `agent-general mcp call` through `bash`. Native shell permissions are independent of project trust. See the [local guide](../../docs/local-execution.md) for isolated mode.
-- General manages session history, compaction, resume and context editing. Personal maintains durable preferences separately.
+- [Instruction loading](../../jeeves/src/workbench/instructions.rs) lists sorted names, paths and descriptions of up to 200 characters. It inspects the first 8 KiB for a single-line description or heading. Trusted project skills under `.jeeves/skills` and `.agents/skills` take precedence over identically named global skills. Only the temporary test project is trusted.
+- Native mode lists configured MCP servers. The model calls `jeeves mcp tools` and `jeeves mcp call` through `bash`. Native shell permissions are independent of project trust. See the [local guide](../../docs/local-execution.md) for isolated mode.
+- The workbench manages session history, compaction, resume and context editing. Commitments maintain durable preferences separately.

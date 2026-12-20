@@ -9,9 +9,9 @@
 | 感兴趣的方向 | 从哪里入手 | 适合第一次提交的改动 |
 | --- | --- | --- |
 | 新手体验 | [本地演练](docs/rehearsal.zh.md) | 在刚克隆的仓库中试一条命令，把遇到的第一个疑问写进中英文指南。 |
-| General 网页端与桌面端 | [网页客户端](clients/web/) 和[浏览器测试](clients/desktop/tests/general-ui.cjs) | 用较长的模型名称复现设置项截断，补上窄窗口测试。 |
-| 会话恢复 | [本地宿主测试](hosts/local/tests/general.rs) | 检查从检查点恢复时，用户后来编辑的内容会怎样处理。 |
-| Personal 或 Robot-use | [个人助理命令行测试](clients/cli/tests/personal.rs) 和[模拟回执](agents/robot/tests/receipt.rs) | 构造一条虚拟提醒或一份信息不符的回执，检查处理结果。 |
+| 工作台网页端与桌面端 | [网页客户端](clients/web/) 和[浏览器测试](clients/desktop/tests/general-ui.cjs) | 用较长的模型名称复现设置项截断，补上窄窗口测试。 |
+| 会话恢复 | [本地宿主测试](jeeves/tests/workbench.rs) | 检查从检查点恢复时，用户后来编辑的内容会怎样处理。 |
+| 约定或交接核验 | [约定回归](jeeves/tests/work.rs) 和[模拟回执](environments/physical/tests/handoff.rs) | 构造一条虚拟提醒或一份信息不符的回执，检查处理结果。 |
 
 改动较大时，建议先写一份[功能提议](https://github.com/ChrisVip001/Jeeves/issues/new?template=feature_request.yml)，说明要完成的任务、当前的限制，以及如何判断改动生效。小修复可以直接提 PR。
 
@@ -28,11 +28,11 @@ just rehearse
 
 首次构建可能需要下载依赖。[最小示例](examples/minimal.rs)用脚本模拟模型，读取两个库存字段，预期输出 `84 units`。如果默认的 `python3` 版本较低，后面的检查可以用 `just python=python3.11 check` 运行。
 
-**General 会以你的账号权限执行真实命令。** 选定工作目录并不会限制命令的访问范围。运行陌生代码前请先审查，不受信任的项目请放在临时虚拟机或容器中。详见[本地运行指南](docs/local-execution.zh.md)。
+**Jeeves 会以你的账号权限执行真实命令。** 选定工作目录并不会限制命令的访问范围。运行陌生代码前请先审查，不受信任的项目请放在临时虚拟机或容器中。详见[本地运行指南](docs/local-execution.zh.md)。
 
 ## 控制改动范围
 
-按[依赖规则](scripts/layout.py)选择修改位置。内核维护执行循环，Agent 决定产品行为，模型适配器转换厂商消息，环境实现动作，宿主组装这些模块。General 向模型提供一个 `bash` 动作，扩展功能时请保持这个接口。
+按[依赖规则](scripts/layout.py)选择修改位置。内核维护执行循环，领域模块决定产品行为，模型适配器转换厂商消息，环境实现动作，产品 crate 组装这些模块。Jeeves 向模型提供一个 `bash` 动作，扩展功能时请保持这个接口。
 
 回归测试放在改动的模块旁，或所属 crate 的 `tests/` 目录中。保持入门示例简短。基准题放在 [evals/](evals/)，使用合成数据，并提供独立验证结果的方法。付费运行前先取得授权。大多数改动无需调用真实模型。
 
@@ -43,14 +43,14 @@ just rehearse
 | 改动范围 | 命令 | 检查内容 |
 | --- | --- | --- |
 | 文档 | `just check-docs` | 相对链接和中英文配套指南的标题层级 |
-| 单个 Rust 包 | `cargo test --locked -p agent-kernel` | 指定包的测试。把包名换成你修改的包。 |
+| 单个 Rust 包 | `cargo test --locked -p jeeves-kernel` | 指定包的测试。把包名换成你修改的包。 |
 | 请求历史与交付 | `just check-harness` | 本机模拟请求、回执回放、独立文件核对、技能、MCP 和记忆 |
 | 网页端与桌面端 | `just check-web` | JavaScript 语法、内嵌资源、桌面壳和更新逻辑 |
 | 浏览器交互 | `just check-ui` | 可选的 Chromium 测试，使用本地模拟模型和登录服务。需确保 Node 可以加载 Playwright，且已安装配套 Chromium。 |
 | 本机 Shell | `just smoke-native` | 命令输出、超时、凭据和日志写入失败。先下载 Cargo 依赖。 |
 | 评测题定义 | `python3 -B evals/cross-agent/bench.py validate` | 校验评测定义，无需实跑模型。 |
 
-`just check` 检查依赖方向、文档、网页资源、Rust 格式和 Clippy，运行工作区测试，并检查部分包关掉默认特性后能否编译。[CI](.github/workflows/ci.yml) 还会在 Linux 和 macOS 上运行入门示例、本机 Shell 检查、评测定义校验并构建 General 正式版。macOS 任务会额外构建桌面应用目录包，并启动 Electron 做冒烟测试。浏览器测试需要单独运行。
+`just check` 检查依赖方向、文档、网页资源、Rust 格式和 Clippy，运行工作区测试、内核关闭默认特性的检查和命令行程序构建。[CI](.github/workflows/ci.yml) 还会在 Linux 和 macOS 上运行入门示例、本机 Shell 检查、评测定义校验并构建 Jeeves 正式版。macOS 任务会额外构建桌面应用目录包，并启动 Electron 做冒烟测试。浏览器测试需要单独运行。
 
 ## 提交改动或反馈问题
 

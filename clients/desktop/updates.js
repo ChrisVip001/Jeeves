@@ -1,4 +1,4 @@
-// Self-developed update discovery and install coordination for Jeeves General.
+// Self-developed update discovery and install coordination for Jeeves.
 const RELEASES_PAGE = "https://github.com/ChrisVip001/Jeeves/releases";
 const RELEASES_API = "https://api.github.com/repos/ChrisVip001/Jeeves/releases";
 
@@ -144,21 +144,21 @@ function createUpdates({
     const url = installerURL(release, platform, arch, packageType);
     const answer = await showDialog({
       type: "info",
-      message: `Jeeves General ${release.tag_name.replace(/^v/, "")} is available`,
+      message: `Jeeves ${release.tag_name.replace(/^v/, "")} is available`,
       detail: `${reason}\n${url ? "Download the installer for this computer and install it manually." : "No matching installer was found. Open the release page to review supported platforms."}`,
       buttons: [url ? "Open installer download" : "Open release page", "Later"],
       cancelId: 1,
     });
     if (answer.response !== 0) return { message: "Update postponed." };
     await openExternal(url || `${RELEASES_PAGE}/tag/${release.tag_name}`);
-    return { message: "Opened the official download. Finish tasks and close Jeeves General before replacing the app." };
+    return { message: "Opened the official download. Finish tasks and close Jeeves before replacing the app." };
   }
 
   async function install() {
     const release = ready;
     const answer = await showDialog({
       type: "info",
-      message: `Jeeves General ${release.tag_name.replace(/^v/, "")} is ready`,
+      message: `Jeeves ${release.tag_name.replace(/^v/, "")} is ready`,
       detail: "Installation waits until running tasks and integrated terminals are finished.",
       buttons: ["Restart and install", "Later"],
       cancelId: 1,
@@ -186,7 +186,7 @@ function createUpdates({
     } catch (error) {
       return { message: `Could not check for updates: ${error.message}` };
     }
-    if (!release) return { message: `Jeeves General ${currentVersion} is up to date on ${channel}.` };
+    if (!release) return { message: `Jeeves ${currentVersion} is up to date on ${channel}.` };
     if (platform === "darwin" && !macSigned) {
       return manual(release, "This development build is not signed for in-place updates.");
     }

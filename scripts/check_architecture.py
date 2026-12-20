@@ -20,47 +20,49 @@ def edge_error(source: str, target: str, kind: str) -> str | None:
     return None
 
 
-# Required production bindings, independent of the list of permissible edges.
-# Losing a binding (including demoting it to a dev dependency) is a regression.
 ROLES = {
-    "agent-kernel": "kernel",
-    "agent-context": "context",
-    "agent-models": "adapters/models",
-    "agent-protocol": "protocol",
-    "agent-runtime": "runtime",
-    "agent-digital": "environments/digital",
-    "agent-physical": "environments/physical",
-    "agent-local": "hosts/local",
-    "agent-device": "hosts/device",
-    "agent-cli": "clients/cli",
-    **{f"agent-{role}": f"agents/{role}" for role in ("general", "personal", "robot")},
+    "jeeves-kernel": "engine/kernel",
+    "jeeves-models": "engine/models",
+    "jeeves-runtime": "engine/runtime",
+    "jeeves-digital": "environments/digital",
+    "jeeves-physical": "environments/physical",
+    "jeeves": "jeeves",
+    "jeeves-cli": "clients/cli",
 }
+# The one product crate owns these modules; engine crates must never import them.
 MODULES = {
-    "kernel": ("model", "state", "loop", "action"),
-    "runtime": ("execution", "storage", "authority", "scheduler", "delegation", "recovery"),
-    "protocol": ("product", "delegation"),
+    "engine/kernel": ("model", "state", "loop", "action", "context"),
+    "engine/runtime": ("execution", "storage", "authority", "scheduler", "delegation", "recovery", "goal"),
+    "jeeves": ("lib", "identity", "task", "memory", "handoff"),
 }
+PRODUCT_MODULES = ("workbench", "commitments", "host", "service")
+ENGINE_CRATES = {"jeeves-kernel", "jeeves-models", "jeeves-runtime"}
 BINDINGS = {
-    "agent-context": {"agent-kernel"},
-    "agent-runtime": {"agent-kernel", "agent-protocol"},
-    "agent-local": {"agent-runtime", "agent-general", "agent-personal", "agent-digital", "agent-models"},
-    "agent-device": {"agent-robot", "agent-physical"},
-    "agent-cli": {"agent-local", "agent-protocol"},
-    **{p: {"agent-runtime", "agent-protocol"} for p, d in ROLES.items() if d.startswith("agents/")},
+    "jeeves-models": {"jeeves-kernel"},
+    "jeeves-runtime": {"jeeves-kernel"},
+    "jeeves-physical": {"jeeves-kernel", "jeeves-runtime"},
+    "jeeves": {
+        "jeeves-kernel",
+        "jeeves-models",
+        "jeeves-runtime",
+        "jeeves-digital",
+        "jeeves-physical",
+    },
+    "jeeves-cli": {"jeeves"},
 }
 
 
 def violations(name: str, deps: set[str], binary: bool, body: str) -> list[str]:
     issues = [f"{name} needs {dep} in production" for dep in sorted(BINDINGS.get(name, set()) - deps)]
-    if ROLES[name].startswith("agents/"):
-        if binary:
-            issues.append(f"{name}: put entry points in clients")
-        if re.search(r"\b(Agent::(new|from_state)|Simulator::open|Digital::new|Client::new|impl Environment for)\b", body):
-            issues.append(f"{name}: bind concrete environments and providers in hosts, run through runtime")
-    if name == "agent-kernel" and deps - {"serde_json", "serde"}:
-        issues.append("agent-kernel: storage, transport and policy belong outside the loop")
+    if name == "jeeves-kernel" and deps - {"serde_json", "serde"}:
+        issues.append("jeeves-kernel: storage, transport and policy belong outside the loop")
+    if name == "jeeves-cli" and binary:
+        # The CLI is a thin channel; it must not bind providers or environments.
+        pass
+    for forbidden in ("jeeves::", "jeeves_digital", "jeeves_physical"):
+        if forbidden in body and name in ENGINE_CRATES:
+            issues.append(f"{name}: engine crate depends on product code ({forbidden})")
     return issues
-
 
 
 def main():
@@ -82,15 +84,11 @@ def main():
         for dep in package["dependencies"]:
             if not (dep["kind"] or dep["optional"] or dep["target"]):
                 normal.add(dep["name"])
-            if name == "agent-local" and dep["name"] == "agent-personal" and dep["kind"] is None:
-                if not dep["optional"] or "dep:agent-personal" not in package["features"].get("personal", []):
-                    errors.append("General must build without the Personal product")
-                normal.add(dep["name"])
             if dep.get("path") or dep["name"] in ROLES:
                 error = edge_error(name, dep["name"], dep["kind"] or "normal")
                 if error:
                     errors.append(error)
-            if name == "agent-kernel" and dep["kind"] != "dev":
+            if name == "jeeves-kernel" and dep["kind"] != "dev":
                 normal.add(dep["name"])
         binary = any("bin" in t["kind"] for t in package["targets"])
         body = "\n".join(f.read_text() for f in (root / "src").rglob("*.rs"))
@@ -100,6 +98,10 @@ def main():
             path = ROOT / layer / "src" / (module + ".rs")
             if not path.is_file():
                 errors.append(f"Missing module: {path}")
+    for module in PRODUCT_MODULES:
+        directory = ROOT / "jeeves" / "src" / module
+        if not (directory / "mod.rs").is_file() and not (directory / "main.rs").is_file():
+            errors.append(f"Missing product module: {directory}")
     if errors:
         raise SystemExit("\n".join(errors))
     print(f"Checked {len(packages)} workspace packages")

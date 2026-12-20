@@ -9,7 +9,7 @@ from harbor.agents.base import BaseAgent
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
-BIN = Path(os.environ.get("JEEVES_LINUX_BIN", "/tmp/jeeves-linux-amd64-build/agent-general"))
+BIN = Path(os.environ.get("JEEVES_LINUX_BIN", "/tmp/jeeves-linux-amd64-build/jeeves"))
 ROOT = "/tmp/jeeves-run"
 
 
@@ -27,13 +27,13 @@ class JeevesAgent(BaseAgent):
         )
         if r.return_code != 0:
             raise RuntimeError(f"jeeves setup mkdir failed: {r.stderr or r.stdout}")
-        await environment.upload_file(BIN, f"{ROOT}/bin/agent-general")
+        await environment.upload_file(BIN, f"{ROOT}/bin/jeeves")
         # Some tasks run as a non-root container user; uploads are root-owned, so
         # rely on the uploaded mode (0755) and only best-effort chmod.
-        r = await environment.exec(f"chmod +x {ROOT}/bin/agent-general 2>/dev/null || true")
+        r = await environment.exec(f"chmod +x {ROOT}/bin/jeeves 2>/dev/null || true")
         if r.return_code != 0:
             raise RuntimeError(f"jeeves setup chmod failed: {r.stderr or r.stdout}")
-        r = await environment.exec(f"test -x {ROOT}/bin/agent-general")
+        r = await environment.exec(f"test -x {ROOT}/bin/jeeves")
         if r.return_code != 0:
             raise RuntimeError(f"jeeves setup executable check failed: {r.stderr or r.stdout}")
 
@@ -45,7 +45,7 @@ class JeevesAgent(BaseAgent):
             if model.lower().startswith("deepseek/") or "deepseek" in model_id.lower()
             else "openai-responses"
         )
-        cmd = [f"{ROOT}/bin/agent-general", "-p", instruction, "--json", "--provider", provider, "--model", model_id]
+        cmd = [f"{ROOT}/bin/jeeves", "-p", instruction, "--json", "--provider", provider, "--model", model_id]
         env = dict(self._extra_env)
         key = "DEEPSEEK_API_KEY" if provider == "deepseek" else "OPENAI_API_KEY"
         for name in ("OPENAI_API_KEY", "DEEPSEEK_API_KEY"):

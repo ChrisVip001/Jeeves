@@ -1,5 +1,5 @@
 [package]
-name = "agent-physical"
+name = "jeeves-physical"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
@@ -10,8 +10,8 @@ publish = false
 unsafe_code = "forbid"
 
 [dependencies]
-agent-kernel = { path = "../../kernel" }
-agent-runtime = { path = "../../runtime" }
+jeeves-kernel = { path = "../../engine/kernel" }
+jeeves-runtime = { path = "../../engine/runtime" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

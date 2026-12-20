@@ -5,33 +5,31 @@ from check_architecture import edge_error, violations
 
 
 class ArchitectureEdges(unittest.TestCase):
-    def test_local_bindings(self):
-        self.assertIsNone(edge_error("agent-cli", "agent-personal", "dev"))
-        self.assertIsNone(edge_error("agent-local", "agent-digital", "normal"))
+    def test_engine_is_independent(self):
         for kind in ("normal", "dev", "build"):
-            for dst in ("agent-kernel", "agent-context"):
-                for dep in ("agent-digital", "agent-local", "agent-general", "agent-runtime"):
-                    self.assertIsNotNone(edge_error(dst, dep, kind))
-            self.assertIsNotNone(edge_error("agent-kernel", "agent-context", kind))
-            self.assertIsNotNone(edge_error("agent-runtime", "agent-general", kind))
+            for engine in ("jeeves-kernel", "jeeves-models", "jeeves-runtime"):
+                for product in ("jeeves", "jeeves-cli", "jeeves-digital", "jeeves-physical"):
+                    self.assertIsNotNone(edge_error(engine, product, kind))
+            self.assertIsNotNone(edge_error("jeeves-kernel", "jeeves-runtime", kind))
+            self.assertIsNotNone(edge_error("jeeves-runtime", "jeeves-models", kind))
 
-    def test_products_need_runtime_and_must_not_own_entry_points(self):
-        for product in ("agent-general", "agent-personal", "agent-robot"):
-            deps = {"agent-protocol", "agent-runtime", "agent-kernel"}
-            self.assertFalse(violations(product, deps, False, ""))
-            self.assertTrue(violations(product, deps - {"agent-runtime"}, False, ""))
-            self.assertTrue(violations(product, deps, True, ""))
-            for fragment in ("Agent::new(", "Simulator::open(", "impl Environment for Simulator"):
-                self.assertTrue(violations(product, deps, False, fragment))
-            for target in ("agent-models", "agent-digital", "agent-physical", "agent-personal", "agent-local"):
-                self.assertIsNotNone(edge_error(product, target, "normal"))
-        self.assertTrue(violations("agent-runtime", {"agent-protocol"}, False, ""))
-        self.assertTrue(violations("agent-kernel", {"reqwest"}, False, ""))
-        self.assertIsNotNone(edge_error("agent-cli", "agent-personal", "normal"))
-        for dep in ("agent-device", "agent-physical"):
-            self.assertIsNone(edge_error("agent-local", dep, "dev"))
-            for kind in ("normal", "build"):
-                self.assertIsNotNone(edge_error("agent-local", dep, kind))
+    def test_product_owns_assembly_but_clients_stay_thin(self):
+        self.assertIsNone(edge_error("jeeves", "jeeves-physical", "normal"))
+        self.assertIsNone(edge_error("jeeves", "jeeves-models", "normal"))
+        self.assertIsNone(edge_error("jeeves-cli", "jeeves", "normal"))
+        self.assertIsNotNone(edge_error("jeeves-cli", "jeeves-physical", "normal"))
+        self.assertIsNotNone(edge_error("jeeves-cli", "jeeves-models", "normal"))
+        self.assertIsNotNone(edge_error("jeeves", "jeeves-cli", "normal"))
+        self.assertIsNone(edge_error("jeeves-physical", "jeeves-runtime", "normal"))
+        self.assertIsNotNone(edge_error("jeeves-physical", "jeeves-models", "normal"))
+
+    def test_required_bindings_and_kernel_deps(self):
+        self.assertTrue(violations("jeeves", {"jeeves-runtime"}, False, ""))
+        self.assertTrue(violations("jeeves-runtime", set(), False, ""))
+        self.assertTrue(violations("jeeves-kernel", {"reqwest"}, False, ""))
+        self.assertFalse(violations("jeeves-kernel", {"serde_json"}, False, ""))
+        self.assertTrue(violations("jeeves-runtime", {"jeeves-kernel"}, False, "jeeves_physical::x"))
+
 
 if __name__ == "__main__":
     unittest.main()

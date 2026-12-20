@@ -3,13 +3,13 @@
 
 Covers the current capability paths:
   skills  - catalogs expose descriptions and locations within the trusted scope;
-  mcp     - model discovers and calls MCP tools through `agent-general mcp ...`;
+  mcp     - model discovers and calls MCP tools through `jeeves mcp ...`;
   memory  - session recall/isolation, compaction retention and context editing;
   harness - context, optional calls, interrupted receipts, five artifact types and a lost reply.
 
 Default mode is deterministic and offline: a local fake Responses API server
 records every model request and emits scripted streaming replies/tool calls, a
-local stdlib Python MCP server keeps an audit log, and real `agent-general` CLI
+local stdlib Python MCP server keeps an audit log, and real `jeeves` CLI
 processes run against temporary JEEVES_HOME workspaces. Optional --live-home mode
 copies a prepared JEEVES_HOME config/auth into isolated temp homes and performs
 a smaller, non-deterministic skill, MCP and session recall suite.
@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_BIN = ROOT / "target" / "debug" / "agent-general"
+DEFAULT_BIN = ROOT / "target" / "debug" / "jeeves"
 SKILL_GLOBAL_HEAD = "GLOBAL_SKILL_HEAD=G-4731"
 SKILL_GLOBAL_TAIL = "GLOBAL_SKILL_TAIL=G-TAIL-9001"
 SKILL_PROJECT_HEAD = "PROJECT_SKILL_HEAD=P-8821"
@@ -235,11 +235,7 @@ class Harness:
         self.root = Path(tempfile.mkdtemp(prefix="jeeves-capabilities-"))
         self.bin_dir = self.root / "bin"
         self.bin_dir.mkdir()
-        os.symlink(self.binary, self.bin_dir / "agent-general")
-        sibling = self.binary.with_name("agent-personal")
-        self.personal_bin = sibling if sibling.is_file() else None
-        if self.personal_bin:
-            os.symlink(self.personal_bin.resolve(), self.bin_dir / "agent-personal")
+        os.symlink(self.binary, self.bin_dir / "jeeves")
         self.tasks: list[dict] = []
         self.cleanup_web: list[subprocess.Popen] = []
 
@@ -597,11 +593,11 @@ for line in sys.stdin:
         def responder(body):
             outputs = tool_outputs(body)
             if len(outputs) == 0:
-                return {"calls": [{"command": "agent-general mcp tools eval-mcp"}]}
+                return {"calls": [{"command": "jeeves mcp tools eval-mcp"}]}
             if len(outputs) == 1:
-                return {"calls": [{"command": "agent-general mcp call eval-mcp calc '{\"a\":\"bad\",\"b\":23}'"}]}
+                return {"calls": [{"command": "jeeves mcp call eval-mcp calc '{\"a\":\"bad\",\"b\":23}'"}]}
             if len(outputs) == 2:
-                return {"calls": [{"command": "agent-general mcp call eval-mcp calc '{\"a\":19,\"b\":23}'"}]}
+                return {"calls": [{"command": "jeeves mcp call eval-mcp calc '{\"a\":19,\"b\":23}'"}]}
             return {"text": "MCP_ANSWER=42" if "CALC_RESULT=42" in outputs[-1] else "MCP_ANSWER=MISSING"}
 
         self.provider.reset(responder)
@@ -855,48 +851,37 @@ for line in sys.stdin:
     def task_personal_preference_forget(self):
         started = time.monotonic()
         task_id = "personal_preference_forget"
-        if not self.personal_bin:
-            self.tasks.append({
-                "id": task_id,
-                "title": "Personal preference set, stale reject and forget",
-                "status": "n/a",
-                "passed": None,
-                "checks": {},
-                "failed_checks": [],
-                "details": {"reason": "agent-personal binary not found beside agent-general; build with cargo build -p agent-cli --bin agent-personal"},
-                "duration_s": 0.0,
-            })
-            return
-        home = self.new_home("personal-home")
-        account = home / "account.json"
+        home = self.new_home("preference-home")
+        key = "pickup-tuesday"
 
-        def personal(*args):
+        def follow(request=None):
             proc = subprocess.run(
-                [str(self.personal_bin), args[0], str(account), *args[1:]],
-                cwd=str(home),
+                [str(self.binary), "follow", *(["--json"] if request else [])],
+                cwd=home,
                 env=self.env(home),
+                input=json.dumps(request) if request else "",
                 text=True,
                 capture_output=True,
                 timeout=30,
             )
-            try:
-                data = json.loads(proc.stdout) if proc.stdout.strip() else None
-            except json.JSONDecodeError:
-                data = None
+            data = json.loads(proc.stdout) if proc.stdout.strip() else None
             return {"exit": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr, "data": data}
 
-        init = personal("init")
-        prefer = personal("prefer", "pickup/tuesday", "0", "evening", "owner", "100")
-        stale = personal("prefer", "pickup/tuesday", "0", "morning", "owner", "110")
-        query_before = personal("query")
-        forget = personal("forget", "pickup/tuesday", "1", "200")
-        query_after = personal("query")
-        before_pref = ((query_before.get("data") or {}).get("preferences") or {}).get("pickup/tuesday") if isinstance(query_before.get("data"), dict) else None
-        after_pref = ((query_after.get("data") or {}).get("preferences") or {}).get("pickup/tuesday") if isinstance(query_after.get("data"), dict) else None
+        def preference(revision, value):
+            return follow({"action": "preference", "key": key, "revision": revision, "value": value})
+
+        init = follow()
+        prefer = preference(0, "evening")
+        stale = preference(0, "morning")
+        query_before = follow()
+        forget = preference(1, None)
+        query_after = follow()
+        before_pref = (query_before["data"] or {}).get("preferences", {}).get(key)
+        after_pref = (query_after["data"] or {}).get("preferences", {}).get(key)
         checks = {
             "init_ok": init["exit"] == 0,
             "prefer_ok": prefer["exit"] == 0 and isinstance(prefer.get("data"), dict),
-            "preference_value_and_source": isinstance(before_pref, dict) and before_pref.get("value") == "evening" and before_pref.get("source") == "owner" and before_pref.get("revision") == 1,
+            "preference_value_and_source": isinstance(before_pref, dict) and before_pref.get("value") == "evening" and before_pref.get("source") == "workbench" and before_pref.get("revision") == 1,
             "stale_revision_rejected": stale["exit"] != 0,
             "forget_ok": forget["exit"] == 0,
             "forgotten_value_absent_revision_advanced": isinstance(after_pref, dict) and after_pref.get("value") is None and after_pref.get("revision") == 2,
@@ -1636,7 +1621,7 @@ def write_outputs(out: Path, harness: Harness, mode: str, binary: Path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--bin", type=Path, default=DEFAULT_BIN, help=f"agent-general binary (default: {DEFAULT_BIN})")
+    ap.add_argument("--bin", type=Path, default=DEFAULT_BIN, help=f"jeeves binary (default: {DEFAULT_BIN})")
     ap.add_argument("--suite", choices=["all", "skills", "mcp", "memory", "harness"], default="all")
     ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / ".runs" / "latest", help="output directory")
     ap.add_argument("--keep", action="store_true", help="keep temporary homes/projects under the OS temp directory")
@@ -1644,13 +1629,13 @@ def main():
     args = ap.parse_args()
     binary = args.bin.resolve()
     if not binary.is_file():
-        sys.exit(f"agent-general binary not found at {binary}; build with `cargo build -p agent-cli --bin agent-general` or pass --bin")
+        sys.exit(f"jeeves binary not found at {binary}; build with `cargo build -p jeeves-cli --bin jeeves` or pass --bin")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     if args.live_home is not None:
         live_home = args.live_home.resolve()
         if not (live_home / "general" / "config.json").is_file():
-            sys.exit(f"{live_home}/general/config.json is missing; run `agent-general login ...` there first")
+            sys.exit(f"{live_home}/general/config.json is missing; run `jeeves login ...` there first")
     else:
         live_home = None
     harness = Harness(binary, out, keep=args.keep)

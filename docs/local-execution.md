@@ -1,8 +1,8 @@
-# Run Jeeves General locally
+# Run Jeeves locally
 
 **English** · [简体中文](local-execution.zh.md) · [Docs](README.md) · [Security](../SECURITY.md)
 
-Use the desktop app or a browser to review changes alongside the conversation. Choose the terminal UI for keyboard control, `-p` for a script, or `acp` for an editor. With the same `JEEVES_HOME`, these clients share General’s saved sessions and settings.
+Use the desktop app or a browser to review changes alongside the conversation. Choose the terminal UI for keyboard control, `-p` for a script, or `acp` for an editor. With the same `JEEVES_HOME`, these clients share Jeeves’s saved sessions and settings.
 
 > [!WARNING]
 > Native mode runs `/bin/bash -c` with your account's permissions. Commands can access the network and edit files outside the selected directory without individual approval. macOS can also restrict session commands. Run untrusted projects in a VM or container. The provider receives requests, relevant history, attachments and command output.
@@ -11,22 +11,22 @@ Use the desktop app or a browser to review changes alongside the conversation. C
 
 ### Desktop
 
-1. Open **Jeeves General**. Under **Work in**, select a disposable working folder for your first task. If you are starting from a checkout, follow [Build the desktop app](#build-the-desktop-app).
+1. Open **Jeeves**. Under **Work in**, select a disposable working folder for your first task. If you are starting from a checkout, follow [Build the desktop app](#build-the-desktop-app).
 2. Choose a service on the welcome screen or go to **Settings → Models → Add connection**. Complete [sign-in](#choose-a-connection) and check the connection shown under **New conversations use**.
-3. Ask General to “Create a file named `hello.txt` containing `Hello, Jeeves`. Read it back and report the contents.” This uses the selected provider and may incur charges.
+3. Ask Jeeves to “Create a file named `hello.txt` containing `Hello, Jeeves`. Read it back and report the contents.” This uses the selected provider and may incur charges.
 4. Expand the command details and inspect **Changes**. Open the file independently to confirm what was written. If you want to discard the edit, preview **Undo** and check the paths first.
 
-To try the kernel without a provider or file edits, run `cargo run --locked -p agent-kernel --example minimal` in the repository root. The scripted example calculates **84 units** from an in-memory inventory.
+To try the kernel without a provider or file edits, run `cargo run --locked -p jeeves-kernel --example minimal` in the repository root. The scripted example calculates **84 units** from an in-memory inventory.
 
 ### Build the CLI and open the browser
 
 Use macOS or Linux with Rust 1.100 or newer, Cargo, Bash and Git. The first build may download dependencies. Run these commands at the repository root. The `PATH` change lasts for this shell.
 
 ```sh
-cargo build --locked --release -p agent-cli --bin agent-general
+cargo build --locked --release -p jeeves-cli --bin jeeves
 export PATH="$PWD/target/release:$PATH"
-agent-general --version
-agent-general doctor
+jeeves --version
+jeeves doctor
 ```
 
 For a first trial, use a new folder and a separate data directory. The browser opens the local app. Check **Work in** before sending anything.
@@ -35,10 +35,10 @@ For a first trial, use a new folder and a separate data directory. The browser o
 trial=$(mktemp -d)
 mkdir "$trial/project"
 cd "$trial/project"
-JEEVES_HOME="$trial/data" agent-general web
+JEEVES_HOME="$trial/data" jeeves web
 ```
 
-Stop this foreground server with Ctrl+C. Keep the trial directory private if you signed in. To revisit that profile from this shell, use the same `JEEVES_HOME="$trial/data"` prefix. With no override, General uses `~/.jeeves`. Changing the data directory separates profiles but leaves the shell’s permissions unchanged.
+Stop this foreground server with Ctrl+C. Keep the trial directory private if you signed in. To revisit that profile from this shell, use the same `JEEVES_HOME="$trial/data"` prefix. With no override, Jeeves uses `~/.jeeves`. Changing the data directory separates profiles but leaves the shell’s permissions unchanged.
 
 ### Build the desktop app
 
@@ -61,19 +61,21 @@ npm --prefix clients/desktop run bundle:cli
 )
 ```
 
-Look under `clients/desktop/dist/mac*/Jeeves General.app`. The builder may need to download Electron or packaging tools on the first run. A local directory build does not establish Developer ID signing, notarization or support for in-place updates. The [desktop manifest](../clients/desktop/package.json) also defines Linux packaging targets. [CI](../.github/workflows/ci.yml) runs workspace checks on macOS and Linux and the desktop bundle check on macOS.
+Look under `clients/desktop/dist/mac*/Jeeves.app`. The builder may need to download Electron or packaging tools on the first run. A local directory build does not establish Developer ID signing, notarization or support for in-place updates. The [desktop manifest](../clients/desktop/package.json) also defines Linux packaging targets. [CI](../.github/workflows/ci.yml) runs workspace checks on macOS and Linux and the desktop bundle check on macOS.
+
+After an upgrade the app reuses the Jeeves window and preference directory. If a previous local service is still running, let active tasks finish and select **File → Restart Local Service**. The default build includes [follow-ups](products.md).
 
 ## Choose a connection
 
 ### Browser and desktop
 
-Keep the General window open during sign-in. Check the account, workspace and requested permissions on the provider’s page.
+Keep the Jeeves window open during sign-in. Check the account, workspace and requested permissions on the provider’s page.
 
 | Connection | What to do |
 | --- | --- |
-| ChatGPT | Select **Sign in with ChatGPT → Open sign-in page**. Complete the browser flow on the machine running General so the callback reaches the local service. |
+| ChatGPT | Select **Sign in with ChatGPT → Open sign-in page**. Complete the browser flow on the machine running Jeeves so the callback reaches the local service. |
 | GitHub Copilot | Choose **Sign in with GitHub** and enter the displayed code on GitHub’s device page. A GitHub account also needs Copilot access. Cancel an expired flow before requesting a new code. |
-| Vertex AI | Set up [Google Application Default Credentials](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment) locally, enter the project ID if needed and choose **Verify Google credentials**. General reads the local ADC file. |
+| Vertex AI | Set up [Google Application Default Credentials](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment) locally, enter the project ID if needed and choose **Verify Google credentials**. Jeeves reads the local ADC file. |
 | API key | Choose the matching service and model. Verify the destination before saving the key, especially for a custom endpoint. |
 
 **Signed in** describes one connection. **Default** selects the connection for new conversations. When adding a connection, check **Use for new conversations**. For a saved connection, select **Make default** and start a new conversation. Existing sessions keep their own settings.
@@ -86,16 +88,16 @@ Choose one login command. Each successful CLI login sets the service for new ses
 
 | Command | Purpose |
 | --- | --- |
-| `agent-general login chatgpt` | Browser sign-in. Add `--new-account` to keep the previous account in the account pool. |
-| `agent-general login copilot` | GitHub device flow. |
-| `agent-general login vertex --project PROJECT_ID` | Use the local ADC configuration with this project. |
-| `agent-general login deepseek` | Save a key read from standard input. Other presets include `openai`, `anthropic` and `openrouter`. |
+| `jeeves login chatgpt` | Browser sign-in. Add `--new-account` to keep the previous account in the account pool. |
+| `jeeves login copilot` | GitHub device flow. |
+| `jeeves login vertex --project PROJECT_ID` | Use the local ADC configuration with this project. |
+| `jeeves login deepseek` | Save a key read from standard input. Other presets include `openai`, `anthropic` and `openrouter`. |
 
 **The CLI key prompt echoes input.** Prefer the app’s key field or supply the appropriate environment variable through your secret manager. For API-key connections, a nonempty variable such as `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` or `ANTHROPIC_API_KEY` takes precedence over a saved key of the same name. During login, `--key-env NAME` names the saved key. The value still comes from standard input. Avoid literal secrets in shell history.
 
-- `agent-general status` shows the current profile, model, account and key source. `doctor` checks the installation and Git. Its key check alone cannot establish account access.
-- `agent-general models` lists models. `models --sync` asks the configured service for its list. **`agent-general check` sends a real model request** and can cost money.
-- Use `--provider`, `--model`, `--api-base`, `--api-key-env` and `--effort low|medium|high` for a session. Overrides supplied on resume also update that session. See the [CLI presets](../clients/cli/src/general.rs) for region, resource, project and deployment options.
+- `jeeves status` shows the current profile, model, account and key source. `doctor` checks the installation and Git. Its key check alone cannot establish account access.
+- `jeeves models` lists models. `models --sync` asks the configured service for its list. **`jeeves check` sends a real model request** and can cost money.
+- Use `--provider`, `--model`, `--api-base`, `--api-key-env` and `--effort low|medium|high` for a session. Overrides supplied on resume also update that session. See the [CLI presets](../clients/cli/src/main.rs) for region, resource, project and deployment options.
 - The optional `gateway` in advanced settings routes Claude model names to Anthropic Messages, Gemini to Chat Completions and other models to Responses. Check `api_base`, any `anthropic_api_base` override and the key source before enabling it.
 
 ## Work on a task
@@ -119,24 +121,24 @@ With the CLI on `PATH`, run these commands from the intended project. Each row i
 
 | Command | Result |
 | --- | --- |
-| `agent-general --cwd .` | Start the full-screen terminal UI in this directory. Use `--help` to see all flags. |
-| `agent-general -p "Explain how to run the tests"` | Run one task. The answer goes to stdout and command activity to stderr. |
-| `agent-general -p - --json` | Read the task from stdin and emit one JSON event per line. |
-| `agent-general -c` | Continue the most recent session in this folder. |
-| `agent-general --resume ID --fork` | Copy the selected conversation. Use a unique ID prefix. The copy can still modify the same working files. |
-| `agent-general acp` | Serve an editor over stdio using the [ACP adapter](../clients/cli/src/general_acp.rs). |
+| `jeeves --cwd .` | Start the full-screen terminal UI in this directory. Use `--help` to see all flags. |
+| `jeeves -p "Explain how to run the tests"` | Run one task. The answer goes to stdout and command activity to stderr. |
+| `jeeves -p - --json` | Read the task from stdin and emit one JSON event per line. |
+| `jeeves -c` | Continue the most recent session in this folder. |
+| `jeeves --resume ID --fork` | Copy the selected conversation. Use a unique ID prefix. The copy can still modify the same working files. |
+| `jeeves acp` | Serve an editor over stdio using the [ACP adapter](../clients/cli/src/acp.rs). |
 
 In the terminal UI, Enter sends, Alt+Enter inserts a line, Tab completes `@path`, Ctrl+O expands tools, Ctrl+C or Esc stops the turn, and Ctrl+D quits. Use `/help` for commands. Try `/model`, `/provider`, `/effort`, `/sessions`, `/diff [all|PATH]`, `/copy code` or `/export review.md`. The terminal accepts `/attach PATH` or Ctrl+V for clipboard images. Up to eight PNG, JPEG, GIF or WebP images of 20 MiB each can accompany one message.
 
-In General’s composer or terminal UI, `!command` adds the command and its output to the next model input when the session has model history. `!!command` leaves them out of that input. **Both persist in the transcript and exports.** Type these shortcuts inside General, not at a system shell prompt.
+In Jeeves’s composer or terminal UI, `!command` adds the command and its output to the next model input when the session has model history. `!!command` leaves them out of that input. **Both persist in the transcript and exports.** Type these shortcuts inside Jeeves, not at a system shell prompt.
 
 For automation, check the exit status and the final `result` event. A turn can exit successfully with `completed` or `no_text`. Setup errors can exit before a result event is emitted. On `stream_reset`, discard the provisional output for that provider attempt. Plain text and ACP buffer replies until accepted.
 
-A saved turn can still fail during inference. In that case the final JSON event includes `status: "error"`, the error, this turn’s `evidence` and recorded usage. Request counts include attempts. Only reported tokens contribute to totals. A successful command, a passed check and a delivered answer are separate observations. Use `agent-general evidence ID` to inspect the result without repeating the action.
+A saved turn can still fail during inference. In that case the final JSON event includes `status: "error"`, the error, this turn’s `evidence` and recorded usage. Request counts include attempts. Only reported tokens contribute to totals. A successful command, a passed check and a delivered answer are separate observations. Use `jeeves evidence ID` to inspect the result without repeating the action.
 
 ## Review changes and recover
 
-General allows a single writer per session and canonical workspace during a turn. It uses private Git repositories under `$JEEVES_HOME/general/snapshots/` for checkpoints. A project can have checkpoints even if it has no `.git` directory. In Git projects snapshots can borrow objects read-only. Git operations that you or the agent explicitly run still affect the repository.
+Jeeves allows a single writer per session and canonical workspace during a turn. It uses private Git repositories under `$JEEVES_HOME/general/snapshots/` for checkpoints. A project can have checkpoints even if it has no `.git` directory. In Git projects snapshots can borrow objects read-only. Git operations that you or the agent explicitly run still affect the repository.
 
 | Goal | Choose |
 | --- | --- |
@@ -160,13 +162,13 @@ The following paths are relative to `$JEEVES_HOME/general/`. Keep this directory
 | `web-server.json` | Temporary process registration, including a private launch URL. Never share it or restore it as a running service. |
 | `trash/`, `retired-workspaces/` | Recoverable deletions from the UI and retired private workspaces. Workspace cleanup checks registration, live references and Trash. |
 
-List sessions with `agent-general sessions list --all --limit 20`. Export before cleanup with `agent-general sessions export ID -o review.md`, or add `--html` for HTML. Review exported content for secrets. **`agent-general sessions rm ID` permanently deletes the session and skips Trash.** Preview garbage collection with `agent-general gc --days 30 --dry-run`. Removing `--dry-run` can delete old sessions, orphan directories, old trash and stale snapshot repositories.
+List sessions with `jeeves sessions list --all --limit 20`. Export before cleanup with `jeeves sessions export ID -o review.md`, or add `--html` for HTML. Review exported content for secrets. **`jeeves sessions rm ID` permanently deletes the session and skips Trash.** Preview garbage collection with `jeeves gc --days 30 --dry-run`. Removing `--dry-run` can delete old sessions, orphan directories, old trash and stale snapshot repositories.
 
 ### Context and usage
 
-General exposes one model tool, `bash`. A reply can request several commands. The host runs them in order, with a default timeout of 120 seconds. The [host](../hosts/local/src/general_env.rs) accepts `timeout_s` from 1 to 86,400, logs output and returns a bounded preview. If the existing Git probe explicitly reports no repository, the tool description records that fact at the start of the turn. Other probe errors stay private. For commands that exit after at least one second, the model receipt includes elapsed time. Raw logs and hook output are unchanged.
+Jeeves exposes one model tool, `bash`. A reply can request several commands. The host runs them in order, with a default timeout of 120 seconds. The [host](../jeeves/src/workbench/env.rs) accepts `timeout_s` from 1 to 86,400, logs output and returns a bounded preview. If the existing Git probe explicitly reports no repository, the tool description records that fact at the start of the turn. Other probe errors stay private. For commands that exit after at least one second, the model receipt includes elapsed time. Raw logs and hook output are unchanged.
 
-The [request view](../context/src/lib.rs) keeps the entire history while there is room. Under pressure it shortens older successful receipts with available logs to the first and last 800 characters. It first leaves the six most recent tool groups intact. If space is still short, it works forward from the oldest remaining group. The latest group, errors, unbacked previews and call pairs always remain intact. DeepSeek tool requests retain native reasoning state.
+The [request view](../engine/kernel/src/context.rs) keeps the entire history while there is room. Under pressure it shortens older successful receipts with available logs to the first and last 800 characters. It first leaves the six most recent tool groups intact. If space is still short, it works forward from the oldest remaining group. The latest group, errors, unbacked previews and call pairs always remain intact. DeepSeek tool requests retain native reasoning state.
 
 Only `command` and `timeout_s` are accepted. An invalid argument in a well-formed group prevents all its commands from starting. Each ID receives a reason. The model can submit a new group. A nonzero exit from a command that did start does not cancel later commands in that group.
 
@@ -178,26 +180,26 @@ Automatic summaries under **Settings → Context** default to off. Explicit summ
 
 **Settings → General → Next question** defaults to off. A switch saved automatically by older builds cannot trigger a new request. After opt-in, starting with the next completed reply, an empty composer can request a suggestion in a separate model call. Reloads and restarts reuse the result for that turn. Tab or → fills the draft only. Dismissal hides the result and any usage already incurred remains in the session.
 
-Use `agent-general usage` for General alone. The broader `agent-general stats --days 7 --by-model` also reads local Codex and Claude Code logs under your home directory if present. Conversation, compaction and suggestions are separate categories. Retries and requests without usage data are subsets. New forks and branches start fresh counters. Prices and context usage are estimates. Compare against the provider’s bill when cost matters.
+Use `jeeves usage` for Jeeves workbench usage alone. The broader `jeeves stats --days 7 --by-model` also reads local Codex and Claude Code logs under your home directory if present. Conversation, compaction and suggestions are separate categories. Retries and requests without usage data are subsets. New forks and branches start fresh counters. Prices and context usage are estimates. Compare against the provider’s bill when cost matters.
 
 ### Choose where commands can run
 
 Select the isolated shell when starting a new session in the workbench, or use the command below on macOS. Replace `DIR` with an existing, dedicated project directory. Native mode is the default. Resume and fork inherit the session mode. Specifying `--isolated` on resume rejects a native session.
 
 ```sh
-agent-general --isolated --cwd DIR -p "List this project's test entry points" --json
+jeeves --isolated --cwd DIR -p "List this project's test entry points" --json
 ```
 
 Isolated commands use system tools and a temporary home. They cannot use the network or write the top-level `.git`. They can read this session's logs. Trusted instructions and skills inside the workspace remain available. Isolated sessions omit global skill and MCP listings, ancestor instructions, lifecycle hooks, interactive terminals and linked worktree creation. If isolation is unavailable, execution stops. Model connections and user-initiated host operations retain their usual permissions. See [security](../SECURITY.md).
 
 ### Check a delivery
 
-On normal completion `-p --json` includes `evidence`. If a model request fails after an edit, use the returned `sessionId` with `agent-general evidence ID` to review the latest recorded turn. A subsequent check preserves the original reply status. `completed` means the model answered. `no_text` means execution ended without a text reply. Both retain their prior exit codes. Review failed commands, unconfirmed effects and file counts separately. `files_changed: null` means the file scope is unknown. A zero exit code applies only to that command.
+On normal completion `-p --json` includes `evidence`. If a model request fails after an edit, use the returned `sessionId` with `jeeves evidence ID` to review the latest recorded turn. A subsequent check preserves the original reply status. `completed` means the model answered. `no_text` means execution ended without a text reply. Both retain their prior exit codes. Review failed commands, unconfirmed effects and file counts separately. `files_changed: null` means the file scope is unknown. A zero exit code applies only to that command.
 
 ```sh
-agent-general sessions list --all
-agent-general evidence ID
-agent-general verify ID 'cargo test --locked'
+jeeves sessions list --all
+jeeves evidence ID
+jeeves verify ID 'cargo test --locked'
 ```
 
 Replace `ID` with the session ID and choose a trusted check appropriate for the project. You can also enter one under **Changes**. The command runs with the session's shell permissions and can change files. The host records it locally and keeps the output out of the model conversation. Snapshot-covered files must match before and after execution. `verify` exits with 0 only for `passed`. The other states are `not_run`, `failed`, `stale` for changed files and `unknown` for uncertain evidence. Reopen the panel or run `evidence` to recheck the snapshot. A pass covers only the chosen command and tracked files.
@@ -205,26 +207,26 @@ Replace `ID` with the session ID and choose a trusted check appropriate for the 
 Preview current files including images, Markdown, CSV and TSV. Tables require UTF-8 and are limited to 2 MB, 1,000 rows and 100 columns. A current preview may differ from a historical diff. Queued messages depend on the running service. Save them before restarting. After interruption, review recorded commands and workspace effects before resetting the context or starting a new session. Keep `progress.json` and `progress.jsonl` together.
 ## Manage the local service
 
-`agent-general web` binds to `127.0.0.1` and prints a private URL containing a per-launch token. Use `--port N` to pick a port, `--no-open` to suppress the browser and `--json` for a machine-readable launch record. Protect the URL like a password. Never post it, expose the port through a tunnel or log the JSON to a shared CI console.
+`jeeves web` binds to `127.0.0.1` and prints a private URL containing a per-launch token. Use `--port N` to pick a port, `--no-open` to suppress the browser and `--json` for a machine-readable launch record. Protect the URL like a password. Never post it, expose the port through a tunnel or log the JSON to a shared CI console.
 
-The desktop shell runs `web --background`, which reuses a responding service registered in the same profile or starts a new one. Closing the window can leave it running. With the window open, the shell checks `/api/ping` and attempts recovery after two missed checks.
+The desktop shell runs `jeevesd --background`, which reuses a responding service registered in the same profile or starts a new one. Closing the window can leave it running. With the window open, the shell checks `/api/ping` and attempts recovery after two missed checks.
 
 - **After rebuilding**, check **Settings → About → Local service**. Wait for idle, save terminal work, then choose **Restart service…**. A restart closes local terminals. Conversations and saved drafts remain. Verify the process ID changed.
 - **If the wrong binary starts**, check `JEEVES_GENERAL_BIN` and `JEEVES_BIN`. The [desktop launcher](../clients/desktop/main.js) checks those before the bundled CLI, then the checkout’s debug and release binaries. A foreground web server must also be stopped and relaunched after rebuilding.
 - **If configuration is invalid**, provider calls stop. **Back up and reset…** saves the invalid file before resetting it. Restore a missing previously initialized file from backup. Deleting its lock can hide data loss.
 - **If a tool cannot be found**, check the environment of the service process. Commands inherit selected variables and a login `PATH` cached in memory. Relaunch the service after changing the environment. Running commands keep their original environment.
 
-## Extend General
+## Extend Jeeves
 
 ### Project context and automation
 
-Project context is off until trusted. Use `agent-general trust DIR` to enable project instructions, skills and custom commands or `agent-general trust --deny DIR` to disable them. The closest explicit decision on the resolved path or its ancestors wins. Trust controls context loading only. For matching skill names prefer the trusted project's `.jeeves/skills`, then `.agents/skills`, then `$JEEVES_HOME/skills` in native mode. Each entry uses at most 200 characters from a single-line `description` or heading in the first 8 KiB of `<name>/SKILL.md`. Read the full file on demand.
+Project context is off until trusted. Use `jeeves trust DIR` to enable project instructions, skills and custom commands or `jeeves trust --deny DIR` to disable them. The closest explicit decision on the resolved path or its ancestors wins. Trust controls context loading only. For matching skill names prefer the trusted project's `.jeeves/skills`, then `.agents/skills`, then `$JEEVES_HOME/skills` in native mode. Each entry uses at most 200 characters from a single-line `description` or heading in the first 8 KiB of `<name>/SKILL.md`. Read the full file on demand.
 
-The following applies to native mode. Audit every command before enabling automation. The hooks `on_session_start`, `pre_bash`, `post_bash` and `post_turn` run locally. A failing `pre_bash` blocks the tool command. Under `project_scripts`, save up to 30 one-line commands per project. Linked worktrees share these scripts and run entries marked `setup` when created. Review configured MCP servers as executables with local authority. Use `agent-general mcp list`, `agent-general mcp tools NAME` and `agent-general mcp call NAME TOOL JSON` to inspect or invoke them through the CLI.
+The following applies to native mode. Audit every command before enabling automation. The hooks `on_session_start`, `pre_bash`, `post_bash` and `post_turn` run locally. A failing `pre_bash` blocks the tool command. Under `project_scripts`, save up to 30 one-line commands per project. Linked worktrees share these scripts and run entries marked `setup` when created. Review configured MCP servers as executables with local authority. Use `jeeves mcp list`, `jeeves mcp tools NAME` and `jeeves mcp call NAME TOOL JSON` to inspect or invoke them through the CLI.
 
 ### Local API reference
 
-The [local HTTP server](../clients/cli/src/general_web.rs) implements the following routes for the bundled clients. Use the launch token in the `Authorization: Bearer` header. The server checks `Host` and `Origin`. Read-only assets and events can use scoped short-lived tickets. The desktop app uses a context-isolated bridge.
+The [local HTTP server](../jeeves/src/service/mod.rs) implements the following routes for the bundled clients. Use the launch token in the `Authorization: Bearer` header. The server checks `Host` and `Origin`. Read-only assets and events can use scoped short-lived tickets. The desktop app uses a context-isolated bridge.
 
 | Area | Relevant routes and behavior |
 | --- | --- |
@@ -233,7 +235,7 @@ The [local HTTP server](../clients/cli/src/general_web.rs) implements the follow
 | Context and review | Under `/api/sessions/<id>/`, use `context` (`?raw=1` and `replace_state` for raw state), `changes`, `rewind-preview`, `rewind`, `undo`, `put-back`, `revert-files`, `branch` and `fork`. |
 | Check | Read `revision` from `GET /api/sessions/<id>/changes`. Send a `POST` to that session's `verify` route with `{"revision":"…","command":"…"}`. Missing snapshots, a mismatched revision or uncertain effects block execution. |
 | Files and terminal | `GET /api/workbench/files?session=ID&path=DIR` lists up to 2,000 entries. Session routes include `csv`, `file-preview` and `terminal/history`. `/api/workbench/terminal` manages the interactive terminal. |
-| Git | `/api/workbench/git`, `git-summary`, `git-diff` and `git-commit` cover status, history, changes, staging, commits, remotes, stashes and worktrees. The [Git handler](../clients/cli/src/general_web/git.rs) checks branch names and expected push targets. |
+| Git | `/api/workbench/git`, `git-summary`, `git-diff` and `git-commit` cover status, history, changes, staging, commits, remotes, stashes and worktrees. The [Git handler](../jeeves/src/service/git.rs) checks branch names and expected push targets. |
 | Extensions | `GET /api/mcp/<name>/tools` lists tools. `POST /api/mcp/<name>/call` accepts `tool` and `arguments`. |
 | Settings | Under `/api/workbench/`, use `health`, `repair-config`, `state`, `connections`, `connection`, `accounts`, `account`, `endpoint-key`, `advanced`, `model-metadata`, `scripts`, `usage` and `workspaces`. `limits` can read plan data through the Codex CLI. `limits-install` requires explicit confirmation for global npm installation. |
 

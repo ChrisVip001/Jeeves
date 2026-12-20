@@ -6,9 +6,9 @@
 
 ## 回归与泛化分开报告
 
-[Harness 回归](studies/harness-v1/README.zh.md)比较新版 General 和历史组合版，提供逐题与逐请求数据、运行摘要和独立验收结果。
+[Harness 回归](studies/harness-v1/README.zh.md)比较新版 Jeeves 工作台和历史组合版，提供逐题与逐请求数据、运行摘要和独立验收结果。
 
-[General 产品 CLI 六题回归](studies/reliability/README.zh.md) 包含逐题用量、读写轨迹、独立验收和离线性能数据。
+[Jeeves 工作台命令行六题回归](studies/reliability/README.zh.md) 包含逐题用量、读写轨迹、独立验收和离线性能数据。
 
 参与过调参、提示词修改、轨迹分析或修复验证的题一律归入回归集，包括六道公开仓库题和 [optimization-v2](studies/optimization-v2/README.zh.md) 的专项题。已有的冻结清单和历史成绩原样保留。
 
@@ -38,7 +38,7 @@ evals/cross-agent/
 
 ## 统一评测规则
 
-1. **从真实用户入口开始**：Jeeves 用 `agent-general -p ... --json`，FreeHand 用 `python3 -m freehand -p ... --json`，pi 用 `pi -p ... --mode json`，opencode 用 `opencode run --standalone --auto --format json`；同时记录各自的 TUI/Web/ACP/RPC/MCP/会话等真实入口能力。不测试内部内核函数替代用户入口。
+1. **从真实用户入口开始**：Jeeves 用 `jeeves -p ... --json`，FreeHand 用 `python3 -m freehand -p ... --json`，pi 用 `pi -p ... --mode json`，opencode 用 `opencode run --standalone --auto --format json`；同时记录各自的 TUI/Web/ACP/RPC/MCP/会话等真实入口能力。不测试内部内核函数替代用户入口。
 2. **同模型内对比与统一环境**：已归档 `gpt-6.2-sol`（OpenAI Responses，https://api.openai.com/v1）与 `deepseek-flash`（DeepSeek Chat Completions/Responses，https://api.deepseek.com）两组；每次运行内所有产品使用同一模型；每个产品使用隔离的 HOME、配置目录与独立 workspace，禁用宿主机缓存/技能污染；无法运行的产品单列为 `blocked`。
 3. **客观独立判分**：任务含公开测试与隐藏验收（隐藏边界用例、期望文件/答案、协议事件、AST 检查等）；Agent 声称完成不算通过，且不得修改测试文件或仓库元数据。
 4. **统一状态枚举**：`pass`（独立验收通过）、`fail`（验收失败）、`n/a`（该产品不提供此入口，不计入分母）、`blocked`（上游/环境阻塞，保留记录、不计入分母）。n/a 与 blocked 均不虚增通过率。

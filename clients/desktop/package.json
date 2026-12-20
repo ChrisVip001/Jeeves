@@ -1,8 +1,8 @@
 {
   "name": "jeeves-general-desktop",
-  "productName": "Jeeves General",
+  "productName": "Jeeves",
   "version": "0.2.0",
-  "description": "Local desktop workspace for Jeeves General, a coding agent built in Rust",
+  "description": "Jeeves local workbench for coding, follow-ups and simulated handoffs",
   "main": "main.js",
   "private": true,
   "scripts": {
@@ -22,7 +22,7 @@
   },
   "build": {
     "appId": "com.jeeves.general",
-    "productName": "Jeeves General",
+    "productName": "Jeeves",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -41,8 +41,8 @@
     ],
     "extraResources": [
       {
-        "from": "../../target/release/agent-general",
-        "to": "bin/agent-general"
+        "from": "../../target/release/jeevesd",
+        "to": "bin/jeevesd"
       }
     ],
     "mac": {

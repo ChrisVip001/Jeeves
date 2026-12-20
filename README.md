@@ -4,13 +4,13 @@
 
 # Jeeves
 
-**A Rust agent engine with a coding workspace you can run locally.** Give General a task, watch the commands run, and review the patch alongside the conversation. Continue in the terminal, browser or desktop app with the same local history.
+**Jeeves is a local agent workbench built on a Rust engine.** Watch commands run, review the patch beside the conversation and ask Jeeves to check the file again tomorrow. Continue coding in the terminal, browser or desktop app with the same local history.
 
 [![Build and test](https://github.com/ChrisVip001/Jeeves/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ChrisVip001/Jeeves/actions/workflows/ci.yml) · [MIT license](LICENSE) · [Security](SECURITY.md)
 
-![General changes the cart calculation, runs three tests and shows the one-line diff](docs/assets/general-en.png)
+![Jeeves workbench changes the cart calculation, runs three tests and shows the one-line diff](docs/assets/general-en.png)
 
-*General 0.2.0 in a disposable project. A scripted model chose the command. General ran it, executed the tests and captured the diff.*
+*The Jeeves workbench 0.2.0 in a disposable project. A scripted model chose the command. Jeeves ran it, executed the tests and captured the diff.*
 
 ## Try the engine without an API key
 
@@ -19,49 +19,51 @@ Use macOS or Linux with Git and Rust 1.100 or later. Cargo downloads dependencie
 ```sh
 git clone https://github.com/ChrisVip001/Jeeves.git
 cd Jeeves
-cargo run --locked -p agent-kernel --example minimal
+cargo run --locked -p jeeves-kernel --example minimal
 ```
 
 Expect **`84 units`**. The [example](examples/minimal.rs) asks for two fields in one decision. The environment replies in reverse order. The kernel matches each result to the right call before the next decision. Follow the [walkthrough](docs/rehearsal.md) to see what the loop guarantees.
 
-## Work on a project with General
+## Work on a project with Jeeves
 
 > [!WARNING]
 > The default **native shell** runs with your account's permissions, with no per-command approval. For a restricted shell on macOS, choose **Isolated** when starting a session. The host still sends context and command results to your model. Use a VM or container for untrusted projects. [Execution boundaries](SECURITY.md)
 
-From the checkout, build General and open a fresh workspace in your browser.
+From the checkout, build Jeeves and open a fresh workspace in your browser.
 
 ```sh
-cargo build --locked --release -p agent-cli --bin agent-general
+cargo build --locked --release -p jeeves-cli --bin jeeves
 export PATH="$PWD/target/release:$PATH"
 trial=$(mktemp -d)
-(cd "$trial" && agent-general web)
+(cd "$trial" && jeeves web)
 ```
 
 1. Open **Settings → Models → Add connection**. Choose a provider and confirm which connection new conversations use. Provider charges may apply.
 2. Check **Work in**, then try *“Write a function that totals a cart, add a test for zero items, and run it.”*
-3. Open **Execution details** and **Changes**. Review the diff and any command failures. Enter a check you trust, such as `npm test` for a matching project. Its result applies to the captured files. Stop the foreground server with Ctrl+C.
+3. Open **Execution details** and **Changes**. Review the diff and any command failures. Enter a check you trust, such as `npm test` for a matching project. Its result applies to the captured files.
+4. In a file preview, choose **Check later**, review the version and set a time. Find the result in **Follow-ups** and return to the conversation. The local service checks while running and catches up on restart. Ctrl+C stops the foreground server.
 
 | To continue | Run from the checkout in the same shell |
 |---|---|
-| Start the terminal UI in the trial folder | `agent-general --cwd "$trial"` |
-| Continue the last session there | `(cd "$trial" && agent-general -c)` |
-| Use a script | `(cd "$trial" && agent-general -p "Run the tests" --json)` |
+| Start the terminal UI in the trial folder | `jeeves --cwd "$trial"` |
+| Continue the last session there | `(cd "$trial" && jeeves -c)` |
+| List local follow-ups and results | `jeeves follow` |
+| Use a script | `(cd "$trial" && jeeves -p "Run the tests" --json)` |
 | Launch the Electron app from source | `npm ci --prefix clients/desktop && npm --prefix clients/desktop run app` |
 
 See the [local guide](docs/local-execution.md) for desktop prerequisites, ChatGPT, Copilot, Vertex AI, API keys, model selection, skills, MCP and recovery. **0.2.0 is a source release.** Build the desktop app locally with Node.js 22.12 or later and npm.
 
 ## One kernel, three ways to check the outcome
 
-The [kernel](kernel/src/loop.rs) accepts a [model](kernel/src/model.rs) and an [environment](kernel/src/action.rs). An environment offers zero or one action. A model can request several calls in one reply. The host decides what can run and what evidence to retain.
+The [kernel](engine/kernel/src/loop.rs) accepts a [model](engine/kernel/src/model.rs) and an [environment](engine/kernel/src/action.rs). An environment offers zero or one action. A model can request several calls in one reply. The host decides what can run and what evidence to retain.
 
-| Agent | What counts as done | Try it |
+| Capability | What counts as done | Try it |
 |---|---|---|
-| **General** · coding workspace | A change you can inspect and test. The model sees one `bash` action. | [Local app](docs/local-execution.md) · [Session tests](hosts/local/tests/general.rs) |
-| **Personal** · single-owner CLI | A rescheduled reminder reaches the local inbox once, at the new revision. | [Reminder walkthrough](docs/rehearsal.md#reschedule-a-reminder) |
-| **Robot-use** · simulator | A matching receipt confirms the requested handoff. Physical operation stays disabled. | [Receipt tests](agents/robot/tests/receipt.rs) · [Hardware lockout](environments/physical/tests/lockout.rs) |
+| **Workbench** · coding workspace | A change you can inspect and test. The model sees one `bash` action. | [Local app](docs/local-execution.md) · [Session tests](jeeves/tests/workbench.rs) |
+| **Commitments** · follow-ups | A rescheduled reminder reaches the local inbox once, at the new revision. | [Workbench guide](docs/products.md) · [Standalone CLI](docs/rehearsal.md#reschedule-a-reminder) |
+| **Handoff** · simulator | A matching receipt confirms the requested handoff. Physical operation stays disabled. | [Receipt tests](environments/physical/tests/handoff.rs) · [Hardware lockout](environments/physical/tests/lockout.rs) |
 
-Read the [agent guide](docs/products.md) or [follow a decision through the source](docs/architecture.md). To embed the loop, replace one side of the [minimal example](examples/minimal.rs) at a time.
+The [workbench guide](docs/products.md) shows how to schedule a weekly check or attach a simulated handoff to a completed file check. See [how Jeeves tracks one goal](docs/planning/unified-agent.md) or [follow a decision through the source](docs/architecture.md). To embed the loop, replace one side of the [minimal example](examples/minimal.rs) at a time.
 
 ## Help improve Jeeves
 

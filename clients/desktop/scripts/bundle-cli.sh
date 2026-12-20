@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build the self-developed agent-general binary that desktop packages bundle.
+# Build the Jeeves service binary that desktop packages bundle.
 set -eu
 cd "$(dirname "$0")/../../.."
-cargo build --locked --release -p agent-cli --bin agent-general
-printf 'agent-general built at %s\n' "$(pwd)/target/release/agent-general"
+cargo build --locked --release -p jeeves --bin jeevesd
+printf 'jeevesd built at %s\n' "$(pwd)/target/release/jeevesd"

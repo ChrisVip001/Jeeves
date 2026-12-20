@@ -2,7 +2,7 @@
 
 [简体中文](harness.zh.md) · [Docs](../README.md) · [Evaluation](../evaluation.md)
 
-**Baseline 98da5f44.** Focus on reliable complex work in General. The model chooses when to investigate, edit and verify. Aim for a [thin harness](../architecture.md#what-makes-a-harness-thin). The kernel owns pairing and state transitions. General exposes one `bash` tool with multiple calls per reply. Respect explicit model and reasoning settings. The host manages interaction, authority and evidence.
+**Baseline 98da5f44.** Focus on reliable complex work in the Jeeves workbench. The model chooses when to investigate, edit and verify. Aim for a [thin harness](../architecture.md#what-makes-a-harness-thin). The kernel owns pairing and state transitions. The workbench exposes one `bash` tool with multiple calls per reply. Respect explicit model and reasoning settings. The host manages interaction, authority and evidence.
 
 ## Scope
 
@@ -46,18 +46,18 @@ Investigate regressions per task and keep failure traces. Reject duplicate effec
 
 | Item | Implementation and reproduction | Evidence |
 |---|---|---|
-| 1 | [Projection](../../context/src/lib.rs) · [Host](../../hosts/local/src/general/turn.rs) | Receipt two in request nine grew from 1,643 to 14,272 characters and retained the middle. Both pressure and overflow recovered the hidden line through the log with a single write. Three equal-output replays preserved 42 receipts and 252 native state positions across 38 requests. Request bytes grew from 1,255,680 to 1,527,124 |
-| 2 | [Evidence](../../hosts/local/src/general/evidence.rs) · [Usage](../local-execution.md) | Covered answers, command failures, missing snapshots, blank replies, rejection after a write and restart. A 0.2.0 session resumed without inheriting an invented check |
+| 1 | [Projection](../../engine/kernel/src/context.rs) · [Host](../../jeeves/src/workbench/turn.rs) | Receipt two in request nine grew from 1,643 to 14,272 characters and retained the middle. Both pressure and overflow recovered the hidden line through the log with a single write. Three equal-output replays preserved 42 receipts and 252 native state positions across 38 requests. Request bytes grew from 1,255,680 to 1,527,124 |
+| 2 | [Evidence](../../jeeves/src/workbench/evidence.rs) · [Usage](../local-execution.md) | Covered answers, command failures, missing snapshots, blank replies, rejection after a write and restart. A 0.2.0 session resumed without inheriting an invented check |
 | 3 | [Process execution](../../environments/digital/src/shell.rs) · [Dependency rules](../../scripts/layout.py) | Removed the alternate environment. Native instructions and the single `bash` interface remain unchanged. Rust including tests shrank by 1,159 lines in the previous iteration. Line count is descriptive only. Obsolete machine-local instructions were backed up and refreshed outside version control |
-| 4 | [Journal](../../hosts/local/src/general/recovery.rs) | Covered durable writes, crashes, truncation, replacement and legacy records. Progress now appends while retaining support for previous sessions |
-| 5 | [Skill assembly](../../hosts/local/src/general/instructions.rs) | Checked precedence, nested trust, symlinks, bounded descriptions, explicit reads and MCP correction |
+| 4 | [Journal](../../jeeves/src/workbench/recovery.rs) | Covered durable writes, crashes, truncation, replacement and legacy records. Progress now appends while retaining support for previous sessions |
+| 5 | [Skill assembly](../../jeeves/src/workbench/instructions.rs) | Checked precedence, nested trust, symlinks, bounded descriptions, explicit reads and MCP correction |
 | 6 | [Browser tests](../../clients/desktop/tests/general-ui.cjs) · [Artifact checks](../../evals/capabilities/run.py) | Chromium exercised the local service, narrow layouts, queues, interruption, restore, checks, preview boundaries and isolation. Cross-domain artifacts used scripted decisions |
-| 7 | [Execution boundary](../../hosts/local/src/general_shell.rs) · [Security](../../SECURITY.md) | On macOS tested workspace writes, read-only logs, network denial and out-of-scope paths. Linux rejected unavailable isolation. Native remains the default |
+| 7 | [Execution boundary](../../jeeves/src/workbench/shell.rs) · [Security](../../SECURITY.md) | On macOS tested workspace writes, read-only logs, network denial and out-of-scope paths. Linux rejected unavailable isolation. Native remains the default |
 | 8 | [Evaluation](../evaluation.md) · [Steps](../../evals/cross-agent/studies/harness-v1/steps.csv) | CI runs `just check-harness`. One paid attempt per task, usage reported for all 72 forwarded requests. No new held-out trials, other models or competitors |
 
 ### Long tasks and build cost
 
-Run `cargo test --offline --locked --release -p agent-local --lib -- --ignored --test-threads=1 --nocapture`. These are single measurements on one Mac with 4,096 characters per simulated output. Cumulative bytes count the progress payloads written. They differ from the storage occupied at rest. Timings depend on machine load.
+Run `cargo test --offline --locked --release -p jeeves --lib -- --ignored --test-threads=1 --nocapture`. These are single measurements on one Mac with 4,096 characters per simulated output. Cumulative bytes count the progress payloads written. They differ from the storage occupied at rest. Timings depend on machine load.
 
 | Commands | Previous bytes | Candidate bytes | Write ms (before → after) | Load µs (before → after) |
 |---:|---:|---:|---:|---:|
@@ -76,7 +76,7 @@ A 100-turn session grew from 236,832 to 236,849 bytes. Median time across nine 1
 
 ## Thin harness review
 
-**2026-12-19 · Four stages implemented and tested with a loopback provider.** The workspace keeps its 13 packages. General declares one `bash` action and accepts multiple calls per reply. The model chooses what to read, edit and verify and when to answer. The host controls permissions, processes and recovery. No supervisor model or new top-level harness package is involved.
+**2026-12-19 · Four stages implemented and tested with a loopback provider.** The workspace is consolidated into seven packages. The workbench declares one `bash` action and accepts multiple calls per reply. The model chooses what to read, edit and verify and when to answer. The host controls permissions, processes and recovery. No supervisor model or new top-level harness package is involved.
 
 ### Reproduction and acceptance
 
@@ -92,10 +92,10 @@ The original nine Harness cases missed the following boundaries on `e507c9a9`. T
 
 ### Order and ownership
 
-1. **P0 · Context pressure.** [Configuration](../../hosts/local/src/general/config.rs) resolves overrides for the routed `provider/model`. [Context](../../context/src/lib.rs) computes headroom, input room and the proactive threshold together. Keep the newest group, errors and previews whose backing log is missing. Explicit summaries and recovery from a real rejection remain available.
-2. **P0 · Command outcomes.** The [environment](../../hosts/local/src/general_env.rs) produces typed results. The [journal](../../hosts/local/src/general/recovery.rs) writes intent and matching receipts in sequence. Only legacy records use old output headers to recover status. Ambiguous results remain unknown. [General](../../agents/general/src/delivery.rs) distinguishes answers, failures, unresolved effects and verification. The [host](../../hosts/local/src/general/evidence.rs) compares file revisions.
-3. **P1 · Shared state.** [AgentState](../../kernel/src/state.rs) owns input, checked edits, complete exchange removal and checkpoint prefix restoration. The [loop](../../kernel/src/loop.rs) pairs groups and handles cancellation between decisions. The [durable runtime](../../runtime/src/recovery.rs) checks the completed prefix before resuming, retaining lease, authority and version checks. [Adapters](../../adapters/models/src/history.rs) keep native replay fields consistent after edits.
-4. **P2 · Host and optional requests.** [GeneralHost](../../hosts/local/src/general.rs) remains the public entry point. Separate modules own [connections](../../hosts/local/src/general/connections.rs), [sessions and queues](../../hosts/local/src/general/session.rs), [workspaces](../../hosts/local/src/general/workspace.rs), [context](../../hosts/local/src/general/context.rs) and [suggestions](../../hosts/local/src/general/suggestions.rs). [Turn execution](../../hosts/local/src/general/turn.rs) reuses the kernel loop. Suggestions use recent model-visible conversation text and fill the draft only when accepted.
+1. **P0 · Context pressure.** [Configuration](../../jeeves/src/workbench/config.rs) resolves overrides for the routed `provider/model`. [Context](../../engine/kernel/src/context.rs) computes headroom, input room and the proactive threshold together. Keep the newest group, errors and previews whose backing log is missing. Explicit summaries and recovery from a real rejection remain available.
+2. **P0 · Command outcomes.** The [environment](../../jeeves/src/workbench/env.rs) produces typed results. The [journal](../../jeeves/src/workbench/recovery.rs) writes intent and matching receipts in sequence. Only legacy records use old output headers to recover status. Ambiguous results remain unknown. [Workbench delivery](../../jeeves/src/workbench/delivery.rs) distinguishes answers, failures, unresolved effects and verification. The [host](../../jeeves/src/workbench/evidence.rs) compares file revisions.
+3. **P1 · Shared state.** [AgentState](../../engine/kernel/src/state.rs) owns input, checked edits, complete exchange removal and checkpoint prefix restoration. The [loop](../../engine/kernel/src/loop.rs) pairs groups and handles cancellation between decisions. The [durable runtime](../../engine/runtime/src/recovery.rs) checks the completed prefix before resuming, retaining lease, authority and version checks. [Adapters](../../engine/models/src/history.rs) keep native replay fields consistent after edits.
+4. **P2 · Host and optional requests.** [GeneralHost](../../jeeves/src/workbench/mod.rs) remains the public entry point. Separate modules own [connections](../../jeeves/src/workbench/connections.rs), [sessions and queues](../../jeeves/src/workbench/session.rs), [workspaces](../../jeeves/src/workbench/workspace.rs), [context](../../jeeves/src/workbench/context.rs) and [suggestions](../../jeeves/src/workbench/suggestions.rs). [Turn execution](../../jeeves/src/workbench/turn.rs) reuses the kernel loop. Suggestions use recent model-visible conversation text and fill the draft only when accepted.
 
 ### Verification limits
 
@@ -106,9 +106,9 @@ Run `just check`, `just smoke-native`, `just check-harness` and `just check-ui`.
 [One live round](../evaluation.md) missed the goals of delivering more tasks or using fewer tokens per delivery. These checks cover four changes.
 
 1. **Location.** [Log previews](../../environments/digital/src/lib.rs) factor consecutive paths and keep the raw log. Across six fixed public repository searches, visible locations rose from 532 to 1,598. Complete lines rose only from 530 to 534. Middle line numbers cannot replace the source text.
-2. **Grouped calls.** The [kernel](../../kernel/src/loop.rs) checks the group before dispatch and pairs each rejected call with its reason. The live model produced 11 multi-call replies. All 83 calls received ordered receipts, with pairing and native reasoning state intact across 69 follow-ups. The older build could also execute valid groups. One round cannot explain the change in grouping.
-3. **Verification.** [Explicit checks](../../hosts/local/src/general/evidence.rs) pin the revision and validate it again under ownership. Long output reports byte ranges and can show a clipped stderr sample. Split testing by source revision before judging whether long checks are redundant.
-4. **Delivery.** When inference fails on a saved turn, the [CLI](../../clients/cli/src/general.rs) returns that turn's evidence and reported usage with a nonzero exit code. All three undelivered tasks retained their records. Count independent acceptance, command success and a final reply separately.
+2. **Grouped calls.** The [kernel](../../engine/kernel/src/loop.rs) checks the group before dispatch and pairs each rejected call with its reason. The live model produced 11 multi-call replies. All 83 calls received ordered receipts, with pairing and native reasoning state intact across 69 follow-ups. The older build could also execute valid groups. One round cannot explain the change in grouping.
+3. **Verification.** [Explicit checks](../../jeeves/src/workbench/evidence.rs) pin the revision and validate it again under ownership. Long output reports byte ranges and can show a clipped stderr sample. Split testing by source revision before judging whether long checks are redundant.
+4. **Delivery.** When inference fails on a saved turn, the [CLI](../../clients/cli/src/main.rs) returns that turn's evidence and reported usage with a nonzero exit code. All three undelivered tasks retained their records. Count independent acceptance, command success and a final reply separately.
 
 On Django 11087 and Sphinx the third request already contained all uniquely matchable source lines from the original side and context of the reference changes, 20 and 5 respectively. Matching ran after the process exited. The reference patch never entered the requests. Neither task produced a source change. Next, measure interactions from relevant context to first edit, and check the scope of tests between revisions. Keep one tool and the original instructions. Avoid replaying writes, skipping tests or claiming completion on the model's behalf.
 
@@ -138,6 +138,8 @@ Following the [ten-task and fixed-node study](../../evals/studies/decision-point
 2. **P0 · Delivery after editing.** Of 81,774 additional post-edit tokens on three matched historical deliveries, 53,386 came from requests with test-related terms. With identical pipeline exit codes, five complete triples yielded one, zero and three target write hints for narrow passes, import errors and assertion failures. Track repairs, broader checks and repeats by revision. Grade actual repairs independently.
 3. **P1 · Acceptance.** Report the original six and four additions separately. Keep full runs and one-step probes distinct. Compare independent acceptance, scope and delivery before total cost per success, including failures. Keep interruptions in raw scores. Exclude them symmetrically from matched comparisons and state the denominator. Require repeatable full-task benefits before promoting changes.
 
-## Future products
+## How this supports one Jeeves product
 
-Personal retains versioned commitments, rescheduling, revocation, forgetting and single delivery. Later, authorized commitments can trigger wakeups and delegation. Robot-use keeps simulation, unknown states and the hardware lock. Test observation, confirmed stops and human handoff. Keep personal data, physical operations and approvals outside the kernel.
+The [local workbench](../products.md) in item 6 now supports **Check later** for code and documents. The [follow-up tests](../../clients/desktop/tests/follow-ui.cjs) use temporary files and a local model fixture to check version matching, recovery after restart and review of a proposed replacement. Track those checks alongside items 2, 4 and 7. Keep ordinary coding requests on their existing path and continue measuring the first correct edit and final delivery separately.
+
+The [unified product plan](unified-agent.md) describes how one task uses the commitments module for scheduling, preference revisions and local delivery, then the handoff module for a simulated handoff. Track device receipts and confirmed stops separately. Hardware stays locked. Personal data, device actions and approval policy stay outside the kernel.

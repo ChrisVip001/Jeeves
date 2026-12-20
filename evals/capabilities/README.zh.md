@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-`run.py` 在临时数据目录和项目里运行真实的 `agent-general` CLI 与 Web API。默认使用本机回环地址上的模拟 Responses 服务和带审计日志的 Python MCP 服务器。测试需要本地监听端口，无需外部服务或厂商凭据。
+`run.py` 在临时数据目录和项目里运行真实的 `jeeves` CLI 与 Web API。默认使用本机回环地址上的模拟 Responses 服务和带审计日志的 Python MCP 服务器。测试需要本地监听端口，无需外部服务或厂商凭据。
 
 ## 评测内容
 
@@ -23,13 +23,13 @@
 | `call_groups` | 整组参数拒绝时无副作用，按标识符返回原因，仅按顺序执行修正后的调用 |
 | `deliver_code`、`deliver_data`、`deliver_research`、`deliver_document`、`deliver_files` | 比较项目全部文件与预期产物，重启 CLI 后显式检查当前版本，确认再次修改会使结果失效 |
 | `missing_reply` | 写入文件后拒绝下一请求，核对失败事件中的执行证据和用量。重启 CLI 后检查文件，验证通过仍保留原始回复失败状态，不重放写入 |
-| `skills_injection_scope` | 信任项目 A 前只加载全局技能。执行 `agent-general trust .` 后，两类技能摘要都出现，超限尾部均未加载。项目 B 仍只看到全局技能 |
+| `skills_injection_scope` | 信任项目 A 前只加载全局技能。执行 `jeeves trust .` 后，两类技能摘要都出现，超限尾部均未加载。项目 B 仍只看到全局技能 |
 | `skills_read_full_file` | 先核对受信项目的技能摘要已出现，再让模拟模型通过 `bash` 读取完整文件，确认下一次模型请求包含原先省略的标记 |
 | `mcp_discovery_call_error` | MCP 审计日志确认工具发现、参数错误和修正后的重试。模型能收到错误，并使用成功调用的结果作答 |
 | `memory_session_recall_isolation` | 使用 `--resume` 后能召回一条事实，另一个项目的新会话看不到它 |
 | `memory_compaction_summary` | `POST /api/sessions/<id>/context {"action":"compact"}` 调用摘要模型，摘要保留事实并保存压缩提示，`--resume` 可继续使用 |
 | `memory_context_edit` | 通过 `POST /api/sessions/<id>/context` 编辑用户上下文条目后，下一次模型请求中的旧事实被替换 |
-| `personal_preference_forget` | 若有 `agent-personal`，检查偏好来源、拒绝过期版本，并确认遗忘后内容已清空、版本已递增 |
+| `personal_preference_forget` | 通过 `jeeves follow` 检查偏好来源、拒绝过期版本，并确认遗忘后内容已清空、版本已递增 |
 
 ## 运行
 
@@ -40,7 +40,7 @@ python3 -B evals/capabilities/run.py --suite skills        # skills | mcp | memo
 python3 -B evals/capabilities/run.py --out "$(mktemp -d)"
 ```
 
-脚本默认使用 `target/debug/agent-general`，可通过 `--bin` 指定其他路径。默认输出目录为 `evals/capabilities/.runs/latest`，也可通过 `--out` 指定。目录中包含 `summary.json`、`results.csv` 和 `raw/` 下的日志。任一适用任务失败时，退出码非零。如果同一目录下缺少 `agent-personal`，其任务会记为 `n/a`。
+脚本默认使用 `target/debug/jeeves`，可通过 `--bin` 指定其他路径。默认输出目录为 `evals/capabilities/.runs/latest`，也可通过 `--out` 指定。目录中包含 `summary.json`、`results.csv` 和 `raw/` 下的日志。任一适用任务失败时，退出码非零。
 
 ### 可选在线模型模式
 
@@ -52,6 +52,6 @@ python3 -B evals/capabilities/run.py --live-home /path/to/JEEVES_HOME
 
 ## 当前实现边界
 
-- [指令加载](../../hosts/local/src/general/instructions.rs)按名称排序，列出位置和最多 200 字符的描述。检查 `SKILL.md` 开头 8 KiB 的单行描述或标题。受信项目的 `.jeeves/skills`、`.agents/skills` 依次优先于同名全局技能。测试只信任自己的临时项目。
-- 原生模式列出已配置的 MCP 服务。模型通过 `bash` 调用 `agent-general mcp tools` 和 `agent-general mcp call`。原生 Shell 权限与项目信任分别管理。隔离模式见[本地运行](../../docs/local-execution.zh.md)。
-- General 管理会话历史、压缩、恢复和上下文编辑。Personal 独立管理持久化偏好。
+- [指令加载](../../jeeves/src/workbench/instructions.rs)按名称排序，列出位置和最多 200 字符的描述。检查 `SKILL.md` 开头 8 KiB 的单行描述或标题。受信项目的 `.jeeves/skills`、`.agents/skills` 依次优先于同名全局技能。测试只信任自己的临时项目。
+- 原生模式列出已配置的 MCP 服务。模型通过 `bash` 调用 `jeeves mcp tools` 和 `jeeves mcp call`。原生 Shell 权限与项目信任分别管理。隔离模式见[本地运行](../../docs/local-execution.zh.md)。
+- 工作台管理会话历史、压缩、恢复和上下文编辑。约定模块独立管理持久化偏好。

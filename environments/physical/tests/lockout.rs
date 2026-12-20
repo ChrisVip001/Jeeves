@@ -1,4 +1,4 @@
-use agent_physical::{
+use jeeves_physical::{
     DEVICE,
     qualification::{Archive, Lockout, Review, Site, lockout},
 };

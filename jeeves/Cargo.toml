@@ -1,0 +1,36 @@
+[package]
+name = "jeeves"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+jeeves-kernel = { path = "../engine/kernel", features = ["snapshot"] }
+jeeves-models = { path = "../engine/models" }
+jeeves-runtime = { path = "../engine/runtime" }
+jeeves-digital = { path = "../environments/digital" }
+jeeves-physical = { path = "../environments/physical" }
+base64 = "0.22"
+jsonwebtoken = { version = "9.3", default-features = false }
+nix = { version = "0.31", features = ["term", "fs"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rustix = { version = "1", features = ["fs", "termios"] }
+serde = {version="1",features=["derive"]}
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "rt", "signal", "time", "net", "io-util", "sync", "process", "io-std"] }
+
+[dev-dependencies]
+jeeves-kernel = { path = "../engine/kernel" }
+jeeves-physical = { path = "../environments/physical" }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }
+
+[[bin]]
+name = "jeevesd"
+path = "src/bin/jeevesd.rs"
