@@ -310,7 +310,7 @@ impl Environment for GeneralEnv {
         Some(Action {
             name: "bash".to_owned(),
             description: format!(
-                "Run bash in {}{} {}. Multiple calls per reply run in order, each returning exit status and output. timeout_s defaults to 120.",
+                "Run bash in {}{} {}. Use it to list, search, read, edit and test files. Multiple calls per reply run in order, each returning exit status and output. timeout_s defaults to 120.",
                 self.cwd.display(),
                 if self.no_repository {
                     " (no Git repository at turn start)"

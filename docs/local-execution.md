@@ -168,7 +168,7 @@ List sessions with `jeeves sessions list --all --limit 20`. Export before cleanu
 
 ### Context and usage
 
-Jeeves exposes one model tool, `bash`. A reply can request several commands. The host runs them in order, with a default timeout of 120 seconds. The [host](../jeeves/src/workbench/env.rs) accepts `timeout_s` from 1 to 86,400, logs output and returns a bounded preview. If the existing Git probe explicitly reports no repository, the tool description records that fact at the start of the turn. Other probe errors stay private. For commands that exit after at least one second, the model receipt includes elapsed time. Raw logs and hook output are unchanged.
+Jeeves exposes one model tool, `bash`, for listing, searching, reading, editing and testing. A reply can request several commands. The host runs them in order, with a default timeout of 120 seconds. The [host](../jeeves/src/workbench/env.rs) accepts `timeout_s` from 1 to 86,400, logs output and returns a bounded preview. If the existing Git probe explicitly reports no repository, the tool description records that fact at the start of the turn. Other probe errors stay private. For commands that exit after at least one second, the model receipt includes elapsed time. Raw logs and hook output are unchanged.
 
 The [request view](../engine/kernel/src/context.rs) keeps the entire history while there is room. Under pressure it shortens older successful receipts with available logs to the first and last 800 characters. It first leaves the six most recent tool groups intact. If space is still short, it works forward from the oldest remaining group. The latest group, errors, unbacked previews and call pairs always remain intact. DeepSeek tool requests retain native reasoning state.
 
