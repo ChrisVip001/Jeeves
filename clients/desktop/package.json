@@ -11,6 +11,7 @@
     "test": "node test.mjs && node tests/updates.test.js",
     "smoke": "JEEVES_DESKTOP_SMOKE=1 electron .",
     "app": "npm run bundle:cli && node scripts/dev-app.js",
+    "app:mac": "node scripts/mac-dev-app.js",
     "dist": "npm run bundle:cli && electron-builder",
     "bundle:cli": "sh scripts/bundle-cli.sh",
     "release:updates": "node scripts/release-updates.js",

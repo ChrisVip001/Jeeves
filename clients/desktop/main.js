@@ -21,7 +21,7 @@ const recovery = require("./recovery");
 const { createNotices } = require("./notice");
 
 const SMOKE = process.env.JEEVES_DESKTOP_SMOKE === "1";
-const DEVELOPMENT = !app.isPackaged;
+const DEVELOPMENT = !app.isPackaged || require("./package.json").jeevesDevBuild === true;
 let win = null;
 let address = null;
 let allowedOrigin = null;
