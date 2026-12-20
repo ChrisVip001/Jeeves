@@ -692,6 +692,7 @@ dependencies = [
  "http",
  "jeeves-kernel",
  "reqwest",
+ "rustls",
  "serde_json",
  "thiserror",
  "tokio",

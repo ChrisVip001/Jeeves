@@ -263,7 +263,7 @@ pub(crate) fn parse_reasoning(value: &str) -> Result<Reasoning, String> {
 pub(super) fn model_error_text(error: ModelError) -> String {
     match error {
         ModelError::Configuration => "model adapter configuration is invalid".to_owned(),
-        ModelError::Transport => "model connection failed".to_owned(),
+        error @ (ModelError::Transport(_) | ModelError::Interrupted(_)) => error.to_string(),
         ModelError::Http(status) => format!("model provider returned HTTP {}", status.as_u16()),
         ModelError::ContextLimit => {
             "the model rejected the input as exceeding its context window".to_owned()

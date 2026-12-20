@@ -12,6 +12,7 @@ unsafe_code = "forbid"
 [dependencies]
 jeeves-kernel = { path = "../kernel" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rustls = { version = "0.23", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 serde_json = "1"
 thiserror = "2"

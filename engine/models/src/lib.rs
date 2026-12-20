@@ -3,7 +3,9 @@ mod anthropic;
 mod chat;
 mod gpt;
 mod history;
+mod transport;
 pub use history::{set_call_argument, set_reply_text};
+pub use transport::TransportFailure;
 pub(crate) mod stream;
 use futures_util::StreamExt;
 use jeeves_kernel::{Call, Exchange, Model, Reply, Request, Usage};
@@ -92,8 +94,10 @@ pub enum Error {
     NotSent,
     #[error("invalid provider model or credential")]
     Configuration,
-    #[error("model connection failed")]
-    Transport,
+    #[error("model connection failed: {0}")]
+    Transport(TransportFailure),
+    #[error("model response was interrupted: {0}")]
+    Interrupted(TransportFailure),
     #[error("provider returned HTTP {0}")]
     Http(StatusCode),
     #[error("provider rejected input exceeding its context window")]
@@ -246,7 +250,7 @@ impl Client {
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(120))
             .build()
-            .map_err(|_| Error::Transport)?;
+            .map_err(|_| Error::Configuration)?;
         Ok(Self {
             http,
             auth: None,
@@ -301,7 +305,7 @@ impl Client {
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(120))
             .build()
-            .map_err(|_| Error::Transport)?;
+            .map_err(|_| Error::Configuration)?;
         self.api_base = Some(base.to_owned());
         Ok(self)
     }
@@ -466,7 +470,9 @@ impl Client {
     ) -> Result<Reply<Value>, Error> {
         let http = self.http.clone();
         self.complete_with(req, allow, async move |r| {
-            http.execute(r).await.map_err(|_| Error::Transport)
+            http.execute(r)
+                .await
+                .map_err(|error| Error::Transport(TransportFailure::from_reqwest(&error)))
         })
         .await
     }
@@ -541,7 +547,9 @@ impl Client {
                 Err(error) => Err(error),
             };
             match outcome {
-                Err(Error::Transport | Error::Incomplete) if attempt < 2 => {
+                Err(Error::Transport(_) | Error::Interrupted(_) | Error::Incomplete)
+                    if attempt < 2 =>
+                {
                     attempt += 1;
                     tokio::time::sleep(Duration::from_millis(250 * (1 << (attempt - 1)))).await;
                 }
@@ -661,7 +669,8 @@ impl Client {
         let mut decoder = stream::Decoder::with_observer(self.provider, self.observer.clone());
         let mut reporting = self.requests.as_ref();
         while let Some(chunk) = chunks.next().await {
-            let bytes = chunk.map_err(|_| Error::Incomplete)?;
+            let bytes = chunk
+                .map_err(|error| Error::Interrupted(TransportFailure::from_reqwest(&error)))?;
             let decoded = decoder.push(&bytes);
             // A terminal usage record can arrive before [DONE] or accompany
             // an unusable reply. Report it once even if a retry follows.
