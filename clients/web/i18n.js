@@ -484,8 +484,8 @@
     "Restart required": "需要重启服务",
     "Progress updates saved": "进度汇报设置已保存",
     "Apply progress updates to": "进度汇报应用于",
-    "Brief updates before tools, at key findings and when work goes quiet. On by default.":
-      "在调用工具前、有重要发现或持续未汇报时简短更新。默认开启。",
+    "Brief updates in the conversation at key findings, changes of direction or blockers. On by default.":
+      "在对话中简短汇报重要发现、方向调整或遇到的阻碍。默认开启。",
     "Next question": "下一问建议", "Enable next-question suggestions?": "开启下一问建议？",
     "Enable suggestions": "开启建议", "Next-question suggestions saved": "下一问建议设置已保存",
     "Apply next-question suggestions to": "下一问建议应用于", "Suggested next message": "下一条消息建议",

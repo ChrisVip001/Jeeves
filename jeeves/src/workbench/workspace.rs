@@ -569,10 +569,12 @@ impl GeneralHost {
             worktree: None,
         };
         let path = self.session_path(&id).map_err(|error| error.to_string())?;
+        let settings = self.settings();
         let stored = StoredSession {
             meta: meta.clone(),
             config: Some(config.clone()),
-            next_question: self.settings().next_question,
+            progress_updates: Some(settings.progress_updates),
+            next_question: settings.next_question,
             ..Default::default()
         };
         SessionSlot::create(stored, path).map_err(|error| error.to_string())?;

@@ -33,7 +33,6 @@ pub use config::{
 pub(crate) use config::{build_general_client, parse_reasoning};
 use config::{context_window_for, key_env, model_error_text, model_pricing};
 use context::COMPACT_PREFIX;
-pub use contract::{INSTRUCTIONS, ISOLATED_INSTRUCTIONS};
 pub use delivery::{CommandOutcome, ExecutionEvidence, Verification};
 use env::{EventSink, GeneralEnv};
 use images::normalize_images;
@@ -181,6 +180,9 @@ struct StoredSession {
     meta: SessionMeta,
     #[serde(default)]
     usage_details: usage::Breakdown,
+    // Legacy conversations already used the progress instruction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    progress_updates: Option<bool>,
     #[serde(default)]
     next_question: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -216,6 +218,10 @@ struct StoredSession {
 }
 
 impl StoredSession {
+    fn progress_updates(&self) -> bool {
+        self.progress_updates.unwrap_or(true)
+    }
+
     fn view(&self) -> GeneralSessionView {
         GeneralSessionView {
             meta: self.meta.clone(),

@@ -18,6 +18,6 @@ pub use task::{Goal, Task};
 pub use workbench::shell_environment;
 pub use workbench::{
     CompactionConfig, ExecutionEvidence, GatewayConfig, GeneralConfig, GeneralEvent, GeneralHost,
-    GeneralSessionView, GeneralTurn, INSTRUCTIONS, ISOLATED_INSTRUCTIONS, McpServer, ProviderKind,
-    SessionMeta, ShellMode, TranscriptEntry, Verification, apply_gateway_route,
+    GeneralSessionView, GeneralTurn, McpServer, ProviderKind, SessionMeta, ShellMode,
+    TranscriptEntry, Verification, apply_gateway_route,
 };

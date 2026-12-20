@@ -251,10 +251,12 @@ impl GeneralHost {
             meta.title.push_str(" (fork)");
             0
         };
+        let settings = self.settings();
         let mut stored = StoredSession {
             meta: meta.clone(),
             config: source.config.clone(),
-            next_question: self.settings().next_question,
+            progress_updates: Some(settings.progress_updates),
+            next_question: settings.next_question,
             checkpoints: source.checkpoints[..end].to_vec(),
             ..Default::default()
         };
@@ -516,6 +518,27 @@ impl GeneralHost {
         Ok(guard.stored.view())
     }
 
+    /// Apply the preference to this session and the default for new sessions.
+    pub async fn set_progress_updates(&self, id: &str, enabled: bool) -> Result<(), String> {
+        let slot = self.slot(id).await?;
+        let mut guard = slot.lock().await;
+        let _writer = guard.begin_update()?;
+        let previous = guard.stored.progress_updates;
+        guard.stored.progress_updates = Some(enabled);
+        if let Err(error) = guard.save() {
+            guard.stored.progress_updates = previous;
+            return Err(error.to_string());
+        }
+        if let Err(error) = self.save_setting("progress_updates", Some(&Value::Bool(enabled))) {
+            guard.stored.progress_updates = previous;
+            guard.save().map_err(|rollback| {
+                format!("{error}. Could not restore the session setting: {rollback}")
+            })?;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Session details beyond the transcript: queue, busy flag and the
     /// checkpoint list the web UI uses for per-message rewind/branch.
     pub async fn session_extras(&self, id: &str) -> Result<Value, String> {
@@ -542,6 +565,7 @@ impl GeneralHost {
             "busy": self.is_busy(id),
             "checkpoints": checkpoints,
             "next_turn": guard.stored.next_turn,
+            "progress_updates": guard.stored.progress_updates(),
             "next_question": guard.stored.next_question,
             "suggestion_turn": guard.stored.suggestion.as_ref().map(|s| &s.turn),
             "undo_available": guard.stored.undo_after.is_some(),

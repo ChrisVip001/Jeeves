@@ -307,11 +307,10 @@ impl Job<'_> {
             &key,
             &headers,
             config.api_base.as_deref(),
-            instructions.into(),
             parse_reasoning(&config.reasoning).map_err(invalid)?,
-            false,
         )
         .map_err(invalid)?
+        .with_instructions(instructions)
         .with_output_limit(OUTPUT_TOKENS);
         let bytes = self.input()?;
         let original = std::str::from_utf8(&bytes)

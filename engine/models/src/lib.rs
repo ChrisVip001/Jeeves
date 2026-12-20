@@ -16,11 +16,8 @@ use reqwest::{
 use serde_json::{Value, json};
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    sync::{Arc, Mutex, atomic::Ordering},
+    time::Duration,
 };
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Delta {
@@ -186,6 +183,15 @@ fn add_usage(total: &mut Usage, part: Usage) {
     total.cached = sum(total.cached, part.cached);
     total.reasoning = sum(total.reasoning, part.reasoning);
 }
+
+fn join_instructions(first: String, second: String) -> String {
+    match (first.is_empty(), second.is_empty()) {
+        (true, _) => second,
+        (_, true) => first,
+        _ => first + "\n\n" + &second,
+    }
+}
+
 /// Clones share the HTTP connection pool. Conversation state lives in each agent.
 #[derive(Clone)]
 pub struct Client {
@@ -194,9 +200,10 @@ pub struct Client {
     provider: Provider,
     model: String,
     instructions: String,
+    instruction_prefix: Option<String>,
     effort: Reasoning,
     preview: Option<Preview>,
-    session: Option<String>,
+    prompt_cache_key: Option<String>,
     api_base: Option<String>,
     extra_headers: Vec<(String, String)>,
     observer: Option<DeltaObserver>,
@@ -257,9 +264,10 @@ impl Client {
             provider,
             model: model.into(),
             instructions: String::new(),
+            instruction_prefix: None,
             effort: Reasoning::default(),
             preview: None,
-            session: None,
+            prompt_cache_key: None,
             api_base: None,
             extra_headers: Vec::new(),
             observer: None,
@@ -319,33 +327,49 @@ impl Client {
         self.effort = effort;
         self
     }
-    /// Only trusted product instructions. User and project content stay in the request.
+    /// System instructions for this model client.
     pub fn with_instructions(mut self, text: impl Into<String>) -> Self {
         self.instructions = text.into();
+        self.instruction_prefix = None;
         if let Some(p) = &mut self.preview {
             p.prefix = None;
         }
         self
     }
-    /// Stable prompt-cache affinity for Responses API turns in this run.
-    pub fn with_prompt_cache_session(mut self) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let mut first = DefaultHasher::new();
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-            .hash(&mut first);
-        std::process::id().hash(&mut first);
-        NEXT.fetch_add(1, Ordering::Relaxed).hash(&mut first);
-        self.model.hash(&mut first);
-        let a = first.finish();
-        let mut second = DefaultHasher::new();
-        a.hash(&mut second);
-        let b = second.finish();
-        let bytes = [a.to_be_bytes(), b.to_be_bytes()].concat();
-        let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        self.session = Some(format!(
+    /// Keep the contract separate from workspace and turn guidance so each
+    /// provider can place the changing sections after reusable input.
+    pub fn with_instruction_sections(
+        self,
+        contract: String,
+        workspace: String,
+        communication: String,
+    ) -> Self {
+        let (prefix, current) = match self.provider {
+            Provider::Gpt if gpt::instructions_follow_input(&self.model) => {
+                (join_instructions(contract, workspace), communication)
+            }
+            _ => {
+                return self.with_instructions(join_instructions(
+                    join_instructions(contract, workspace),
+                    communication,
+                ));
+            }
+        };
+        let mut client = self.with_instructions(current);
+        client.instruction_prefix = Some(prefix);
+        client
+    }
+
+    /// Stable prompt-cache routing for successive Responses API turns.
+    pub fn with_prompt_cache_session(mut self, session_id: &str) -> Self {
+        let mut hash = DefaultHasher::new();
+        (session_id, &self.model).hash(&mut hash);
+        let first = hash.finish();
+        hash.write_u64(first);
+        let second = hash.finish();
+        // Keep the UUID-shaped routing header used by the ChatGPT connection.
+        let hex = format!("{first:016x}{second:016x}");
+        self.prompt_cache_key = Some(format!(
             "{}-{}-{}-{}-{}",
             &hex[0..8],
             &hex[8..12],
@@ -384,11 +408,24 @@ impl Client {
             }
             Provider::Gpt => {
                 let mut body = gpt::encode(&self.model, self.effort.wire(), req);
+                if let Some(prefix) = &self.instruction_prefix {
+                    body["input"]
+                        .as_array_mut()
+                        .ok_or(Error::Configuration)?
+                        .insert(
+                            0,
+                            json!({
+                                "type": "message",
+                                "role": "developer",
+                                "content": [{"type": "input_text", "text": prefix}]
+                            }),
+                        );
+                }
                 if !self.instructions.is_empty() {
                     body["instructions"] = self.instructions.as_str().into();
                 }
-                if let Some(session) = &self.session {
-                    body["prompt_cache_key"] = session.as_str().into();
+                if let Some(key) = &self.prompt_cache_key {
+                    body["prompt_cache_key"] = key.as_str().into();
                 }
                 (
                     self.endpoint("/responses", "https://api.openai.com/v1/responses"),
@@ -433,11 +470,11 @@ impl Client {
             };
         }
         if self.provider == Provider::Gpt
-            && let Some(session) = &self.session
+            && let Some(key) = &self.prompt_cache_key
         {
             builder = builder.header(
                 "session_id",
-                HeaderValue::from_str(session).map_err(|_| Error::Configuration)?,
+                HeaderValue::from_str(key).map_err(|_| Error::Configuration)?,
             );
         }
         for (name, value) in &self.extra_headers {

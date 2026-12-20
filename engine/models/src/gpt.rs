@@ -1,6 +1,13 @@
 use super::{Call, Error, Reply, Request, Usage, image_data};
 use serde_json::{Value, json};
 
+pub(super) fn instructions_follow_input(model: &str) -> bool {
+    model
+        .strip_prefix("gpt-6.")
+        .and_then(|version| version.split('-').next()?.parse::<u32>().ok())
+        .is_some_and(|minor| minor >= 2)
+}
+
 // Restrict strict generation to the small closed schemas we can verify locally.
 // Do not make optional properties mandatory on custom environments.
 fn strict(parameters: &Value) -> bool {

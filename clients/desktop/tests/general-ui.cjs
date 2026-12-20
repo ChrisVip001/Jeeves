@@ -494,6 +494,65 @@ async function check(browser, configured) {
     assert.equal(fs.existsSync(path.join(home, "general/trash", trashedId)), false);
     assert.equal(fs.existsSync(status), true);
     console.log("PASS Trash confirmation, cancellation and permanent deletion");
+    const currentId = new URL(page.url()).hash.slice(1);
+    const progress = settings.locator(".progress-setting .switch");
+    const progressScope = settings.locator(".progress-scope select");
+    const sessionProgress = async id => {
+      const result = await trashApi("/api/sessions/" + id, "GET");
+      assert.equal(result.status, 200);
+      return result.data.state.progress_updates;
+    };
+    const beforeProgress = requests.length;
+    await settings.locator("nav [data-tab=defaults]").click();
+    await progressScope.selectOption("defaults");
+    assert.equal(await progress.getAttribute("aria-checked"), "true");
+    await progress.click();
+    await settings.locator('.progress-setting [aria-checked="false"]').waitFor();
+    assert.equal(await sessionProgress(currentId), true);
+    const quiet = await trashApi("/api/sessions", "POST", { cwd, title: "Quiet progress fixture" });
+    assert.equal(quiet.status, 201);
+    assert.equal(await sessionProgress(quiet.data.id), false);
+    await progressScope.selectOption("current");
+    await progress.click();
+    await settings.locator('.progress-setting [aria-checked="false"]').waitFor();
+    assert.equal(await sessionProgress(currentId), false);
+    await progress.click();
+    await settings.locator('.progress-setting [aria-checked="true"]').waitFor();
+    assert.equal(await sessionProgress(currentId), true);
+    const loud = await trashApi("/api/sessions", "POST", { cwd, title: "Progress enabled fixture" });
+    assert.equal(loud.status, 201);
+    assert.equal(await sessionProgress(loud.data.id), true);
+    assert.equal(await sessionProgress(quiet.data.id), false);
+    assert.equal(requests.length, beforeProgress, "saving progress preferences must not call the model");
+    const progressRequest = async (text, instruction) => {
+      const id = quiet.data.id;
+      const requested = once(model, "request", { signal: AbortSignal.timeout(7000) });
+      const sent = await trashApi(`/api/sessions/${id}/message`, "POST", { text });
+      assert.equal(sent.status, 200);
+      await requested;
+      const stored = await trashApi(`/api/sessions/${id}`, "GET");
+      assert.equal(stored.status, 200);
+      const body = requests.find(r => r.tools?.length && JSON.stringify(r.input).includes(text));
+      assert.ok(body?.instructions.includes(instruction), `Missing instruction for ${text}`);
+      assert.match(body.instructions, /^<communication>\n.*\n.*\n<\/communication>$/);
+      return body;
+    };
+    const before = await progressRequest("回归验证静默提示", "Skip unsolicited progress updates");
+    const changed = await trashApi(`/api/sessions/${quiet.data.id}/config`, "POST", {
+      key: "progress_updates", value: true,
+    });
+    assert.equal(changed.status, 200);
+    assert.equal(requests.length, beforeProgress + 1, "updating an active conversation must not call the model");
+    const after = await progressRequest("回归验证进度提示", "Give a one-sentence progress update");
+    assert.equal(requests.length, beforeProgress + 2);
+    assert.equal(before.input[0].role, "developer");
+    assert.match(before.input[0].content[0].text, /^<identity>/);
+    assert.ok(!before.input[0].content[0].text.includes("<communication>"));
+    assert.deepEqual(after.input.slice(0, before.input.length), before.input);
+    assert.deepEqual(after.tools, before.tools);
+    assert.ok(before.prompt_cache_key);
+    assert.equal(after.prompt_cache_key, before.prompt_cache_key);
+    console.log("PASS switching progress changes only turn instructions and preserves the cached input prefix");
   } catch (error) {
     await shot("failure");
     console.error("Page errors", errors, "Requests", requests.length, (await find("body").innerText()).slice(-520));

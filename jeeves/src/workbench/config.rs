@@ -288,9 +288,7 @@ pub(crate) fn build_general_client(
     key: &str,
     extra_headers: &[(String, String)],
     base: Option<&str>,
-    instructions: String,
     reasoning: Reasoning,
-    prompt_cache: bool,
 ) -> Result<Client, String> {
     let mut client = if config.auth == "none" {
         Client::anonymous(config.provider.adapter(), &config.model)
@@ -304,13 +302,7 @@ pub(crate) fn build_general_client(
     if !extra_headers.is_empty() {
         client = client.with_extra_headers(extra_headers.to_vec());
     }
-    client = client
-        .with_instructions(instructions)
-        .with_reasoning(reasoning);
-    if prompt_cache {
-        client = client.with_prompt_cache_session();
-    }
-    Ok(client)
+    Ok(client.with_reasoning(reasoning))
 }
 
 #[derive(Clone, Debug)]

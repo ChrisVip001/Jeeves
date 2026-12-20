@@ -306,10 +306,9 @@ impl GeneralHost {
             &key,
             &extra_headers,
             base.as_deref(),
-            directives,
             Reasoning::Low,
-            false,
-        )?;
+        )?
+        .with_instructions(directives);
         let prompt = format!(
             "Summarize the beginning of this conversation so the retained recent messages can be understood. Preserve exact paths, decisions, constraints and pending work.\n\nConversation:\n{conversation}"
         );

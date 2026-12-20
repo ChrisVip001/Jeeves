@@ -9,6 +9,27 @@ use std::sync::{
 use std::thread;
 use std::time::Duration;
 
+fn assert_default_instructions(instructions: &Value) {
+    let instructions = instructions.as_str().unwrap();
+    let sections: Vec<_> = instructions
+        .lines()
+        .filter(|line| line.starts_with('<') && !line.starts_with("</"))
+        .collect();
+    assert_eq!(
+        sections,
+        [
+            "<identity>",
+            "<runtime>",
+            "<authority>",
+            "<delivery>",
+            "<communication>"
+        ]
+    );
+    let (_, communication) = instructions.rsplit_once("\n\n<communication>\n").unwrap();
+    assert!(communication.contains("Give a one-sentence progress update"));
+    assert!(communication.ends_with("</communication>"));
+}
+
 struct Fake {
     address: SocketAddr,
     stop: Arc<AtomicBool>,
@@ -175,7 +196,7 @@ fn serve(stream: &mut TcpStream, saw_queued: &Arc<AtomicBool>, index: usize) {
     } else if text == "two-actions" {
         assert_eq!(body["tools"].as_array().unwrap().len(), 1);
         assert_eq!(body["tools"][0]["name"], "bash");
-        assert_eq!(body["instructions"], jeeves::INSTRUCTIONS);
+        assert_default_instructions(&body["instructions"]);
         vec![
             json!({"type":"response.completed","response":{"status":"completed",
             "output":[{"type":"function_call","call_id":"one","name":"bash","arguments":json!({"command":"echo one >> order"}).to_string()},
@@ -826,10 +847,8 @@ fn deepseek_batch(body: &Value, index: usize) -> Vec<Value> {
     assert_eq!(body["tools"].as_array().unwrap().len(), 1);
     assert_eq!(body["tools"][0]["function"]["name"], "bash");
     let messages = body["messages"].as_array().unwrap();
-    assert_eq!(
-        messages[0],
-        json!({"role":"system","content":jeeves::INSTRUCTIONS})
-    );
+    assert_eq!(messages[0]["role"], "system");
+    assert_default_instructions(&messages[0]["content"]);
     assert_eq!(messages[1], json!({"role":"user","content":"large-batch"}));
     let prior: Vec<_> = messages
         .iter()

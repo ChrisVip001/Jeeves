@@ -1716,11 +1716,16 @@ async fn route(
         ("POST", ["api", "sessions", id, "config"]) => body_or_error!(request, |body| {
             let key = body["key"].as_str().unwrap_or("");
             let value = body.get("value").cloned().unwrap_or(Value::Null);
-            if key == "next_question" {
+            if matches!(key, "progress_updates" | "next_question") {
                 let Some(enabled) = value.as_bool() else {
                     return Some(bad("expected a boolean setting"));
                 };
-                return Some(match host.set_next_question(id, enabled).await {
+                let saved = if key == "progress_updates" {
+                    host.set_progress_updates(id, enabled).await
+                } else {
+                    host.set_next_question(id, enabled).await
+                };
+                return Some(match saved {
                     Ok(()) => ok(json!({"state": ui_state(host, id).await.unwrap_or(Value::Null)})),
                     Err(error) => bad(error),
                 });

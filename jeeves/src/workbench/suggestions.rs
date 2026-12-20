@@ -124,9 +124,7 @@ impl GeneralHost {
             &key,
             &extra_headers,
             base.as_deref(),
-            String::new(),
             parse_reasoning(&config.reasoning)?,
-            false,
         )?;
         let prompt = format!(
             "Suggest up to 3 short next steps the user could ask for in this coding session. \

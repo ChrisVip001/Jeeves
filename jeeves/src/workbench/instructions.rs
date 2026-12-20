@@ -1,6 +1,7 @@
 use super::*;
+use contract::{PromptSections, TurnInstructions};
 
-use std::io::Read;
+use std::{fmt::Write as _, io::Read};
 
 fn skill_paths(root: &Path, dirs: &[&str]) -> BTreeMap<String, PathBuf> {
     let mut paths = BTreeMap::new();
@@ -67,24 +68,39 @@ impl GeneralHost {
         skill_paths(&self.inner.home, &["skills"])
     }
 
-    pub(super) fn turn_instructions(&self, cwd: &Path, shell: ShellMode) -> String {
-        let mut instructions = self.project_instructions(cwd, shell);
+    pub(super) fn turn_instructions(
+        &self,
+        cwd: &Path,
+        shell: ShellMode,
+        progress_updates: bool,
+    ) -> TurnInstructions {
+        let mut workspace = PromptSections::default();
+        let trusted_root = self
+            .project_scope(cwd)
+            .and_then(|(root, trusted)| trusted.then_some(root));
+        if let Some(root) = &trusted_root
+            && let Some(project) = project_instructions(cwd, root, shell)
+        {
+            workspace.set("project", project);
+        }
         let mut skills = if shell == ShellMode::Native {
             self.global_skill_paths()
         } else {
             BTreeMap::new()
         };
-        if self.project_trust(cwd) == Some(true) {
+        if trusted_root.is_some() {
             skills.extend(Self::project_skill_paths(cwd));
         }
         if !skills.is_empty() {
-            instructions.push_str("\n\nAvailable skills (read SKILL.md when relevant):");
+            let mut catalog = String::from("Read SKILL.md when relevant:");
             for (name, path) in skills {
                 let summary = description(&path)
                     .map(|s| format!(" — {s}"))
                     .unwrap_or_default();
-                instructions.push_str(&format!("\n- {name}{summary} ({})", path.display()));
+                write!(catalog, "\n- {name}{summary} ({})", path.display())
+                    .expect("writing to String cannot fail");
             }
+            workspace.set("skills", catalog);
         }
         if shell == ShellMode::Native
             && let Ok(servers) = crate::workbench::mcp::list_servers(&self.inner.general_dir)
@@ -95,13 +111,21 @@ impl GeneralHost {
                 .filter(|(name, _)| !name.chars().any(char::is_control))
                 .map(|(name, _)| format!("`{name}`"))
                 .collect();
-            instructions.push_str(&format!(
-                "\n\nConfigured MCP servers: {}. From bash use `jeeves mcp tools NAME` and `jeeves mcp call NAME TOOL JSON` to inspect or call their tools.\n",
-                names.join(", ")
-            ));
+            if !names.is_empty() {
+                workspace.set("mcp", format!(
+                    "Configured MCP servers: {}. From bash use `jeeves mcp tools NAME` and `jeeves mcp call NAME TOOL JSON` to inspect or call their tools.",
+                    names.join(", ")
+                ));
+            }
         }
 
-        instructions
+        let mut communication = PromptSections::default();
+        communication.set_communication(progress_updates);
+        TurnInstructions {
+            contract: PromptSections::workbench(shell).render(),
+            workspace: workspace.render(),
+            communication: communication.render(),
+        }
     }
 
     // The closest explicit choice wins. A child grant does not implicitly
@@ -143,47 +167,42 @@ impl GeneralHost {
         }
         expand_custom_command(&cwd, name, args)
     }
+}
 
-    pub(super) fn project_instructions(&self, cwd: &Path, shell: ShellMode) -> String {
-        let base = match shell {
-            ShellMode::Native => INSTRUCTIONS,
-            ShellMode::Isolated => crate::workbench::ISOLATED_INSTRUCTIONS,
-        };
-        let Some((root, true)) = self.project_scope(cwd) else {
-            return base.to_owned();
-        };
-        let Ok(cwd) = cwd.canonicalize() else {
-            return base.to_owned();
-        };
-
-        let root = if shell == ShellMode::Isolated {
-            cwd.clone()
-        } else {
-            root
-        };
-        let mut extra = String::new();
-        let mut ancestors: Vec<&Path> = cwd
-            .ancestors()
-            .take_while(|dir| dir.starts_with(&root))
-            .collect();
-        ancestors.reverse();
-        for dir in ancestors {
-            for name in ["AGENTS.override.md", "AGENTS.md"] {
-                let path = dir.join(name);
-                if let Some(text) = read_project_file(&root, &path) {
-                    if text.chars().count() <= 32_000 {
-                        extra.push_str(&format!(
-                            "\n\nProject instructions ({}):\n{}",
-                            path.display(),
-                            text.trim()
-                        ));
+fn project_instructions(cwd: &Path, trusted_root: &Path, shell: ShellMode) -> Option<String> {
+    let cwd = cwd.canonicalize().ok()?;
+    let root = if shell == ShellMode::Isolated {
+        &cwd
+    } else {
+        trusted_root
+    };
+    let mut extra = String::new();
+    let mut ancestors: Vec<&Path> = cwd
+        .ancestors()
+        .take_while(|dir| dir.starts_with(root))
+        .collect();
+    ancestors.reverse();
+    for dir in ancestors {
+        for name in ["AGENTS.override.md", "AGENTS.md"] {
+            let path = dir.join(name);
+            if let Some(text) = read_project_file(root, &path) {
+                if text.chars().count() <= 32_000 {
+                    if !extra.is_empty() {
+                        extra.push_str("\n\n");
                     }
-                    break;
+                    write!(
+                        extra,
+                        "Project instructions ({}):\n{}",
+                        path.display(),
+                        text.trim()
+                    )
+                    .expect("writing to String cannot fail");
                 }
+                break;
             }
         }
-        format!("{base}{extra}")
     }
+    (!extra.is_empty()).then_some(extra)
 }
 
 fn read_project_file(root: &Path, path: &Path) -> Option<String> {
@@ -255,29 +274,52 @@ mod tests {
         fs::write(project.join(".agents/commands/demo.md"), "hello").unwrap();
         std::os::unix::fs::symlink(tmp.path().join("AGENTS.md"), project.join("AGENTS.md"))
             .unwrap();
-        assert_eq!(
-            host.project_instructions(&project, ShellMode::Native),
-            INSTRUCTIONS
-        );
+        let untrusted = host.turn_instructions(&project, ShellMode::Native, true);
+        assert!(!untrusted.workspace.contains("<project>"));
         host.set_project_trust(&root, true).unwrap();
-        let instructions = host.turn_instructions(&project, ShellMode::Native);
-        assert!(instructions.contains("repo-guidance") && instructions.contains("demo-guidance"));
-        assert!(!instructions.contains("parent-secret"));
-        assert!(!instructions.contains("private-body"));
-        assert!(instructions.contains(".agents/skills/demo/SKILL.md"));
+        let enabled = host.turn_instructions(&project, ShellMode::Native, true);
+        assert_eq!(enabled.contract, untrusted.contract);
+        assert!(
+            enabled.workspace.contains("repo-guidance")
+                && enabled.workspace.contains("demo-guidance")
+        );
+        assert!(!enabled.workspace.contains("parent-secret"));
+        assert!(!enabled.workspace.contains("private-body"));
+        assert!(enabled.workspace.contains(".agents/skills/demo/SKILL.md"));
+        let quiet = host.turn_instructions(&project, ShellMode::Native, false);
+        assert_eq!(quiet.contract, enabled.contract);
+        assert_eq!(quiet.workspace, enabled.workspace);
+        assert!(
+            enabled.communication.starts_with("<communication>")
+                && enabled.communication.ends_with("</communication>")
+        );
+        assert!(
+            enabled
+                .communication
+                .contains("Give a one-sentence progress update")
+        );
+        assert!(
+            quiet.communication.starts_with("<communication>")
+                && quiet.communication.ends_with("</communication>")
+        );
+        assert!(
+            quiet
+                .communication
+                .contains("Skip unsolicited progress updates")
+        );
+        assert!(
+            !quiet
+                .communication
+                .contains("Give a one-sentence progress update")
+        );
         assert_eq!(
             host.expand_command(&project, "demo", "").as_deref(),
             Some("hello")
         );
         host.set_project_trust(&project, false).unwrap();
-        assert_eq!(
-            host.project_instructions(&project, ShellMode::Native),
-            INSTRUCTIONS
-        );
-        assert_eq!(
-            host.turn_instructions(&project, ShellMode::Native),
-            INSTRUCTIONS
-        );
+        let revoked = host.turn_instructions(&project, ShellMode::Native, true);
+        assert_eq!(revoked.workspace, untrusted.workspace);
+        assert_eq!(revoked.contract, enabled.contract);
         assert!(host.expand_command(&project, "demo", "").is_none());
     }
 
@@ -312,11 +354,19 @@ mod tests {
             home.join("skills/escape/SKILL.md"),
         )
         .unwrap();
-        let untrusted = host.turn_instructions(&cwd, ShellMode::Native);
+        let untrusted = host
+            .turn_instructions(&cwd, ShellMode::Native, true)
+            .workspace;
         assert!(untrusted.contains("global summary") && !untrusted.contains("first summary"));
         host.set_project_trust(&cwd, true).unwrap();
-        let catalog = host.turn_instructions(&cwd, ShellMode::Native);
-        assert_eq!(catalog, host.turn_instructions(&cwd, ShellMode::Native));
+        let catalog = host
+            .turn_instructions(&cwd, ShellMode::Native, true)
+            .workspace;
+        assert_eq!(
+            catalog,
+            host.turn_instructions(&cwd, ShellMode::Native, true)
+                .workspace
+        );
         assert_eq!(catalog.matches("/SKILL.md").count(), 3);
         for blocked in [
             "global summary",
@@ -327,11 +377,61 @@ mod tests {
         ] {
             assert!(!catalog.contains(blocked));
         }
-        let private = host.turn_instructions(&cwd, ShellMode::Isolated);
-        assert!(!private.contains("last summary") && private.contains("preferred summary"));
-        assert!(!private.contains("without a sandbox"));
+        let private = host.turn_instructions(&cwd, ShellMode::Isolated, true);
+        assert!(
+            !private.workspace.contains("last summary")
+                && private.workspace.contains("preferred summary")
+        );
+        assert!(private.contract.contains("cannot use the network"));
         let preferred = catalog.find("preferred summary").unwrap();
         assert!(catalog.find("first summary").unwrap() < preferred);
         assert!(catalog.find("last summary").unwrap() > preferred);
+    }
+
+    #[test]
+    fn catalog_changes_stay_out_of_the_contract_and_respect_shell_mode() {
+        let tmp = tempfile::tempdir().unwrap();
+        let host = GeneralHost::open(tmp.path().join("home")).unwrap();
+        let cwd = tmp.path().join("repo");
+        let skill = cwd.join(".jeeves/skills/inspect");
+        fs::create_dir_all(&skill).unwrap();
+        host.set_project_trust(&cwd, true).unwrap();
+        let native = host.turn_instructions(&cwd, ShellMode::Native, true);
+        let isolated = host.turn_instructions(&cwd, ShellMode::Isolated, true);
+
+        fs::write(
+            skill.join("SKILL.md"),
+            "# Inspect sample files\nPrivate body",
+        )
+        .unwrap();
+        mcp::add_server(
+            &host.inner.general_dir,
+            "sample-server",
+            McpServer {
+                url: Some("http://127.0.0.1:1/mcp".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let changed = host.turn_instructions(&cwd, ShellMode::Native, true);
+        assert_eq!(changed.contract, native.contract);
+        assert_eq!(changed.communication, native.communication);
+        assert!(changed.workspace.contains("Inspect sample files"));
+        assert!(changed.workspace.contains("sample-server"));
+        assert!(!changed.workspace.contains("Private body"));
+        assert!(!changed.workspace.contains("127.0.0.1"));
+        let still_isolated = host.turn_instructions(&cwd, ShellMode::Isolated, true);
+        assert_eq!(still_isolated.contract, isolated.contract);
+        assert_ne!(still_isolated.contract, changed.contract);
+        assert!(still_isolated.workspace.contains("Inspect sample files"));
+        assert!(!still_isolated.workspace.contains("<mcp>"));
+
+        mcp::remove_server(&host.inner.general_dir, "sample-server").unwrap();
+        fs::remove_file(skill.join("SKILL.md")).unwrap();
+        assert_eq!(
+            host.turn_instructions(&cwd, ShellMode::Native, true)
+                .workspace,
+            native.workspace
+        );
     }
 }

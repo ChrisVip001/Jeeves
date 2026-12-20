@@ -155,7 +155,6 @@ pub(super) async fn ui_state(host: &GeneralHost, id: &str) -> Result<Value, Stri
         .await
         .unwrap_or_else(|_| host.config());
     let extras = host.session_extras(id).await.unwrap_or_else(|_| json!({}));
-    let settings = host.settings();
     let meta = &view.meta;
     let busy = host.is_busy(id);
     let project = session_project_path(meta);
@@ -187,7 +186,7 @@ pub(super) async fn ui_state(host: &GeneralHost, id: &str) -> Result<Value, Stri
         "model": config.model,
         "reasoning_effort": config.reasoning,
         "efforts": ["low", "medium", "high"],
-        "progress_updates": settings.progress_updates,
+        "progress_updates": extras["progress_updates"].as_bool().unwrap_or(true),
         "next_question": extras["next_question"].as_bool().unwrap_or(false),
         "suggestion_turn": extras["suggestion_turn"],
         "provider": config.provider.as_str(),

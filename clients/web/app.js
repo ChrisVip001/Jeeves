@@ -5926,7 +5926,7 @@ async function openSettings(tab = null, adding = null) {
         communicationSetting("progress_updates", {
           title: "Progress updates", default: true,
           saved: "Progress updates saved", apply: "Apply progress updates to",
-          detail: "Brief updates before tools, at key findings and when work goes quiet. On by default.",
+          detail: "Brief updates in the conversation at key findings, changes of direction or blockers. On by default.",
           restart: "Restart the local service to use progress updates. Reloading the window only refreshes "
             + "the interface.",
         });

@@ -301,15 +301,15 @@ impl GeneralHost {
         let attempt_state = guard.stored.state.as_ref();
         let prefix = attempt_state.map_or(0, |s| s.history().len());
         let (result, answer, new_state, outcomes) = {
-            let client = build_general_client(
-                &config,
-                &key,
-                &extra_headers,
-                base.as_deref(),
-                self.turn_instructions(&cwd, shell),
-                reasoning,
-                true,
-            )?;
+            let instructions = self.turn_instructions(&cwd, shell, guard.stored.progress_updates());
+            let client =
+                build_general_client(&config, &key, &extra_headers, base.as_deref(), reasoning)?
+                    .with_instruction_sections(
+                        instructions.contract,
+                        instructions.workspace,
+                        instructions.communication,
+                    )
+                    .with_prompt_cache_session(id);
             let attempt_images = if attempt_state.is_some() {
                 guard.stored.prompt_images.clone()
             } else {

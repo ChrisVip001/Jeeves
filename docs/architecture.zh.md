@@ -72,13 +72,15 @@ cargo run --locked -p jeeves-kernel --example minimal
 ### 请求和命令执行
 
 1. [`GeneralHost`](../jeeves/src/workbench/turn.rs) 锁定会话，检查上次工作是否中断，解析模型连接，再按规范化路径锁定工作区。它可以恢复已保存的 `AgentState`，也可以开始新会话。
-2. [指令装配](../jeeves/src/workbench/instructions.rs)合并产品指令与受信任的项目内容。工作约定按会话的 Shell 模式声明权限边界，描述单一决策循环，并要求在关键节点给出简短进展。技能按名称列出简短描述和文件位置，正文按需读取。原生模式还可列出全局技能与 MCP 服务，通过 `bash` 调用 CLI。
+2. [指令装配](../jeeves/src/workbench/instructions.rs)将产品约定和受信任的项目内容组装成有名称、顺序固定的区段。扩展可以追加区段，或按名称原位替换。权限区段说明会话的 Shell 边界。技能按名称列出简短描述和文件位置，正文按需读取。原生模式还可列出全局技能与 MCP 服务，通过 `bash` 调用 CLI。
 3. [`EventModel`](../jeeves/src/workbench/turn.rs) 附加图片并通过[上下文视图](../engine/kernel/src/context.rs)组装请求。窗口充足时保留原始回执。有压力时只缩短较早且能从日志找回的成功输出，保留最近一组、错误、配对与模型状态。若厂商拒绝超长请求且仍能缩短，先用较小视图重试一次。需要模型摘要时沿用已有的历史压缩，保留本轮调用、回执与新增输入。
 4. [模型适配层](../engine/models/src)处理包括 DeepSeek 在内的 Chat Completions、OpenAI Responses 和 Anthropic Messages，保留 DeepSeek 的 `reasoning_content` 等协议回放字段。宿主流式发送文本和推理事件，在重置时撤回临时输出，并[分类记录](../jeeves/src/workbench/usage.rs)重试、压缩、后续建议的消耗以及用量缺失的请求。
 5. [`GeneralEnv`](../jeeves/src/workbench/env.rs) 只提供 `bash`。[宿主](../jeeves/src/workbench/shell.rs)按序执行调用，实时转发输出并分别记录完整日志。模型收到有长度上限的预览。[恢复日志](../jeeves/src/workbench/recovery.rs)先写执行意图，再追加结果。存在未核实影响时暂停后续执行。
 6. [工作台交付](../jeeves/src/workbench/delivery.rs)从结构化回执统计成功、失败和未确认的命令。`completed` 只说明模型给出了回答。[宿主](../jeeves/src/workbench/evidence.rs)在运行用户选择的检查前后核对工作区快照。
 
 [配置](../jeeves/src/workbench/config.rs)统一解析实际模型的窗口参数。[上下文编辑](../jeeves/src/workbench/context.rs)通过内核修改完整交互，由[适配器](../engine/models/src/history.rs)同步原生回放字段。摘要只读取当前模型上下文。[后续建议](../jeeves/src/workbench/suggestions.rs)需要显式开启，按轮次去重，独立计量。
+
+切换进度汇报从下一轮起只替换沟通区段。GPT‑6.2 及更新的 Responses 模型把工作约定和工作区区段放在第一条 `developer` 消息里，把沟通区段放进本轮的 `instructions` 字段，模型看到它时已读过可复用的历史。同一会话使用同一模型时，跨轮沿用缓存键。[OpenAI 提示缓存](https://developers.openai.com/api/docs/guides/prompt-caching)
 
 默认原生模式沿用用户权限与登录搜索路径。macOS 可在新建会话时显式选择隔离 Shell。模型连接和用户主动发起的宿主操作单独管理。详见[安全说明](../SECURITY.zh.md)和 [Harness 计划](planning/harness.zh.md)。
 
