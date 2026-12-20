@@ -1200,11 +1200,6 @@ for line in sys.stdin:
         checks = {"off": not initial["next_question"] and initial["suggestion_turn"] is None}
         suggest("unrelated")
         checks["no_implicit_request"] = len(self.provider.snapshot()) == 1
-        override = {"threshold_tokens": 9000, "reserve_tokens": 1100, "keep_recent_tokens": 500}
-        raw = {"enabled": True, "model_overrides": {"openai-responses/gpt-eval": override}}
-        checks["config"] = configure("compaction", raw)[0] == 200
-        checks["invalid"] = configure("compaction", {"bogus": 1})[0] == 400
-        checks["resolved"] = state().get("effective_compaction") == {"enabled": True, **override}
         checks["opt_in"] = configure("next_question", True)[0] == 200 and state()["suggestion_turn"] is None
         self.run_cli(home, cwd, ["--resume", sid, "-p", "second", "--json"])
         current = state()

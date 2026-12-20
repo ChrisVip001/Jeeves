@@ -1725,15 +1725,7 @@ async fn route(
                     Err(error) => bad(error),
                 });
             }
-            let mut compaction = None;
             let validation = match key {
-                "compaction" => match compaction_setting(&value) {
-                    Ok(setting) => {
-                        compaction = setting;
-                        Ok(())
-                    }
-                    Err(error) => return Some(bad(error)),
-                },
                 "model" => match value.as_str().filter(|value| !value.trim().is_empty()) {
                     Some(_) => Ok(()),
                     None => Err("model must be a nonempty string"),
@@ -1756,7 +1748,6 @@ async fn route(
                     let key = key.to_owned();
                     match host
                         .update_session_config(id, move |config| match key.as_str() {
-                            "compaction" => config.compaction = compaction,
                             "model" => {
                                 if let Some(model) = snapshot.as_str() {
                                     config.model = model.trim().to_owned();

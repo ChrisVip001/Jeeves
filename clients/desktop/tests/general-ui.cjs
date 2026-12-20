@@ -388,13 +388,26 @@ async function check(browser, configured) {
     assert.equal(requests.length, baseline + 1);
     const settings = find("dialog.settings");
     await find("#settings").click();
-    await settings.locator("nav [data-tab=context]").click();
-    const panel = settings.locator(".pane[data-tab=context]");
-    await panel.locator(".switch").click();
-    await panel.locator("input[type=number]").first().fill("9000");
-    await panel.locator(".settings-actions .ink").click();
-    await panel.getByText(/9000 tokens/).waitFor();
+    assert.equal(await settings.locator("nav [data-tab=context]").count(), 0);
+    await settings.locator("nav [data-tab=account]").click();
+    const connection = settings.locator(".model-conn").first();
+    await connection.waitFor();
+    if (await connection.getAttribute("aria-expanded") !== "true") await connection.locator(".what").click();
+    const advanced = settings.getByRole("button", { name: "高级设置", exact: true }).first();
+    await advanced.waitFor();
+    assert.equal(await settings.getByText("思考强度", { exact: true }).count(), 0);
+    await advanced.click();
+    await settings.getByRole("button", { name: "返回模型", exact: true }).waitFor();
+    await settings.getByLabel(/^(Protocol|协议)$/).waitFor({ state: "attached" });
+    for (const label of ["推理强度", "上下文窗口", "Override reasoning_effort", "Override context_window"]) {
+      assert.equal(await settings.getByLabel(label, { exact: true }).count(), 0);
+    }
     await settings.locator("nav [data-tab=defaults]").click();
+    const general = settings.locator(".pane[data-tab=defaults]");
+    for (const label of ["命令与网络", "命令超时", "请求重试", "重连次数", "重连前的静默时长",
+      "累计重试等待上限", "等待网络恢复", "Shell 环境策略"]) {
+      assert.equal(await general.getByText(label, { exact: true }).count(), 0);
+    }
     const toggle = settings.locator(".suggestion-setting .switch");
     await toggle.waitFor();
     assert.equal(await toggle.getAttribute("aria-checked"), "false");
@@ -415,7 +428,17 @@ async function check(browser, configured) {
     await input.press("Tab");
     assert.equal(await input.inputValue(), "检查改动");
     assert.equal(requests.length, baseline + 3, "a reload or accepted draft never submits another request");
-    console.log("PASS saved context threshold, explicit opt-in, cached suggestion and draft-only acceptance");
+    await find("#model").click();
+    const effort = page.getByRole("group", { name: /Reasoning effort|推理强度/ });
+    const alternateEffort = effort.locator('button[aria-pressed="false"]').first();
+    const level = await alternateEffort.textContent();
+    const saved = page.waitForResponse(r => r.url().endsWith("/config") && r.request().method() === "POST");
+    await alternateEffort.click();
+    assert.ok((await saved).ok());
+    await find("#model").click();
+    assert.equal(await effort.locator('button[aria-pressed="true"]').textContent(), level);
+    assert.equal(requests.length, baseline + 3, "changing conversation effort does not submit a model request");
+    console.log("PASS clean settings, conversation-only effort, and cached draft suggestions");
   } catch (error) {
     await shot("failure");
     console.error("Page errors", errors, "Requests", requests.length, (await find("body").innerText()).slice(-520));

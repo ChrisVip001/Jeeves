@@ -176,7 +176,7 @@ For uniform `path:line:text` results, the [preview](../environments/digital/src/
 
 Inspect or edit the current context in the app or with `/context` and `$EDITOR`. The `/compact` command requests a summary and preserves recent groups of calls and receipts. It uses the current model context. Local-only `!!` commands and removed entries stay out of the summary and retained messages.
 
-Automatic summaries under **Settings → Context** default to off. Explicit summaries and recovery after a context rejection remain available. When enabled, `compaction.model_overrides` uses the routed `provider/model` to override `threshold_tokens`, `reserve_tokens` and `keep_recent_tokens`. Headroom is capped at half the window. The default threshold uses the remaining space and a larger value is capped there. An 8,192-token window with 16,384 configured reserve tokens leaves 4,096 for headroom and a 4,096-token automatic trigger.
+Jeeves manages the context window internally. Explicit summaries and recovery after a context rejection remain available.
 
 **Settings → General → Next question** defaults to off. A switch saved automatically by older builds cannot trigger a new request. After opt-in, starting with the next completed reply, an empty composer can request a suggestion in a separate model call. Reloads and restarts reuse the result for that turn. Tab or → fills the draft only. Dismissal hides the result and any usage already incurred remains in the session.
 

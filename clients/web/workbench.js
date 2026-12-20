@@ -5,7 +5,7 @@
     ["preview", "Web preview", "网页预览"], ["tasks", "Activity", "活动"], ["workspaces", "Workspaces", "工作空间"],
     ["usage", "Usage", "用量"], ["trash", "Trash", "废纸篓"],
     ["skills", "Skills", "技能管理"], ["appearance", "Appearance", "外观"],
-    ["health", "About", "关于"], ["compaction", "Context", "上下文"], ["shortcuts", "Shortcuts", "快捷键"]];
+    ["health", "About", "关于"], ["shortcuts", "Shortcuts", "快捷键"]];
   const prefs = recall("jeeves.appearance", { language: "en", font: "system", size: 14, density: "comfortable" });
   // The active language may change after the startup preferences were loaded.
   const tr = (en, zh) => document.documentElement.lang === "zh-CN" ? zh || en : en;
@@ -30,7 +30,7 @@
   const filesAt = new Map();                          // the Files list's folder and options, per conversation
   // pages of the settings window (the workbench draws them there) and the settings tab each is on
   const settingsTab = { workspaces: "workspaces", usage: "usage", trash: "trash",
-    skills: "skills", appearance: "appearance", health: "about", compaction: "context", shortcuts: "shortcuts" };
+    skills: "skills", appearance: "appearance", health: "about", shortcuts: "shortcuts" };
   const button = (text, run, cls = "") => {
     const node = el("button", "btn " + cls, text);
     node.type = "button";
@@ -1226,74 +1226,8 @@
       body.append(text(tr("Restoring brings back the history, attachments and snapshots. Deleting for good does not "
         + "touch the files a conversation changed.", "恢复会带回记录、附件与快照。永久删除不会改动会话改过的文件。")));
     },
-    async compaction(body) {
-      const data = await request("advanced");
-      if (!active(body)) return;
-      const sid = view.session;
-      let defaults = data.values.compaction || {};
-      let scope = sid ? "current" : "defaults";
-      const draw = () => {
-        const current = scope === "current";
-        const saved = current ? view.state.compaction || {} : defaults;
-        let enabled = Boolean(saved.enabled);
-        const threshold = textBox(saved.threshold_tokens ?? "", "number", tr("Auto", "自动"));
-        const reserve = textBox(saved.reserve_tokens ?? 16384, "number");
-        const recent = textBox(saved.keep_recent_tokens ?? 20000, "number");
-        threshold.min = "1";
-        reserve.min = recent.min = "0";
-        threshold.setAttribute("aria-label", tr("Start at (tokens)", "触发阈值（tokens）"));
-        reserve.setAttribute("aria-label", tr("Headroom (tokens)", "预留空间（tokens）"));
-        recent.setAttribute("aria-label", tr("Keep recent (tokens)", "保留最近（tokens）"));
-        const overrides = field(tr("Per-model overrides (JSON)", "按模型覆盖（JSON）"),
-          saved.model_overrides ? JSON.stringify(saved.model_overrides, null, 2) : "", "textarea");
-        overrides.input.placeholder = '{ "openai-responses/model-name": { "threshold_tokens": 150000 } }';
-        const tuning = el("div", "settings-block");
-        const effective = current && view.state.effective_compaction;
-        if (effective?.enabled) tuning.append(text(tr("Saved threshold for this model", "此模型已生效的触发阈值")
-          + " · " + effective.threshold_tokens + " tokens"));
-        tuning.append(el("h3", "", tr("When to summarize", "何时压缩")),
-          card(tr("Start at", "触发阈值"), tr("Tokens in context. Empty: the window, less the headroom",
-            "上下文中的 tokens。留空：窗口减去预留空间"), unit(threshold, "tokens")),
-          card(tr("Headroom", "预留空间"), tr("Kept free for the model's reply", "为模型回复预留"),
-            unit(reserve, "tokens")),
-          card(tr("Keep recent", "保留最近"), tr("The newest messages, kept word for word", "最新消息原样保留"),
-            unit(recent, "tokens")),
-          disclosure(tr("Per-model overrides", "按模型覆盖"), overrides.wrap));
-        tuning.hidden = !enabled;
-        const target = select([["defaults", tr("New conversations", "新会话")],
-          ...(sid ? [["current", tr("This conversation and new ones", "当前会话及新会话")]] : [])], scope,
-        (v) => { scope = v; draw(); });
-        target.setAttribute("aria-label", tr("Apply to", "应用于"));
-        const save = button(tr("Save", "保存"), async () => {
-          const next = { enabled, threshold_tokens: threshold.value.trim() ? Number(threshold.value) : null,
-            reserve_tokens: Number(reserve.value), keep_recent_tokens: Number(recent.value) };
-          if (overrides.input.value.trim()) next.model_overrides = JSON.parse(overrides.input.value);
-          if (current) {
-            const result = await api(`/api/sessions/${sid}/config`, { key: "compaction", value: next });
-            if (view.session === sid) setState(result.state);
-          }
-          await post("advanced", { values: { compaction: next } });
-          defaults = next;
-          if (active(body)) draw();
-          toast(current ? tr("Context settings saved", "上下文设置已保存")
-            : tr("Defaults saved for new conversations", "已保存新会话默认值"));
-        }, "ink");
-        body.replaceChildren(
-          card(tr("Summarize automatically", "自动压缩"), tr("Allow a separate summary request before a turn. "
-            + "Manual summaries and recovery after a context limit remain available.", "允许在回合开始前发起额外的摘要请求。"
-            + "关闭后仍可手动压缩，遇到模型窗口溢出时仍可恢复。"), toggle(enabled, (on) => {
-            enabled = on; tuning.hidden = !on;
-          }, tr("Summarize automatically", "自动压缩"))),
-          ...(sid ? [card(tr("Apply to", "应用于"), "", target)] : []),
-          tuning,
-          actions("", save),
-          text(tr("A summary loses detail and costs tokens of its own. A start above the window, less the headroom, "
-            + "is capped there.", "摘要会丢失细节，并产生额外用量。超过“窗口减预留”的阈值会被截到该值。")));
-      };
-      draw();
-    },
     // Models, as a newcomer meets it: what new conversations will use and whether it works, the connections as
-    // rows that open in place (model from a list, effort from three steps, the key pasted where it is missing),
+    // rows that open in place (model from a list, the key pasted where it is missing),
     // and adding one as two steps: pick a service, then sign in or paste its key. Everything else about a
     // connection (protocol, endpoint, gateway, limits) is under its Advanced settings, the full editor.
     async models(body, sid, options = {}) {
@@ -1693,16 +1627,6 @@
         rows.push(checkCard);
         rows.push(modelsCard);
         if (p.credential?.ready && !connectionChecks.has(p.id)) checkConnection(p.id, sid);
-        // effort in three steps, with the model's own default first
-        const efforts = [["", tr("Default", "默认")], ["low", tr("Low", "低")], ["medium", tr("Medium", "中")],
-          ["high", tr("High", "高")]];
-        const effortNow = p.config.reasoning_effort || "";
-        if (effortNow && !efforts.some(([v]) => v === effortNow)) efforts.push([effortNow, effortNow]);
-        rows.push(sub(tr("Thinking", "思考强度"), tr("How hard the model thinks before it answers.",
-          "模型回答前思考的深度。"), seg(efforts, effortNow, guard(async (v) => {
-          await save(p, { reasoning_effort: v || null });
-          toast(tr("Saved", "已保存"));
-        }))));
         const more = el("div", "card conn-sub conn-links");
         const advanced = button(tr("Advanced settings", "高级设置"), () => {
           modelsView.advanced = p.id; panels.models(body, sid, options);
@@ -1928,46 +1852,6 @@
       };
       draw();
     },
-    // how commands and requests behave, whatever the model: folded at the foot of General
-    async limits(body) {
-      const data = await request("advanced");
-      if (!active(body)) return;
-      const values = data.values, nodes = {};
-      const defaults = { request_max_retries: 4, stream_max_retries: 5, stream_idle_timeout_ms: 300000 };
-      const number = (key, title, detail, word = "") => {
-        const node = textBox(values[key] ?? defaults[key] ?? "", "number", "");
-        node.setAttribute("aria-label", title);
-        nodes[key] = node;
-        return card(title, detail, word ? unit(node, word) : node);
-      };
-      let network = values.unbounded_connection_retries ?? true;
-      const policy = field(tr("Shell environment policy", "Shell 环境策略"), values.shell_environment_policy
-        ? JSON.stringify(values.shell_environment_policy, null, 2) : "", "textarea");
-      policy.input.setAttribute("aria-label", tr("Shell environment policy", "Shell 环境策略"));
-      policy.wrap.querySelector("span").append(el("small", "", tr("Which variables commands see (JSON)",
-        "命令可以读取哪些环境变量（JSON）")));
-      const save = button(tr("Save", "保存"), async () => {
-        const next = { unbounded_connection_retries: network };
-        for (const [key, node] of Object.entries(nodes)) next[key] = node.value.trim() ? Number(node.value) : null;
-        const typed = policy.input.value.trim();
-        try { next.shell_environment_policy = typed ? JSON.parse(typed) : null; }
-        catch { throw new Error(tr("The shell environment policy must be JSON.", "Shell 环境策略必须是 JSON。")); }
-        await post("advanced", { values: next });
-        toast(tr("Saved for new conversations", "已保存，新会话生效"));
-      }, "ink");
-      body.replaceChildren(disclosure(tr("Commands and network", "命令与网络"),
-        number("bash_timeout_s", tr("Command timeout", "命令超时"), tr("How long one shell command may run",
-          "单条 shell 命令的最长运行时间"), "s"),
-        number("request_max_retries", tr("Request retries", "请求重试"), tr("When a request fails", "请求失败时")),
-        number("stream_max_retries", tr("Reconnects", "重连次数"), tr("When a reply's stream breaks", "回复流中断时")),
-        number("stream_idle_timeout_ms", tr("Silence before reconnecting", "重连前的静默时长"), "", "ms"),
-        number("retry_budget_s", tr("Retry wait budget", "累计重试等待上限"), tr("Optional; excludes request time",
-          "可选；不含请求本身的耗时"), "s"),
-        card(tr("Wait for the network", "等待网络恢复"), tr("Keep retrying while the connection is down",
-          "断网时持续重试"), toggle(network, (on) => { network = on; }, tr("Wait for the network", "等待网络恢复"))),
-        policy.wrap,
-        actions(tr("New conversations use these.", "新会话使用这些设置。"), save)));
-    },
     async connections(body, sid, options = {}) {
       let data = await request("connections");
       if (!active(body)) return;
@@ -2109,8 +1993,7 @@
       const data = await request("advanced");
       if (!active(body)) return;
       const profile = options.connection;
-      const values = profile ? { ...profile.config,
-        reasoning_effort: profile.config.reasoning_effort ?? profile.config.reasoning } : data.values;
+      const values = profile?.config || data.values;
       const profileName = textBox(profile?.name || "", "text", tr("e.g. Work gateway", "例如：工作网关"));
       profileName.setAttribute("aria-label", "Connection name");
       let makeDefault = false, removeKey = false;
@@ -2125,12 +2008,9 @@
       values.auth || "auto");
       authentication.setAttribute("aria-label", "Authentication");
       const fields = {};
-      const numbers = new Set(["bash_timeout_s", "retry_budget_s", "request_max_retries", "stream_max_retries",
-        "stream_idle_timeout_ms", "context_window", "max_output_tokens"]);
-      const defaults = { request_max_retries: 4, stream_max_retries: 5, stream_idle_timeout_ms: 300000 };
-      let network = values.unbounded_connection_retries ?? true;
+      const numbers = new Set(["max_output_tokens"]);
       const entry = (key, title, detail, placeholder = "", word = "") => {
-        const node = textBox(values[key] ?? defaults[key] ?? "", numbers.has(key) ? "number" : "text", placeholder);
+        const node = textBox(values[key] ?? "", numbers.has(key) ? "number" : "text", placeholder);
         node.setAttribute("aria-label", title);
         fields[key] = node;
         return card(title, detail, word ? unit(node, word) : node);
@@ -2163,9 +2043,6 @@
       provider.addEventListener("change", () => {
         fields.model.placeholder = data.defaults?.models?.[provider.value] || "";
       });
-      const effort = entry("reasoning_effort", tr("Reasoning effort", "推理强度"),
-        tr("A level your model supports, such as low, medium or high.",
-          "填写模型支持的级别，例如 low、medium 或 high。"), data.defaults?.reasoning_effort || "high");
       const tierSelect = (value, inherited = false) => {
         const choices = [["", inherited ? tr("Inherit connection", "继承连接设置")
           : tr("Unspecified (server default)", "未指定（跟随服务端）")],
@@ -2181,9 +2058,9 @@
       tier.setAttribute("aria-label", tr("Processing tier", "处理档位"));
       fields.service_tier = tier;
       const tierCard = card(tr("Processing tier", "处理档位"), tr(
-        "Unspecified sends no tier. Model and effort stay unchanged. Availability and pricing depend on the service; "
+        "Unspecified sends no tier. Availability and pricing depend on the service; "
           + "Priority/Fast can cost more. ChatGPT plan support is not confirmed. Applies to new conversations only.",
-        "未指定时不发送档位，不改变模型和推理强度。支持情况和计费由服务决定，优先处理可能费用更高；"
+        "未指定时不发送档位。支持情况和计费由服务决定，优先处理可能费用更高；"
           + "ChatGPT 订阅支持情况尚未确认。保存后仅影响新会话。"), tier);
       const tierRows = [tierCard];
       const showTiers = () => {
@@ -2217,9 +2094,6 @@
         "保存时生效。不会删除环境变量；使用同一密钥变量的其他连接也会受影响。"),
       toggle(false, (on) => { removeKey = on; forgetChoices(); }, tr("Remove saved key", "移除已保存的密钥"))));
       const budgets = [
-        entry("context_window", tr("Context window", "上下文窗口"), tr(
-          "Tokens available for context. Your entry overrides the connection's catalog defaults.",
-          "上下文可用 Token 数；手动填写可覆盖目录建议值。"), "", "tokens"),
         entry("max_output_tokens", tr("Output token limit", "输出 Token 上限"), tr(
           "Maximum tokens per reply. ChatGPT sign-in ignores this setting.",
           "每次回复的 Token 上限；ChatGPT 登录模式不使用此项。"), "", "tokens"),
@@ -2230,7 +2104,7 @@
       const removedModelLimits = new Set();
       const metadata = new Map();
       let limitsRevision = 0, limitsTimer;
-      for (const name of ["context_window", "max_output_tokens"]) {
+      for (const name of ["max_output_tokens"]) {
         if (fields[name].value) manualLimits.add(name);
         fields[name].addEventListener("input", () => {
           manualLimits.add(name);
@@ -2253,7 +2127,7 @@
         if (!active(body) || revision !== limitsRevision || fields.model.value.trim() !== id) return;
         const saved = modelRows.find((row) => row.box.isConnected && row.id.value.trim() === id)?.inputs || {};
         let found = false, filled = false;
-        for (const name of ["context_window", "max_output_tokens"]) {
+        for (const name of ["max_output_tokens"]) {
           // An empty explicit model override inherits the connection; do not silently pin a catalog value.
           const suggested = saved[name] ? saved[name].value : (!removedModelLimits.has(id) && info?.[name]);
           found ||= Boolean(suggested);
@@ -2309,10 +2183,8 @@
         const idField = field(tr("Model ID", "模型 ID"), id);
         idField.input.setAttribute("aria-label", "Override model ID");
         const inputs = {};
-        for (const [key, title] of [["reasoning_effort", tr("Reasoning effort", "推理强度")],
-          ["context_window", tr("Context window", "上下文窗口")],
-          ["max_output_tokens", tr("Output token limit", "输出 Token 上限")]]) {
-          const f = field(title, values[key] ?? "", key === "reasoning_effort" ? "text" : "number");
+        for (const [key, title] of [["max_output_tokens", tr("Output token limit", "输出 Token 上限")]]) {
+          const f = field(title, values[key] ?? "", "number");
           f.input.setAttribute("aria-label", `Override ${key}`);
           inputs[key] = f.input;
           f.input.addEventListener("input", () => {
@@ -2410,22 +2282,24 @@
         const next = { provider: provider.value, auth: authentication.value };
         // Preserve advanced image budgets that have no dedicated form field.
         if (values.image_max_bytes) next.image_max_bytes = values.image_max_bytes;
-        if (!modelOnly) next.unbounded_connection_retries = network;
         const overrides = Object.create(null);
         for (const entry of modelRows.filter((r) => r.box.isConnected)) {
           const id = entry.id.value.trim();
           if (!id || Object.hasOwn(overrides, id)) throw new Error(tr(
             "Each override needs a unique model ID.", "每项覆盖需要填写不重复的模型 ID。"));
           overrides[id] = {};
-          const bytes = values.model_options?.[id]?.image_max_bytes;
-          if (bytes) overrides[id].image_max_bytes = bytes;
+          // Saving visible options also preserves runtime-only overrides on this model.
+          const previous = values.model_options?.[id] || {};
+          for (const key of ["image_max_bytes", "context_window", "reasoning_effort"]) {
+            if (previous[key] != null) overrides[id][key] = previous[key];
+          }
           for (const [key, input] of Object.entries(entry.inputs)) {
             const value = input.value.trim();
             if (!value || (key === "service_tier" && provider.value !== "openai-responses")) continue;
             if (key === "request_extra") {
               try { overrides[id][key] = JSON.parse(value); }
               catch { throw new Error(tr("Extra parameters must be valid JSON.", "额外参数必须是有效 JSON。")); }
-            } else overrides[id][key] = ["reasoning_effort", "service_tier"].includes(key) ? value : Number(value);
+            } else overrides[id][key] = key === "service_tier" ? value : Number(value);
           }
         }
         for (const [name, node] of Object.entries(fields)) {
@@ -2442,7 +2316,7 @@
               if (!Object.keys(overrides[selectedModel]).length) delete overrides[selectedModel];
             }
             next[name] = null;
-          } else if (["gateway", "request_extra", "shell_environment_policy"].includes(name) && typed) {
+          } else if (["gateway", "request_extra"].includes(name) && typed) {
             try {
               next[name] = JSON.parse(typed);
               if (!next[name] || Array.isArray(next[name]) || typeof next[name] !== "object") throw new Error();
@@ -2516,7 +2390,7 @@
       showKey();
       if (modelOnly) {
         body.replaceChildren(...identity, ...(checkCard ? [checkCard] : []), model, ...budgets, limitNote,
-          effort, tierCard, keyCard, ...forNew, signInHint,
+          tierCard, keyCard, ...forNew, signInHint,
           disclosure(tr("Endpoint and authentication", "接口与认证"), ...connection, ...requestFields),
           disclosure(tr("Per-model overrides", "单模型覆盖"), modelOptions),
           actions("", ...(options.footer || []), save));

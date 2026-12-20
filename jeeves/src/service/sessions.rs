@@ -187,8 +187,6 @@ pub(super) async fn ui_state(host: &GeneralHost, id: &str) -> Result<Value, Stri
         "model": config.model,
         "reasoning_effort": config.reasoning,
         "efforts": ["low", "medium", "high"],
-        "compaction": config.compaction,
-        "effective_compaction": config.effective_compaction(),
         "progress_updates": settings.progress_updates,
         "next_question": extras["next_question"].as_bool().unwrap_or(false),
         "suggestion_turn": extras["suggestion_turn"],

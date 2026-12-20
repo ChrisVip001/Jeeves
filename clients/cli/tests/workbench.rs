@@ -1400,50 +1400,32 @@ fn general_headless_tools_sessions_and_web() {
     );
     assert_eq!(status, 200, "{advanced}");
     assert!(advanced.contains("high"), "{advanced}");
-    let (status, compaction_adv) = http(
+    let (status, retired_compaction) = http(
         port,
         "POST",
         "/api/workbench/advanced",
-        Some(
-            &json!({
-                "values": {
-                    "compaction": {
-                        "enabled": true,
-                        "threshold_tokens": 100000,
-                        "reserve_tokens": 16384,
-                        "keep_recent_tokens": 50000,
-                        "model_overrides": {
-                            "openai-responses/gpt-6.2-sol": {
-                                "threshold_tokens": 5,
-                                "reserve_tokens": 1000,
-                                "keep_recent_tokens": 10
-                            }
-                        }
-                    }
-                }
-            })
-            .to_string(),
-        ),
+        Some(&json!({"values": {"compaction": {"enabled": true}}}).to_string()),
     );
-    assert_eq!(status, 200, "{compaction_adv}");
-    assert!(
-        compaction_adv.contains("keep_recent_tokens") && compaction_adv.contains("model_overrides"),
-        "{compaction_adv}"
-    );
-    let (status, bad_compaction) = http(
-        port,
-        "POST",
-        "/api/workbench/advanced",
-        Some(&json!({"values": {"compaction": {"bogus": 1}}}).to_string()),
-    );
-    assert_eq!(status, 400, "{bad_compaction}");
-    let (status, _) = http(
-        port,
-        "POST",
-        "/api/workbench/advanced",
-        Some(&json!({"values": {"compaction": null}}).to_string()),
-    );
-    assert_eq!(status, 200);
+    assert_eq!(status, 400, "{retired_compaction}");
+    assert!(retired_compaction.contains("Unknown advanced setting"));
+    for key in [
+        "bash_timeout_s",
+        "retry_budget_s",
+        "shell_environment_policy",
+        "request_max_retries",
+        "stream_max_retries",
+        "unbounded_connection_retries",
+        "stream_idle_timeout_ms",
+    ] {
+        let (status, response) = http(
+            port,
+            "POST",
+            "/api/workbench/advanced",
+            Some(&json!({"values": {(key): null}}).to_string()),
+        );
+        assert_eq!(status, 400, "{response}");
+        assert!(response.contains(key), "{response}");
+    }
     let (status, bad_advanced) = http(
         port,
         "POST",

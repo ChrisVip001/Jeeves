@@ -5630,7 +5630,7 @@ const showContext = guard(async () => {
 
 // ---- settings -----------------------------------------------------------------------------------------------------
 const TABS = [["defaults", "General"], ["appearance", "Appearance"], ["shortcuts", "Shortcuts"],
-              ["account", "Models"], ["context", "Context"], ["mcp", "MCP servers"], ["skills", "Skills"],
+              ["account", "Models"], ["mcp", "MCP servers"], ["skills", "Skills"],
               ["usage", "Usage"], ["workspaces", "Workspaces"], ["trash", "Trash"], ["about", "About"]];
 const SETTINGS_GROUPS = { mcp: "Tools", usage: "Data", about: "Jeeves" };
 // what each page is for, under its title: one line, in the person's terms
@@ -5639,7 +5639,6 @@ const SETTINGS_HEADS = {
   appearance: ["Appearance", "Theme, type and spacing. The theme follows you to every window."],
   shortcuts: ["Shortcuts", "Keys for what you do most. Choose one and press the new keys."],
   account: ["Models", "The model new conversations use, and how Jeeves reaches it. Open conversations keep theirs."],
-  context: ["Context", "What happens when a long conversation outgrows the model's context window."],
   mcp: ["MCP servers", "Tools from MCP servers. The model reaches them from bash with jeeves mcp."],
   skills: ["Skills", "Instructions you keep for particular kinds of task, read by the model when one matches."],
   usage: ["Usage", "What your conversations cost, estimated from the tokens they used."],
@@ -5648,7 +5647,7 @@ const SETTINGS_HEADS = {
   about: ["About", ""],
 };
 // the pages the workbench draws (its panels), in the one settings window rather than in a second one of their own
-const WORKBENCH_TABS = { context: "compaction", appearance: "appearance", shortcuts: "shortcuts",
+const WORKBENCH_TABS = { appearance: "appearance", shortcuts: "shortcuts",
   usage: "usage", workspaces: "workspaces", trash: "trash" };
 
 // an option with a glyph shows only the glyph; its words stay in the button, for a screen reader and a tooltip
@@ -5921,9 +5920,6 @@ async function openSettings(tab = null, adding = null) {
             else draw();
           }, "Notify when a reply is ready")));
         if (notifyNote) pane.append(el("p", "lede warn", notifyNote));
-        const limits = el("div", "settings-more");
-        pane.append(limits);
-        window.jeevesWorkbench?.render("limits", limits);
       },
       mcp() {
         pane.append(el("h3", "", "Servers"));
