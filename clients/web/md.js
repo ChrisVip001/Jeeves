@@ -823,9 +823,13 @@ function inline(source) {
     if (/^https?:\/\//i.test(href)) return link(href, text);
     if (/^(?:[a-z][a-z0-9+.-]*:|[?#]|\/\/|\\)/i.test(href)
         && !/^file:\/\//i.test(href) && !/^[a-z]:[/\\]/i.test(href)) return whole;
-    return hold(`<span class="file-link"><button type="button" class="file-open" data-file="${href}"`
-      + ` title="Preview ${href}">${fileIcon(href)}${text}</button>`
-      + `<button type="button" class="file-more" data-file="${href}"`
+    // Markdown section fragments belong to the preview, not to the filesystem path or file actions.
+    const section = /^([^#]+\.(?:md|markdown))#(.*)$/i.exec(href);
+    const path = section ? section[1] : href;
+    const fragment = section ? ` data-fragment="${section[2]}"` : "";
+    return hold(`<span class="file-link"><button type="button" class="file-open" data-file="${path}"${fragment}`
+      + ` title="Preview ${href}">${fileIcon(path)}${text}</button>`
+      + `<button type="button" class="file-more" data-file="${path}"${fragment}`
       + ` aria-label="File actions: ${href}" title="File actions" aria-haspopup="menu">⋯</button></span>`);
   }).replace(/&lt;(https?:\/\/(?:(?!&(?:lt|gt);)[^\s\u0000-\u0003])+)&gt;/gi, (_, href) => link(href, href));
   s = bareWebLinks(s, link)

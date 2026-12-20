@@ -21,7 +21,10 @@ const model = http.createServer(async (req, res) => {
   if (holdReply) await holdReply;
   const text = !requests.at(-1).tools?.length ? '["检查改动"]'
     : command ? "我会更新状态文件并读回内容。" : "已完成本轮操作。" +
-    (requests.length === 2 ? "\n\n$x=1" + "+1".repeat(80) + "$" : "");
+    (requests.length === 2 ? "\n\n$x=1" + "+1".repeat(80) + "$" : "") +
+    (requests.length === 11 ? "\n\n[中文标题](report.md#macos-隔离-shell) · "
+      + "[重复标题](report.md#macos-%E9%9A%94%E7%A6%BB-shell-1) · "
+      + "[不存在的章节](report.md#missing) · [工作区外](../external.md#heading)" : "");
   const output = [{ type: "message", role: "assistant", content: [{ type: "output_text", text }] }];
   if (command) {
     output.push({ type: "function_call", call_id: "call_" + requests.length, name: "bash",
@@ -315,10 +318,12 @@ async function check(browser, configured) {
     const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
     fs.writeFileSync(path.join(cwd, "sample"), Buffer.from(pixel, "base64"));
     fs.writeFileSync(path.join(dir, "external.md"), "outside workspace");
-    command = "printf 'name,value\\n\"Jeeves, General\",42\\n' > totals.csv; printf '# Findings\\n' > report.md; "
+    const body = "\nText between headings.\n".repeat(40);
+    const report = "# Findings\n" + body + "\n## macOS **隔离** Shell\n" + body + "\n## macOS 隔离 Shell\n" + body;
+    command = "printf 'name,value\\n\"Jeeves, General\",42\\n' > totals.csv; printf '%s' '" + report + "' > report.md; "
       + "cp sample plot.png; ln -s ../external.md linked.md";
     await send("输出表格、图和报告");
-    await page.waitForFunction(() => document.querySelector(".turn-result .files")?.textContent.includes("+4"));
+    await result.locator(".files").filter({ hasText: "4 个文件有改动" }).waitFor();
     const preview = async name => {
       await result.locator(".files").click();
       await find('.d-file[data-path="' + name + '"] .preview-change').click();
@@ -341,6 +346,26 @@ async function check(browser, configured) {
     await find("#drawer-close").click();
     assert.equal(requests.length, 11);
     console.log("PASS independent checks, CSV, image, Markdown, and refusal of an external symlink");
+    const sectionLink = label => page.getByRole("button", { name: label, exact: true });
+    const sectionInView = index => page.waitForFunction(i => {
+      const panel = document.querySelector(".file-preview:not([hidden])");
+      const heading = panel?.querySelectorAll(".preview-markdown h2")[i];
+      if (!heading) return false;
+      const top = heading.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+      return panel.scrollTop > 0 && top >= 0 && top < 32;
+    }, index);
+    await sectionLink("中文标题").click();
+    await sectionInView(0);
+    await sectionLink("重复标题").click();
+    await sectionInView(1);
+    assert.equal(await page.getByRole("tab", { name: "report.md", exact: true }).count(), 1);
+    await sectionLink("不存在的章节").click();
+    assert.equal(await find(".file-preview:not([hidden])").evaluate(panel => panel.scrollTop), 0);
+    await find("#drawer-close").click();
+    await sectionLink("工作区外").click();
+    assert.equal(await find(".preview-error").innerText(), "That path is outside this working folder.");
+    await find("#drawer-close").click();
+    console.log("PASS section links, encoded and duplicate headings, missing sections and workspace boundary");
     command = "sleep 15";
     await send("从第二个标签页停止");
     await find(".turn.live [data-kind=tool]").waitFor({ state: "attached" });

@@ -151,6 +151,8 @@ Jeeves allows a single writer per session and canonical workspace during a turn.
 
 Git is required for workspace diff and undo. Snapshots skip nested repositories, generated folders such as `node_modules` and `.venv`, some caches and files over 1 MiB. Keep independent backups. In the terminal, `/undo` restores files and `/rewind` rolls back the latest user turn including its workspace snapshot.
 
+The app previews local files only inside the session workspace. Markdown links such as `guide.md#installation` open the file and scroll to the heading; if no heading matches, the preview opens at the top.
+
 ### Data and cleanup
 
 The following paths are relative to `$JEEVES_HOME/general/`. Keep this directory private. Stop writers before backing up durable JSON files and keep their sibling `.lock` files together.

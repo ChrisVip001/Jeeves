@@ -1318,7 +1318,7 @@ async function fileAction(sid, path, action) {
   catch (err) { toast(err.message); }
 }
 
-async function fileMenu(anchor, sid, path, extra = []) {
+async function fileMenu(anchor, sid, path, extra = [], fragment = "") {
   try {
     const info = await api(`/api/sessions/${sid}/file-info?path=${encodeURIComponent(path)}`);
     if (view.session !== sid || !anchor.isConnected) return;
@@ -1326,7 +1326,7 @@ async function fileMenu(anchor, sid, path, extra = []) {
       info.name,
       [isImagePath(info.name) || anchor.matches("img.md-img") ? "Preview image" : "Preview in sidebar", () => {
         if (anchor.matches("img.md-img")) viewPicture({ target: anchor });
-        else previewFile(sid, path);
+        else previewFile(sid, path, fragment);
       }],
       ...(info.can_browse ? [["Open in browser", () => fileAction(sid, path, "browser")]] : []),
       ...(info.can_edit ? [["Open in editor", () => fileAction(sid, path, "editor")]] : []),
@@ -1347,9 +1347,11 @@ function fileClick(event) {
   event.preventDefault();
   if (!view.session) { toast("Open a session to use this file."); return; }
   const sid = view.session, path = target.dataset.file || target.dataset.path;
-  if (event.type === "contextmenu" || target.classList.contains("file-more")) void fileMenu(target, sid, path);
-  else if (target.matches("img.md-img")) viewPicture({ target });
-  else previewFile(sid, path);
+  const fragment = target.dataset.fragment || "";
+  if (event.type === "contextmenu" || target.classList.contains("file-more")) {
+    void fileMenu(target, sid, path, [], fragment);
+  } else if (target.matches("img.md-img")) viewPicture({ target });
+  else previewFile(sid, path, fragment);
 }
 
 // Every image entry point shares the same fitted, zoomable viewer; documents keep their side-panel tabs.
@@ -2305,7 +2307,7 @@ function previewIcon(name, label, action) {
   button.addEventListener("click", action);
   return button;
 }
-function previewFile(sid, path) {
+function previewFile(sid, path, fragment = "") {
   if (sid !== view.session) return;
   if (isImagePath(path)) {
     void showPicture(authURL(`/api/sessions/${sid}/image?path=${encodeURIComponent(path)}`), baseName(path), path);
@@ -2318,8 +2320,16 @@ function previewFile(sid, path) {
     fileTabs.push(tab);
     if (fileTabs.length > 12) fileTabs.shift().panel?.remove();
   }
-  if (activeFile === tab && view.drawer === "files" && tab.panel?.isConnected && !tab.loading) return;
+  if (!fragment && activeFile === tab && view.drawer === "files" && tab.panel?.isConnected && !tab.loading) return;
   if (view.drawer === "files") savePreviewScroll();
+  if (fragment) {
+    tab.fragment = fragment;
+    if (tab.source && tab.data?.kind === "text" && /\.(md|markdown)$/i.test(tab.data.name)) {
+      tab.source = false;
+      tab.panel?.remove();
+      tab.panel = null;
+    }
+  }
   activeFile = tab;
   drawFilePreview();
   if (tab.data || tab.error || tab.requested) return;
@@ -2331,6 +2341,19 @@ function previewFile(sid, path) {
     tab.loading = false;
     if (view.session === sid && view.drawer === "files" && activeFile === tab) drawFilePreview();
   });
+}
+function markdownSection(panel, fragment) {
+  try { fragment = decodeURIComponent(fragment); } catch { return; }
+  const used = new Set();
+  for (const heading of panel.querySelectorAll(".preview-markdown :is(h1,h2,h3,h4,h5,h6)")) {
+    const label = heading.cloneNode(true);
+    label.querySelectorAll(".file-more").forEach(button => button.remove());
+    const base = label.textContent.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}_ -]/gu, "").replaceAll(" ", "-");
+    let slug = base;
+    for (let i = 1; used.has(slug); i++) slug = `${base}-${i}`;
+    if (slug === fragment) return heading;
+    used.add(slug);
+  }
 }
 function drawFilePreview() {
   const tab = activeFile;
@@ -2515,6 +2538,16 @@ function drawFilePreview() {
   }
   openDrawer("files", "File preview", [tabs], [toolbar, host]);
   tab.panel.scrollTop = tab.scroll;
+  if (tab.fragment && !tab.loading) {
+    if (tab.panel.querySelector(".preview-markdown")) {
+      const heading = markdownSection(tab.panel, tab.fragment);
+      tab.panel.scrollTop = heading
+        ? tab.panel.scrollTop + heading.getBoundingClientRect().top - tab.panel.getBoundingClientRect().top - 16
+        : 0;
+      tab.scroll = tab.panel.scrollTop;
+    }
+    delete tab.fragment;
+  }
   $("drawer-body").dataset.previewKey = previewKey;
   const selectedTab = tabs.querySelector('[aria-selected="true"]');
   if (focusTabs) selectedTab?.focus({ preventScroll: true });
