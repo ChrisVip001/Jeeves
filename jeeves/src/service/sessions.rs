@@ -149,14 +149,17 @@ fn ui_scope(config: &crate::GeneralConfig) -> String {
 }
 
 pub(super) async fn ui_state(host: &GeneralHost, id: &str) -> Result<Value, String> {
-    let view = host.session(id).await?;
-    let config = host
-        .session_config(id)
-        .await
-        .unwrap_or_else(|_| host.config());
-    let extras = host.session_extras(id).await.unwrap_or_else(|_| json!({}));
+    let (view, config, extras) = host.session_snapshot(id).await?;
+    Ok(ui_state_from_snapshot(host, &view, &config, &extras))
+}
+
+pub(super) fn ui_state_from_snapshot(
+    host: &GeneralHost,
+    view: &GeneralSessionView,
+    config: &crate::GeneralConfig,
+    extras: &Value,
+) -> Value {
     let meta = &view.meta;
-    let busy = host.is_busy(id);
     let project = session_project_path(meta);
     let project = if project.trim().is_empty() {
         Value::Null
@@ -169,12 +172,12 @@ pub(super) async fn ui_state(host: &GeneralHost, id: &str) -> Result<Value, Stri
     } else {
         String::new()
     };
-    Ok(json!({
+    json!({
         "id": meta.id,
         "title": meta.title,
         "cwd": meta.cwd,
         "shell": meta.shell,
-        "busy": busy,
+        "busy": extras["busy"],
         "project": project,
         "stopping": false,
         "retry": null,
@@ -190,11 +193,11 @@ pub(super) async fn ui_state(host: &GeneralHost, id: &str) -> Result<Value, Stri
         "next_question": extras["next_question"].as_bool().unwrap_or(false),
         "suggestion_turn": extras["suggestion_turn"],
         "provider": config.provider.as_str(),
-        "models_scope": ui_scope(&config),
+        "models_scope": ui_scope(config),
         "connection": "current",
-        "needs_reauthorization": credential_overview(host, &config)["needs_reauthorization"],
-        "account": service_label(&config),
-        "service": service_label(&config),
+        "needs_reauthorization": credential_overview(host, config)["needs_reauthorization"],
+        "account": service_label(config),
+        "service": service_label(config),
         "context_tokens": context_tokens,
         "context_window": config.context_window,
         "context_share": null,
@@ -205,10 +208,10 @@ pub(super) async fn ui_state(host: &GeneralHost, id: &str) -> Result<Value, Stri
         "commands": 0,
         "items": view.transcript.len(),
         "undo_off": false,
-        "queued": host.pending_messages(id),
-        "queued_messages": ui_queue(host, id),
+        "queued": extras["pending"],
+        "queued_messages": ui_queue(host, &meta.id),
         "pending": {},
-    }))
+    })
 }
 
 // Queue updates cannot wait for the session lock held by the running turn.

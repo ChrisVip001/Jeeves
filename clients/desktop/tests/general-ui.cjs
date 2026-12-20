@@ -363,7 +363,8 @@ async function check(browser, configured) {
     assert.equal(await find(".file-preview:not([hidden])").evaluate(panel => panel.scrollTop), 0);
     await find("#drawer-close").click();
     await sectionLink("工作区外").click();
-    assert.equal(await find(".preview-error").innerText(), "That path is outside this working folder.");
+    assert.equal(await find(".file-preview:not([hidden]) .preview-error").innerText(),
+      "That path is outside this working folder.");
     await find("#drawer-close").click();
     console.log("PASS section links, encoded and duplicate headings, missing sections and workspace boundary");
     command = "sleep 15";
@@ -372,14 +373,47 @@ async function check(browser, configured) {
     const other = await context.newPage();
     other.setDefaultTimeout(7000);
     try {
-      await other.goto(page.url());
-      await other.locator(".loading-stop").click();
-      await idle();
+      await other.bringToFront();
+      const runningUrl = page.url();
+      await other.goto(runningUrl);
+      const liveUser = other.locator("#log .you").filter({ hasText: "从第二个标签页停止" });
+      const liveCommand = other.locator(".turn.live [data-kind=tool]").filter({ hasText: "sleep 15" });
+      await liveUser.waitFor();
+      await liveCommand.waitFor({ state: "attached" });
+      assert.equal(await liveUser.count(), 1);
+      await other.locator("#app.noside").waitFor();
+      await other.mouse.move(3, 250);
+      await other.locator("#app.nav #pin-side").click();
+      await other.locator("#new").click();
+      await other.locator(".welcome-scope").waitFor();
+      await other.locator("#sessions .row.busy").click();
+      await other.waitForURL(runningUrl);
+      await liveUser.waitFor();
+      await liveCommand.waitFor({ state: "attached" });
+      const posts = [];
+      other.on("request", r => {
+        if (r.method() === "POST") posts.push(new URL(r.url()).pathname);
+      });
+      const beforeStop = await other.evaluate(() => ({ session: view.session, busy: view.state?.busy,
+        stopping: view.state?.stopping, inert: document.querySelector("main").inert }));
+      const stopped = other.waitForResponse(r => r.request().method() === "POST"
+        && new URL(r.url()).pathname === `/api/sessions/${new URL(runningUrl).hash.slice(1)}/interrupt`);
+      await other.locator("#stop").click();
+      try {
+        assert.equal((await (await stopped).json()).ok, true);
+      } catch (error) {
+        console.error("Stop diagnostics", beforeStop, posts);
+        throw error;
+      }
       await other.locator("#log .receipt .again").waitFor();
-      assert.equal(await other.locator("#log .receipt .again button").count(), 3);
+      await idle();
+      const recovery = other.locator("#log .receipt .again");
+      for (const label of ["查看命令", "核对改动", "修改后继续", "重发原请求"]) {
+        await recovery.getByRole("button", { name: label, exact: true }).waitFor();
+      }
       assert.equal(requests.length, 12);
     } finally { await other.close(); }
-    console.log("PASS stop from a newly opened tab while the active turn owns the history");
+    console.log("PASS open, leave, reselect and stop a conversation during an active turn");
     if (process.platform === "darwin" && fs.existsSync("/usr/bin/sandbox-exec")) {
       await find("#new").click();
       await find(".shell-option input").check();
@@ -530,8 +564,12 @@ async function check(browser, configured) {
       const sent = await trashApi(`/api/sessions/${id}/message`, "POST", { text });
       assert.equal(sent.status, 200);
       await requested;
-      const stored = await trashApi(`/api/sessions/${id}`, "GET");
-      assert.equal(stored.status, 200);
+      await page.waitForFunction(async ({id, text}) => {
+        const response = await fetch(`/api/sessions/${id}`, { headers: window.jeevesAuthHeaders() });
+        if (!response.ok) return false;
+        const { state, history } = await response.json();
+        return !state.busy && history.some(item => item.type === "user" && item.text === text);
+      }, {id, text});
       const body = requests.find(r => r.tools?.length && JSON.stringify(r.input).includes(text));
       assert.ok(body?.instructions.includes(instruction), `Missing instruction for ${text}`);
       assert.match(body.instructions, /^<communication>\n.*\n.*\n<\/communication>$/);

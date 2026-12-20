@@ -138,6 +138,8 @@ type EventReceiver = tokio::sync::broadcast::Receiver<EventItem>;
 struct EventRing {
     next_seq: u64,
     events: VecDeque<(u64, Value)>,
+    latest_turn: Option<EventItem>,
+    replaced_history_at: u64,
 }
 
 #[derive(Default)]
@@ -156,6 +158,13 @@ impl EventHub {
             map.insert("seq".to_owned(), json!(seq));
             map.insert("session".to_owned(), json!(session));
         }
+        if value["type"] == "user" && value["n"].is_u64() {
+            ring.latest_turn = Some((seq, value.clone()));
+        } else if value["type"] == "history" {
+            // A rewind can reuse turn numbers. Only replay starts after the replacement.
+            ring.replaced_history_at = seq;
+            ring.latest_turn = None;
+        }
         ring.events.push_back((seq, value.clone()));
         while ring.events.len() > 1000 {
             ring.events.pop_front();
@@ -166,19 +175,51 @@ impl EventHub {
         seq
     }
 
-    fn subscribe(&mut self, session: &str) -> (Vec<EventItem>, EventReceiver) {
+    fn history_cursor(&self, session: &str, next_turn: u64) -> u64 {
+        let Some(ring) = self.rings.get(session) else {
+            return 0;
+        };
+        ring.latest_turn
+            .iter()
+            .chain(&ring.events)
+            .filter(|(seq, value)| {
+                *seq > ring.replaced_history_at
+                    && value["type"] == "user"
+                    && value["n"].as_u64().is_some_and(|n| n >= next_turn)
+            })
+            .map(|(seq, _)| seq - 1)
+            .min()
+            .unwrap_or(ring.next_seq)
+    }
+
+    fn subscribe(
+        &mut self,
+        session: &str,
+        after: Option<u64>,
+    ) -> (u64, bool, Vec<EventItem>, EventReceiver) {
         let sender = self
             .senders
             .entry(session.to_owned())
             .or_insert_with(|| tokio::sync::broadcast::channel(512).0)
             .clone();
         let receiver = sender.subscribe();
-        let buffered = self
-            .rings
-            .get(session)
-            .map(|ring| ring.events.iter().cloned().collect())
-            .unwrap_or_default();
-        (buffered, receiver)
+        let Some(ring) = self.rings.get(session) else {
+            return (0, after.is_some_and(|seq| seq > 0), Vec::new(), receiver);
+        };
+        let mut buffered = Vec::new();
+        let mut gap = false;
+        if let Some(after) = after {
+            let first = ring.events.front().map_or(ring.next_seq, |(seq, _)| *seq);
+            gap = after.saturating_add(1) < first || after > ring.next_seq;
+            if let Some((seq, _)) = &ring.latest_turn
+                && *seq > after
+                && *seq < first
+            {
+                buffered.extend(ring.latest_turn.iter().cloned());
+            }
+            buffered.extend(ring.events.iter().filter(|(seq, _)| *seq > after).cloned());
+        }
+        (ring.next_seq, gap, buffered, receiver)
     }
 }
 
@@ -1279,10 +1320,11 @@ async fn route(
             let session_id = query_param(query, "session");
             let cwd = match session_id.as_deref() {
                 Some(id) => host
-                    .session(id)
-                    .await
-                    .map(|view| PathBuf::from(view.meta.cwd))
-                    .unwrap_or_else(|_| {
+                    .session_meta(id)
+                    .ok()
+                    .flatten()
+                    .map(|meta| PathBuf::from(meta.cwd))
+                    .unwrap_or_else(|| {
                         PathBuf::from(query_param(query, "cwd").unwrap_or_default())
                     }),
                 None => PathBuf::from(query_param(query, "cwd").unwrap_or_default()),
@@ -1380,21 +1422,24 @@ async fn route(
                 Err(error) => bad(error),
             }
         }),
-        ("GET", ["api", "sessions", id]) => match host.session(id).await {
-            Ok(view) => {
+        ("GET", ["api", "sessions", id]) => match host.session_snapshot(id).await {
+            Ok((view, config, extras)) => {
                 if query_param(query, "history").as_deref() == Some("sent") {
                     ok(json!({"sent": ui_sent_texts(&view), "older": null}))
                 } else {
-                    let state = match ui_state(host, id).await {
-                        Ok(state) => state,
-                        Err(error) => return Some(not_found(error)),
-                    };
-                    let extras = host.session_extras(id).await.unwrap_or_else(|_| json!({}));
+                    let state = ui_state_from_snapshot(host, &view, &config, &extras);
                     let history = ui_history_from_view(&view, &extras);
+                    let event_after = match info.events.lock() {
+                        Ok(hub) => {
+                            hub.history_cursor(id, extras["next_turn"].as_u64().unwrap_or(0))
+                        }
+                        Err(_) => return Some(server_error("event hub unavailable")),
+                    };
                     let ticket = issue_ticket(info, &format!("/api/sessions/{id}/"));
                     ok(json!({
                         "state": state,
                         "history": history,
+                        "event_after": event_after,
                         "older": null,
                         "previews": [],
                         "asset_ticket": ticket,
@@ -1518,17 +1563,17 @@ async fn route(
             })
         }
         ("GET", ["api", "sessions", id, "events"]) => {
-            if let Err(error) = host.session(id).await {
-                return Some(not_found(error));
-            }
-            let state = ui_state(host, id).await.unwrap_or(Value::Null);
+            let state = match ui_state(host, id).await {
+                Ok(state) => state,
+                Err(error) => return Some(not_found(error)),
+            };
             let last = request
                 .headers
                 .get("last-event-id")
                 .and_then(|value| value.trim().parse::<u64>().ok())
                 .or_else(|| query_param(query, "after").and_then(|value| value.parse().ok()));
-            let (buffered, mut receiver) = match info.events.lock() {
-                Ok(mut hub) => hub.subscribe(id),
+            let (cursor, gap, buffered, mut receiver) = match info.events.lock() {
+                Ok(mut hub) => hub.subscribe(id, last),
                 Err(_) => {
                     return Some(server_error("event hub unavailable"));
                 }
@@ -1539,8 +1584,9 @@ async fn route(
             }
             let hello = json!({
                 "type": "hello",
-                "seq": buffered.last().map(|(seq, _)| *seq).unwrap_or(0),
+                "seq": cursor,
                 "resumed": last.is_some(),
+                "gap": gap,
                 "state": state,
                 "asset_ticket": issue_ticket(info, &format!("/api/sessions/{id}/")),
                 "asset_ticket_expires_in": TICKET_TTL_S,
@@ -1549,15 +1595,13 @@ async fn route(
             if stream.write_all(packet.as_bytes()).await.is_err() {
                 return None;
             }
-            if let Some(after) = last {
-                for (seq, value) in buffered.into_iter().filter(|(seq, _)| *seq > after) {
-                    let packet = format!(
-                        "id: {seq}\ndata: {}\n\n",
-                        serde_json::to_string(&value).unwrap_or_default()
-                    );
-                    if stream.write_all(packet.as_bytes()).await.is_err() {
-                        return None;
-                    }
+            for (seq, value) in buffered {
+                let packet = format!(
+                    "id: {seq}\ndata: {}\n\n",
+                    serde_json::to_string(&value).unwrap_or_default()
+                );
+                if stream.write_all(packet.as_bytes()).await.is_err() {
+                    return None;
                 }
             }
             let mut ping = tokio::time::interval(Duration::from_secs(15));
@@ -1575,7 +1619,7 @@ async fn route(
                                     break;
                                 }
                             }
-                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => break,
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                         }
                     }
@@ -2455,9 +2499,10 @@ async fn route(
         ("GET", ["api", "workbench", "scripts"]) => {
             let cwd = match query_param(query, "session").filter(|value| !value.is_empty()) {
                 Some(session) => host
-                    .session(&session)
-                    .await
-                    .map(|view| canonical_path_string(&session_project_path(&view.meta)))
+                    .session_meta(&session)
+                    .ok()
+                    .flatten()
+                    .map(|meta| canonical_path_string(&session_project_path(&meta)))
                     .unwrap_or_default(),
                 None => canonical_path_string(
                     &query_param(query, "folder")
@@ -3742,6 +3787,36 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_cursor_replays_only_unpublished_turns_even_after_the_stream_buffer_wraps() {
+        let mut hub = EventHub::default();
+        hub.publish("session", &json!({"type":"user", "n":0}));
+        let done = hub.publish("session", &json!({"type":"turn_end"}));
+        let active = hub.publish("session", &json!({"type":"user", "n":1}));
+        let next = hub.publish("session", &json!({"type":"tool_start"}));
+        assert_eq!(hub.history_cursor("session", 1), done);
+        let (cursor, gap, replay, _) = hub.subscribe("session", Some(done));
+        assert_eq!(cursor, next);
+        assert!(!gap);
+        assert_eq!(
+            replay.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(),
+            [active, next]
+        );
+
+        for _ in 0..1000 {
+            hub.publish("session", &json!({"type":"tool_output", "delta":"line"}));
+        }
+        let (cursor, gap, replay, _) =
+            hub.subscribe("session", Some(hub.history_cursor("session", 1)));
+        assert!(gap);
+        assert_eq!(replay.first().unwrap().0, active);
+        assert_eq!(replay.last().unwrap().0, cursor);
+        assert_eq!(hub.history_cursor("session", 2), cursor);
+        let rewound = hub.publish("session", &json!({"type":"history"}));
+        hub.publish("session", &json!({"type":"user", "n":0}));
+        assert_eq!(hub.history_cursor("session", 0), rewound);
+    }
 
     #[test]
     fn registration_survives_restarts_and_late_shutdown_of_an_older_server() {

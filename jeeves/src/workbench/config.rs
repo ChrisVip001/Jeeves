@@ -442,9 +442,10 @@ impl GeneralHost {
     }
 
     pub async fn session_config(&self, id: &str) -> Result<GeneralConfig, String> {
-        let slot = self.slot(id).await?;
-        let guard = slot.lock().await;
-        Ok(guard.stored.config.clone().unwrap_or_else(|| self.config()))
+        self.read_session_slot(id, |slot, _| {
+            Ok(slot.stored.config.clone().unwrap_or_else(|| self.config()))
+        })
+        .await
     }
 
     pub async fn update_session_config(

@@ -544,8 +544,56 @@ impl GeneralHost {
     pub async fn session_extras(&self, id: &str) -> Result<Value, String> {
         let slot = self.slot(id).await?;
         let guard = slot.lock().await;
-        let checkpoints: Vec<Value> = guard
-            .stored
+        Ok(self.session_details(&guard.stored, self.is_busy(id)))
+    }
+
+    /// Read the last published conversation without waiting for an active turn's
+    /// writer. The web stream supplies unpublished text and tool output.
+    pub(crate) async fn session_snapshot(
+        &self,
+        id: &str,
+    ) -> Result<(GeneralSessionView, GeneralConfig, Value), String> {
+        self.read_session_slot(id, |slot, may_recover| {
+            self.read_session_snapshot(slot, self.is_busy(id), may_recover)
+        })
+        .await
+    }
+
+    pub(super) async fn read_session_slot<T>(
+        &self,
+        id: &str,
+        read: impl FnOnce(&SessionSlot, bool) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let slot = self.slot(id).await?;
+        match slot.try_lock() {
+            Ok(guard) => read(&guard, true),
+            Err(_) => {
+                let committed =
+                    SessionSlot::load(self.session_path(id).map_err(|e| e.to_string())?)
+                        .map_err(|e| e.to_string())?;
+                read(&committed, false)
+            }
+        }
+    }
+
+    fn read_session_snapshot(
+        &self,
+        slot: &SessionSlot,
+        busy: bool,
+        may_recover: bool,
+    ) -> Result<(GeneralSessionView, GeneralConfig, Value), String> {
+        let mut view = slot.stored.view();
+        if !busy && may_recover {
+            view.transcript.extend(slot.interrupted()?);
+        }
+        let config = slot.stored.config.clone().unwrap_or_else(|| self.config());
+        let extras = self.session_details(&slot.stored, busy);
+        Ok((view, config, extras))
+    }
+
+    fn session_details(&self, stored: &StoredSession, busy: bool) -> Value {
+        let id = &stored.meta.id;
+        let checkpoints: Vec<Value> = stored
             .checkpoints
             .iter()
             .map(|checkpoint| {
@@ -559,19 +607,19 @@ impl GeneralHost {
                 })
             })
             .collect();
-        Ok(json!({
+        json!({
             "queued": self.queued_messages(id),
             "pending": self.pending_messages(id),
-            "busy": self.is_busy(id),
+            "busy": busy,
             "checkpoints": checkpoints,
-            "next_turn": guard.stored.next_turn,
-            "progress_updates": guard.stored.progress_updates(),
-            "next_question": guard.stored.next_question,
-            "suggestion_turn": guard.stored.suggestion.as_ref().map(|s| &s.turn),
-            "undo_available": guard.stored.undo_after.is_some(),
-            "last_input_tokens": guard.stored.last_input,
-            "last_cached_tokens": guard.stored.last_cached,
-        }))
+            "next_turn": stored.next_turn,
+            "progress_updates": stored.progress_updates(),
+            "next_question": stored.next_question,
+            "suggestion_turn": stored.suggestion.as_ref().map(|s| &s.turn),
+            "undo_available": stored.undo_after.is_some(),
+            "last_input_tokens": stored.last_input,
+            "last_cached_tokens": stored.last_cached,
+        })
     }
 
     pub async fn rename_session(

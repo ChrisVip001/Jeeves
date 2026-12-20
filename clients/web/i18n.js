@@ -16,7 +16,6 @@
       "命令执行已中断，未自动重试。重置上下文或开始新会话前，请先核对命令记录和工作区改动。",
   };
   const zh = {
-    "Opening a running task. History will load when it finishes.": "正在打开执行中的任务，结束后会载入对话记录。",
     "When to send": "发送时机", "This turn": "本轮补充", "Next turn": "下一轮",
     "Send this turn": "本轮补充", "Send next turn": "下一轮发送",
     "Enter queues for the next turn · Esc stops": "Enter 下一轮发送 · Esc 停止",

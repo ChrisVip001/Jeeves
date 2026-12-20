@@ -3851,20 +3851,6 @@ async function loadSession(id, carry) {
   const focusStart = typeof document === "undefined" ? null : document.activeElement;
   const load = stopListening();
   const current = () => load === sessionLoad;
-  // A new tab has no event stream yet. The active turn owns the history lock,
-  // but the overview and the interrupt endpoint are available independently.
-  if (view.busyIds?.has(id)) {
-    notice("Opening a running task. History will load when it finishes.");
-    const cancel = el("button", "btn loading-stop", "Stop");
-    cancel.type = "button";
-    cancel.addEventListener("click", guard(async () => {
-      if (!current() || !cancel.isConnected) return;
-      cancel.disabled = true;
-      try { await api(`/api/sessions/${encodeURIComponent(id)}/interrupt`, {}); }
-      finally { cancel.disabled = false; }
-    }, true));
-    $("notice").lastElementChild.before(cancel);
-  }
   let data;
   try {
     data = await api(`/api/sessions/${id}?history=recent`);
@@ -3874,7 +3860,6 @@ async function loadSession(id, carry) {
     throw err;
   }
   if (!current()) return false;
-  if ($("notice").querySelector(".loading-stop")) notice("");
   if (!data.asset_ticket) throw new Error("This page is from a server that does not issue session tickets; reload it.");
   view.assetTicket = String(data.asset_ticket);
   scheduleAssetTicket(id, data.asset_ticket_expires_in);
@@ -3898,7 +3883,10 @@ async function loadSession(id, carry) {
   keep("jeeves.lastSession", id);
   if (location.hash !== `#${id}`) history.pushState(null, "", `#${id}`);    // Back goes to the one before
   setState(null);
-  drawHistory(data.history, data.state, data.older, data.previews);
+  // The cursor separates the saved conversation from the live events. A
+  // running session must not mark the last saved turn as still running.
+  const savedState = Number.isSafeInteger(data.event_after) ? { ...data.state, busy: false } : data.state;
+  drawHistory(data.history, savedState, data.older, data.previews);
   setState(data.state);
   window.jeevesSuggestions?.resume();
   // Focus the loaded conversation now, not after the stream handshake: the person may navigate while it connects.
@@ -3914,14 +3902,15 @@ async function loadSession(id, carry) {
   if (!current()) return false;
   refreshChanged();
   await new Promise((resolve) => {                // the stream is listening before anything is sent to the session
-    const stream = new EventSource(authURL(`/api/sessions/${id}/events`));
+    const after = Number.isSafeInteger(data.event_after) ? `?after=${data.event_after}` : "";
+    const stream = new EventSource(authURL(`/api/sessions/${id}/events${after}`));
     view.stream = stream;
     const ready = () => {
       if (sessionReady === ready) sessionReady = null;
       resolve();
     };
     sessionReady = ready;
-    let greeted = false;
+    let greeted = false, incompleteHistory = false;
     stream.onmessage = (message) => {
       if (!current() || view.session !== id || view.stream !== stream) {
         stream.close();
@@ -3931,7 +3920,7 @@ async function loadSession(id, carry) {
       const ev = JSON.parse(message.data);
       if (typeof notice === "function" && view.reconnecting) { view.reconnecting = false; notice(""); }
       if (ev.type === "hello" && greeted) {
-        if (ev.resumed) {                             // server replayed missed events via Last-Event-ID
+        if (ev.resumed && !ev.gap) {                  // server replayed missed events via Last-Event-ID
           show(ev);
           ready();
           return;
@@ -3939,7 +3928,14 @@ async function loadSession(id, carry) {
         guard(openSession)(id);                       // gap exceeded buffer: reload history cleanly
         return;
       }
-      if (ev.type === "hello") greeted = true;
+      if (ev.type === "hello") {
+        greeted = true;
+        incompleteHistory = Boolean(ev.gap);
+      }
+      if (incompleteHistory && (ev.type === "hello" || ev.type === "idle") && !atWork(ev.state)) {
+        guard(openSession)(id);                      // load the complete turn after the writer publishes it
+        return;
+      }
       show(ev);
       ready();
     };
