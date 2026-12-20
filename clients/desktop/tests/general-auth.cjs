@@ -14,7 +14,7 @@ const binary = path.resolve(process.env.CARGO_TARGET_DIR || "target", "debug", "
 let step = "start", base, attempts = 0, denied = false, approved = false;
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const jwk = { ...publicKey.export({ format: "jwk" }), kid: "fixture", alg: "RS256", use: "sig" };
-let nonce, oauthError = "", jwksRequests = 0;
+let nonce, oauthError = "", jwksRequests = 0, chatgptRefreshes = 0, rejectRefresh = false;
 function issueIdToken() {
   const encode = data => Buffer.from(JSON.stringify(data)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
@@ -52,6 +52,15 @@ const provider = http.createServer(async (req, res) => {
     const scope = "openid resource.invoke" + (oauthError === "scope" ? "" : " chatgpt.tokens.use.direct");
     return json({ id_token: issueIdToken(), scope, access_token: "secret-chatgpt", refresh_token: "secret-refresh",
       expires_in: 3600 });
+  }
+  if (pathname === "/api/accounts/oauth/token" && form.get("grant_type") === "refresh_token") {
+    chatgptRefreshes++;
+    if (rejectRefresh) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ error: "invalid_grant" }));
+    }
+    assert.equal(form.get("refresh_token"), "secret-refresh");
+    return json({ access_token: "secret-refreshed", refresh_token: "secret-rotated", expires_in: 3600 });
   }
   if (pathname === "/login/device/code") {
     attempts++;
@@ -219,6 +228,65 @@ async function check(browser, id, button) {
     assert.ok(current.credential.ready);
     assert.equal(current.config.auth, id === "vertex" ? "google" : id);
     assert.ok(!JSON.stringify(data).includes("secret-"));
+    if (id === "chatgpt") {
+      const browserApi = (path, body) => page.evaluate(async ({ path, body }) => {
+        const headers = { ...window.jeevesAuthHeaders(), "Content-Type": "application/json" };
+        const res = await fetch(path, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers });
+        if (!res.ok) throw new Error("Fixture request failed: " + res.status);
+        return res.json();
+      }, { path, body });
+      const readConnections = () => browserApi("/api/workbench/connections");
+      const expire = () => {
+        const record = JSON.parse(fs.readFileSync(auth, "utf8"));
+        record.accounts.chatgpt.expires_at = 0;
+        fs.writeFileSync(auth, JSON.stringify(record));
+      };
+      const existing = await browserApi("/api/sessions", { title: "Existing conversation", no_project: true });
+      const session = "/api/sessions/" + existing.id;
+      const before = (await browserApi(session)).state;
+      assert.equal(before.title, "Existing conversation");
+
+      step = "chatgpt automatic refresh";
+      expire();
+      const [once, twice] = await Promise.all([readConnections(), readConnections()]);
+      for (const result of [once, twice]) {
+        assert.ok(result.items.find(item => item.id === current.id).credential.ready);
+      }
+      assert.equal(chatgptRefreshes, 1);
+      assert.equal(accountFor(auth, id).refresh_token, "secret-rotated");
+
+      step = "chatgpt expired and reauthorized in place";
+      rejectRefresh = true;
+      expire();
+      const failed = await readConnections();
+      const credential = failed.items.find(item => item.id === current.id).credential;
+      assert.equal(credential.ready, false);
+      assert.equal(credential.needs_reauthorization, true);
+      assert.ok(!JSON.stringify(failed).includes("secret-"));
+      step = "chatgpt open original connection";
+      await page.reload();
+      await page.locator("#settings").click();
+      await page.locator("nav [data-tab=account]").click();
+      await page.locator(".models-hero").getByText(/Reauthorization required/).waitFor();
+      step = "chatgpt open reauthorization";
+      await page.locator("dialog.settings").getByRole("button", { name: "Reauthorize ChatGPT", exact: true }).click();
+      step = "chatgpt complete reauthorization";
+      const [popup] = await Promise.all([context.waitForEvent("page"), link.click()]);
+      await popup.getByText(/Signed in to Jeeves/).waitFor();
+      step = "chatgpt restored readiness";
+      await page.locator(".models-hero .status.ok").waitFor();
+      assert.equal(chatgptRefreshes, 2);
+      const restored = await readConnections();
+      assert.equal(restored.active, current.id);
+      assert.equal(restored.items.length, data.items.length);
+      assert.ok(restored.items.find(item => item.id === current.id).credential.ready);
+      const after = (await browserApi(session)).state;
+      assert.equal(after.id, before.id);
+      assert.equal(after.title, before.title);
+      assert.equal(after.models_scope, before.models_scope);
+      rejectRefresh = false;
+      console.log("PASS refresh once, show reauthorization, and keep existing ChatGPT conversation");
+    }
     step = id + " local logout";
     const readyAfterLogout = await page.evaluate(async service => {
       const headers = { ...window.jeevesAuthHeaders(), "Content-Type": "application/json" };

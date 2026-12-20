@@ -193,6 +193,7 @@ pub(super) async fn ui_state(host: &GeneralHost, id: &str) -> Result<Value, Stri
         "provider": config.provider.as_str(),
         "models_scope": ui_scope(&config),
         "connection": "current",
+        "needs_reauthorization": credential_overview(host, &config)["needs_reauthorization"],
         "account": service_label(&config),
         "service": service_label(&config),
         "context_tokens": context_tokens,

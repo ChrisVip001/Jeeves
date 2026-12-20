@@ -2432,7 +2432,10 @@ async fn route(
                 Err(error) => bad(error),
             }
         }),
-        ("GET", ["api", "workbench", "connections"]) => ok(connections_overview(host)),
+        ("GET", ["api", "workbench", "connections"]) => {
+            host.refresh_chatgpt_status().await;
+            ok(connections_overview(host))
+        }
         ("GET", ["api", "workbench", "skills"]) => {
             let mut items = Vec::new();
             for (name, file) in host.global_skill_paths() {
@@ -2680,7 +2683,10 @@ async fn route(
                 }
             } else {
                 let id = body["id"].as_str().unwrap_or("");
-                match host.purge_session(id).await {
+                if body["confirm"].as_str() != Some(id) {
+                    return Some(bad("Confirm the trashed conversation before deleting it."));
+                }
+                match host.purge_trashed_session(id) {
                     Ok(()) => ok(json!({"ok": true})),
                     Err(error) => bad(error),
                 }

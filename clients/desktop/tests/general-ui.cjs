@@ -439,6 +439,36 @@ async function check(browser, configured) {
     assert.equal(await effort.locator('button[aria-pressed="true"]').textContent(), level);
     assert.equal(requests.length, baseline + 3, "changing conversation effort does not submit a model request");
     console.log("PASS clean settings, conversation-only effort, and cached draft suggestions");
+    await page.keyboard.press("Escape");
+    const trashApi = (url, method, body) => page.evaluate(async ({url, method, body}) => {
+      const headers = { ...window.jeevesAuthHeaders(), "Content-Type": "application/json" };
+      const response = await fetch(url, { method, headers, body: body && JSON.stringify(body) });
+      return {status: response.status, data: await response.json()};
+    }, {url, method, body});
+    const made = await trashApi("/api/sessions", "POST", { cwd, title: "Trash regression" });
+    assert.equal(made.status, 201);
+    const trashedId = made.data.id;
+    const purge = "/api/workbench/purge";
+    assert.equal((await trashApi(purge, "POST", { id: trashedId, confirm: trashedId })).status, 400);
+    assert.equal((await trashApi("/api/sessions/" + trashedId, "DELETE")).status, 200);
+    assert.equal((await trashApi(purge, "POST", { id: trashedId })).status, 400);
+    await find("#settings").click();
+    await settings.locator("nav [data-tab=trash]").click();
+    const trash = settings.locator(".pane[data-tab=trash]");
+    await trash.getByText("Trash regression", { exact: true }).waitFor();
+    const remove = trash.getByRole("button", { name: "删除…", exact: true });
+    await remove.click();
+    await find("dialog.stacked[open]").waitFor();
+    await page.keyboard.press("Escape");
+    await trash.getByText("Trash regression", { exact: true }).waitFor();
+    await remove.click();
+    const purged = page.waitForResponse(r => r.url().endsWith(purge) && r.request().method() === "POST");
+    await find("dialog.stacked[open]").getByRole("button", { name: "删除", exact: true }).click();
+    assert.equal((await purged).status(), 200);
+    await trash.getByText("废纸篓是空的。", { exact: true }).waitFor();
+    assert.equal(fs.existsSync(path.join(home, "general/trash", trashedId)), false);
+    assert.equal(fs.existsSync(status), true);
+    console.log("PASS Trash confirmation, cancellation and permanent deletion");
   } catch (error) {
     await shot("failure");
     console.error("Page errors", errors, "Requests", requests.length, (await find("body").innerText()).slice(-520));

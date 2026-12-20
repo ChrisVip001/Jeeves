@@ -139,7 +139,11 @@ pub(super) fn credential_overview(host: &GeneralHost, config: &crate::GeneralCon
             (_, true) => "sign-in",
             _ => "",
         };
-        return json!({"variable":"", "source":source, "ready":ready, "saved":false});
+        let needs_reauthorization = config.auth == "chatgpt"
+            && !ready
+            && crate::host::auth::account(&host.auth_path(), "chatgpt").is_some();
+        return json!({"variable":"", "source":source, "ready":ready, "saved":false,
+            "needs_reauthorization":needs_reauthorization});
     }
     let saved = !env.is_empty() && host.saved_keys().iter().any(|name| name == &env);
     let source = if std::env::var(&env).is_ok_and(|key| !key.trim().is_empty()) {

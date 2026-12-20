@@ -2027,6 +2027,9 @@ function showEvent(ev) {
       view.label = "";
       const text = good ? "" : ev.summary || ENDINGS[ev.status] || "The turn failed.";
       if (text) turnReceipt(ev, text);
+      if (!view.replaying && ev.status === "error" && ev.state?.needs_reauthorization) {
+        add(reauthorizeChatGPT());
+      }
       if (ev.not_started && !view.replaying) {
         view.unsent?.();
         view.unsent = view.sentPics = null;
@@ -3483,6 +3486,17 @@ const deleteSession = guard(async (id, title) => {
   })]);
 });
 
+function reauthorizeChatGPT() {
+  const message = el("div", "note", document.documentElement.lang === "zh-CN"
+    ? "ChatGPT 授权需要更新。" : "Your ChatGPT authorization needs to be renewed.");
+  const button = el("button", "btn", document.documentElement.lang === "zh-CN"
+    ? "重新授权 ChatGPT" : "Reauthorize ChatGPT");
+  button.type = "button";
+  button.addEventListener("click", () => openSettings("account"));
+  message.append(button);
+  return message;
+}
+
 const NEEDS_MODEL = "Connect a model to send this. Your message stays here until you do.";
 // Readiness is reported for the default connection. An existing chat may use a different one.
 function needsConnection(state = view.state) {
@@ -3503,7 +3517,9 @@ function welcome(still = false, state = view.state) {
   box.append(brand);
   const ready = !needsConnection(state);
   if (ready && $("notice").querySelector("[data-needs-model]")) notice("");   // connected: said and done
-  if (!ready) {
+  if (!ready && (state?.needs_reauthorization || view.overview?.needs_reauthorization)) {
+    box.append(reauthorizeChatGPT());
+  } else if (!ready) {
     box.append(el("h2", "welcome-title", "Choose a model service"));
     // the services as Models offers them, each with its brand; one opens Models on adding it
     const setup = el("div", "setup");
@@ -4516,6 +4532,10 @@ async function send(mode = $("delivery").value) {
   // nothing to send it with yet: the way to connect comes first, before any question about the folder, and what
   // was written stays where it is
   if (needsConnection()) {
+    if (view.state?.needs_reauthorization || view.overview?.needs_reauthorization) {
+      openSettings("account");
+      return;
+    }
     notice(NEEDS_MODEL);
     $("notice").firstChild.dataset.needsModel = "";  // the language of the page may change its words
     connect();

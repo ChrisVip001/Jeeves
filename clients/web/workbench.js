@@ -1214,13 +1214,25 @@
           if (!await danger(tr("Delete for good?", "永久删除？"), tr(`“${s.title || s.id}” and its history cannot `
             + "be brought back. The files it changed stay as they are.", `“${s.title || s.id}”及其记录将无法恢复。`
             + "它改动过的文件保持不变。"), tr("Delete", "删除"))) return;
-          await post("purge", { id: s.id, confirm: s.id }); await open("trash");
+          error.hidden = true;
+          try {
+            await post("purge", { id: s.id, confirm: s.id });
+            if (active(body)) await open("trash");
+          } catch (failure) {
+            error.textContent = tr("Could not delete the conversation.", "无法永久删除会话。") + " " + failure.message;
+            error.hidden = false;
+          }
         }, "danger");
         forget.title = tr("Delete permanently", "永久删除");
-        body.append(card(s.title || s.id, s.cwd ? short(s.cwd) : tr("No project", "无项目"),
+        const error = text("", "wb-error");
+        error.hidden = true;
+        error.setAttribute("role", "alert");
+        const row = card(s.title || s.id, s.cwd ? short(s.cwd) : tr("No project", "无项目"),
           button(tr("Restore", "恢复"), async () => {
             const done = await post("restore", { id: s.id }); await loadOverview(); await openSession(done.id);
-          }), forget));
+          }), forget);
+        row.querySelector(".what").append(error);
+        body.append(row);
       }
       if (!data.items.length) body.append(el("div", "card empty", tr("Trash is empty.", "废纸篓是空的。")));
       body.append(text(tr("Restoring brings back the history, attachments and snapshots. Deleting for good does not "
@@ -1282,7 +1294,8 @@
         "使用 gcloud auth application-default login 配置的本机凭据。项目 ID 留空时使用已配置的项目。");
       const state = (p) => p.credential?.ready ? ["ok", accountService(p.config.auth)
         ? tr("Signed in", "已登录") : tr("Ready", "可以使用")]
-        : accountService(p.config.auth) ? ["warn", tr("Needs you to sign in", "需要登录")]
+        : p.credential?.needs_reauthorization ? ["warn", tr("Reauthorization required", "需要重新授权")]
+          : accountService(p.config.auth) ? ["warn", tr("Needs you to sign in", "需要登录")]
           : ["warn", tr("Needs an API key", "需要 API 密钥")];
       const save = async (p, change, key = null) => {
         await post("connection", { id: p.id, name: p.name, config: { ...p.config, ...change }, key });
@@ -1296,7 +1309,9 @@
         if (modelsView.open === undefined) {
           const first = current?.credential?.ready ? null : (current || null);
           modelsView.open = first ? first.id : null;
-          if (!data.items.some((p) => p.credential?.ready)) modelsView.adding = modelsView.adding || "pick";
+          if (!current?.credential?.needs_reauthorization && !data.items.some((p) => p.credential?.ready)) {
+            modelsView.adding = modelsView.adding || "pick";
+          }
         }
         const nodes = [];
         // what new conversations use, and whether it works yet
@@ -1391,10 +1406,13 @@
             const name = serviceOf(p)?.name || p.name;
             if (p.credential?.ready) return sub(name, tr("Signed in", "已登录"));
             const project = service === "vertex" ? projectField() : null;
-            const label = project ? tr("Verify Google credentials", "验证 Google 凭据")
+            const reauthorize = p.credential?.needs_reauthorization;
+            const label = reauthorize ? tr("Reauthorize ChatGPT", "重新授权 ChatGPT")
+              : project ? tr("Verify Google credentials", "验证 Google 凭据")
               : service === "copilot" ? tr("Sign in with GitHub", "使用 GitHub 登录")
                 : tr("Sign in with ChatGPT", "使用 ChatGPT 登录");
-            return sub(name, project ? adcHint : tr("Sign in to use this connection.", "登录后可使用此连接。"),
+            return sub(name, reauthorize ? tr("Your ChatGPT authorization could not be refreshed.",
+              "无法刷新 ChatGPT 授权。") : project ? adcHint : tr("Sign in to use this connection.", "登录后可使用此连接。"),
               ...(project ? [project] : []), button(label, () => signIn(refresh, service, project?.value.trim()), "ink"));
           }
           const box = textBox("", "password", tr("Paste your API key", "粘贴 API 密钥"));

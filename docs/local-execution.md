@@ -78,6 +78,8 @@ Keep the Jeeves window open during sign-in. Check the account, workspace and req
 | Vertex AI | Set up [Google Application Default Credentials](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment) locally, enter the project ID if needed and choose **Verify Google credentials**. Jeeves reads the local ADC file. |
 | API key | Choose the matching service and model. Verify the destination before saving the key, especially for a custom endpoint. |
 
+Jeeves refreshes ChatGPT credentials when they approach expiry. If refresh fails, open **Settings → Models** and choose **Reauthorize ChatGPT** on the existing connection. Your conversations and drafts stay in place.
+
 **Signed in** describes one connection. **Default** selects the connection for new conversations. When adding a connection, check **Use for new conversations**. For a saved connection, select **Make default** and start a new conversation. Existing sessions keep their own settings.
 
 For example, if ChatGPT shows **Signed in** while OpenAI shows **Needs an API key**, you have two separate connections. Pick ChatGPT as the default to use that sign-in. The **Local model catalog** includes known and cached entries. **Model list** controls which entries appear in the picker. Neither listing a model nor signing in proves that your account can run it.

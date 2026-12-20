@@ -125,17 +125,27 @@ pub fn account(path: &Path, service: &str) -> Option<Value> {
     read_auth(path)["accounts"].get(service).cloned()
 }
 
+fn access_current(account: &Value) -> bool {
+    account["access_token"]
+        .as_str()
+        .is_some_and(|s| !s.trim().is_empty())
+        && now_seconds() + REFRESH_MARGIN < account["expires_at"].as_f64().unwrap_or_default()
+}
+
+pub(crate) fn chatgpt_refresh_pending(path: &Path) -> bool {
+    account(path, "chatgpt").is_some_and(|a| !access_current(&a) && a["refresh_failed"] != true)
+}
+
 /// Local readiness only. Provider revocation is detected on the next exchange.
 pub fn account_ready(path: &Path, service: &str) -> bool {
     let Some(account) = account(path, service) else {
         return false;
     };
     let present = |name: &str| account[name].as_str().is_some_and(|s| !s.trim().is_empty());
-    let current = present("access_token")
-        && now_seconds() + REFRESH_MARGIN < account["expires_at"].as_f64().unwrap_or_default();
+    let current = access_current(&account);
     match service {
         "chatgpt" => {
-            (current || present("refresh_token"))
+            current
                 && account["scopes"]
                     .as_array()
                     .is_none_or(|scopes| scopes.iter().any(|s| s == PLAN_SCOPE))
@@ -720,6 +730,69 @@ pub async fn copilot_login(
 }
 
 /// Refresh ChatGPT/Copilot tokens when they are close to expiry.
+async fn refresh_chatgpt(client: &reqwest::Client, saved: &Value) -> Result<Value, String> {
+    let mut account = saved.clone();
+    let refresh = account["refresh_token"]
+        .as_str()
+        .ok_or("ChatGPT account has no refresh token")?
+        .to_owned();
+    let client_id = account["client_id"]
+        .as_str()
+        .unwrap_or(DYNAMIC_CLIENT_ID)
+        .to_owned();
+    let resource = account["resource"]
+        .as_str()
+        .unwrap_or(DEFAULT_RESOURCE)
+        .to_owned();
+    let auth_base = env_or("JEEVES_AUTH_BASE", DEFAULT_AUTH_BASE);
+    if !valid_endpoint(&auth_base)
+        || account
+            .get("issuer")
+            .is_some_and(|v| v != auth_base.as_str())
+    {
+        return Err("ChatGPT issuer changed. Sign in again.".into());
+    }
+    let response = client
+        .post(format!("{auth_base}/api/accounts/oauth/token"))
+        .timeout(Duration::from_secs(12))
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", client_id.as_str()),
+            ("refresh_token", refresh.as_str()),
+            ("resource", resource.as_str()),
+        ])
+        .send()
+        .await
+        .map_err(|_| "ChatGPT token refresh failed".to_owned())?;
+    if !response.status().is_success() {
+        return Err("ChatGPT token refresh failed".to_owned());
+    }
+    let data: Value =
+        serde_json::from_str(&response.text().await.unwrap_or_default()).unwrap_or(Value::Null);
+    if data.get("scope").is_some() {
+        account["scopes"] = json!(plan_scopes(&data)?);
+    }
+    let access = data["access_token"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("refresh response missing access_token")?
+        .to_owned();
+    if let Some(new_refresh) = data["refresh_token"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+    {
+        account["refresh_token"] = json!(new_refresh);
+    }
+    let expires_in = data["expires_in"].as_f64().unwrap_or(3600.0);
+    account["access_token"] = json!(access);
+    account["expires_at"] = json!(now_seconds() + expires_in);
+    account
+        .as_object_mut()
+        .expect("saved OAuth account")
+        .remove("refresh_failed");
+    Ok(account)
+}
+
 pub async fn refresh_account(auth_path: &Path, service: &str) -> Result<Option<String>, String> {
     let Some(mut account) = account(auth_path, service) else {
         return Ok(None);
@@ -731,72 +804,33 @@ pub async fn refresh_account(auth_path: &Path, service: &str) -> Result<Option<S
     {
         return Err("ChatGPT plan access is missing. Sign in again.".into());
     }
-    let expires_at = account["expires_at"].as_f64().unwrap_or(0.0);
-    if account["access_token"]
-        .as_str()
-        .is_some_and(|value| !value.is_empty())
-        && now_seconds() + REFRESH_MARGIN < expires_at
-    {
+    if access_current(&account) {
         return Ok(account["access_token"].as_str().map(str::to_owned));
     }
     let client = http()?;
     match service {
         "chatgpt" => {
-            let refresh = account["refresh_token"]
-                .as_str()
-                .ok_or("ChatGPT account has no refresh token")?
-                .to_owned();
-            let client_id = account["client_id"]
-                .as_str()
-                .unwrap_or(DYNAMIC_CLIENT_ID)
-                .to_owned();
-            let resource = account["resource"]
-                .as_str()
-                .unwrap_or(DEFAULT_RESOURCE)
-                .to_owned();
-            let auth_base = env_or("JEEVES_AUTH_BASE", DEFAULT_AUTH_BASE);
-            if !valid_endpoint(&auth_base)
-                || account
-                    .get("issuer")
-                    .is_some_and(|v| v != auth_base.as_str())
-            {
-                return Err("ChatGPT issuer changed. Sign in again.".into());
+            let result = refresh_chatgpt(&client, &account).await;
+            let mut next = result.as_ref().cloned().unwrap_or_else(|_| account.clone());
+            if result.is_err() {
+                next["refresh_failed"] = json!(true);
             }
-            let response = client
-                .post(format!("{auth_base}/api/accounts/oauth/token"))
-                .form(&[
-                    ("grant_type", "refresh_token"),
-                    ("client_id", client_id.as_str()),
-                    ("refresh_token", refresh.as_str()),
-                    ("resource", resource.as_str()),
-                ])
-                .send()
-                .await
-                .map_err(|_| "ChatGPT token refresh failed".to_owned())?;
-            if !response.status().is_success() {
-                return Err("ChatGPT token refresh failed".to_owned());
+            // Do not overwrite a newer login or a credential already rotated by another process.
+            let installed = edit_auth(auth_path, "accounts", |entries| {
+                if entries.get(service) != Some(&account) {
+                    return false;
+                }
+                entries.insert(service.to_owned(), next.clone());
+                true
+            })
+            .map_err(|e| e.to_string())?;
+            if !installed {
+                return Ok(crate::host::auth::account(auth_path, service)
+                    .filter(access_current)
+                    .and_then(|current| current["access_token"].as_str().map(str::to_owned)));
             }
-            let data: Value = serde_json::from_str(&response.text().await.unwrap_or_default())
-                .unwrap_or(Value::Null);
-            if data.get("scope").is_some() {
-                account["scopes"] = json!(plan_scopes(&data)?);
-            }
-            let access = data["access_token"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
-                .ok_or("refresh response missing access_token")?
-                .to_owned();
-            if let Some(new_refresh) = data["refresh_token"]
-                .as_str()
-                .filter(|value| !value.is_empty())
-            {
-                account["refresh_token"] = json!(new_refresh);
-            }
-            let expires_in = data["expires_in"].as_f64().unwrap_or(3600.0);
-            account["access_token"] = json!(access);
-            account["expires_at"] = json!(now_seconds() + expires_in);
-            save_account(auth_path, service, account)?;
-            Ok(Some(access))
+            result.map_err(|_| "ChatGPT authorization could not be refreshed. Reauthorize ChatGPT in Settings → Models.".to_owned())?;
+            Ok(next["access_token"].as_str().map(str::to_owned))
         }
         "copilot" => {
             let github_token = account["github_token"]

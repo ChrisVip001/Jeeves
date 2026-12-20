@@ -675,6 +675,21 @@ impl GeneralHost {
         Ok(stored.view())
     }
 
+    /// Remove only an entry in the trash. Live sessions use a separate path.
+    pub(crate) fn purge_trashed_session(&self, id: &str) -> Result<(), String> {
+        self.session_path(id).map_err(|error| error.to_string())?;
+        let _lock = self.ownership_lock()?;
+        let trash = self.inner.general_dir.join("trash");
+        let folder = trash.join(id);
+        for path in [&trash, &folder] {
+            let meta = path.symlink_metadata().map_err(|error| error.to_string())?;
+            if !meta.is_dir() {
+                return Err("Invalid trash directory.".into());
+            }
+        }
+        std::fs::remove_dir_all(folder).map_err(|error| error.to_string())
+    }
+
     pub fn empty_trash(&self) -> Result<usize, String> {
         let _lock = self.ownership_lock()?;
         let trash = self.inner.general_dir.join("trash");

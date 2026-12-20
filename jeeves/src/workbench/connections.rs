@@ -69,6 +69,18 @@ impl GeneralHost {
         }
     }
 
+    /// A passive status read tries an expired credential once. Sending a new
+    /// turn may retry a transient failure, and reauthorization replaces it.
+    pub(crate) async fn refresh_chatgpt_status(&self) {
+        let path = self.auth_path();
+        if crate::host::auth::chatgpt_refresh_pending(&path) {
+            let _guard = self.inner.chatgpt_refresh.lock().await;
+            if crate::host::auth::chatgpt_refresh_pending(&path) {
+                let _ = crate::host::auth::refresh_account(&path, "chatgpt").await;
+            }
+        }
+    }
+
     pub fn account_ready(&self, service: &str) -> bool {
         crate::host::auth::account_ready(&self.auth_path(), service)
     }
@@ -228,6 +240,7 @@ impl GeneralHost {
                         "ChatGPT sign-in requires the built-in Responses endpoint.".to_owned()
                     );
                 }
+                let _guard = self.inner.chatgpt_refresh.lock().await;
                 let token = crate::host::auth::refresh_account(&self.auth_path(), "chatgpt")
                     .await?
                     .ok_or_else(|| {

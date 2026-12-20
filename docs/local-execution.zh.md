@@ -78,6 +78,8 @@ npm --prefix clients/desktop run bundle:cli
 | Vertex AI | 先在本机配置 [Google 应用默认凭据](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment)，按需填写项目 ID，再点击「验证 Google 凭据」。Jeeves 读取本机 ADC 文件。 |
 | API 密钥 | 选择对应的服务和模型。保存密钥前先核对请求要发往的地址，使用自定义地址时尤其要注意。 |
 
+ChatGPT 凭据临近过期时，Jeeves 会自动刷新。如果刷新失败，在「设置 → 模型」的原连接中选择「重新授权 ChatGPT」。原会话和草稿仍会保留。
+
 **已登录**显示某个连接的认证状态。**默认**决定新会话使用哪个连接。添加连接时可以勾选「用于新会话」。如果连接已保存，选择「设为默认」，再新建会话。已打开的会话保留原有配置。
 
 例如，ChatGPT 显示「已登录」，同时 OpenAI 提示需要 API 密钥，说明你有两个独立连接。要使用已登录的账号，就把 ChatGPT 设为默认。「本机模型目录」包含内置和已缓存的模型，「模型列表」决定选择器里显示哪些条目。即使登录成功、列表里有这个模型，也需要账号本身有调用权限。

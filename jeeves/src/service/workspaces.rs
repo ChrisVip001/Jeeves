@@ -11,6 +11,9 @@ pub(super) async fn overview(host: &GeneralHost, active_cwd: Option<&str>) -> Va
     let prefs = host.workspace_prefs();
     let settings = host.settings();
     let config = host.config();
+    if config.auth == "chatgpt" {
+        host.refresh_chatgpt_status().await;
+    }
     let home = host.home().to_string_lossy().into_owned();
     let active = active_cwd
         .filter(|value| !value.trim().is_empty())
@@ -197,6 +200,7 @@ pub(super) async fn overview(host: &GeneralHost, active_cwd: Option<&str>) -> Va
         "theme": settings.web_theme,
         "show_thinking": settings.show_thinking,
         "ready": ready,
+        "needs_reauthorization": credential_overview(host, &config)["needs_reauthorization"],
         "git": git,
         "archived_count": archived_counts.values().sum::<u64>(),
     })
