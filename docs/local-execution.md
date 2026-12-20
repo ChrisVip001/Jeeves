@@ -188,7 +188,7 @@ Jeeves manages the context window internally. Explicit summaries and recovery af
 
 **Settings → General → Progress updates** defaults to on. Choose **New conversations** to set the default or **This conversation and new ones** to apply it to both. A change to the current conversation takes effect on its next turn. The model shares brief updates at key findings, changes of direction or blockers as part of its ordinary reply.
 
-You can open a running conversation from the sidebar or another tab and follow or stop its current turn.
+You can open a running conversation from the sidebar or another tab and follow or stop its current turn. If a model request fails after retries, the conversation shows the known cause, such as a timeout, DNS failure, refused connection or interrupted reply.
 
 **Settings → General → Next question** defaults to off. A switch saved automatically by older builds cannot trigger a new request. After opt-in, starting with the next completed reply, an empty composer can request a suggestion in a separate model call. Reloads and restarts reuse the result for that turn. Tab or → fills the draft only. Dismissal hides the result and any usage already incurred remains in the session.
 

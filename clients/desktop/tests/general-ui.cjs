@@ -12,13 +12,18 @@ const { chromium } = require(process.env.JEEVES_TEST_PLAYWRIGHT || "playwright")
 
 const binary = path.resolve(process.env.CARGO_TARGET_DIR || "target", "debug", "jeeves");
 const requests = [];
-let command = "", holdReply;
+let command = "", holdReply, dropReply;
 const model = http.createServer(async (req, res) => {
   if (req.method !== "POST") return res.end(JSON.stringify({ data: [{ id: "gpt-6.2-sol" }] }));
   let body = "";
   for await (const chunk of req) body += chunk;
   requests.push(JSON.parse(body));
   if (holdReply) await holdReply;
+  if (dropReply) {
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Content-Length": "500" });
+    res.write('data: {"type":"response.output_text.delta","delta":"temporary"}\n\n');
+    return setTimeout(() => res.destroy(), 25);
+  }
   const text = !requests.at(-1).tools?.length ? '["检查改动"]'
     : command ? "我会更新状态文件并读回内容。" : "已完成本轮操作。" +
     (requests.length === 2 ? "\n\n$x=1" + "+1".repeat(80) + "$" : "") +
@@ -591,6 +596,31 @@ async function check(browser, configured) {
     assert.ok(before.prompt_cache_key);
     assert.equal(after.prompt_cache_key, before.prompt_cache_key);
     console.log("PASS switching progress changes only turn instructions and preserves the cached input prefix");
+    await page.keyboard.press("Escape");
+    const networkCwd = path.join(dir, "network");
+    fs.mkdirSync(networkCwd);
+    const networkSession = await trashApi("/api/sessions", "POST", { cwd: networkCwd, title: "Network failures fixture" });
+    assert.equal(networkSession.status, 201);
+    assert.equal(await page.evaluate(id => openSession(id), networkSession.data.id), true);
+    dropReply = true;
+    try {
+      await send("核对回复流断开时的提示");
+      await find("#log .receipt.err").filter({ hasText: /模型回复中断：.*请检查网络后重试/ }).waitFor();
+      await idle();
+    } finally {
+      dropReply = false;
+    }
+    const closed = once(model, "close");
+    model.close();
+    model.closeAllConnections();
+    await closed;
+    await send("核对模型拒绝连接时的提示");
+    const refused = find("#log .receipt.err").filter({ hasText: "模型连接失败：模型服务拒绝连接" });
+    await refused.waitFor();
+    await idle();
+    await page.reload();
+    await refused.waitFor();
+    console.log("PASS interrupted model stream and connection refusal show actionable details, including after reload");
   } catch (error) {
     await shot("failure");
     console.error("Page errors", errors, "Requests", requests.length, (await find("body").innerText()).slice(-520));
@@ -615,7 +645,7 @@ async function check(browser, configured) {
     console.log("PASS first connection, draft and narrow screen");
     await check(browser, true);
   } finally {
-    model.close();
+    if (model.listening) model.close();
     model.closeAllConnections();
     await browser.close();
   }

@@ -707,10 +707,13 @@ impl Client {
         // Only a pre-generation rejection can authorize another request. Never
         // infer it from a free-text message, an SSE event or a dropped stream.
         if response.status() == StatusCode::BAD_REQUEST {
-            let error = response
-                .json::<Value>()
-                .await
-                .map_err(|_| Error::Http(StatusCode::BAD_REQUEST))?;
+            let error = response.json::<Value>().await.map_err(|error| {
+                if error.is_timeout() || error.is_body() {
+                    Error::Interrupted(TransportFailure::from_reqwest(&error))
+                } else {
+                    Error::Http(StatusCode::BAD_REQUEST)
+                }
+            })?;
             return Err(
                 if error["error"]["code"] == "context_length_exceeded"
                     && error["usage"].is_null()

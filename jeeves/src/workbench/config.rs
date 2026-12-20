@@ -263,12 +263,24 @@ pub(crate) fn parse_reasoning(value: &str) -> Result<Reasoning, String> {
 pub(super) fn model_error_text(error: ModelError) -> String {
     match error {
         ModelError::Configuration => "model adapter configuration is invalid".to_owned(),
-        error @ (ModelError::Transport(_) | ModelError::Interrupted(_)) => error.to_string(),
+        error @ ModelError::Transport(_) => {
+            format!("{error}. Check your connection and model settings, then try again.")
+        }
+        error @ ModelError::Interrupted(_) => {
+            format!("{error}. Check your connection, then try again.")
+        }
+        ModelError::Http(status) if matches!(status.as_u16(), 502..=504) => format!(
+            "model service or gateway is temporarily unavailable (HTTP {status}). Try again in a moment.",
+            status = status.as_u16()
+        ),
         ModelError::Http(status) => format!("model provider returned HTTP {}", status.as_u16()),
         ModelError::ContextLimit => {
             "the model rejected the input as exceeding its context window".to_owned()
         }
-        ModelError::Incomplete => "model response was interrupted or incomplete".to_owned(),
+        ModelError::Incomplete => {
+            "model response was interrupted or incomplete. Check your connection, then try again."
+                .to_owned()
+        }
         ModelError::Refused => "the model declined the request".to_owned(),
         ModelError::InvalidResponse => "the model returned an invalid response".to_owned(),
         ModelError::NotSent => "request was not sent".to_owned(),

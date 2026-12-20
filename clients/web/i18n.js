@@ -5,6 +5,9 @@
     "Turn started": "本轮已开始",
     "The model is done.": "模型已完成回复。",
     "Stopped": "已停止", "The turn failed.": "本轮执行失败。",
+    "model response was interrupted or incomplete": "模型回复中断，未接收完整。",
+    "model response was interrupted or incomplete. Check your connection, then try again.":
+      "模型回复中断，未接收完整。请检查网络后重试。",
     "The provider's safety classifier stopped this response; nothing from it was kept.":
       "服务商的安全检查已中止回复，未保留本次回复的任何内容。",
     "The conversation no longer fits the model's context window.": "对话已超出模型的上下文窗口。",
@@ -15,6 +18,30 @@
       + "or starting a new session. No command was retried."]:
       "命令执行已中断，未自动重试。重置上下文或开始新会话前，请先核对命令记录和工作区改动。",
   };
+  const networkCauses = {
+    "request timed out": "请求超时",
+    "DNS lookup failed": "无法解析模型服务的域名",
+    "the server refused the connection": "模型服务拒绝连接",
+    "the server or network is unreachable": "无法到达模型服务或网络",
+    "the connection was reset or closed unexpectedly": "连接被重置或意外断开",
+    "TLS handshake or certificate verification failed": "TLS 握手或证书验证失败",
+    "the proxy requires authentication": "代理服务器需要身份验证",
+    "the proxy could not establish a tunnel": "代理服务器无法建立连接",
+    "could not connect to the server; check the endpoint, network or proxy": "无法连接模型服务，请检查服务地址、网络或代理",
+    "the network request failed; check the connection or provider status": "网络请求失败，请检查网络或模型服务状态",
+  };
+  for (const [cause, detail] of Object.entries(networkCauses)) {
+    status[`model connection failed: ${cause}`] = `模型连接失败：${detail}。`;
+    status[`model response was interrupted: ${cause}`] = `模型回复中断：${detail}。`;
+    status[`model connection failed: ${cause}. Check your connection and model settings, then try again.`] =
+      `模型连接失败：${detail}。请检查网络和模型连接设置后重试。`;
+    status[`model response was interrupted: ${cause}. Check your connection, then try again.`] =
+      `模型回复中断：${detail}。请检查网络后重试。`;
+  }
+  for (const code of [502, 503, 504]) {
+    status[`model service or gateway is temporarily unavailable (HTTP ${code}). Try again in a moment.`] =
+      `模型服务或网关暂时不可用（HTTP ${code}）。请稍后重试。`;
+  }
   const zh = {
     "When to send": "发送时机", "This turn": "本轮补充", "Next turn": "下一轮",
     "Send this turn": "本轮补充", "Send next turn": "下一轮发送",
