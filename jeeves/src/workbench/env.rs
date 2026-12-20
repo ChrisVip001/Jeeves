@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use crate::workbench::CommandOutcome;
 use crate::workbench::hooks::{self, Hooks};
+use crate::workbench::usage::TurnStatus;
 use crate::workbench::{GeneralEvent, Interrupt, Journal};
 
 #[derive(Clone)]
@@ -32,6 +33,7 @@ pub struct GeneralEnv {
     shell: crate::workbench::ShellMode,
     no_repository: bool,
     hooks: Hooks,
+    turn_status: Option<TurnStatus>,
 }
 
 fn parse_call(args: &Value) -> Option<(&str, Duration)> {
@@ -103,6 +105,7 @@ impl GeneralEnv {
             shell: crate::workbench::ShellMode::Native,
             no_repository: false,
             hooks: Hooks::default(),
+            turn_status: None,
         }
     }
 
@@ -115,6 +118,11 @@ impl GeneralEnv {
         self.no_repository = no_repository;
         self.shell = shell;
         self.hooks = hooks;
+        self
+    }
+
+    pub(super) fn with_turn_status(mut self, status: TurnStatus) -> Self {
+        self.turn_status = Some(status);
         self
     }
 
@@ -135,6 +143,9 @@ impl GeneralEnv {
         let (mut process, _scratch) =
             crate::workbench::shell::session_command(&self.cwd, command, restricted).await?;
         process.env("JEEVES_OUTPUTS", &self.outputs);
+        if let Some(status) = &self.turn_status {
+            process.env("JEEVES_TURN_STATUS", status.snapshot().to_string());
+        }
         let mut pending = [Vec::new(), Vec::new()];
         let mut emit = |stream: &'static str, bytes: &[u8]| {
             let carry = &mut pending[usize::from(stream == "stderr")];

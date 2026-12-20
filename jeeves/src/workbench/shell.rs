@@ -153,7 +153,11 @@ pub(crate) async fn session_command(
     restricted_logs: Option<&Path>,
 ) -> std::io::Result<(Command, Option<tempfile::TempDir>)> {
     let Some(logs) = restricted_logs else {
-        return Ok((command(cwd, script).await, None));
+        let mut child = command(cwd, script).await;
+        if let Ok(executable) = std::env::current_exe() {
+            child.env("JEEVES_EXECUTABLE", executable);
+        }
+        return Ok((child, None));
     };
     std::fs::create_dir_all(logs)?;
     if !crate::GeneralHost::isolation_available()

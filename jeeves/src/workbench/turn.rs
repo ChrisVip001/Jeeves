@@ -230,6 +230,7 @@ impl GeneralHost {
         let events = EventSink::new(emit.clone());
         let slot = self.slot(id).await?;
         let (_busy_guard, interrupt) = self.claim_turn(id)?;
+        let turn_started = std::time::Instant::now();
         let mut guard = slot.lock().await;
         let _writer = guard.begin_update()?;
         guard.ensure_settled()?;
@@ -335,7 +336,12 @@ impl GeneralHost {
                 shell,
                 hooks.clone(),
                 snapshots.as_ref().is_some_and(|s| s.no_repository),
-            );
+            )
+            .with_turn_status(usage::TurnStatus {
+                meter: meter.clone(),
+                started: turn_started,
+                input_limit: limits.input_limit(),
+            });
             let mut agent = if let Some(value) = attempt_state {
                 let mut state = value.clone();
                 let user_state = if images.is_empty() {

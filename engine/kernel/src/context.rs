@@ -65,6 +65,10 @@ impl Limits {
         Window::new(self.summarize_at.unwrap_or(self.input))
     }
 
+    pub fn input_limit(self) -> u64 {
+        self.input
+    }
+
     pub fn needs_summary(self, previous_input: u64, next: &str) -> bool {
         self.summarize_at.is_some_and(|limit| {
             let added = (next.chars().count() as u64).div_ceil(4) + 32;

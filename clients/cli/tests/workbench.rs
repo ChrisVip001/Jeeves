@@ -183,7 +183,16 @@ fn handle_http(stream: &mut TcpStream, saw_image: &AtomicBool) -> std::io::Resul
             break;
         }
     }
-    let chunks = if text.contains("run tool") && !has_tool_result {
+    let chunks = if text.contains("inspect turn state") && !has_tool_result {
+        let arguments = json!({
+            "command": r#"printf '%s\n' "$JEEVES_TURN_STATUS"; "$JEEVES_EXECUTABLE" read-public http://127.0.0.1/"#
+        });
+        vec![json!({"type":"response.completed","response":{
+            "status":"completed",
+            "output":[{"type":"function_call","call_id":"state","name":"bash","arguments":arguments.to_string()}],
+            "usage":{"input_tokens":12,"input_tokens_details":{"cached_tokens":4},"output_tokens":3}
+        }})]
+    } else if text.contains("run tool") && !has_tool_result {
         vec![
             json!({"type":"response.output_text.delta","delta":"Running bash. "}),
             json!({"type":"response.completed","response":{
@@ -236,6 +245,53 @@ fn handle_http(stream: &mut TcpStream, saw_image: &AtomicBool) -> std::io::Resul
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.flush();
     Ok(())
+}
+
+#[test]
+fn native_bash_reads_turn_status_and_public_read_outcome() {
+    let model = FakeModel::start();
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    let project = temp.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let (code, _, stderr) = run(
+        &home,
+        &["login", "openai"],
+        Some("fake-test-key\n"),
+        Some(&project),
+    );
+    assert_eq!(code, 0, "{stderr}");
+    let (code, stdout, stderr) = run(
+        &home,
+        &[
+            "--api-base",
+            &model.base(),
+            "-p",
+            "inspect turn state",
+            "--json",
+        ],
+        None,
+        Some(&project),
+    );
+    assert_eq!(code, 0, "{stderr}");
+    let events: Vec<Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let result = events
+        .iter()
+        .find(|event| event["type"] == "tool_end")
+        .unwrap();
+    let mut output = result["output"].as_str().unwrap().lines();
+    let status: Value = serde_json::from_str(output.next().unwrap()).unwrap();
+    let read: Value = serde_json::from_str(output.next().unwrap()).unwrap();
+    assert_eq!(status["model_requests"], 1);
+    assert_eq!(status["last_request_input_tokens"], 12);
+    assert_eq!(status["uncached_input_tokens"], 8);
+    assert_eq!(read["outcome"], "refused");
+    assert!(read["http_status"].is_null());
+    assert_eq!(events.last().unwrap()["status"], "completed");
+    assert_eq!(model.calls(), 2);
 }
 
 fn bin() -> &'static str {

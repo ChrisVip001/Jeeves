@@ -4,11 +4,14 @@ use jeeves::{GeneralHost, home, service};
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|arg| arg == "-V" || arg == "--version") {
-        println!("jeevesd {}", env!("CARGO_PKG_VERSION"));
-        return;
-    }
     let result = async {
+        if args.first().is_some_and(|arg| arg == "read-public") {
+            return jeeves::workbench::read_public(&args[1..]).await;
+        }
+        if args.iter().any(|arg| arg == "-V" || arg == "--version") {
+            println!("jeevesd {}", env!("CARGO_PKG_VERSION"));
+            return Ok(0);
+        }
         if args.iter().any(|arg| arg == "-h" || arg == "--help") {
             println!(
                 "Usage: jeevesd [--port N] [--no-open] [--json] [--background] [--daemon]\nLocal Jeeves service on loopback."

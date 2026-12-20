@@ -12,6 +12,7 @@ mod hooks;
 mod images;
 mod instructions;
 mod mcp;
+mod public_read;
 mod recovery;
 mod rewind;
 mod session;
@@ -23,6 +24,8 @@ mod suggestions;
 mod turn;
 mod usage;
 mod workspace;
+
+pub use public_read::read_public;
 
 pub use config::{
     CompactionConfig, GatewayConfig, GeneralConfig, ProviderKind, apply_gateway_route,

@@ -2,6 +2,7 @@
 //! forked, compacted or rewound without charging for the same results twice.
 use super::*;
 use jeeves_models::RequestEvent;
+use std::time::Instant;
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub(super) struct Totals {
@@ -51,8 +52,50 @@ pub(super) enum Purpose {
     Suggestions,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Meter(Arc<Mutex<Vec<RequestEvent>>>);
+
+pub(super) struct TurnStatus {
+    pub(super) meter: Meter,
+    pub(super) started: Instant,
+    pub(super) input_limit: u64,
+}
+
+impl TurnStatus {
+    pub(super) fn snapshot(&self) -> Value {
+        let mut totals = Totals::default();
+        let mut last_input = None;
+        let mut cache_known = true;
+        for event in self
+            .meter
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .copied()
+        {
+            totals.apply(event);
+            match event {
+                RequestEvent::Started { .. } => last_input = None,
+                RequestEvent::Reported(usage) => {
+                    last_input = usage.input;
+                    cache_known &= usage.cached.is_some();
+                }
+            }
+        }
+        let uncached_input =
+            (cache_known && totals.missing_usage == 0).then(|| totals.input - totals.cached);
+        json!({
+            "elapsed_ms": self.started.elapsed().as_millis() as u64,
+            "model_requests": totals.calls,
+            "missing_usage_requests": totals.missing_usage,
+            "last_request_input_tokens": last_input,
+            "input_window_tokens": self.input_limit,
+            "remaining_input_tokens_estimate": last_input.map(|used| self.input_limit.saturating_sub(used)),
+            "uncached_input_tokens": uncached_input,
+        })
+    }
+}
 
 impl Meter {
     pub(super) fn attach(&self, client: Client) -> Client {
@@ -109,6 +152,43 @@ impl Meter {
 mod tests {
     use super::*;
     use jeeves_kernel::Usage;
+
+    #[test]
+    fn status_is_read_only_and_does_not_guess_missing_usage() {
+        let meter = Meter::default();
+        let status = TurnStatus {
+            meter: meter.clone(),
+            started: Instant::now(),
+            input_limit: 1000,
+        };
+        meter.0.lock().unwrap().extend([
+            RequestEvent::Started { retry: false },
+            RequestEvent::Reported(Usage {
+                input: Some(120),
+                cached: Some(20),
+                output: Some(3),
+                ..Usage::default()
+            }),
+        ]);
+        let snapshot = status.snapshot();
+        assert_eq!(snapshot["model_requests"], 1);
+        assert_eq!(snapshot["remaining_input_tokens_estimate"], 880);
+        assert_eq!(snapshot["uncached_input_tokens"], 100);
+        meter
+            .0
+            .lock()
+            .unwrap()
+            .push(RequestEvent::Started { retry: false });
+        let snapshot = status.snapshot();
+        assert_eq!(snapshot["model_requests"], 2);
+        assert_eq!(snapshot["missing_usage_requests"], 1);
+        assert!(snapshot["last_request_input_tokens"].is_null());
+        assert!(snapshot["uncached_input_tokens"].is_null());
+        let mut stored = StoredSession::default();
+        meter.record(&mut stored, &GeneralConfig::default(), Purpose::Turn);
+        assert_eq!(stored.meta.model_calls, 2);
+        assert_eq!(stored.meta.input_tokens, 120);
+    }
 
     #[test]
     fn prices_are_applied_once_at_request_time_and_cache_is_a_subset() {

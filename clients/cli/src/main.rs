@@ -23,6 +23,7 @@ const USAGE: &str = "Usage: jeeves [OPTIONS] [FIRST_MESSAGE]
        jeeves status
        jeeves models [--provider NAME] [--sync]
        jeeves usage
+       jeeves read-public URL
        jeeves sessions [list|search QUERY|rm ID|export ID]
        jeeves follow [--json]    list follow-ups, or read one explicit JSON request from stdin
        jeeves task [--json|ID]   list tasks, edit from standard input, or show one task
@@ -1596,6 +1597,9 @@ async fn run() -> Result<i32, String> {
     if args.iter().any(|arg| arg == "-V" || arg == "--version") && args.len() == 1 {
         println!("Jeeves {VERSION}");
         return Ok(0);
+    }
+    if args.first().is_some_and(|arg| arg == "read-public") {
+        return jeeves::workbench::read_public(&args[1..]).await;
     }
     if args.is_empty() || args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!("{USAGE}");
