@@ -24,9 +24,9 @@ check-web:
 # Optional local browser regression, using Playwright and a loopback model fixture.
 check-ui:
     cargo build --locked -p jeeves-cli --bin jeeves
-    node clients/desktop/tests/general-ui.cjs
-    node clients/desktop/tests/general-auth.cjs
-    node clients/desktop/tests/follow-ui.cjs
+    node clients/web/tests/general-ui.cjs
+    node clients/web/tests/general-auth.cjs
+    node clients/web/tests/follow-ui.cjs
 
 # Replay redacted research data offline, then exercise the CLI with a scripted provider.
 check-harness:
@@ -37,10 +37,6 @@ check-harness:
 # Optional fault injection using a temporary certificate and a loopback HTTP server.
 check-eval-tls:
     {{python}} -B evals/studies/decision-points/check_tls.py
-
-# The workspace tests already exercise recovery, device sessions and collaboration.
-rehearse:
-    cargo run --locked -p jeeves-kernel --example minimal
 
 # Refuse an empty selection, including after a test rename.
 smoke-native:

@@ -6,7 +6,7 @@
 
 | Your goal | First step | What you can check |
 |---|---|---|
-| Run without credentials | [Local walkthrough](rehearsal.md) | Match two results, move a reminder, reject an invalid device receipt |
+| Run without credentials | [Local walkthrough](rehearsal.md) | Interrupt a command, move a reminder, reject an invalid device receipt |
 | Work on a repository | [Run Jeeves](local-execution.md) | Connect a provider, inspect a diff and resume a session |
 | Schedule a follow-up | [Workbench guide](products.md) | Check a file again, review a candidate and manage weekly reminders |
 | Track a task across runs | [One Jeeves](planning/unified-agent.md) | How a task connects a conversation, local checks and a simulated handoff |

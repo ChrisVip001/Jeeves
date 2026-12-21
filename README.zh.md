@@ -12,18 +12,6 @@
 
 *截图来自 Jeeves 工作台 0.2.0 的临时示例项目。演示模型按脚本给出命令，Jeeves 实际执行了修改和测试，并生成了差异视图。*
 
-## 不用 API Key，先跑通内核
-
-在 macOS 或 Linux 上准备好 Git 和 Rust 1.100 或更高版本。首次编译时 Cargo 会下载依赖。
-
-```sh
-git clone https://github.com/ChrisVip001/Jeeves.git
-cd Jeeves
-cargo run --locked -p jeeves-kernel --example minimal
-```
-
-预期输出 **`84 units`**。[示例](examples/minimal.rs)里的模型一次请求两个库存字段，环境故意按相反顺序返回。内核会先按调用 ID 将结果配对，再让模型继续。可以结合[本地演练](docs/rehearsal.zh.md)查看每一步。
-
 ## 用 Jeeves 完成一个编程任务
 
 > [!WARNING]
@@ -49,6 +37,7 @@ trial=$(mktemp -d)
 | 继续这个目录里的上一次会话 | `(cd "$trial" && jeeves -c)` |
 | 查看本地跟进和结果 | `jeeves follow` |
 | 在脚本里执行一次任务 | `(cd "$trial" && jeeves -p "运行测试" --json)` |
+| 构建并打开可固定到程序坞的 macOS 开发版 | `npm ci --prefix clients/desktop && npm --prefix clients/desktop run app:mac` |
 | 从源码启动 Electron 桌面端 | `npm ci --prefix clients/desktop && npm --prefix clients/desktop run app` |
 
 [本机运行指南](docs/local-execution.zh.md)介绍桌面构建环境、ChatGPT、Copilot、Vertex AI、API Key、模型选择、技能、MCP 和中断恢复。**0.2.0 以源码发布。** 构建桌面端还需准备 Node.js 22.12 或更高版本和 npm。
@@ -63,7 +52,7 @@ trial=$(mktemp -d)
 | **约定与记忆** · 持续跟进 | 调整提醒时间后，本地收件箱只收到一次新版提醒。 | [工作台指南](docs/products.zh.md) · [独立命令行](docs/rehearsal.zh.md#给提醒改期) |
 | **交接核验** · 仿真 | 设备回执与原始交接任务匹配。真实硬件执行保持禁用。 | [回执测试](environments/physical/tests/handoff.rs) · [硬件锁定](environments/physical/tests/lockout.rs) |
 
-[工作台指南](docs/products.zh.md)介绍如何安排每周复查，或在文件检查完成后发起模拟交接。也可以了解 [Jeeves 怎样持续跟进同一件事](docs/planning/unified-agent.zh.md)，或[沿源码跟踪一次模型决策](docs/architecture.zh.md)。要把内核嵌入自己的应用，可以从[最小示例](examples/minimal.rs)开始，先替换模型或执行环境中的一方。
+[工作台指南](docs/products.zh.md)介绍如何安排每周复查，或在文件检查完成后发起模拟交接。也可以了解 [Jeeves 怎样持续跟进同一件事](docs/planning/unified-agent.zh.md)，或[沿源码跟踪一次模型决策](docs/architecture.zh.md)。
 
 ## 一起改进 Jeeves
 

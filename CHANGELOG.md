@@ -24,7 +24,6 @@ The first source release of this Jeeves workspace. The version covers the deskto
 
 ### Engine and experiments
 
-- Embed a model and an environment with the [Rust example](examples/minimal.rs). Run the shared loop without a provider account.
 - Try a versioned local reminder in Follow-ups. Inspect receipt matching and hardware lockout in the handoff simulator.
 - Reproduce [offline checks](docs/rehearsal.md) and inspect [historical comparisons](docs/evaluation.md). Earlier model scores belong to the builds tested.
 

@@ -9,7 +9,7 @@
 | 感兴趣的方向 | 从哪里入手 | 适合第一次提交的改动 |
 | --- | --- | --- |
 | 新手体验 | [本地演练](docs/rehearsal.zh.md) | 在刚克隆的仓库中试一条命令，把遇到的第一个疑问写进中英文指南。 |
-| 工作台网页端与桌面端 | [网页客户端](clients/web/) 和[浏览器测试](clients/desktop/tests/general-ui.cjs) | 用较长的模型名称复现设置项截断，补上窄窗口测试。 |
+| 工作台网页端与桌面端 | [网页客户端](clients/web/) 和[浏览器测试](clients/web/tests/general-ui.cjs) | 用较长的模型名称复现设置项截断，补上窄窗口测试。 |
 | 会话恢复 | [本地宿主测试](jeeves/tests/workbench.rs) | 检查从检查点恢复时，用户后来编辑的内容会怎样处理。 |
 | 约定或交接核验 | [约定回归](jeeves/tests/work.rs) 和[模拟回执](environments/physical/tests/handoff.rs) | 构造一条虚拟提醒或一份信息不符的回执，检查处理结果。 |
 
@@ -23,10 +23,9 @@
 git clone https://github.com/YOUR-GITHUB-NAME/Jeeves.git
 cd Jeeves
 git switch -c fix/model-list-layout
-just rehearse
 ```
 
-首次构建可能需要下载依赖。[最小示例](examples/minimal.rs)用脚本模拟模型，读取两个库存字段，预期输出 `84 units`。如果默认的 `python3` 版本较低，后面的检查可以用 `just python=python3.11 check` 运行。
+首次构建可能需要下载依赖。如果默认的 `python3` 版本较低，后面的检查可以用 `just python=python3.11 check` 运行。
 
 **Jeeves 会以你的账号权限执行真实命令。** 选定工作目录并不会限制命令的访问范围。运行陌生代码前请先审查，不受信任的项目请放在临时虚拟机或容器中。详见[本地运行指南](docs/local-execution.zh.md)。
 

@@ -4,14 +4,6 @@
 
 以下演练使用脚本模型、本地账户和模拟设备证据，无需厂商凭据。请在 macOS 或 Linux 上准备 Rust 1.100 及以上版本、Git 和 Bash。首次构建需要下载依赖。每节都从仓库根目录开始。
 
-## 将调用与结果配对
-
-```sh
-cargo run --locked -p jeeves-kernel --example minimal
-```
-
-[库存示例](../examples/minimal.rs)会打印 `84 units`。查看 `Snapshot::dispatch` 可以看到，环境故意按相反顺序交回两条结果。内核按原始调用配对后才交给模型。可以在临时副本中试着返回两个相同的 ID，观察[内核](../engine/kernel/src/loop.rs)怎样处理不完整的证据。
-
 ## 核对历史与交付
 
 ```sh
@@ -54,7 +46,6 @@ cargo test --locked -p jeeves-physical --test lockout
 ```sh
 just check
 just smoke-native
-just rehearse
 python3 -B evals/cross-agent/bench.py validate
 ```
 

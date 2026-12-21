@@ -12,18 +12,6 @@
 
 *The Jeeves workbench 0.2.0 in a disposable project. A scripted model chose the command. Jeeves ran it, executed the tests and captured the diff.*
 
-## Try the engine without an API key
-
-Use macOS or Linux with Git and Rust 1.100 or later. Cargo downloads dependencies on the first build.
-
-```sh
-git clone https://github.com/ChrisVip001/Jeeves.git
-cd Jeeves
-cargo run --locked -p jeeves-kernel --example minimal
-```
-
-Expect **`84 units`**. The [example](examples/minimal.rs) asks for two fields in one decision. The environment replies in reverse order. The kernel matches each result to the right call before the next decision. Follow the [walkthrough](docs/rehearsal.md) to see what the loop guarantees.
-
 ## Work on a project with Jeeves
 
 > [!WARNING]
@@ -49,6 +37,7 @@ trial=$(mktemp -d)
 | Continue the last session there | `(cd "$trial" && jeeves -c)` |
 | List local follow-ups and results | `jeeves follow` |
 | Use a script | `(cd "$trial" && jeeves -p "Run the tests" --json)` |
+| Build and open the macOS development app at a fixed Dock path | `npm ci --prefix clients/desktop && npm --prefix clients/desktop run app:mac` |
 | Launch the Electron app from source | `npm ci --prefix clients/desktop && npm --prefix clients/desktop run app` |
 
 See the [local guide](docs/local-execution.md) for desktop prerequisites, ChatGPT, Copilot, Vertex AI, API keys, model selection, skills, MCP and recovery. **0.2.0 is a source release.** Build the desktop app locally with Node.js 22.12 or later and npm.
@@ -63,7 +52,7 @@ The [kernel](engine/kernel/src/loop.rs) accepts a [model](engine/kernel/src/mode
 | **Commitments** · follow-ups | A rescheduled reminder reaches the local inbox once, at the new revision. | [Workbench guide](docs/products.md) · [Standalone CLI](docs/rehearsal.md#reschedule-a-reminder) |
 | **Handoff** · simulator | A matching receipt confirms the requested handoff. Physical operation stays disabled. | [Receipt tests](environments/physical/tests/handoff.rs) · [Hardware lockout](environments/physical/tests/lockout.rs) |
 
-The [workbench guide](docs/products.md) shows how to schedule a weekly check or attach a simulated handoff to a completed file check. See [how Jeeves tracks one goal](docs/planning/unified-agent.md) or [follow a decision through the source](docs/architecture.md). To embed the loop, replace one side of the [minimal example](examples/minimal.rs) at a time.
+The [workbench guide](docs/products.md) shows how to schedule a weekly check or attach a simulated handoff to a completed file check. See [how Jeeves tracks one goal](docs/planning/unified-agent.md) or [follow a decision through the source](docs/architecture.md).
 
 ## Help improve Jeeves
 

@@ -9,7 +9,7 @@ You can reproduce a bug, clarify a guide or add a regression test without a mode
 | What you want to improve | Where to start | A small, reviewable change |
 | --- | --- | --- |
 | Getting started | [Walkthrough](docs/rehearsal.md) | Try one command from a clean checkout and correct the first unclear step in both languages. |
-| Workbench on the web or desktop | [Web client](clients/web/) and [browser tests](clients/desktop/tests/general-ui.cjs) | Reproduce a clipped setting with a long model name and test it in a narrow window. |
+| Workbench on the web or desktop | [Web client](clients/web/) and [browser tests](clients/web/tests/general-ui.cjs) | Reproduce a clipped setting with a long model name and test it in a narrow window. |
 | Session recovery | [Local host tests](jeeves/tests/workbench.rs) | Check what happens to a user edit when a checkpoint is restored. |
 | Commitments or Handoff | [Commitment tests](jeeves/tests/work.rs) and [simulated receipts](environments/physical/tests/handoff.rs) | Add a fictional reminder or a mismatched receipt and check the outcome. |
 
@@ -23,10 +23,9 @@ Fork the repository on GitHub. On macOS or Linux, use Git, Bash, Rust 1.100+ wit
 git clone https://github.com/YOUR-GITHUB-NAME/Jeeves.git
 cd Jeeves
 git switch -c fix/model-list-layout
-just rehearse
 ```
 
-The first build may download dependencies. The [minimal example](examples/minimal.rs) uses a scripted model to read two inventory fields. It should print `84 units`. If `python3` points to an older version, use `just python=python3.11 check` when running the checks below.
+The first build may download dependencies. If `python3` points to an older version, use `just python=python3.11 check` when running the checks below.
 
 **Jeeves runs real commands with your account permissions.** Its working folder does not confine those commands. Review unfamiliar code before running it and use a disposable VM or container for untrusted projects. See [local execution](docs/local-execution.md).
 

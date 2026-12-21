@@ -4,14 +4,6 @@
 
 These exercises use a scripted model, a local account and simulated device evidence. No provider credentials are required. Use a checkout on macOS or Linux with Rust 1.100+, Git and Bash. The first build downloads dependencies. Start each section at the repository root.
 
-## Match calls to results
-
-```sh
-cargo run --locked -p jeeves-kernel --example minimal
-```
-
-The [inventory example](../examples/minimal.rs) prints `84 units`. Look at `Snapshot::dispatch`. It returns two observations in reverse order. The model receives them matched to the original calls. Try returning the same ID twice in a scratch copy and inspect how the [kernel](../engine/kernel/src/loop.rs) handles incomplete evidence.
-
 ## Inspect history and delivery
 
 ```sh
@@ -55,7 +47,6 @@ Install the developer prerequisites in [Contributing](../CONTRIBUTING.md). With 
 ```sh
 just check
 just smoke-native
-just rehearse
 python3 -B evals/cross-agent/bench.py validate
 ```
 
