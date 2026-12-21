@@ -191,6 +191,9 @@ dialog.settings .card.model-list-card { display: grid; grid-template-columns: mi
 dialog.settings .card.model-list-card input:not([type="checkbox"]) { min-width: 0; width: 100%; }
 .model-list-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .model-checklist { max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
+.plan-model-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px;
+  padding: 7px 4px; font-size: 13px; line-height: 1.5; }
+.plan-model-row .model-checklist-mark { display: flex; flex-wrap: wrap; gap: 3px 10px; text-align: start; overflow-wrap: anywhere; }
 .model-checklist-row { display: grid; grid-template-columns: auto minmax(0, 1fr) fit-content(42%); align-items: baseline;
   gap: 0 10px; padding: 6px 4px; font-size: 13px; line-height: 1.5; cursor: pointer; }
 .model-checklist-row:hover { background: var(--hover); border-radius: 6px; }

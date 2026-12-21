@@ -129,7 +129,7 @@ pub(super) fn safe_filename(title: &str) -> String {
     }
 }
 
-fn ui_scope(config: &crate::GeneralConfig) -> String {
+pub(super) fn ui_scope(host: &GeneralHost, config: &crate::GeneralConfig) -> String {
     let identity = format!(
         "{}|{}|{}|{}|{}",
         config.provider.as_str(),
@@ -138,6 +138,10 @@ fn ui_scope(config: &crate::GeneralConfig) -> String {
         config.api_key_env.clone().unwrap_or_default(),
         config.auth,
     );
+    let identity = host
+        .plan_scope(config)
+        .map(|s| format!("{identity}|{s}"))
+        .unwrap_or(identity);
     format!("{:x}", stable_hash(&identity))
 }
 
@@ -159,6 +163,7 @@ pub(super) fn ui_state_from_snapshot(
     } else {
         json!(canonical_path_string(&project))
     };
+    let (efforts, reasoning) = host.model_selection(config);
     let context_tokens = extras["last_input_tokens"].as_u64().unwrap_or(0);
     let cost = if meta.cost_known && meta.cost_usd > 0.0 {
         format!("${:.4}", meta.cost_usd)
@@ -180,13 +185,13 @@ pub(super) fn ui_state_from_snapshot(
         "archived": meta.archived,
         "image_max_bytes": 4_000_000,
         "model": config.model,
-        "reasoning_effort": config.reasoning,
-        "efforts": ["low", "medium", "high"],
+        "reasoning_effort": reasoning,
+        "efforts": efforts,
         "progress_updates": extras["progress_updates"].as_bool().unwrap_or(true),
         "next_question": extras["next_question"].as_bool().unwrap_or(false),
         "suggestion_turn": extras["suggestion_turn"],
         "provider": config.provider.as_str(),
-        "models_scope": ui_scope(config),
+        "models_scope": ui_scope(host,config),
         "connection": "current",
         "needs_reauthorization": credential_overview(host, config)["needs_reauthorization"],
         "account": service_label(config),

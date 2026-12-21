@@ -745,13 +745,20 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 .pop.models .model-list button.current { font-weight: 600; }
 .pop.models .model-list .i { width: 15px; height: 15px; flex: none; color: var(--violet); }
 .pop.models .empty { color: var(--muted); font-size: 13px; padding: 10px; margin: 0; }
-.pop.models .efforts { border-top: 1px solid var(--hair); padding: 6px 4px 2px; }
-.pop.models .efforts .sub { display: block; padding: 0 6px 6px; }
-.pop.models .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--hover); }
-.pop.models .seg button { flex: 1; justify-content: center; padding: 4px 0; font-size: 12.5px; border-radius: 6px;
-                          color: var(--muted); }
-.pop.models .seg button:hover { background: none; color: var(--ink); }
-.pop.models .seg button.on { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+.pop.models .efforts { flex: none; border-top: 1px solid var(--hair); padding: 8px 3px 3px; }
+.pop.models .efforts .sub { display: block; padding: 0 7px 6px; font-weight: 500; color: var(--muted); }
+.pop.models .effort-options { background: var(--fill); border-radius: 9px; padding: 3px;
+  max-height: min(30dvh, 156px); overflow-y: auto; overscroll-behavior: contain;
+  --choice-min: 6.3em; text-align: center; text-wrap: balance; font-size: 0; }
+.pop.models .effort-options:lang(zh) { --choice-min: 3.2em; }
+.pop.models .effort-options button { display: inline-flex; vertical-align: middle; justify-content: center;
+  padding: 6px 7px; width: auto; min-width: min(100%, max(var(--choice-min), 100% / var(--levels))); max-width: 100%;
+  min-height: 32px; font-size: 12.5px; line-height: 1.35; color: var(--soft);
+  text-align: center; overflow-wrap: anywhere; white-space: normal; border-radius: 6px; }
+.pop.models .effort-options button:hover { background: var(--hover); color: var(--ink); }
+.pop.models .effort-options button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pop.models .effort-options button.on { background: var(--thumb); color: var(--ink); font-weight: 550;
+  box-shadow: 0 1px 2px rgba(0,0,0,.1), 0 0 0 .5px rgba(0,0,0,.05); }
 
 /* ---- the drawer: diffs, the model's context ---- */
 #drawer { border-left: 1px solid var(--hair); background: var(--bg); display: flex; flex-direction: column;
@@ -1691,10 +1698,6 @@ dialog.settings .usage-model .amount { text-align: right; font-size: 13.5px; fon
 .pop.models :is(.model-list, .model-groups) button > .source { margin-left: auto; }
 .pop.models :is(.model-list, .model-groups) button > .star:not(.source + .star) { margin-left: auto; }
 .pop.models .model-heading { font-size: 11.5px; font-weight: 500; color: var(--faint); margin: 8px 10px 3px; }
-.pop.models .seg { background: var(--fill); border-radius: 9px; }
-.pop.models .seg button.on { background: var(--thumb); box-shadow: 0 1px 2px rgba(0, 0, 0, .1),
-  0 0 0 .5px rgba(0, 0, 0, .05); }
-
 /* the projects to work in: every one, the current ticked, where it is in grey */
 .pop.projects-menu { width: min(320px, calc(100vw - 16px)); padding: 6px; display: flex; flex-direction: column;
                      gap: 4px; overflow: visible; }

@@ -80,7 +80,17 @@ Jeeves refreshes ChatGPT credentials when they approach expiry. If refresh fails
 
 **Signed in** describes one connection. **Default** selects the connection for new conversations. When adding a connection, check **Use for new conversations**. For a saved connection, select **Make default** and start a new conversation. Existing sessions keep their own settings.
 
-For example, if ChatGPT shows **Signed in** while OpenAI shows **Needs an API key**, you have two separate connections. Pick ChatGPT as the default to use that sign-in. The **Local model catalog** includes known and cached entries. **Model list** controls which entries appear in the picker. Neither listing a model nor signing in proves that your account can run it.
+For example, if ChatGPT shows **Signed in** while OpenAI shows **Needs an API key**, you have two separate connections. Pick ChatGPT as the default to use that sign-in. For API connections the **Local model catalog** includes built-in and cached entries.
+
+Click the model name beside the message box. The picker stays open with the selected model focused. Adjust the reasoning effort below it or choose another model. Changes are saved immediately. Click outside the picker or press `Esc` to close it.
+
+For an API connection, run `jeeves models --sync` to fetch its catalog. Each endpoint has a separate cache. The picker follows the service’s reasoning level order and wraps long labels. If the API omits the levels field, Jeeves uses the [bundled defaults](../jeeves/src/workbench/catalog.json). An explicit empty list leaves the choice to the service and omits the effort parameter.
+
+### ChatGPT plan models
+
+After sign-in, Jeeves requests the [model catalog for the selected ChatGPT account](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference). The picker shows every model marked for display. Select a model to see its reasoning levels. When switching, Jeeves keeps the current level if supported and otherwise uses the model's reported default or first available level. With no selectable levels it leaves reasoning to the model.
+
+The picker checks for updates when opened with a cache older than 15 minutes. To refresh immediately, open **Settings → Models → ChatGPT → Refresh**, or run `jeeves models --sync` with ChatGPT active. A failed refresh keeps the last successful list for that account. Before the first successful sync, Jeeves uses the built-in list. If renewal fails, reauthorize the original connection. Synchronization sends no chat content and runs no inference. Usage and workspace limits still apply.
 
 ### Terminal
 

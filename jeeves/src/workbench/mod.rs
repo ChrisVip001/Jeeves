@@ -1,6 +1,7 @@
 //! The Jeeves workbench host on the shared kernel. Sessions keep the kernel's
 //! persisted `AgentState` plus a compact display transcript and lightweight
 //! workspace snapshots; the model adapter and shell environment are bound only here.
+mod catalog;
 mod config;
 mod connections;
 mod context;
@@ -12,6 +13,7 @@ mod hooks;
 mod images;
 mod instructions;
 mod mcp;
+mod plan;
 mod public_read;
 mod recovery;
 mod rewind;
@@ -27,11 +29,13 @@ mod workspace;
 
 pub use public_read::read_public;
 
+pub use catalog::{CatalogModel, ModelCatalog};
+use catalog::{default_effort, model_pricing};
+pub(crate) use config::build_general_client;
 pub use config::{
     CompactionConfig, GatewayConfig, GeneralConfig, ProviderKind, apply_gateway_route,
 };
-pub(crate) use config::{build_general_client, parse_reasoning};
-use config::{context_window_for, key_env, model_error_text, model_pricing};
+use config::{context_window_for, key_env, model_error_text};
 use context::COMPACT_PREFIX;
 pub use delivery::{CommandOutcome, ExecutionEvidence, Verification};
 use env::{EventSink, GeneralEnv};
@@ -276,6 +280,7 @@ struct HostInner {
     store: SessionStore,
     config: RwLock<GeneralConfig>,
     chatgpt_refresh: AsyncMutex<()>,
+    plan_sync: AsyncMutex<Option<(String, u64, String)>>,
     sessions: AsyncMutex<HashMap<String, Arc<AsyncMutex<SessionSlot>>>>,
     queues: Mutex<HashMap<String, Arc<Mutex<Vec<String>>>>>,
     pending_queues: Mutex<HashMap<String, Arc<Mutex<Vec<String>>>>>,
@@ -314,6 +319,7 @@ impl GeneralHost {
                 store,
                 config: RwLock::new(config),
                 chatgpt_refresh: AsyncMutex::new(()),
+                plan_sync: AsyncMutex::new(None),
                 sessions: AsyncMutex::new(HashMap::new()),
                 queues: Mutex::new(HashMap::new()),
                 pending_queues: Mutex::new(HashMap::new()),

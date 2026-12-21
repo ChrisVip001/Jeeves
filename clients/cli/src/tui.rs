@@ -1020,8 +1020,9 @@ impl App {
             },
             "/model" => {
                 if argument.is_empty() {
-                    let provider = self.host.config().provider;
-                    let known = GeneralHost::known_models(provider);
+                    let config = self.host.session_config(&self.session_id).await.unwrap_or_else(|_| self.host.config());
+                    let catalog = self.host.model_catalog(&config);
+                    let known = catalog.ids();
                     let list = if known.is_empty() {
                         format!("Model: {}", self.meta.model)
                     } else {
@@ -1083,7 +1084,9 @@ impl App {
                 }
             }
             "/effort" => {
-                if matches!(argument, "low" | "medium" | "high") {
+                let config = self.host.session_config(&self.session_id).await.unwrap_or_else(|_| self.host.config());
+                let (levels, current) = self.host.model_selection(&config);
+                if levels.iter().any(|e| e == argument) {
                     match self.host.configure(|config| config.reasoning = argument.to_owned()) {
                         Ok(config) => {
                             let _ = self
@@ -1096,13 +1099,12 @@ impl App {
                         }
                         Err(error) => self.push_info(format!("Could not set effort: {error}")),
                     }
+                } else if levels.is_empty() {
+                    self.push_info("Reasoning effort is set by the model.");
                 } else if argument.is_empty() {
-                    self.push_info(format!(
-                        "Reasoning effort: {}",
-                        self.host.config().reasoning
-                    ));
+                    self.push_info(format!("Reasoning effort: {current}"));
                 } else {
-                    self.push_info("Use /effort low, /effort medium or /effort high.");
+                    self.push_info(format!("Available efforts: {}", levels.join(", ")));
                 }
             }
             "/sessions" => match self.host.list_sessions().await {

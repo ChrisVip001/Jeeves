@@ -139,18 +139,25 @@
   const checkConnection = (id, sid, force = false) => {
     const previous = connectionChecks.get(id);
     if (previous && !force) return previous.promise;
-    const check = { pending: true, models: null, error: null };
+    const check = { ...previous, pending: true, error: null };
     connectionChecks.set(id, check);
     check.promise = (async () => {
       let timer;
       try {
         // Bound what the person waits for even during DNS resolution or a sign-in refresh.
-        const got = await Promise.race([post("connection-models", { id }, sid), new Promise((resolve, reject) => {
+        const got = await Promise.race([post("connection-models", { id, force }, sid), new Promise((resolve, reject) => {
           timer = setTimeout(() => reject(Object.assign(new Error("Connection check timed out. Try again later."),
-            { code: "discovery_timeout" })), 5000);
+            { code: "discovery_timeout" })), 95000);
         })]);
         check.models = got.models;
         check.metadata = got.metadata;
+        check.catalog = got.catalog;
+        check.labels = got.labels;
+        check.efforts = got.efforts;
+        check.warning = got.warning;
+        if (got.catalog && got.models_scope === modelsScope() && connectionChecks.get(id) === check) {
+          installModelCatalog(got);
+        }
       } catch (error) { check.error = error; }
       finally {
         clearTimeout(timer);
@@ -163,11 +170,12 @@
     updateConnectionChecks();
     return check.promise;
   };
-  const connectionCheckCard = (id, sid, current = () => true, changed = () => {}) => {
+  const connectionCheckCard = (id, sid, current = () => true, changed = () => {}, plan = false) => {
     const status = el("span", "connection-check-status");
     status.setAttribute("role", "status");
     const retry = button(tr("Check again", "重新检查"), () => checkConnection(id, sid, true));
-    const node = card(tr("Local model catalog", "本机模型目录"), "", retry);
+    const node = card(plan ? tr("ChatGPT model catalog", "ChatGPT 模型目录")
+      : tr("Local model catalog", "本机模型目录"), "", retry);
     node.classList.add("connection-check");
     node.dataset.connectionCheck = id;
     node.querySelector(".what").append(status);
@@ -183,6 +191,8 @@
         "显示内置与缓存的模型，实际可用范围取决于账号权限。")
         : check.pending ? tr("Reading model list…", "正在读取模型列表…")
         : check.error ? discoveryMessage(check.error)
+        : check.warning ? tr(`Showing ${count} local models. ${check.warning}`, `显示 ${count} 个本地模型。同步未完成，${check.warning}`)
+        : check.catalog === "chatgpt" ? tr(`ChatGPT plan · ${count} models from this account`, `ChatGPT 订阅 · 当前账号提供 ${count} 个模型`)
         : count ? tr(`${count} ${count === 1 ? "model" : "models"} listed. Access depends on your account.`,
           `共 ${count} 个模型，实际可用范围取决于账号权限。`)
         : tr("No models listed. You can enter a model ID manually.", "未返回模型，仍可手动填写模型 ID。");
@@ -1446,14 +1456,15 @@
         const picker = select([], "");
         picker.setAttribute("aria-label", tr("Model", "模型"));
         const fillPicker = () => {
-          const names = [...new Set([currentModel, ...(p.models || listed || [])].filter(Boolean))];
+          const saved = connectionChecks.get(p.id)?.catalog === "chatgpt" ? [] : (p.models || []);
+          const names = [...new Set([currentModel, ...saved, ...(listed || [])].filter(Boolean))];
           picker.replaceChildren();
           const option = (value, label) => { const o = el("option", "", label); o.value = value; o.title = value;
             picker.append(o); };
           const fallback = p.default_model ? nameOf(p.default_model) : "";
           option("", fallback ? tr(`Service default (${fallback})`, `服务默认（${fallback}）`)
             : tr("Service default", "服务默认"));
-          names.forEach((n) => option(n, nameOf(n)));
+          names.forEach((n) => option(n, connectionChecks.get(p.id)?.labels?.[n] || nameOf(n)));
           option("\u0000other", tr("Other model…", "其他模型…"));
           picker.value = currentModel;
         };
@@ -1562,7 +1573,10 @@
           const saved = new Set(p.models || []);
           const draft = modelListDrafts.get(p.id);
           const typed = draft ? [...draft.added] : [];
-          const all = candidateNames();
+          const check = connectionChecks.get(p.id);
+          const plan = check?.catalog === "chatgpt";
+          modelTools.hidden = modelActions.hidden = plan;
+          const all = plan ? listed : candidateNames();
           const query = modelFilter.value.trim().toLowerCase();
           // a check that finishes while the person ticks must not drop their place
           const focusedName = checklist.contains(document.activeElement)
@@ -1570,6 +1584,16 @@
           const checklistScroll = checklist.scrollTop;
           checklist.replaceChildren();
           for (const name of all.filter((n) => !query || n.toLowerCase().includes(query))) {
+            if (plan) {
+              const row = el("div", "plan-model-row");
+              const levels = check.efforts[name] || [];
+              const choices = el("span", "model-checklist-mark");
+              for (const level of levels) choices.append(el("span", "", effortName(level, levels)));
+              if (!levels.length) choices.textContent = tr("Set by model", "模型自动决定");
+              row.append(el("span", "model-checklist-name", name), choices);
+              checklist.append(row);
+              continue;
+            }
             const row = el("label", "model-checklist-row");
             const box = el("input");
             box.type = "checkbox";
@@ -1598,7 +1622,9 @@
             checklist.scrollTop = checklistScroll;
           }
           modelFilter.hidden = all.length <= 10;
-          modelStatus.textContent = saved.size
+          modelStatus.textContent = plan
+            ? tr("All models returned by ChatGPT appear in the picker.", "选择器会显示 ChatGPT 返回的全部可选模型。")
+            : saved.size
             ? tr(`The model picker uses your saved list (${saved.size}).`, `模型选择器使用已保存的 ${saved.size} 个模型。`)
             : tr("Choose which models to show in the picker.", "勾选要在模型选择器中显示的模型。");
           updateSaveButton();
@@ -1627,7 +1653,7 @@
           const selected = picker.value;
           fillPicker();
           if ([...picker.options].some((o) => o.value === selected)) picker.value = selected;
-          const offered = p.models?.length ? p.models : listed;
+          const offered = check?.catalog === "chatgpt" ? listed : p.models?.length ? p.models : listed;
           const detail = modelsView.pendingDefault === p.id && !offered?.length
             ? tr("Choose a model to start using this connection.", "选择一个模型后即可开始使用这个连接。")
             : check?.pending ? tr("Loading the models this service offers…", "正在读取这个服务提供的模型…")
@@ -1640,7 +1666,7 @@
           }
           if (!check?.pending) drawModelsList();   // a pending re-check must not rebuild under a ticking finger
         };
-        const checkCard = connectionCheckCard(p.id, sid, () => !editingKey, updateModels);
+        const checkCard = connectionCheckCard(p.id, sid, () => !editingKey, updateModels, p.config.auth === "chatgpt");
         checkCard.classList.add("conn-sub");
         rows.push(checkCard);
         rows.push(modelsCard);
@@ -1848,7 +1874,14 @@
             if (!current()) return;
             signin = next.signin;
             if (signin.error) throw new Error(signin.error);
-            if (signin.done) { await then(); notice.remove(); return; }
+            if (signin.done) {
+              if (service === "chatgpt") {
+                connectionChecks.clear();
+                view.models = null;
+                view.modelsLoading = null;
+              }
+              await then(); notice.remove(); return;
+            }
             if (signin.url && !notice.querySelector("a")) {
               const link = el("a", "", tr("Open sign-in page", "打开登录页面"));
               link.href = signin.url;
@@ -2138,7 +2171,7 @@
         let info = metadata.get(id), failed = false;
         if (id && !info) {
           try {
-            info = (await request("model-metadata", { model: id }, null)).metadata || {};
+            info = (await request("model-metadata", { model: id, ...(profile?.id ? { connection: profile.id } : {}) }, null)).metadata || {};
             metadata.set(id, info);
           } catch { failed = true; }
         }

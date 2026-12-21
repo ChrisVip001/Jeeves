@@ -157,16 +157,8 @@ pub(super) async fn overview(host: &GeneralHost, active_cwd: Option<&str>) -> Va
         .as_deref()
         .is_some_and(|path| git_root_for(Path::new(path)).is_ok());
     let (_, ready) = key_ready(host, &config);
-    let identity = format!(
-        "{}|{}|{}|{}|{}",
-        config.provider.as_str(),
-        config.model,
-        config.api_base.clone().unwrap_or_default(),
-        config.api_key_env.clone().unwrap_or_default(),
-        config.auth,
-    );
-    let scope = format!("{:x}", stable_hash(&identity));
-    let efforts = json!(["low", "medium", "high"]);
+    let scope = ui_scope(host, &config);
+    let (efforts, reasoning) = host.model_selection(&config);
     json!({
         "version": env!("CARGO_PKG_VERSION"),
         "message_modes": ["steer", "queue"],
@@ -185,7 +177,7 @@ pub(super) async fn overview(host: &GeneralHost, active_cwd: Option<&str>) -> Va
         "image_input_max": 20_000_000,
         "image_max_bytes": 4_000_000,
         "model": config.model,
-        "reasoning_effort": config.reasoning,
+        "reasoning_effort": reasoning,
         "models_scope": scope,
         "service": service_label(&config),
         "connection": "current",
@@ -197,7 +189,7 @@ pub(super) async fn overview(host: &GeneralHost, active_cwd: Option<&str>) -> Va
         "project": project_key,
         "project_name": project_name,
         "efforts": efforts,
-        "default_efforts": ["low", "medium", "high"],
+        "default_efforts": GeneralHost::default_efforts(),
         "theme": settings.web_theme,
         "show_thinking": settings.show_thinking,
         "ready": ready,

@@ -195,27 +195,53 @@ fn service_label(config: &crate::GeneralConfig) -> &'static str {
     }
 }
 
-fn ui_models_reply(host: &GeneralHost, config: &crate::GeneralConfig) -> Value {
-    let mut base = models_for(host, config);
-    let mut efforts = serde_json::Map::new();
-    if let Some(list) = base["models"].as_array() {
-        for item in list {
-            if let Some(name) = item.as_str() {
-                efforts.insert(name.to_owned(), json!(["low", "medium", "high"]));
-            }
+async fn ui_models_reply(
+    host: &GeneralHost,
+    config: &crate::GeneralConfig,
+    sync: Option<bool>,
+) -> Value {
+    let scope = ui_scope(host, config);
+    let plan = config.auth == "chatgpt";
+    let warning = match sync {
+        Some(force) if plan && (force || host.account_ready("chatgpt")) => {
+            host.sync_plan(config, force).await.err()
+        }
+        _ => None,
+    };
+    let catalog = host.model_catalog(config);
+    let mut efforts = BTreeMap::new();
+    let mut labels = BTreeMap::new();
+    let mut defaults = BTreeMap::new();
+    let mut metadata = BTreeMap::new();
+    for model in &catalog.models {
+        efforts.insert(&model.slug, &model.efforts);
+        if !model.display_name.is_empty() {
+            labels.insert(&model.slug, &model.display_name);
+        }
+        defaults.insert(&model.slug, &model.default);
+        if sync.is_some() {
+            metadata.insert(&model.slug, model.metadata());
         }
     }
-    let identity = format!(
-        "{}|{}|{}|{}|{}",
-        config.provider.as_str(),
-        config.model,
-        config.api_base.clone().unwrap_or_default(),
-        config.api_key_env.clone().unwrap_or_default(),
-        config.auth,
-    );
-    base["models_scope"] = json!(format!("{:x}", stable_hash(&identity)));
-    base["efforts"] = Value::Object(efforts);
-    base
+    let mut reply = json!({
+        "provider":crate::apply_gateway_route(config).provider.as_str(), "current":config.model,
+        "models":catalog.ids(), "efforts":efforts, "labels":labels, "defaults":defaults,
+        "models_scope":scope
+    });
+    if sync.is_some() {
+        reply["metadata"] = json!(metadata);
+    }
+    if plan {
+        reply["catalog"] = json!(if catalog.discovered() {
+            "chatgpt"
+        } else {
+            "local"
+        });
+        reply["refresh_needed"] =
+            json!(sync.is_none() && !catalog.fresh() && host.account_ready("chatgpt"));
+        reply["warning"] = json!(warning);
+    }
+    reply
 }
 
 fn ui_settings_payload(host: &GeneralHost, cwd: Option<&str>) -> Value {
@@ -631,9 +657,15 @@ async fn route(
             } else {
                 let model = body["model"].as_str().unwrap_or("").trim().to_owned();
                 let reasoning = body["reasoning"].as_str().unwrap_or("").trim().to_owned();
-                if !reasoning.is_empty() && !matches!(reasoning.as_str(), "low" | "medium" | "high")
-                {
-                    bad("reasoning must be low, medium or high")
+                let mut target = host.config();
+                if let Some(p) = provider {
+                    target.provider = p;
+                }
+                if !model.is_empty() {
+                    target.model = model.clone();
+                }
+                if !reasoning.is_empty() && !host.model_efforts(&target).contains(&reasoning) {
+                    bad("unsupported reasoning effort for this model")
                 } else {
                     let api_base = body["api_base"].as_str().unwrap_or("").trim().to_owned();
                     let api_key_env = body["api_key_env"].as_str().unwrap_or("").trim().to_owned();
@@ -984,7 +1016,14 @@ async fn route(
                 .filter(|id| !id.is_empty())
                 .and_then(|id| connection_by_id(host, &id))
                 .unwrap_or_else(|| host.config());
-            ok(ui_models_reply(host, &config))
+            ok(ui_models_reply(
+                host,
+                &config,
+                query_param(query, "sync")
+                    .filter(|s| s == "1")
+                    .map(|_| false),
+            )
+            .await)
         }
         ("GET", ["api", "sessions"]) => match host.list_sessions().await {
             Ok(items) => ok(json!(items)),
@@ -1340,8 +1379,14 @@ async fn route(
                     None => Err("model must be a nonempty string"),
                 },
                 "reasoning" | "reasoning_effort" => match value.as_str() {
-                    Some("low" | "medium" | "high") => Ok(()),
-                    _ => Err("reasoning effort must be low, medium or high"),
+                    Some(level)
+                        if host.session_config(id).await.is_ok_and(|config| {
+                            host.model_efforts(&config).iter().any(|e| e == level)
+                        }) =>
+                    {
+                        Ok(())
+                    }
+                    _ => Err("unsupported reasoning effort for this model"),
                 },
                 "provider" => match ProviderKind::parse(value.as_str().unwrap_or("")) {
                     Some(_) => Ok(()),
@@ -1407,7 +1452,14 @@ async fn route(
             Err(error) => bad(error),
         },
         ("GET", ["api", "sessions", id, "models"]) => match host.session_config(id).await {
-            Ok(config) => ok(ui_models_reply(host, &config)),
+            Ok(config) => ok(ui_models_reply(
+                host,
+                &config,
+                query_param(query, "sync")
+                    .filter(|s| s == "1")
+                    .map(|_| false),
+            )
+            .await),
             Err(error) => not_found(error),
         },
         ("GET", ["api", "sessions", id, "files"]) => match host.session(id).await {
@@ -2022,7 +2074,12 @@ async fn route(
             if model.len() > 500 {
                 bad("Invalid model ID.")
             } else {
-                ok(json!({"model": model, "metadata": GeneralHost::model_metadata(&model)}))
+                let config = query_param(query, "connection")
+                    .and_then(|id| connection_by_id(host, &id))
+                    .unwrap_or_else(|| host.config());
+                ok(
+                    json!({"model":model,"metadata":host.model_catalog(&config).entry(&model).metadata()}),
+                )
             }
         }
         ("GET", ["api", "workbench", "advanced"]) => ok(advanced_view(host)),
@@ -2332,15 +2389,7 @@ async fn route(
                     None => return Some(bad("Connection not found.")),
                 }
             };
-            let mut reply = ui_models_reply(host, &config);
-            let mut metadata = serde_json::Map::new();
-            if let Some(models) = reply["models"].as_array() {
-                for model in models.iter().filter_map(Value::as_str) {
-                    metadata.insert(model.to_owned(), GeneralHost::model_metadata(model));
-                }
-            }
-            reply["metadata"] = Value::Object(metadata);
-            ok(reply)
+            ok(ui_models_reply(host, &config, Some(body["force"] == true)).await)
         }),
         ("POST", ["api", "workbench", "connection"]) => {
             body_or_error!(request, |body| match handle_connection_post(host, &body) {

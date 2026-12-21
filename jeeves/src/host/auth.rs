@@ -54,6 +54,30 @@ fn valid_endpoint(url: &str) -> bool {
             || (url.starts_with("http://") && matches!(host, "127.0.0.1" | "localhost" | "[::1]")))
 }
 
+/// A local test issuer may only serve the catalog at its own loopback origin.
+/// Never send a real ChatGPT token to a configured provider or gateway.
+pub(crate) fn models_url(path: &Path, token: &str) -> Result<String, String> {
+    let a = account(path, "chatgpt").ok_or("ChatGPT is not signed in")?;
+    if a["access_token"] != token {
+        return Err("ChatGPT account changed".into());
+    }
+    let issuer = a["issuer"].as_str().unwrap_or(DEFAULT_AUTH_BASE);
+    if issuer == DEFAULT_AUTH_BASE
+        && a["resource"].as_str().unwrap_or(DEFAULT_RESOURCE) == DEFAULT_RESOURCE
+    {
+        return Ok(format!("{DEFAULT_RESOURCE}/models"));
+    }
+    if cfg!(debug_assertions)
+        && issuer.starts_with("http://")
+        && valid_endpoint(issuer)
+        && issuer == env_or("JEEVES_AUTH_BASE", DEFAULT_AUTH_BASE)
+        && a["resource"] == format!("{issuer}/v1")
+    {
+        return Ok(format!("{issuer}/v1/models"));
+    }
+    Err("Unsupported ChatGPT issuer or resource".into())
+}
+
 fn http() -> Result<Client, String> {
     Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -763,9 +787,32 @@ async fn refresh_chatgpt(client: &reqwest::Client, saved: &Value) -> Result<Valu
         ])
         .send()
         .await
-        .map_err(|_| "ChatGPT token refresh failed".to_owned())?;
+        .map_err(|e| {
+            if e.is_timeout() {
+                "ChatGPT token refresh timed out"
+            } else {
+                "ChatGPT token refresh connection failed"
+            }
+            .to_owned()
+        })?;
     if !response.status().is_success() {
-        return Err("ChatGPT token refresh failed".to_owned());
+        let status = response.status().as_u16();
+        let body = response.json::<Value>().await.unwrap_or_default();
+        let reason = match body["error"]["code"]
+            .as_str()
+            .or_else(|| body["error"].as_str())
+        {
+            Some(
+                "invalid_grant"
+                | "invalid_refresh_token"
+                | "refresh_token_expired"
+                | "refresh_token_invalidated"
+                | "refresh_token_reused"
+                | "token_expired",
+            ) => "the saved authorization is no longer valid",
+            _ => "token refresh failed",
+        };
+        return Err(format!("ChatGPT {reason} (HTTP {status})"));
     }
     let data: Value =
         serde_json::from_str(&response.text().await.unwrap_or_default()).unwrap_or(Value::Null);
@@ -829,7 +876,8 @@ pub async fn refresh_account(auth_path: &Path, service: &str) -> Result<Option<S
                     .filter(access_current)
                     .and_then(|current| current["access_token"].as_str().map(str::to_owned)));
             }
-            result.map_err(|_| "ChatGPT authorization could not be refreshed. Reauthorize ChatGPT in Settings → Models.".to_owned())?;
+            result
+                .map_err(|reason| format!("{reason}. Reauthorize ChatGPT in Settings → Models."))?;
             Ok(next["access_token"].as_str().map(str::to_owned))
         }
         "copilot" => {

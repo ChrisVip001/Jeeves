@@ -60,9 +60,18 @@ impl GeneralHost {
     ) -> Result<(), String> {
         let path = self.auth_path();
         match service {
-            "chatgpt" => crate::host::auth::chatgpt_login(&path, 1455, true, prompt, new_account)
-                .await
-                .map(|_| ()),
+            "chatgpt" => {
+                crate::host::auth::chatgpt_login(&path, 1455, true, prompt, new_account).await?;
+                let host = self.clone();
+                tokio::spawn(async move {
+                    let config = GeneralConfig {
+                        auth: "chatgpt".into(),
+                        ..Default::default()
+                    };
+                    let _ = host.sync_plan(&config, true).await;
+                });
+                Ok(())
+            }
             "copilot" => crate::host::auth::copilot_login(&path, prompt).await,
             "vertex" => crate::host::auth::verified_vertex_login(&path, project).await,
             _ => Err("Unknown sign-in service".to_owned()),
@@ -290,10 +299,15 @@ impl GeneralHost {
         }
     }
 
-    /// Query the configured provider's model list endpoint and cache it in
-    /// `$JEEVES_HOME/general/models.json`.
+    /// Sync the selected provider into its own catalog, without retaining the raw response.
     pub async fn discover_models(&self) -> Result<Vec<String>, String> {
         let config = self.config();
+        if config.auth == "chatgpt" {
+            return self
+                .sync_plan(&config, true)
+                .await
+                .map(|c| c.models.into_iter().map(|m| m.slug).collect());
+        }
         if matches!(config.provider, ProviderKind::Vertex) {
             return Err("Vertex model discovery requires an explicit endpoint".to_owned());
         }
@@ -344,83 +358,8 @@ impl GeneralHost {
             .json()
             .await
             .map_err(|_| "invalid model discovery response".to_owned())?;
-        let mut models: Vec<String> = data["data"]
-            .as_array()
-            .or_else(|| data["models"].as_array())
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|item| {
-                        item["id"]
-                            .as_str()
-                            .or_else(|| item["name"].as_str())
-                            .map(str::to_owned)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        models.sort();
-        models.dedup();
-        let cache = json!({
-            "provider": config.provider.as_str(),
-            "base": base,
-            "updated_at": now_ms(),
-            "models": models,
-        });
-        let _ = std::fs::write(
-            self.inner.general_dir.join("models.json"),
-            serde_json::to_vec_pretty(&cache).unwrap_or_default(),
-        );
-        Ok(models)
-    }
-
-    pub fn model_metadata(model: &str) -> Value {
-        match model_pricing(model) {
-            Some(pricing) => json!({
-                "model": model,
-                "known": true,
-                "context_window": pricing.context_window,
-                "max_output_tokens": pricing.max_output,
-                "reasoning_efforts": pricing.efforts.split(' ').collect::<Vec<_>>(),
-                "pricing": {
-                    "input_per_million": pricing.input_per_m,
-                    "cached_input_per_million": pricing.cached_per_m,
-                    "output_per_million": pricing.output_per_m,
-                },
-            }),
-            None => json!({
-                "model": model,
-                "known": false,
-                "context_window": 128_000,
-                "max_output_tokens": 16_384,
-                "reasoning_efforts": ["low", "medium", "high"],
-                "pricing": Value::Null,
-            }),
-        }
-    }
-
-    pub fn known_models(provider: ProviderKind) -> &'static [&'static str] {
-        match provider {
-            ProviderKind::DeepSeek => &[
-                "deepseek-chat",
-                "deepseek-reasoner",
-                "deepseek-v4.1-flash",
-                "deepseek-v4-pro",
-            ],
-            ProviderKind::Gpt => &[
-                "gpt-6.2-sol",
-                "gpt-6.2-astra",
-                "gpt-6.1-sol",
-                "gpt-6.1-terra",
-            ],
-            ProviderKind::Anthropic => &[
-                "claude-sonnet-4-6",
-                "claude-opus-5-5",
-                "claude-haiku-5-5",
-                "claude-fable-5",
-            ],
-            ProviderKind::Chat => &[],
-            ProviderKind::Vertex => &["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash"],
-        }
+        let catalog = ModelCatalog::parse(&data, false)?;
+        state::write_value(&self.provider_catalog_path(&config), &json!(catalog))?;
+        Ok(catalog.models.into_iter().map(|m| m.slug).collect())
     }
 }

@@ -1,34 +1,5 @@
 use super::*;
 
-pub(super) fn models_for(host: &GeneralHost, config: &crate::GeneralConfig) -> Value {
-    let config = &crate::apply_gateway_route(config);
-    let mut models: Vec<String> = GeneralHost::known_models(config.provider)
-        .iter()
-        .map(|model| (*model).to_owned())
-        .collect();
-    if let Ok(text) = std::fs::read_to_string(host.general_dir().join("models.json"))
-        && let Ok(cache) = serde_json::from_str::<Value>(&text)
-        && cache["provider"].as_str() == Some(config.provider.as_str())
-        && let Some(items) = cache["models"].as_array()
-    {
-        for item in items {
-            if let Some(model) = item.as_str()
-                && !models.iter().any(|known| known == model)
-            {
-                models.push(model.to_owned());
-            }
-        }
-    }
-    if !config.model.trim().is_empty() && !models.contains(&config.model) {
-        models.insert(0, config.model.clone());
-    }
-    json!({
-        "provider": config.provider.as_str(),
-        "current": config.model,
-        "models": models,
-    })
-}
-
 pub(super) fn connection_name(config: &crate::GeneralConfig) -> String {
     match config.auth.as_str() {
         "chatgpt" => "ChatGPT sign-in".to_owned(),
@@ -73,12 +44,17 @@ fn connection_config(item: &Value) -> Result<crate::GeneralConfig, String> {
     Ok(config)
 }
 
-fn validate_connection_config(config: &crate::GeneralConfig) -> Result<(), String> {
+fn validate_connection_config(
+    host: &GeneralHost,
+    config: &crate::GeneralConfig,
+) -> Result<(), String> {
     if config.model.trim().is_empty() {
         return Err("model is required".to_owned());
     }
-    if !matches!(config.reasoning.as_str(), "low" | "medium" | "high") {
-        return Err("reasoning must be low, medium or high".to_owned());
+    if !host.model_efforts(config).contains(&config.reasoning)
+        && !GeneralHost::default_efforts().contains(&config.reasoning)
+    {
+        return Err("unsupported reasoning effort for this model".to_owned());
     }
     if let Some(base) = config
         .api_base
@@ -179,14 +155,21 @@ pub(super) fn connections_overview(host: &GeneralHost) -> Value {
         .iter()
         .filter_map(|item| {
             let config = connection_config(item).ok()?;
+            let catalog = host.model_catalog(&config);
+            let metadata = catalog.entry(&config.model).metadata();
+            let models = if config.auth == "chatgpt" && catalog.discovered() {
+                Some(json!(catalog.ids()))
+            } else {
+                item.get("models").cloned().filter(Value::is_array)
+            };
             Some(json!({
                 "id": item["id"].as_str().unwrap_or(""),
                 "name": item["name"].as_str().unwrap_or(""),
                 "config": item["config"],
                 "credential": credential_overview(host, &config),
                 "default_model": default_connection_model(config.provider, &config.auth),
-                "metadata": GeneralHost::model_metadata(&config.model),
-                "models": item.get("models").cloned().filter(Value::is_array),
+                "metadata": metadata,
+                "models": models,
             }))
         })
         .collect();
@@ -239,7 +222,7 @@ pub(super) fn advanced_view(host: &GeneralHost) -> Value {
             "gateway": config.gateway,
         },
         "defaults": {
-            "reasoning_effort": "medium",
+            "reasoning_effort": crate::GeneralConfig::default().reasoning,
             "models": {
                 "openai-responses": ProviderKind::Gpt.default_model(),
                 "deepseek": ProviderKind::DeepSeek.default_model(),
@@ -354,16 +337,11 @@ pub(super) fn apply_advanced(host: &GeneralHost, body: &Value) -> Result<Value, 
                 }
             }
             "reasoning_effort" => {
-                if value.is_null() {
-                    next.reasoning = "medium".to_owned();
+                next.reasoning = if value.is_null() {
+                    crate::GeneralConfig::default().reasoning
                 } else {
-                    match value.as_str() {
-                        Some("low" | "medium" | "high") => {
-                            next.reasoning = value.as_str().unwrap_or("medium").to_owned()
-                        }
-                        _ => return Err("reasoning_effort must be low, medium or high.".to_owned()),
-                    }
-                }
+                    value.as_str().ok_or("Invalid reasoning effort")?.to_owned()
+                };
             }
             "context_window" => {
                 if value.is_null() {
@@ -451,7 +429,7 @@ pub(super) fn apply_advanced(host: &GeneralHost, body: &Value) -> Result<Value, 
     if next.model.is_empty() {
         next.model = default_connection_model(next.provider, &next.auth).to_owned();
     }
-    validate_connection_config(&next)?;
+    validate_connection_config(host, &next)?;
     host.configure(|config| *config = next)
         .map_err(|error| error.to_string())?;
     Ok(advanced_view(host))
@@ -479,7 +457,7 @@ pub(super) fn handle_connection_post(host: &GeneralHost, body: &Value) -> Result
     match action {
         "save" => {
             let mut config = connection_config(body)?;
-            validate_connection_config(&config)?;
+            validate_connection_config(host, &config)?;
             let name = body["name"].as_str().unwrap_or("").trim().to_owned();
             if name.is_empty() || name.chars().count() > 80 {
                 return Err("A connection needs a name of up to 80 characters.".to_owned());
@@ -580,7 +558,7 @@ pub(super) fn handle_connection_post(host: &GeneralHost, body: &Value) -> Result
                 config.model = model.trim().to_owned();
                 item["config"]["model"] = json!(config.model);
             }
-            validate_connection_config(&config)?;
+            validate_connection_config(host, &config)?;
             activate(config)?;
             save(id, &items)?;
             Ok(json!({"ok": true, "id": id, "active": id}))

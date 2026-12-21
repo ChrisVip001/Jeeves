@@ -1,0 +1,28 @@
+{
+  "efforts": ["low", "medium", "high"],
+  "default_effort": "medium",
+  "models": {
+    "deepseek": ["deepseek-chat", "deepseek-reasoner", "deepseek-v4.1-flash", "deepseek-v4-pro"],
+    "openai-responses": ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra"],
+    "anthropic": ["claude-sonnet-4-6", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5"],
+    "openai-chat": ["gpt-4o-mini"],
+    "vertex": ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash"]
+  },
+  "pricing": [
+    {"matches": ["gpt-6.2-sol"], "context_window": 256000, "max_output": 64000, "input_per_m": 1.25, "cached_per_m": 0.125, "output_per_m": 10.0},
+    {"matches": ["gpt-6.2-astra"], "context_window": 400000, "max_output": 64000, "input_per_m": 2.5, "cached_per_m": 0.25, "output_per_m": 15.0},
+    {"matches": ["gpt-6.1-sol"], "context_window": 256000, "max_output": 64000, "input_per_m": 1.1, "cached_per_m": 0.11, "output_per_m": 9.0},
+    {"matches": ["gpt-6.1-terra"], "context_window": 256000, "max_output": 64000, "input_per_m": 2.0, "cached_per_m": 0.2, "output_per_m": 12.0},
+    {"matches": ["gpt-5"], "context_window": 400000, "max_output": 128000, "input_per_m": 1.25, "cached_per_m": 0.125, "output_per_m": 10.0},
+    {"matches": ["gpt-4o-mini"], "context_window": 128000, "max_output": 16384, "input_per_m": 0.15, "cached_per_m": 0.075, "output_per_m": 0.6},
+    {"matches": ["gpt-4o"], "context_window": 128000, "max_output": 16384, "input_per_m": 2.5, "cached_per_m": 1.25, "output_per_m": 10.0},
+    {"matches": ["deepseek-reasoner"], "context_window": 128000, "max_output": 64000, "input_per_m": 0.55, "cached_per_m": 0.14, "output_per_m": 2.19},
+    {"matches": ["deepseek"], "context_window": 128000, "max_output": 8192, "input_per_m": 0.27, "cached_per_m": 0.07, "output_per_m": 1.1},
+    {"matches": ["claude-opus"], "context_window": 200000, "max_output": 64000, "input_per_m": 15.0, "cached_per_m": 1.5, "output_per_m": 75.0},
+    {"matches": ["claude-sonnet", "claude-fable"], "context_window": 200000, "max_output": 64000, "input_per_m": 3.0, "cached_per_m": 0.3, "output_per_m": 15.0},
+    {"matches": ["claude-haiku"], "context_window": 200000, "max_output": 64000, "input_per_m": 1.0, "cached_per_m": 0.1, "output_per_m": 5.0},
+    {"matches": ["gemini"], "context_window": 1048576, "max_output": 65536, "input_per_m": 1.25, "cached_per_m": 0.31, "output_per_m": 10.0},
+    {"matches": ["grok"], "context_window": 256000, "max_output": 32000, "input_per_m": 3.0, "cached_per_m": 0.75, "output_per_m": 15.0},
+    {"matches": ["mistral"], "context_window": 128000, "max_output": 16384, "input_per_m": 2.0, "cached_per_m": 0.2, "output_per_m": 6.0}
+  ]
+}

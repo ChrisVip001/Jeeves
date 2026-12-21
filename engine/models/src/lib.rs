@@ -70,19 +70,23 @@ impl Provider {
         }
     }
 }
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Reasoning {
     Low,
     #[default]
     Medium,
     High,
+    Custom(String),
+    ModelDefault,
 }
 impl Reasoning {
-    fn wire(self) -> &'static str {
+    fn wire(&self) -> Option<&str> {
         match self {
-            Self::Low => "low",
-            Self::Medium => "medium",
-            Self::High => "high",
+            Self::Low => Some("low"),
+            Self::Medium => Some("medium"),
+            Self::High => Some("high"),
+            Self::Custom(level) => Some(level),
+            Self::ModelDefault => None,
         }
     }
 }
@@ -342,7 +346,7 @@ impl Client {
     fn prepare(&self, req: &Request<'_, Value>) -> Result<reqwest::Request, Error> {
         let (url, mut body) = match self.provider {
             Provider::DeepSeek => {
-                let mut body = chat::encode(&self.model, Some(self.effort.wire()), req);
+                let mut body = chat::encode(&self.model, self.effort.wire(), req);
                 let messages = body["messages"]
                     .as_array_mut()
                     .ok_or(Error::Configuration)?;
@@ -402,6 +406,10 @@ impl Client {
                     return Err(Error::Configuration);
                 }
                 let mut body = chat::encode(&self.model, None, req);
+                // Send an advertised effort without enabling DeepSeek's thinking protocol.
+                if let Reasoning::Custom(level) = &self.effort {
+                    body["reasoning_effort"] = json!(level);
+                }
                 if !self.instructions.is_empty() {
                     body["messages"]
                         .as_array_mut()
@@ -667,5 +675,43 @@ impl Client {
             }
         }
         Err(Error::Incomplete)
+    }
+}
+
+#[cfg(test)]
+mod reasoning_tests {
+    use super::*;
+
+    #[test]
+    fn responses_preserves_catalog_efforts_and_omits_unsupported_reasoning() {
+        let req = Request {
+            prompt: "test",
+            history: &[],
+            action: None,
+            images: &[],
+        };
+        for level in [
+            Some("low"),
+            Some("xhigh"),
+            Some("max"),
+            Some("ultra"),
+            Some("persistent"),
+            None,
+        ] {
+            let effort = level
+                .map(|e| Reasoning::Custom(e.to_owned()))
+                .unwrap_or(Reasoning::ModelDefault);
+            let client = Client::new_for(Provider::Gpt, "gpt-fixture", "fixture")
+                .unwrap()
+                .with_reasoning(effort);
+            let request = client.prepare(&req).unwrap();
+            let body: Value =
+                serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+            assert_eq!(body["model"], "gpt-fixture");
+            assert_eq!(body["reasoning"]["effort"].as_str(), level);
+            assert_eq!(body.get("reasoning").is_some(), level.is_some());
+            assert_eq!(body["store"], false);
+            assert_eq!(body["stream"], true);
+        }
     }
 }

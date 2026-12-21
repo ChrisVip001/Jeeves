@@ -257,7 +257,7 @@ impl GeneralHost {
         {
             return Err("openai-chat needs --api-base (or api_base in config.json)".to_owned());
         }
-        let reasoning = parse_reasoning(&config.reasoning)?;
+        let reasoning = self.reasoning(&config, &config.reasoning)?;
         let mut location = Snapshots::location(&self.inner.general_dir.join("snapshots"), &cwd)
             .map_err(|e| e.to_string())?;
         let workspace = Arc::new(location.turn_guard().map_err(|e| e.to_string())?);

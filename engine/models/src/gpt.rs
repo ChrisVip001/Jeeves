@@ -75,7 +75,7 @@ fn input_content(text: &str, images: &[String]) -> Value {
     Value::Array(content)
 }
 
-pub(super) fn encode(model: &str, effort: &str, req: &Request<'_, Value>) -> Value {
+pub(super) fn encode(model: &str, effort: Option<&str>, req: &Request<'_, Value>) -> Value {
     let mut input = vec![json!({"role": "user", "content": input_content(req.prompt, req.images)})];
     for exchange in req.history {
         let reply = &exchange.reply;
@@ -120,11 +120,13 @@ pub(super) fn encode(model: &str, effort: &str, req: &Request<'_, Value>) -> Val
     }
     let mut body = json!({
         "model": model,
-        "reasoning": {"effort": effort},
         "store": false,
         "include": ["reasoning.encrypted_content"],
         "stream": true
     });
+    if let Some(effort) = effort {
+        body["reasoning"] = json!({"effort": effort});
+    }
     body["input"] = Value::Array(input);
     if let Some(action) = req.action {
         body["tools"] = json!([{
@@ -242,7 +244,7 @@ mod tests {
             action: None,
             images: &images,
         };
-        let body = encode("gpt-test", "medium", &req);
+        let body = encode("gpt-test", Some("medium"), &req);
         let content = body["input"][0]["content"]
             .as_array()
             .expect("content array");

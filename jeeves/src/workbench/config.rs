@@ -36,15 +36,6 @@ impl ProviderKind {
             Self::Vertex => "vertex",
         }
     }
-    pub fn default_model(self) -> &'static str {
-        match self {
-            Self::DeepSeek => "deepseek-chat",
-            Self::Gpt => "gpt-6.2-sol",
-            Self::Chat => "gpt-4o-mini",
-            Self::Anthropic => "claude-sonnet-4-6",
-            Self::Vertex => "gemini-2.5-pro",
-        }
-    }
     pub fn default_key_env(self) -> &'static str {
         match self {
             Self::DeepSeek => "DEEPSEEK_API_KEY",
@@ -67,9 +58,6 @@ impl ProviderKind {
 
 fn default_model() -> String {
     ProviderKind::default().default_model().to_owned()
-}
-fn default_effort() -> String {
-    "medium".to_owned()
 }
 fn default_reserve() -> u64 {
     16_384
@@ -249,17 +237,6 @@ pub fn apply_gateway_route(config: &GeneralConfig) -> GeneralConfig {
     routed
 }
 
-pub(crate) fn parse_reasoning(value: &str) -> Result<Reasoning, String> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "low" => Ok(Reasoning::Low),
-        "medium" | "" => Ok(Reasoning::Medium),
-        "high" => Ok(Reasoning::High),
-        other => Err(format!(
-            "unknown reasoning effort {other:?}; use low, medium or high"
-        )),
-    }
-}
-
 pub(super) fn model_error_text(error: ModelError) -> String {
     match error {
         ModelError::Configuration => "model adapter configuration is invalid".to_owned(),
@@ -315,61 +292,6 @@ pub(crate) fn build_general_client(
         client = client.with_extra_headers(extra_headers.to_vec());
     }
     Ok(client.with_reasoning(reasoning))
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct ModelPricing {
-    pub(super) context_window: u64,
-    pub(super) max_output: u64,
-    pub(super) input_per_m: f64,
-    pub(super) cached_per_m: f64,
-    pub(super) output_per_m: f64,
-    pub(super) efforts: &'static str,
-}
-
-pub(super) fn model_pricing(model: &str) -> Option<ModelPricing> {
-    let lower = model.to_ascii_lowercase();
-    let (window, max_output, input, cached, output, efforts) = if lower.contains("gpt-6.2-sol") {
-        (256_000, 64_000, 1.25, 0.125, 10.0, "low medium high")
-    } else if lower.contains("gpt-6.2-astra") {
-        (400_000, 64_000, 2.5, 0.25, 15.0, "low medium high")
-    } else if lower.contains("gpt-6.1-sol") {
-        (256_000, 64_000, 1.1, 0.11, 9.0, "low medium high")
-    } else if lower.contains("gpt-6.1-terra") {
-        (256_000, 64_000, 2.0, 0.2, 12.0, "low medium high")
-    } else if lower.contains("gpt-5") {
-        (400_000, 128_000, 1.25, 0.125, 10.0, "low medium high")
-    } else if lower.contains("gpt-4o-mini") {
-        (128_000, 16_384, 0.15, 0.075, 0.6, "low medium high")
-    } else if lower.contains("gpt-4o") {
-        (128_000, 16_384, 2.5, 1.25, 10.0, "low medium high")
-    } else if lower.contains("deepseek-reasoner") {
-        (128_000, 64_000, 0.55, 0.14, 2.19, "low medium high")
-    } else if lower.contains("deepseek") {
-        (128_000, 8_192, 0.27, 0.07, 1.1, "low medium high")
-    } else if lower.contains("claude-opus") {
-        (200_000, 64_000, 15.0, 1.5, 75.0, "low medium high")
-    } else if lower.contains("claude-sonnet") || lower.contains("claude-fable") {
-        (200_000, 64_000, 3.0, 0.3, 15.0, "low medium high")
-    } else if lower.contains("claude-haiku") {
-        (200_000, 64_000, 1.0, 0.1, 5.0, "low medium high")
-    } else if lower.contains("gemini") {
-        (1_048_576, 65_536, 1.25, 0.31, 10.0, "low medium high")
-    } else if lower.contains("grok") {
-        (256_000, 32_000, 3.0, 0.75, 15.0, "low medium high")
-    } else if lower.contains("mistral") {
-        (128_000, 16_384, 2.0, 0.2, 6.0, "low medium high")
-    } else {
-        return None;
-    };
-    Some(ModelPricing {
-        context_window: window,
-        max_output,
-        input_per_m: input,
-        cached_per_m: cached,
-        output_per_m: output,
-        efforts,
-    })
 }
 
 fn context_window(model: &str) -> u64 {
@@ -470,6 +392,10 @@ impl GeneralHost {
         let _writer = guard.begin_update()?;
         let mut config = guard.stored.config.clone().unwrap_or_else(|| self.config());
         update(&mut config);
+        let model = self.model_entry(&config);
+        if let Some(level) = model.fit(&config.reasoning) {
+            config.reasoning = level.to_owned();
+        }
         guard.stored.meta.provider = config.provider.as_str().to_owned();
         guard.stored.meta.model = config.model.clone();
         guard.stored.meta.updated_at = now_ms();

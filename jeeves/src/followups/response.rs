@@ -9,7 +9,6 @@ use crate::identity::validate_id;
 use crate::workbench::shell;
 use crate::workbench::{
     GeneralConfig, ProviderKind, SessionMeta, apply_gateway_route, build_general_client,
-    parse_reasoning,
 };
 use jeeves_runtime::Store;
 use serde::Deserialize;
@@ -307,7 +306,9 @@ impl Job<'_> {
             &key,
             &headers,
             config.api_base.as_deref(),
-            parse_reasoning(&config.reasoning).map_err(invalid)?,
+            self.host
+                .reasoning(&config, &config.reasoning)
+                .map_err(invalid)?,
         )
         .map_err(invalid)?
         .with_instructions(instructions)

@@ -11,21 +11,15 @@ pub fn service_login_spec(
     Option<&'static str>,
 )> {
     Some(match name {
-        "openai" | "gpt" | "openai-responses" => {
-            (ProviderKind::Gpt, "OPENAI_API_KEY", "gpt-6.2-sol", None)
+        "openai" | "gpt" | "openai-responses" | "deepseek" | "anthropic" | "claude" => {
+            let provider = ProviderKind::parse(name)?;
+            (
+                provider,
+                provider.default_key_env(),
+                provider.default_model(),
+                None,
+            )
         }
-        "deepseek" => (
-            ProviderKind::DeepSeek,
-            "DEEPSEEK_API_KEY",
-            "deepseek-chat",
-            None,
-        ),
-        "anthropic" | "claude" => (
-            ProviderKind::Anthropic,
-            "ANTHROPIC_API_KEY",
-            "claude-sonnet-4-6",
-            None,
-        ),
         "openrouter" => (
             ProviderKind::Chat,
             "OPENROUTER_API_KEY",
@@ -120,7 +114,7 @@ pub fn service_login_spec(
         "azure" => (
             ProviderKind::Gpt,
             "AZURE_OPENAI_API_KEY",
-            "gpt-6.2-sol",
+            ProviderKind::Gpt.default_model(),
             Some("https://{resource}.openai.azure.com/openai/v1"),
         ),
         "azure-claude" => (

@@ -256,9 +256,8 @@ impl GeneralHost {
         } else {
             0
         };
-        let (max_output, efforts) = model_pricing(&meta.model)
-            .map(|pricing| (pricing.max_output, pricing.efforts))
-            .unwrap_or((16_384, "low medium high"));
+        let max_output = model_pricing(&meta.model).map_or(16_384, |p| p.max_output);
+        let efforts = self.model_efforts(&config).join(" ");
         Ok(json!({
             "provider": meta.provider,
             "model": meta.model,
@@ -306,7 +305,7 @@ impl GeneralHost {
             &key,
             &extra_headers,
             base.as_deref(),
-            Reasoning::Low,
+            self.reasoning(config, "low")?,
         )?
         .with_instructions(directives);
         let prompt = format!(

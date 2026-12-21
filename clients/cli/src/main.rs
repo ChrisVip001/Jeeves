@@ -53,7 +53,7 @@ Options:
       --model NAME        model id
       --api-base URL      override provider API base
       --api-key-env NAME  environment variable holding the API key
-      --effort LEVEL      low, medium or high
+      --effort LEVEL      Model reasoning level (see models --sync)
       --cwd DIR           workspace folder (default: current directory)
   -h, --help              show this help
   -V, --version           show version";
@@ -192,7 +192,11 @@ fn parse_root(args: &[String]) -> Result<RootArgs, String> {
     Ok(parsed)
 }
 
-fn validate_overrides(args: &RootArgs) -> Result<Option<ProviderKind>, String> {
+fn validate_overrides(
+    host: &GeneralHost,
+    mut target: GeneralConfig,
+    args: &RootArgs,
+) -> Result<Option<ProviderKind>, String> {
     if let Some(provider) = &args.provider
         && ProviderKind::parse(provider).is_none()
     {
@@ -200,12 +204,19 @@ fn validate_overrides(args: &RootArgs) -> Result<Option<ProviderKind>, String> {
             "unknown provider {provider:?}; use openai-responses (gpt), deepseek, openai-chat, anthropic or vertex"
         ));
     }
-    if let Some(effort) = &args.effort
-        && !matches!(effort.as_str(), "low" | "medium" | "high")
-    {
-        return Err(format!(
-            "unknown effort {effort:?}; use low, medium or high"
-        ));
+    if let Some(effort) = &args.effort {
+        apply_config_args(
+            &mut target,
+            args,
+            args.provider.as_deref().and_then(ProviderKind::parse),
+        );
+        let levels = host.model_efforts(&target);
+        if !levels.contains(effort) {
+            return Err(format!(
+                "unknown effort {effort:?}; available levels: {}",
+                levels.join(", ")
+            ));
+        }
     }
     Ok(args.provider.as_deref().and_then(ProviderKind::parse))
 }
@@ -232,7 +243,7 @@ fn apply_config_args(config: &mut GeneralConfig, args: &RootArgs, provider: Opti
 }
 
 fn apply_overrides(host: &GeneralHost, args: &RootArgs) -> Result<(), String> {
-    let provider = validate_overrides(args)?;
+    let provider = validate_overrides(host, host.config(), args)?;
     host.override_config(|config| apply_config_args(config, args, provider));
     Ok(())
 }
@@ -447,6 +458,9 @@ async fn cmd_login(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
         } else {
             println!("Signed in with ChatGPT as {email}. New sessions use your ChatGPT sign-in.");
         }
+        if let Err(error) = host.discover_models().await {
+            eprintln!("Model list unavailable. {error}");
+        }
         return Ok(0);
     }
     if service == "copilot" {
@@ -559,41 +573,36 @@ async fn cmd_models(host: &GeneralHost, args: &[String]) -> Result<i32, String> 
             other => return Err(format!("unknown models option {other}")),
         }
     }
+    let mut config = host.config();
     if sync {
+        if config.provider != provider {
+            return Err("Select the provider before syncing its models.".into());
+        }
         match host.discover_models().await {
-            Ok(models) => {
-                println!(
-                    "Synced {} models from the configured provider:",
-                    models.len()
-                );
-                for model in models {
-                    println!("{model}");
-                }
-                return Ok(0);
-            }
+            Ok(models) => println!(
+                "Synced {} models from the configured provider:",
+                models.len()
+            ),
             Err(error) => {
                 eprintln!("Could not sync models: {error}");
                 return Ok(1);
             }
         }
-    }
-    let known = GeneralHost::known_models(provider);
-    let current = host.config().model;
-    println!("provider: {}", provider.as_str());
-    println!("default: {}", provider.default_model());
-    println!("current: {current}");
-    if known.is_empty() {
-        println!(
-            "Known models for this endpoint are provider-specific; set one with --model or /model."
-        );
     } else {
-        for model in known {
-            println!(
-                "{}{}",
-                model,
-                if *model == current { "  (current)" } else { "" }
-            );
+        if config.provider != provider {
+            config = GeneralConfig {
+                provider,
+                model: provider.default_model().into(),
+                ..Default::default()
+            };
         }
+        println!("provider: {}", provider.as_str());
+        println!("default: {}", provider.default_model());
+        println!("current: {}", config.model);
+    }
+    let catalog = host.model_catalog(&config);
+    for model in catalog.models {
+        println!("{}  {}", model.slug, model.efforts.join(" "));
     }
     Ok(0)
 }
@@ -1715,7 +1724,9 @@ async fn run() -> Result<i32, String> {
         };
     }
     let parsed = parse_root(&args)?;
-    apply_overrides(&host, &parsed)?;
+    if parsed.resume.is_none() && !parsed.cont {
+        apply_overrides(&host, &parsed)?;
+    }
     let cwd = match &parsed.cwd {
         Some(path) => path.clone(),
         None => std::env::current_dir().map_err(|error| error.to_string())?,
@@ -1765,7 +1776,8 @@ async fn run() -> Result<i32, String> {
     }
 
     if has_overrides(&parsed) && (parsed.resume.is_some() || parsed.cont) {
-        let provider = validate_overrides(&parsed)?;
+        let provider =
+            validate_overrides(&host, host.session_config(&session.meta.id).await?, &parsed)?;
         host.update_session_config(&session.meta.id, |config| {
             apply_config_args(config, &parsed, provider);
         })
