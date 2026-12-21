@@ -8,6 +8,12 @@ Start with the question you want to answer. A reliable command runner, a model t
 
 The [workbench regression archive](evaluation-history.md#latest-jeeves-workbench-regression) holds the December 20 runs, matched comparisons and raw study links. Real-model delivery, independent acceptance and offline replay are reported separately.
 
+### Offline comparison of checked edits and search previews
+
+Using release builds, the same public repositories and scripted replies, we compared receipts sent to the model against `738a2f00`. Both builds retained all 1,598 locations in six search results. Complete lines rose from 534 to 611 and total receipt size rose from 52,042 to 54,444 bytes. Two long listings accounted for all extra lines. Only four hits fell in the original line ranges of the reference patch hunks. Both versions showed all four in full. In a separate replay, nine literal pairs from six known reference patches went through [`replace`](../jeeves/src/workbench/replace.rs) once per file. All files matched the expected bytes. All six targets and 257 regression checks passed. Providing the correct edits leaves autonomous delivery and request savings unmeasured.
+
+For each workspace size we alternated the builds over seven cold-start pairs. Median time from CLI launch to the first request at the local fixture fell from 102.59 to 67.31 ms with eight 4 KiB files. With 9,000 files it went from 5.20 to 5.16 seconds. Initial snapshots still cost about five seconds on that larger fixture.
+
 ## Reproduce the local checks
 
 Follow the [walkthrough](rehearsal.md) for interrupted commands, reminders and simulated receipts. For the [capability suite](../evals/capabilities/README.md), build `jeeves` (`cargo build -p jeeves-cli --bin jeeves`); the preference case uses `jeeves follow`. The default suite uses a local model fixture. No provider key is needed.
@@ -17,7 +23,7 @@ just check-harness
 python3 -B evals/capabilities/run.py --suite harness --out "$(mktemp -d)"
 ```
 
-Check the **applicable** count first. The full suite has 24 cases. Its 17 Harness cases cover three request histories, window settings, summary requests, interrupted receipts, suggestion deduplication, context edits, search previews, shell facts, call groups, five delivery types and a missing reply after an edit. The other cases cover skills, MCP, memory, session isolation and preference removal. Scripted replies exercise real request and execution paths. Measure model judgment separately.
+Check the **applicable** count first. The full suite has 25 cases. Its 18 Harness cases cover three request histories, window settings, summary requests, interrupted receipts, suggestion deduplication, context edits, search previews, checked replacements, shell facts, call groups, five delivery types and a missing reply after an edit. The other cases cover skills, MCP, memory, session isolation and preference removal. Scripted replies exercise real request and execution paths. Measure model judgment separately.
 
 ## Exercise the interface
 
@@ -51,6 +57,10 @@ python3 -B evals/cross-agent/bench.py stats
 These commands check existing data without starting agents. In one historical [complex-task study](../evals/cross-agent/studies/complex-v1/README.md), the Jeeves workbench passed all six fixtures. In the [repository regression](../evals/cross-agent/studies/reliability/README.md) it delivered two of six. Different cases and grading rules explain why one number cannot stand in for the other. Neither is a fresh 0.2.0 model evaluation.
 
 ## Report a new experiment
+
+For DeepSeek, `entry-v1` and `complex-v1` explicitly request `medium` from Jeeves, FreeHand and Pi. The summary field `requested_cli_effort` records the CLI setting. Check actual provider requests before comparing products. The [public Flash meter](../evals/studies/decision-points/flash_trial.py) reuses the previous measured input count for reservation only when both the tool definitions and all prior messages match. It conservatively counts newly encoded bytes plus a 1,024-token margin. A changed prefix falls back to reserving the full request by byte length. Actual usage counts in full on every request against the same 192,000-token input cap. Archived protocols and reports retain their original accounting.
+
+After exit, the [offline grader](../evals/studies/decision-points/observed_trial.py) records whether the first in-scope patch passed (`first_edit_verified`). The `after_first_pass` field counts received replies, proposed calls and tokens after the first passing patch, including the final reply and any later regression. It stays null if no patch passed. Blocked or unanswered requests are recorded separately.
 
 Record the commit, executable digest, provider and model, task revision, environment, enabled capabilities and scoring rules. Report attempted, blocked, independently passing and delivered tasks separately. Count failures when reporting requests, time and tokens per delivery. Cached input is a subset of input. Keep any task used for tuning in the regression set.
 

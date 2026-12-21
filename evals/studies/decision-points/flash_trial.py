@@ -1,5 +1,6 @@
 """Meter a single public General trial. Credentials and isolated workspaces stay with the caller."""
 
+import hashlib
 import json
 import time
 
@@ -21,11 +22,26 @@ class FlashTrial:
         self.deadline = started + SECONDS
         self.transport = FlashTransport()
         self.inputs = self.outputs = self.attempts = 0
+        self._prefix = None
         self.stopped = False
 
     def close(self):
         self.stopped = True
         self.transport.close()
+
+    def _reserve(self, messages, tools, wire):
+        """Use measured tokens for an unchanged prompt. Bound only unseen text.
+
+        The provider can add framing, so retain the 1024 token margin and
+        conservatively allow one token per encoded byte for unmetered data.
+        Never infer reuse from length or cache hits. No message text is saved.
+        """
+        if self._prefix:
+            count, digest, tokens = self._prefix
+            prefix = encode([tools, messages[:count]])
+            if hashlib.sha256(prefix).digest() == digest:
+                return tokens + len(encode(messages[count:])) + 1024
+        return len(wire) + 1024
 
     def complete(self, body, secret, local_token, event):
         if self.stopped:
@@ -53,11 +69,12 @@ class FlashTrial:
                 "reasoning_effort": "medium",
                 "max_tokens": limit,
             })
-            if len(wire) + 1024 + self.inputs > INPUT:
+            reserve = self._reserve(body["messages"], body["tools"], wire)
+            event.update(wire=len(wire), reserved_input=reserve)
+            if reserve > INPUT - self.inputs:
                 raise ValueError("input_reserve")
             if any(item in wire for item in (secret, local_token, b"/Users/", b".benchmark-private")):
                 raise ValueError("private content")
-            event["wire"] = len(wire)
             start = time.monotonic()
             try:
                 response = self.transport.post(wire, secret, self.deadline, event)
@@ -75,6 +92,8 @@ class FlashTrial:
                 raise ValueError("invalid usage")
             self.inputs += i
             self.outputs += o
+            messages = body["messages"]
+            self._prefix = len(messages), hashlib.sha256(encode([body["tools"], messages])).digest(), i
             event.update(input=i, output=o, cached=cached)
             remaining(self.deadline)
             self.stopped = False

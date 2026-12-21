@@ -24,6 +24,7 @@ const USAGE: &str = "Usage: jeeves [OPTIONS] [FIRST_MESSAGE]
        jeeves models [--provider NAME] [--sync]
        jeeves usage
        jeeves read-public URL
+       jeeves replace FILE OLD NEW [OLD NEW ...]
        jeeves sessions [list|search QUERY|rm ID|export ID]
        jeeves follow [--json]    list follow-ups, or read one explicit JSON request from stdin
        jeeves task [--json|ID]   list tasks, edit from standard input, or show one task
@@ -1594,6 +1595,9 @@ async fn headless(
 
 async fn run() -> Result<i32, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "replace") {
+        return jeeves::workbench::replace_text(&args[1..]);
+    }
     if args.iter().any(|arg| arg == "-V" || arg == "--version") && args.len() == 1 {
         println!("Jeeves {VERSION}");
         return Ok(0);

@@ -26,8 +26,8 @@ pub fn preview_output(output: &str, log_path: &Path) -> String {
 /// Recognize only a uniform path:line:text listing. When factoring paths
 /// alone is insufficient, retain every line number between the two original
 /// excerpts. If even that would not fit, fall back to the normal preview.
-fn grouped_hits(text: &str, index_middle: bool) -> Option<String> {
-    let mut view = String::from(if index_middle {
+fn grouped_hits(text: &str, extra_text: Option<usize>) -> Option<String> {
+    let mut view = String::from(if extra_text.is_some() {
         "[matches grouped by path; @ lists line numbers without text]\n"
     } else {
         "[matches grouped by path]\n"
@@ -35,6 +35,7 @@ fn grouped_hits(text: &str, index_middle: bool) -> Option<String> {
     let mut previous = "";
     let mut numbers = false;
     let mut offset = 0;
+    let mut spent = 0;
     for line in text.split_inclusive('\n') {
         let (path, hit) = line.split_once(':')?;
         let (number, _) = hit.split_once(':')?;
@@ -45,8 +46,23 @@ fn grouped_hits(text: &str, index_middle: bool) -> Option<String> {
         {
             return None;
         }
-        let middle = index_middle && offset >= EDGE && offset + line.len() <= text.len() - EDGE;
         offset += line.len();
+        let middle = extra_text.is_some_and(|budget| {
+            if offset - line.len() < EDGE || offset > text.len() - EDGE {
+                return false;
+            }
+            // All locations and both original excerpts already fit. Spread
+            // spare bytes across the middle instead of spending them at the
+            // first path. A new run of omitted numbers may need another "@ ".
+            let cost = hit.len() - number.len() + 2;
+            let allowance = budget * (offset - EDGE) / (text.len() - LIMIT);
+            if spent + cost <= allowance {
+                spent += cost;
+                false
+            } else {
+                true
+            }
+        });
         if numbers && (path != previous || !middle) {
             view.push('\n');
             numbers = false;
@@ -93,12 +109,13 @@ pub fn preview_log(
         if listing
             && text.len() > MIN_SAVING
             && let std::borrow::Cow::Borrowed(text) = text
-            && let Some(grouped) = grouped_hits(text, false).or_else(|| {
-                if text.len() > LIMIT {
-                    grouped_hits(text, true)
-                } else {
-                    None
+            && let Some(grouped) = grouped_hits(text, None).or_else(|| {
+                if text.len() <= LIMIT {
+                    return None;
                 }
+                let indexed = grouped_hits(text, Some(0))?;
+                let spare = LIMIT - indexed.len();
+                grouped_hits(text, Some(spare)).or(Some(indexed))
             })
         {
             // Small results otherwise need no header. Include its full cost.
@@ -280,6 +297,9 @@ mod preview_tests {
             .collect::<String>();
         let actual = view(raw.as_bytes(), true, None);
         assert!(actual.len() < LIMIT + 128 && actual.contains("@ "));
+        let old = grouped_hits(&raw, Some(0)).unwrap();
+        assert!(actual.matches("test_").count() > old.matches("test_").count());
+        assert!((550..650).any(|n| actual.contains(&format!("test_{n}();"))));
         let mut numbers = Vec::new();
         for line in actual.lines().skip(3) {
             if let Some(middle) = line.strip_prefix("@ ") {

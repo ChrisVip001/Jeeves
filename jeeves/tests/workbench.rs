@@ -880,7 +880,7 @@ fn deepseek_batch(body: &Value, index: usize) -> Vec<Value> {
                     .strip_prefix("full log: ")
                     .unwrap();
                 assert!(output.len() > 16_000);
-                assert!(std::fs::read_to_string(log).unwrap().contains(marker));
+                assert!(log.starts_with("$JEEVES_OUTPUTS/cmd-") && log.ends_with(".log"));
             }
         }
     }
@@ -954,7 +954,12 @@ async fn deepseek_keeps_complete_receipts_and_native_state_with_room() {
     assert_eq!(model.calls(), 8);
     for marker in ["MIDDLE-A", "MIDDLE-B"] {
         assert!(turn.session.transcript.iter().any(|entry| {
-            matches!(entry, jeeves::TranscriptEntry::Tool { output, .. } if output.contains(marker))
+            matches!(entry, jeeves::TranscriptEntry::Tool { output, .. } if output.contains(marker)
+                && output.lines().find_map(|line| line.strip_prefix("full log: $JEEVES_OUTPUTS/"))
+                    .is_some_and(|name| {
+                        let log = tmp.path().join("home/general/sessions").join(&id).join("outputs").join(name);
+                        std::fs::read_to_string(log).unwrap().contains(marker)
+                    }))
         }));
     }
 }

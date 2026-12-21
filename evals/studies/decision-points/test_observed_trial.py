@@ -55,6 +55,8 @@ class Observation(unittest.TestCase):
         self.sandbox.assert_not_called()
         result = self.finish()
         self.assertEqual((result["first_edit"], result["first_verified"]), (1, 1))
+        self.assertTrue(result["first_edit_verified"])
+        self.assertEqual(result["after_first_pass"], dict(replies=1, calls=0, input=10, cached=0, output=1))
         self.assertTrue(result["delivered"])
         self.score.assert_called_once_with("code-06", "private patch")
         self.assertEqual(self.sandbox.call_args.args[:2], ("code-06", "private patch"))
@@ -73,6 +75,7 @@ class Observation(unittest.TestCase):
         self.post.assert_called_once()
         result = self.finish()
         self.assertFalse(result["blocked"]["sent"])
+        self.assertEqual(result["after_first_pass"]["replies"], 0)
         self.assertTrue(result["final_verified"])
         self.assertFalse(result["delivered"])
 
@@ -88,6 +91,16 @@ class Observation(unittest.TestCase):
         self.submit(text="  ")
         result = self.finish()
         self.assertTrue(result["final_verified"])
+        self.assertFalse(result["delivered"])
+
+    def test_later_revert_counts_even_without_delivery(self):
+        self.first()
+        self.submit(dict(role="assistant", tool_calls=[dict(id="c", function=dict(name="bash"))]))
+        self.snapshot.return_value = "stale", [], ""
+        result = self.finish(False)
+        self.assertTrue(result["first_edit_verified"])
+        self.assertEqual(result["after_first_pass"], dict(replies=1, calls=1, input=10, cached=0, output=1))
+        self.assertFalse(result["final_verified"])
         self.assertFalse(result["delivered"])
 
     def test_exhausted_native_reply_stops_locally_without_replay_or_delivery(self):
@@ -125,4 +138,6 @@ class Observation(unittest.TestCase):
         self.sandbox.assert_not_called()
         self.assertFalse(result["delivered"])
         self.assertIsNone(result["first_edit"])
+        self.assertIsNone(result["first_edit_verified"])
+        self.assertIsNone(result["after_first_pass"])
         self.assertEqual(result["steps"][0]["scope"], "scope")

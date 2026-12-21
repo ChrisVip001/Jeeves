@@ -53,6 +53,41 @@ class TrialTests(unittest.TestCase):
         self.trial.transport.post.assert_called_once()
         self.trial.transport.close.assert_called_once()
 
+    def test_measured_prefix_is_reserved_once_per_request_and_new_data_is_bounded(self):
+        self.body["messages"][0]["reasoning_content"] = "a" * 60_000
+        self.usage["prompt_tokens"] = 18_112
+        self.trial.transport.post.return_value = encode(dict(model=MODEL, usage=self.usage))
+        self.submit({})
+        self.trial.inputs = 129_586
+        self.body["messages"].append(dict(role="tool", content="结果" * 1000))
+        event = {}
+        self.submit(event)
+        self.assertGreater(event["wire"], INPUT - 129_586)
+        self.assertGreaterEqual(event["reserved_input"], 18_112 + 6000 + 1024)
+        self.assertEqual(self.trial.inputs, 129_586 + 18_112)
+        self.body["messages"].append(dict(role="tool", content="b" * 32_000))
+        with self.assertRaisesRegex(ValueError, "input_reserve"):
+            self.submit({})
+        self.assertEqual(self.trial.transport.post.call_count, 2)
+
+    def test_same_size_different_prefix_cannot_reuse_the_input_count(self):
+        self.body["messages"][0]["reasoning_content"] = "x" * 3000
+        self.submit({})
+        self.trial.inputs = INPUT - 2000
+        self.body["messages"][0]["reasoning_content"] = "y" * 3000
+        with self.assertRaisesRegex(ValueError, "input_reserve"):
+            self.submit({})
+        self.trial.transport.post.assert_called_once()
+
+    def test_tool_change_invalidates_measured_prefix(self):
+        self.body["messages"][0]["reasoning_content"] = "x" * 3000
+        self.submit({})
+        self.trial.inputs = INPUT - 2000
+        self.body["tools"][0]["function"]["description"] = "changed"
+        with self.assertRaisesRegex(ValueError, "input_reserve"):
+            self.submit({})
+        self.trial.transport.post.assert_called_once()
+
     def test_conflicting_usage_stops_a_trial(self):
         self.usage["prompt_cache_hit_tokens"] = 101
         self.trial.transport.post.return_value = encode(dict(model=MODEL, usage=self.usage, choices=[]))

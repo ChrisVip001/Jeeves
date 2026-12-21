@@ -118,7 +118,7 @@ def continuation(body, expected):
     for msg in observed[3:]:
         msg["content"] = re.sub(r"\n\[elapsed \d+\.\ds\]$", "", msg["content"])
     observed[3]["content"] = re.sub(
-        r"\Aexit 0\nfull log: /[^\n]+/cmd-[^/\n]+\.log\n",
+        r"\Aexit 0\nfull log: (?:/[^\n]+|\$JEEVES_OUTPUTS)/cmd-[^/\n]+\.log\n",
         "exit 0\nfull log: $JEEVES_OUTPUTS/call_public1.log\n",
         observed[3]["content"],
     )

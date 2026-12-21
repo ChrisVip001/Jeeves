@@ -195,13 +195,8 @@ impl GeneralEnv {
             Err(e) => return Err(e),
         };
         log.flush()?;
-        // The projection includes the exit status. Even if an absolute path
-        // is unusually long, the reference fits in the retained head.
-        let reference = if path.as_os_str().len() > jeeves_kernel::context::OLD_OUTPUT_LIMIT / 3 {
-            PathBuf::from("$JEEVES_OUTPUTS").join(path.file_name().expect("named log"))
-        } else {
-            path
-        };
+        // The same reference works in both shells, independently of the host path.
+        let reference = PathBuf::from("$JEEVES_OUTPUTS").join(path.file_name().expect("named log"));
         let preview = jeeves_digital::preview_log(
             &mut log,
             &reference,
@@ -321,7 +316,7 @@ impl Environment for GeneralEnv {
         Some(Action {
             name: "bash".to_owned(),
             description: format!(
-                "Run bash in {}{} {}. Use it to list, search, read, edit and test files. Multiple calls per reply run in order, each returning exit status and output. timeout_s defaults to 120.",
+                "Run bash in {}{} {}. Calls in one reply run in order, each in a fresh shell with its own status and output.{}",
                 self.cwd.display(),
                 if self.no_repository {
                     " (no Git repository at turn start)"
@@ -332,13 +327,18 @@ impl Environment for GeneralEnv {
                     crate::workbench::ShellMode::Native => "with the user's permissions",
                     crate::workbench::ShellMode::Isolated =>
                         "inside the workspace sandbox without network access",
-                }
+                },
+                match self.shell {
+                    crate::workbench::ShellMode::Native =>
+                        " \"$JEEVES_EXECUTABLE\" replace FILE OLD NEW [OLD NEW ...] checks unique literal matches and prints changes. Chain checks with &&.",
+                    crate::workbench::ShellMode::Isolated => "",
+                },
             ),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "command": {"type":"string","minLength":1},
-                    "timeout_s": {"type":"integer","minimum":1,"maximum":86400,"description":"seconds before the command is killed"}
+                    "timeout_s": {"type":"integer","minimum":1,"maximum":86400,"description":"timeout in seconds (default 120)"}
                 },
                 "required": ["command"],
                 "additionalProperties": false
@@ -487,6 +487,9 @@ mod tests {
                     .strip_prefix("full log: ")
                     .unwrap(),
             );
+            let path = root
+                .join("outputs")
+                .join(path.strip_prefix("$JEEVES_OUTPUTS").unwrap());
             assert_eq!(fs::metadata(&path).unwrap().len(), 4_194_304);
             paths.push(path);
         }

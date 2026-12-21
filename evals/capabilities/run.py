@@ -1381,6 +1381,39 @@ for line in sys.stdin:
             "inline_before": len(original.encode()), "inline_after": len(small.encode())},
             time.monotonic() - start)
 
+    def task_checked_edit(self):
+        start = time.monotonic()
+        home, cwd = self.new_home("checked-edit"), self.new_project("checked-edit")
+        file = cwd / "rates.txt"
+        file.write_text("A 10\nB 10\n")
+        file.chmod(0o750)
+        def answer(body):
+            receipts = tool_outputs(body)
+            if not receipts:
+                return {"calls": ['"$JEEVES_EXECUTABLE" replace rates.txt "A 10" "A 20" 10 30 && touch wrong']}
+            if len(receipts) == 1:
+                return {"calls": ['"$JEEVES_EXECUTABLE" replace rates.txt "A 10" "A 20" "B 10" "B 30"'
+                                  ' && grep -qx "B 30" rates.txt && echo verified']}
+            return {"text": "Done"}
+
+        self.provider.reset(answer)
+        run = self.run_cli(home, cwd, ["-p", "Update two rates", "--json"])
+        requests = self.provider.snapshot()
+        outputs = tool_outputs(requests[-1]) if requests else []
+        result = self.result_event(run["stdout"]) or {}
+        self.record("checked_edit", "Reject ambiguity, then edit and check through one bash call", {
+            "one_tool": bool(requests) and all([t["name"] for t in r["tools"]] == ["bash"]
+                        and "replace FILE OLD NEW" in r["tools"][0]["description"] for r in requests),
+            "paired": len(requests) == result.get("modelCalls") == 3 and len(outputs) == 2,
+            "rejected": bool(outputs) and not outputs[0].startswith("exit 0")
+                        and "multiple matches" in outputs[0] and not (cwd / "wrong").exists(),
+            "evidence": len(outputs) == 2 and outputs[1].startswith("exit 0\n")
+                        and 'line 1: "A 10" -> "A 20"' in outputs[1]
+                        and 'line 2: "B 10" -> "B 30"' in outputs[1] and "verified" in outputs[1],
+            "independent": file.read_text() == "A 20\nB 30\n" and file.stat().st_mode & 0o777 == 0o750,
+            "answered": run["exit"] == 0 and result.get("answer") == "Done",
+        }, {}, time.monotonic() - start)
+
     def task_shell_facts(self):
         start = time.monotonic()
         home, cwd = self.new_home("shell-facts"), self.new_project("shell-facts")
@@ -1560,6 +1593,7 @@ for line in sys.stdin:
             self.task_optional_requests()
             self.task_context_integrity()
             self.task_output_view()
+            self.task_checked_edit()
             self.task_shell_facts()
             self.task_call_groups()
             self.task_deliveries()

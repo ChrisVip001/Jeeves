@@ -2,6 +2,8 @@
 
 [简体中文](README.zh.md) · [Standard](../../README.md) · [Run measurements](trials.csv) · [Optimized per-task metrics](optimized-complex-v1-deepseek-flash-tasks.csv)
 
+**Historical experiment.** The [current view](../../../../engine/kernel/src/context.rs) only shortens older recoverable successes under pressure. The [adapter](../../../../engine/models/src/chat.rs) keeps the full reasoning state for retained assistant messages when tools are present, as required by [DeepSeek thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/). The fixed-turn policy and blanked reasoning below have been retired.
+
 2026-12-18. Goal: fix the root cause of Jeeves's context inflation and latency disadvantage under DeepSeek on long iterative coding tasks while preserving correctness. The model, prompts, fixtures and hidden acceptance were not changed; original archived `results/` snapshots stay untouched and this directory records the optimization comparison.
 
 ## Root cause and changes

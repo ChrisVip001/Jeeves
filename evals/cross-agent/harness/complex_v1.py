@@ -244,7 +244,7 @@ def run_process(cmd: list[str], cwd: Path, env: dict[str, str], timeout: float,
 def freehand_flags() -> list[str]:
     if DEEPSEEK:
         return ["--provider", "openai-chat", "--api-base", "https://api.deepseek.com",
-                "--model", MODEL, "--api-key-env", "DEEPSEEK_API_KEY"]
+                "--model", MODEL, "--api-key-env", "DEEPSEEK_API_KEY", "--effort", "medium"]
     return ["--provider", "openai-responses", "--model", MODEL]
 
 
@@ -259,6 +259,8 @@ def provider_for(product: str) -> str:
 def print_cmd(product: str, prompt: str, cont: bool = False) -> list[str]:
     if product == "jeeves":
         cmd = [JEEVES_BIN, "-p", prompt, "--json", "--provider", provider_for(product), "--model", MODEL]
+        if DEEPSEEK:
+            cmd += ["--effort", "medium"]
         if cont:
             cmd.append("--continue")
         return cmd
@@ -268,10 +270,14 @@ def print_cmd(product: str, prompt: str, cont: bool = False) -> list[str]:
             cmd += freehand_flags()
         else:
             cmd.append("--continue")
+            if DEEPSEEK:
+                cmd += ["--effort", "medium"]
         return cmd
     if product == "pi":
         cmd = [PI_BIN, "-p", prompt, "--mode", "json", "--provider", provider_for(product),
                "--model", MODEL, "--approve"]
+        if DEEPSEEK:
+            cmd += ["--thinking", "medium"]
         if cont:
             cmd.append("--continue")
         return cmd
@@ -782,6 +788,7 @@ def main():
     summary = {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "model": MODEL,
+        "requested_cli_effort": dict.fromkeys(("jeeves", "freehand", "pi"), "medium") if DEEPSEEK else {},
         "provider": ("DeepSeek Chat Completions API (https://api.deepseek.com)" if DEEPSEEK
                      else "OpenAI Responses API (https://api.openai.com/v1)"),
         "entries": {

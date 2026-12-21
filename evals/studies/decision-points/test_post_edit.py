@@ -59,6 +59,8 @@ class Grouping(unittest.TestCase):
                 dict(role="tool", content="exit 0\nfull log: /real/cmd-xyz.log\n[elapsed 2.7s]")]
         raw["messages"].extend(tail)
         self.assertEqual(continuation(raw, expected)["messages"], expected["messages"] + tail)
+        raw["messages"][3]["content"] = raw["messages"][3]["content"].replace("/scratch/outputs", "$JEEVES_OUTPUTS")
+        self.assertEqual(continuation(raw, expected)["messages"], expected["messages"] + tail)
         with self.assertRaises(ValueError):
             continuation(raw, self.pair["compound"])
 

@@ -123,13 +123,13 @@ def prepare_home(product: str, home: Path):
             cfg_dir = home / "general"
             cfg_dir.mkdir(parents=True, exist_ok=True)
             (cfg_dir / "config.json").write_text(json.dumps({
-                "provider": "deepseek", "model": MODEL, "api_key_env": "DEEPSEEK_API_KEY"
+                "provider": "deepseek", "model": MODEL, "api_key_env": "DEEPSEEK_API_KEY", "reasoning": "medium"
             }, indent=2) + "\n", encoding="utf-8")
         elif product == "freehand":
             home.mkdir(parents=True, exist_ok=True)
             (home / "config.json").write_text(json.dumps({
                 "provider": "openai-chat", "api_base": "https://api.deepseek.com",
-                "model": MODEL, "api_key_env": "DEEPSEEK_API_KEY"
+                "model": MODEL, "api_key_env": "DEEPSEEK_API_KEY", "reasoning_effort": "medium"
             }, indent=2) + "\n", encoding="utf-8")
         elif product == "pi":
             pass  # built-in pi catalog already includes deepseek/deepseek-flash
@@ -192,7 +192,7 @@ def run_process(cmd: list[str], cwd: Path, env: dict[str, str], timeout: float =
 def freehand_flags() -> list[str]:
     if DEEPSEEK:
         return ["--provider", "openai-chat", "--api-base", "https://api.deepseek.com",
-                "--model", MODEL, "--api-key-env", "DEEPSEEK_API_KEY"]
+                "--model", MODEL, "--api-key-env", "DEEPSEEK_API_KEY", "--effort", "medium"]
     return ["--provider", "openai-responses", "--model", MODEL]
 
 
@@ -203,6 +203,8 @@ def print_cmd(product: str, task: str, *, cont: bool = False, resume: str | None
         if json_mode:
             cmd.append("--json")
         cmd += ["--provider", "deepseek" if DEEPSEEK else "openai-responses", "--model", MODEL]
+        if DEEPSEEK:
+            cmd += ["--effort", "medium"]
         if resume:
             cmd += ["--resume", resume]
         if cont:
@@ -222,10 +224,14 @@ def print_cmd(product: str, task: str, *, cont: bool = False, resume: str | None
             cmd.append("--fork")
         if not (cont or resume):
             cmd += freehand_flags()
+        elif DEEPSEEK:
+            cmd += ["--effort", "medium"]
         return cmd
     if product == "pi":
         cmd = [PI_BIN, "-p", task, "--mode", "json" if json_mode else "text",
                "--provider", "deepseek" if DEEPSEEK else "openai", "--model", MODEL, "--approve"]
+        if DEEPSEEK:
+            cmd += ["--thinking", "medium"]
         if resume:
             cmd += ["--session", resume]
         if cont:
@@ -1128,6 +1134,8 @@ def task_rpc(product: str, home: Path) -> None:
     env = base_env(product, home, ws)
     cmd = [PI_BIN, "--mode", "rpc", "--provider", "deepseek" if DEEPSEEK else "openai",
            "--model", MODEL, "--approve"]
+    if DEEPSEEK:
+        cmd += ["--thinking", "medium"]
     t0 = time.monotonic()
     proc = subprocess.Popen(cmd, cwd=str(ws), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, bufsize=1)
@@ -1239,12 +1247,12 @@ def task_tui(product: str, home: Path) -> None:
     target = ws / "tui_ok.txt"
     if product == "jeeves":
         cmd = [JEEVES_BIN, "--provider", "deepseek" if DEEPSEEK else "openai-responses",
-               "--model", MODEL, prompt]
+               "--model", MODEL, *(["--effort", "medium"] if DEEPSEEK else []), prompt]
     elif product == "freehand":
         cmd = [PYTHON, "-m", "freehand", *freehand_flags(), prompt]
     else:
         cmd = [PI_BIN, "--provider", "deepseek" if DEEPSEEK else "openai", "--model", MODEL,
-               "--approve", prompt]
+               "--approve", *(["--thinking", "medium"] if DEEPSEEK else []), prompt]
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
     t0 = time.monotonic()
@@ -1403,6 +1411,7 @@ def main():
     summary = {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "model": MODEL,
+        "requested_cli_effort": dict.fromkeys(PRODUCTS, "medium") if DEEPSEEK else {},
         "provider": ("deepseek (https://api.deepseek.com)" if DEEPSEEK
                      else "openai-responses (https://api.openai.com/v1)"),
         "entries": {

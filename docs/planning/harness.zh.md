@@ -99,7 +99,7 @@
 
 ### 复验边界
 
-运行 `just check`、`just smoke-native`、`just check-harness` 和 `just check-ui`。完整离线套件有 24 项，其中 Harness 17 项。浏览器回归需要本机 Playwright。升级兼容性另用旧版程序创建临时会话，检查新版续聊、旧检查点分支及旧版回读。
+运行 `just check`、`just smoke-native`、`just check-harness` 和 `just check-ui`。完整离线套件有 25 项，其中 Harness 18 项。浏览器回归需要本机 Playwright。升级兼容性另用旧版程序创建临时会话，检查新版续聊、旧检查点分支及旧版回读。
 
 ### 从定位到交付
 

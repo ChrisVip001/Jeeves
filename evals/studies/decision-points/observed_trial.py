@@ -93,5 +93,16 @@ class ObservedTrial:
             step.update(facts)
         grades = self.revisions.grades(lambda patch: assess(self.case, patch, score, sandbox))
         result = summarize(anchors, self.steps, grades)
+        # Only the offline grader knows when the tree first passed. Include the
+        # final answer and any later regressions, even on an undelivered run.
+        edit, passed = result["first_edit"], result["first_verified"]
+        result["first_edit_verified"] = edit == passed if edit is not None else None
+        result["after_first_pass"] = None
+        if passed is not None:
+            tail = self.steps[passed:]
+            result["after_first_pass"] = dict(
+                replies=len(tail), calls=sum(s["proposed"] for s in tail),
+                **{key: sum(s[key] for s in tail) for key in ("input", "cached", "output")},
+            )
         return dict(result, steps=self.steps, blocked=self.blocked, anchors=anchors, grades=grades,
                     delivered=bool(completed and not self.blocked and self.answered and result["final_verified"]))

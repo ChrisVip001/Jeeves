@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
+pub(super) const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const ALWAYS_LEFT_OUT: &[&str] = &[
     "node_modules/",
     ".venv/",
@@ -91,12 +91,6 @@ impl Snapshots {
                     String::from_utf8_lossy(&output.stderr).trim()
                 )));
             }
-            snapshots.run(&["config", "user.name", "Jeeves"])?;
-            snapshots.run(&["config", "user.email", "jeeves@localhost"])?;
-            snapshots.run(&["config", "core.autocrlf", "false"])?;
-            snapshots.run(&["config", "core.fsmonitor", "false"])?;
-            snapshots.run(&["config", "core.quotePath", "false"])?;
-            snapshots.run(&["config", "commit.gpgsign", "false"])?;
         }
         snapshots.ensure_excludes()?;
         snapshots.borrow_objects();
@@ -307,7 +301,23 @@ impl Snapshots {
     }
 
     fn run(&self, args: &[&str]) -> io::Result<Output> {
+        // Scope configuration to our private Git calls. No per-setting processes
+        // on first use, and a cancelled initialization can't leave a partial config.
         let output = Command::new("git")
+            .args([
+                "-c",
+                "user.name=Jeeves",
+                "-c",
+                "user.email=jeeves@localhost",
+                "-c",
+                "core.autocrlf=false",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.quotePath=false",
+                "-c",
+                "commit.gpgsign=false",
+            ])
             .arg(format!("--git-dir={}", self.git_dir.display()))
             .arg(format!("--work-tree={}", self.cwd.display()))
             .env("GIT_LITERAL_PATHSPECS", "1")
@@ -499,8 +509,7 @@ pub struct FileVersion {
 }
 
 impl FileVersion {
-    pub fn read(root: &Path, path: &str) -> io::Result<Option<Self>> {
-        use std::os::unix::fs::PermissionsExt;
+    pub(super) fn metadata(root: &Path, path: &str) -> io::Result<Option<std::fs::Metadata>> {
         if path.is_empty()
             || Path::new(path)
                 .components()
@@ -527,8 +536,16 @@ impl FileVersion {
         if !meta.is_file() {
             return Err(io::Error::other(format!("not a regular file: {path}")));
         }
+        Ok(Some(meta))
+    }
+
+    pub fn read(root: &Path, path: &str) -> io::Result<Option<Self>> {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(meta) = Self::metadata(root, path)? else {
+            return Ok(None);
+        };
         Ok(Some(Self {
-            bytes: std::fs::read(full)?,
+            bytes: std::fs::read(root.join(path))?,
             executable: meta.permissions().mode() & 0o100 != 0,
         }))
     }

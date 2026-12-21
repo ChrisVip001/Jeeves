@@ -54,6 +54,8 @@ class Feedback(unittest.TestCase):
         original = deepcopy(body)
         self.assertEqual(continuation(body, expected)["messages"], expected["messages"] + tail)
         self.assertEqual(body, original)
+        source["content"] = source["content"].replace("/local/outputs", "$JEEVES_OUTPUTS")
+        self.assertEqual(continuation(body, expected)["messages"], expected["messages"] + tail)
 
     def test_rejects_mismatched_request_before_forwarding(self):
         expected = self.pair[1]

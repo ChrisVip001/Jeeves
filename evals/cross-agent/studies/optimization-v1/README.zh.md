@@ -2,6 +2,8 @@
 
 [English](README.md) · [统一标准](../../README.zh.md) · [逐次测量](trials.csv) · [优化后逐题](optimized-complex-v1-deepseek-flash-tasks.csv)
 
+**历史实验。** 下文的固定轮数折叠与空推理字段已停用。当前[请求视图](../../../../engine/kernel/src/context.rs)只在有压力时折叠可找回的旧成功回执。[模型适配器](../../../../engine/models/src/chat.rs)在带工具的请求中完整保留历史推理，遵循 [DeepSeek 思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)。
+
 2026-12-18。目标：修复 DeepSeek 下 Jeeves 在长迭代编码任务中输入/推理上下文膨胀、耗时落后的根因，同时保持原有正确性。优化未改变模型、题面、夹具或隐藏验收；冻结的 `results/` 原始轮次快照保持不变，本目录记录独立优化对照。
 
 ## 根因与改动

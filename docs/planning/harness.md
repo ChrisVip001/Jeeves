@@ -99,7 +99,7 @@ The original nine Harness cases missed the following boundaries on `e507c9a9`. T
 
 ### Verification limits
 
-Run `just check`, `just smoke-native`, `just check-harness` and `just check-ui`. The full offline suite has 24 cases, including 17 Harness cases. Browser tests require local Playwright. A separate upgrade check used temporary conversations from the older binary to test continuation, branching at an old checkpoint and reopening the result with the old binary.
+Run `just check`, `just smoke-native`, `just check-harness` and `just check-ui`. The full offline suite has 25 cases, including 18 Harness cases. Browser tests require local Playwright. A separate upgrade check used temporary conversations from the older binary to test continuation, branching at an old checkpoint and reopening the result with the old binary.
 
 ### From locating code to delivery
 
