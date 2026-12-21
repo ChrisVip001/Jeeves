@@ -289,7 +289,7 @@ main { position: relative; display: flex; flex-direction: column; min-width: 0; 
                            color: var(--faint); border: 1px solid var(--hair); border-radius: 5px; padding: 0 5px; }
 .head-tools { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none; }
 #menu { display: none; }
-#log { flex: 1; overflow-y: auto; padding: 20px 32px 32px; min-height: 0; }
+#log { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 20px 32px 32px; min-height: 0; }
 #log > .earlier { display: block; padding: 6px 12px; margin-bottom: 16px; border: 1px solid var(--hair);
   border-radius: 20px; color: var(--muted); font-size: 13px; background: transparent; }
 #log > .earlier:hover { background: var(--hover); color: var(--ink); }
@@ -403,7 +403,7 @@ main:has(#log > .welcome) #dock { margin-bottom: auto; }
 .file-more { display: inline-flex; align-items: center; justify-content: center; margin-left: 4px; padding: 0 5px;
   min-width: 24px; min-height: 24px; border-radius: 5px; color: var(--muted); vertical-align: baseline; }
 .file-more:hover, .file-more:focus-visible { background: var(--hover); color: var(--ink); }
-.say .table { overflow-x: auto; margin: 12px 0; }
+.say .table { overflow-x: auto; overscroll-behavior-x: contain; margin: 12px 0; }
 .say table { border-collapse: collapse; font-size: 13.5px; overflow-wrap: normal; }
 .say th, .say td { border-bottom: 1px solid var(--hair); padding: 6px 16px 6px 0; text-align: left;
                    vertical-align: top; }

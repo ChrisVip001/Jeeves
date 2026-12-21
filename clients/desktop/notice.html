@@ -1,46 +1,167 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><style>
-html,body{margin:0;padding:0;background:transparent;overflow:hidden;font:13px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#e6edf7}
-#stack{display:flex;flex-direction:column;gap:8px;padding:10px;box-sizing:border-box;width:100vw}
-.card{background:rgba(19,26,36,.97);border:1px solid #2f4059;border-left:4px solid #5cc8ff;border-radius:12px;padding:10px 12px;box-shadow:0 12px 32px rgba(0,0,0,.45);cursor:pointer;animation:slide .22s ease-out}
-.card:hover{border-color:#5cc8ff;background:#1a2736}
-.title{font-weight:650;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.body{color:#9eb0c7;font-size:12px;max-height:44px;overflow:hidden;white-space:pre-wrap}
-@keyframes slide{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
-</style></head><body><div id="stack"></div><script>
-const cards = new Map();
-const stack = document.getElementById("stack");
-function report() {
-  stack.querySelectorAll(".card").forEach((el) => {
-    const rect = el.getBoundingClientRect();
-    if (rect.bottom > window.innerHeight - 4) window.resizeTo(window.outerWidth, Math.ceil(rect.bottom + 14));
-  });
-  window.jeevesNotice.resize(Math.ceil(Math.max(0, ...Array.from(stack.children, (el) => el.getBoundingClientRect().bottom)) + 14));
+:root {
+  --card-bg: rgba(255, 255, 255, .96);
+  --card-border: rgba(24, 24, 27, .12);
+  --card-hover: #f7f7f8;
+  --title: #18181b;
+  --body: #52525b;
+  --muted: #71717a;
+  --shadow: 0 1px 2px rgba(24, 24, 27, .06), 0 12px 28px rgba(24, 24, 27, .14);
+  --accent: #16803c;
 }
+.card.dark {
+  --card-bg: rgba(24, 24, 28, .96);
+  --card-border: rgba(255, 255, 255, .12);
+  --card-hover: #222227;
+  --title: #ededef;
+  --body: #a1a1aa;
+  --muted: #9b9ba4;
+  --shadow: 0 2px 6px rgba(0, 0, 0, .4), 0 14px 32px rgba(0, 0, 0, .5);
+  --accent: #4ade80;
+}
+.card.warn { --accent: #a16207; }
+.card.dark.warn { --accent: #eab308; }
+.card.err { --accent: #dc2626; }
+.card.dark.err { --accent: #f87171; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+#stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  box-sizing: border-box;
+  width: 100vw;
+}
+.card {
+  position: relative;
+  background: var(--card-bg);
+  color: var(--title);
+  border: 1px solid var(--card-border);
+  border-left: 3px solid var(--accent);
+  border-radius: 12px;
+  padding: 10px 30px 10px 12px;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  backdrop-filter: blur(14px);
+  animation: slide .18s ease-out;
+  transition: background .12s, border-color .12s;
+}
+.card:hover { background: var(--card-hover); border-color: var(--accent); }
+.title {
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.body {
+  color: var(--body);
+  font-size: 12px;
+  max-height: 44px;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.close {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: 14px/1 sans-serif;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.close:hover { background: rgba(127, 127, 127, .16); color: var(--title); }
+@keyframes slide { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .card { animation: none; transition: none; }
+}
+</style></head><body><div id="stack"></div><script>
+const AUTO_DISMISS_MS = 6000;
+const cards = new Map();
+const timers = new Map();
+const stack = document.getElementById("stack");
+let hovering = false;
+
+function cancelTimer(id) {
+  const timer = timers.get(id);
+  if (timer) {
+    clearTimeout(timer);
+    timers.delete(id);
+  }
+}
+
+function dismiss(id) {
+  cancelTimer(id);
+  if (cards.delete(id)) paint();
+}
+
+function scheduleDismiss(id) {
+  cancelTimer(id);
+  if (hovering) return;
+  timers.set(id, setTimeout(() => dismiss(id), AUTO_DISMISS_MS));
+}
+
 function paint() {
   stack.textContent = "";
   for (const note of cards.values()) {
     const card = document.createElement("div");
-    card.className = "card";
+    const kind = note.look === "err" ? "err" : note.look === "warn" ? "warn" : "ok";
+    card.className = `card ${kind}${note.dark ? " dark" : ""}`;
+    card.setAttribute("role", "status");
     const title = document.createElement("div");
     title.className = "title";
     title.textContent = note.title || "Jeeves";
     const body = document.createElement("div");
     body.className = "body";
     body.textContent = note.body || "";
-    card.append(title, body);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "close";
+    close.setAttribute("aria-label", String(note.lang || "").toLowerCase().startsWith("zh") ? "关闭通知" : "Dismiss notification");
+    close.textContent = "×";
+    close.addEventListener("click", (event) => {
+      event.stopPropagation();
+      dismiss(note.id);
+    });
+    card.append(title, body, close);
     card.addEventListener("click", () => {
       window.jeevesNotice.clicked(note.id || "");
-      cards.delete(note.id);
-      paint();
+      dismiss(note.id);
     });
-    card.addEventListener("mouseenter", () => window.jeevesNotice.pointer(true));
-    card.addEventListener("mouseleave", () => window.jeevesNotice.pointer(false));
+    card.addEventListener("mouseenter", () => {
+      hovering = true;
+      for (const key of timers.keys()) cancelTimer(key);
+      window.jeevesNotice.pointer(true);
+    });
+    card.addEventListener("mouseleave", () => {
+      hovering = false;
+      for (const key of cards.keys()) scheduleDismiss(key);
+      window.jeevesNotice.pointer(false);
+    });
     stack.append(card);
   }
-  const height = Array.from(stack.children).reduce((sum, el) => sum + el.getBoundingClientRect().height + 8, 20);
+  const height = stack.children.length
+    ? Array.from(stack.children).reduce((sum, el) => sum + el.getBoundingClientRect().height + 8, 20)
+    : 0;
   window.jeevesNotice.resize(height);
 }
+
 let audio = null;
 function chime(look) {
   try {
@@ -58,13 +179,27 @@ function chime(look) {
     });
   } catch {}
 }
+
 window.jeevesNotice.onNotice((note) => {
   if (!note || !note.title) return;
   const id = String(note.id || `${Date.now()}-${Math.random()}`);
   cards.set(id, { ...note, id });
-  while (cards.size > 3) cards.delete(cards.keys().next().value);
+  while (cards.size > 3) {
+    const oldest = cards.keys().next().value;
+    cancelTimer(oldest);
+    cards.delete(oldest);
+  }
   paint();
+  scheduleDismiss(id);
   chime(note.look);
 });
-window.jeevesNotice.onClear(() => { cards.clear(); stack.textContent = ""; window.jeevesNotice.resize(0); });
+
+window.jeevesNotice.onClear(() => {
+  for (const key of timers.keys()) cancelTimer(key);
+  cards.clear();
+  hovering = false;
+  stack.textContent = "";
+  window.jeevesNotice.pointer(false);
+  window.jeevesNotice.resize(0);
+});
 </script></body></html>

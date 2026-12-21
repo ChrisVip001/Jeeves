@@ -75,6 +75,7 @@ function createNotices({ BrowserWindow, screen, platform = process.platform, onO
     resized(sender, value) {
       if (!win || win.isDestroyed() || sender !== win.webContents) return;
       if (!Number(value)) {
+        if (win.setIgnoreMouseEvents) win.setIgnoreMouseEvents(true, { forward: true });
         win.hide();
         return;
       }

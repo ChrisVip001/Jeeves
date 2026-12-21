@@ -31,6 +31,14 @@ let checking = false;
 let misses = 0;
 let unseenTurns = 0;
 
+function windowBackground() {
+  return nativeTheme.shouldUseDarkColors ? "#0f0f11" : "#ffffff";
+}
+
+nativeTheme.on("updated", () => {
+  if (win && !win.isDestroyed()) win.setBackgroundColor(windowBackground());
+});
+
 function readJson(file) {
   try {
     const value = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -514,7 +522,7 @@ function createWindow(url) {
     show: false,
     title: "Jeeves",
     icon: path.join(__dirname, "build", "icon.png"),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0d1117" : "#f4f6f9",
+    backgroundColor: windowBackground(),
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" } : {}),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),

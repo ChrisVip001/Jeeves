@@ -21,7 +21,7 @@
 :is(.follow-form,.follow-view) .follow-field :is(input,select,textarea) { margin: 5px 0 0; width: 100%; min-width: 0;
   padding: 8px 10px; border: 1px solid var(--hair); border-radius: 8px; background-color: var(--bg);
   font-weight: 400; font-size: 14px; color: var(--ink); }
-.follow-form .follow-field input:focus { border-color: var(--muted); box-shadow: var(--ring); }
+:is(.follow-form,.follow-view) .follow-field :is(input,select,textarea):focus-visible { outline: none; border-color: var(--muted); box-shadow: var(--ring); }
 .follow-problem { color: var(--red); font-size: 13px; }
 .follow-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
 .follow-actions .btn { white-space: normal; max-width: 100%; }

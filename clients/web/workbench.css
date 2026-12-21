@@ -28,11 +28,11 @@
 .wb-field input, .wb-field textarea { width: 100%; min-width: 0; border: 1px solid var(--hair); border-radius: 6px;
   padding: 9px; font: inherit; font-size: 13px; color: var(--ink); background: var(--bg); }
 .wb-field textarea { min-height: 95px; resize: vertical; font-family: var(--mono); }
-.wb-error { color: var(--bad, #b42318); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-error { color: var(--red); white-space: pre-wrap; overflow-wrap: anywhere; }
 .wb-summary { font-weight: 600; }
 .wb-breadcrumb { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .wb-breadcrumb code, .wb-path { overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
-.file-tree, .git-files { border: 1px solid var(--hair); border-radius: 8px; overflow: auto; max-height: 40vh; }
+.file-tree, .git-files { border: 1px solid var(--hair); border-radius: 8px; overflow: auto; overscroll-behavior: contain; max-height: 40vh; }
 .file-row { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-bottom: 1px solid var(--hair); }
 .file-row:last-child { border-bottom: 0; }
 .file-row:hover { background: var(--hover); }
@@ -57,13 +57,13 @@
 .file-row .sub { font-size: 11px; white-space: nowrap; }
 .git-files .wb-row { padding: 5px 8px; border-bottom: 1px solid var(--hair); }
 .git-files .wb-row > input[type="checkbox"] { align-self: flex-start; margin-top: 6px; }
-.git-patch, .git-history { white-space: pre; overflow: auto; font-size: 12px; line-height: 1.6; background: var(--side);
+.git-patch, .git-history { white-space: pre; overflow: auto; overscroll-behavior: contain; font-size: 12px; line-height: 1.6; background: var(--side);
   padding: 12px; border: 1px solid var(--hair); border-radius: 8px; max-height: 55vh; tab-size: 4; }
 .wb-review { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; }
-.terminal-screen { min-height: 320px; height: 45vh; max-height: 75vh; resize: vertical; overflow: auto; margin: 0;
+.terminal-screen { min-height: 320px; height: 45vh; max-height: 75vh; resize: vertical; overflow: auto; overscroll-behavior: contain; margin: 0;
   background: #101318; color: #e6edf3; border: 1px solid #38404c; border-radius: 8px; padding: 10px;
   font: 13px/19px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; cursor: text; tab-size: 8; }
-.terminal-screen:focus { outline: 2px solid #618eef; outline-offset: 2px; }
+.terminal-screen:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .preview-pdf, .dev-preview { width: 100%; height: 70vh; border: 1px solid var(--hair); border-radius: 8px;
   background: white; max-width: 100%; }
 .dev-preview { min-height: 400px; margin: 0 auto; }
@@ -86,7 +86,8 @@
 .shortcut-settings > p { font-size: 12px; color: var(--muted); }
 .shortcut-settings > .btn { margin-top: 14px; }
 @media (max-width: 420px) { .appearance-row select, .appearance-row input { width: 120px; } }
-.draft-storage-status { display: block; color: #b42318; background: #fff1ed; border: 1px solid #f0c4b8;
+.draft-storage-status { display: block; color: var(--red); background: color-mix(in srgb, var(--red) 10%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--red) 32%, transparent);
   padding: 8px 12px; border-radius: 8px; font-size: 12px; margin-bottom: 8px; text-align: left; }
 .draft-storage-status[hidden] { display: none; }
 :root { --user-font-size: 14px; }
@@ -109,9 +110,9 @@
 .git-files .wb-row.on { background: var(--side); }
 .git-st { font: 600 11px/1 var(--mono); flex: none; min-width: 1.6em; text-align: center; padding: 2px 4px; border-radius: 4px;
   color: var(--muted); background: var(--hover); }
-.git-st.st-M { color: #b7791f; } .git-st.st-A, .git-st.st-U { color: #15803d; } .git-st.st-D { color: #b42318; }
-.git-st.st-R { color: #2563eb; }
-.git-unchecked { margin-left: auto; font-size: 11px; color: var(--muted, #6b7280); white-space: nowrap; }
+.git-st.st-M { color: var(--amber); } .git-st.st-A, .git-st.st-U { color: var(--ok); } .git-st.st-D { color: var(--red); }
+.git-st.st-R { color: var(--accent); }
+.git-unchecked { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .git-patch.diff { white-space: normal; padding: 0; background: var(--bg); }
 .workbench .fine-print { font-size: 11.5px; color: var(--faint); }
 .workbench .usage-empty { padding: 18px 0; text-align: center; color: var(--faint); border: 1px dashed var(--hair);
