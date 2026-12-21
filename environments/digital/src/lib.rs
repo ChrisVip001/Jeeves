@@ -11,13 +11,20 @@ const EDGE: usize = LIMIT / 2;
 const DIAGNOSTIC: u64 = 2048;
 const MIN_SAVING: usize = 256;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Preview {
+    Plain,
+    Compact,
+    Failure,
+}
+
 /// Keep the public in-memory preview usable without a backing file.
 pub fn preview_output(output: &str, log_path: &Path) -> String {
     preview_log(
         &mut io::Cursor::new(output.as_bytes()),
         log_path,
         usize::MAX,
-        false,
+        Preview::Plain,
         None,
     )
     .expect("in-memory preview")
@@ -92,9 +99,10 @@ pub fn preview_log(
     log: &mut (impl Read + Seek),
     path: &Path,
     inline_chars: usize,
-    compact: bool,
+    mode: Preview,
     stderr: Option<Range<u64>>,
 ) -> io::Result<String> {
+    let compact = mode == Preview::Compact;
     let len = log.seek(SeekFrom::End(0))?;
     log.rewind()?;
     // Try a lossless listing first, even when the original exceeds one preview.
@@ -189,7 +197,7 @@ pub fn preview_log(
         String::from_utf8_lossy(&head[..a]),
         end - a as u64
     );
-    if let Some(r) = stderr {
+    if let Some(r) = stderr.filter(|r| r.start < end && r.end > a as u64) {
         let stop = r.end.min(end);
         let start = r.start.max(a as u64).max(stop.saturating_sub(DIAGNOSTIC));
         if start < stop {
@@ -207,6 +215,35 @@ pub fn preview_log(
                 String::from_utf8_lossy(&diagnostic[skip..])
             ));
         }
+    } else if mode == Preview::Failure {
+        // Runners may report failures only on stdout. Sample one line and
+        // its context from a bounded gap, never infer a verdict from text.
+        let size = (end - a as u64).min(8 * LIMIT as u64) as usize;
+        let mut gap = vec![0; size];
+        log.seek(SeekFrom::Start(a as u64))?;
+        log.read_exact(&mut gap)?;
+        let mut offset = 0;
+        for line in gap.split_inclusive(|&b| b == b'\n') {
+            let prefix = String::from_utf8_lossy(&line[..line.len().min(256)]).to_ascii_lowercase();
+            if [
+                "error:",
+                "error[",
+                "failed",
+                "fail:",
+                "traceback ",
+                "panicked at",
+                "exception:",
+            ]
+            .iter()
+            .any(|marker| prefix.contains(marker))
+            {
+                let stop = (offset + DIAGNOSTIC as usize).min(size);
+                let excerpt = String::from_utf8_lossy(&gap[offset..stop]);
+                preview.push_str(&format!("[output at byte {}]\n{excerpt}\n", a + offset));
+                break;
+            }
+            offset += line.len();
+        }
     }
     preview.push_str(&String::from_utf8_lossy(&tail[b..]));
     Ok(preview)
@@ -216,12 +253,54 @@ pub fn preview_log(
 mod preview_tests {
     use super::*;
 
+    #[test]
+    fn middle_failure_is_visible_without_reading_an_unbounded_log() {
+        let raw = format!(
+            "{}\nAssertionError: different values\n{}",
+            "a".repeat(LIMIT),
+            "z".repeat(LIMIT)
+        );
+        let mut log = io::Cursor::new(raw.as_bytes());
+        let view = preview_log(&mut log, Path::new("raw"), 100, Preview::Failure, None).unwrap();
+        assert!(view.contains("[output at byte 24001]\nAssertionError: different values"));
+        assert!(view.len() < LIMIT + 2400);
+        assert!(!preview_output(&raw, Path::new("raw")).contains("AssertionError"));
+        assert_eq!(log.into_inner(), raw.as_bytes());
+    }
+
+    #[test]
+    fn failed_output_prefers_stderr_and_bounds_the_fallback_scan() {
+        let head = "x".repeat(LIMIT);
+        let raw = format!("{head}\nerror: stdout\nstderr only\n{head}");
+        let start = raw.find("stderr only").unwrap() as u64;
+        let mut log = io::Cursor::new(raw.as_bytes());
+        let view = preview_log(
+            &mut log,
+            Path::new("raw"),
+            100,
+            Preview::Failure,
+            Some(start..start + 11),
+        )
+        .unwrap();
+        assert!(view.contains("stderr only") && !view.contains("error: stdout"));
+
+        let raw = format!("{}\nerror: beyond scan\n{head}", head.repeat(10));
+        let mut log = io::Cursor::new(raw.as_bytes());
+        let view = preview_log(&mut log, Path::new("raw"), 100, Preview::Failure, None).unwrap();
+        assert!(!view.contains("beyond scan"));
+        assert_eq!(log.position(), (EDGE + 8 * LIMIT) as u64);
+    }
+
     fn view(raw: &[u8], compact: bool, stderr: Option<Range<u64>>) -> String {
         preview_log(
             &mut io::Cursor::new(raw),
             Path::new("raw.log"),
             1600,
-            compact,
+            if compact {
+                Preview::Compact
+            } else {
+                Preview::Plain
+            },
             stderr,
         )
         .unwrap()
@@ -283,7 +362,7 @@ mod preview_tests {
             &mut io::Cursor::new(listing.as_bytes()),
             Path::new(&reference),
             1600,
-            true,
+            Preview::Compact,
             None,
         )
         .unwrap();

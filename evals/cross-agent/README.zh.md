@@ -6,6 +6,10 @@
 
 ## 回归与泛化分开报告
 
+[DeepSeek Flash 六题基线](studies/flash-paired-20261221/README.zh.md)固定 2026-12-21 四组 CLI 的 24 个试次。后续以 `jeeves-after` 为对照，按相同条件核对交付、请求、工具启动、Token 和耗时。
+
+[P0 到 P3 候选实测](studies/flash-p0-p3-20261221/README.zh.md)分别报告六题、固定四题、中间修改的独立验收与离线启动开销。继续以上述基线为准。
+
 [Harness 回归](studies/harness-v1/README.zh.md)比较新版 Jeeves 工作台和历史组合版，提供逐题与逐请求数据、运行摘要和独立验收结果。
 
 [Jeeves 工作台命令行六题回归](studies/reliability/README.zh.md) 包含逐题用量、读写轨迹、独立验收和离线性能数据。

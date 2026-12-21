@@ -1358,7 +1358,9 @@ for line in sys.stdin:
             if len(receipts) == 4:
                 name = Path(receipts[0].splitlines()[1].removeprefix("full log: ")).name
                 return {"calls": [f"""sed -n '300p' "$JEEVES_OUTPUTS"/{shlex.quote(name)}""",
-                                  "head -n 20 hits"]}
+                                  "head -n 20 hits", "printf stable", "echo -n stable",
+                                  "printf stable; exit 1",
+                                  "cat flood; echo 'AssertionError: gap'; cat flood; exit 1"]}
             return {"text": "Done"}
 
         self.provider.reset(answer)
@@ -1368,7 +1370,10 @@ for line in sys.stdin:
         first, source, flood, mixed, recovered, small = (outputs + [""] * 6)[:6]
         original = "".join(lines[:20])
         self.record("output_view", "Surface search locations and diagnostics without rereading the workspace", {
-            "paired": run["exit"] == 0 and len(requests) == 3 and len(outputs) == 6,
+            "paired": run["exit"] == 0 and len(requests) == 3 and len(outputs) == 10,
+            "verbatim_repeats": outputs[6:9] == ["exit 0\nstable", "exit 0\nstable", "exit 1\nstable"],
+            "failed_stdout": len(outputs) == 10 and outputs[-1].startswith("exit 1\n")
+                and "AssertionError: gap" in outputs[-1] and "full log: " in outputs[-1],
             "small": small.count(path) == 1 and all(line[len(path)+1:] in small for line in lines[:20])
             and len(small.encode()) + 256 < len(original.encode()),
             "all_hits": first.count(path) == 1 and all(line[len(path)+1:] in first for line in lines),
@@ -1401,7 +1406,29 @@ for line in sys.stdin:
         requests = self.provider.snapshot()
         outputs = tool_outputs(requests[-1]) if requests else []
         result = self.result_event(run["stdout"]) or {}
+        # Same command and starting evidence. Only the check result differs.
+        # The fixture decides to finish or repair, never the product.
+        paired = []
+        for expected in ("20", "25"):
+            trial = self.new_project("checked-" + expected)
+            (trial / "rate").write_text("10\n")
+            (trial / "check").write_text(f'grep -qx {expected} rate && echo verified || '
+                                         '{ echo "FAIL: expected ' + expected + '"; exit 1; }\n')
+            def decide(body):
+                evidence = tool_outputs(body)
+                if not evidence:
+                    return {"calls": ['"$JEEVES_EXECUTABLE" replace rate 10 20 && bash check']}
+                if evidence[-1].startswith("exit 0\n") and "verified" in evidence[-1]:
+                    return {"text": "Verified"}
+                if len(evidence) == 1 and "FAIL: expected 25" in evidence[-1]:
+                    return {"calls": ['"$JEEVES_EXECUTABLE" replace rate 20 25 && bash check']}
+                return {"text": "Inconclusive"}
+            self.provider.reset(decide)
+            replay = self.run_cli(self.new_home("checked-" + expected), trial, ["-p", "Update rate", "--json"])
+            paired.append((self.result_event(replay["stdout"]).get("answer"),
+                           len(self.provider.snapshot()), (trial / "rate").read_text().strip()))
         self.record("checked_edit", "Reject ambiguity, then edit and check through one bash call", {
+            "finish_or_repair": paired == [("Verified", 2, "20"), ("Verified", 3, "25")],
             "one_tool": bool(requests) and all([t["name"] for t in r["tools"]] == ["bash"]
                         and "replace FILE OLD NEW" in r["tools"][0]["description"] for r in requests),
             "paired": len(requests) == result.get("modelCalls") == 3 and len(outputs) == 2,

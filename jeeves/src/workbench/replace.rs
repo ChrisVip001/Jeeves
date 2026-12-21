@@ -29,7 +29,8 @@ pub fn replace_text(args: &[String]) -> Result<i32, String> {
     let before = FileVersion::read(root, path).map_err(|e| e.to_string())?;
     let file = before.as_ref().ok_or("file disappeared")?;
     let text = std::str::from_utf8(&file.bytes).map_err(|_| "not UTF-8")?;
-    let (updated, receipt) = plan(text, pairs)?;
+    let (updated, receipt) =
+        plan(text, pairs).map_err(|why| format!("{path}: {why}. No changes written."))?;
     let after = FileVersion {
         bytes: updated.into_bytes(),
         executable: file.executable,
@@ -52,9 +53,25 @@ fn plan(text: &str, pairs: &[[String; 2]]) -> Result<(String, String), String> {
                 "pair {number}: empty match or unchanged replacement"
             ));
         }
-        let start = text
-            .find(old)
-            .ok_or_else(|| format!("pair {number}: no exact match"))?;
+        let start = text.find(old).ok_or_else(|| {
+            let needle = old
+                .lines()
+                .map(str::trim)
+                .max_by_key(|s| s.len())
+                .unwrap_or("");
+            let mut error = format!("pair {number}: no exact match");
+            if !needle.is_empty() {
+                for (i, line) in text
+                    .lines()
+                    .enumerate()
+                    .filter(|(_, s)| s.len() <= 240 && s.contains(needle))
+                    .take(2)
+                {
+                    write!(error, "\nline {}: {line:?}", i + 1).unwrap();
+                }
+            }
+            error
+        })?;
         // rfind also catches overlapping occurrences such as 'aa' in 'aaa'.
         if let Some(last) = text.rfind(old).filter(|&last| last != start) {
             let first = text[..start].matches('\n').count() + 1;
@@ -76,7 +93,27 @@ fn plan(text: &str, pairs: &[[String; 2]]) -> Result<(String, String), String> {
         let unchanged = &text[from..start];
         out.push_str(unchanged);
         line += unchanged.matches('\n').count();
-        record_change(&mut receipt, line, old, new);
+        // A single inline substitution alone can hide the surrounding expression.
+        // Only show complete lines if no other edit can change that same line.
+        let left = unchanged
+            .rsplit_once('\n')
+            .map_or(unchanged, |(_, tail)| tail);
+        let rest = &text[start + old.len()..];
+        let right = rest.split_once('\n').map_or(rest, |(head, _)| head);
+        if pairs.len() == 1
+            && !old.contains('\n')
+            && !new.contains('\n')
+            && left.len() + right.len() <= 240
+        {
+            record_change(
+                &mut receipt,
+                line,
+                &format!("{left}{old}{right}"),
+                &format!("{left}{new}{right}"),
+            );
+        } else {
+            record_change(&mut receipt, line, old, new);
+        }
         out.push_str(new);
         line += new.matches('\n').count();
         from = start + old.len();
@@ -113,6 +150,18 @@ fn record_change(receipt: &mut String, mut line: usize, mut old: &str, mut new: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inline_edit_and_failed_context_show_the_actual_line() {
+        let text = "header\n    return old()\nfooter";
+        let (_, receipt) = plan(text, &[["old".into(), "new".into()]]).unwrap();
+        assert_eq!(
+            receipt,
+            "line 2: \"    return old()\" -> \"    return new()\"\n"
+        );
+        let error = plan(text, &[["  return old()\nwrong".into(), "new".into()]]).unwrap_err();
+        assert!(error.contains("line 2: \"    return old()\""));
+    }
 
     #[test]
     fn multiple_edits_use_original_offsets_and_report_result_lines() {

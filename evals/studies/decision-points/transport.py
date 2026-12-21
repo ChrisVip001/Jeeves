@@ -85,6 +85,9 @@ class FlashTransport:
         if b"\n" in secret or b"\r" in secret:
             raise ValueError("invalid credential")
         headers = {"Authorization": "Bearer " + secret.decode("ascii"), "Content-Type": "application/json"}
+        started = time.monotonic()
+        def elapsed_ms():
+            return round((time.monotonic() - started) * 1000, 3)
         try:
             self.connect(deadline, event)
             self.conn.sock.settimeout(min(119, remaining(deadline)))
@@ -94,13 +97,19 @@ class FlashTransport:
             event["stage"] = "headers"
             self.conn.sock.settimeout(min(119, remaining(deadline)))
             response = self.conn.getresponse()
+            event["headers_ms"] = elapsed_ms()
             event["status"] = response.status
             if response.status != 200:
                 raise HTTPException(f"provider_{response.status}")
             event["stage"] = "body"
             if self.conn.sock is not None:
                 self.conn.sock.settimeout(min(119, remaining(deadline)))
-            body = response.read()
+            # A buffered JSON endpoint provides a body arrival time, not a
+            # generated-token timestamp. Do not change the inference protocol.
+            first = response.read(1)
+            event["first_byte_ms"] = elapsed_ms()
+            body = first + response.read()
+            event["last_byte_ms"] = elapsed_ms()
             if response.will_close:
                 self.close()
             event["stage"] = "received"

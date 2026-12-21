@@ -8,6 +8,7 @@ pub(super) struct EventModel {
     events: EventSink,
     queue: Arc<Mutex<Vec<String>>>,
     images: Vec<String>,
+    before: Option<Arc<tokio::sync::Notify>>,
 }
 
 impl Model for EventModel {
@@ -30,12 +31,17 @@ impl Model for EventModel {
 
     async fn complete(&mut self, req: Request<'_, Value>) -> Result<Reply<Value>, ModelError> {
         let view = self.window.view(req.history);
-        let result = self.send(&req, &view).await;
+        let mut result = self.send(&req, &view).await;
         if matches!(result, Err(ModelError::ContextLimit))
             && let Some(smaller) = self.window.on_overflow(req.history)
         {
             self.events.emit(GeneralEvent::StreamReset);
-            return self.send(&req, &smaller).await;
+            result = self.send(&req, &smaller).await;
+        }
+        // Wait before the kernel admits a reply. Cancellation here leaves no
+        // outstanding tool group, intent record, or writable hook to recover.
+        if let Some(before) = self.before.take() {
+            before.notified().await;
         }
         result
     }
@@ -254,7 +260,7 @@ impl GeneralHost {
         let reasoning = parse_reasoning(&config.reasoning)?;
         let mut location = Snapshots::location(&self.inner.general_dir.join("snapshots"), &cwd)
             .map_err(|e| e.to_string())?;
-        let _workspace = location.turn_guard().map_err(|e| e.to_string())?;
+        let workspace = Arc::new(location.turn_guard().map_err(|e| e.to_string())?);
         let start = guard.stored.meta.clone();
         let meter = Meter::default();
         let limits = config.limits();
@@ -266,13 +272,12 @@ impl GeneralHost {
         }
 
         // Missing Git disables file checkpoints, never workspace ownership.
-        let snapshots = location.initialize().ok().map(|_| location);
-        let before = snapshots
-            .as_ref()
-            .and_then(|snapshots| snapshots.commit("before message").ok());
-        let mut checkpoint = guard.stored.checkpoint(before.clone(), text);
-        guard.stored.last_before = before;
-        guard.stored.last_after = None;
+        let snapshots = match location.initialize() {
+            Ok(()) => Some(Arc::new(location)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(format!("Could not initialize workspace snapshot: {error}")),
+        };
+        let mut checkpoint = guard.stored.checkpoint(None, text);
 
         let transcript = Arc::new(Mutex::new(Vec::new()));
         let recorded = transcript.clone();
@@ -288,9 +293,6 @@ impl GeneralHost {
         });
 
         let is_follow_up = guard.stored.state.is_some();
-        if !is_follow_up && !guard.stored.prompt.starts_with(COMPACT_PREFIX) {
-            guard.stored.prompt_images = images.clone();
-        }
         let outputs = self
             .inner
             .general_dir
@@ -317,7 +319,9 @@ impl GeneralHost {
             } else {
                 images.clone()
             };
+            let ready = Arc::new(tokio::sync::Notify::new());
             let model = EventModel {
+                before: Some(ready.clone()),
                 client: meter.attach(client),
                 window: limits.window().with_recovery({
                     let outputs = outputs.clone();
@@ -361,11 +365,34 @@ impl GeneralHost {
                 } else {
                     prompt = text.to_owned();
                 }
-                guard.stored.prompt = prompt.clone();
-                guard.stored.prompt_images = images.clone();
                 Agent::new(model, environment, &prompt)
             };
-            let mut result = drive(&mut agent, interrupt).await;
+            // The blocking job retains the workspace lease even if the host
+            // future is dropped. A failed capture never opens the gate.
+            let capture = async {
+                let snapshot = if let Some(store) = snapshots.clone() {
+                    let lease = workspace.clone();
+                    let revision = tokio::task::spawn_blocking(move || {
+                        let _lease = lease;
+                        store.commit("before message")
+                    })
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .map_err(|e| format!("Could not capture workspace before commands: {e}"))?;
+                    Some(revision)
+                } else {
+                    None
+                };
+                ready.notify_one();
+                Ok::<_, String>(snapshot)
+            };
+            let (before, mut result) =
+                tokio::try_join!(capture, async { Ok(drive(&mut agent, interrupt).await) })?;
+            checkpoint.snapshot = before;
+            if !is_follow_up {
+                guard.stored.prompt = prompt;
+                guard.stored.prompt_images = images.clone();
+            }
             if is_follow_up
                 && !summary_attempted
                 && !interrupt.fired()
@@ -406,6 +433,8 @@ impl GeneralHost {
             let outcomes = env.journal.outcomes.clone();
             (result, answer, agent.into_state(), outcomes)
         };
+        guard.stored.last_before.clone_from(&checkpoint.snapshot);
+        guard.stored.last_after = None;
         meter.record(&mut guard.stored, &config, Purpose::Turn);
         let input_tokens = guard.stored.meta.input_tokens - start.input_tokens;
         let output_tokens = guard.stored.meta.output_tokens - start.output_tokens;

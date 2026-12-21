@@ -192,7 +192,7 @@ impl Snapshots {
 
     /// Append literal ignore patterns for files over the size limit and for
     /// nested repositories, matching what the snapshot commit leaves out.
-    fn exclude_large_and_nested(&self) -> io::Result<()> {
+    fn exclude_large_and_nested(&self) -> io::Result<usize> {
         fn escape_gitignore(path: &str) -> String {
             let mut out = String::with_capacity(path.len() + 1);
             for ch in path.chars() {
@@ -218,6 +218,7 @@ impl Snapshots {
             )
         }
         let mut patterns = Vec::new();
+        let mut files = 0;
         let mut stack = vec![self.cwd.clone()];
         while let Some(folder) = stack.pop() {
             let Ok(entries) = std::fs::read_dir(&folder) else {
@@ -247,6 +248,7 @@ impl Snapshots {
                     }
                     stack.push(path);
                 } else if meta.is_file() {
+                    files += 1;
                     if name.ends_with(".pyc") || name == ".DS_Store" {
                         continue;
                     }
@@ -262,7 +264,7 @@ impl Snapshots {
             }
         }
         if patterns.is_empty() {
-            return Ok(());
+            return Ok(files);
         }
         use std::io::Write;
         let info = self.git_dir.join("info");
@@ -283,7 +285,7 @@ impl Snapshots {
                 .open(&path)?;
             file.write_all(additions.as_bytes())?;
         }
-        Ok(())
+        Ok(files)
     }
 
     pub fn turn_guard(&self) -> io::Result<Writer> {
@@ -300,30 +302,33 @@ impl Snapshots {
         Ok(lock)
     }
 
-    fn run(&self, args: &[&str]) -> io::Result<Output> {
+    fn git(&self) -> Command {
         // Scope configuration to our private Git calls. No per-setting processes
         // on first use, and a cancelled initialization can't leave a partial config.
-        let output = Command::new("git")
-            .args([
-                "-c",
-                "user.name=Jeeves",
-                "-c",
-                "user.email=jeeves@localhost",
-                "-c",
-                "core.autocrlf=false",
-                "-c",
-                "core.fsmonitor=false",
-                "-c",
-                "core.quotePath=false",
-                "-c",
-                "commit.gpgsign=false",
-            ])
-            .arg(format!("--git-dir={}", self.git_dir.display()))
-            .arg(format!("--work-tree={}", self.cwd.display()))
-            .env("GIT_LITERAL_PATHSPECS", "1")
-            .args(args)
-            .current_dir(&self.cwd)
-            .output()?;
+        let mut git = Command::new("git");
+        git.args([
+            "-c",
+            "user.name=Jeeves",
+            "-c",
+            "user.email=jeeves@localhost",
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.quotePath=false",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .arg(format!("--git-dir={}", self.git_dir.display()))
+        .arg(format!("--work-tree={}", self.cwd.display()))
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .current_dir(&self.cwd);
+        git
+    }
+
+    fn run(&self, args: &[&str]) -> io::Result<Output> {
+        let output = self.git().args(args).output()?;
         if !output.status.success() {
             return Err(io::Error::other(format!(
                 "git snapshot failed: {}",
@@ -369,7 +374,12 @@ impl Snapshots {
     }
 
     fn capture(&self, message: &str) -> io::Result<String> {
-        self.exclude_large_and_nested()?;
+        let files = self.exclude_large_and_nested()?;
+        if self.no_repository && files >= 512 && !self.git_dir.join("index").exists() {
+            // Optional object cache only. The real index, modes, filters, tree
+            // and revision always come from the same add/commit as on warm runs.
+            let _ = self.pack_initial_objects();
+        }
         self.run(&["add", "-A", "--", "."])?;
         self.run(&[
             "commit",
@@ -381,6 +391,85 @@ impl Snapshots {
         ])?;
         let output = self.run(&["rev-parse", "HEAD"])?;
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    }
+
+    /// Avoid creating thousands of loose objects on the first snapshot of
+    /// an unpacked workspace. Never pre-store the input of a clean filter.
+    fn pack_initial_objects(&self) -> io::Result<()> {
+        use std::process::Stdio;
+
+        let paths = self
+            .git()
+            .env("GIT_LITERAL_PATHSPECS", "0")
+            .args(["ls-files", "--others", "--exclude-standard", "-z", "--"])
+            .arg(":(attr:!filter !working-tree-encoding !ident !text !eol !crlf)")
+            .output()?;
+        if !paths.status.success() || paths.stdout.is_empty() {
+            return Ok(());
+        }
+        let mut child = self
+            .git()
+            .args(["-c", "core.compression=1"])
+            .args(["fast-import", "--quiet", "--done"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let stdin = child.stdin.take().expect("piped stdin");
+        let result = self.write_initial_tree(&paths.stdout, io::BufWriter::new(stdin));
+        // Close the pipe and reap the child even if reading a workspace file failed.
+        let status = child.wait()?;
+        result?;
+        if !status.success() {
+            return Err(io::Error::other("snapshot object packing failed"));
+        }
+        Ok(())
+    }
+
+    fn write_initial_tree(&self, paths: &[u8], mut out: impl io::Write) -> io::Result<()> {
+        use std::io::Read;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+        // Seed both trees and blobs. Reset the temporary branch before finishing.
+        writeln!(
+            out,
+            "commit refs/jeeves/seed\ncommitter Jeeves <jeeves@localhost> 1 +0000\ndata 0\n"
+        )?;
+        let mut bytes = Vec::new();
+        for name in paths
+            .split(|&b| b == 0)
+            .filter_map(|s| std::str::from_utf8(s).ok())
+        {
+            // Only unquoted, single-line fast-import paths. Git add handles all others.
+            if name.is_empty() || name.contains(['"', '\\']) || name.chars().any(char::is_control) {
+                continue;
+            }
+            let Ok(Some(meta)) = FileVersion::metadata(&self.cwd, name) else {
+                continue;
+            };
+            if meta.len() > MAX_FILE_BYTES {
+                continue;
+            }
+            let file = std::fs::File::options()
+                .read(true)
+                .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+                .open(self.cwd.join(name))?;
+            bytes.clear();
+            file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > MAX_FILE_BYTES {
+                continue;
+            }
+            let mode = if meta.permissions().mode() & 0o100 != 0 {
+                "100755"
+            } else {
+                "100644"
+            };
+            writeln!(out, "M {mode} inline {name}\ndata {}", bytes.len())?;
+            out.write_all(&bytes)?;
+            out.write_all(b"\n")?;
+        }
+        writeln!(out, "\nreset refs/jeeves/seed\n\ndone")?;
+        out.flush()
     }
 
     pub fn diff(&self, before: &str, after: &str) -> io::Result<String> {
@@ -594,6 +683,54 @@ impl FileVersion {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cold_pack_matches_plain_git_and_skips_filtered_and_ignored_bytes() -> io::Result<()> {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let root = tempfile::tempdir()?;
+        let work = root.path().join("work");
+        std::fs::create_dir(&work)?;
+        for i in 0..513 {
+            std::fs::write(work.join(format!("item-{i}")), format!("item {i}"))?;
+        }
+        std::fs::write(work.join(".gitignore"), "excluded\n")?;
+        std::fs::write(work.join(".gitattributes"), "secret filter=redact\n")?;
+        std::fs::write(work.join("secret"), "private input")?;
+        std::fs::write(work.join("excluded"), "ignored input")?;
+        std::fs::write(work.join("odd\nname"), "data\n\ndone\n")?;
+        std::fs::write(work.join("例 子"), "file\n")?;
+        std::fs::set_permissions(work.join("例 子"), std::fs::Permissions::from_mode(0o755))?;
+        symlink("excluded", work.join("link"))?;
+        let packed = Snapshots::open(&root.path().join("packed"), &work)?;
+        let mut plain = Snapshots::open(&root.path().join("plain"), &work)?;
+        plain.no_repository = false;
+        for store in [&packed, &plain] {
+            store.run(&["config", "filter.redact.clean", "sed s/private/public/"])?;
+        }
+        packed.pack_initial_objects()?;
+        assert!(packed.run(&["for-each-ref"])?.stdout.is_empty());
+        for path in ["item-0", "secret", "excluded", "odd\nname"] {
+            let id = packed.run(&["hash-object", "--no-filters", path])?;
+            assert_eq!(
+                packed
+                    .run(&["cat-file", "-e", String::from_utf8_lossy(&id.stdout).trim()])
+                    .is_ok(),
+                path == "item-0",
+                "{path:?}"
+            );
+        }
+        packed.commit("before")?;
+        plain.commit("before")?;
+        let tree = ["rev-parse", "HEAD^{tree}"];
+        assert_eq!(packed.run(&tree)?.stdout, plain.run(&tree)?.stdout);
+        assert!(
+            packed
+                .run(&["for-each-ref", "refs/jeeves"])?
+                .stdout
+                .is_empty()
+        );
+        Ok(())
+    }
 
     #[test]
     fn writer_release_does_not_depend_on_closing_inherited_descriptors() -> io::Result<()> {

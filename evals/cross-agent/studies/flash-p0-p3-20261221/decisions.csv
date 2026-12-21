@@ -1,0 +1,7 @@
+case,first_related,located,first_edit,first_verified,final_verified,gap,gap_tokens,observations,no_new_matches,first_edit_verified,after_replies,after_proposed,after_tokens,anchors,observer_ms
+code-01,3,4,7,7,True,3,23246,3,0,True,2,2,23129,6,41.666
+code-11,3,3,,,False,11,175689,10,6,,,,,20,1907.964
+code-06,3,,11,11,True,,,0,0,True,3,3,75500,5,315.985
+code-12,3,3,4,4,True,1,5920,1,1,True,1,0,6516,6,682.718
+code-14,4,4,6,6,True,2,7837,2,1,True,2,1,10237,4,1083.818
+code-17,5,5,6,6,True,1,4790,1,0,True,2,1,13466,4,91.596

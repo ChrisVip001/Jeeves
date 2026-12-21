@@ -1,0 +1,5 @@
+agent,accepted,answered,delivered,requests,calls,tool_ends,proposed,multi,input,cached,uncached,output,tokens,seconds,model_seconds,other_seconds,replace_started,replace_confirmed,trials,median_requests,median_tokens,median_seconds,requests_per_delivery,calls_per_delivery,tokens_per_delivery,seconds_per_delivery
+jeeves-before,5,5,5,74,69,69,69,0,655941,593280,62661,24922,680863,215.621,130.074,85.547,0,0,6,13.5,122628.0,37.097,14.8,13.8,136172.6,43.124
+jeeves-after,5,5,5,55,50,50,51,2,380110,325248,54862,23766,403876,178.211,136.685,41.526,1,1,6,9.0,61256.0,26.126,11.0,10.0,80775.2,35.642
+freehand,4,4,4,53,49,49,49,0,497943,424448,73495,16560,514503,126.768,88.677,38.091,0,0,6,9.0,62447.5,17.904,13.25,12.25,128625.75,31.692
+pi,5,5,5,54,75,75,75,26,604340,524416,79924,21477,625817,155.719,124.489,31.23,0,0,6,9.0,90424.0,22.24,10.8,15.0,125163.4,31.144

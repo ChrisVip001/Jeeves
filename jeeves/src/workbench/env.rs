@@ -197,11 +197,19 @@ impl GeneralEnv {
         log.flush()?;
         // The same reference works in both shells, independently of the host path.
         let reference = PathBuf::from("$JEEVES_OUTPUTS").join(path.file_name().expect("named log"));
+        use jeeves_digital::Preview;
+        let mode = if !status.succeeded() {
+            Preview::Failure
+        } else if self.hooks.post_bash.trim().is_empty() {
+            Preview::Compact
+        } else {
+            Preview::Plain
+        };
         let preview = jeeves_digital::preview_log(
             &mut log,
             &reference,
             jeeves_kernel::context::OLD_OUTPUT_LIMIT - status.to_string().len() - 1,
-            status.succeeded() && self.hooks.post_bash.trim().is_empty(),
+            mode,
             stderr,
         )?;
         Ok((status, preview, elapsed))

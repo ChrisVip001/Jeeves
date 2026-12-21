@@ -2,7 +2,11 @@
 
 [简体中文](harness.zh.md) · [Docs](../README.md) · [Evaluation](../evaluation.md)
 
-**Baseline 98da5f44.** Focus on reliable complex work in the Jeeves workbench. The model chooses when to investigate, edit and verify. Aim for a [thin harness](../architecture.md#what-makes-a-harness-thin). The kernel owns pairing and state transitions. The workbench exposes one `bash` tool with multiple calls per reply. Respect explicit model and reasoning settings. The host manages interaction, authority and evidence.
+**Use [66c8eb21](../../evals/cross-agent/studies/flash-paired-20261221/README.md) for future six-task regressions.** This plan originally started from `98da5f44`. Focus on reliable complex work in the Jeeves workbench. The model chooses when to investigate, edit and verify. Aim for a [thin harness](../architecture.md#what-makes-a-harness-thin). The kernel owns pairing and state transitions. The workbench exposes one `bash` tool with multiple calls per reply. Respect explicit model and reasoning settings. The host manages interaction, authority and evidence.
+
+The [P0–P3 candidate study](../../evals/cross-agent/studies/flash-p0-p3-20261221/README.md) found that five first observable edits passed independent grading and four tasks delivered. Keep the [external observer](../../evals/studies/decision-points/public_trace.py), edit and failure receipts, overlapping snapshot and model work, and initial object packing for large workspaces. Git still creates the checkpoint when packing fails. Keep paired tests for delivery after a pass and repair after a failure.
+
+The workbench uses the baseline instructions and tool description again. The model may group calls. Repeated receipts have no added marker. Next, examine why edits stall after relevant source appears and whether failures after a focused pass affect the task. Include undelivered tasks in cost totals.
 
 ## Scope
 

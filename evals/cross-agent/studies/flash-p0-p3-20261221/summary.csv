@@ -1,0 +1,2 @@
+agent,accepted,answered,delivered,requests,calls,tool_ends,proposed,multi,input,cached,uncached,output,tokens,seconds,model_seconds,other_seconds,replace_started,replace_confirmed,trials,median_requests,median_tokens,median_seconds,requests_per_delivery,calls_per_delivery,tokens_per_delivery,seconds_per_delivery
+jeeves-after,5,4,4,57,58,58,58,5,494133,430464,63669,21376,515509,130.546,93.828,36.718,0,0,6,8.5,47882.0,12.748,14.25,14.5,128877.25,32.636

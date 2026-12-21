@@ -18,7 +18,7 @@ def connection(status=200, close=False):
     response = c.getresponse.return_value
     response.status = status
     response.will_close = close
-    response.read.return_value = b"response"
+    response.read.side_effect = lambda n=None: b"r" if n == 1 else b"esponse"
     return c
 
 
@@ -44,6 +44,8 @@ class Transport(unittest.TestCase):
         self.assertEqual(self.send(event), b"response")
         self.assertEqual([x.get("error") for x in event["setup"]], ["SSLEOFError", "gaierror", None])
         self.assertEqual(event["stage"], "received")
+        self.assertLessEqual(event["headers_ms"], event["first_byte_ms"])
+        self.assertLessEqual(event["first_byte_ms"], event["last_byte_ms"])
         for failed in (first, second):
             failed.request.assert_not_called()
             failed.close.assert_called_once()

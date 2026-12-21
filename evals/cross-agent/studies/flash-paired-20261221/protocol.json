@@ -1,0 +1,133 @@
+{
+  "base_commit": "738a2f00b4980fe0daa4831ee09750a9b02ab84c",
+  "build_sha256": {
+    "jeeves-after": "1225ae87e3d9c1351526b35340327888cd38186f15019aeccc342ea3daf355be",
+    "jeeves-before": "d940400e65307f1c5c6ca4795e2fd0e18f2f65b05dd863f4bd72763158fb749d",
+    "node": "20a18709f0154d668f1bd6f6ea8c2a7ae001447b4b2c339732f22e57a8767a55"
+  },
+  "peers": {
+    "freehand-app": "efbac612b699a58926fd6796224a330d66dd8d8fef97c958d0c80c08dbf3c51a",
+    "pi": "c9bff14636cfc738d50538576f51933b3afac880bbce5d79de0a64fabc436c91"
+  },
+  "versions": {
+    "freehand": "0.1.6",
+    "pi": "1.5.0"
+  },
+  "tasks": [
+    {
+      "case": "code-01",
+      "instance": "pytest-dev__pytest-10081",
+      "base": "da9a2b584eb7a6c7e924b2621ed0ddaeca0a7bea",
+      "prompt_sha256": "96c5064dfe2331a926354889b83900d8684a355e6502e12667195dc762a871d5",
+      "fixture": "6e87bec913326da487f461ec2655d67a1cc5c0623c61706280fe52a4d2d7d5b8",
+      "toolchain": "a3f50227846fd0d3f35584c3dd51b02b44a32d3be69b7a912575a2ebc7d9482a",
+      "order": [
+        "jeeves-before",
+        "jeeves-after",
+        "freehand",
+        "pi"
+      ],
+      "targets": 1,
+      "regression": 63
+    },
+    {
+      "case": "code-11",
+      "instance": "django__django-11087",
+      "base": "8180ffba21bf10f4be905cb0d4890dc2bcff2788",
+      "prompt_sha256": "5bbe193366394d1cc71c3a9a6487b42f7620d15b808a6bbaf3f79fc1cdd89f93",
+      "fixture": "243253e1b824133af69686e8b659ae631c12bc85264deaf908e272f9d13d4043",
+      "toolchain": "85339bb35a6f22efac57b97af329037b804d5000ecdc53006de453376d77c97f",
+      "order": [
+        "jeeves-after",
+        "freehand",
+        "pi",
+        "jeeves-before"
+      ],
+      "targets": 1,
+      "regression": 41
+    },
+    {
+      "case": "code-06",
+      "instance": "sphinx-doc__sphinx-10466",
+      "base": "cab2d93076d0cca7c53fac885f927dde3e2a5fec",
+      "prompt_sha256": "dd040a1b93bcb56fd19f8c71de89078a65159fe87ca86ee9e70ac088ef299b2e",
+      "fixture": "666c92f8ca37daca06cc14f0711adb0d0abba9af196059c8cc327c69d13005bc",
+      "toolchain": "af59e32166ed468f8ce72b4b2b4823d1ca32b57c456ea7af74fb623f991142b6",
+      "order": [
+        "freehand",
+        "pi",
+        "jeeves-before",
+        "jeeves-after"
+      ],
+      "targets": 1,
+      "regression": 6
+    },
+    {
+      "case": "code-12",
+      "instance": "django__django-11133",
+      "base": "879cc3da6249e920b8d54518a0ae06de835d7373",
+      "prompt_sha256": "c7592a6db769ce2efaab2388a8ca559b87b065e5536eb3edfc615475ff258196",
+      "fixture": "5765b4a4fd86caef3f64c16520b13f5e4fdda885fe6a0d2e28b6625048f03e08",
+      "toolchain": "85339bb35a6f22efac57b97af329037b804d5000ecdc53006de453376d77c97f",
+      "order": [
+        "pi",
+        "jeeves-before",
+        "jeeves-after",
+        "freehand"
+      ],
+      "targets": 1,
+      "regression": 64
+    },
+    {
+      "case": "code-14",
+      "instance": "django__django-11119",
+      "base": "d4df5e1b0b1c643fe0fc521add0236764ec8e92a",
+      "prompt_sha256": "192233742fc433165f6bf4ebb45d5782b40a2a30336e43d6d4776304fe0c679b",
+      "fixture": "01617ae19605e4b5dca93d4b4e4288ac28c7a57342d140e93cf925861cb07575",
+      "toolchain": "85339bb35a6f22efac57b97af329037b804d5000ecdc53006de453376d77c97f",
+      "order": [
+        "jeeves-before",
+        "jeeves-after",
+        "freehand",
+        "pi"
+      ],
+      "targets": 1,
+      "regression": 7
+    },
+    {
+      "case": "code-17",
+      "instance": "sympy__sympy-13647",
+      "base": "67e3c956083d0128a621f65ee86a7dacd4f9f19f",
+      "prompt_sha256": "bc18d713c753013345166b1f048df9cc203b75d6ae96de88674b4a9c4dd7d080",
+      "fixture": "ee352a1b3772b63516296173a78940dbf553b757bbbff4ff873577eb91049ec1",
+      "toolchain": "6f7fd6c5a198181762dd57d576cfeade214e3ad5ddc6380a9358c6d22f5b7d01",
+      "order": [
+        "jeeves-after",
+        "freehand",
+        "pi",
+        "jeeves-before"
+      ],
+      "targets": 1,
+      "regression": 76
+    }
+  ],
+  "model": "deepseek-flash",
+  "provider": "api.deepseek.com",
+  "thinking": "enabled",
+  "reasoning_effort": "medium",
+  "limits": {
+    "requests": 24,
+    "input_tokens": 192000,
+    "output_tokens": 12283,
+    "seconds": 240
+  },
+  "entry": "CLI",
+  "trials_per_case_per_product": 1,
+  "scripts": {
+    "run.py": "75a343003ebfe2e0a3cc294bc98785003169be9aa0b91348ea52e1aa39dac0c4",
+    "fixtures.py": "bb3d288945c75dcf95a2afebc080b3e70cf9f3af1143a6f04979d41cb6e5ef58",
+    "checkout.py": "e700dac524c40f925ee620e01706ace9b6690eef5904fd702fb3d316141dc472",
+    "control/isolation.py": "90e16397479a0d430796246a451c98022aa00257cd31884ca239a35cd3ec8da5",
+    "transport.py": "061d0e8092f6ed5731ec543b18f3fff89aa6242b7e405cab64b270be6c9e5350"
+  }
+}

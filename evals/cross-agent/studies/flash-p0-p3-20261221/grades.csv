@@ -1,0 +1,12 @@
+case,revision,official,verified,target,regressions,required
+code-01,0,stale,False,,,
+code-01,1,passed,True,True,63,63
+code-11,0,stale,False,,,
+code-06,0,stale,False,,,
+code-06,1,passed,True,True,6,6
+code-12,0,stale,False,,,
+code-12,1,passed,True,True,64,64
+code-14,0,stale,False,,,
+code-14,1,passed,True,True,7,7
+code-17,0,stale,False,,,
+code-17,1,passed,True,True,76,76

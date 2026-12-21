@@ -1,0 +1,30 @@
+{
+  "kind": "offline",
+  "base_commit": "66c8eb21c3d15876f7f237c2cc342d370221213b",
+  "build_sha256": {
+    "jeeves-baseline": "1225ae87e3d9c1351526b35340327888cd38186f15019aeccc342ea3daf355be",
+    "jeeves-selected": "ab9ca531e1af67e3b207c1319ad9a268ce89f236a647831cbefeb359365f72a3"
+  },
+  "source_sha256": {
+    "environments/digital/src/lib.rs": "cc7840fb87d23b96098ac5e038ed64fe20cd80dd2ad7d224da8020406e0f0939",
+    "jeeves/src/workbench/env.rs": "7c9c315b16f69f38cf7341d9cddbbc0480ad90c9e511df564aaa4c7ea3caeb87",
+    "jeeves/src/workbench/replace.rs": "1da1504e0053ac603a429dac8389aeca70c514e3140f035ccea89ce23522f4d0",
+    "jeeves/src/workbench/snapshot.rs": "671ddebfdfe9380e2e90f8d0cda19177b3d8bbd4dce6988c9c2edaffa3be48f2",
+    "jeeves/src/workbench/turn.rs": "6b50867d2a37688184afe1c8c2a3c474752bc469af4e7a08af0d7ddb48fefdcc"
+  },
+  "local_sha256": "833aa565c84a8ef0b1c705ba5830e960b650a47a63f8da93cf7efde7fc071753",
+  "build_command": "cargo build --locked --offline --release -p jeeves-cli --bin jeeves",
+  "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "repetitions": 4,
+  "actions": [
+    "head -c 80",
+    "wc -l",
+    "sed -n 10,13p",
+    "tail -c 80",
+    "printf '\\n' >>",
+    "wc -l",
+    "head -c 40",
+    "tail -c 40"
+  ],
+  "first_request": "SHA-256 of the first relay payload after replacing the trial-specific temporary root with <temporary>."
+}

@@ -6,6 +6,10 @@ This directory defines the unified cross-agent benchmark standard (`cross-agent-
 
 ## Separate regression and generalization
 
+The [six-task DeepSeek Flash baseline](studies/flash-paired-20261221/README.md) pins all 24 CLI trials from 2026-12-21. Compare future runs with `jeeves-after` under matching conditions for delivery, requests, tool starts, tokens and time.
+
+The [P0–P3 candidate study](studies/flash-p0-p3-20261221/README.md) reports the six tasks, the fixed four-task subset, independent grades for intermediate edits and a separate offline startup measurement. Keep the baseline above.
+
 The [Harness regression](studies/harness-v1/README.md) compares the candidate with the archived combination. It includes trial and step data, run metadata and independent grades.
 
 The [six-case Jeeves workbench CLI regression](studies/reliability/README.md) includes usage, per-request observations, independent grading and offline performance measurements.

@@ -6,13 +6,28 @@ Start with the question you want to answer. A reliable command runner, a model t
 
 ## Latest Jeeves workbench regression
 
+Use the `jeeves-after` arm (`66c8eb21`) of the [2026-12-21 four-CLI baseline](../evals/cross-agent/studies/flash-paired-20261221/README.md) for future DeepSeek Flash regressions on the six public repositories. It delivered five tasks with 55 requests, 50 tool starts, 403,876 tokens and 178.211 seconds. Keep all six tasks and per-task outcomes. Use the four tasks delivered by all products only to diagnose timing.
+
+The [P0–P3 candidate study](../evals/cross-agent/studies/flash-p0-p3-20261221/README.md) reports the six tasks, the fixed four-task subset, independent grades for intermediate edits and a separate offline startup measurement. Keep the baseline above.
+
+### Offline check after selecting the changes
+
+The current workbench restores the baseline model instructions and Bash description. These [32 fresh CLI runs](../evals/cross-agent/studies/flash-selection-20261221/local.csv) use the [same eight commands](../evals/cross-agent/studies/flash-selection-20261221/protocol.json) and a local simulated provider. Alternate order, four runs per build and task, medians in seconds. The first request bytes matched after replacing each temporary path. The [offline verifier](../evals/cross-agent/studies/flash-selection-20261221/verify.py) checks the pairs, request hashes and timing. This test measures local execution only. The live results above apply to the earlier candidate.
+
+| Workspace | Baseline first request | Current first request | Baseline total | Current total |
+|---|---:|---:|---:|---:|
+| pytest 10081 | 0.454 | 0.047 | 0.623 | 0.402 |
+| Django 11133 | 5.075 | 0.052 | 5.665 | 2.286 |
+| Django 11119 | 4.981 | 0.070 | 5.521 | 2.209 |
+| SymPy 13647 | 1.234 | 0.058 | 1.473 | 0.956 |
+
 The [workbench regression archive](evaluation-history.md#latest-jeeves-workbench-regression) holds the December 20 runs, matched comparisons and raw study links. Real-model delivery, independent acceptance and offline replay are reported separately.
 
 ### Offline comparison of checked edits and search previews
 
 Using release builds, the same public repositories and scripted replies, we compared receipts sent to the model against `738a2f00`. Both builds retained all 1,598 locations in six search results. Complete lines rose from 534 to 611 and total receipt size rose from 52,042 to 54,444 bytes. Two long listings accounted for all extra lines. Only four hits fell in the original line ranges of the reference patch hunks. Both versions showed all four in full. In a separate replay, nine literal pairs from six known reference patches went through [`replace`](../jeeves/src/workbench/replace.rs) once per file. All files matched the expected bytes. All six targets and 257 regression checks passed. Providing the correct edits leaves autonomous delivery and request savings unmeasured.
 
-For each workspace size we alternated the builds over seven cold-start pairs. Median time from CLI launch to the first request at the local fixture fell from 102.59 to 67.31 ms with eight 4 KiB files. With 9,000 files it went from 5.20 to 5.16 seconds. Initial snapshots still cost about five seconds on that larger fixture.
+For each workspace size we alternated the builds over seven cold-start pairs. Median time from CLI launch to the first request at the local fixture fell from 102.59 to 67.31 ms with eight 4 KiB files. With 9,000 files it went from 5.20 to 5.16 seconds. That comparison predates overlapping the first request with the snapshot and packing initial Git objects.
 
 ## Reproduce the local checks
 
