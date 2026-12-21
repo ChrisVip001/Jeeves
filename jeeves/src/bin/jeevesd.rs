@@ -5,9 +5,6 @@ use jeeves::{GeneralHost, home, service};
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = async {
-        if args.first().is_some_and(|arg| arg == "replace") {
-            return jeeves::workbench::replace_text(&args[1..]);
-        }
         if args.first().is_some_and(|arg| arg == "read-public") {
             return jeeves::workbench::read_public(&args[1..]).await;
         }

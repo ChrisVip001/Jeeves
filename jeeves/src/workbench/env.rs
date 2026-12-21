@@ -197,19 +197,11 @@ impl GeneralEnv {
         log.flush()?;
         // The same reference works in both shells, independently of the host path.
         let reference = PathBuf::from("$JEEVES_OUTPUTS").join(path.file_name().expect("named log"));
-        use jeeves_digital::Preview;
-        let mode = if !status.succeeded() {
-            Preview::Failure
-        } else if self.hooks.post_bash.trim().is_empty() {
-            Preview::Compact
-        } else {
-            Preview::Plain
-        };
         let preview = jeeves_digital::preview_log(
             &mut log,
             &reference,
             jeeves_kernel::context::OLD_OUTPUT_LIMIT - status.to_string().len() - 1,
-            mode,
+            status.succeeded() && self.hooks.post_bash.trim().is_empty(),
             stderr,
         )?;
         Ok((status, preview, elapsed))
@@ -324,7 +316,7 @@ impl Environment for GeneralEnv {
         Some(Action {
             name: "bash".to_owned(),
             description: format!(
-                "Run bash in {}{} {}. Calls in one reply run in order, each in a fresh shell with its own status and output.{}",
+                "Run bash in {}{} {}. Calls in one reply run in order, each in a fresh shell with its own status and output.",
                 self.cwd.display(),
                 if self.no_repository {
                     " (no Git repository at turn start)"
@@ -335,11 +327,6 @@ impl Environment for GeneralEnv {
                     crate::workbench::ShellMode::Native => "with the user's permissions",
                     crate::workbench::ShellMode::Isolated =>
                         "inside the workspace sandbox without network access",
-                },
-                match self.shell {
-                    crate::workbench::ShellMode::Native =>
-                        " \"$JEEVES_EXECUTABLE\" replace FILE OLD NEW [OLD NEW ...] checks unique literal matches and prints changes. Chain checks with &&.",
-                    crate::workbench::ShellMode::Isolated => "",
                 },
             ),
             parameters: json!({
@@ -358,7 +345,7 @@ impl Environment for GeneralEnv {
         parse_call(arguments).is_some()
     }
 
-    fn argument_error(&self, _previous: &[Call]) -> Option<&'static str> {
+    fn argument_error(&self) -> Option<&'static str> {
         Some(
             "Not executed: expected only a nonempty command and optional timeout_s (1 to 86400 seconds).",
         )

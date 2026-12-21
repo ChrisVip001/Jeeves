@@ -1369,77 +1369,17 @@ for line in sys.stdin:
         outputs = tool_outputs(requests[-1])
         first, source, flood, mixed, recovered, small = (outputs + [""] * 6)[:6]
         original = "".join(lines[:20])
-        self.record("output_view", "Surface search locations and diagnostics without rereading the workspace", {
+        self.record("output_view", "Keep raw logs, bounded previews and stderr diagnostics with a stable request prefix", {
             "paired": run["exit"] == 0 and len(requests) == 3 and len(outputs) == 10,
             "verbatim_repeats": outputs[6:9] == ["exit 0\nstable", "exit 0\nstable", "exit 1\nstable"],
-            "failed_stdout": len(outputs) == 10 and outputs[-1].startswith("exit 1\n")
-                and "AssertionError: gap" in outputs[-1] and "full log: " in outputs[-1],
-            "small": small.count(path) == 1 and all(line[len(path)+1:] in small for line in lines[:20])
-            and len(small.encode()) + 256 < len(original.encode()),
-            "all_hits": first.count(path) == 1 and all(line[len(path)+1:] in first for line in lines),
             "verbatim_source": source.endswith((cwd / "source").read_text()),
             "diagnostic": mixed.startswith("exit 0\n") and "QUIET_FAILURE" in mixed,
-            "bounded_flood": len(flood) < 6000 and "header" in flood and "footer" in flood,
+            "bounded_flood": len(flood) < 25000 and "header" in flood and "footer" in flood and "full log: " in flood,
             "raw_log": recovered == "exit 0\n" + lines[299],
             "cache_prefix": len(requests) == 3 and outputs[:4] == tool_outputs(requests[1]),
         }, {"hits_bytes": len(first.encode()), "flood_bytes": len(flood.encode()),
             "inline_before": len(original.encode()), "inline_after": len(small.encode())},
             time.monotonic() - start)
-
-    def task_checked_edit(self):
-        start = time.monotonic()
-        home, cwd = self.new_home("checked-edit"), self.new_project("checked-edit")
-        file = cwd / "rates.txt"
-        file.write_text("A 10\nB 10\n")
-        file.chmod(0o750)
-        def answer(body):
-            receipts = tool_outputs(body)
-            if not receipts:
-                return {"calls": ['"$JEEVES_EXECUTABLE" replace rates.txt "A 10" "A 20" 10 30 && touch wrong']}
-            if len(receipts) == 1:
-                return {"calls": ['"$JEEVES_EXECUTABLE" replace rates.txt "A 10" "A 20" "B 10" "B 30"'
-                                  ' && grep -qx "B 30" rates.txt && echo verified']}
-            return {"text": "Done"}
-
-        self.provider.reset(answer)
-        run = self.run_cli(home, cwd, ["-p", "Update two rates", "--json"])
-        requests = self.provider.snapshot()
-        outputs = tool_outputs(requests[-1]) if requests else []
-        result = self.result_event(run["stdout"]) or {}
-        # Same command and starting evidence. Only the check result differs.
-        # The fixture decides to finish or repair, never the product.
-        paired = []
-        for expected in ("20", "25"):
-            trial = self.new_project("checked-" + expected)
-            (trial / "rate").write_text("10\n")
-            (trial / "check").write_text(f'grep -qx {expected} rate && echo verified || '
-                                         '{ echo "FAIL: expected ' + expected + '"; exit 1; }\n')
-            def decide(body):
-                evidence = tool_outputs(body)
-                if not evidence:
-                    return {"calls": ['"$JEEVES_EXECUTABLE" replace rate 10 20 && bash check']}
-                if evidence[-1].startswith("exit 0\n") and "verified" in evidence[-1]:
-                    return {"text": "Verified"}
-                if len(evidence) == 1 and "FAIL: expected 25" in evidence[-1]:
-                    return {"calls": ['"$JEEVES_EXECUTABLE" replace rate 20 25 && bash check']}
-                return {"text": "Inconclusive"}
-            self.provider.reset(decide)
-            replay = self.run_cli(self.new_home("checked-" + expected), trial, ["-p", "Update rate", "--json"])
-            paired.append((self.result_event(replay["stdout"]).get("answer"),
-                           len(self.provider.snapshot()), (trial / "rate").read_text().strip()))
-        self.record("checked_edit", "Reject ambiguity, then edit and check through one bash call", {
-            "finish_or_repair": paired == [("Verified", 2, "20"), ("Verified", 3, "25")],
-            "one_tool": bool(requests) and all([t["name"] for t in r["tools"]] == ["bash"]
-                        and "replace FILE OLD NEW" in r["tools"][0]["description"] for r in requests),
-            "paired": len(requests) == result.get("modelCalls") == 3 and len(outputs) == 2,
-            "rejected": bool(outputs) and not outputs[0].startswith("exit 0")
-                        and "multiple matches" in outputs[0] and not (cwd / "wrong").exists(),
-            "evidence": len(outputs) == 2 and outputs[1].startswith("exit 0\n")
-                        and 'line 1: "A 10" -> "A 20"' in outputs[1]
-                        and 'line 2: "B 10" -> "B 30"' in outputs[1] and "verified" in outputs[1],
-            "independent": file.read_text() == "A 20\nB 30\n" and file.stat().st_mode & 0o777 == 0o750,
-            "answered": run["exit"] == 0 and result.get("answer") == "Done",
-        }, {}, time.monotonic() - start)
 
     def task_shell_facts(self):
         start = time.monotonic()
@@ -1620,7 +1560,6 @@ for line in sys.stdin:
             self.task_optional_requests()
             self.task_context_integrity()
             self.task_output_view()
-            self.task_checked_edit()
             self.task_shell_facts()
             self.task_call_groups()
             self.task_deliveries()

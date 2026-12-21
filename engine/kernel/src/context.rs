@@ -90,8 +90,8 @@ impl Window {
         Self {
             limit,
             folded: 0,
-            // Standalone callers retain the original wire convention.
-            recoverable: Box::new(|output| output.starts_with("exit 0\nfull log: ")),
+            // Hosts opt in to recoverable log formats via `with_recovery`.
+            recoverable: Box::new(|_| false),
         }
     }
 
@@ -252,9 +252,13 @@ mod tests {
         )
     }
 
+    fn window(limit: u64) -> Window {
+        Window::new(limit).with_recovery(|output| output.starts_with("exit 0\nfull log: "))
+    }
+
     #[test]
     fn preserves_the_prefix_without_pressure() {
-        let mut window = Window::new(100_000);
+        let mut window = window(100_000);
         let mut history = vec![group("1", "ok".into()), group("2", receipt())];
         for n in 3..=30 {
             history.push(group(&n.to_string(), "more".into()));
@@ -274,7 +278,7 @@ mod tests {
         note.reply.state = json!({"role":"user","content":"new fact"});
         history.insert(4, note);
         history.last_mut().unwrap().reply.usage.input = Some(99_999);
-        let mut window = Window::new(100_000);
+        let mut w = window(100_000);
         let counts = |v: &[Exchange<Value>]| {
             v.iter()
                 .flat_map(|g| &g.observations)
@@ -283,20 +287,20 @@ mod tests {
         };
         let retained = [false, false, true, true, true, true, true, true];
         for _ in 0..2 {
-            let v = window.view(&history);
+            let v = w.view(&history);
             assert_eq!(counts(&v), retained);
             assert_eq!(v[4].reply.state, history[4].reply.state);
         }
-        assert_eq!(counts(&Window::new(100_000).view(&history)), retained);
+        assert_eq!(counts(&window(100_000).view(&history)), retained);
         assert_eq!(counts(&history), [true; 8]);
         // A provider refusal can still use the rest of the older results once.
         assert_eq!(
-            counts(&window.on_overflow(&history).unwrap()),
+            counts(&w.on_overflow(&history).unwrap()),
             [false, false, false, false, false, false, false, true]
         );
-        assert!(window.on_overflow(&history).is_none());
+        assert!(w.on_overflow(&history).is_none());
         assert_eq!(
-            counts(&window.view(&history)),
+            counts(&w.view(&history)),
             [false, false, false, false, false, false, false, true]
         );
     }
@@ -306,7 +310,7 @@ mod tests {
         let mut history: Vec<_> = (0..7).map(|i| group(&i.to_string(), receipt())).collect();
         history[0].observations[0].output = receipt().replace("exit 0", "exit 1");
         history[6].reply.usage.input = Some(99_999);
-        let view = Window::new(100_000).view(&history);
+        let view = window(100_000).view(&history);
         // The estimate exceeds the limit by slightly more than a single saving.
         let kept: Vec<_> = view
             .iter()
@@ -326,7 +330,7 @@ mod tests {
         history[0].reply.state = json!({"native":123});
         history[3].reply.usage.input = Some(99_999);
         let original = history[0].observations[0].output.clone();
-        let view = Window::new(100_000).view(&history);
+        let view = window(100_000).view(&history);
         assert!(view[0].observations[0].output.contains("omitted"));
         assert!(view[0].observations[0].output.contains("full log:"));
         assert_eq!(view[0].reply.state, history[0].reply.state);
@@ -352,19 +356,27 @@ mod tests {
     }
 
     #[test]
+    fn default_window_without_recovery_never_folds_receipts() {
+        let history = vec![group("a", receipt()), group("b", receipt())];
+        let mut w = Window::new(100_000);
+        assert!(w.on_overflow(&history).is_none());
+        assert!(matches!(Window::new(1).view(&history), Cow::Borrowed(_)));
+    }
+
+    #[test]
     fn overflow_requires_a_new_reduction() {
         let history = vec![group("1", receipt()), group("2", receipt())];
-        let mut window = Window::new(100_000);
-        assert!(window.on_overflow(&history[..1]).is_none());
+        let mut w = window(100_000);
+        assert!(w.on_overflow(&history[..1]).is_none());
         let short = group("0", format!("exit 0\nfull log: a\n{}", "中".repeat(650)));
-        assert!(window.on_overflow(&[short, history[0].clone()]).is_none());
-        let smaller = window.on_overflow(&history).unwrap();
+        assert!(w.on_overflow(&[short, history[0].clone()]).is_none());
+        let smaller = w.on_overflow(&history).unwrap();
         assert!(!smaller[0].observations[0].output.contains("CENTER"));
         assert!(smaller[1].observations[0].output.contains("CENTER"));
-        assert!(window.on_overflow(&history).is_none());
+        assert!(w.on_overflow(&history).is_none());
         assert_eq!(
             smaller[0].observations[0].output,
-            window.view(&history)[0].observations[0].output
+            w.view(&history)[0].observations[0].output
         );
     }
 }

@@ -171,12 +171,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
             return Err(Error::InvalidCall);
         }
         if reply.calls.iter().any(|call| !env.accepts(&call.arguments)) {
-            let previous = self
-                .state
-                .history
-                .last()
-                .map_or(&[][..], |e| &e.reply.calls);
-            let reason = env.argument_error(previous).ok_or(Error::InvalidCall)?;
+            let reason = env.argument_error().ok_or(Error::InvalidCall)?;
             // Rejection is atomic. Pair every ID so the provider can continue
             // without treating a skipped sibling as an executed command.
             let observations = reply

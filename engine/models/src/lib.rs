@@ -8,7 +8,7 @@ pub use history::{set_call_argument, set_reply_text};
 pub use transport::TransportFailure;
 pub(crate) mod stream;
 use futures_util::StreamExt;
-use jeeves_kernel::{Call, Exchange, Model, Reply, Request, Usage};
+use jeeves_kernel::{Call, Model, Reply, Request, Usage};
 use reqwest::{
     StatusCode,
     header::{AUTHORIZATION, HeaderValue},
@@ -107,69 +107,6 @@ pub enum Error {
     #[error("invalid model response")]
     InvalidResponse,
 }
-struct Preview {
-    shorten: fn(&str) -> Option<String>,
-    prefix: Option<(usize, u64)>,
-}
-impl Clone for Preview {
-    fn clone(&self) -> Self {
-        Self {
-            shorten: self.shorten,
-            prefix: None,
-        }
-    }
-}
-// This fingerprint is only an optimization hint. No receipt or native state
-// is cached here. A changed view, new run or cloned client starts in full.
-fn fingerprint(req: &Request<'_, Value>, n: usize) -> Option<u64> {
-    let mut hash = DefaultHasher::new();
-    req.prompt.hash(&mut hash);
-    for group in req.history.get(..n)? {
-        group.reply.state.hash(&mut hash);
-        for obs in &group.observations {
-            obs.id.hash(&mut hash);
-            obs.output.hash(&mut hash);
-        }
-    }
-    Some(hash.finish())
-}
-impl Preview {
-    fn reduce(&mut self, req: &Request<'_, Value>) -> Option<Vec<Exchange<Value>>> {
-        let latest = req
-            .history
-            .iter()
-            .rposition(|g| !g.reply.calls.is_empty())?;
-        let mut view = req.history.to_vec();
-        let mut changed = false;
-        for group in &mut view[..latest] {
-            let calls = &group.reply.calls;
-            let results = &mut group.observations;
-            if calls.is_empty()
-                || calls.len() != results.len()
-                || calls.iter().zip(results.iter()).any(|(c, o)| c.id != o.id)
-            {
-                continue;
-            }
-            // The environment can protect an entire mixed group by declining
-            // even one preview. Preserve every original pairing and position.
-            let previews: Option<Vec<_>> =
-                results.iter().map(|o| (self.shorten)(&o.output)).collect();
-            if let Some(previews) = previews {
-                for (o, text) in results.iter_mut().zip(previews) {
-                    if !text.is_empty() && text.len() < o.output.len() {
-                        o.output = text;
-                        changed = true;
-                    }
-                }
-            }
-        }
-        if !changed {
-            return None;
-        }
-        self.prefix = Some((view.len(), fingerprint(req, view.len())?));
-        Some(view)
-    }
-}
 fn add_usage(total: &mut Usage, part: Usage) {
     fn sum(a: Option<u64>, b: Option<u64>) -> Option<u64> {
         match (a, b) {
@@ -193,6 +130,14 @@ fn join_instructions(first: String, second: String) -> String {
     }
 }
 
+/// How changing instruction sections are positioned relative to the cached prefix.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InstructionLayout {
+    Leading,
+    TrailingField,
+    TurnSystemMessage,
+}
+
 /// Clones share the HTTP connection pool. Conversation state lives in each agent.
 #[derive(Clone)]
 pub struct Client {
@@ -203,7 +148,6 @@ pub struct Client {
     instructions: String,
     instruction_prefix: Option<String>,
     effort: Reasoning,
-    preview: Option<Preview>,
     prompt_cache_key: Option<String>,
     api_base: Option<String>,
     extra_headers: Vec<(String, String)>,
@@ -267,7 +211,6 @@ impl Client {
             instructions: String::new(),
             instruction_prefix: None,
             effort: Reasoning::default(),
-            preview: None,
             prompt_cache_key: None,
             api_base: None,
             extra_headers: Vec::new(),
@@ -332,10 +275,25 @@ impl Client {
     pub fn with_instructions(mut self, text: impl Into<String>) -> Self {
         self.instructions = text.into();
         self.instruction_prefix = None;
-        if let Some(p) = &mut self.preview {
-            p.prefix = None;
-        }
         self
+    }
+    /// Centralizes provider/model prompt-cache layout rules.
+    fn instruction_layout(&self) -> InstructionLayout {
+        match self.provider {
+            Provider::DeepSeek
+                if self.model == "deepseek-flash"
+                    && matches!(
+                        self.api_base.as_deref(),
+                        None | Some("https://api.deepseek.com" | "https://api.deepseek.com/v1")
+                    ) =>
+            {
+                InstructionLayout::TurnSystemMessage
+            }
+            Provider::Gpt if gpt::instructions_follow_input(&self.model) => {
+                InstructionLayout::TrailingField
+            }
+            _ => InstructionLayout::Leading,
+        }
     }
     /// Keep the contract separate from workspace and turn guidance so each
     /// provider can place the changing sections after reusable input.
@@ -345,9 +303,9 @@ impl Client {
         workspace: String,
         communication: String,
     ) -> Self {
-        let (prefix, current) = match self.provider {
-            Provider::DeepSeek => (contract, join_instructions(workspace, communication)),
-            Provider::Gpt if gpt::instructions_follow_input(&self.model) => {
+        let (prefix, current) = match (self.provider, self.instruction_layout()) {
+            (Provider::DeepSeek, _) => (contract, join_instructions(workspace, communication)),
+            (_, InstructionLayout::TrailingField) => {
                 (join_instructions(contract, workspace), communication)
             }
             _ => {
@@ -381,15 +339,6 @@ impl Client {
         ));
         self
     }
-    /// Opt in for this environment only. None protects a whole group, unchanged
-    /// text allows shortening its siblings. Never invent a missing log reference.
-    pub fn with_overflow_preview(mut self, shorten: fn(&str) -> Option<String>) -> Self {
-        self.preview = Some(Preview {
-            shorten,
-            prefix: None,
-        });
-        self
-    }
     fn prepare(&self, req: &Request<'_, Value>) -> Result<reqwest::Request, Error> {
         let (url, mut body) = match self.provider {
             Provider::DeepSeek => {
@@ -397,27 +346,19 @@ impl Client {
                 let messages = body["messages"]
                     .as_array_mut()
                     .ok_or(Error::Configuration)?;
-                let leading = match &self.instruction_prefix {
-                    // Flash's official endpoint supports mid-conversation system messages.
-                    // Keep compatible gateways on the leading-message layout.
-                    Some(prefix)
-                        if self.model == "deepseek-flash"
-                            && matches!(
-                                self.api_base.as_deref(),
-                                None | Some(
-                                    "https://api.deepseek.com" | "https://api.deepseek.com/v1"
-                                )
-                            ) =>
-                    {
+                let leading = match (&self.instruction_prefix, self.instruction_layout()) {
+                    // Insert changing sections after the latest user message when
+                    // the endpoint supports mid-conversation system messages.
+                    (Some(prefix), InstructionLayout::TurnSystemMessage) => {
                         if !self.instructions.is_empty() {
                             chat::insert_turn_system_message(messages, &self.instructions)?;
                         }
                         Cow::Borrowed(prefix.as_str())
                     }
-                    Some(prefix) => {
+                    (Some(prefix), _) => {
                         Cow::Owned(join_instructions(prefix.clone(), self.instructions.clone()))
                     }
-                    None => Cow::Borrowed(self.instructions.as_str()),
+                    (None, _) => Cow::Borrowed(self.instructions.as_str()),
                 };
                 if !leading.is_empty() {
                     messages.insert(0, json!({"role":"system","content": leading}));
@@ -677,31 +618,7 @@ impl Client {
             retry = true;
             true
         };
-        let continuing = self
-            .preview
-            .as_mut()
-            .and_then(|p| p.prefix.take())
-            .is_some_and(|(n, key)| fingerprint(&req, n) == Some(key));
-        if !continuing {
-            match self.send_reply(&req, &mut allow, &mut post).await {
-                Err(Error::ContextLimit) if self.preview.is_some() => {}
-                other => return other,
-            }
-        }
-        let view = self
-            .preview
-            .as_mut()
-            .and_then(|p| p.reduce(&req))
-            .ok_or(Error::ContextLimit)?;
-        self.send_reply(
-            &Request {
-                history: &view,
-                ..req
-            },
-            &mut allow,
-            &mut post,
-        )
-        .await
+        self.send_reply(&req, &mut allow, &mut post).await
     }
     async fn receive(&self, response: reqwest::Response) -> Result<Reply<Value>, Error> {
         // Only a pre-generation rejection can authorize another request. Never

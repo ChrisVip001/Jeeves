@@ -1,4 +1,5 @@
 use super::*;
+use crate::codec::percent_decode;
 
 pub(super) fn resolve_linked(cwd: &Path, raw: &str) -> Result<PathBuf, String> {
     if raw.trim().is_empty() || raw.len() > 4096 || raw.chars().any(|ch| (ch as u32) < 32) {

@@ -18,8 +18,7 @@ Twenty-five deterministic tasks check real request contents, command results, in
 | `interrupted_evidence` | Copy an unfinished session after both receipts. Restart with consistent failure counts and refuse replay |
 | `optional_requests` | Check Web settings, turn-scoped opt-in, reloads and cancellation. Plain replies incur no suggestion request |
 | `context_integrity` | Reject invalid pairs and indices. Check native edits and exclude local commands and replaced content from summaries |
-| `output_view` | Recover all 600 numbered search hits, unaltered source and a buried diagnostic. Check the raw log, net savings on a short listing and stable request prefix |
-| `checked_edit` | Reject the entire ambiguous edit. Retry with two replacements and a check in a single Bash call. Independently check content and permissions. |
+| `output_view` | Keep bounded head/tail previews, raw log recovery, unaltered source, stderr diagnostics and a stable request prefix |
 | `shell_facts` | Distinguish a plain directory, a nested Git workspace and a broken Git file. Check one timed result, one write and a stable tool declaration |
 | `call_groups` | Reject an invalid group before any effects, pair all IDs, then run only the corrected group in order |
 | `deliver_code`, `deliver_data`, `deliver_research`, `deliver_document`, `deliver_files` | Compare all project files with expected artifacts, restart the CLI, check a revision explicitly and confirm that a later edit invalidates the result |

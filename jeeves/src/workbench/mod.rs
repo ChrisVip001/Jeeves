@@ -14,7 +14,6 @@ mod instructions;
 mod mcp;
 mod public_read;
 mod recovery;
-mod replace;
 mod rewind;
 mod session;
 mod session_meta;
@@ -27,7 +26,6 @@ mod usage;
 mod workspace;
 
 pub use public_read::read_public;
-pub use replace::replace_text;
 
 pub use config::{
     CompactionConfig, GatewayConfig, GeneralConfig, ProviderKind, apply_gateway_route,

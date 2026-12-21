@@ -18,8 +18,7 @@
 | `interrupted_evidence` | 复制已收到两条回执的未结束会话。重启后失败计数一致，禁止重放 |
 | `optional_requests` | 检查 Web 设置、按轮次授权、刷新复用和取消。普通回答不额外请求建议 |
 | `context_integrity` | 拒绝错配和越界修改，检查原生字段同步，摘要排除已编辑的旧值和本地命令 |
-| `output_view` | 保留 600 条带行号的搜索结果、普通源码及中间诊断，核对原始日志、短列表实际节省的字节和稳定的请求前缀 |
-| `checked_edit` | 模糊匹配时拒绝整批写入。重试后一次 Bash 调用完成两处替换和显式检查，独立核对正文与权限 |
+| `output_view` | 核对超长输出的首尾边界、原始日志回读、普通源码、标准错误片段和稳定的请求前缀 |
 | `shell_facts` | 区分普通目录、嵌套的 Git 工作区与损坏的 Git 文件。检查慢命令耗时、单次写入和稳定的工具声明 |
 | `call_groups` | 整组参数拒绝时无副作用，按标识符返回原因，仅按顺序执行修正后的调用 |
 | `deliver_code`、`deliver_data`、`deliver_research`、`deliver_document`、`deliver_files` | 比较项目全部文件与预期产物，重启 CLI 后显式检查当前版本，确认再次修改会使结果失效 |

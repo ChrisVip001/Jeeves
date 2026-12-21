@@ -56,7 +56,7 @@ pub trait Environment {
     fn accepts(&self, arguments: &Value) -> bool;
 
     /// Opt in to paired feedback for rejected arguments. No call in the group executes.
-    fn argument_error(&self, _previous: &[Call]) -> Option<&'static str> {
+    fn argument_error(&self) -> Option<&'static str> {
         None
     }
 
