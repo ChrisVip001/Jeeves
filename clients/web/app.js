@@ -2826,6 +2826,7 @@ function setState(state) {
   $("crumb").title = state?.cwd || "";
   drawModel();
   $("more").disabled = !state;
+  $("find-conversation").disabled = !state;
   if (state) $("new").removeAttribute("aria-current"); else $("new").setAttribute("aria-current", "page");
   if (!state) { setChanges(null); hint(); return; }
   hint();
@@ -6162,6 +6163,7 @@ function connect(which) {
 // ---- wiring -------------------------------------------------------------------------------------------------------
 $("menu").append(icon("menu"));
 $("more").append(icon("moreVertical"));
+$("find-conversation").append(icon("search"));
 $("attach").append(icon("plus"));
 $("new").prepend(icon("plus"));
 $("add-project").append(icon("plus"));
@@ -6629,16 +6631,19 @@ function stepMatch(by) {
 }
 function openFind() {
   $("findbar").hidden = false;
+  $("find-conversation").setAttribute("aria-expanded", "true");
   $("findtext").focus();
   $("findtext").select();
   findMatches();
 }
 function closeFind() {
   $("findbar").hidden = true;
+  $("find-conversation").setAttribute("aria-expanded", "false");
   finder.ranges = [];
   if (window.CSS && CSS.highlights) { CSS.highlights.delete("find"); CSS.highlights.delete("find-here"); }
   input.focus();
 }
+$("find-conversation").addEventListener("click", openFind);
 $("findtext").addEventListener("input", () => { finder.at = 0; findMatches(); });
 $("findtext").addEventListener("keydown", (event) => {
   if (event.key === "Enter") { event.preventDefault(); stepMatch(event.shiftKey ? -1 : 1); }

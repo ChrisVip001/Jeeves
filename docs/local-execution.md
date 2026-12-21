@@ -111,7 +111,7 @@ Choose one login command. Each successful CLI login sets the service for new ses
 | When interrupted | Use **Stop** and inspect the command log and workspace. Unread guidance and unstarted follow-ups return to the draft. **Edit and continue** rewinds the conversation after confirmation. **Resend original** can repeat commands. Both leave existing edits and external effects in place. Reattach any missing images. |
 | During review | Open the change counts below the reply to inspect the diff. Exit code 0 only describes the command. Run the relevant tests and check the deliverable before accepting it. Feedback first goes into the draft. |
 
-On a wide screen the sidebar can collapse during a task. Hover at the left edge or pin it. On a narrow screen use the top-left sessions control. Cmd/Ctrl+K opens search. Start a new conversation with Cmd/Ctrl+N in the app or Cmd/Ctrl+Shift+O in the browser.
+On a wide screen the sidebar can collapse during a task. Hover at the left edge or pin it. On a narrow screen use the top-left sessions control. Cmd/Ctrl+K searches across conversations. Use the search button in a conversation header to find text in that conversation, including older records. Start a new conversation with Cmd/Ctrl+N in the app or Cmd/Ctrl+Shift+O in the browser.
 
 The workbench provides a terminal, a Git panel and folder-by-folder browsing. Preview Markdown, images, PDF, CSV/TSV and Office files. Office extraction depends on local ZIP tools. HTML previews use a separate loopback origin and a short-lived path grant. Opening an external application or saving a copy uses your account permissions.
 

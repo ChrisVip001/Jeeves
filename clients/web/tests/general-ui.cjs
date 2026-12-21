@@ -170,6 +170,28 @@ async function check(browser, configured) {
     assert.match(await result.innerText(), /\+1.*−1/s);
     assert.equal(await find("#log .turn .exit-ok").count(), 1);
     assert.equal(fs.readFileSync(status, "utf8"), "ready\n");
+    // The header button searches the conversation body, not just its title.
+    const findButton = find("#find-conversation");
+    await findButton.click();
+    assert.equal(await findButton.getAttribute("aria-expanded"), "true");
+    assert.ok(await find("#findtext").evaluate(el => document.activeElement === el));
+    await find("#findtext").fill("status.txt");
+    await page.waitForFunction(() => /1 of [1-9]/.test(document.querySelector("#findcount").textContent));
+    const count = await find("#findcount").innerText();
+    assert.ok(Number(count.split(" of ")[1]) > 1);
+    await find("#findnext").click();
+    assert.match(await find("#findcount").innerText(), /^2 of /);
+    await find("#findprev").click();
+    assert.match(await find("#findcount").innerText(), /^1 of /);
+    await find("#findtext").fill("no-such-conversation-word-7391");
+    await page.waitForFunction(() => document.querySelector("#findcount").textContent === "none");
+    await find("#findclose").click();
+    assert.equal(await findButton.getAttribute("aria-expanded"), "false");
+    await page.setViewportSize({ width: 320, height: 740 });
+    await findButton.click();
+    assert.ok(await find("#findbar").evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+    await find("#findtext").press("Escape");
+    await page.setViewportSize({ width: 1400, height: 844 });
     await shot("result");
     await result.locator(".files").click();
     await find("#drawer .d-file").first().waitFor();
