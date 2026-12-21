@@ -107,8 +107,13 @@
     "Welcome to Jeeves": "欢迎使用 Jeeves", "Give the model a jeeves.": "让模型放手去做。",
     "What should we work on?": "今天想完成什么？", "Choose a model service": "选择模型服务",
     "Local folder for this conversation": "此会话的本地目录", "DeepSeek and more": "DeepSeek 等更多服务",
-    "Commands run locally with your permissions, without a sandbox or approval prompt.":
-      "命令使用你的权限在本机执行，没有沙箱，也不会逐次询问。",
+    "Commands run locally with your permissions. Risk prompts do not isolate the shell.": "命令以你的本机权限运行。风险提示不能隔离 Shell。",
+    "Confirm every command group": "每组命令都需确认",
+    "Approval preference saved": "已保存命令审批设置",
+    "Apply command approval to": "命令审批应用范围",
+    "When off, Jeeves asks about recognized risky commands. Scripts can hide other effects. This is not a sandbox.":
+      "关闭时，Jeeves 会对识别出的风险命令请求确认。脚本可能隐藏其他操作，审批不能替代沙箱。",
+    "Restart the local service to configure command approval.": "重启本地服务以配置命令审批。",
     "Your model. Your files. Room to get things done.": "用你选择的模型，在你的文件里，把想法变成成果。",
     "Local file": "本地文件", "Attached files": "附件",
     "Add images or files (or paste, or drop them here)": "添加图片或文件（也可以粘贴或拖入）",

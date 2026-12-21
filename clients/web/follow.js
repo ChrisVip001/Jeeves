@@ -81,6 +81,8 @@
   }
   function navigation() {
     nav.hidden = !(data.enabled || problem);
+    nav.dataset.decisions = String(data.enabled ? data.items.filter(needs).length : 0);
+    window.dispatchEvent(new Event("jeeves-follow-decisions"));
     nav.replaceChildren(icon("clock"),el("span","",title()));
     const count = data.items.filter(item => group(item)<2).length;
     if (problem || count) nav.append(el("span","badge",problem ? "!" : String(count)));

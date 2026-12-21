@@ -1951,3 +1951,24 @@ dialog.settings .connections-panel .connection-model-row .wb-field {
   flex-direction: column; align-items: stretch; min-width: 0; gap: 8px;
 }
 dialog.settings .connections-panel .connection-model-row .wb-field input { width: 100%; }
+
+.decision-note { color: var(--muted); font-size: 13px; margin-block: 10px; overflow-wrap: anywhere; }
+.decision-note summary { cursor: pointer; }
+.decision-note pre { padding: 10px; white-space: pre-wrap; background: var(--codebg); border-radius: 9px; }
+/* The pending request replaces the composer without discarding its draft. */
+#decision:not([hidden]) ~ :is(#composer, #hint) { display: none; }
+#decision { padding: 14px 16px; border: 1px solid var(--hair); border-radius: 16px;
+  box-shadow: var(--shadow); background: var(--raised); overflow: auto; max-height: 56dvh;
+  display: grid; gap: 9px; font-size: 14px; line-height: 1.5; }
+#decision > * { min-width: 0; overflow-wrap: anywhere; }
+#decision pre, #decision .decision-prompt { white-space: pre-wrap; }
+#decision pre { margin: 0; background: var(--codebg); padding: 10px; border-radius: 9px;
+  font: 13px/1.5 var(--mono); user-select: text; direction: ltr; unicode-bidi: isolate; }
+#decision small, .decision-scope { color: var(--muted); font-size: 12px; }
+#decision textarea { resize: vertical; font: inherit; border: 1px solid var(--hair); border-radius: 10px;
+  padding: 9px; color: var(--ink); background: var(--bg); max-height: 20dvh; }
+.decision-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+.decision-actions:empty { display: none; }
+.decision-actions:last-child { justify-content: end; }
+.decision-actions .btn { white-space: normal; overflow-wrap: anywhere; height: auto; }
+#decisions .badge { color: var(--amber); }

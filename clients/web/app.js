@@ -1741,6 +1741,9 @@ function showEvent(ev) {
     case "suggestion":
       if (!view.replaying) window.jeevesSuggestions?.display(ev);
       break;
+    case "decision_closed":
+      if (!view.replaying && view.state?.decision?.id === ev.id) guard(openSession)(view.session);
+      break;
     case "hello":
     case "idle":
       setState(ev.state);
@@ -1771,6 +1774,20 @@ function showEvent(ev) {
           replayed: view.replaying };
         (view.replayRoot || log).querySelectorAll(".again").forEach((b) => b.remove());
         if (!view.replaying) setChanges(null);        // a new message: nothing has changed since it yet
+      }
+      if (ev.decision) {
+        const d = view.state?.decision, tr = decisionLanguage;
+        const subject = ev.decision.subject ?? (d?.id === ev.decision.id
+          ? d.commands.map(c => c.command).join("\n") || d.prompt : "");
+        const label = {approve:tr("Approved once", "已允许一次"), decline:tr("Declined", "已拒绝"),
+          answer:tr("Answer", "回答"), accept:tr("Accepted", "已接受方案"), revise:tr("Changes requested", "已退回修改")};
+        const note = el("details", "you decision-note raw");
+        note.dataset.at = view.clock;
+        if (Number.isSafeInteger(ev.n)) note.dataset.n = ev.n;
+        const detail = ev.text.includes(" · ") ? ev.text.slice(ev.text.indexOf(" · ")) : "";
+        note.append(el("summary", "", label[ev.decision.action] + detail), el("pre", "", subject));
+        add(note);
+        break;
       }
       view.sent.push(ev.text);
       const mine = add(userNode(ev));
@@ -2017,8 +2034,9 @@ function showEvent(ev) {
       if (!view.replaying) syncOutbox();
       settle(foldTurn);
       view.label = "";
-      const text = good ? "" : ev.summary || ENDINGS[ev.status] || "The turn failed.";
-      if (text) turnReceipt(ev, text);
+      const text = ev.status === "waiting_for_user" ? decisionLanguage("Waiting for your decision", "等待你决定")
+        : good ? "" : ev.summary || ENDINGS[ev.status] || "The turn failed.";
+      if (text && ev.status !== "waiting_for_user") turnReceipt(ev, text);
       if (!view.replaying && ev.status === "error" && ev.state?.needs_reauthorization) {
         add(reauthorizeChatGPT());
       }
@@ -2792,7 +2810,94 @@ function setStopping(on) {
   view.state = { ...view.state, stopping: Boolean(on && view.state.busy) };
   drawStopping();
 }
+// User-supplied labels and exact command strings are never interpreted as HTML.
+function decisionLanguage(en, zh) { return document.documentElement.lang === "zh-CN" ? zh : en; }
+function decisionNavigation() {
+  const nav = $("decisions"), items = view.overview?.decisions || [];
+  const following = Number($("follow-ups").dataset.decisions || 0);
+  const count = items.length + following;
+  nav.hidden = !count;
+  const tr = decisionLanguage, title = tr("Needs your decision", "需要我决定");
+  nav.replaceChildren(icon("inbox"), el("span", "", title), el("span", "badge", String(count)));
+  nav.onclick = guard(async () => {
+    const choices = items.map(s => ({value: s.id, label: s.title, detail: s.cwd}));
+    if (following) choices.push({value: "@follow", label: tr("Follow-ups", "跟进"), detail: String(following)});
+    const id = choices.length === 1 ? choices[0].value : await choose(title, "", choices);
+    if (id === "@follow") $("follow-ups").click();
+    else if (id) { await openSession(id); $("decision").scrollIntoView({block: "nearest"}); }
+  });
+}
+window.addEventListener("jeeves-follow-decisions", decisionNavigation);
+
+function drawDecision(state) {
+  const panel = $("decision"), request = !state?.busy && state?.decision;
+  panel.hidden = !request;
+  if (!request) { panel.replaceChildren(); delete panel.dataset.request; return; }
+  if (panel.dataset.request === request.id) return;
+  panel.dataset.request = request.id;
+  const tr = decisionLanguage, sid = state.id, approval = request.kind === "approval", ask = request.kind === "clarify";
+  const title = approval ? tr("Allow this group once?", "允许执行这组命令一次吗？")
+    : ask ? tr("Your input is needed", "请补充信息") : tr("Review the proposal", "请审阅方案");
+  panel.replaceChildren(el("strong", "", title));
+  if (approval) {
+    const mode = state.shell === "isolated" ? tr("Isolated", "隔离") : tr("Native", "原生");
+    panel.append(el("div", "decision-scope raw", mode + " · " + state.cwd));
+    for (const [i, call] of request.commands.entries()) {
+      panel.append(el("small", "", (i + 1) + " / " + request.commands.length + " · " + (call.timeout_s ?? 120) + "s"),
+        el("pre", "raw", call.command.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,
+          c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"))));
+    }
+  } else panel.append(el("div", "decision-prompt raw", request.prompt));
+  const options = el("div", "decision-actions"), answer = el("textarea"), actions = el("div", "decision-actions");
+  answer.rows = 2;
+  answer.maxLength = 16384;
+  answer.placeholder = ask ? tr("Enter your answer", request.options.length ? "输入回答或选择一项" : "输入回答")
+    : tr("Describe changes to request a revision", "如需修改，请写下要求");
+  answer.setAttribute("aria-label", answer.placeholder);
+  const submit = async (action, text = "") => {
+    if (view.session !== sid || view.state?.decision?.id !== request.id || panel.getAttribute("aria-busy") === "true") return;
+    if (view.stream?.readyState !== EventSource.OPEN) { notice("Connection interrupted — reconnecting…"); return; }
+    panel.setAttribute("aria-busy", "true");
+    const controls = [...panel.querySelectorAll("button,textarea")];
+    controls.forEach(b => { b.disabled = true; });
+    try {
+      const result = await api(`/api/sessions/${sid}/decision`, {id: request.id, action, text});
+      if (result.result === "declined" && view.session === sid) await openSession(sid);
+      await loadOverview();
+    } catch (err) {
+      if (view.session === sid) { toast(err.message); await loadOverview(); }
+    } finally {
+      panel.removeAttribute("aria-busy");
+      controls.forEach(b => { b.disabled = false; });
+    }
+  };
+  function button(label, click, cls = "btn") {
+    const b = el("button", cls, label);
+    b.type = "button";
+    b.addEventListener("click", guard(click));
+    return b;
+  }
+  for (const option of request.options) options.append(button(option, () => {
+    answer.value = option;
+    answer.focus();
+  }, "btn raw"));
+  const primary = button("", () => {
+    const text = answer.value.trim();
+    if (ask && !text) { answer.focus(); return; }
+    return submit(ask ? "answer" : text ? "revise" : approval ? "approve" : "accept", text);
+  }, "btn ink");
+  const label = () => {
+    primary.textContent = ask ? tr("Submit answer", "提交回答") : answer.value.trim() ? tr("Request changes", "退回修改")
+      : approval ? tr("Allow once", "仅允许一次") : tr("Accept", "接受方案");
+  };
+  label();
+  answer.addEventListener("input", label);
+  actions.append(button(tr("Decline and stop", "拒绝并停止"), () => submit("decline", answer.value.trim())), primary);
+  panel.append(options, answer, actions);
+}
+
 function setState(state) {
+  drawDecision(state);
   view.state = state;
   if (syncModels() && state) prefetchModels();
   syncWaiting(state);
@@ -3038,6 +3143,7 @@ async function loadOverview(cwd, current = () => true) {
   const previousName = pickerName();
   const readinessChanged = view.overview?.ready !== data.ready;
   view.overview = data;
+  decisionNavigation();
   if (view.next?.model && view.next.models_scope !== data.models_scope) {
     delete view.next.reasoning_effort;
     delete view.next.model;                          // a draft's model belongs to the connection it was picked on
@@ -3594,7 +3700,7 @@ function welcome(still = false, state = view.state) {
       const isolated = view.session ? state?.shell === "isolated" : view.isolateNew;
       scope.textContent = isolated
         ? "Bash can edit this folder. Network, hooks and interactive terminals are disabled."
-        : "Commands run locally with your permissions, without a sandbox or approval prompt.";
+        : "Commands run locally with your permissions. Risk prompts do not isolate the shell.";
     };
     box.append(where);
     if (!view.session && (view.overview.isolation_available || view.isolateNew)) {
@@ -3982,7 +4088,7 @@ async function createSession() {
     folder.append(icon("folder"), el("span", "", short(err.project)));
     about.append(folder, el("p", "", view.isolateNew
       ? "Bash can edit this folder. Network, hooks and interactive terminals are disabled."
-      : "Commands run locally with your permissions, without a sandbox or approval prompt."));
+      : "Commands run locally with your permissions. Risk prompts do not isolate the shell."));
     const trusted = await choose("Do you trust the files in this folder?", about, [
       { value: true, label: "Yes, I trust this folder", detail: "Its AGENTS.md and project skills are loaded" },
       { value: false, label: "No", detail: "Its AGENTS.md and project skills are left out" }]);
@@ -4512,6 +4618,10 @@ function syncWaiting(state) {
 }
 
 async function send(mode = $("delivery").value) {
+  if (view.state?.decision && !view.state.busy) {
+    $("decision").querySelector("textarea")?.focus();
+    return;
+  }
   // History can already be visible during the initial EventSource handshake.
   // A turn sent in that gap could finish before we receive its first event.
   if (openingSession) {
@@ -5847,7 +5957,7 @@ async function openSettings(tab = null, adding = null) {
   let confirming = null, notifyNote = "";
   window.jeevesWorkbench?.resetModels(adding);
   const progressSession = view.session;
-  const communicationScopes = {progress_updates: progressSession ? "current" : "defaults",
+  const communicationScopes = {confirm_all: progressSession ? "current" : "defaults", progress_updates: progressSession ? "current" : "defaults",
     next_question: progressSession ? "current" : "defaults"};
   const mcpDraft = { name: "", target: "", pairs: "" };
   await openDialog((box, done) => {
@@ -5913,7 +6023,7 @@ async function openSettings(tab = null, adding = null) {
         const v = data.values;
         pane.append(el("h3", "", "Conversation"));
         const communicationSetting = (key, words) => {
-          const cls = key === "progress_updates" ? "progress" : "suggestion";
+          const cls = key === "progress_updates" ? "progress" : key === "confirm_all" ? "approval" : "suggestion";
           const current = communicationScopes[key] === "current" && progressSession === view.session && view.state;
           const has = (obj) => Object.prototype.hasOwnProperty.call(obj, key);
           const supported = has(v) && (!current || has(view.state));
@@ -5985,6 +6095,12 @@ async function openSettings(tab = null, adding = null) {
             }
           }
         };
+        communicationSetting("confirm_all", {
+          title: "Confirm every command group", default: false,
+          saved: "Approval preference saved", apply: "Apply command approval to",
+          detail: "When off, Jeeves asks about recognized risky commands. Scripts can hide other effects. This is not a sandbox.",
+          restart: "Restart the local service to configure command approval.",
+        });
         communicationSetting("progress_updates", {
           title: "Progress updates", default: true,
           saved: "Progress updates saved", apply: "Apply progress updates to",
