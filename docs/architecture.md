@@ -53,6 +53,12 @@ The [task record](../jeeves/src/task.rs) lives with the local account under `JEE
 
 A command that exits with a test failure can still return a complete observation. The model can read the failure and try a fix. A lost command result calls for a different response because the edit may already exist.
 
+### Human decisions before execution
+
+The workbench still declares one `bash` action. Ordinary calls supply `command` and optional `timeout_s` and `confirm`. A standalone `{"decision":{"kind":"clarify","prompt":"Choose a format","options":["CSV","JSON"]}}` or `review` request starts no process. A mixed group returns a rejection for each call ID. The model can request approval but cannot grant it.
+
+The [host](../jeeves/src/workbench/decision.rs) holds the entire group before the first command. The kernel stays in `Waiting`. The session stores the request and original calls together. Only the request ID enters the index. On release the host reacquires the session writer and workspace lease, checks the original calls, directory identity, configuration and hooks, and requires a matching snapshot for approval or acceptance. It durably consumes approval before recording intents and executing in order. A lost receipt leaves no approvable request and cannot trigger replay. Decline pairs receipts offline. Rewinding and branching never copy consumed authorization.
+
 ## Trace a workbench turn
 
 ### Request and execution

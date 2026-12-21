@@ -15,7 +15,7 @@
 ## Work on a project with Jeeves
 
 > [!WARNING]
-> The default **native shell** runs with your account's permissions, with no per-command approval. For a restricted shell on macOS, choose **Isolated** when starting a session. The host still sends context and command results to your model. Use a VM or container for untrusted projects. [Execution boundaries](SECURITY.md)
+> The default **native shell** runs with your account's permissions. Jeeves prompts for recognized risks. You can require confirmation for every model command group. For a restricted shell on macOS, choose **Isolated** when starting a session. The host still sends context and command results to your model. Use a VM or container for untrusted projects. [Execution boundaries](SECURITY.md)
 
 From the checkout, build Jeeves and open a fresh workspace in your browser.
 

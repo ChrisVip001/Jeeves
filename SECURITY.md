@@ -3,7 +3,7 @@
 **English** · [简体中文](SECURITY.zh.md) · [Local execution](docs/local-execution.md) · [Architecture](docs/architecture.md)
 
 > [!WARNING]
-> **Native Bash runs as your account by default.** Commands can use the network and read or modify files outside the selected directory. There is no per-command approval. Run the entire agent in a disposable container or VM for untrusted projects, with only the required files and credentials.
+> **Native Bash runs as your account by default.** Commands can use the network and read or modify files outside the selected directory. The default approval policy recognizes some risky commands. Enable **Confirm every command group** to hold every group proposed by the model. Run the entire agent in a disposable container or VM for untrusted projects, with only the required files and credentials.
 
 ## Report a vulnerability privately
 
@@ -26,6 +26,8 @@ The table describes the default native mode. Trust governs automatic loading of 
 | Files and recovery | The file browser checks resolved paths, including symlink targets, against the workspace. Shell commands have broader access. Open, editor and save-as actions can launch local apps or write to chosen destinations. [Checkpoints](jeeves/src/workbench/snapshot.rs) can borrow Git objects read-only and skip some generated directories, nested repositories and files over 1 MiB. Keep independent backups. Undo cannot reverse a network request. |
 
 Commitments and preferences live in the local account file; protect it separately. Handoff verification exercises simulated devices only.
+
+The [approval policy](jeeves/src/workbench/decision.rs) examines model command text. Ordinary data can match a rule. Scripts, aliases and interpreters can hide effects. Approval provides no isolation. One approval covers all commands shown together and their child processes. The snapshot only covers tracked local content. External services, Git refs and excluded files can change independently. Manual terminals, hooks and background follow-ups have separate authority. Native processes run as your user. Keep service tokens and session files away from untrusted processes.
 
 ## Isolated shell on macOS
 

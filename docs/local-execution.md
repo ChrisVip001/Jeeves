@@ -5,7 +5,7 @@
 Use the desktop app or a browser to review changes alongside the conversation. Choose the terminal UI for keyboard control, `-p` for a script, or `acp` for an editor. With the same `JEEVES_HOME`, these clients share Jeeves’s saved sessions and settings.
 
 > [!WARNING]
-> Native mode runs `/bin/bash -c` with your account's permissions. Commands can access the network and edit files outside the selected directory without individual approval. macOS can also restrict session commands. Run untrusted projects in a VM or container. The provider receives requests, relevant history, attachments and command output.
+> Native mode runs `/bin/bash -c` with your account's permissions. Commands can access the network and edit files outside the selected directory. The host can hold a group of commands for approval before any member runs. macOS can also restrict session commands. Run untrusted projects in a VM or container. The provider receives requests, relevant history, attachments and command output.
 
 ## First run
 
@@ -145,6 +145,21 @@ In Jeeves’s composer or terminal UI, `!command` adds the command and its outpu
 For automation, check the exit status and the final `result` event. A turn can exit successfully with `completed` or `no_text`. Setup errors can exit before a result event is emitted. On `stream_reset`, discard the provisional output for that provider attempt. Plain text and ACP buffer replies until accepted.
 
 A saved turn can still fail during inference. In that case the final JSON event includes `status: "error"`, the error, this turn’s `evidence` and recorded usage. Request counts include attempts. Only reported tokens contribute to totals. A successful command, a passed check and a delivered answer are separate observations. Use `jeeves evidence ID` to inspect the result without repeating the action.
+
+### Waiting for a decision
+
+**Needs your decision** in the sidebar collects pending sessions and follow-ups. Return to the original conversation to inspect the request, even after restarting the app. Waiting makes no model requests. Responding can resume inference and consume tokens.
+
+- **Questions** accept a suggested option or a free-form answer.
+- **Approval** shows the directory, shell, commands and timeouts. Choose **Allow once** only if the whole group is acceptable. Entering feedback changes the action to **Request changes** and skips the commands.
+- **Review** accepts a proposal or requests changes. Accepting a proposal grants no permission for a later command group.
+- **Decline and stop** works offline. Request changes or decline a stale version. Inspect commands with unknown outcomes before continuing. They cannot be approved again.
+
+The default policy checks for recognizable risks including deletion, privilege changes, publishing and MCP. Scripts can conceal other effects. Under **Settings → General → Confirm every command group**, choose new conversations or both current and new conversations. Approval cannot expand the isolated shell’s permissions. See [Security](../SECURITY.md).
+
+In the terminal interface use `/decision` and commands such as `/decide answer CSV`. A pending `jeeves -p ... --json` result includes `waiting_for_user` and a request, with exit code 2. List outstanding sessions with `jeeves decisions` and use `jeeves decide SESSION REQUEST ACTION [TEXT]`. Actions are `answer`, `approve`, `accept`, `revise` and `decline`. ACP directs the user to the workbench or CLI.
+
+The local owner can list pending requests with `GET /api/decisions`. Submit `{"id":"REQUEST","action":"answer","text":"CSV"}` to `POST /api/sessions/<id>/decision`. A response cannot replace the proposed commands. A `started` response acknowledges submission. Check session events and the final state for validation and execution results.
 
 ## Review changes and recover
 
