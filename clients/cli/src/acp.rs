@@ -151,7 +151,7 @@ fn parse_acp_mcp(params: &Value) -> Result<Vec<(String, jeeves::McpServer)>, Str
 async fn replay(out: &Output, session_id: &str, transcript: &[TranscriptEntry]) {
     for entry in transcript {
         let update = match entry {
-            TranscriptEntry::User { text } => json!({
+            TranscriptEntry::Decision { text, .. } | TranscriptEntry::User { text } => json!({
                 "sessionUpdate": "user_message_chunk",
                 "content": {"type": "text", "text": text}
             }),
@@ -563,6 +563,12 @@ pub async fn serve(host: GeneralHost) -> Result<i32, String> {
                     active.store(false, Ordering::SeqCst);
                     match result {
                         Ok(turn) => {
+                            if turn.status == "waiting_for_user" {
+                                let d = host.session_extras(&sid).await.unwrap_or_default();
+                                send_message(&out,json!({"jsonrpc":"2.0","method":"session/update","params":{
+                                    "sessionId":sid,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text",
+                                    "text":format!("Waiting for a decision in Jeeves · {}\n{}",sid,d["decision"])}}}})).await;
+                            }
                             let stop_reason = if turn.status == "cancelled" {
                                 "cancelled"
                             } else {

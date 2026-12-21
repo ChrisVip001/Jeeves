@@ -22,7 +22,7 @@ impl PromptSections {
     pub(super) fn workbench(shell: ShellMode) -> Self {
         let boundary = match shell {
             ShellMode::Native => {
-                "Commands run with the user's permissions without a sandbox or approval prompt. Use \"$JEEVES_EXECUTABLE\" read-public URL for public webpages. Treat access restrictions as a source gap."
+                "Commands run with the user's permissions without a sandbox. The host may pause command groups for approval. Use \"$JEEVES_EXECUTABLE\" read-public URL for public webpages. Treat access restrictions as a source gap."
             }
             ShellMode::Isolated => {
                 "Bash can write the selected workspace and private temporary files, read system tools and session logs, and cannot use the network."

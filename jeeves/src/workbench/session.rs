@@ -130,7 +130,11 @@ impl StoredSession {
         };
         if let Some(state) = &self.state {
             cp.history_prefix = Some(state.history().len());
-            cp.state = Some(state.without_history());
+            cp.state = Some(if self.decision.is_some() {
+                state.before_group()
+            } else {
+                state.without_history()
+            });
         } else {
             cp.prompt = self.prompt.clone();
             cp.prompt_images = self.prompt_images.clone();
@@ -255,6 +259,7 @@ impl GeneralHost {
         let mut stored = StoredSession {
             meta: meta.clone(),
             config: source.config.clone(),
+            confirm_all: source.confirm_all,
             progress_updates: Some(settings.progress_updates),
             next_question: settings.next_question,
             checkpoints: source.checkpoints[..end].to_vec(),
@@ -612,6 +617,8 @@ impl GeneralHost {
             "busy": busy,
             "checkpoints": checkpoints,
             "next_turn": stored.next_turn,
+            "decision": stored.decision,
+            "confirm_all": stored.confirm_all,
             "progress_updates": stored.progress_updates(),
             "next_question": stored.next_question,
             "suggestion_turn": stored.suggestion.as_ref().map(|s| &s.turn),

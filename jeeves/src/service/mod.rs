@@ -1167,6 +1167,13 @@ async fn route(
             }
             ok(json!({"ok": stopped}))
         }
+        ("GET", ["api", "decisions"]) => match host.pending_decisions().await {
+            Ok(items) => ok(json!({"items":items})),
+            Err(e) => bad(e),
+        },
+        ("POST", ["api", "sessions", id, "decision"]) => {
+            turns::submit_decision(host, info, id, request).await
+        }
         ("POST", ["api", "sessions", id, "message"]) => {
             turns::submit_message(host, info, id, request).await
         }
@@ -1359,11 +1366,13 @@ async fn route(
         ("POST", ["api", "sessions", id, "config"]) => body_or_error!(request, |body| {
             let key = body["key"].as_str().unwrap_or("");
             let value = body.get("value").cloned().unwrap_or(Value::Null);
-            if matches!(key, "progress_updates" | "next_question") {
+            if matches!(key, "progress_updates" | "next_question" | "confirm_all") {
                 let Some(enabled) = value.as_bool() else {
                     return Some(bad("expected a boolean setting"));
                 };
-                let saved = if key == "progress_updates" {
+                let saved = if key == "confirm_all" {
+                    host.set_confirm_all(id, enabled).await
+                } else if key == "progress_updates" {
                     host.set_progress_updates(id, enabled).await
                 } else {
                     host.set_next_question(id, enabled).await

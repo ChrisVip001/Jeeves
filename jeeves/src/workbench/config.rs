@@ -390,6 +390,9 @@ impl GeneralHost {
         let slot = self.slot(id).await?;
         let mut guard = slot.lock().await;
         let _writer = guard.begin_update()?;
+        if guard.stored.decision.is_some() {
+            return Err("Resolve the pending decision first.".into());
+        }
         let mut config = guard.stored.config.clone().unwrap_or_else(|| self.config());
         update(&mut config);
         let model = self.model_entry(&config);

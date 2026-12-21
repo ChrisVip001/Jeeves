@@ -274,6 +274,9 @@ impl SessionSlot {
     }
 
     pub(super) fn ensure_settled(&self) -> Result<(), String> {
+        if self.stored.decision.is_some() {
+            return Err("Resolve the pending decision first.".into());
+        }
         if self
             .stored
             .state

@@ -218,8 +218,17 @@ impl GeneralHost {
         emit: Arc<dyn Fn(GeneralEvent) + Send + Sync>,
     ) -> Result<(GeneralTurn, Option<String>), String> {
         let claim = self.claim_turn(id)?;
-        self.send_claimed_message_report(&claim, text, images, emit)
+        self.send_claimed_message_report(&claim, text, images, None, emit)
             .await
+    }
+
+    pub async fn resume_decision(
+        &self,
+        id: &str,
+        reply: DecisionReply,
+        emit: Arc<dyn Fn(GeneralEvent) + Send + Sync>,
+    ) -> Result<GeneralTurn, String> {
+        self.claim_turn(id)?.resume_decision(reply, emit).await
     }
 
     async fn send_claimed_message_report(
@@ -227,6 +236,7 @@ impl GeneralHost {
         claim: &BusyGuard,
         text: &str,
         images: Vec<String>,
+        reply: Option<&DecisionReply>,
         emit: Arc<dyn Fn(GeneralEvent) + Send + Sync>,
     ) -> Result<(GeneralTurn, Option<String>), String> {
         let id = claim.id.as_str();
@@ -241,7 +251,14 @@ impl GeneralHost {
         let turn_started = std::time::Instant::now();
         let mut guard = slot.lock().await;
         let _writer = guard.begin_update()?;
-        guard.ensure_settled()?;
+        if let Some(r) = reply {
+            if r.declined() {
+                return Err("Use decline_decision.".into());
+            }
+            guard.check_reply(r)?;
+        } else {
+            guard.ensure_settled()?;
+        }
         let config =
             apply_gateway_route(&guard.stored.config.clone().unwrap_or_else(|| self.config()));
         let cwd = PathBuf::from(&guard.stored.meta.cwd);
@@ -264,8 +281,9 @@ impl GeneralHost {
         let start = guard.stored.meta.clone();
         let meter = Meter::default();
         let limits = config.limits();
-        let summary_attempted =
-            guard.stored.state.is_some() && limits.needs_summary(guard.stored.last_input, text);
+        let summary_attempted = reply.is_none()
+            && guard.stored.state.is_some()
+            && limits.needs_summary(guard.stored.last_input, text);
         if summary_attempted {
             // Preemptive compaction is optional. Its requests still count.
             let _ = self.compact_stored(&mut guard.stored, &config).await;
@@ -279,6 +297,14 @@ impl GeneralHost {
         };
         let mut checkpoint = guard.stored.checkpoint(None, text);
 
+        let hooks = self.session_hooks(shell);
+        let approved = reply.is_some_and(|r| r.action == decision::Action::Approve);
+        if let Some(r) = reply {
+            guard
+                .stored
+                .validate_release(r, &hooks, snapshots.as_deref())?;
+        }
+
         let transcript = Arc::new(Mutex::new(Vec::new()));
         let recorded = transcript.clone();
         let record_sink = EventSink::new(Arc::new(move |event| {
@@ -288,9 +314,11 @@ impl GeneralHost {
             );
             emit(event);
         }));
-        record_sink.emit(GeneralEvent::User {
-            text: text.to_owned(),
-        });
+        if reply.is_none() {
+            record_sink.emit(GeneralEvent::User {
+                text: text.to_owned(),
+            });
+        }
 
         let is_follow_up = guard.stored.state.is_some();
         let outputs = self
@@ -299,12 +327,10 @@ impl GeneralHost {
             .join("sessions")
             .join(&guard.stored.meta.id)
             .join("outputs");
-        let hooks = self.session_hooks(shell);
-
         let mut prompt = guard.stored.prompt.clone();
         let attempt_state = guard.stored.state.as_ref();
         let prefix = attempt_state.map_or(0, |s| s.history().len());
-        let (result, answer, new_state, outcomes) = {
+        let (result, answer, new_state, outcomes, awaiting) = {
             let instructions = self.turn_instructions(&cwd, shell, guard.stored.progress_updates());
             let client =
                 build_general_client(&config, &key, &extra_headers, base.as_deref(), reasoning)?
@@ -321,7 +347,7 @@ impl GeneralHost {
             };
             let ready = Arc::new(tokio::sync::Notify::new());
             let model = EventModel {
-                before: Some(ready.clone()),
+                before: (!approved).then(|| ready.clone()),
                 client: meter.attach(client),
                 window: limits.window().with_recovery({
                     let outputs = outputs.clone();
@@ -331,7 +357,7 @@ impl GeneralHost {
                 queue: self.queue_for(id),
                 images: attempt_images,
             };
-            let environment = GeneralEnv::new(
+            let mut environment = GeneralEnv::new(
                 cwd.clone(),
                 record_sink.clone(),
                 outputs,
@@ -348,7 +374,22 @@ impl GeneralHost {
                 started: turn_started,
                 input_limit: limits.input_limit(),
             });
-            let mut agent = if let Some(value) = attempt_state {
+            environment.confirm_all = guard.stored.confirm_all
+                || reply.is_some_and(|r| r.action == decision::Action::Revise);
+            let mut agent = if let Some(r) = reply {
+                // Consume the capability under the session writer BEFORE dispatch.
+                // A crash from this point leaves an unapprovable Waiting state.
+                if !approved {
+                    guard.stored.settle_without_execution(r)?;
+                }
+                guard.stored.record_decision(r)?;
+                self.save_session(&mut guard)?;
+                events.emit(GeneralEvent::User {
+                    text: text.to_owned(),
+                });
+                let state = guard.stored.state.clone().ok_or("Missing held state.")?;
+                Agent::from_state(model, environment, &prompt, state)
+            } else if let Some(value) = attempt_state {
                 let mut state = value.clone();
                 let user_state = if images.is_empty() {
                     json!({"role": "user", "content": text})
@@ -370,7 +411,11 @@ impl GeneralHost {
             // The blocking job retains the workspace lease even if the host
             // future is dropped. A failed capture never opens the gate.
             let capture = async {
-                let snapshot = if let Some(store) = snapshots.clone() {
+                let snapshot = if approved {
+                    // The exact revision was checked under the workspace lease.
+                    // Never replace it with a newer revision before dispatch.
+                    guard.stored.last_after.clone()
+                } else if let Some(store) = snapshots.clone() {
                     let lease = workspace.clone();
                     let revision = tokio::task::spawn_blocking(move || {
                         let _lease = lease;
@@ -386,14 +431,23 @@ impl GeneralHost {
                 ready.notify_one();
                 Ok::<_, String>(snapshot)
             };
-            let (before, mut result) =
-                tokio::try_join!(capture, async { Ok(drive(&mut agent, interrupt).await) })?;
+            let (before, mut result) = tokio::try_join!(capture, async {
+                if approved {
+                    let (env, calls) = agent.pending_group().ok_or("Missing held group.")?;
+                    let dispatched = env.run_commands(calls).await;
+                    agent
+                        .accept(dispatched)
+                        .map_err(|_| "Decision receipts do not match.")?;
+                }
+                Ok(drive(&mut agent, interrupt).await)
+            })?;
             checkpoint.snapshot = before;
             if !is_follow_up {
                 guard.stored.prompt = prompt;
                 guard.stored.prompt_images = images.clone();
             }
-            if is_follow_up
+            if reply.is_none()
+                && is_follow_up
                 && !summary_attempted
                 && !interrupt.fired()
                 && matches!(
@@ -431,7 +485,8 @@ impl GeneralHost {
                 return Err(format!("Command journal could not be saved: {error}"));
             }
             let outcomes = env.journal.outcomes.clone();
-            (result, answer, agent.into_state(), outcomes)
+            let awaiting = env.awaiting_user;
+            (result, answer, agent.into_state(), outcomes, awaiting)
         };
         guard.stored.last_before.clone_from(&checkpoint.snapshot);
         guard.stored.last_after = None;
@@ -450,7 +505,11 @@ impl GeneralHost {
         }
 
         let interrupted = matches!(result, Ok(Status::Waiting));
-        let outcome = status(result);
+        let outcome = if awaiting && interrupted {
+            Ok("waiting_for_user")
+        } else {
+            status(result)
+        };
         if let Some(after) = snapshots
             .as_ref()
             .and_then(|snapshots| snapshots.commit("after message").ok())
@@ -459,6 +518,9 @@ impl GeneralHost {
             checkpoint.after = Some(after);
         }
         guard.stored.state = Some(new_state);
+        if awaiting && interrupted {
+            guard.stored.request_decision(&hooks)?;
+        }
         let mut entries =
             std::mem::take(&mut *transcript.lock().unwrap_or_else(|e| e.into_inner()));
         if let Some(answer) = answer.as_ref().filter(|s| !s.trim().is_empty()) {
@@ -511,7 +573,7 @@ impl GeneralHost {
         if let Err(error) = outcome {
             return Ok((turn, Some(error)));
         }
-        if !hooks.post_turn.trim().is_empty() {
+        if !awaiting && !hooks.post_turn.trim().is_empty() {
             let event = crate::workbench::hooks::event(
                 "post_turn",
                 json!({
@@ -538,6 +600,18 @@ impl GeneralHost {
 }
 
 impl BusyGuard {
+    pub(crate) async fn resume_decision(
+        &self,
+        reply: DecisionReply,
+        emit: Arc<dyn Fn(GeneralEvent) + Send + Sync>,
+    ) -> Result<GeneralTurn, String> {
+        let (turn, error) = self
+            .host
+            .send_claimed_message_report(self, &reply.display(), Vec::new(), Some(&reply), emit)
+            .await?;
+        error.map_or(Ok(turn), Err)
+    }
+
     pub(crate) async fn send_message(
         &self,
         text: &str,
@@ -546,7 +620,7 @@ impl BusyGuard {
     ) -> Result<GeneralTurn, String> {
         let (turn, error) = self
             .host
-            .send_claimed_message_report(self, text, images, emit)
+            .send_claimed_message_report(self, text, images, None, emit)
             .await?;
         error.map_or(Ok(turn), Err)
     }

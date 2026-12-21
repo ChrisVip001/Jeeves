@@ -206,6 +206,9 @@ fn context_detail_value(stored: &StoredSession, config: &GeneralConfig) -> Value
     if items.is_empty() {
         for (index, entry) in stored.transcript.iter().enumerate() {
             let (kind, text) = match entry {
+                TranscriptEntry::Decision { text, subject, .. } => {
+                    ("decision", format!("{subject}\n{text}"))
+                }
                 TranscriptEntry::User { text } => ("user", text.clone()),
                 TranscriptEntry::Assistant { text } => ("assistant", text.clone()),
                 TranscriptEntry::Tool {
@@ -422,6 +425,8 @@ impl GeneralHost {
             "reset" => {
                 let interrupted = guard.interrupted()?;
                 guard.stored.transcript.extend(interrupted);
+                guard.stored.decision = None;
+                guard.stored.meta.decision_id = None;
                 guard.stored.state = None;
                 guard.stored.prompt.clear();
                 guard.stored.prompt_images.clear();

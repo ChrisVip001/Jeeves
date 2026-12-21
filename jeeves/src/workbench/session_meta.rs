@@ -19,6 +19,8 @@ pub struct SessionMeta {
     pub shell: ShellMode,
     pub id: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_id: Option<String>,
     pub cwd: String,
     pub provider: String,
     pub model: String,

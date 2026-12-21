@@ -185,6 +185,7 @@ pub(super) async fn overview(host: &GeneralHost, active_cwd: Option<&str>) -> Va
         "projects": projects,
         "projects_total": projects_total,
         "pinned": pinned_rows,
+        "decisions": sessions.iter().filter(|m|m.decision_id.is_some()).map(|m|json!({"id":m.id,"title":m.title,"cwd":m.cwd,"decision_id":m.decision_id})).collect::<Vec<_>>(),
         "trust": trust,
         "project": project_key,
         "project_name": project_name,

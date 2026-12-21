@@ -281,6 +281,9 @@ fn parse_entries(transcript: &[TranscriptEntry]) -> Vec<UiEntry> {
     transcript
         .iter()
         .map(|entry| match entry {
+            TranscriptEntry::Decision { text, subject, .. } => {
+                UiEntry::Info(format!("{subject}\n{text}"))
+            }
             TranscriptEntry::User { text } => UiEntry::User(text.clone()),
             TranscriptEntry::Assistant { text } => UiEntry::Assistant(text.clone()),
             TranscriptEntry::Tool {
@@ -671,7 +674,30 @@ impl App {
         self.spawn_turn_with_images(text, Vec::new());
     }
 
+    async fn show_decision(&mut self) {
+        if self.meta.decision_id.is_none() {
+            return;
+        }
+        match self.host.session_extras(&self.session_id).await {
+            Ok(v) => {
+                let d = &v["decision"];
+                self.push_info(format!("Waiting for your decision · {}\n{}\n{}\n/decide approve | answer TEXT | accept | revise TEXT | decline",
+                    d["kind"],d["prompt"],if d["kind"]=="approval"{&d["commands"]}else{&d["options"]}));
+            }
+            Err(e) => self.push_info(e),
+        }
+    }
+
     fn spawn_turn_with_images(&mut self, text: String, images: Vec<String>) {
+        self.start_turn(text, images, None);
+    }
+
+    fn start_turn(
+        &mut self,
+        text: String,
+        images: Vec<String>,
+        reply: Option<jeeves::workbench::DecisionReply>,
+    ) {
         let host = self.host.clone();
         let session_id = self.session_id.clone();
         let tx = self.tx.clone();
@@ -683,9 +709,12 @@ impl App {
             let emitter = Arc::new(move |event: GeneralEvent| {
                 let _ = emitter_tx.send(UiMsg::Host(event));
             });
-            let result = host
-                .send_message_with_images(&session_id, &text, images, emitter)
-                .await;
+            let result = if let Some(reply) = reply {
+                host.resume_decision(&session_id, reply, emitter).await
+            } else {
+                host.send_message_with_images(&session_id, &text, images, emitter)
+                    .await
+            };
             let _ = tx.send(UiMsg::Finished(Box::new(result)));
         });
         self.abort = Some(task.abort_handle());
@@ -1003,9 +1032,22 @@ impl App {
         };
         let argument = parts.next().unwrap_or("").trim();
         match command {
+            "/decision" => self.show_decision().await,
+            "/decide" => {
+                let Some(id)=self.meta.decision_id.as_deref() else {self.push_info("No pending decision.");return;};
+                let (action,note)=argument.split_once(' ').unwrap_or((argument,""));
+                match super::decision_reply(id,action,note) {
+                    Ok(reply) if reply.declined()=>match self.host.decline_decision(&self.session_id,&reply).await {
+                        Ok(())=>{self.meta.decision_id=None;self.push_info("Declined. No shell execution.");}
+                        Err(e)=>self.push_info(e)
+                    },
+                    Ok(reply)=>self.start_turn(String::new(),Vec::new(),Some(reply)),
+                    Err(e)=>self.push_info(e)
+                }
+            }
             "/quit" | "/exit" => self.quit = true,
             "/help" => self.push_info(
-                "Commands:\n  /help /clear /new /model NAME /provider NAME /effort LEVEL\n  /sessions [/resume ID] /rename TITLE /export [FILE] /fork /context /compact\n  /diff [all|PATH] /undo /rewind /copy [N|code] /status /usage /skills /mcp [NAME]\n  /theme dark|light  /vim on|off  /login [service]  /logout\n  /quit\nKeys: Enter send · Alt+Enter newline · Ctrl-C/Esc abort · Ctrl-D quit · Ctrl-O expand tools · PageUp/PageDown/mouse scroll · Ctrl-V clipboard image · drag mouse to copy · Tab completes @files",
+                "Commands:\n  /decision /decide ACTION [TEXT]\n  /help /clear /new /model NAME /provider NAME /effort LEVEL\n  /sessions [/resume ID] /rename TITLE /export [FILE] /fork /context /compact\n  /diff [all|PATH] /undo /rewind /copy [N|code] /status /usage /skills /mcp [NAME]\n  /theme dark|light  /vim on|off  /login [service]  /logout\n  /quit\nKeys: Enter send · Alt+Enter newline · Ctrl-C/Esc abort · Ctrl-D quit · Ctrl-O expand tools · PageUp/PageDown/mouse scroll · Ctrl-V clipboard image · drag mouse to copy · Tab completes @files",
             ),
             "/clear" => self.entries.clear(),
             "/new" => match self.host.create_session(&self.cwd, None).await {
@@ -1142,6 +1184,7 @@ impl App {
                                         self.entries = parse_entries(&view.transcript);
                                         self.file_cache = collect_files(&self.cwd);
                                         self.flush_streaming();
+                                        self.show_decision().await;
                                         self.push_info(format!("Resumed session {}.", short_id(&self.session_id)));
                                     }
                                     Err(error) => self.push_info(format!("Could not resume: {error}")),
@@ -2677,6 +2720,7 @@ pub async fn run(
         show_thinking: true,
         pending_edit: None,
     };
+    app.show_decision().await;
     app.cursor = app.input.len();
 
     enable_raw_mode().map_err(|error| error.to_string())?;
@@ -2700,7 +2744,10 @@ pub async fn run(
                         app.busy = false;
                         app.status = "Idle".to_owned();
                         match *result {
-                            Ok(turn) => app.meta = turn.session.meta,
+                            Ok(turn) => {
+                                app.meta = turn.session.meta;
+                                app.show_decision().await;
+                            }
                             Err(message) => {
                                 let duplicate = matches!(
                                     app.entries.last(),
@@ -2712,7 +2759,10 @@ pub async fn run(
                             }
                         }
                         let queued = app.host.take_queued(&app.session_id);
-                        if !queued.is_empty() {
+                        if !queued.is_empty() && app.meta.decision_id.is_some() {
+                            app.input = queued.join("\n").chars().collect();
+                            app.cursor = app.input.len();
+                        } else if !queued.is_empty() {
                             app.spawn_turn(queued.join("\n"));
                         }
                     }

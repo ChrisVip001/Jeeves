@@ -87,10 +87,7 @@ impl<M: Model, E: Environment> Agent<M, E> {
     }
 
     pub fn pending(&self) -> Option<&[Call]> {
-        match &self.state.phase {
-            Phase::Waiting(reply) => Some(&reply.calls),
-            _ => None,
-        }
+        self.state.pending()
     }
     /// Stop before the next decision. In-flight effects require reconciliation first.
     pub fn cancel(&mut self) -> Status {
@@ -217,6 +214,30 @@ impl<M: Model, E: Environment> Agent<M, E> {
     /// Bind a complete, verified group by ID, irrespective of arrival order.
     /// A missing, repeated or foreign ID leaves the original group pending.
     pub fn resolve(&mut self, results: Vec<Observation>) -> Result<(), Error<M::Error>> {
+        self.state.resolve(results)
+    }
+}
+
+impl<S> AgentState<S> {
+    pub fn pending(&self) -> Option<&[Call]> {
+        match &self.phase {
+            Phase::Waiting(reply) => Some(&reply.calls),
+            _ => None,
+        }
+    }
+
+    /// A rewind point just before a host-held, unstarted group. This never
+    /// grants permission to dispatch the original calls on a branch.
+    pub fn before_group(&self) -> Self {
+        Self {
+            history: Vec::new(),
+            phase: Phase::Cancelled,
+            usage: Vec::new(),
+        }
+    }
+
+    /// Settle a held group without constructing a model or an environment.
+    pub fn resolve<E>(&mut self, results: Vec<Observation>) -> Result<(), Error<E>> {
         let calls = self.pending().ok_or(Error::NotWaiting)?;
         if calls.len() != results.len() {
             return Err(Error::InvalidResults);
@@ -233,10 +254,10 @@ impl<M: Model, E: Environment> Agent<M, E> {
             }
             ordered
         };
-        let Phase::Waiting(reply) = std::mem::replace(&mut self.state.phase, Phase::Ready) else {
+        let Phase::Waiting(reply) = std::mem::replace(&mut self.phase, Phase::Ready) else {
             unreachable!()
         };
-        self.state.history.push(Exchange {
+        self.history.push(Exchange {
             reply,
             observations,
         });

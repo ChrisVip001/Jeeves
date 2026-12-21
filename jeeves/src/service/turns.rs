@@ -102,6 +102,56 @@ pub(super) fn publish_event(info: &ServerInfo, session: &str, event: Value) {
     }
 }
 
+use crate::workbench::DecisionReply;
+
+pub(super) async fn submit_decision(
+    host: &GeneralHost,
+    info: &Arc<ServerInfo>,
+    id: &str,
+    request: &Request,
+) -> Vec<u8> {
+    let reply: DecisionReply = match json_body(request)
+        .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+    {
+        Ok(r) => r,
+        Err(e) => return bad(e),
+    };
+    if reply.declined() {
+        return match host.decline_decision(id, &reply).await {
+            Ok(()) => {
+                publish_event(info, id, json!({"type":"decision_closed","id":reply.id}));
+                if let Ok(state) = ui_state(host, id).await {
+                    publish_event(info, id, json!({"type":"idle","state":state}));
+                }
+                ok(json!({"result":"declined"}))
+            }
+            Err(e) => conflict(e),
+        };
+    }
+    let claim = match host.claim_turn(id) {
+        Ok(c) => c,
+        Err(e) => return conflict(e),
+    };
+    let next = match host.check_decision_reply(id, &reply).await {
+        Ok(n) => n,
+        Err(e) => return conflict(e),
+    };
+    spawn_ui_turn(
+        host.clone(),
+        Arc::clone(info),
+        id.into(),
+        Submission::Decision(reply),
+        next,
+        claim,
+    );
+    ok(json!({"result":"started"}))
+}
+
+enum Submission {
+    Message(String, Vec<String>),
+    Decision(DecisionReply),
+}
+
 pub(super) async fn submit_message(
     host: &GeneralHost,
     info: &Arc<ServerInfo>,
@@ -171,6 +221,9 @@ pub(super) async fn submit_message(
         Ok(claim) => claim,
         Err(error) => return conflict(error),
     };
+    if matches!(host.session_meta(id),Ok(Some(m)) if m.decision_id.is_some()) {
+        return conflict("Resolve the pending decision first.");
+    }
     let next_n = match host.next_turn_number(id).await {
         Ok(next_n) => next_n,
         Err(error) => return not_found(error),
@@ -179,8 +232,7 @@ pub(super) async fn submit_message(
         host.clone(),
         Arc::clone(info),
         id.to_owned(),
-        text,
-        images,
+        Submission::Message(text, images),
         next_n,
         claim,
     );
@@ -191,12 +243,16 @@ fn spawn_ui_turn(
     host: GeneralHost,
     info: Arc<ServerInfo>,
     id: String,
-    text: String,
-    images: Vec<String>,
+    submission: Submission,
     next_n: u64,
     claim: BusyGuard,
 ) {
     tokio::spawn(async move {
+        let (text, images, reply) = match submission {
+            Submission::Message(text, images) => (text, images, None),
+            Submission::Decision(r) => (String::new(), Vec::new(), Some(r)),
+        };
+        let mut decision = reply.as_ref().map(|r| json!({"id":r.id,"action":r.action}));
         let image_count = images.len();
         let (tx, mut rx) = tokio::sync::mpsc::channel::<GeneralEvent>(64);
         let host_run = host.clone();
@@ -205,7 +261,7 @@ fn spawn_ui_turn(
         let tx_run = tx.clone();
         drop(tx);
         let runner = tokio::spawn(async move {
-            let mut first = Some(claim);
+            let mut first = Some((claim, reply));
             let mut next_text = text;
             let mut next_images = images;
             loop {
@@ -213,8 +269,11 @@ fn spawn_ui_turn(
                 let emitter = Arc::new(move |event: GeneralEvent| {
                     crate::workbench::forward_event(&emitter_tx, event);
                 });
-                let result = if let Some(claim) = first.take() {
-                    claim.send_message(&next_text, next_images, emitter).await
+                let result = if let Some((claim, reply)) = first.take() {
+                    match reply {
+                        Some(r) => claim.resume_decision(r, emitter).await,
+                        None => claim.send_message(&next_text, next_images, emitter).await,
+                    }
                 } else {
                     host_run
                         .send_message_with_images(&id_run, &next_text, next_images, emitter)
@@ -267,6 +326,9 @@ fn spawn_ui_turn(
                         "type": "user", "text": text, "queued": in_turn,
                         "images": images, "pictures": [], "at": now_secs(),
                     });
+                    if let Some(resolved) = decision.take() {
+                        user["decision"] = resolved;
+                    }
                     if in_turn {
                         events.push(
                             json!({"type":"queue_changed", "queued_messages":ui_queue(&host, &id)}),
@@ -337,6 +399,7 @@ fn spawn_ui_turn(
                     model_call_open = false;
                     let ui_status = match status.as_str() {
                         "completed" => "replied",
+                        "waiting_for_user" => "waiting_for_user",
                         "cancelled" => "interrupted",
                         _ => "error",
                     };

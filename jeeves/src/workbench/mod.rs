@@ -6,6 +6,7 @@ mod config;
 mod connections;
 mod context;
 mod contract;
+mod decision;
 mod delivery;
 mod env;
 mod evidence;
@@ -37,6 +38,7 @@ pub use config::{
 };
 use config::{context_window_for, key_env, model_error_text};
 use context::COMPACT_PREFIX;
+pub use decision::{Action as DecisionAction, Decision, DecisionReply, Kind as DecisionKind};
 pub use delivery::{CommandOutcome, ExecutionEvidence, Verification};
 use env::{EventSink, GeneralEnv};
 use images::normalize_images;
@@ -109,6 +111,12 @@ pub enum GeneralEvent {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TranscriptEntry {
+    Decision {
+        request_id: String,
+        action: DecisionAction,
+        subject: String,
+        text: String,
+    },
     User {
         text: String,
     },
@@ -182,6 +190,10 @@ struct TurnCheckpoint {
 #[derive(Clone, Serialize, Deserialize, Default)]
 struct StoredSession {
     meta: SessionMeta,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    decision: Option<Decision>,
+    #[serde(default)]
+    confirm_all: bool,
     #[serde(default)]
     usage_details: usage::Breakdown,
     // Legacy conversations already used the progress instruction.

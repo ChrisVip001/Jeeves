@@ -549,6 +549,7 @@ impl GeneralHost {
         let now = now_ms();
         let config = self.config();
         let meta = SessionMeta {
+            decision_id: None,
             shell,
             id: id.clone(),
             title: title.unwrap_or("New session").trim().to_owned(),
@@ -574,6 +575,7 @@ impl GeneralHost {
             meta: meta.clone(),
             config: Some(config.clone()),
             progress_updates: Some(settings.progress_updates),
+            confirm_all: settings.confirm_all,
             next_question: settings.next_question,
             ..Default::default()
         };

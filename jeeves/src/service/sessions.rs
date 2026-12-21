@@ -15,6 +15,9 @@ pub fn export_markdown(view: &GeneralSessionView) -> String {
     );
     for entry in &view.transcript {
         match entry {
+            TranscriptEntry::Decision { text, subject, .. } => {
+                out.push_str(&format!("## Decision\n\n{subject}\n\n{text}\n\n"))
+            }
             TranscriptEntry::User { text } => out.push_str(&format!("## User\n\n{text}\n\n")),
             TranscriptEntry::Assistant { text } => {
                 out.push_str(&format!("## General\n\n{text}\n\n"))
@@ -49,6 +52,7 @@ pub fn export_html(view: &GeneralSessionView) -> String {
     let mut body = String::new();
     for entry in &view.transcript {
         match entry {
+            TranscriptEntry::Decision {text,subject,..} => body.push_str(&format!("<section><label>Decision</label><pre>{}\n{}</pre></section>", html_escape(subject),html_escape(text))),
             TranscriptEntry::User { text } => body.push_str(&format!(
                 "<section class=\"msg user\"><label>User</label><pre>{}</pre></section>",
                 html_escape(text)
@@ -176,6 +180,8 @@ pub(super) fn ui_state_from_snapshot(
         "cwd": meta.cwd,
         "shell": meta.shell,
         "busy": extras["busy"],
+        "decision": extras["decision"],
+        "confirm_all": extras["confirm_all"],
         "project": project,
         "stopping": false,
         "retry": null,
@@ -240,11 +246,20 @@ pub(super) fn ui_history_from_view(view: &GeneralSessionView, extras: &Value) ->
     let mut out = Vec::new();
     for (index, entry) in view.transcript.iter().enumerate() {
         match entry {
-            TranscriptEntry::User { text } => {
+            TranscriptEntry::Decision { text, .. } | TranscriptEntry::User { text } => {
                 let mut user = json!({
                     "type": "user", "text": text, "queued": false, "images": 0, "pictures": [],
                     "at": view.meta.updated_at / 1000,
                 });
+                if let TranscriptEntry::Decision {
+                    request_id,
+                    action,
+                    subject,
+                    ..
+                } = entry
+                {
+                    user["decision"] = json!({"id":request_id,"action":action,"subject":subject});
+                }
                 // Only a checkpoint starts a turn. Don't assign undo targets to
                 // in-turn guidance or to messages older than retained snapshots.
                 if let Ok(pos) = turns.binary_search_by_key(&index, |t| t.0) {

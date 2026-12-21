@@ -25,6 +25,8 @@ const USAGE: &str = "Usage: jeeves [OPTIONS] [FIRST_MESSAGE]
        jeeves usage
        jeeves read-public URL
        jeeves sessions [list|search QUERY|rm ID|export ID]
+       jeeves decisions
+       jeeves decide SESSION REQUEST approve|answer|accept|revise|decline [TEXT]
        jeeves follow [--json]    list follow-ups, or read one explicit JSON request from stdin
        jeeves task [--json|ID]   list tasks, edit from standard input, or show one task
        jeeves task issue-device TASK DEVICE | revoke-device DEVICE
@@ -1198,6 +1200,9 @@ async fn cmd_trace(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
     );
     for (index, entry) in view.transcript.iter().enumerate() {
         match entry {
+            TranscriptEntry::Decision { text, subject, .. } => {
+                println!("Decision · {subject}\n{text}")
+            }
             TranscriptEntry::User { text } => {
                 println!("#{} user: {}", index + 1, text.lines().next().unwrap_or(""))
             }
@@ -1509,6 +1514,15 @@ async fn cmd_check(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
     }
 }
 
+fn decision_reply(
+    id: &str,
+    action: &str,
+    text: &str,
+) -> Result<jeeves::workbench::DecisionReply, String> {
+    serde_json::from_value(serde_json::json!({"id":id,"action":action,"text":text}))
+        .map_err(|e| e.to_string())
+}
+
 async fn headless(
     host: &GeneralHost,
     session_id: &str,
@@ -1564,6 +1578,17 @@ async fn headless(
         .await;
     match result {
         Ok((turn, error)) => {
+            let waiting = turn.status == "waiting_for_user";
+            let decision = if waiting {
+                host.session_extras(session_id).await?["decision"].clone()
+            } else {
+                serde_json::Value::Null
+            };
+            if waiting && !json {
+                eprintln!(
+                    "Waiting for your decision · session {session_id}\n{decision}\nUse jeeves decide SESSION REQUEST ACTION [TEXT]."
+                );
+            }
             if json {
                 let mut result = serde_json::json!({
                     "type": "result",
@@ -1576,12 +1601,17 @@ async fn headless(
                     "inputTokens": turn.input_tokens,
                     "outputTokens": turn.output_tokens,
                 });
+                if waiting {
+                    result["decision"] = decision;
+                }
                 if let Some(error) = error {
                     result["error"] = error.into();
                 }
                 println!("{result}");
             }
-            Ok(if matches!(turn.status.as_str(), "completed" | "no_text") {
+            Ok(if waiting {
+                2
+            } else if matches!(turn.status.as_str(), "completed" | "no_text") {
                 0
             } else {
                 1
@@ -1620,6 +1650,40 @@ async fn run() -> Result<i32, String> {
     let home = jeeves::home().map_err(|error| error.to_string())?;
     let host = GeneralHost::open(&home).map_err(|error| error.to_string())?;
     let first = args[0].as_str();
+    if first == "decisions" {
+        println!("{}", serde_json::json!(host.pending_decisions().await?));
+        return Ok(0);
+    }
+    if first == "decide" {
+        let [session, id, action, rest @ ..] = &args[1..] else {
+            return Err("usage: jeeves decide SESSION REQUEST ACTION [TEXT]".into());
+        };
+        let reply = decision_reply(id, action, &rest.join(" "))?;
+        if reply.declined() {
+            host.decline_decision(session, &reply).await?;
+            println!(
+                "{}",
+                serde_json::json!({"status":"declined","sessionId":session})
+            );
+        } else {
+            let turn = host
+                .resume_decision(session, reply, Arc::new(|_| {}))
+                .await?;
+            println!(
+                "{}",
+                serde_json::json!({"status":turn.status,"sessionId":session,
+                "answer":turn.answer,"decision":host.session_extras(session).await?["decision"],
+                "modelCalls":turn.model_calls,"inputTokens":turn.input_tokens,"outputTokens":turn.output_tokens})
+            );
+            if turn.status == "waiting_for_user" {
+                return Ok(2);
+            }
+            if !matches!(turn.status.as_str(), "completed" | "no_text") {
+                return Ok(1);
+            }
+        }
+        return Ok(0);
+    }
     if first == "task" {
         let value = match &args[1..] {
             [] => host.task_view(None),

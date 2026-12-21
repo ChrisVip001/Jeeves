@@ -34,14 +34,19 @@ pub struct GeneralEnv {
     no_repository: bool,
     hooks: Hooks,
     turn_status: Option<TurnStatus>,
+    pub(super) confirm_all: bool,
+    pub(super) awaiting_user: bool,
 }
 
 fn parse_call(args: &Value) -> Option<(&str, Duration)> {
     let object = args.as_object()?;
     if object
         .keys()
-        .any(|k| !matches!(k.as_str(), "command" | "timeout_s"))
+        .any(|k| !matches!(k.as_str(), "command" | "timeout_s" | "confirm"))
     {
+        return None;
+    }
+    if object.get("confirm").is_some_and(|x| !x.is_boolean()) {
         return None;
     }
     let command = object.get("command")?.as_str()?;
@@ -106,6 +111,8 @@ impl GeneralEnv {
             no_repository: false,
             hooks: Hooks::default(),
             turn_status: None,
+            confirm_all: false,
+            awaiting_user: false,
         }
     }
 
@@ -333,21 +340,29 @@ impl Environment for GeneralEnv {
                 "type": "object",
                 "properties": {
                     "command": {"type":"string","minLength":1},
+                    "confirm": {"type":"boolean","description":"Request approval before running the command."},
+                    "decision": {
+                        "type":"object","description":"Instead of a command, use alone for a blocking question or review. Include the proposal in prompt. Options only for clarify.",
+                        "properties":{
+                            "kind":{"type":"string","enum":["clarify","review"]},
+                            "prompt":{"type":"string","minLength":1,"maxLength":16384},
+                            "options":{"type":"array","maxItems":8,"items":{"type":"string","maxLength":512}}
+                        },"required":["kind","prompt"],"additionalProperties":false
+                    },
                     "timeout_s": {"type":"integer","minimum":1,"maximum":86400,"description":"timeout in seconds (default 120)"}
                 },
-                "required": ["command"],
                 "additionalProperties": false
             }),
         })
     }
 
     fn accepts(&self, arguments: &Value) -> bool {
-        parse_call(arguments).is_some()
+        parse_call(arguments).is_some() || super::decision::question(arguments).is_some()
     }
 
     fn argument_error(&self) -> Option<&'static str> {
         Some(
-            "Not executed: expected only a nonempty command and optional timeout_s (1 to 86400 seconds).",
+            "Not executed: expected command with optional timeout_s (1 to 86400) and confirm, or decision alone.",
         )
     }
 
@@ -358,6 +373,27 @@ impl Environment for GeneralEnv {
         {
             return Dispatch::Cancelled;
         }
+        if calls.len() > 1 && calls.iter().any(|c| c.arguments.get("decision").is_some()) {
+            return Dispatch::Complete(
+                calls
+                    .iter()
+                    .map(|c| Observation {
+                        id: c.id.clone(),
+                        output: "Nothing executed. Request one decision alone.".into(),
+                    })
+                    .collect(),
+            );
+        }
+        if super::decision::needs_decision(calls, self.confirm_all) {
+            self.awaiting_user = true;
+            return Dispatch::Pending;
+        }
+        self.run_commands(calls).await
+    }
+}
+
+impl GeneralEnv {
+    pub(super) async fn run_commands(&mut self, calls: &[Call]) -> Dispatch {
         let mut results = Vec::with_capacity(calls.len());
         for call in calls {
             if self.interrupt.fired() {

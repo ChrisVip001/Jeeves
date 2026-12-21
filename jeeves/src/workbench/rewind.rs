@@ -341,6 +341,9 @@ impl GeneralHost {
         let slot = self.slot(id).await?;
         let mut guard = slot.lock().await;
         let _writer = guard.begin_update()?;
+        if guard.stored.decision.is_some() {
+            return Err("Resolve the pending decision first.".into());
+        }
         let stored = &mut guard.stored;
         let after = stored
             .undo_after
@@ -391,6 +394,9 @@ impl GeneralHost {
         let slot = self.slot(id).await?;
         let mut guard = slot.lock().await;
         let _writer = guard.begin_update()?;
+        if guard.stored.decision.is_some() {
+            return Err("Resolve the pending decision first.".into());
+        }
         if self.is_busy(id) {
             return Err("Wait until the model is done before undoing.".to_owned());
         }
@@ -431,6 +437,9 @@ impl GeneralHost {
         let slot = self.slot(id).await?;
         let mut guard = slot.lock().await;
         let _writer = guard.begin_update()?;
+        if guard.stored.decision.is_some() {
+            return Err("Resolve the pending decision first.".into());
+        }
         let index = guard
             .stored
             .checkpoints
@@ -470,6 +479,9 @@ impl GeneralHost {
         let slot = self.slot(id).await?;
         let mut guard = slot.lock().await;
         let _writer = guard.begin_update()?;
+        if guard.stored.decision.is_some() {
+            return Err("Resolve the pending decision first.".into());
+        }
         if self.is_busy(id) {
             return Err("Wait until the model is done before rewinding.".to_owned());
         }
