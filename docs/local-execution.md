@@ -16,8 +16,6 @@ Use the desktop app or a browser to review changes alongside the conversation. C
 3. Ask Jeeves to “Create a file named `hello.txt` containing `Hello, Jeeves`. Read it back and report the contents.” This uses the selected provider and may incur charges.
 4. Expand the command details and inspect **Changes**. Open the file independently to confirm what was written. If you want to discard the edit, preview **Undo** and check the paths first.
 
-To try the kernel without a provider or file edits, run `cargo run --locked -p jeeves-kernel --example minimal` in the repository root. The scripted example calculates **84 units** from an in-memory inventory.
-
 ### Build the CLI and open the browser
 
 Use macOS or Linux with Rust 1.100 or newer, Cargo, Bash and Git. The first build may download dependencies. Run these commands at the repository root. The `PATH` change lasts for this shell.
@@ -243,7 +241,7 @@ The [local HTTP server](../jeeves/src/service/mod.rs) implements the following r
 | Area | Relevant routes and behavior |
 | --- | --- |
 | Session | `POST /api/sessions` accepts a project `cwd` or private `workspace: true`. Use `shell` set to `native` (default) or `isolated`. Native mode also accepts `worktree: {branch, base}` with a project `cwd` to create a linked tree under `$JEEVES_HOME/worktrees/`. |
-| Streaming | `GET /api/sessions/<id>/events` delivers a `hello` state and live SSE events. `Last-Event-ID` requests buffered replay. Read `queue_changed.queued_messages`. Send `text` and `mode` to `unqueue` to distinguish `steer` from `queue`. |
+| Send and stream | `POST /api/sessions/<id>/message` accepts `text`, optional `images` and `mode` (`steer` or `queue`). `started` means the service reserved the turn. `GET /api/sessions/<id>/events` delivers `hello`, live output and `turn_end`. Resume with `Last-Event-ID` or the snapshot's `event_after` as `?after=…`. Read `queue_changed.queued_messages` and send `text` and `mode` to `unqueue` to edit the queue. |
 | Context and review | Under `/api/sessions/<id>/`, use `context` (`?raw=1` and `replace_state` for raw state), `changes`, `rewind-preview`, `rewind`, `undo`, `put-back`, `revert-files`, `branch` and `fork`. |
 | Check | Read `revision` from `GET /api/sessions/<id>/changes`. Send a `POST` to that session's `verify` route with `{"revision":"…","command":"…"}`. Missing snapshots, a mismatched revision or uncertain effects block execution. |
 | Files and terminal | `GET /api/workbench/files?session=ID&path=DIR` lists up to 2,000 entries. Session routes include `csv`, `file-preview` and `terminal/history`. `/api/workbench/terminal` manages the interactive terminal. |
@@ -255,7 +253,6 @@ The [local HTTP server](../jeeves/src/service/mod.rs) implements the following r
 
 | From the repository root | What it checks |
 | --- | --- |
-| `just rehearse` | Scripted kernel example. |
 | `just check` | Workspace tests, formatting, Clippy, architecture, links and static desktop checks. |
 | `just smoke-native` | Native shell previews, timeouts, cancellation, credential filtering and log failures. |
 | `just check-harness` | Test context, replay, five artifact types, skills, MCP and memory with local fixtures. |

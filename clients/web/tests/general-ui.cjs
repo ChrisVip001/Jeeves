@@ -8,6 +8,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const readline = require("node:readline");
+const { setTimeout: delay } = require("node:timers/promises");
 const { chromium } = require(process.env.JEEVES_TEST_PLAYWRIGHT || "playwright");
 
 const binary = path.resolve(process.env.CARGO_TARGET_DIR || "target", "debug", "jeeves");
@@ -504,18 +505,32 @@ async function check(browser, configured) {
     assert.equal(requests.length, baseline + 3, "changing conversation effort does not submit a model request");
     console.log("PASS clean settings, conversation-only effort, and cached draft suggestions");
     await page.keyboard.press("Escape");
-    const trashApi = (url, method, body) => page.evaluate(async ({url, method, body}) => {
+    const workbenchApi = (url, method, body) => page.evaluate(async ({url, method, body}) => {
       const headers = { ...window.jeevesAuthHeaders(), "Content-Type": "application/json" };
       const response = await fetch(url, { method, headers, body: body && JSON.stringify(body) });
       return {status: response.status, data: await response.json()};
     }, {url, method, body});
-    const made = await trashApi("/api/sessions", "POST", { cwd, title: "Trash regression" });
+    const waitForSavedReply = async (id, text) => {
+      const deadline = Date.now() + 7000;
+      while (Date.now() < deadline) {
+        const session = await workbenchApi(`/api/sessions/${id}`, "GET");
+        assert.equal(session.status, 200);
+        const { state, history } = session.data;
+        if (!state.busy && history.some(item => item.type === "user" && item.text === text)) {
+          assert.equal(history.at(-1)?.type, "assistant", JSON.stringify(history));
+          return history;
+        }
+        await delay(50);
+      }
+      assert.fail(`No saved reply for ${text}`);
+    };
+    const made = await workbenchApi("/api/sessions", "POST", { cwd, title: "Trash regression" });
     assert.equal(made.status, 201);
     const trashedId = made.data.id;
     const purge = "/api/workbench/purge";
-    assert.equal((await trashApi(purge, "POST", { id: trashedId, confirm: trashedId })).status, 400);
-    assert.equal((await trashApi("/api/sessions/" + trashedId, "DELETE")).status, 200);
-    assert.equal((await trashApi(purge, "POST", { id: trashedId })).status, 400);
+    assert.equal((await workbenchApi(purge, "POST", { id: trashedId, confirm: trashedId })).status, 400);
+    assert.equal((await workbenchApi("/api/sessions/" + trashedId, "DELETE")).status, 200);
+    assert.equal((await workbenchApi(purge, "POST", { id: trashedId })).status, 400);
     await find("#settings").click();
     await settings.locator("nav [data-tab=trash]").click();
     const trash = settings.locator(".pane[data-tab=trash]");
@@ -537,7 +552,7 @@ async function check(browser, configured) {
     const progress = settings.locator(".progress-setting .switch");
     const progressScope = settings.locator(".progress-scope select");
     const sessionProgress = async id => {
-      const result = await trashApi("/api/sessions/" + id, "GET");
+      const result = await workbenchApi("/api/sessions/" + id, "GET");
       assert.equal(result.status, 200);
       return result.data.state.progress_updates;
     };
@@ -548,7 +563,7 @@ async function check(browser, configured) {
     await progress.click();
     await settings.locator('.progress-setting [aria-checked="false"]').waitFor();
     assert.equal(await sessionProgress(currentId), true);
-    const quiet = await trashApi("/api/sessions", "POST", { cwd, title: "Quiet progress fixture" });
+    const quiet = await workbenchApi("/api/sessions", "POST", { cwd, title: "Quiet progress fixture" });
     assert.equal(quiet.status, 201);
     assert.equal(await sessionProgress(quiet.data.id), false);
     await progressScope.selectOption("current");
@@ -558,7 +573,7 @@ async function check(browser, configured) {
     await progress.click();
     await settings.locator('.progress-setting [aria-checked="true"]').waitFor();
     assert.equal(await sessionProgress(currentId), true);
-    const loud = await trashApi("/api/sessions", "POST", { cwd, title: "Progress enabled fixture" });
+    const loud = await workbenchApi("/api/sessions", "POST", { cwd, title: "Progress enabled fixture" });
     assert.equal(loud.status, 201);
     assert.equal(await sessionProgress(loud.data.id), true);
     assert.equal(await sessionProgress(quiet.data.id), false);
@@ -566,22 +581,17 @@ async function check(browser, configured) {
     const progressRequest = async (text, instruction) => {
       const id = quiet.data.id;
       const requested = once(model, "request", { signal: AbortSignal.timeout(7000) });
-      const sent = await trashApi(`/api/sessions/${id}/message`, "POST", { text });
+      const sent = await workbenchApi(`/api/sessions/${id}/message`, "POST", { text });
       assert.equal(sent.status, 200);
       await requested;
-      await page.waitForFunction(async ({id, text}) => {
-        const response = await fetch(`/api/sessions/${id}`, { headers: window.jeevesAuthHeaders() });
-        if (!response.ok) return false;
-        const { state, history } = await response.json();
-        return !state.busy && history.some(item => item.type === "user" && item.text === text);
-      }, {id, text});
+      await waitForSavedReply(id, text);
       const body = requests.find(r => r.tools?.length && JSON.stringify(r.input).includes(text));
       assert.ok(body?.instructions.includes(instruction), `Missing instruction for ${text}`);
       assert.match(body.instructions, /^<communication>\n.*\n.*\n<\/communication>$/);
       return body;
     };
     const before = await progressRequest("回归验证静默提示", "Skip unsolicited progress updates");
-    const changed = await trashApi(`/api/sessions/${quiet.data.id}/config`, "POST", {
+    const changed = await workbenchApi(`/api/sessions/${quiet.data.id}/config`, "POST", {
       key: "progress_updates", value: true,
     });
     assert.equal(changed.status, 200);
@@ -596,10 +606,38 @@ async function check(browser, configured) {
     assert.ok(before.prompt_cache_key);
     assert.equal(after.prompt_cache_key, before.prompt_cache_key);
     console.log("PASS switching progress changes only turn instructions and preserves the cached input prefix");
+    const overlapCwd = path.join(dir, "concurrent");
+    fs.mkdirSync(overlapCwd);
+    const overlap = await workbenchApi("/api/sessions", "POST", { cwd: overlapCwd, title: "Concurrent submissions" });
+    assert.equal(overlap.status, 201);
+    const overlapUrl = `/api/sessions/${overlap.data.id}`;
+    const beforeOverlap = requests.length;
+    const submissions = ["First image", "Second image"];
+    let acceptedText;
+    holdReply = new Promise(resolve => { release = resolve; });
+    try {
+      const responses = await Promise.all(submissions.map(text =>
+        workbenchApi(`${overlapUrl}/message`, "POST", { text, images: [`data:image/png;base64,${pixel}`] })));
+      assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+      const started = responses.findIndex(response => response.status === 200);
+      assert.equal(responses[started].data.result, "started");
+      acceptedText = submissions[started];
+      const running = await workbenchApi(overlapUrl, "GET");
+      assert.equal(running.status, 200);
+      assert.equal(running.data.state.busy, true, JSON.stringify(running.data.history));
+      assert.equal((await workbenchApi("/api/shutdown", "POST", {})).status, 409);
+    } finally {
+      release();
+      holdReply = null;
+    }
+    const savedHistory = await waitForSavedReply(overlap.data.id, acceptedText);
+    assert.deepEqual(savedHistory.filter(item => item.type === "user").map(item => item.text), [acceptedText]);
+    assert.equal(requests.length, beforeOverlap + 1);
+    console.log("PASS concurrent image submissions reserve one turn and make one model request");
     await page.keyboard.press("Escape");
     const networkCwd = path.join(dir, "network");
     fs.mkdirSync(networkCwd);
-    const networkSession = await trashApi("/api/sessions", "POST", { cwd: networkCwd, title: "Network failures fixture" });
+    const networkSession = await workbenchApi("/api/sessions", "POST", { cwd: networkCwd, title: "Network failures fixture" });
     assert.equal(networkSession.status, 201);
     assert.equal(await page.evaluate(id => openSession(id), networkSession.data.id), true);
     dropReply = true;

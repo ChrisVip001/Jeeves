@@ -1,11 +1,9 @@
 //! Self-developed local HTTP server and SSE bridge for the General web client.
 use crate::codec::percent_decode;
-use crate::{
-    GeneralEvent, GeneralHost, GeneralSessionView, ProviderKind, ShellMode, TranscriptEntry,
-};
+use crate::{GeneralHost, GeneralSessionView, ProviderKind, ShellMode, TranscriptEntry};
 use base64::Engine as _;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::net::TcpStream as StdTcpStream;
 use std::path::{Path, PathBuf};
@@ -34,6 +32,8 @@ mod signin;
 use connections::*;
 mod terminal;
 use terminal::*;
+mod turns;
+use turns::{EventHub, publish_event};
 
 const TICKET_TTL_S: u64 = 1800;
 const TEXT_PREVIEW_MAX: usize = 300_000;
@@ -129,104 +129,6 @@ fn text_response(status: &str, body: &str) -> Vec<u8> {
 struct Ticket {
     scope: String,
     expires: u64,
-}
-
-type EventItem = (u64, Value);
-type EventReceiver = tokio::sync::broadcast::Receiver<EventItem>;
-
-#[derive(Default)]
-struct EventRing {
-    next_seq: u64,
-    events: VecDeque<(u64, Value)>,
-    latest_turn: Option<EventItem>,
-    replaced_history_at: u64,
-}
-
-#[derive(Default)]
-struct EventHub {
-    rings: HashMap<String, EventRing>,
-    senders: HashMap<String, tokio::sync::broadcast::Sender<EventItem>>,
-}
-
-impl EventHub {
-    fn publish(&mut self, session: &str, event: &Value) -> u64 {
-        let ring = self.rings.entry(session.to_owned()).or_default();
-        ring.next_seq += 1;
-        let seq = ring.next_seq;
-        let mut value = event.clone();
-        if let Value::Object(map) = &mut value {
-            map.insert("seq".to_owned(), json!(seq));
-            map.insert("session".to_owned(), json!(session));
-        }
-        if value["type"] == "user" && value["n"].is_u64() {
-            ring.latest_turn = Some((seq, value.clone()));
-        } else if value["type"] == "history" {
-            // A rewind can reuse turn numbers. Only replay starts after the replacement.
-            ring.replaced_history_at = seq;
-            ring.latest_turn = None;
-        }
-        ring.events.push_back((seq, value.clone()));
-        while ring.events.len() > 1000 {
-            ring.events.pop_front();
-        }
-        if let Some(sender) = self.senders.get(session) {
-            let _ = sender.send((seq, value));
-        }
-        seq
-    }
-
-    fn history_cursor(&self, session: &str, next_turn: u64) -> u64 {
-        let Some(ring) = self.rings.get(session) else {
-            return 0;
-        };
-        ring.latest_turn
-            .iter()
-            .chain(&ring.events)
-            .filter(|(seq, value)| {
-                *seq > ring.replaced_history_at
-                    && value["type"] == "user"
-                    && value["n"].as_u64().is_some_and(|n| n >= next_turn)
-            })
-            .map(|(seq, _)| seq - 1)
-            .min()
-            .unwrap_or(ring.next_seq)
-    }
-
-    fn subscribe(
-        &mut self,
-        session: &str,
-        after: Option<u64>,
-    ) -> (u64, bool, Vec<EventItem>, EventReceiver) {
-        let sender = self
-            .senders
-            .entry(session.to_owned())
-            .or_insert_with(|| tokio::sync::broadcast::channel(512).0)
-            .clone();
-        let receiver = sender.subscribe();
-        let Some(ring) = self.rings.get(session) else {
-            return (0, after.is_some_and(|seq| seq > 0), Vec::new(), receiver);
-        };
-        let mut buffered = Vec::new();
-        let mut gap = false;
-        if let Some(after) = after {
-            let first = ring.events.front().map_or(ring.next_seq, |(seq, _)| *seq);
-            gap = after.saturating_add(1) < first || after > ring.next_seq;
-            if let Some((seq, _)) = &ring.latest_turn
-                && *seq > after
-                && *seq < first
-            {
-                buffered.extend(ring.latest_turn.iter().cloned());
-            }
-            buffered.extend(ring.events.iter().filter(|(seq, _)| *seq > after).cloned());
-        }
-        (ring.next_seq, gap, buffered, receiver)
-    }
-}
-
-fn publish_event(info: &ServerInfo, session: &str, event: Value) {
-    if let Ok(mut hub) = info.events.lock() {
-        hub.publish(session, &event);
-    }
 }
 
 struct ServerInfo {
@@ -1504,6 +1406,9 @@ async fn route(
             }
             ok(json!({"ok": stopped}))
         }
+        ("POST", ["api", "sessions", id, "message"]) => {
+            turns::submit_message(host, info, id, request).await
+        }
         ("POST", ["api", "sessions", id, "unqueue"]) => body_or_error!(request, |body| {
             let text = body["text"].as_str().unwrap_or("");
             let removed = match body["mode"].as_str() {
@@ -1563,74 +1468,7 @@ async fn route(
             })
         }
         ("GET", ["api", "sessions", id, "events"]) => {
-            let state = match ui_state(host, id).await {
-                Ok(state) => state,
-                Err(error) => return Some(not_found(error)),
-            };
-            let last = request
-                .headers
-                .get("last-event-id")
-                .and_then(|value| value.trim().parse::<u64>().ok())
-                .or_else(|| query_param(query, "after").and_then(|value| value.parse().ok()));
-            let (cursor, gap, buffered, mut receiver) = match info.events.lock() {
-                Ok(mut hub) => hub.subscribe(id, last),
-                Err(_) => {
-                    return Some(server_error("event hub unavailable"));
-                }
-            };
-            let headers = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nX-Accel-Buffering: no\r\n\r\n";
-            if stream.write_all(headers).await.is_err() {
-                return None;
-            }
-            let hello = json!({
-                "type": "hello",
-                "seq": cursor,
-                "resumed": last.is_some(),
-                "gap": gap,
-                "state": state,
-                "asset_ticket": issue_ticket(info, &format!("/api/sessions/{id}/")),
-                "asset_ticket_expires_in": TICKET_TTL_S,
-            });
-            let packet = format!("data: {}\n\n", hello);
-            if stream.write_all(packet.as_bytes()).await.is_err() {
-                return None;
-            }
-            for (seq, value) in buffered {
-                let packet = format!(
-                    "id: {seq}\ndata: {}\n\n",
-                    serde_json::to_string(&value).unwrap_or_default()
-                );
-                if stream.write_all(packet.as_bytes()).await.is_err() {
-                    return None;
-                }
-            }
-            let mut ping = tokio::time::interval(Duration::from_secs(15));
-            ping.tick().await;
-            loop {
-                tokio::select! {
-                    received = receiver.recv() => {
-                        match received {
-                            Ok((seq, value)) => {
-                                let packet = format!(
-                                    "id: {seq}\ndata: {}\n\n",
-                                    serde_json::to_string(&value).unwrap_or_default()
-                                );
-                                if stream.write_all(packet.as_bytes()).await.is_err() {
-                                    break;
-                                }
-                            }
-                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => break,
-                            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                        }
-                    }
-                    _ = ping.tick() => {
-                        if stream.write_all(b": ping\n\n").await.is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
-            return None;
+            return turns::stream_events(host, info, id, request, query, stream).await;
         }
         ("GET", ["api", "sessions", id, "changes"]) => match host.changes(id).await {
             Ok(changes) => ok(ui_changes_payload(changes)),
@@ -3262,227 +3100,12 @@ async fn route(
             if host.any_busy() {
                 conflict("Something is running here.")
             } else {
+                // The serving runtime may exit as soon as it observes shutdown.
+                write_all(stream, &ok(json!({"ok": true}))).await;
                 info.shutdown.store(true, Ordering::SeqCst);
                 info.shutdown_notify.notify_one();
-                ok(json!({"ok": true}))
-            }
-        }
-        ("POST", ["api", "sessions", id, "message"]) => {
-            let body = match json_body(request) {
-                Ok(body) => body,
-                Err(error) => return Some(bad(error)),
-            };
-            let text = body["text"].as_str().unwrap_or("").to_owned();
-            let mode = body["mode"].as_str().unwrap_or("steer");
-            if !matches!(mode, "steer" | "queue") {
-                return Some(bad("Message mode must be steer or queue."));
-            }
-            let mut images: Vec<String> = Vec::new();
-            if let Some(list) = body["images"].as_array() {
-                if list.len() > 8 {
-                    return Some(bad("at most 8 images can be attached to one message"));
-                }
-                for item in list {
-                    if let Some(data) = item["data"].as_str() {
-                        let name = item["name"].as_str().unwrap_or("image.png").to_lowercase();
-                        if data.starts_with("data:") {
-                            images.push(data.to_owned());
-                        } else {
-                            let mime = if name.ends_with(".jpg") || name.ends_with(".jpeg") {
-                                "image/jpeg"
-                            } else if name.ends_with(".gif") {
-                                "image/gif"
-                            } else if name.ends_with(".webp") {
-                                "image/webp"
-                            } else {
-                                "image/png"
-                            };
-                            images.push(format!("data:{mime};base64,{data}"));
-                        }
-                    } else if let Some(value) = item.as_str() {
-                        images.push(value.to_owned());
-                    }
-                }
-            }
-            if text.trim().is_empty() && images.is_empty() {
-                return Some(bad("message is empty"));
-            }
-            let image_count = images.len();
-            if host.is_busy(id) {
-                if images.is_empty() && !text.trim().is_empty() {
-                    let queued = host.enqueue_while_busy(id, &text, mode == "queue");
-                    if queued {
-                        publish_event(
-                            info,
-                            id,
-                            json!({"type":"queue_changed", "queued_messages":ui_queue(host,id)}),
-                        );
-                        ok(json!({"result": "queued"}))
-                    } else {
-                        bad("could not queue message")
-                    }
-                } else {
-                    conflict(
-                        "This session is busy; image messages wait until the current turn finishes.",
-                    )
-                }
-            } else {
-                if body["while_busy"] == true {
-                    return Some(conflict("The turn finished. Your draft has not been sent."));
-                }
-                let next_n = match host.session_extras(id).await {
-                    Ok(extras) => extras["next_turn"].as_u64().unwrap_or(0),
-                    Err(error) => return Some(not_found(error)),
-                };
-                spawn_ui_turn(
-                    host.clone(),
-                    Arc::clone(info),
-                    (*id).to_owned(),
-                    text,
-                    images,
-                    next_n,
-                    image_count,
-                );
-                ok(json!({"result": "started"}))
-            }
-        }
-        ("POST", ["api", "sessions", id, "messages"]) => {
-            let body = match json_body(request) {
-                Ok(body) => body,
-                Err(error) => {
-                    write_all(stream, &bad(error)).await;
-                    return None;
-                }
-            };
-            let text = body["text"].as_str().unwrap_or("").to_owned();
-            let mode = body["mode"].as_str().unwrap_or("steer");
-            if !matches!(mode, "steer" | "queue") {
-                write_all(stream, &bad("Message mode must be steer or queue.")).await;
                 return None;
             }
-            let images: Vec<String> = body["images"]
-                .as_array()
-                .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(|item| {
-                            item.as_str()
-                                .or_else(|| item["data"].as_str())
-                                .map(str::to_owned)
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            if host.is_busy(id) {
-                if images.is_empty() && !text.trim().is_empty() {
-                    if mode == "queue" {
-                        host.enqueue_pending(id, &text);
-                    } else {
-                        host.enqueue_message(id, &text);
-                    }
-                    publish_event(
-                        info,
-                        id,
-                        json!({"type": "queue", "queued": host.queued_messages(id)}),
-                    );
-                    write_all(
-                        stream,
-                        &reply(
-                            "202 Accepted",
-                            json!({"queued": true, "mode": mode, "text": text}),
-                        ),
-                    )
-                    .await;
-                } else if images.is_empty() {
-                    write_all(stream, &bad("message is empty")).await;
-                } else {
-                    write_all(
-                        stream,
-                        &conflict("This session is busy; image messages wait until the current turn finishes."),
-                    )
-                    .await;
-                }
-                return None;
-            }
-            let header = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n";
-            write_all(stream, header).await;
-            let (tx, mut rx) = tokio::sync::mpsc::channel::<GeneralEvent>(64);
-            let host_clone = host.clone();
-            let id_owned = (*id).to_owned();
-            let task = tokio::spawn(async move {
-                let mut next_text = text;
-                let mut next_images = images;
-                loop {
-                    let emitter_tx = tx.clone();
-                    let emitter = Arc::new(move |event: GeneralEvent| {
-                        crate::workbench::forward_event(&emitter_tx, event);
-                    });
-                    let result = host_clone
-                        .send_message_with_images(&id_owned, &next_text, next_images, emitter)
-                        .await;
-                    let cancelled = matches!(&result, Ok(turn) if turn.status == "cancelled");
-                    let next = if result.is_ok() && !cancelled {
-                        host_clone.take_pending(&id_owned)
-                    } else {
-                        None
-                    };
-                    if let Some(text) = next {
-                        next_text = text;
-                        next_images = Vec::new();
-                        continue;
-                    }
-                    return result;
-                }
-            });
-            let mut connected = true;
-            while let Some(event) = rx.recv().await {
-                if let Ok(mut value) = serde_json::to_value(&event) {
-                    let seq = info
-                        .events
-                        .lock()
-                        .map(|mut hub| hub.publish(id, &value))
-                        .unwrap_or(0);
-                    if let Value::Object(map) = &mut value {
-                        map.insert("seq".to_owned(), json!(seq));
-                        map.insert("session".to_owned(), json!(id));
-                    }
-                    let event_name = match &event {
-                        GeneralEvent::User { .. } => "user",
-                        GeneralEvent::StreamReset => "stream_reset",
-                        GeneralEvent::TextDelta { .. } => "text_delta",
-                        GeneralEvent::ReasoningDelta { .. } => "reasoning_delta",
-                        GeneralEvent::ToolStart { .. } => "tool_start",
-                        GeneralEvent::ToolOutput { .. } => "tool_output",
-                        GeneralEvent::ToolEnd { .. } => "tool_end",
-                        GeneralEvent::TurnDone { .. } => "turn_done",
-                        GeneralEvent::Error { .. } => "error",
-                    };
-                    let data = serde_json::to_string(&value).unwrap_or_default();
-                    let packet = format!("event: {event_name}\nid: {seq}\ndata: {data}\n\n");
-                    if connected {
-                        connected = matches!(
-                            tokio::time::timeout(
-                                Duration::from_secs(5),
-                                stream.write_all(packet.as_bytes())
-                            )
-                            .await,
-                            Ok(Ok(()))
-                        );
-                    }
-                }
-            }
-            let failure = match task.await {
-                Ok(Ok(_)) => None,
-                Ok(Err(error)) => Some(error),
-                Err(e) => Some(format!("Turn stopped: {e}")),
-            };
-            if let Some(error) = failure {
-                let data = json!({"type": "error", "message": error});
-                publish_event(info, id, data.clone());
-                let packet = format!("event: error\ndata: {data}\n\n");
-                write_all(stream, packet.as_bytes()).await;
-            }
-            return None;
         }
         _ => not_found("not found"),
     };
@@ -3787,36 +3410,6 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn history_cursor_replays_only_unpublished_turns_even_after_the_stream_buffer_wraps() {
-        let mut hub = EventHub::default();
-        hub.publish("session", &json!({"type":"user", "n":0}));
-        let done = hub.publish("session", &json!({"type":"turn_end"}));
-        let active = hub.publish("session", &json!({"type":"user", "n":1}));
-        let next = hub.publish("session", &json!({"type":"tool_start"}));
-        assert_eq!(hub.history_cursor("session", 1), done);
-        let (cursor, gap, replay, _) = hub.subscribe("session", Some(done));
-        assert_eq!(cursor, next);
-        assert!(!gap);
-        assert_eq!(
-            replay.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(),
-            [active, next]
-        );
-
-        for _ in 0..1000 {
-            hub.publish("session", &json!({"type":"tool_output", "delta":"line"}));
-        }
-        let (cursor, gap, replay, _) =
-            hub.subscribe("session", Some(hub.history_cursor("session", 1)));
-        assert!(gap);
-        assert_eq!(replay.first().unwrap().0, active);
-        assert_eq!(replay.last().unwrap().0, cursor);
-        assert_eq!(hub.history_cursor("session", 2), cursor);
-        let rewound = hub.publish("session", &json!({"type":"history"}));
-        hub.publish("session", &json!({"type":"user", "n":0}));
-        assert_eq!(hub.history_cursor("session", 0), rewound);
-    }
 
     #[test]
     fn registration_survives_restarts_and_late_shutdown_of_an_older_server() {

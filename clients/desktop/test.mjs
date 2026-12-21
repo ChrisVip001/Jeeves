@@ -55,7 +55,7 @@ for (const asset of assets) {
   assert.ok(fs.lstatSync(asset).isFile() && fs.statSync(asset).size, name + " missing or empty");
   if (tracked) assert.ok(tracked.has(name), name + " is untracked");
 }
-for (const folder of [root, web, path.join(root, "scripts"), path.join(root, "tests")]) {
+for (const folder of [root, web, path.join(root, "scripts"), path.join(root, "tests"), path.join(web, "tests")]) {
   for (const file of fs.readdirSync(folder).filter(name => /\.(?:m?js|cjs)$/.test(name))) {
     execFileSync(process.execPath, ["--check", path.join(folder, file)], { stdio: "inherit" });
   }

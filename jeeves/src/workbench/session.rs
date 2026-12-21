@@ -420,7 +420,7 @@ impl GeneralHost {
         let Ok(busy) = self.inner.busy.lock() else {
             return false;
         };
-        busy.contains(id)
+        busy.contains_key(id)
             && if next_turn {
                 self.enqueue_pending(id, text)
             } else {
@@ -439,7 +439,7 @@ impl GeneralHost {
         self.inner
             .busy
             .lock()
-            .map(|busy| busy.contains(id))
+            .map(|busy| busy.contains_key(id))
             .unwrap_or(false)
     }
 
@@ -483,20 +483,14 @@ impl GeneralHost {
 
     /// Ask a running turn of *id* to stop. Returns true if a turn was busy.
     pub fn interrupt(&self, id: &str) -> bool {
-        if !self.is_busy(id) {
+        let Ok(busy) = self.inner.busy.lock() else {
             return false;
-        }
-        let map = self
-            .inner
-            .interrupts
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(interrupt) = map.get(id) {
-            interrupt.fire();
-            true
-        } else {
-            false
-        }
+        };
+        let Some(interrupt) = busy.get(id) else {
+            return false;
+        };
+        interrupt.fire();
+        true
     }
 
     pub async fn set_flag(
@@ -557,6 +551,11 @@ impl GeneralHost {
             self.read_session_snapshot(slot, self.is_busy(id), may_recover)
         })
         .await
+    }
+
+    pub(crate) async fn next_turn_number(&self, id: &str) -> Result<u64, String> {
+        self.read_session_slot(id, |slot, _| Ok(slot.stored.next_turn))
+            .await
     }
 
     pub(super) async fn read_session_slot<T>(

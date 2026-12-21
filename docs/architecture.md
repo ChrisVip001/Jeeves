@@ -14,20 +14,6 @@ Jeeves aims for a **thin harness**. Trace the path from user input to the next o
 
 With fixed inputs, compare actual requests, automatic model calls, repeated actions, lost receipts and cost per completed delivery. Identify which decision point disappeared or which fact now has a single owner. See the [review and implementation checks](planning/harness.md#thin-harness-review).
 
-## Follow one decision
-
-Run the [inventory example](../examples/minimal.rs) from the repository root. It uses a scripted model and an in-memory map. No account or network service is involved.
-
-```sh
-cargo run --locked -p jeeves-kernel --example minimal
-```
-
-1. The environment declares one action, `lookup`. The model requests `boxes` and `units` in a single reply.
-2. The kernel validates the entire group. The environment deliberately returns the two observations in reverse order.
-3. The kernel matches IDs and restores call order. The model multiplies 7 by 12 on its next decision. The example asserts and prints `84 units`.
-
-**One action can serve many calls per decision.** An environment can also declare no actions for conversation. The [kernel manifest](../engine/kernel/Cargo.toml) lists `serde_json` and optional `serde` as its only production dependencies.
-
 ## Find the right layer
 
 | To change… | Start here | Responsibility |
@@ -71,7 +57,7 @@ A command that exits with a test failure can still return a complete observation
 
 ### Request and execution
 
-1. [`GeneralHost`](../jeeves/src/workbench/turn.rs) claims the session, checks for interrupted work, resolves the connection and locks the canonical workspace. It can restore a saved `AgentState` or begin a new conversation.
+1. [`GeneralHost`](../jeeves/src/workbench/turn.rs) claims the session, checks for interrupted work, resolves the connection and locks the canonical workspace. It can restore a saved `AgentState` or begin a new conversation. The [local service](../jeeves/src/service/turns.rs) reserves the session before confirming submission and streams events independently of the submitting connection. The web and desktop clients share this path.
 2. [Instructions](../jeeves/src/workbench/instructions.rs) combine the product contract and trusted project content in named, ordered sections. An extension can append a new section or replace one by name in place. The authority section describes the shell boundary. Skills appear by name with a short description and path so the model can read the full file on demand. Native sessions can also list global skills and MCP servers and invoke the CLI through `bash`.
 3. [`EventModel`](../jeeves/src/workbench/turn.rs) attaches images and builds a [request view](../engine/kernel/src/context.rs). Keep receipts intact while there is room. Under pressure shorten only earlier successful output with a log reference. Keep the latest group, errors, call pairs and native state. On a context rejection retry once if a smaller view exists. Existing model compaction can then summarize older history while retaining this turn's calls, receipts and new input.
 4. [Model adapters](../engine/models/src) handle Chat Completions including DeepSeek, OpenAI Responses and Anthropic Messages. They preserve provider replay fields such as DeepSeek's `reasoning_content`. The host streams text and reasoning events, retracts provisional output on a stream reset and [accounts for](../jeeves/src/workbench/usage.rs) retries, compaction, suggestions and missing usage.

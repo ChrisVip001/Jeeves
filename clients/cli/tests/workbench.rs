@@ -430,6 +430,53 @@ fn http_stream_prefix(
     out
 }
 
+fn web_turn(port: u16, id: &str, body: Value) -> Vec<Value> {
+    let session = format!("/api/sessions/{id}");
+    let (status, history) = http(port, "GET", &session, None);
+    assert_eq!(status, 200, "{history}");
+    let cursor = serde_json::from_str::<Value>(&history).unwrap()["event_after"]
+        .as_u64()
+        .expect("live session must return a replay cursor");
+    let (status, reply) = http(
+        port,
+        "POST",
+        &format!("{session}/message"),
+        Some(&body.to_string()),
+    );
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&reply).unwrap()["result"],
+        "started"
+    );
+    let stream = http_stream_prefix(
+        port,
+        &format!("{session}/events"),
+        &format!("Last-Event-ID: {cursor}\r\n"),
+        "\"type\":\"idle\"",
+        10000,
+    );
+    assert!(stream.contains("\"type\":\"idle\""), "{stream}");
+    let events: Vec<Value> = stream
+        .lines()
+        .filter_map(|line| serde_json::from_str(line.strip_prefix("data: ")?).ok())
+        .collect();
+    assert!(
+        events
+            .iter()
+            .any(|event| event["type"] == "turn_end" && event["status"] == "replied"),
+        "{stream}"
+    );
+    events
+}
+
+fn web_reply_text(events: &[Value]) -> String {
+    events
+        .iter()
+        .filter(|event| event["type"] == "text")
+        .filter_map(|event| event["delta"].as_str())
+        .collect()
+}
+
 #[test]
 fn general_headless_tools_sessions_and_web() {
     let model = FakeModel::start();
@@ -680,28 +727,19 @@ fn general_headless_tools_sessions_and_web() {
         http_with_token(port, "GET", "/api/tasks/release", None, Some(device)).0,
         403
     );
-    let (status, stream) = http(
-        port,
-        "POST",
-        &format!("/api/sessions/{web_session}/messages"),
-        Some(&json!({"text": "Say hi"}).to_string()),
-    );
-    assert_eq!(status, 200);
-    assert!(
-        stream.contains("\"type\":\"text_delta\"") && stream.contains("Hello world"),
-        "{stream}"
-    );
+    let stream = web_turn(port, &web_session, json!({"text": "Say hi"}));
+    assert_eq!(web_reply_text(&stream), "Hello world");
     let tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-    let (status, image_stream) = http(
+    let image_stream = web_turn(
         port,
-        "POST",
-        &format!("/api/sessions/{web_session}/messages"),
-        Some(&json!({"text": "Describe this image", "images": [tiny_png]}).to_string()),
+        &web_session,
+        json!({"text": "Describe this image", "images": [tiny_png]}),
     );
-    assert_eq!(status, 200);
+    assert_eq!(web_reply_text(&image_stream), "Hello world");
     assert!(
-        image_stream.contains("turn_done") && image_stream.contains("Hello world"),
-        "{image_stream}"
+        image_stream
+            .iter()
+            .any(|event| event["type"] == "user" && event["images"] == 1)
     );
     assert!(
         model.saw_image(),
@@ -1091,14 +1129,8 @@ fn general_headless_tools_sessions_and_web() {
         .as_str()
         .unwrap()
         .to_owned();
-    let (status, stream) = http(
-        port,
-        "POST",
-        &format!("/api/sessions/{rewind_id}/messages"),
-        Some(&json!({"text": "Say hi"}).to_string()),
-    );
-    assert_eq!(status, 200);
-    assert!(stream.contains("Hello world"), "{stream}");
+    let stream = web_turn(port, &rewind_id, json!({"text": "Say hi"}));
+    assert_eq!(web_reply_text(&stream), "Hello world");
     let (status, rewound) = http(
         port,
         "POST",
@@ -1139,13 +1171,7 @@ fn general_headless_tools_sessions_and_web() {
         .as_str()
         .unwrap()
         .to_owned();
-    let (status, _) = http(
-        port,
-        "POST",
-        &format!("/api/sessions/{ctx_id}/messages"),
-        Some(&json!({"text": "Say hi"}).to_string()),
-    );
-    assert_eq!(status, 200);
+    web_turn(port, &ctx_id, json!({"text": "Say hi"}));
     let events_path = format!("/api/sessions/{ctx_id}/events");
     let hello = http_stream_prefix(port, &events_path, "", "\"type\":\"hello\"", 4000);
     assert!(
@@ -1156,21 +1182,15 @@ fn general_headless_tools_sessions_and_web() {
         port,
         &events_path,
         "Last-Event-ID: 0\r\n",
-        "text_delta",
+        "\"type\":\"text\"",
         4000,
     );
     assert!(
-        replay.contains("id: ") && replay.contains("\"type\":\"text_delta\""),
+        replay.contains("id: ") && replay.contains("\"type\":\"text\""),
         "{replay}"
     );
     // A follow-up turn adds a user exchange to the kernel history for editing.
-    let (status, _) = http(
-        port,
-        "POST",
-        &format!("/api/sessions/{ctx_id}/messages"),
-        Some(&json!({"text": "Say hi"}).to_string()),
-    );
-    assert_eq!(status, 200);
+    web_turn(port, &ctx_id, json!({"text": "Say hi"}));
     let (status, ctx_json) = http(
         port,
         "GET",
@@ -1205,14 +1225,8 @@ fn general_headless_tools_sessions_and_web() {
         !compacted["summary"].as_str().unwrap_or("").is_empty(),
         "{compacted}"
     );
-    let (status, after_compact) = http(
-        port,
-        "POST",
-        &format!("/api/sessions/{ctx_id}/messages"),
-        Some(&json!({"text": "Say hi"}).to_string()),
-    );
-    assert_eq!(status, 200);
-    assert!(after_compact.contains("Hello world"), "{after_compact}");
+    let after_compact = web_turn(port, &ctx_id, json!({"text": "Say hi"}));
+    assert_eq!(web_reply_text(&after_compact), "Hello world");
     let (status, unqueued) = http(
         port,
         "POST",
@@ -1297,13 +1311,7 @@ fn general_headless_tools_sessions_and_web() {
         .as_str()
         .unwrap()
         .to_owned();
-    let (status, _) = http(
-        port,
-        "POST",
-        &format!("/api/sessions/{tool_id}/messages"),
-        Some(&json!({"text": "run tool"}).to_string()),
-    );
-    assert_eq!(status, 200);
+    web_turn(port, &tool_id, json!({"text": "run tool"}));
     let (status, tool_ctx) = http(
         port,
         "GET",
@@ -1370,13 +1378,7 @@ fn general_headless_tools_sessions_and_web() {
         Some(&json!({"key": "model", "value": "gpt-6.2-sol"}).to_string()),
     );
     assert_eq!(status, 200);
-    let (status, _) = http(
-        port,
-        "POST",
-        &format!("/api/sessions/{ctx_id}/messages"),
-        Some(&json!({"text": "Say hi"}).to_string()),
-    );
-    assert_eq!(status, 200);
+    web_turn(port, &ctx_id, json!({"text": "Say hi"}));
     let (status, info_json) = http(port, "GET", &format!("/api/sessions/{ctx_id}"), None);
     assert_eq!(status, 200);
     let info: Value = serde_json::from_str(&info_json).unwrap();
@@ -2078,14 +2080,8 @@ fn general_headless_tools_sessions_and_web() {
         .as_str()
         .unwrap()
         .to_owned();
-    let (status, gateway_reply) = http(
-        port,
-        "POST",
-        &format!("/api/sessions/{gateway_session}/messages"),
-        Some(&json!({"text": "Say hi"}).to_string()),
-    );
-    assert_eq!(status, 200);
-    assert!(gateway_reply.contains("Hello world"), "{gateway_reply}");
+    let gateway_reply = web_turn(port, &gateway_session, json!({"text": "Say hi"}));
+    assert_eq!(web_reply_text(&gateway_reply), "Hello world");
     let (status, _) = http(
         port,
         "DELETE",
@@ -2115,13 +2111,7 @@ fn general_headless_tools_sessions_and_web() {
         .as_str()
         .unwrap()
         .to_owned();
-    let (status, _) = http(
-        port,
-        "POST",
-        &format!("/api/sessions/{protect_id}/messages"),
-        Some(&json!({"text": "run tool"}).to_string()),
-    );
-    assert_eq!(status, 200);
+    web_turn(port, &protect_id, json!({"text": "run tool"}));
     assert_eq!(
         std::fs::read_to_string(protect.join("made.txt")).unwrap(),
         "tool-ok\n"
@@ -2176,13 +2166,7 @@ fn general_headless_tools_sessions_and_web() {
         .as_str()
         .unwrap()
         .to_owned();
-    let (status, _) = http(
-        port,
-        "POST",
-        &format!("/api/sessions/{merged_id}/messages"),
-        Some(&json!({"text": "append tool"}).to_string()),
-    );
-    assert_eq!(status, 200);
+    web_turn(port, &merged_id, json!({"text": "append tool"}));
     assert!(
         std::fs::read_to_string(merged_dir.join("merged.txt"))
             .unwrap()
@@ -2752,8 +2736,11 @@ fn general_headless_tools_sessions_and_web() {
         None,
     );
     assert_eq!(status, 200);
-    let _ = web.kill();
-    let _ = web.wait();
+    let (status, stopped) = http(port, "POST", "/api/shutdown", Some("{}"));
+    assert_eq!(status, 200, "{stopped}");
+    assert_eq!(serde_json::from_str::<Value>(&stopped).unwrap()["ok"], true);
+    assert!(web.wait().unwrap().success());
+    assert!(!home.join("general/web-server.json").exists());
 
     let (rc, stdout, _) = run(&home, &["logout", "openai"], None, Some(&project));
     assert_eq!(rc, 0);

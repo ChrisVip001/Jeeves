@@ -33,7 +33,7 @@ A historical build passed and delivered four of six repository tasks. Of 461 rep
 
 ## Four levels of evaluation
 
-- L1 runs `just check`, `just smoke-native` and `just rehearse` for protocol, boundaries, execution and recovery.
+- L1 runs `just check` and `just smoke-native` for protocol, boundaries, execution and recovery.
 - L2 uses loopback fixtures, fault injection, UI tests and replay to check actual model input.
 - L3 keeps six familiar public tasks for regression. Score scope, target tests and specified regressions independently. Delivery also requires a final answer. Include failed attempts in time, requests and tokens per success. Report cache, failures, first changes and rereads. Never select retries by outcome.
 - L4 uses new tasks withheld from tuning. Align protocol, inputs and grading to compare startup and resources with Pi, cost per success with FreeHand and complex repair performance. Sealed tasks and paid services require separate authorization.
@@ -51,7 +51,7 @@ Investigate regressions per task and keep failure traces. Reject duplicate effec
 | 3 | [Process execution](../../environments/digital/src/shell.rs) · [Dependency rules](../../scripts/layout.py) | Removed the alternate environment. Native instructions and the single `bash` interface remain unchanged. Rust including tests shrank by 1,159 lines in the previous iteration. Line count is descriptive only. Obsolete machine-local instructions were backed up and refreshed outside version control |
 | 4 | [Journal](../../jeeves/src/workbench/recovery.rs) | Covered durable writes, crashes, truncation, replacement and legacy records. Progress now appends while retaining support for previous sessions |
 | 5 | [Skill assembly](../../jeeves/src/workbench/instructions.rs) | Checked precedence, nested trust, symlinks, bounded descriptions, explicit reads and MCP correction |
-| 6 | [Browser tests](../../clients/desktop/tests/general-ui.cjs) · [Artifact checks](../../evals/capabilities/run.py) | Chromium exercised the local service, narrow layouts, queues, interruption, restore, checks, preview boundaries and isolation. Cross-domain artifacts used scripted decisions |
+| 6 | [Browser tests](../../clients/web/tests/general-ui.cjs) · [Artifact checks](../../evals/capabilities/run.py) | Chromium exercised the local service, narrow layouts, queues, interruption, restore, checks, preview boundaries and isolation. Cross-domain artifacts used scripted decisions |
 | 7 | [Execution boundary](../../jeeves/src/workbench/shell.rs) · [Security](../../SECURITY.md) | On macOS tested workspace writes, read-only logs, network denial and out-of-scope paths. Linux rejected unavailable isolation. Native remains the default |
 | 8 | [Evaluation](../evaluation.md) · [Steps](../../evals/cross-agent/studies/harness-v1/steps.csv) | CI runs `just check-harness`. One paid attempt per task, usage reported for all 72 forwarded requests. No new held-out trials, other models or competitors |
 
@@ -103,7 +103,7 @@ Run `just check`, `just smoke-native`, `just check-harness` and `just check-ui`.
 
 ### From locating code to delivery
 
-[One live round](../evaluation.md) missed the goals of delivering more tasks or using fewer tokens per delivery. These checks cover four changes.
+[One live round](../evaluation-history.md) missed the goals of delivering more tasks or using fewer tokens per delivery. These checks cover four changes.
 
 1. **Location.** [Log previews](../../environments/digital/src/lib.rs) factor consecutive paths and keep the raw log. Across six fixed public repository searches, visible locations rose from 532 to 1,598. Complete lines rose only from 530 to 534. Middle line numbers cannot replace the source text.
 2. **Grouped calls.** The [kernel](../../engine/kernel/src/loop.rs) checks the group before dispatch and pairs each rejected call with its reason. The live model produced 11 multi-call replies. All 83 calls received ordered receipts, with pairing and native reasoning state intact across 69 follow-ups. The older build could also execute valid groups. One round cannot explain the change in grouping.
@@ -118,7 +118,7 @@ On Django 11087 and Sphinx the third request already contained all uniquely matc
 2. **Reduce receipt size.** Measure savings on short runs of repeated paths after counting the log reference. A reversible 20-line example fell from 1,409 to 735 bytes. Both versions showed the same 1,598 locations and 534 complete lines across the six fixed search results. No extra tool, system instruction or background model call was added.
 3. **Report execution facts.** Reuse Git discovery to report an explicit absence of a repository. Measure the process separately from login setup and hooks. The model chooses the commands, verification scope and when to answer. All six initial live requests had the directory fact. Exit code 128 fell from six occurrences to zero. No live request folded history. The three grouped outputs each exceeded 1,593 bytes before rendering. Character counts were not logged, so use of the short-list path is uncertain.
 
-In the [matched results](../evaluation.md), commands containing test terms on SymPy fell from eight to three, taking 37.89 seconds instead of 209.95. Both patches passed independent acceptance. Counting from the request that completed the source matches, Django 11087 and Sphinx used eight and twelve decisions without an edit. The local reserve check stopped the next request on each. Next, compare the first testable change from identical prefixes, then measure verification and response costs after an edit separately. Keep transport failures, absent edits, failed patches and accepted work without a reply separate.
+In the [matched results](../evaluation-history.md), commands containing test terms on SymPy fell from eight to three, taking 37.89 seconds instead of 209.95. Both patches passed independent acceptance. Counting from the request that completed the source matches, Django 11087 and Sphinx used eight and twelve decisions without an edit. The local reserve check stopped the next request on each. Next, compare the first testable change from identical prefixes, then measure verification and response costs after an edit separately. Keep transport failures, absent edits, failed patches and accepted work without a reply separate.
 
 ## Decision research and release criteria
 
@@ -140,6 +140,6 @@ Following the [ten-task and fixed-node study](../../evals/studies/decision-point
 
 ## How this supports one Jeeves product
 
-The [local workbench](../products.md) in item 6 now supports **Check later** for code and documents. The [follow-up tests](../../clients/desktop/tests/follow-ui.cjs) use temporary files and a local model fixture to check version matching, recovery after restart and review of a proposed replacement. Track those checks alongside items 2, 4 and 7. Keep ordinary coding requests on their existing path and continue measuring the first correct edit and final delivery separately.
+The [local workbench](../products.md) in item 6 now supports **Check later** for code and documents. The [follow-up tests](../../clients/web/tests/follow-ui.cjs) use temporary files and a local model fixture to check version matching, recovery after restart and review of a proposed replacement. Track those checks alongside items 2, 4 and 7. Keep ordinary coding requests on their existing path and continue measuring the first correct edit and final delivery separately.
 
 The [unified product plan](unified-agent.md) describes how one task uses the commitments module for scheduling, preference revisions and local delivery, then the handoff module for a simulated handoff. Track device receipts and confirmed stops separately. Hardware stays locked. Personal data, device actions and approval policy stay outside the kernel.

@@ -163,33 +163,22 @@ fn status(
 }
 
 impl GeneralHost {
-    fn claim_turn(&self, id: &str) -> Result<(BusyGuard, Arc<Interrupt>), String> {
-        let interrupt = {
-            let mut map = self
-                .inner
-                .interrupts
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            map.entry(id.to_owned())
-                .or_insert_with(|| Arc::new(Interrupt::default()))
-                .clone()
-        };
-        {
-            let mut busy = self
-                .inner
-                .busy
-                .lock()
-                .map_err(|_| "session lock poisoned")?;
-            if !busy.insert(id.to_owned()) {
-                return Err("This session is already running.".into());
-            }
-            interrupt.reset();
+    pub(crate) fn claim_turn(&self, id: &str) -> Result<BusyGuard, String> {
+        let mut busy = self
+            .inner
+            .busy
+            .lock()
+            .map_err(|_| "session lock poisoned")?;
+        if busy.contains_key(id) {
+            return Err("This session is already running.".into());
         }
-        let owner = BusyGuard {
+        let interrupt = Arc::new(Interrupt::default());
+        busy.insert(id.to_owned(), interrupt.clone());
+        Ok(BusyGuard {
             host: self.clone(),
             id: id.to_owned(),
-        };
-        Ok((owner, interrupt))
+            interrupt,
+        })
     }
 
     pub async fn send_message(
@@ -222,6 +211,20 @@ impl GeneralHost {
         images: Vec<String>,
         emit: Arc<dyn Fn(GeneralEvent) + Send + Sync>,
     ) -> Result<(GeneralTurn, Option<String>), String> {
+        let claim = self.claim_turn(id)?;
+        self.send_claimed_message_report(&claim, text, images, emit)
+            .await
+    }
+
+    async fn send_claimed_message_report(
+        &self,
+        claim: &BusyGuard,
+        text: &str,
+        images: Vec<String>,
+        emit: Arc<dyn Fn(GeneralEvent) + Send + Sync>,
+    ) -> Result<(GeneralTurn, Option<String>), String> {
+        let id = claim.id.as_str();
+        let interrupt = &claim.interrupt;
         let text = text.trim();
         let images = normalize_images(images)?;
         if text.is_empty() && images.is_empty() {
@@ -229,7 +232,6 @@ impl GeneralHost {
         }
         let events = EventSink::new(emit.clone());
         let slot = self.slot(id).await?;
-        let (_busy_guard, interrupt) = self.claim_turn(id)?;
         let turn_started = std::time::Instant::now();
         let mut guard = slot.lock().await;
         let _writer = guard.begin_update()?;
@@ -363,7 +365,7 @@ impl GeneralHost {
                 guard.stored.prompt_images = images.clone();
                 Agent::new(model, environment, &prompt)
             };
-            let mut result = drive(&mut agent, &interrupt).await;
+            let mut result = drive(&mut agent, interrupt).await;
             if is_follow_up
                 && !summary_attempted
                 && !interrupt.fired()
@@ -393,7 +395,7 @@ impl GeneralHost {
                     // Current attachments are on the retained user exchange.
                     // The initial prompt and its images were summarized.
                     model.images.clear();
-                    result = drive(&mut agent, &interrupt).await;
+                    result = drive(&mut agent, interrupt).await;
                 }
             }
             let answer = agent.answer().map(str::to_owned);
@@ -506,6 +508,21 @@ impl GeneralHost {
     }
 }
 
+impl BusyGuard {
+    pub(crate) async fn send_message(
+        &self,
+        text: &str,
+        images: Vec<String>,
+        emit: Arc<dyn Fn(GeneralEvent) + Send + Sync>,
+    ) -> Result<GeneralTurn, String> {
+        let (turn, error) = self
+            .host
+            .send_claimed_message_report(self, text, images, emit)
+            .await?;
+        error.map_or(Ok(turn), Err)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::GeneralHost;
@@ -517,7 +534,8 @@ mod tests {
         let id = "session";
         assert!(!host.enqueue_while_busy(id, "early", false));
 
-        let (turn, _) = host.claim_turn(id).unwrap();
+        let turn = host.claim_turn(id).unwrap();
+        assert!(host.claim_turn(id).is_err());
         assert!(host.enqueue_while_busy(id, "same", false));
         assert!(host.enqueue_while_busy(id, "same", true));
         assert_eq!(host.steering_messages(id), ["same"]);

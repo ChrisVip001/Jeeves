@@ -961,6 +961,22 @@ def _http(url: str, method: str = "GET", headers: dict | None = None, body: dict
         return {"status": 0, "body": f"{type(exc).__name__}: {exc}", "headers": {}}
 
 
+def _jeeves_turn_end(session_url: str, auth: dict, timeout: float = 200) -> dict:
+    request = urllib.request.Request(
+        session_url + "/events", headers={**auth, "Last-Event-ID": "0"}
+    )
+    deadline = time.monotonic() + timeout
+    with urllib.request.urlopen(request, timeout=min(timeout, 30)) as response:
+        for line in response:
+            if time.monotonic() > deadline:
+                break
+            if line.startswith(b"data: "):
+                event = json.loads(line[6:])
+                if event.get("type") == "turn_end":
+                    return event
+    raise TimeoutError("No turn completion event from Jeeves")
+
+
 def _terminate(proc: subprocess.Popen):
     try:
         proc.terminate()
@@ -996,7 +1012,6 @@ def task_web(product: str, home: Path) -> None:
               "with only WEB-OK.")
     try:
         info = _wait_json_line(proc, timeout=20)
-        details["startup_json"] = info
         checks["startup_json_url"] = bool(info.get("url"))
         if not info.get("url"):
             details["early_stderr"] = proc.stderr.read()[:500] if proc.poll() is not None else ""
@@ -1025,19 +1040,22 @@ def task_web(product: str, home: Path) -> None:
             except Exception:
                 pass
             checks["session_id_present"] = bool(sid)
-            details["session_id"] = sid
             if sid:
-                # POST messages -> SSE stream until the turn closes
-                t0 = time.monotonic()
-                msg = _http(f"{base}/api/sessions/{sid}/messages", method="POST", headers={**auth, **origin},
-                            body={"text": prompt}, timeout=200)
-                wall_turn = time.monotonic() - t0
-                details["sse_status"] = msg["status"]
-                details["sse_bytes"] = len(msg["body"])
-                checks["message_stream_200"] = msg["status"] == 200
-                checks["message_stream_has_answer"] = "WEB-OK" in msg["body"]
-                file_ok = read_text(ws / "web_ok.txt").strip() == "WEB-OK"
-                checks["file_created"] = file_ok
+                session_url = f"{base}/api/sessions/{sid}"
+                turn_started = time.monotonic()
+                sent = _http(session_url + "/message", method="POST", headers={**auth, **origin},
+                             body={"text": prompt})
+                checks["message_post_ok"] = sent["status"] == 200 and json.loads(sent["body"]).get("result") == "started"
+                end = _jeeves_turn_end(session_url, auth) if checks["message_post_ok"] else None
+                wall_turn = time.monotonic() - turn_started
+                if end is not None:
+                    details["turn_status"] = end.get("status")
+                    checks["turn_completed"] = end.get("status") == "replied"
+                    saved = _http(session_url, headers=auth)
+                    transcript = json.loads(saved["body"]).get("transcript", []) if saved["status"] == 200 else []
+                    answer = next((item["text"] for item in reversed(transcript) if item.get("kind") == "assistant"), "")
+                    checks["history_has_answer"] = answer.strip() == "WEB-OK"
+                checks["file_created"] = read_text(ws / "web_ok.txt").strip() == "WEB-OK"
                 details["wall_turn_s"] = round(wall_turn, 2)
                 metrics["wall_turn_s"] = round(wall_turn, 2)
         else:

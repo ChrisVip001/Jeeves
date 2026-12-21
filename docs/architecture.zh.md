@@ -14,20 +14,6 @@ Jeeves 的目标是**薄 Harness**。从用户输入到模型看到下一条回�
 
 评审时用相同输入对比实际请求、自动插入的模型调用、重复执行、回执丢失和每次完整交付成本。核对改动是否删掉了一个决策点，或让一份事实只由一个地方维护。详见[复审与实施验收](planning/harness.zh.md#薄-harness-复审)。
 
-## 跟着一次决策读源码
-
-在仓库根目录运行[库存示例](../examples/minimal.rs)。示例使用脚本模型和内存中的数据，无需账号和远程服务。
-
-```sh
-cargo run --locked -p jeeves-kernel --example minimal
-```
-
-1. 环境只声明 `lookup` 一个动作。模型在同一条回复里分别查询 `boxes` 和 `units`。
-2. 内核先检查整组调用。环境收到请求后，故意倒序返回两个结果。
-3. 内核按调用 ID 匹配结果并恢复原顺序。模型在下一次决策时计算 7 × 12。示例验证结果并打印 `84 units`。
-
-**一次决策可以多次调用同一个动作。** 纯对话环境也可以不提供动作。[内核清单](../engine/kernel/Cargo.toml)中的生产依赖只有 `serde_json` 和可选的 `serde`。
-
 ## 按改动目标找代码
 
 | 想改什么 | 从哪里开始 | 这层负责什么 |
@@ -71,7 +57,7 @@ cargo run --locked -p jeeves-kernel --example minimal
 
 ### 请求和命令执行
 
-1. [`GeneralHost`](../jeeves/src/workbench/turn.rs) 锁定会话，检查上次工作是否中断，解析模型连接，再按规范化路径锁定工作区。它可以恢复已保存的 `AgentState`，也可以开始新会话。
+1. [`GeneralHost`](../jeeves/src/workbench/turn.rs) 锁定会话，检查上次工作是否中断，解析模型连接，再按规范化路径锁定工作区。它可以恢复已保存的 `AgentState`，也可以开始新会话。[本机服务](../jeeves/src/service/turns.rs)先占用会话，再确认请求已接受，并通过独立的事件流发送进展。网页和桌面端共用这条路径。
 2. [指令装配](../jeeves/src/workbench/instructions.rs)将产品约定和受信任的项目内容组装成有名称、顺序固定的区段。扩展可以追加区段，或按名称原位替换。权限区段说明会话的 Shell 边界。技能按名称列出简短描述和文件位置，正文按需读取。原生模式还可列出全局技能与 MCP 服务，通过 `bash` 调用 CLI。
 3. [`EventModel`](../jeeves/src/workbench/turn.rs) 附加图片并通过[上下文视图](../engine/kernel/src/context.rs)组装请求。窗口充足时保留原始回执。有压力时只缩短较早且能从日志找回的成功输出，保留最近一组、错误、配对与模型状态。若厂商拒绝超长请求且仍能缩短，先用较小视图重试一次。需要模型摘要时沿用已有的历史压缩，保留本轮调用、回执与新增输入。
 4. [模型适配层](../engine/models/src)处理包括 DeepSeek 在内的 Chat Completions、OpenAI Responses 和 Anthropic Messages，保留 DeepSeek 的 `reasoning_content` 等协议回放字段。宿主流式发送文本和推理事件，在重置时撤回临时输出，并[分类记录](../jeeves/src/workbench/usage.rs)重试、压缩、后续建议的消耗以及用量缺失的请求。

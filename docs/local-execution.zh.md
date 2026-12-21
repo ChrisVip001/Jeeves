@@ -16,8 +16,6 @@
 3. 试着发送「请新建 `hello.txt`，写入 `Hello, Jeeves`，然后重新读取文件并告诉我内容」。这一步会请求所选模型，可能产生费用。
 4. 展开执行记录，查看「改动」，再自行打开文件确认内容。想放弃本次改动时，先预览「撤销」清单并核对路径。
 
-只想体验内核时，在仓库根目录运行 `cargo run --locked -p jeeves-kernel --example minimal`。示例使用脚本模型，根据内存中的库存算出 **84 件**，无需模型账号，也不会让模型编辑文件。
-
 ### 构建命令行工具并打开浏览器
 
 准备好 macOS 或 Linux、Rust 1.100 及以上版本、Cargo、Bash 和 Git。在仓库根目录运行以下命令。首次构建可能需要下载依赖。这里对 `PATH` 的修改仅在当前终端生效。
@@ -243,7 +241,7 @@ jeeves verify ID 'cargo test --locked'
 | 功能 | 相关接口和行为 |
 | --- | --- |
 | 会话 | `POST /api/sessions` 可指定 `cwd` 或 `workspace: true`。`shell` 可为 `native`（默认）或 `isolated`。原生模式还可传入项目 `cwd` 和 `worktree: {branch, base}`，在 `$JEEVES_HOME/worktrees/` 下创建链接工作树。 |
-| 事件流 | `GET /api/sessions/<id>/events` 发送含初始状态的 `hello` 和实时 SSE 事件。`Last-Event-ID` 用于请求重放缓冲事件。通过 `queue_changed.queued_messages` 读取待发送消息。向 `unqueue` 同时提交 `text` 与 `mode`，区分本轮补充 `steer` 和下一轮请求 `queue`。 |
+| 发送与事件流 | `POST /api/sessions/<id>/message` 接收 `text`、可选的 `images` 和 `mode`（`steer` 或 `queue`）。`started` 表示服务已占用本轮。`GET /api/sessions/<id>/events` 返回 `hello`、实时输出和 `turn_end`。用 `Last-Event-ID` 或会话快照的 `event_after`（作为 `?after=…`）接续。通过 `queue_changed.queued_messages` 读取队列，向 `unqueue` 提交 `text` 和 `mode` 撤回消息。 |
 | 上下文和审查 | 在 `/api/sessions/<id>/` 下使用 `context`（`?raw=1` 和 `replace_state` 处理原始状态）、`changes`、`rewind-preview`、`rewind`、`undo`、`put-back`、`revert-files`、`branch` 和 `fork`。 |
 | 检查 | 先读取 `GET /api/sessions/<id>/changes` 返回的 `revision`，再向同会话的 `verify` 发送 `POST` 和 `{"revision":"…","command":"…"}`。缺少快照、版本不符或存在未核实影响时拒绝执行。 |
 | 文件和终端 | `GET /api/workbench/files?session=ID&path=DIR` 最多列出 2,000 项。会话接口包括 `csv`、`file-preview` 和 `terminal/history`。`/api/workbench/terminal` 管理交互式终端。 |
@@ -255,7 +253,6 @@ jeeves verify ID 'cargo test --locked'
 
 | 在仓库根目录运行 | 检查范围 |
 | --- | --- |
-| `just rehearse` | 脚本模型驱动的内核示例。 |
 | `just check` | 工作区测试、格式、Clippy、架构、链接和桌面静态检查。 |
 | `just smoke-native` | 本机 Shell 输出预览、超时、取消、凭据过滤和日志故障。 |
 | `just check-harness` | 检查上下文、回放、五类文件交付、技能、MCP 和记忆，使用本机模拟服务。 |

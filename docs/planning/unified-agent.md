@@ -9,8 +9,8 @@ Start with the [workbench guide](../products.md). This table scopes the current 
 | Capability | Local scope | Regression coverage |
 |---|---|---|
 | Links and catch-up | One goal, an optional originating conversation and one optional file per follow-up. Compare content digests. A stopped service resumes with the version available at restart | [Eight paths each for two file types](../../jeeves/src/followups/tests.rs) |
-| Conversational setup | Common English and Chinese time expressions and `/follow` open a review form. A change can trigger one early check. Opt into isolated verification on macOS and one model request with no tools. Review a single-file candidate | [Workbench regression](../../clients/desktop/tests/follow-ui.cjs) |
-| Recurring work | Weekly reminders and comparisons. Pin a skill or follow updates within the approved scope. Edit or forget preferences and mute suggestions about simultaneous duplicates | [Domain tests](../../jeeves/tests/work.rs) · [Two clients](../../clients/desktop/tests/weekly.cjs) |
+| Conversational setup | Common English and Chinese time expressions and `/follow` open a review form. A change can trigger one early check. Opt into isolated verification on macOS and one model request with no tools. Review a single-file candidate | [Workbench regression](../../clients/web/tests/follow-ui.cjs) |
+| Recurring work | Weekly reminders and comparisons. Pin a skill or follow updates within the approved scope. Edit or forget preferences and mute suggestions about simultaneous duplicates | [Domain tests](../../jeeves/tests/work.rs) · [Two clients](../../clients/web/tests/weekly.cjs) |
 | Simulation | After a one-time file check, bind one parcel and destination. Recheck the approved file after verified arrival. Hardware remains locked | [Handoff and recovery](../../environments/physical/src/device/simulation/tests.rs) |
 
 This version has no always-on cloud worker, cross-account sync, open-ended source discovery or automatic multi-file repair. Automatic builds, calendar integration and verification of package contents in the release example are future goals.

@@ -46,7 +46,7 @@ use session::SessionSlot;
 pub use session_meta::{SessionMeta, SessionStore, ShellMode, WorktreeMeta};
 pub use shell::shell_environment;
 use snapshot::{Snapshots, Writer};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -240,9 +240,6 @@ impl Interrupt {
     pub(crate) fn fired(&self) -> bool {
         self.flag.load(Ordering::SeqCst)
     }
-    fn reset(&self) {
-        self.flag.store(false, Ordering::SeqCst);
-    }
     fn fire(&self) {
         self.flag.store(true, Ordering::SeqCst);
         self.notify.notify_waiters();
@@ -259,9 +256,10 @@ impl Interrupt {
     }
 }
 
-struct BusyGuard {
+pub(crate) struct BusyGuard {
     host: GeneralHost,
     id: String,
+    interrupt: Arc<Interrupt>,
 }
 
 impl Drop for BusyGuard {
@@ -281,8 +279,7 @@ struct HostInner {
     sessions: AsyncMutex<HashMap<String, Arc<AsyncMutex<SessionSlot>>>>,
     queues: Mutex<HashMap<String, Arc<Mutex<Vec<String>>>>>,
     pending_queues: Mutex<HashMap<String, Arc<Mutex<Vec<String>>>>>,
-    interrupts: Mutex<HashMap<String, Arc<Interrupt>>>,
-    busy: Mutex<HashSet<String>>,
+    busy: Mutex<HashMap<String, Arc<Interrupt>>>,
 }
 
 #[derive(Clone)]
@@ -320,8 +317,7 @@ impl GeneralHost {
                 sessions: AsyncMutex::new(HashMap::new()),
                 queues: Mutex::new(HashMap::new()),
                 pending_queues: Mutex::new(HashMap::new()),
-                interrupts: Mutex::new(HashMap::new()),
-                busy: Mutex::new(HashSet::new()),
+                busy: Mutex::new(HashMap::new()),
             }),
         })
     }
