@@ -98,6 +98,15 @@ impl TurnStatus {
 }
 
 impl Meter {
+    #[cfg(test)]
+    pub(super) fn evaluation(&self, elapsed: std::time::Duration) -> Value {
+        let mut totals = Totals::default();
+        for event in self.0.lock().unwrap().iter().copied() {
+            totals.apply(event);
+        }
+        json!({"totals": totals, "elapsed_ms": elapsed.as_millis()})
+    }
+
     pub(super) fn attach(&self, client: Client) -> Client {
         let events = self.0.clone();
         client.with_request_observer(move |event| {

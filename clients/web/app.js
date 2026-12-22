@@ -6346,6 +6346,29 @@ $("menu").append(icon("menu"));
 $("more").append(icon("moreVertical"));
 $("find-conversation").append(icon("search"));
 $("attach").append(icon("plus"));
+if (desktop?.platform === "darwin") {
+  const control = $("desktop-control");
+  control.hidden = false;
+  control.prepend(icon("monitor"));
+  control.addEventListener("click", async () => {
+    control.disabled = true;
+    try {
+      // A global shortcut can arrive before the last chat and its
+      // connection are restored. Do not create a session for that gap.
+      await initialSession;
+      if (view.state?.busy || view.state?.decision || view.sending) {
+        notice("Finish the current turn before starting desktop control.");
+        return;
+      }
+      if (needsConnection()) { connect(); return; }
+      const model = modelNow();
+      if (!model) { connect(); return; }
+      if (!await ensureSession()) return;
+      await api(at("desktop"), { model });
+    } catch (error) { notice(error.message); }
+    finally { control.disabled = false; }
+  });
+}
 $("new").prepend(icon("plus"));
 $("add-project").append(icon("plus"));
 $("new-conversation").append(icon("plus"));
@@ -6852,7 +6875,8 @@ if (desktop && desktop.onCommand) {                   // the application menu's 
           && !document.querySelector("dialog.stacked[open]")) dialog.focus();
       return;
     }
-    if (name === "new") clearSession();
+    if (name === "desktop-control" && desktop.platform === "darwin") $("desktop-control").click();
+    else if (name === "new") clearSession();
     else if (name === "settings") openSettings();
     else if (name === "find") commandPalette();
     else if (name === "findtext") openFind();
@@ -6883,7 +6907,7 @@ window.addEventListener("hashchange", () => {
   else if (!id && view.session) clearSession();
 });
 
-(async function start() {
+const initialSession = (async function start() {
   const initialLoad = sessionLoad;
   const wanted = location.hash.slice(1) || recall("jeeves.lastSession", "");             // read now: a first message sent meanwhile sets the hash too
   try {
@@ -6896,8 +6920,9 @@ window.addEventListener("hashchange", () => {
       // Navigation may still be loading; startup must not cancel the person's selection.
     } else if (wanted) await openSession(wanted).catch(missing); else clearSession(true);
     // The overview makes the controls usable; a slow settings response must not reset them afterwards.
-    const initialNotify = (await api(withCwd("/api/settings")).catch(() => ({ values: {} }))).values.notify;
-    if (view.notify === undefined) view.notify = initialNotify;
+    api(withCwd("/api/settings")).then(({ values }) => {
+      if (view.notify === undefined) view.notify = values.notify;
+    }).catch(() => {});
   } catch (err) {
     notice(err.message);
   }

@@ -1,4 +1,5 @@
 //! Process and output primitives shared by the host shell and its hooks.
+pub mod desktop;
 mod shell;
 pub use shell::run_piped;
 

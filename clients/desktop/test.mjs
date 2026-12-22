@@ -33,6 +33,11 @@ for (const file of ["scripts/bundle-cli.sh", "scripts/dev-app.js", "scripts/rele
 }
 assert.match(pkg.scripts.smoke, /JEEVES_DESKTOP_SMOKE=1/);
 assert.equal(pkg.build.mac.entitlements, "build/entitlements.mac.plist");
+assert.ok(pkg.build.mac.extraResources.some(({ from, to }) =>
+  from === "../../target/release/JeevesControl.app" && to === "bin/JeevesControl.app"));
+for (const file of ["scripts/build-control.sh", "native/Info.plist", "native/Control.entitlements"]) {
+  assert.ok(fs.existsSync(path.join(root, file)), file + " missing");
+}
 assert.ok(pkg.dependencies && pkg.dependencies["electron-updater"]);
 const web = path.join(root, "..", "web");
 // The Rust embedding table is the asset list. A loose working-tree file

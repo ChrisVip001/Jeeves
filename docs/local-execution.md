@@ -16,6 +16,8 @@ Use the desktop app or a browser to review changes alongside the conversation. C
 3. Ask Jeeves to “Create a file named `hello.txt` containing `Hello, Jeeves`. Read it back and report the contents.” This uses the selected provider and may incur charges.
 4. Expand the command details and inspect **Changes**. Open the file independently to confirm what was written. If you want to discard the edit, preview **Undo** and check the paths first.
 
+On a Mac, use a ChatGPT login or Responses connection with GPT-6.1 Terra access. The bar uses Terra independently of your chat model and preserves your draft. Select [Work on my computer](desktop-control.md) at the bottom of the sidebar or press **⌘⇧Space**. Type or select the microphone in the top bar. Approve the first request for this session. You can ask where to make a change, then ask Jeeves to do it. To work in another app, choose **后台操作** and verify the target before approving, wait for the binding and use **−** to collapse the bar. Interact with the target or press Esc to take over.
+
 ### Build the CLI and open the browser
 
 Use macOS or Linux with Rust 1.100 or newer, Cargo, Bash and Git. The first build may download dependencies. Run these commands at the repository root. The `PATH` change lasts for this shell.
@@ -47,19 +49,17 @@ npm --prefix clients/desktop ci
 npm --prefix clients/desktop run app
 ```
 
-`run app` builds the release CLI and opens Electron from source. Quit the existing desktop instance before testing another build. The app uses a single-instance lock and can reuse a local service that is already running.
+On macOS, `run app` and `run app:mac` update the same Dock app with one Apple Development certificate. The first build honors the path in `output/desktop-dev-app.path` and otherwise uses `output/desktop-dev/Jeeves.app`. The first successful install saves the path and public certificate fingerprint in `output/desktop-dev-app.json`. Keep that file and the bundle. Existing session and workspace settings stay in place.
 
-To build a macOS directory bundle locally without publishing, run these from the repository root.
+If Keychain has multiple development identities, run `security find-identity -v -p codesigning`. For the first install, copy the 40-character fingerprint from one Apple Development line. Omit the variable if there is only one identity.
 
 ```sh
-npm --prefix clients/desktop run bundle:cli
-(
-  cd clients/desktop
-  CSC_IDENTITY_AUTO_DISCOVERY=false npm exec --offline -- electron-builder --mac --dir --publish never
-)
+JEEVES_MAC_IDENTITY="<development certificate fingerprint>" npm --prefix clients/desktop run app:mac
 ```
 
-Look under `clients/desktop/dist/mac*/Jeeves.app`. The builder may need to download Electron or packaging tools on the first run. A local directory build does not establish Developer ID signing, notarization or support for in-place updates. The [desktop manifest](../clients/desktop/package.json) also defines Linux packaging targets. [CI](../.github/workflows/ci.yml) runs workspace checks on macOS and Linux and the desktop bundle check on macOS.
+For later updates, finish active work, close terminals and the desktop control panel, then run `npm --prefix clients/desktop run app:mac`. The script signs and verifies the app, bundled service and capture helper in a temporary directory. It checks that old and new identities match in both directions before swapping in the update. An unavailable identity, changed target or failed signature check leaves the installed app intact. When migrating from ad hoc signing, grant access again and [verify screen recording](desktop-control.md#build-and-verify).
+
+On Linux, `run app` launches Electron from source. To test the source shell explicitly on a Mac, use `npm --prefix clients/desktop run app:source`. For a standalone packaging check, use `npm --prefix clients/desktop run check:mac`. [CI](../.github/workflows/ci.yml) also builds a temporary `Jeeves Validation.app` with the identifier `com.jeeves.validation` and removes it after checking. Development signing is local and includes no publishing or notarization.
 
 After an upgrade the app reuses the Jeeves window and preference directory. If a previous local service is still running, let active tasks finish and select **File → Restart Local Service**. The default build includes [follow-ups](products.md).
 

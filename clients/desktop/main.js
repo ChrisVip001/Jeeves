@@ -7,6 +7,7 @@ const {
   Menu,
   clipboard,
   dialog,
+  globalShortcut,
   ipcMain,
   nativeImage,
   nativeTheme,
@@ -253,6 +254,21 @@ const tell = (name, value) => {
   if (win && !win.isDestroyed()) win.webContents.send("command", name, value);
 };
 
+// Summon the local bar without bringing Jeeves in front of the target app.
+// The shortcut cannot approve a share or provide a desktop instruction.
+let desktopKey = "";
+function setDesktopKey(binding) {
+  if (process.platform !== "darwin" || SMOKE) return true;
+  const next = (binding || "").replace("Mod", "Command");
+  if (next === desktopKey) return true;
+  if (desktopKey) globalShortcut.unregister(desktopKey);
+  desktopKey = "";
+  if (!next) return true;
+  if (!globalShortcut.register(next, () => tell("desktop-control"))) return false;
+  desktopKey = next;
+  return true;
+}
+
 async function pickFolder() {
   const picked = await dialog.showOpenDialog(win, {
     properties: ["openDirectory", "createDirectory"],
@@ -492,6 +508,7 @@ ipcMain.handle("save-as", async (event, name) => {
 ipcMain.handle("set-shortcuts", (event, keys) => {
   if (!trusted(event) || !keys || typeof keys !== "object") throw new Error("Invalid shortcut request");
   const allowed = new Set(["new", "settings", "sidebar", "files", "diff", "git", "terminal", "skills", "mcp"]);
+  if (process.platform === "darwin") allowed.add("desktopControl");
   const values = Object.values(keys);
   if (
     new Set(values).size !== values.length ||
@@ -499,14 +516,16 @@ ipcMain.handle("set-shortcuts", (event, keys) => {
       ([key, value]) =>
         !allowed.has(key) ||
         typeof value !== "string" ||
-        !/^(?:Mod\+)?(?:Alt\+)?(?:Shift\+)?[A-Z0-9,./;`=-]$/.test(value),
+        (key === "desktopControl"
+          ? !/^Mod\+(?:Alt\+(?:Shift\+)?|Shift\+)(?:[A-Z0-9]|Space)$/.test(value)
+          : !/^(?:Mod\+)?(?:Alt\+)?(?:Shift\+)?[A-Z0-9,./;`=-]$/.test(value)),
     )
   ) {
     throw new Error("Invalid or conflicting shortcut");
   }
   rememberState({ shortcuts: keys });
   buildMenu();
-  return true;
+  return setDesktopKey(keys.desktopControl);
 });
 
 function createWindow(url) {
@@ -543,6 +562,7 @@ function createWindow(url) {
     if (win) win.flashFrame(false);
   });
   win.on("closed", () => {
+    setDesktopKey("");
     win = null;
     notices.close();
   });
@@ -553,13 +573,16 @@ function createWindow(url) {
           "(() => ({ title: document.title, page: Boolean(document.getElementById('log') && document.getElementById('composer')), " +
             "actions: typeof rewind === 'function' && typeof branch === 'function' && typeof showContext === 'function', " +
             "bridge: typeof window.jeevesDesktop?.pickFolder, ready: typeof window.jeevesDesktop === 'object', " +
+            "desktopControl: document.getElementById('desktop-control')?.hidden === (window.jeevesDesktop?.platform !== 'darwin'), " +
             "signedIn: !location.search.includes('token=') }))()",
         );
         const shortcuts = readState().shortcuts;
-        report.shortcuts = ["new", "settings", "files", "git", "terminal"].every(key => shortcuts?.[key]);
+        report.shortcuts = ["new", "settings", "files", "git", "terminal"].every(key => shortcuts?.[key]) &&
+          (process.platform !== "darwin" || shortcuts.desktopControl === "Mod+Shift+Space");
         const capabilities = await callService("/api/follow-ups");
         report.follow = capabilities.enabled && capabilities.device_enabled && capabilities.items.length === 0;
-        const ready = report.follow && report.shortcuts && report.page && report.actions && report.ready && report.signedIn;
+        const ready = report.follow && report.shortcuts && report.page && report.actions && report.ready &&
+          report.signedIn && report.desktopControl;
         await callService("/api/shutdown", {});
         console.log(JSON.stringify(report));
         app.exit(ready && report.bridge === "function" ? 0 : 1);
@@ -676,6 +699,7 @@ if (!gotLock) {
   });
   app.on("before-quit", () => {
     app.isQuitting = true;
+    setDesktopKey("");
   });
   app.on("activate", async () => {
     if (BrowserWindow.getAllWindows().length === 0) {

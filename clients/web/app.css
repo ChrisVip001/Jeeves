@@ -154,8 +154,10 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
   border-radius: 8px; font-size: 13px; color: var(--soft); min-height: 36px; }
 .new { font-weight: 500; background: var(--press); color: var(--ink); }
 .new:hover, .nav-action:hover, .nav-action[aria-current="page"] { background: var(--hover); color: var(--ink); }
-.primary-nav kbd { margin-left: auto; color: var(--faint); font-size: 11px; }
-.primary-nav .i { width: 16px; height: 16px; color: var(--muted); }
+.primary-nav kbd, #desktop-control kbd { margin-left: auto; color: var(--faint); font-size: 11px; }
+.primary-nav .i, #desktop-control .i { width: 16px; height: 16px; color: var(--muted); }
+#desktop-control { flex: none; margin-top: 8px; }
+#desktop-control:not([hidden]) + .side-foot { padding-top: 3px; }
 .nav-action .badge { margin-left: auto; min-width: 18px; padding: 1px 6px; border-radius: 9px; font-size: 11px;
   text-align: center; background: var(--press); color: var(--ink); font-variant-numeric: tabular-nums; }
 .nav-action .badge[hidden] { display: none; }

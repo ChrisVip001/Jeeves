@@ -9,6 +9,9 @@ func fail(_ message: String) -> Never {
 let args = CommandLine.arguments
 switch args.dropFirst().first {
 case "quit" where args.count == 5:
+    guard NSRunningApplication.runningApplications(withBundleIdentifier: args[2] + ".control").isEmpty else {
+        fail("Close the desktop control bar before updating Jeeves.")
+    }
     let apps = NSRunningApplication.runningApplications(withBundleIdentifier: args[2])
     let roots = [args[4], args[3] + "/clients/desktop/dist"]
     guard apps.allSatisfy({ app in
@@ -20,11 +23,16 @@ case "quit" where args.count == 5:
     for app in apps where !app.isTerminated && !app.terminate() {
         fail("macOS could not send a normal Quit request to the open Jeeves app.")
     }
+    // A command-line run loop can retain a stale NSRunningApplication after
+    // normal Quit. Signal zero only probes existence and sends no signal.
+    func finished(_ app: NSRunningApplication) -> Bool {
+        app.isTerminated || (app.processIdentifier > 0 && Darwin.kill(app.processIdentifier, 0) == -1 && errno == ESRCH)
+    }
     let deadline = Date().addingTimeInterval(12)
-    while apps.contains(where: { !$0.isTerminated }) && Date() < deadline {
+    while !apps.allSatisfy(finished) && Date() < deadline {
         RunLoop.current.run(until: Date().addingTimeInterval(0.15))
     }
-    guard apps.allSatisfy({ $0.isTerminated }) else { fail("The open Jeeves app has not finished quitting.") }
+    guard apps.allSatisfy(finished) else { fail("The open Jeeves app has not finished quitting.") }
 case "swap" where args.count == 4:
     guard renamex_np(args[2], args[3], UInt32(RENAME_SWAP)) == 0 else {
         fail("Could not replace the development app: " + String(cString: strerror(errno)))

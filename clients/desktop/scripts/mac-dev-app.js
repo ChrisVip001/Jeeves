@@ -6,11 +6,12 @@ const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: sleep } = require("node:timers/promises");
 const { build } = require("../package.json");
+const { selectIdentity, signDevelopmentApp, verifyIdentity } = require("./mac-dev-sign");
 
 const desktop = path.resolve(__dirname, "..");
 const repo = path.resolve(desktop, "../..");
 const output = path.join(repo, "output");
-const preference = path.join(output, "desktop-dev-app.path");
+const binding = path.join(output, "desktop-dev-app.json");
 const owner = process.env.JEEVES_HOME || path.join(os.homedir(), ".jeeves");
 const registration = path.join(owner, "general", "web-server.json");
 
@@ -30,10 +31,11 @@ function readOptional(file) {
   }
 }
 
-function appPath() {
-  const target = path.resolve(output, readOptional(preference) || "desktop-dev/Jeeves.app");
-  const root = fs.realpathSync(output);
-  if (!target.startsWith(output + path.sep) || path.basename(target) !== "Jeeves.app") {
+function appPath(directory, saved) {
+  const legacy = readOptional(path.join(directory, "desktop-dev-app.path"));
+  const target = path.resolve(directory, legacy || saved?.path || "desktop-dev/Jeeves.app");
+  const root = fs.realpathSync(directory);
+  if (!target.startsWith(directory + path.sep) || path.basename(target) !== "Jeeves.app") {
     throw new Error("Choose a Jeeves.app path inside the checkout's output directory.");
   }
   const parent = path.dirname(target);
@@ -42,7 +44,19 @@ function appPath() {
   if (actualParent !== root && !actualParent.startsWith(root + path.sep)) {
     throw new Error("The development app's parent resolves outside the checkout's output directory.");
   }
-  return path.join(actualParent, "Jeeves.app");
+  const app = path.join(actualParent, "Jeeves.app");
+  if (saved && path.relative(root, app) !== saved.path) {
+    throw new Error("The configured path differs from the pinned Jeeves.app. Keep the original Dock target.");
+  }
+  const current = fs.lstatSync(app, { throwIfNoEntry: false });
+  if (current) {
+    const info = path.join(app, "Contents/Info.plist");
+    if (!current.isDirectory() || run("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", info],
+      { stdio: "pipe", encoding: "utf8" }).trim() !== build.appId) {
+      throw new Error("The existing target is not the Jeeves application.");
+    }
+  }
+  return app;
 }
 
 function localRequest(info, route, method = "GET") {
@@ -113,34 +127,61 @@ async function waitFor(check, failure) {
 }
 
 async function refresh() {
-  const target = appPath();
+  const saved = fs.existsSync(binding) ? JSON.parse(fs.readFileSync(binding, "utf8")) : undefined;
+  if (saved !== undefined && (!saved?.path || !saved.identity)) throw new Error("Invalid desktop-dev-app.json.");
+  const target = appPath(output, saved);
+  const identities = run("/usr/bin/security", ["find-identity", "-v", "-p", "codesigning"], { stdio: "pipe", encoding: "utf8" });
+  const identity = selectIdentity(identities, saved?.identity, process.env.JEEVES_MAC_IDENTITY);
+  const installed = saved && fs.existsSync(target) ? target : undefined;
+  if (installed) verifyIdentity(installed, identity);
+  console.log(`Development identity ${identity.slice(0, 8)}… → ${target}`);
   const arch = process.arch === "arm64" ? "arm64" : "x64";
   const electronDist = path.join(path.dirname(require.resolve("electron/package.json")), "dist");
   if (!fs.existsSync(path.join(electronDist, "Electron.app"))) throw new Error("Run npm ci in clients/desktop first.");
   await idleService();
   const stage = fs.mkdtempSync(path.join(path.dirname(target), ".jeeves-build-"));
   try {
-    run("npm", ["run", "bundle:cli"]);
+    run("npm", ["run", "bundle:cli"], { env: { ...process.env, JEEVES_DEV_SCREEN_CHECK: "1" } });
     run(path.join(desktop, "node_modules/.bin/electron-builder"), [
-      "--mac", `--${arch}`, "--dir", "--publish", "never", "-c.mac.identity=-",
+      "--mac", `--${arch}`, "--dir", "--publish", "never", "-c.mac.identity=null",
       `-c.electronDist=${electronDist}`, `-c.directories.output=${stage}`, "-c.extraMetadata.jeevesDevBuild=true",
     ], { env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: "false" } });
     const bundle = path.join(stage, arch === "arm64" ? "mac-arm64" : "mac", "Jeeves.app");
-    run("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
+    await signDevelopmentApp(bundle, identity, installed);
+    const pin = path.join(stage, "desktop-dev-app.json");
+    if (!saved) {
+      const relative = path.relative(fs.realpathSync(output), target);
+      fs.writeFileSync(pin, JSON.stringify({ path: relative, identity }) + "\n");
+    }
 
     await idleService();
     const helper = path.join(__dirname, "mac-dev-lifecycle.swift");
     run("/usr/bin/swift", [helper, "quit", build.appId, repo, fs.realpathSync(output)]);
     const previous = await idleService();
     if (previous) {
-      const stopped = await localRequest(previous, "/api/shutdown", "POST");
-      if (!stopped.ok) throw new Error("Jeeves did not accept the shutdown request.");
-      await waitFor(async () => !await runningService(), "The previous Jeeves service did not exit.");
+      try {
+        const stopped = await localRequest(previous, "/api/shutdown", "POST");
+        if (!stopped.ok) throw new Error("Jeeves did not accept the shutdown request.");
+      } catch (error) {
+        // Shutdown may close the response socket. Never retry the POST or
+        // replace the bundle on the strength of a connection error alone.
+        if (error.code !== "ECONNRESET") throw error;
+      }
+      await waitFor(async () => {
+        try { process.kill(previous.pid, 0); return false; } // existence check only
+        catch (error) { if (error.code !== "ESRCH") throw error; }
+        return !await runningService();
+      }, "The previous Jeeves service did not exit.");
     }
     if (fs.existsSync(target)) {
       run("/usr/bin/swift", [helper, "swap", bundle, target]);
     } else {
       fs.renameSync(bundle, target);
+    }
+    if (!saved) fs.renameSync(pin, binding);
+    if (process.argv.includes("--install-only")) {
+      console.log(`Installed ${target}`);
+      return;
     }
     // LaunchServices does not inherit variables from the shell.
     const env = process.env.JEEVES_HOME ? ["--env", `JEEVES_HOME=${process.env.JEEVES_HOME}`] : [];
@@ -158,20 +199,25 @@ async function refresh() {
   }
 }
 
-if (process.platform !== "darwin" || !["arm64", "x64"].includes(process.arch)) {
-  console.error("app:mac requires macOS. Use npm run app to launch Electron from source.");
-  process.exitCode = 1;
-} else if (process.argv[2] === "--locked") {
-  refresh().catch((error) => {
-    console.error(error.message);
+function main() {
+  if (process.platform !== "darwin" || !["arm64", "x64"].includes(process.arch)) {
+    console.error("app:mac requires macOS. Use npm run app:source to launch Electron from source.");
     process.exitCode = 1;
-  });
-} else {
-  fs.mkdirSync(output, { recursive: true });
-  const result = spawnSync("/usr/bin/lockf", [
-    "-k", "-t", "0", path.join(output, ".jeeves-desktop-dev.lock"), process.execPath, __filename, "--locked",
-  ], { stdio: "inherit" });
-  if (result.status === 75) console.error("Another Jeeves desktop build is in progress.");
-  if (result.error) console.error(result.error.message);
-  process.exitCode = result.status ?? 1;
+  } else if (process.argv[2] === "--locked") {
+    refresh().catch((error) => {
+      console.error(error.message);
+      process.exitCode = 1;
+    });
+  } else {
+    fs.mkdirSync(output, { recursive: true });
+    const result = spawnSync("/usr/bin/lockf", [
+      "-k", "-t", "0", path.join(output, ".jeeves-desktop-dev.lock"), process.execPath, __filename, "--locked", ...process.argv.slice(2),
+    ], { stdio: "inherit" });
+    if (result.status === 75) console.error("Another Jeeves desktop build is in progress.");
+    if (result.error) console.error(result.error.message);
+    process.exitCode = result.status ?? 1;
+  }
 }
+
+if (require.main === module) main();
+module.exports = { main, appPath };

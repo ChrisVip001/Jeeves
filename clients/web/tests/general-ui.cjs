@@ -170,6 +170,59 @@ async function check(browser, configured) {
     assert.match(await result.innerText(), /\+1.*−1/s);
     assert.equal(await find("#log .turn .exit-ok").count(), 1);
     assert.equal(fs.readFileSync(status, "utf8"), "ready\n");
+    assert.equal(await find("#desktop-control").isVisible(), false);
+    const mac = await context.newPage();
+    mac.setDefaultTimeout(7000);
+    mac.on("pageerror", error => errors.push(error.message));
+    await mac.addInitScript(() => {
+      window.jeevesDesktop = {
+        platform: "darwin",
+        onCommand: handler => { window.macCommand = handler; },
+        setShortcuts: async keys => { window.macKeys = keys; return true; },
+      };
+      sessionStorage.setItem("jeeves.splashed", "1");
+    });
+    const launches = [], destinations = [];
+    let releaseOverview;
+    const overview = new Promise(resolve => { releaseOverview = resolve; });
+    await mac.route("**/api/state*", async route => { await overview; await route.continue(); });
+    let created = 0;
+    mac.on("request", request => {
+      if (new URL(request.url()).pathname === "/api/sessions" && request.method() === "POST") created++;
+    });
+    await mac.route("**/api/sessions/*/desktop", async route => {
+      destinations.push(new URL(route.request().url()).pathname);
+      launches.push(route.request().postDataJSON());
+      await route.fulfill({ json: { opened: true } });
+    });
+    await mac.goto(page.url(), { waitUntil: "domcontentloaded" });
+    await mac.waitForFunction(() => window.macKeys?.desktopControl && window.macCommand);
+    await mac.evaluate(() => window.macCommand("desktop-control"));
+    releaseOverview();
+    await mac.waitForFunction(() => !document.querySelector("#desktop-control").disabled);
+    assert.equal(created, 0, "cold launch must wait for the selected conversation");
+    assert.deepEqual(launches.splice(0), [{ model: "gpt-6.2-sol" }]);
+    assert.deepEqual(destinations, ["/api/sessions/" + new URL(page.url()).hash.slice(1) + "/desktop"]);
+    await mac.locator("#log .turn .exit-ok").waitFor();
+    await mac.locator("#input").fill("普通对话的草稿");
+    const openControl = mac.locator("#desktop-control");
+    assert.equal(await mac.locator("#side #desktop-control").count(), 1);
+    assert.equal(await mac.locator("#composer #desktop-control").count(), 0);
+    assert.equal(await mac.evaluate(() => window.macKeys.desktopControl), "Mod+Shift+Space");
+    assert.match(await openControl.locator("kbd").innerText(), /空格|Space/);
+    assert.equal(await mac.getByRole("button", { name: /操作电脑.*(空格|Space)/ }).count(), 1);
+    assert.equal(launches.length, 0);
+    await openControl.click();
+    await mac.waitForFunction(() => !document.querySelector("#desktop-control").disabled);
+    await mac.evaluate(() => window.macCommand("desktop-control"));
+    await mac.waitForFunction(() => !document.querySelector("#desktop-control").disabled);
+    assert.deepEqual(launches, [{ model: "gpt-6.2-sol" }, { model: "gpt-6.2-sol" }]);
+    assert.equal(await mac.locator("#input").inputValue(), "普通对话的草稿");
+    assert.equal(await openControl.getAttribute("title"), "操作电脑");
+    if (process.env.JEEVES_UI_SCREENSHOTS) await mac.screenshot({
+      path: path.join(process.env.JEEVES_UI_SCREENSHOTS, "desktop-control.png") });
+    await mac.close();
+    console.log("PASS macOS cold start, sidebar and shortcut use the restored chat and preserve the draft");
     // The header button searches the conversation body, not just its title.
     const findButton = find("#find-conversation");
     await findButton.click();

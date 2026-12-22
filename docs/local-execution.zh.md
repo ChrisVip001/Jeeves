@@ -16,6 +16,8 @@
 3. 试着发送「请新建 `hello.txt`，写入 `Hello, Jeeves`，然后重新读取文件并告诉我内容」。这一步会请求所选模型，可能产生费用。
 4. 展开执行记录，查看「改动」，再自行打开文件确认内容。想放弃本次改动时，先预览「撤销」清单并核对路径。
 
+在 Mac 上选择能访问 GPT-6.1 Terra 的 ChatGPT 登录或 Responses 连接，点击侧栏底部的[操作电脑](desktop-control.zh.md)，或按 **⌘⇧空格**。浮条单独使用 Terra，保留聊天的模型和草稿。在屏幕顶部打字或点麦克风，第一次提交时点「允许本次」。可以先问「在哪里」，再说「帮我改」。要同时使用其他应用，授权前选「后台操作」并核对窗口，锁定后按 **−** 收起浮条。操作目标窗口或按 Esc 即可接管。
+
 ### 构建命令行工具并打开浏览器
 
 准备好 macOS 或 Linux、Rust 1.100 及以上版本、Cargo、Bash 和 Git。在仓库根目录运行以下命令。首次构建可能需要下载依赖。这里对 `PATH` 的修改仅在当前终端生效。
@@ -47,19 +49,17 @@ npm --prefix clients/desktop ci
 npm --prefix clients/desktop run app
 ```
 
-`run app` 会构建 release 版命令行工具，再从源码启动 Electron。测试其他构建前请先退出已打开的桌面端。桌面端有单实例限制，还可能复用已运行的本机服务。
+在 Mac 上，`run app` 和 `run app:mac` 都会用同一张 Apple Development 证书更新 Dock 中的开发版。首次构建沿用 `output/desktop-dev-app.path` 指定的路径，未配置时用 `output/desktop-dev/Jeeves.app`。成功安装后，路径和公开证书指纹保存在本机的 `output/desktop-dev-app.json`。请保留这个文件和应用包。会话和工作目录仍由原有配置管理。
 
-如需在 macOS 生成本地应用包，可从仓库根目录运行以下命令。该流程不会发布安装包。
+若钥匙串里有多张开发证书，首次安装时运行 `security find-identity -v -p codesigning`，选定一行 Apple Development，将该行的 40 位指纹填入下面的变量。只有一张时可省略变量。
 
 ```sh
-npm --prefix clients/desktop run bundle:cli
-(
-  cd clients/desktop
-  CSC_IDENTITY_AUTO_DISCOVERY=false npm exec --offline -- electron-builder --mac --dir --publish never
-)
+JEEVES_MAC_IDENTITY="<开发证书指纹>" npm --prefix clients/desktop run app:mac
 ```
 
-应用包位于 `clients/desktop/dist/mac*/Jeeves.app`。打包工具首次运行时可能需要下载 Electron 或其他组件。本地构建成功不代表已完成 Developer ID 签名、Apple 公证或应用内更新验证。[桌面端配置](../clients/desktop/package.json)也列出了 Linux 打包目标。[CI](../.github/workflows/ci.yml) 对 macOS 和 Linux 运行工作区检查，在 macOS 上另外检查桌面打包。
+以后直接运行 `npm --prefix clients/desktop run app:mac`。更新前请结束正在运行的任务和终端，关闭操作电脑浮条。脚本在临时目录签名并校验主程序、后台服务和录屏组件，检查新旧身份互相匹配，再原位替换。证书失效、路径改变或签名不匹配时会停止，保留旧应用。首次从临时签名迁移时请在系统中重新授权并[验证录屏](desktop-control.zh.md#构建和验证)。
+
+Linux 的 `run app` 从源码启动 Electron。在 Mac 上要显式测试源码，可用 `npm --prefix clients/desktop run app:source`。需要独立打包检查时，运行 `npm --prefix clients/desktop run check:mac`。[CI](../.github/workflows/ci.yml) 也会检查临时的 `Jeeves Validation.app`，其标识为 `com.jeeves.validation`，检查后自动清理。开发签名仅用于本机，不包含发布或公证。
 
 升级后，桌面应用会沿用旧版 Jeeves 的窗口和偏好目录。若工作台仍连接旧版服务，先等正在执行的任务结束，再从 **File → Restart Local Service** 重启本机服务。默认构建会显示[跟进入口](products.zh.md)。
 

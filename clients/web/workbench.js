@@ -12,13 +12,22 @@
   const label = (key) => { const s = sections.find((s) => s[0] === key); return tr(s[1], s[2]); };
   const defaultKeys = { new: desktop ? "Mod+N" : "Mod+Shift+O", switcher: "Mod+K", settings: "Mod+,", sidebar: "Mod+B",
     files: "Alt+1", git: "Alt+2", terminal: "Mod+J", tasks: "Alt+4", health: "Alt+5", panel: "Mod+Alt+B" };
+  if (desktop?.platform === "darwin") defaultKeys.desktopControl = "Mod+Shift+Space";
   const bindingsForUI = () => ({ ...defaultKeys, ...recall("jeeves.keybindings", {}) });
   let recordingKey = false;
   const syncKeys = () => {
     const keys = bindingsForUI();
-    // Only commands that have a native menu item need an Electron accelerator.
-    const { new: create, settings, files, git, terminal } = keys;
-    desktop?.setShortcuts?.({ new: create, settings, files, git, terminal })
+    const { new: create, settings, files, git, terminal, desktopControl } = keys;
+    const launch = $("desktop-control").querySelector("kbd");
+    launch.textContent = "";
+    const global = desktop?.platform === "darwin" && desktopControl ? { desktopControl } : {};
+    desktop?.setShortcuts?.({ new: create, settings, files, git, terminal, ...global })
+      .then(ok => {
+        if (!global.desktopControl) return;
+        if (ok) launch.textContent = pretty(desktopControl);
+        else toast(tr("Desktop shortcut is in use. Choose another in Settings → Shortcuts.",
+          "操作电脑的快捷键已占用，请在设置 → 快捷键中更换。"));
+      })
       .catch(() => toast(tr("Native shortcut settings could not be updated.", "无法更新桌面快捷键。")));
     const hint = $("new").querySelector("kbd");
     if (hint) hint.textContent = pretty(keys.new);
@@ -84,10 +93,11 @@
   };
   // a shortcut as the system writes it: ⌥⌘B on a Mac, Ctrl+Alt+B elsewhere
   const pretty = (combo) => {
+    if (!combo) return tr("Off", "已关闭");
     const parts = combo.split("+"), key = parts.pop();
     if (MOD !== "⌘") return [...parts.map((p) => (p === "Mod" ? "Ctrl" : p)), key].join("+");
     return ["Alt", "Shift", "Mod"].filter((m) => parts.includes(m))
-      .map((m) => ({ Alt: "⌥", Shift: "⇧", Mod: "⌘" })[m]).join("") + key;
+      .map((m) => ({ Alt: "⌥", Shift: "⇧", Mod: "⌘" })[m]).join("") + (key === "Space" ? tr("Space", "空格") : key);
   };
   const row = (...nodes) => { const n = el("div", "wb-row"); n.append(...nodes); return n; };
   const field = (title, value = "", type = "text") => {
@@ -2538,11 +2548,13 @@
       body.replaceChildren();
       const bindings = recall("jeeves.keybindings", {});
       for (const [id, fallback] of Object.entries(defaultKeys)) {
+        const global = id === "desktopControl";
         const title = { new: tr("New conversation", "新建会话"), switcher: tr("Go anywhere", "快速跳转"),
+          desktopControl: tr("Work on my computer", "操作电脑"),
           settings: tr("Settings", "设置"), sidebar: tr("Show or hide the sidebar", "显示或隐藏侧边栏"),
           terminal: tr("Terminal", "终端"), panel: tr("Side panel", "侧边面板"), files: tr("Files", "文件"),
           git: "Git", tasks: tr("Activity", "活动"), health: tr("About", "关于") }[id] || label(id);
-        const bind = button(pretty(bindings[id] || fallback), () => {
+        const bind = button(pretty(bindings[id] ?? fallback), () => {
           bind.textContent = tr("Press keys…", "请按键…");
           bind.classList.add("recording");
           recordingKey = true;
@@ -2553,23 +2565,27 @@
             recordingKey = false;
             bind.classList.remove("recording");
             if (!active(body)) return;
-            if (e.key === "Escape") { bind.textContent = pretty(bindings[id] || fallback); return; }
-            const combo = chord(e);
-            if (!(e.altKey || e.ctrlKey || e.metaKey) || !/^[A-Z0-9,./;`=-]$/.test(combo.split("+").pop())
+            if (e.key === "Escape") { bind.textContent = pretty(bindings[id] ?? fallback); return; }
+            const clear = global && e.key === "Backspace";
+            const combo = clear ? "" : chord(e);
+            const valid = global ? e.metaKey && !e.ctrlKey && (e.altKey || e.shiftKey) && /^(?:[A-Z0-9]|Space)$/.test(combo.split("+").pop())
+              : (e.altKey || e.ctrlKey || e.metaKey) && /^[A-Z0-9,./;`=-]$/.test(combo.split("+").pop());
+            if (!clear && (!valid
               || ["Mod+F", "Mod+O", "Mod+Q", "Mod+W", "Mod+R", "Mod+L", "Mod+T", "Mod+C", "Mod+V", "Mod+X", "Mod+Z", "Mod+A"]
                 .includes(combo)
-              || Object.entries({ ...defaultKeys, ...bindings }).some(([k, v]) => k !== id && v === combo)) {
+              || Object.entries({ ...defaultKeys, ...bindings }).some(([k, v]) => k !== id && v === combo))) {
               toast(tr("Choose a unique modified shortcut. Editing and system shortcuts are reserved.",
                 "请选择其他组合键，避开已占用的快捷键和系统快捷键。"));
-              bind.textContent = pretty(bindings[id] || fallback); return;
+              bind.textContent = pretty(bindings[id] ?? fallback); return;
             }
             bindings[id] = combo; keep("jeeves.keybindings", bindings); bind.textContent = pretty(combo); syncKeys();
           };
           document.addEventListener("keydown", capture, true);
         }, "keys-button");
-        bind.dataset.combo = bindings[id] || fallback;
+        bind.dataset.combo = bindings[id] ?? fallback;
         bind.title = tr("Choose, then press the new keys. Esc keeps this one.", "点击后按下新的组合键，Esc 保持不变。");
-        body.append(card(title, "", bind));
+        body.append(card(title, global ? tr("From any app. Use ⌘ with ⇧ or ⌥. Press Delete to disable.",
+          "在其他应用中也能唤起。用 ⌘ 搭配 ⇧ 或 ⌥，按删除键可关闭。") : "", bind));
       }
       body.append(actions("", button(tr("Restore defaults", "恢复默认"), () => { keep("jeeves.keybindings", {});
         syncKeys(); open("shortcuts"); }, "quiet-btn")));
@@ -2627,7 +2643,7 @@
 
   function chord(e) {
     const key = /^Key[A-Z]$/.test(e.code || "") ? e.code.slice(3)
-      : /^Digit[0-9]$/.test(e.code || "") ? e.code.slice(5) : e.key.toUpperCase();
+      : /^Digit[0-9]$/.test(e.code || "") ? e.code.slice(5) : e.code === "Space" ? "Space" : e.key.toUpperCase();
     return [(e.ctrlKey || e.metaKey) ? "Mod" : "", e.altKey ? "Alt" : "", e.shiftKey ? "Shift" : "", key]
       .filter(Boolean).join("+");
   }
@@ -2635,6 +2651,7 @@
     if (recordingKey || event.isComposing || dialog.open) return;
     const bindings = bindingsForUI();
     const combo = chord(event), found = Object.entries(bindings).find(([, key]) => key === combo);
+    if (found?.[0] === "desktopControl") return; // Electron owns this binding across apps.
     // in the terminal every key is the shell's, but the ones that hide it or the panel
     if (event.target.closest?.(".termdock") && !(found && ["terminal", "panel"].includes(found[0]))) return;
     if (found) {

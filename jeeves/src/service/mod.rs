@@ -1174,6 +1174,20 @@ async fn route(
         ("POST", ["api", "sessions", id, "decision"]) => {
             turns::submit_decision(host, info, id, request).await
         }
+        ("POST", ["api", "sessions", id, "desktop"]) => body_or_error!(request, |body| {
+            // Only open the local consent panel. No screen, prompt or input
+            // control crosses the HTTP service, including for remote clients.
+            match body["model"]
+                .as_str()
+                .filter(|_| body.as_object().is_some_and(|o| o.len() == 1))
+            {
+                Some(model) => match host.open_desktop(id, model).await {
+                    Ok(()) => ok(json!({"opened":true})),
+                    Err(error) => conflict(error),
+                },
+                None => bad("Provide only the current model."),
+            }
+        }),
         ("POST", ["api", "sessions", id, "message"]) => {
             turns::submit_message(host, info, id, request).await
         }

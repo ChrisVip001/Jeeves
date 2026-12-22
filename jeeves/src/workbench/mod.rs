@@ -8,6 +8,7 @@ mod context;
 mod contract;
 mod decision;
 mod delivery;
+mod desktop;
 mod env;
 mod evidence;
 mod hooks;
@@ -293,6 +294,7 @@ struct HostInner {
     config: RwLock<GeneralConfig>,
     chatgpt_refresh: AsyncMutex<()>,
     plan_sync: AsyncMutex<Option<(String, u64, String)>>,
+    desktop: AsyncMutex<Option<desktop::OpenPanel>>,
     sessions: AsyncMutex<HashMap<String, Arc<AsyncMutex<SessionSlot>>>>,
     queues: Mutex<HashMap<String, Arc<Mutex<Vec<String>>>>>,
     pending_queues: Mutex<HashMap<String, Arc<Mutex<Vec<String>>>>>,
@@ -332,6 +334,7 @@ impl GeneralHost {
                 config: RwLock::new(config),
                 chatgpt_refresh: AsyncMutex::new(()),
                 plan_sync: AsyncMutex::new(None),
+                desktop: AsyncMutex::new(None),
                 sessions: AsyncMutex::new(HashMap::new()),
                 queues: Mutex::new(HashMap::new()),
                 pending_queues: Mutex::new(HashMap::new()),

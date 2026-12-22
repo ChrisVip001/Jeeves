@@ -8,6 +8,7 @@
 |---|---|---|
 | 不用账号先试试 | [本地演练](rehearsal.zh.md) | 中断命令、提醒怎样改期、错误设备回执如何被拒绝 |
 | 在自己的项目里工作 | [运行 Jeeves](local-execution.zh.md) | 连接模型、审阅差异、恢复会话 |
+| 在 Mac 上看屏幕、改口或操作应用 | [操作电脑](desktop-control.zh.md) | 一次授权、连续操作、语音打断和键鼠接管 |
 | 安排后续跟进 | [工作台指南](products.zh.md) | 复查文件、审阅候选稿、管理每周提醒 |
 | 跨多次执行跟进任务 | [一个 Jeeves](planning/unified-agent.zh.md) | 同一件事如何关联对话、本地检查和模拟交接 |
 | 嵌入 Rust 引擎 | [技术架构](architecture.zh.md) | 从模型决策到执行再到结果返回，跟踪一次请求 |

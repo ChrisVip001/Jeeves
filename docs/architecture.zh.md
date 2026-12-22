@@ -89,6 +89,12 @@ DeepSeek Flash 的官方 Chat Completions 路径把工作约定及 Shell 权限�
 
 [Web 服务](../jeeves/src/service/mod.rs)在本机回环地址提供共用界面，检查 API 凭据和请求来源，签发限定范围的只读票据，支持重连时回放带编号的会话事件。[桌面外壳](../clients/desktop/main.js)通过 `jeevesd --background` 启动或复用服务，定期访问 `/api/ping` 检查状态。[隔离的预加载脚本](../clients/desktop/preload.js)负责原生目录选择和读取剪贴板图片等操作。
 
+[操作电脑](desktop-control.zh.md)在临时会话里复用当前 Responses 连接、`gpt-6.1-terra` 和同一内核。[工作台](../jeeves/src/workbench/desktop/)只提供一个参数限定为 `desktop` 的 `bash` 动作。完整语音指令在无需复核的首轮使用 `none`，打字、稳定分句和导航使用 `low`。编辑、成组操作、风险和改口在既有的下一轮用 `medium` 核对。[模型适配器](../engine/models/src/responses.rs)负责授权后的提前建连、WebSocket、生成中的改口和 HTTP 回退。普通请求只附当前观察。生成中的改口可以沿用上一版响应，只有通过校验的后继响应能产生动作。
+
+[本机管道](../environments/digital/src/desktop.rs)连接[Mac 面板](../clients/desktop/native/)。服务端只能打开或重新显示面板。会话、模型和共享范围由本机绑定。[听写](../clients/desktop/native/Speech.swift)在音频回调中撤销旧操作，按用户选择发送稳定分句、完整指令，或等用户校对后再提交。每个分句最多允许一次判断。[指针采样](../clients/desktop/native/SpeechTimeline.swift)按语音时间对齐参考画面。原始音频只在本机处理。
+
+[后台模式](../clients/desktop/native/WindowControl.swift)核对系统窗口与辅助功能控件的身份，只使用该窗口的控件，不发送全局键鼠事件。前台模式按当前范围复核焦点和画面。[本机检查](../clients/desktop/native/Review.swift)对高风险或不明确的后果要求单次确认。模型只能追加确认。[连续动作](../clients/desktop/native/Sequence.swift)先核对同一画面内的所有目标，每步检查接管和投递后的目标帧。[持续手势](../clients/desktop/native/Gesture.swift)按单调时钟投递。回执保留已确认的前缀，缺失回执时停止并要求重新打开后人工核对。
+
 ## 扩展引擎
 
 - **更换模型。** 实现 [`Model`](../engine/kernel/src/model.rs)，用关联状态保存厂商特有的回放数据，通过 `Reply` 返回文本、调用和已上报的用量。

@@ -31,5 +31,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
           npm ci
-          npm exec --offline -- electron-builder --mac --dir --publish never
+          sh scripts/build-control.sh fixture
+          ../../target/desktop-fixture/JeevesControl.app/Contents/MacOS/JeevesControl --check-review
+          npm run check:mac
           JEEVES_HOME="$RUNNER_TEMP/jeeves-smoke" npm run smoke

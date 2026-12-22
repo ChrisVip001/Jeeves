@@ -232,6 +232,13 @@ impl GeneralHost {
         crate::host::auth::remove_pool_account(&self.auth_path(), service, id)
     }
 
+    pub(super) async fn chatgpt_token(&self) -> Result<String, String> {
+        let _guard = self.inner.chatgpt_refresh.lock().await;
+        crate::host::auth::refresh_account(&self.auth_path(), "chatgpt")
+            .await?
+            .ok_or_else(|| "ChatGPT is not signed in. Run `jeeves login chatgpt`.".to_owned())
+    }
+
     pub(crate) async fn resolve_credentials(
         &self,
         config: &GeneralConfig,
@@ -249,13 +256,7 @@ impl GeneralHost {
                         "ChatGPT sign-in requires the built-in Responses endpoint.".to_owned()
                     );
                 }
-                let _guard = self.inner.chatgpt_refresh.lock().await;
-                let token = crate::host::auth::refresh_account(&self.auth_path(), "chatgpt")
-                    .await?
-                    .ok_or_else(|| {
-                        "ChatGPT is not signed in. Run `jeeves login chatgpt`.".to_owned()
-                    })?;
-                Ok((token, Vec::new(), None))
+                Ok((self.chatgpt_token().await?, Vec::new(), None))
             }
             "copilot" => {
                 let token = crate::host::auth::refresh_account(&self.auth_path(), "copilot")

@@ -3,8 +3,10 @@ mod anthropic;
 mod chat;
 mod gpt;
 mod history;
+mod responses;
 mod transport;
 pub use history::{set_call_argument, set_reply_text};
+pub use responses::ResponsesSession;
 pub use transport::TransportFailure;
 pub(crate) mod stream;
 use futures_util::StreamExt;
@@ -43,7 +45,7 @@ pub(crate) fn image_data(url: &str) -> Option<(&'static str, &str)> {
     Some((mime, data))
 }
 
-/// Per HTTP attempt. Only accepted requests are counted; credentials, prompts
+/// Per model attempt. Only accepted requests are counted; credentials, prompts
 /// and raw response text are never provided to the observer.
 #[derive(Clone, Copy, Debug)]
 pub enum RequestEvent {
@@ -179,19 +181,25 @@ impl Client {
 
     /// Build a client for any provider without the legacy vendor-prefix restriction.
     pub fn new_for(provider: Provider, model: &str, token: &str) -> Result<Self, Error> {
+        let mut client = Self::anonymous(provider, model)?;
+        client.set_token(token)?;
+        Ok(client)
+    }
+
+    /// Rotate an existing login without changing the endpoint, observers or HTTP pool.
+    pub fn set_token(&mut self, token: &str) -> Result<(), Error> {
         if token.is_empty() || token.contains(char::is_whitespace) {
             return Err(Error::Configuration);
         }
-        let mut auth = if provider == Provider::Anthropic {
+        let mut auth = if self.provider == Provider::Anthropic {
             HeaderValue::from_str(token)
         } else {
             HeaderValue::from_str(&format!("Bearer {token}"))
         }
         .map_err(|_| Error::Configuration)?;
         auth.set_sensitive(true);
-        let mut client = Self::anonymous(provider, model)?;
-        client.auth = Some(auth);
-        Ok(client)
+        self.auth = Some(auth);
+        Ok(())
     }
 
     /// Explicit no-auth connections never inherit credentials from other services.
@@ -343,6 +351,9 @@ impl Client {
         ));
         self
     }
+    fn responses_endpoint(&self) -> String {
+        self.endpoint("/responses", "https://api.openai.com/v1/responses")
+    }
     fn prepare(&self, req: &Request<'_, Value>) -> Result<reqwest::Request, Error> {
         let (url, mut body) = match self.provider {
             Provider::DeepSeek => {
@@ -396,10 +407,7 @@ impl Client {
                 if let Some(key) = &self.prompt_cache_key {
                     body["prompt_cache_key"] = key.as_str().into();
                 }
-                (
-                    self.endpoint("/responses", "https://api.openai.com/v1/responses"),
-                    body,
-                )
+                (self.responses_endpoint(), body)
             }
             Provider::Chat => {
                 if self.api_base.is_none() {
@@ -431,7 +439,14 @@ impl Client {
             };
             body[field] = limit.into();
         }
-        let mut builder = self.http.post(&url);
+        self.request_builder(&url)?
+            .json(&body)
+            .build()
+            .map_err(|_| Error::Configuration)
+    }
+
+    fn request_builder(&self, url: &str) -> Result<reqwest::RequestBuilder, Error> {
+        let mut builder = self.http.post(url);
         if self.provider == Provider::Anthropic {
             builder = builder.header("anthropic-version", "2023-06-01");
         }
@@ -457,10 +472,7 @@ impl Client {
                 HeaderValue::from_str(value).map_err(|_| Error::Configuration)?,
             );
         }
-        builder
-            .json(&body)
-            .build()
-            .map_err(|_| Error::Configuration)
+        Ok(builder)
     }
 }
 impl Model for Client {

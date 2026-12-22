@@ -37,10 +37,12 @@ trial=$(mktemp -d)
 | 继续这个目录里的上一次会话 | `(cd "$trial" && jeeves -c)` |
 | 查看本地跟进和结果 | `jeeves follow` |
 | 在脚本里执行一次任务 | `(cd "$trial" && jeeves -p "运行测试" --json)` |
-| 构建并打开可固定到程序坞的 macOS 开发版 | `npm ci --prefix clients/desktop && npm --prefix clients/desktop run app:mac` |
-| 从源码启动 Electron 桌面端 | `npm ci --prefix clients/desktop && npm --prefix clients/desktop run app` |
+| 用 Apple Development 证书原位更新 Dock 中的 macOS 开发版 | `npm ci --prefix clients/desktop && npm --prefix clients/desktop run app:mac` |
+| 从源码启动 Electron 桌面端 | `npm ci --prefix clients/desktop && npm --prefix clients/desktop run app:source` |
 
 [本机运行指南](docs/local-execution.zh.md)介绍桌面构建环境、ChatGPT、Copilot、Vertex AI、API Key、模型选择、技能、MCP 和中断恢复。**0.2.0 以源码发布。** 构建桌面端还需准备 Node.js 22.12 或更高版本和 npm。
+
+在 Mac 上试试[操作电脑](docs/desktop-control.zh.md)。用能访问 GPT-6.1 Terra 的 Responses 连接，按 **⌘⇧空格**，问“日期在哪里？指给我看”。授权后可以继续说“改成周五，先别保存”。想继续用别的应用，可以在授权面板点**后台操作**并核对窗口，授权后点 **−** 收起控制条。按 Esc 接管。
 
 ## 同一个内核，三种完成标准
 
