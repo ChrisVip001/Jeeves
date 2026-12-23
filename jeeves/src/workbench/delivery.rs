@@ -9,11 +9,12 @@ pub enum CommandOutcome {
     Blocked,
     NoExitCode,
     Unconfirmed,
+    Background,
 }
 
 impl CommandOutcome {
     pub fn succeeded(self) -> bool {
-        self == Self::Exit(0)
+        matches!(self, Self::Exit(0) | Self::Background)
     }
 }
 
@@ -25,6 +26,7 @@ impl std::fmt::Display for CommandOutcome {
             Self::Blocked => f.write_str("blocked by hook"),
             Self::NoExitCode => f.write_str("no exit code"),
             Self::Unconfirmed => f.write_str("unconfirmed"),
+            Self::Background => f.write_str("background job started"),
         }
     }
 }

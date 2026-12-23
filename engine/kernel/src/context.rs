@@ -62,7 +62,7 @@ impl Limits {
     pub fn window(self) -> Window {
         // A lower explicit trigger also lets the free request projection
         // relieve pressure before the next turn would need a summary.
-        Window::new(self.summarize_at.unwrap_or(self.input))
+        Window::new_with_keep(self.summarize_at.unwrap_or(self.input), self.keep_recent)
     }
 
     pub fn input_limit(self) -> u64 {
@@ -81,18 +81,57 @@ impl Limits {
 /// prefix. Reconstruct earlier pressure points from the receipts after resume.
 pub struct Window {
     limit: u64,
+    keep_recent: Option<u64>,
     folded: usize,
     recoverable: Box<dyn Fn(&str) -> bool + Send + Sync>,
 }
 
 impl Window {
     pub fn new(limit: u64) -> Self {
+        Self::new_with_keep(limit, 0).with_default_recent()
+    }
+
+    pub fn new_with_keep(limit: u64, keep_recent: u64) -> Self {
         Self {
             limit,
+            keep_recent: (keep_recent > 0).then_some(keep_recent),
             folded: 0,
             // Hosts opt in to recoverable log formats via `with_recovery`.
             recoverable: Box::new(|_| false),
         }
+    }
+
+    fn with_default_recent(mut self) -> Self {
+        self.keep_recent = None;
+        self
+    }
+
+    fn recent_cutoff(&self, history: &[Exchange<Value>], index: usize) -> usize {
+        let Some(keep) = self.keep_recent else {
+            return history[..=index]
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(_, g)| !g.observations.is_empty())
+                .nth(RECENT_GROUPS - 1)
+                .map_or(0, |(i, _)| i);
+        };
+        let mut used = 0u64;
+        let mut cutoff = index;
+        for (i, group) in history[..=index].iter().enumerate().rev() {
+            let size = estimate_tokens(&group.reply.text)
+                + group
+                    .observations
+                    .iter()
+                    .map(|o| estimate_tokens(&o.output))
+                    .sum::<u64>();
+            if i != index && used.saturating_add(size) > keep {
+                break;
+            }
+            used = used.saturating_add(size);
+            cutoff = i;
+        }
+        cutoff
     }
 
     /// The host knows which receipts have a usable backing log. No storage
@@ -129,13 +168,7 @@ impl Window {
             if estimate >= self.limit && !group.observations.is_empty() {
                 // First clear the older recoverable results as a batch. Only
                 // dip into recent groups if that did not free enough room.
-                let recent = history[..=index]
-                    .iter()
-                    .enumerate()
-                    .rev()
-                    .filter(|(_, g)| !g.observations.is_empty())
-                    .nth(RECENT_GROUPS - 1)
-                    .map_or(0, |(i, _)| i);
+                let recent = self.recent_cutoff(history, index);
                 while end < index && (end < recent || estimate >= self.limit) {
                     estimate = estimate.saturating_sub(self.fold_group(&mut view, end));
                     end += 1;

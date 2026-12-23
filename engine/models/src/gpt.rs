@@ -145,9 +145,17 @@ fn field<'a>(item: &'a Value, key: &str) -> Result<&'a str, Error> {
     item[key].as_str().ok_or(Error::InvalidResponse)
 }
 
+pub(super) fn incomplete_error(response: &Value) -> Error {
+    match response["incomplete_details"]["reason"].as_str() {
+        Some("max_output_tokens" | "max_tokens") => Error::OutputLimit,
+        Some("content_filter") => Error::Refused,
+        _ => Error::Incomplete,
+    }
+}
+
 pub(super) fn decode(response: &Value) -> Result<Reply<Value>, Error> {
     if response["status"] == "incomplete" || !response["incomplete_details"].is_null() {
-        return Err(Error::Incomplete);
+        return Err(incomplete_error(response));
     }
     if response["status"] != "completed" || !response["error"].is_null() {
         return Err(Error::InvalidResponse);

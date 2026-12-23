@@ -163,6 +163,7 @@ pub(super) async fn overview(host: &GeneralHost, active_cwd: Option<&str>) -> Va
         "version": env!("CARGO_PKG_VERSION"),
         "message_modes": ["steer", "queue"],
         "isolation_available": GeneralHost::isolation_available(),
+        "container_available": GeneralHost::container_available(),
         "cwd": active,
         "no_project": {
             "path": null,

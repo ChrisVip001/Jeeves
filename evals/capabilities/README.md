@@ -15,6 +15,7 @@ Twenty-five deterministic tasks check real request contents, command results, in
 | `window_overflow` | Reject a request, inspect the smaller retry and count executions to detect duplicate effects |
 | `window_settings` | Compare off, automatic and per-model thresholds in an 8,192-token window |
 | `summary_requests` | Prefer a recoverable projection and avoid duplicate summaries after rejection |
+| `compaction_middle` | Overflow compaction omits oldest exchanges from the summary input, keeps the near-tail middle, preserves the original request and writes a full archive |
 | `interrupted_evidence` | Copy an unfinished session after both receipts. Restart with consistent failure counts and refuse replay |
 | `optional_requests` | Check Web settings, turn-scoped opt-in, reloads and cancellation. Plain replies incur no suggestion request |
 | `context_integrity` | Reject invalid pairs and indices. Check native edits and exclude local commands and replaced content from summaries |

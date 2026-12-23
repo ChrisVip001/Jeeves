@@ -186,7 +186,7 @@ The following paths are relative to `$JEEVES_HOME/general/`. Keep this directory
 | --- | --- |
 | `auth.json` | Saved API keys and account credentials, mode `0600`. Keep them out of reports and repositories. |
 | `config.json`, `hooks.json` | Defaults, project scripts and lifecycle hooks. |
-| `sessions/<id>/` | Kernel state, display transcript, attachments and `outputs/` logs. The shell sees the log directory as `$JEEVES_OUTPUTS`. Back up the entire session directory. |
+| `sessions/<id>/` | Kernel state, display transcript, attachments, `outputs/` logs, queued messages, background `jobs/` and pre-compaction `archive/` files. The shell sees the log directory as `$JEEVES_OUTPUTS` and the job directory as `$JEEVES_JOBS`. Back up the entire session directory. |
 | `terminals/<id>.log` | Terminal scrollback. The terminal keeps 2 MiB in memory and trims the log after 4 MiB. |
 | `web-server.json` | Temporary process registration, including a private launch URL. Never share it or restore it as a running service. |
 | `trash/`, `retired-workspaces/` | Recoverable deletions from the UI and retired private workspaces. Workspace cleanup checks registration, live references and Trash. |
@@ -199,15 +199,17 @@ Jeeves exposes one model tool, `bash`, for listing, searching, reading, editing 
 
 The [request view](../engine/kernel/src/context.rs) keeps the entire history while there is room. Under pressure it shortens older successful receipts with available logs to the first and last 800 characters. It first leaves the six most recent tool groups intact. If space is still short, it works forward from the oldest remaining group. The latest group, errors, unbacked previews and call pairs always remain intact. DeepSeek tool requests retain native reasoning state.
 
-Only `command` and `timeout_s` are accepted. An invalid argument in a well-formed group prevents all its commands from starting. Each ID receives a reason. The model can submit a new group. A nonzero exit from a command that did start does not cancel later commands in that group.
+Only `command`, `timeout_s`, `confirm`, `background` or a standalone `decision` request are accepted. An invalid argument in a well-formed group prevents all its commands from starting. Each ID receives a reason. The model can submit a new group. A nonzero exit from a command that did start does not cancel later commands in that group.
 
 Native workbench Bash can run `"$JEEVES_EXECUTABLE" read-public URL` to read a public HTTP(S) page. It returns JSON with the effective URL, HTTP status if available, outcome, and a bounded body. Exit 0 means the command produced this receipt. `content` means the read returned a payload. `empty`, `access_restricted` and `transient_failure` distinguish an empty response, a site restriction and a temporary failure. An HTML shell may have embedded data in its body. The reader uses credential-free GET, follows public redirects and reports access restrictions as source gaps. It does not run page scripts. The terminal command is `jeeves read-public URL`.
 
-When deciding what to do next, Bash can read `$JEEVES_TURN_STATUS` for the elapsed time, model requests and reported usage through command dispatch. The remaining-input estimate uses the previous request. Unavailable metrics are `null`. The workbench provides this snapshot separately from the conversation history.
+When deciding what to do next, Bash can read `$JEEVES_TURN_STATUS` for the elapsed time, model requests, reported usage, commands started and failed, the last exit cause and code, heuristic setup hints and the percentage of the input window used. The remaining-input estimate uses the previous request. Unavailable metrics are `null`. These fields are facts, not completion claims. The workbench provides this snapshot separately from the conversation history.
+
+For long-running work, `bash` accepts optional `background: true` in the native shell. The call returns immediately with a job id and log location; the command runs in its own process group under `sessions/<id>/jobs/`. Through the same `bash` tool, `"$JEEVES_EXECUTABLE" job list`, `job status ID`, `job logs ID [--tail BYTES]`, `job wait ID [--timeout_s N]` and `job kill ID` inspect status or stop it, using the `$JEEVES_JOBS` directory provided to commands. Liveness checks PID plus process start time, falling back to a job heartbeat where start times are unavailable; a mismatched or reused PID is reported as orphaned and is never signalled. Starting or finishing a background job never by itself verifies its side effects.
 
 For outputs over 24,000 bytes, the [preview](../environments/digital/src/lib.rs) keeps the head and tail edges, aligns UTF-8 boundaries, and records the omitted byte gap alongside a `$JEEVES_OUTPUTS/cmd-….log` reference to the raw log. A sample of the last stderr block (up to 2,048 bytes) can appear in that gap when not already visible at either edge. Read the referenced log for exact output. Repeating the original command could repeat a write.
 
-Inspect or edit the current context in the app or with `/context` and `$EDITOR`. The `/compact` command requests a summary and preserves recent groups of calls and receipts. It uses the current model context. Local-only `!!` commands and removed entries stay out of the summary and retained messages.
+Inspect or edit the current context in the app or with `/context` and `$EDITOR`. The `/compact` command requests a structured summary with required headings and preserves recent groups of calls and receipts. Older exchanges enter the summary input from newest to oldest so overflow omits the oldest exchanges first, while the original user request stays verbatim. Before replacing context, Jeeves writes a private read-only archive under `sessions/<id>/archive/` and puts its path in the summary. A summary that lacks required headings or fails to shrink a substantive history is rejected and the existing context stays intact. Local-only `!!` commands and removed entries stay out of the summary and retained messages.
 
 Jeeves manages the context window internally. Explicit summaries and recovery after a context rejection remain available.
 
@@ -228,6 +230,12 @@ jeeves --isolated --cwd DIR -p "List this project's test entry points" --json
 ```
 
 Isolated commands use system tools and a temporary home. They cannot use the network or write the top-level `.git`. They can read this session's logs. Trusted instructions and skills inside the workspace remain available. Isolated sessions omit global skill and MCP listings, ancestor instructions, lifecycle hooks, interactive terminals and linked worktree creation. If isolation is unavailable, execution stops. Model connections and user-initiated host operations retain their usual permissions. See [security](../SECURITY.md).
+
+Approval is a convenience, not a sandbox. Add command prefixes to `deny_commands` in `config.json` to refuse them even when you would otherwise approve: matching commands return a refusal receipt and never start. A host safety floor always refuses commands that try to modify Jeeves account storage, overwrite the running executable, write raw block devices or destroy the filesystem.
+
+A third, explicit container mode is available with `jeeves --container` or `"shell": "container"` when creating a session. It requires a local `docker` or `podman` executable and `JEEVES_CONTAINER_IMAGE` naming a bash-capable image; select a dedicated workspace outside your home and Jeeves data folders. Commands run with only that workspace mounted read-write, session logs mounted read-only, a private temporary home, no network, no added capabilities, a read-only root filesystem and your numeric uid/gid. If the runtime or image is unavailable, Jeeves refuses the session or execution and never falls back to Native. Hooks, global skills, MCP listings, interactive terminals, worktree creation and managed background jobs are disabled in container mode.
+
+Stdio MCP servers stay alive in a per-user socket daemon (`/tmp/jeeves-mcp-<uid>`) and are reused across `jeeves mcp tools` and `jeeves mcp call` invocations for up to five idle minutes. A daemon transport failure returns an error and exits without replaying the request, so a side-effecting tool call is never silently repeated.
 
 ### Check a delivery
 

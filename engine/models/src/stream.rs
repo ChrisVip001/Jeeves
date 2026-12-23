@@ -13,6 +13,7 @@ pub(super) struct Decoder {
     after_cr: bool,
     observer: Option<DeltaObserver>,
     pub(super) reported: Option<super::Usage>,
+    pub(super) active: bool,
 }
 
 impl Decoder {
@@ -31,6 +32,7 @@ impl Decoder {
             after_cr: false,
             observer,
             reported: None,
+            active: false,
         }
     }
 
@@ -69,6 +71,7 @@ impl Decoder {
     /// Decode one already-unframed SSE data payload.
     pub(super) fn push_event(&mut self, payload: &str) -> Result<Option<Reply<Value>>, Error> {
         if payload == "[DONE]" {
+            self.active = true;
             return self
                 .chat
                 .take()
@@ -77,6 +80,9 @@ impl Decoder {
                 .map(Some);
         }
         let data: Value = serde_json::from_str(payload).map_err(|_| Error::InvalidResponse)?;
+        if data["type"].as_str() != Some("ping") {
+            self.active = true;
+        }
         if !data["error"].is_null() {
             return Err(Error::InvalidResponse);
         }
@@ -90,7 +96,9 @@ impl Decoder {
                 }
             };
             if let Some(stream) = &mut self.anthropic {
-                return stream.push_with(&data, &mut callback);
+                let result = stream.push_with(&data, &mut callback);
+                self.reported = stream.reported_usage();
+                return result;
             }
         }
         if self.chat.is_some() {
@@ -140,7 +148,7 @@ impl Decoder {
                 Ok(None)
             }
             Some("response.completed") => gpt::decode(&data["response"]).map(Some),
-            Some("response.incomplete") => Err(Error::Incomplete),
+            Some("response.incomplete") => Err(gpt::incomplete_error(&data["response"])),
             Some("response.failed" | "error") | None => Err(Error::InvalidResponse),
             Some(_) => Ok(None),
         }

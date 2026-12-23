@@ -31,6 +31,7 @@ impl Totals {
                     .saturating_add(item.cached.unwrap_or(0).min(input));
                 self.output = self.output.saturating_add(item.output.unwrap_or(0));
             }
+            RequestEvent::RetryScheduled { .. } => {}
         }
     }
 }
@@ -55,10 +56,85 @@ pub(super) enum Purpose {
 #[derive(Clone, Default)]
 pub(super) struct Meter(Arc<Mutex<Vec<RequestEvent>>>);
 
+#[derive(Clone, Copy, Debug, Serialize)]
+pub(super) struct CommandFact {
+    pub(super) exit_code: Option<i64>,
+    pub(super) exit_cause: &'static str,
+    pub(super) setup_hint: Option<&'static str>,
+}
+
+#[derive(Default)]
+struct Progress {
+    commands: u64,
+    failed: u64,
+    last: Option<CommandFact>,
+}
+
+/// Read-only facts about commands already launched in this turn. Updated by the
+/// environment before the next model request reads `$JEEVES_TURN_STATUS`.
+#[derive(Clone, Default)]
+pub(super) struct TurnProgress(Arc<Mutex<Progress>>);
+
+impl TurnProgress {
+    fn record(&self, outcome: &CommandOutcome, visible: &str) {
+        let exit_code = match outcome {
+            CommandOutcome::Exit(code) => Some(*code),
+            _ => None,
+        };
+        let exit_cause = match outcome {
+            CommandOutcome::Exit(_) => "exited",
+            CommandOutcome::TimedOut(_) => "timed_out",
+            CommandOutcome::Blocked => "blocked",
+            CommandOutcome::NoExitCode => "no_exit_code",
+            CommandOutcome::Unconfirmed => "unconfirmed",
+            CommandOutcome::Background => "background",
+        };
+        let lower = visible.to_ascii_lowercase();
+        let setup_hint = [
+            ("command not found", "command_not_found"),
+            ("no module named", "missing_module"),
+            ("module not found", "missing_module"),
+            ("permission denied", "permission_denied"),
+            ("no such file or directory", "missing_path"),
+        ]
+        .into_iter()
+        .find_map(|(needle, label)| lower.contains(needle).then_some(label));
+        let mut progress = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        progress.commands = progress.commands.saturating_add(1);
+        if !outcome.succeeded() {
+            progress.failed = progress.failed.saturating_add(1);
+        }
+        progress.last = Some(CommandFact {
+            exit_code,
+            exit_cause,
+            setup_hint,
+        });
+    }
+
+    fn snapshot(&self) -> Value {
+        let progress = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let last = progress.last;
+        json!({
+            "commands_started": progress.commands,
+            "commands_failed": progress.failed,
+            "last_exit_cause": last.map(|fact| fact.exit_cause),
+            "last_exit_code": last.and_then(|fact| fact.exit_code),
+            "last_setup_hint": last.and_then(|fact| fact.setup_hint),
+        })
+    }
+}
+
 pub(super) struct TurnStatus {
     pub(super) meter: Meter,
     pub(super) started: Instant,
     pub(super) input_limit: u64,
+    pub(super) progress: TurnProgress,
+}
+
+impl TurnStatus {
+    pub(super) fn record_outcome(&self, outcome: &CommandOutcome, visible: &str) {
+        self.progress.record(outcome, visible);
+    }
 }
 
 impl TurnStatus {
@@ -81,19 +157,36 @@ impl TurnStatus {
                     last_input = usage.input;
                     cache_known &= usage.cached.is_some();
                 }
+                RequestEvent::RetryScheduled { .. } => {}
             }
         }
         let uncached_input =
             (cache_known && totals.missing_usage == 0).then(|| totals.input - totals.cached);
-        json!({
+        let mut snapshot = json!({
             "elapsed_ms": self.started.elapsed().as_millis() as u64,
             "model_requests": totals.calls,
             "missing_usage_requests": totals.missing_usage,
             "last_request_input_tokens": last_input,
             "input_window_tokens": self.input_limit,
             "remaining_input_tokens_estimate": last_input.map(|used| self.input_limit.saturating_sub(used)),
+            "context_percent_used": last_input.map(|used| {
+                if self.input_limit > 0 {
+                    ((used as f64 / self.input_limit as f64) * 100.0).round() as u64
+                } else {
+                    100
+                }
+            }),
             "uncached_input_tokens": uncached_input,
-        })
+        });
+        if let (Some(target), Some(extra)) = (
+            snapshot.as_object_mut(),
+            self.progress.snapshot().as_object(),
+        ) {
+            for (key, value) in extra {
+                target.insert(key.clone(), value.clone());
+            }
+        }
+        snapshot
     }
 }
 
@@ -129,6 +222,7 @@ impl Meter {
                     stored.last_input = item.input.unwrap_or_default();
                     stored.last_cached = item.cached.unwrap_or_default().min(stored.last_input);
                 }
+                RequestEvent::RetryScheduled { .. } => continue,
                 _ => {}
             }
             totals.apply(event);
@@ -169,6 +263,7 @@ mod tests {
             meter: meter.clone(),
             started: Instant::now(),
             input_limit: 1000,
+            progress: TurnProgress::default(),
         };
         meter.0.lock().unwrap().extend([
             RequestEvent::Started { retry: false },
@@ -241,5 +336,31 @@ mod tests {
         assert_eq!(stored.usage_details.inference.input, 100);
         assert_eq!(stored.usage_details.suggestions.input, 100);
         assert_eq!(stored.last_cached, 60);
+    }
+
+    #[test]
+    fn turn_status_reports_only_recorded_command_facts() {
+        let meter = Meter::default();
+        let status = TurnStatus {
+            meter,
+            started: Instant::now(),
+            input_limit: 1000,
+            progress: TurnProgress::default(),
+        };
+        let initial = status.snapshot();
+        assert_eq!(initial["commands_started"], 0);
+        assert!(initial["last_exit_cause"].is_null());
+        status.record_outcome(&CommandOutcome::Exit(127), "bash: foo: command not found");
+        status.record_outcome(&CommandOutcome::TimedOut(2), "partial");
+        let snapshot = status.snapshot();
+        assert_eq!(snapshot["commands_started"], 2);
+        assert_eq!(snapshot["commands_failed"], 2);
+        assert_eq!(snapshot["last_exit_cause"], "timed_out");
+        assert!(snapshot["last_exit_code"].is_null());
+        assert!(snapshot["last_setup_hint"].is_null());
+        status.record_outcome(&CommandOutcome::Exit(127), "bash: foo: command not found");
+        let snapshot = status.snapshot();
+        assert_eq!(snapshot["last_exit_code"], 127);
+        assert_eq!(snapshot["last_setup_hint"], "command_not_found");
     }
 }

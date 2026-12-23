@@ -601,6 +601,7 @@ impl GeneralHost {
             meter: Meter::default(),
             started: std::time::Instant::now(),
             input_limit: config.limits().input_limit(),
+            progress: Default::default(),
         };
         Ok(Connection {
             client,

@@ -27,6 +27,9 @@ impl PromptSections {
             ShellMode::Isolated => {
                 "Bash can write the selected workspace and private temporary files, read system tools and session logs, and cannot use the network."
             }
+            ShellMode::Container => {
+                "Bash runs in an explicit container with only the selected workspace mounted read-write, session logs mounted read-only, a private temporary home and no network. It has no host credentials or Jeeves account files."
+            }
         };
         let mut sections = Self::default();
         sections.set(

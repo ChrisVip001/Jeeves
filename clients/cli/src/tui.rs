@@ -948,7 +948,7 @@ impl App {
             let command = trimmed.trim_start_matches('!').trim().to_owned();
             match self
                 .host
-                .run_shell_command(&self.session_id, &command, false)
+                .run_shell_command(&self.session_id, &command, true)
                 .await
                 .map(|r| r["output"].as_str().unwrap_or_default().to_owned())
             {
@@ -2395,10 +2395,10 @@ impl App {
                             .add_modifier(Modifier::BOLD),
                     ),
                     Span::styled(
-                        if self.meta.shell == jeeves::ShellMode::Isolated {
-                            " General · isolated"
-                        } else {
-                            " General"
+                        match self.meta.shell {
+                            jeeves::ShellMode::Isolated => " General · isolated",
+                            jeeves::ShellMode::Container => " General · container",
+                            jeeves::ShellMode::Native => " General",
                         },
                         Style::default()
                             .fg(palette.green)

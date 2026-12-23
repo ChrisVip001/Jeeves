@@ -199,6 +199,19 @@ pub(super) async fn submit_message(
     }
     let turn_finished = "The turn finished. Your draft has not been sent.";
     if host.is_busy(id) {
+        if let Some(expected) = body.get("expected_turn_id").and_then(Value::as_str) {
+            let current = host.active_turn_id(id);
+            if current.as_deref() != Some(expected) {
+                return reply(
+                    "409 Conflict",
+                    json!({
+                        "error": "turn_changed: the active turn is no longer the one this client saw; the message was not queued.",
+                        "reason": "turn_changed",
+                        "current_turn_id": current,
+                    }),
+                );
+            }
+        }
         if !images.is_empty() {
             return conflict(
                 "This session is busy; image messages wait until the current turn finishes.",

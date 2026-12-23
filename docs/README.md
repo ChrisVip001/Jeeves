@@ -11,6 +11,7 @@
 | Get help with a Mac app | [Desktop control](desktop-control.md) | Authorize a session, review high-risk actions and take over by voice or keyboard |
 | Schedule a follow-up | [Workbench guide](products.md) | Check a file again, review a candidate and manage weekly reminders |
 | Track a task across runs | [One Jeeves](planning/unified-agent.md) | How a task connects a conversation, local checks and a simulated handoff |
+| Benchmark five agents | [Five-project audit](planning/agent-comparison.md) | Verified gaps, implementation cards and staged acceptance gates |
 | Embed the Rust engine | [Architecture](architecture.md) | Follow a request from model decision through dispatch to observation |
 | Reproduce a result | [Evaluation](evaluation.md) | Run deterministic checks and audit the evidence behind a reported score |
 | Fix a bug | [Contribution guide](../CONTRIBUTING.md) | Pick a small change, find a regression test and send a pull request |

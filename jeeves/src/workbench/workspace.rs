@@ -239,8 +239,17 @@ impl GeneralHost {
         title: Option<&str>,
         shell: ShellMode,
     ) -> Result<GeneralSessionView, String> {
-        if shell == ShellMode::Isolated && !Self::isolation_available() {
-            return Err("Isolated shell is unavailable on this host.".into());
+        match shell {
+            ShellMode::Isolated if !Self::isolation_available() => {
+                return Err("Isolated shell is unavailable on this host.".into());
+            }
+            ShellMode::Container if !Self::container_available() => {
+                return Err(
+                    "Container isolation requires docker or podman and JEEVES_CONTAINER_IMAGE; refusing native fallback."
+                        .into(),
+                );
+            }
+            _ => {}
         }
         let now = now_ms();
         let id = format!("{:x}-{:x}", now, NEXT_ID.fetch_add(1, Ordering::Relaxed));
@@ -440,11 +449,13 @@ impl GeneralHost {
             .begin("manual", command)
             .map_err(|e| e.to_string())?;
         let logs = guard.path.with_file_name("outputs");
+        let shell = guard.stored.meta.shell;
         let (output, rc) = self
             .execute_shell_raw(
                 &cwd,
                 command,
-                (guard.stored.meta.shell == ShellMode::Isolated).then_some(logs.as_path()),
+                shell,
+                (shell != ShellMode::Native).then_some(logs.as_path()),
             )
             .await?;
         let receipt = rc.map_or(CommandOutcome::NoExitCode, CommandOutcome::Exit);
@@ -610,16 +621,26 @@ impl GeneralHost {
         &self,
         cwd: &Path,
         command: &str,
+        shell: ShellMode,
         restricted_logs: Option<&Path>,
     ) -> Result<(String, Option<i64>), String> {
         let command = command.trim();
         if command.is_empty() {
             return Err("command is empty".to_owned());
         }
-        let (process, _scratch) =
+        let (process, _scratch) = if shell == ShellMode::Container {
+            let logs = restricted_logs.ok_or("Missing container log directory.")?;
+            (
+                crate::workbench::shell::container_command(cwd, command, logs, None)
+                    .await
+                    .map_err(|e| e.to_string())?,
+                None,
+            )
+        } else {
             crate::workbench::shell::session_command(cwd, command, restricted_logs)
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.to_string())?
+        };
         let (code, mut text) = crate::workbench::shell::tail(process, None, 120).await?;
         if code != Some(0) {
             text.insert_str(0, &format!("exit {}\n", code.unwrap_or(-1)));
@@ -628,7 +649,7 @@ impl GeneralHost {
     }
 
     pub async fn run_shell(&self, cwd: &Path, command: &str) -> Result<String, String> {
-        self.execute_shell_raw(cwd, command, None)
+        self.execute_shell_raw(cwd, command, ShellMode::Native, None)
             .await
             .map(|(output, _)| output)
     }

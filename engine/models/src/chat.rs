@@ -221,7 +221,7 @@ impl Stream {
             reason if reason == "stop" && self.calls.is_empty() => (),
             reason if reason == "tool_calls" && !self.calls.is_empty() => (),
             reason if reason == "length" || reason == "insufficient_system_resource" => {
-                return Err(Error::Incomplete);
+                return Err(Error::OutputLimit);
             }
             _ => return Err(Error::InvalidResponse),
         }

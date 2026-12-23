@@ -179,12 +179,29 @@ impl GeneralHost {
             return Err("This session is already running.".into());
         }
         let interrupt = Arc::new(Interrupt::default());
+        let turn_id = format!(
+            "turn-{}-{}",
+            now_ms(),
+            NEXT_ID.fetch_add(1, Ordering::Relaxed) + 1
+        );
         busy.insert(id.to_owned(), interrupt.clone());
+        if let Ok(mut active) = self.inner.active_turns.lock() {
+            active.insert(id.to_owned(), turn_id.clone());
+        }
         Ok(BusyGuard {
             host: self.clone(),
             id: id.to_owned(),
+            turn_id,
             interrupt,
         })
+    }
+
+    pub fn active_turn_id(&self, id: &str) -> Option<String> {
+        self.inner
+            .active_turns
+            .lock()
+            .ok()
+            .and_then(|active| active.get(id).cloned())
     }
 
     pub async fn send_message(
@@ -332,8 +349,10 @@ impl GeneralHost {
         let prefix = attempt_state.map_or(0, |s| s.history().len());
         let (result, answer, new_state, outcomes, awaiting) = {
             let instructions = self.turn_instructions(&cwd, shell, guard.stored.progress_updates());
+            let output_limit = config.output_limit_for(guard.stored.last_input);
             let client =
                 build_general_client(&config, &key, &extra_headers, base.as_deref(), reasoning)?
+                    .with_output_limit(output_limit)
                     .with_instruction_sections(
                         instructions.contract,
                         instructions.workspace,
@@ -373,7 +392,9 @@ impl GeneralHost {
                 meter: meter.clone(),
                 started: turn_started,
                 input_limit: limits.input_limit(),
-            });
+                progress: Default::default(),
+            })
+            .with_safety(self.home().to_path_buf(), config.deny_commands.clone());
             environment.confirm_all = guard.stored.confirm_all
                 || reply.is_some_and(|r| r.action == decision::Action::Revise);
             let mut agent = if let Some(r) = reply {
@@ -444,6 +465,7 @@ impl GeneralHost {
             checkpoint.snapshot = before;
             if !is_follow_up {
                 guard.stored.prompt = prompt;
+                guard.stored.original_prompt = text.to_owned();
                 guard.stored.prompt_images = images.clone();
             }
             if reply.is_none()
@@ -638,6 +660,8 @@ mod tests {
         assert!(!host.enqueue_while_busy(id, "early", false));
 
         let turn = host.claim_turn(id).unwrap();
+        let first_turn = host.active_turn_id(id).unwrap();
+        assert!(first_turn.starts_with("turn-"));
         assert!(host.claim_turn(id).is_err());
         assert!(host.enqueue_while_busy(id, "same", false));
         assert!(host.enqueue_while_busy(id, "same", true));
@@ -652,8 +676,33 @@ mod tests {
         assert_eq!(host.pending_messages(id), ["same"]);
 
         drop(turn);
+        assert_eq!(host.active_turn_id(id), None);
         assert!(!host.enqueue_while_busy(id, "late", false));
         assert!(!host.enqueue_while_busy(id, "late", true));
         assert_eq!(host.queued_messages(id), ["same"]);
+    }
+
+    #[test]
+    fn queues_survive_host_restart_and_drain_once() {
+        let home = tempfile::tempdir().unwrap();
+        let host = GeneralHost::open(home.path()).unwrap();
+        let id = "durable";
+        let turn = host.claim_turn(id).unwrap();
+        let turn_id = host.active_turn_id(id).unwrap();
+        assert!(turn_id.starts_with("turn-"));
+        assert!(host.enqueue_while_busy(id, "steer me", false));
+        assert!(host.enqueue_while_busy(id, "next turn", true));
+        drop(turn);
+        drop(host);
+        let reopened = GeneralHost::open(home.path()).unwrap();
+        assert_eq!(reopened.steering_messages(id), ["steer me"]);
+        assert_eq!(reopened.pending_messages(id), ["next turn"]);
+        assert!(reopened.unqueue_message(id, "steer me", false));
+        assert_eq!(reopened.take_queued(id), Vec::<String>::new());
+        assert_eq!(reopened.take_pending(id).as_deref(), Some("next turn"));
+        assert_eq!(reopened.take_pending(id), None);
+        drop(reopened);
+        let third = GeneralHost::open(home.path()).unwrap();
+        assert!(third.queued_messages(id).is_empty());
     }
 }

@@ -128,6 +128,14 @@ impl GeneralConfig {
         )
     }
 
+    /// Fit an output ceiling to both the model limit and the remaining window.
+    pub(super) fn output_limit_for(&self, input_tokens: u64) -> u32 {
+        let catalog = model_pricing(&self.model).map_or(16_384, |p| p.max_output);
+        let window = context_window_for(self);
+        let remaining = window.saturating_sub(input_tokens).saturating_sub(1024);
+        catalog.min(remaining.max(1024)).min(u32::MAX as u64) as u32
+    }
+
     /// Keep resolved values separate from the editable per-model rules.
     pub fn effective_compaction(&self) -> Value {
         let resolved = apply_gateway_route(self).limits();
@@ -176,6 +184,9 @@ pub struct GeneralConfig {
     pub gateway: Option<GatewayConfig>,
     #[serde(default)]
     pub project_scripts: BTreeMap<String, Vec<Value>>,
+    /// Explicit user deny rules: matching commands are refused before approval.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deny_commands: Vec<String>,
 }
 
 impl Default for GeneralConfig {
@@ -192,6 +203,7 @@ impl Default for GeneralConfig {
             compaction: None,
             gateway: None,
             project_scripts: BTreeMap::new(),
+            deny_commands: Vec::new(),
         }
     }
 }
@@ -251,8 +263,22 @@ pub(super) fn model_error_text(error: ModelError) -> String {
             status = status.as_u16()
         ),
         ModelError::Http(status) => format!("model provider returned HTTP {}", status.as_u16()),
+        ModelError::RateLimited {
+            quota_exhausted: true,
+            ..
+        } => "the model provider account has no remaining quota or credit".to_owned(),
+        ModelError::RateLimited { .. } => {
+            "the model provider rate limited the request. Try again in a moment.".to_owned()
+        }
+        ModelError::Overloaded(status) => format!(
+            "model service or gateway is temporarily unavailable (HTTP {}). Try again in a moment.",
+            status.as_u16()
+        ),
         ModelError::ContextLimit => {
             "the model rejected the input as exceeding its context window".to_owned()
+        }
+        ModelError::OutputLimit => {
+            "the model stopped at its output token limit before completing a tool call".to_owned()
         }
         ModelError::Incomplete => {
             "model response was interrupted or incomplete. Check your connection, then try again."
@@ -260,7 +286,10 @@ pub(super) fn model_error_text(error: ModelError) -> String {
         }
         ModelError::Refused => "the model declined the request".to_owned(),
         ModelError::InvalidResponse => "the model returned an invalid response".to_owned(),
-        ModelError::NotSent => "request was not sent".to_owned(),
+        ModelError::NotSent => {
+            "budget_stopped: the model request was refused by the host budget or policy before transmission"
+                .to_owned()
+        }
     }
 }
 

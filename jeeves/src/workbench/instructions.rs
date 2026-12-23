@@ -171,7 +171,7 @@ impl GeneralHost {
 
 fn project_instructions(cwd: &Path, trusted_root: &Path, shell: ShellMode) -> Option<String> {
     let cwd = cwd.canonicalize().ok()?;
-    let root = if shell == ShellMode::Isolated {
+    let root = if shell != ShellMode::Native {
         &cwd
     } else {
         trusted_root

@@ -183,7 +183,23 @@ fn handle_http(stream: &mut TcpStream, saw_image: &AtomicBool) -> std::io::Resul
             break;
         }
     }
-    let chunks = if text.contains("inspect turn state") && !has_tool_result {
+    let summary_request = body.get("tools").is_none()
+        && input.iter().any(|item| {
+            item["content"].as_str().is_some_and(|text| {
+                text.contains("Summarize the earlier part of this conversation")
+            })
+        });
+    let summary = "Goal: preserve the test session\nConstraints & Preferences: none\nProgress: compacted\nKey Decisions: keep context\nNext Steps: continue\nCritical Context: test facts";
+    let chunks = if summary_request {
+        vec![
+            json!({"type":"response.output_text.delta","delta":summary}),
+            json!({"type":"response.completed","response":{
+                "status":"completed",
+                "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":summary}]}],
+                "usage":{"input_tokens":6,"output_tokens":20}
+            }}),
+        ]
+    } else if text.contains("inspect turn state") && !has_tool_result {
         let arguments = json!({
             "command": r#"printf '%s\n' "$JEEVES_TURN_STATUS"; "$JEEVES_EXECUTABLE" read-public http://127.0.0.1/"#
         });
@@ -308,6 +324,7 @@ fn run(
     command
         .args(args)
         .env("JEEVES_HOME", home)
+        .env("JEEVES_MCP_DAEMON_IDLE_SECS", "2")
         .env_remove("OPENAI_API_KEY")
         .env_remove("DEEPSEEK_API_KEY")
         .stdin(if stdin.is_some() {
@@ -2831,9 +2848,12 @@ fn general_mcp_stdio_roundtrip() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&project).unwrap();
     let server = temp.path().join("mcp.py");
+    let marker = temp.path().join("mcp-starts.log");
     std::fs::write(
         &server,
-        r#"import sys, json
+        r#"import sys, json, os
+with open(os.environ["MARKER"], "a") as log:
+    log.write("start\n")
 for line in sys.stdin:
     try:
         data = json.loads(line)
@@ -2859,7 +2879,16 @@ for line in sys.stdin:
     let (rc, _, stderr) = run(
         &home,
         &[
-            "mcp", "add", "demo", "--env", "FOO=bar", "--", "python3", script,
+            "mcp",
+            "add",
+            "demo",
+            "--env",
+            "FOO=bar",
+            "--env",
+            &format!("MARKER={}", marker.display()),
+            "--",
+            "python3",
+            script,
         ],
         None,
         Some(&project),
@@ -2885,6 +2914,20 @@ for line in sys.stdin:
     );
     assert_eq!(rc, 0, "{stderr}");
     assert_eq!(called.trim(), "echo:hello");
+    let (rc, called_again, stderr) = run(
+        &home,
+        &["mcp", "call", "demo", "echo", "{\"text\":\"again\"}"],
+        None,
+        Some(&project),
+    );
+    assert_eq!(rc, 0, "{stderr}");
+    assert_eq!(called_again.trim(), "echo:again");
+    let starts = std::fs::read_to_string(&marker).unwrap();
+    assert_eq!(
+        starts.lines().count(),
+        1,
+        "MCP stdio server restarted: {starts}"
+    );
     let (rc, removed, _) = run(&home, &["mcp", "remove", "demo"], None, Some(&project));
     assert_eq!(rc, 0);
     assert!(removed.contains("Removed"));

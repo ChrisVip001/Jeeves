@@ -180,6 +180,7 @@ pub(super) fn ui_state_from_snapshot(
         "cwd": meta.cwd,
         "shell": meta.shell,
         "busy": extras["busy"],
+        "active_turn_id": extras["active_turn_id"],
         "decision": extras["decision"],
         "confirm_all": extras["confirm_all"],
         "project": project,

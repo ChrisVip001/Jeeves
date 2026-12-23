@@ -41,74 +41,7 @@ pub(super) fn question(args: &Value) -> Option<Question> {
 // Risk prompts are a convenience, not a shell sandbox. Scripts can conceal
 // arbitrary effects. Confirm-all does not attempt to interpret shell syntax.
 fn sensitive(command: &str) -> bool {
-    // Scan all command segments, including paths, chains, substitutions and
-    // simple quoted wrappers. Unknown programs are covered by confirm_all.
-    const EFFECTS: &[&str] = &[
-        "rm",
-        "rmdir",
-        "unlink",
-        "shred",
-        "trash",
-        "-delete",
-        "truncate",
-        "drop",
-        "sudo",
-        "doas",
-        "su",
-        "chown",
-        "chmod",
-        "dd",
-        "mkfs",
-        "diskutil",
-        "shutdown",
-        "reboot",
-        "ssh",
-        "scp",
-        "rsync",
-        "sftp",
-        "sendmail",
-        "mail",
-        "mailx",
-        "osascript",
-        "deploy",
-        "publish",
-        "destroy",
-        "push",
-        "--force",
-        "--hard",
-        "eval",
-        "curl",
-        "wget",
-        "gh",
-        "kubectl",
-        "terraform",
-        "aws",
-        "gcloud",
-        "az",
-        "docker",
-        "mcp",
-    ];
-    const GIT_CHANGES: &[&str] = &[
-        "reset", "clean", "restore", "checkout", "rebase", "revert", "merge", "-d",
-    ];
-    const SCRIPT_EFFECTS: &[&str] = &[
-        "shutil.rmtree(",
-        ".unlink(",
-        "os.remove(",
-        "os.system(",
-        "subprocess.",
-        "requests.post(",
-        "send_mail(",
-        "smtplib.",
-        "fs.rm",
-        ">/etc/",
-        "> /etc/",
-    ];
-    let plain = command.replace(['\\', '\'', '"'], "").to_ascii_lowercase();
-    let mut words = plain.split(|c: char| c.is_whitespace() || ";|&()<>/$`".contains(c));
-    words.clone().any(|x| EFFECTS.contains(&x))
-        || (words.clone().any(|x| x == "git") && words.any(|x| GIT_CHANGES.contains(&x)))
-        || SCRIPT_EFFECTS.iter().any(|sig| plain.contains(sig))
+    super::guard::sensitive(command)
 }
 
 pub(super) fn needs_decision(calls: &[Call], all: bool) -> bool {
@@ -118,6 +51,23 @@ pub(super) fn needs_decision(calls: &[Call], all: bool) -> bool {
             || a["confirm"] == true
             || a["command"].as_str().is_some_and(sensitive)
     })
+}
+
+pub(super) fn blocked_command(
+    command: &str,
+    deny: &[String],
+    home: &std::path::Path,
+) -> Option<String> {
+    if super::guard::denied(command, deny) {
+        return Some("Refused: this command matches an explicit user deny rule.".to_owned());
+    }
+    if !home.as_os_str().is_empty()
+        && let Some(reason) =
+            super::guard::hardline(command, home, std::env::current_exe().ok().as_deref())
+    {
+        return Some(format!("Refused by host safety floor: {reason}."));
+    }
+    None
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

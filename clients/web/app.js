@@ -2840,7 +2840,8 @@ function drawDecision(state) {
     : ask ? tr("Your input is needed", "请补充信息") : tr("Review the proposal", "请审阅方案");
   panel.replaceChildren(el("strong", "", title));
   if (approval) {
-    const mode = state.shell === "isolated" ? tr("Isolated", "隔离") : tr("Native", "原生");
+    const mode = state.shell === "isolated" ? tr("Isolated", "隔离")
+      : state.shell === "container" ? tr("Container", "容器") : tr("Native", "原生");
     panel.append(el("div", "decision-scope raw", mode + " · " + state.cwd));
     for (const [i, call] of request.commands.entries()) {
       panel.append(el("small", "", (i + 1) + " / " + request.commands.length + " · " + (call.timeout_s ?? 120) + "s"),
@@ -2915,8 +2916,11 @@ function setState(state) {
   setWorking(busy);
   $("composer").classList.toggle("busy", busy);
   $("crumb").textContent = state ? (state.project === null ? "No project" : baseName(state.project || state.cwd)) : "";
-  if (state?.shell === "isolated") {
-    $("crumb").textContent = (document.documentElement.lang === "zh-CN" ? "隔离 · " : "Isolated · ") + $("crumb").textContent;
+  if (state?.shell === "isolated" || state?.shell === "container") {
+    const prefix = state.shell === "container"
+      ? (document.documentElement.lang === "zh-CN" ? "容器 · " : "Container · ")
+      : (document.documentElement.lang === "zh-CN" ? "隔离 · " : "Isolated · ");
+    $("crumb").textContent = prefix + $("crumb").textContent;
   }
   $("crumb").title = state?.cwd || "";
   drawModel();
@@ -3698,7 +3702,10 @@ function welcome(still = false, state = view.state) {
     const scope = el("p", "welcome-scope");
     const explain = () => {
       const isolated = view.session ? state?.shell === "isolated" : view.isolateNew;
-      scope.textContent = isolated
+      const container = view.session && state?.shell === "container";
+      scope.textContent = container
+        ? "Bash runs in a container with only this folder mounted, no network and no host credentials."
+        : isolated
         ? "Bash can edit this folder. Network, hooks and interactive terminals are disabled."
         : "Commands run locally with your permissions. Risk prompts do not isolate the shell.";
     };
@@ -4719,6 +4726,7 @@ async function send(mode = $("delivery").value) {
     log.querySelector(".welcome")?.remove();
     view.sentPics = images.length ? images.map((i) => i.url) : null;
     const body = { mode, while_busy: whileBusy, text: withFiles(text, files), images: images.map(({ name, data }) => ({ name, data })) };
+    if (whileBusy && view.state?.active_turn_id) body.expected_turn_id = view.state.active_turn_id;
     sentSession = view.session;
     const sentState = view.state;
     if (!whileBusy) view.unsent = giveBack;

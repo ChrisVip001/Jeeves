@@ -17,7 +17,7 @@ jeeves-digital = { path = "../environments/digital" }
 jeeves-physical = { path = "../environments/physical" }
 base64 = "0.22"
 jsonwebtoken = { version = "9.3", default-features = false }
-nix = { version = "0.31", features = ["term", "fs"] }
+nix = { version = "0.31", features = ["term", "fs", "signal", "process", "user"] }
 reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "rustls-tls"] }
 rustix = { version = "1", features = ["fs", "termios"] }
 serde = {version="1",features=["derive"]}

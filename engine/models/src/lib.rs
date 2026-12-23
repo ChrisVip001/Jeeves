@@ -50,6 +50,7 @@ pub(crate) fn image_data(url: &str) -> Option<(&'static str, &str)> {
 #[derive(Clone, Copy, Debug)]
 pub enum RequestEvent {
     Started { retry: bool },
+    RetryScheduled { delay_ms: u64 },
     Reported(Usage),
 }
 
@@ -104,8 +105,17 @@ pub enum Error {
     Interrupted(TransportFailure),
     #[error("provider returned HTTP {0}")]
     Http(StatusCode),
+    #[error("provider rate limited the request")]
+    RateLimited {
+        retry_after_ms: Option<u64>,
+        quota_exhausted: bool,
+    },
+    #[error("model service is temporarily overloaded (HTTP {0})")]
+    Overloaded(StatusCode),
     #[error("provider rejected input exceeding its context window")]
     ContextLimit,
+    #[error("model stopped at its output token limit")]
+    OutputLimit,
     #[error("model output interrupted or incomplete")]
     Incomplete,
     #[error("model declined the request")]
@@ -160,6 +170,10 @@ pub struct Client {
     observer: Option<DeltaObserver>,
     requests: Option<Arc<dyn Fn(RequestEvent) + Send + Sync>>,
     output_limit: Option<u32>,
+    max_retries: u32,
+    retry_base_ms: u64,
+    retry_budget_ms: u64,
+    stall_timeout: Duration,
 }
 impl Client {
     pub fn model_id(&self) -> &str {
@@ -240,12 +254,30 @@ impl Client {
             observer: None,
             requests: None,
             output_limit: None,
+            max_retries: 2,
+            retry_base_ms: 250,
+            retry_budget_ms: 90_000,
+            stall_timeout: Duration::from_secs(120),
         })
     }
 
     /// Opt in to a per-request output ceiling. Leave ordinary turns unchanged.
     pub fn with_output_limit(mut self, tokens: u32) -> Self {
         self.output_limit = Some(tokens);
+        self
+    }
+
+    /// Bound transport retries and stream liveness for hosts and tests.
+    pub fn with_retry_policy(mut self, max_retries: u32, base_ms: u64, budget_ms: u64) -> Self {
+        self.max_retries = max_retries;
+        self.retry_base_ms = base_ms;
+        self.retry_budget_ms = budget_ms;
+        self
+    }
+
+    /// Treat only real model data as stream activity; heartbeats do not reset it.
+    pub fn with_stall_timeout(mut self, timeout: Duration) -> Self {
+        self.stall_timeout = timeout;
         self
     }
 
@@ -439,7 +471,16 @@ impl Client {
             }
             Provider::Anthropic => (
                 self.endpoint("/messages", "https://api.anthropic.com/v1/messages"),
-                anthropic::encode(&self.model, &self.instructions, req),
+                anthropic::encode(
+                    &self.model,
+                    &self.instructions,
+                    req,
+                    anthropic::Options {
+                        max_tokens: self.output_limit.unwrap_or(16_384),
+                        effort: self.effort.wire(),
+                        cache: true,
+                    },
+                ),
             ),
         };
 
@@ -564,7 +605,8 @@ impl Client {
         allow: &mut impl FnMut(usize) -> bool,
         post: &mut impl AsyncFnMut(reqwest::Request) -> Result<reqwest::Response, Error>,
     ) -> Result<Reply<Value>, Error> {
-        let mut attempt = 0;
+        let mut attempt: u32 = 0;
+        let mut waited_ms: u64 = 0;
         loop {
             let request = self.prepare(req)?;
             let bytes = request
@@ -579,15 +621,35 @@ impl Client {
                 Ok(response) => self.receive(response).await,
                 Err(error) => Err(error),
             };
-            match outcome {
-                Err(Error::Transport(_) | Error::Interrupted(_) | Error::Incomplete)
-                    if attempt < 2 =>
-                {
-                    attempt += 1;
-                    tokio::time::sleep(Duration::from_millis(250 * (1 << (attempt - 1)))).await;
-                }
-                other => return other,
+            let retry_after_ms = match &outcome {
+                Err(Error::Transport(_) | Error::Interrupted(_) | Error::Incomplete) => Some(0),
+                Err(Error::RateLimited {
+                    quota_exhausted: false,
+                    retry_after_ms,
+                }) => Some(retry_after_ms.unwrap_or(0)),
+                Err(Error::Overloaded(_)) => Some(0),
+                _ => None,
+            };
+            let Some(server_hint) = retry_after_ms else {
+                return outcome;
+            };
+            if attempt >= self.max_retries {
+                return outcome;
             }
+            let backoff = self
+                .retry_base_ms
+                .saturating_mul(1u64 << attempt.min(8))
+                .max(server_hint)
+                .min(60_000);
+            if waited_ms.saturating_add(backoff) > self.retry_budget_ms {
+                return outcome;
+            }
+            attempt += 1;
+            if let Some(observer) = &self.requests {
+                observer(RequestEvent::RetryScheduled { delay_ms: backoff });
+            }
+            waited_ms = waited_ms.saturating_add(backoff);
+            tokio::time::sleep(Duration::from_millis(backoff)).await;
         }
     }
     async fn send_reply(
@@ -598,17 +660,9 @@ impl Client {
     ) -> Result<Reply<Value>, Error> {
         let mut merged: Option<Usage> = None;
         let mut empty = 0;
-        let mut last: Option<Reply<Value>> = None;
         loop {
             let mut reply = match self.send(req, allow, post).await {
                 Ok(reply) => reply,
-                Err(Error::NotSent) if last.is_some() => {
-                    let mut reply = last.take().unwrap();
-                    if let Some(usage) = merged {
-                        reply.usage = usage;
-                    }
-                    return Ok(reply);
-                }
                 Err(error) => return Err(error),
             };
             if !reply.calls.is_empty() || !reply.text.trim().is_empty() {
@@ -627,7 +681,6 @@ impl Client {
                 return Ok(reply);
             }
             empty += 1;
-            last = Some(reply);
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
     }
@@ -652,38 +705,44 @@ impl Client {
         self.send_reply(&req, &mut allow, &mut post).await
     }
     async fn receive(&self, response: reqwest::Response) -> Result<Reply<Value>, Error> {
-        // Only a pre-generation rejection can authorize another request. Never
-        // infer it from a free-text message, an SSE event or a dropped stream.
-        if response.status() == StatusCode::BAD_REQUEST {
-            let error = response.json::<Value>().await.map_err(|error| {
-                if error.is_timeout() || error.is_body() {
-                    Error::Interrupted(TransportFailure::from_reqwest(&error))
-                } else {
-                    Error::Http(StatusCode::BAD_REQUEST)
-                }
-            })?;
-            return Err(
-                if error["error"]["code"] == "context_length_exceeded"
-                    && error["usage"].is_null()
-                    && error["output"].is_null()
-                    && error["choices"].is_null()
-                {
-                    Error::ContextLimit
-                } else {
-                    Error::Http(StatusCode::BAD_REQUEST)
-                },
-            );
-        }
-        if !response.status().is_success() {
-            return Err(Error::Http(response.status()));
+        let status = response.status();
+        let retry_after_ms = response
+            .headers()
+            .get("retry-after")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .map(|seconds| seconds.saturating_mul(1000));
+        if !status.is_success() {
+            let text = response.text().await.unwrap_or_default();
+            let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            return Err(classify_http_error(
+                self.provider,
+                status,
+                body,
+                retry_after_ms,
+            ));
         }
         let mut chunks = response.bytes_stream();
         let mut decoder = stream::Decoder::with_observer(self.provider, self.observer.clone());
         let mut reporting = self.requests.as_ref();
-        while let Some(chunk) = chunks.next().await {
+        let mut deadline = tokio::time::Instant::now() + self.stall_timeout;
+        loop {
+            let next = tokio::select! {
+                _ = tokio::time::sleep_until(deadline) => {
+                    return Err(Error::Interrupted(TransportFailure::Timeout));
+                }
+                chunk = chunks.next() => chunk,
+            };
+            let Some(chunk) = next else {
+                return Err(Error::Incomplete);
+            };
             let bytes = chunk
                 .map_err(|error| Error::Interrupted(TransportFailure::from_reqwest(&error)))?;
             let decoded = decoder.push(&bytes);
+            if decoder.active {
+                decoder.active = false;
+                deadline = tokio::time::Instant::now() + self.stall_timeout;
+            }
             // A terminal usage record can arrive before [DONE] or accompany
             // an unusable reply. Report it once even if a retry follows.
             if let Some(usage) = decoder
@@ -697,8 +756,78 @@ impl Client {
                 return Ok(reply);
             }
         }
-        Err(Error::Incomplete)
     }
+}
+
+fn is_context_limit_body(body: &Value) -> bool {
+    if let Some(code) = body["error"]["code"].as_str()
+        && code.eq_ignore_ascii_case("context_length_exceeded")
+    {
+        return true;
+    }
+    let mut parts = Vec::new();
+    for value in [
+        body["error"]["code"].as_str(),
+        body["error"]["type"].as_str(),
+        body["error"]["message"].as_str(),
+        body["message"].as_str(),
+        body["type"].as_str(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        parts.push(value);
+    }
+    let joined = parts.join(" ").to_ascii_lowercase();
+    [
+        "context_length",
+        "context length",
+        "context window",
+        "maximum context",
+        "prompt is too long",
+        "input is too long",
+        "too many tokens",
+        "request too large",
+    ]
+    .iter()
+    .any(|needle| joined.contains(needle))
+        && body["usage"].is_null()
+        && body["output"].is_null()
+        && body["choices"].is_null()
+}
+
+fn classify_http_error(
+    _provider: Provider,
+    status: StatusCode,
+    body: Value,
+    retry_after_ms: Option<u64>,
+) -> Error {
+    let joined = body.to_string().to_ascii_lowercase();
+    let quota_exhausted = [
+        "insufficient_quota",
+        "credit_balance_exhausted",
+        "billing",
+        "quota_exceeded",
+    ]
+    .iter()
+    .any(|needle| joined.contains(needle));
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        return Error::RateLimited {
+            retry_after_ms,
+            quota_exhausted,
+        };
+    }
+    if status.is_server_error() || status == StatusCode::REQUEST_TIMEOUT {
+        return Error::Overloaded(status);
+    }
+    if matches!(
+        status,
+        StatusCode::BAD_REQUEST | StatusCode::PAYLOAD_TOO_LARGE | StatusCode::UNPROCESSABLE_ENTITY
+    ) && is_context_limit_body(&body)
+    {
+        return Error::ContextLimit;
+    }
+    Error::Http(status)
 }
 
 #[cfg(test)]
@@ -736,5 +865,231 @@ mod reasoning_tests {
             assert_eq!(body["store"], false);
             assert_eq!(body["stream"], true);
         }
+    }
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    async fn read_request(stream: &mut tokio::net::TcpStream) -> String {
+        let mut buf = vec![0u8; 65536];
+        let mut data = Vec::new();
+        loop {
+            let n = stream.read(&mut buf).await.unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            data.extend_from_slice(&buf[..n]);
+            if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                let headers = String::from_utf8_lossy(&data[..pos]).to_ascii_lowercase();
+                let length = headers
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .and_then(|value| value.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                if data.len() >= pos + 4 + length {
+                    return String::from_utf8_lossy(&data).into_owned();
+                }
+            }
+        }
+        String::from_utf8_lossy(&data).into_owned()
+    }
+
+    fn response(status: &str, headers: &str, body: &str) -> Vec<u8> {
+        format!(
+            "HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
+    }
+
+    fn completed(text: &str) -> String {
+        let response = json!({
+            "status": "completed",
+            "output": [{
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": text}]
+            }],
+            "usage": {"input_tokens": 3, "output_tokens": 1}
+        });
+        format!(
+            "data: {}\n\n",
+            json!({"type": "response.completed", "response": response})
+        )
+    }
+
+    async fn client(base: &str) -> Client {
+        Client::anonymous(Provider::Gpt, "gpt-fixture")
+            .unwrap()
+            .with_api_base(base)
+            .unwrap()
+            .with_retry_policy(2, 0, 5_000)
+    }
+
+    fn request() -> Request<'static, Value> {
+        Request {
+            prompt: "hello",
+            history: &[],
+            action: None,
+            images: &[],
+        }
+    }
+
+    #[tokio::test]
+    async fn rate_limit_honors_retry_after_and_retries_bounded() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for attempt in 0..2 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let _ = read_request(&mut stream).await;
+                let packet = if attempt == 0 {
+                    response(
+                        "429 Too Many Requests",
+                        "Retry-After: 0\r\n",
+                        "{\"error\":{\"type\":\"rate_limit_error\"}}",
+                    )
+                } else {
+                    response("200 OK", "", &completed("ok"))
+                };
+                stream.write_all(&packet).await.unwrap();
+            }
+        });
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        let mut c = client(&base)
+            .await
+            .with_request_observer(move |event| sink.lock().unwrap().push(event));
+        let reply = c.complete(request()).await.unwrap();
+        assert_eq!(reply.text, "ok");
+        server.await.unwrap();
+        let events = seen.lock().unwrap().clone();
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, RequestEvent::RetryScheduled { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, RequestEvent::Started { retry: true }))
+        );
+    }
+
+    #[tokio::test]
+    async fn quota_exhaustion_is_not_retried() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = read_request(&mut stream).await;
+            let packet = response(
+                "429 Too Many Requests",
+                "Retry-After: 0\r\n",
+                "{\"error\":{\"code\":\"insufficient_quota\",\"message\":\"credit_balance_exhausted\"}}",
+            );
+            stream.write_all(&packet).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(120)).await;
+        });
+        let mut c = client(&base).await;
+        let result = c.complete(request()).await;
+        assert!(matches!(
+            result,
+            Err(Error::RateLimited {
+                retry_after_ms: Some(0),
+                quota_exhausted: true,
+            })
+        ));
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn heartbeat_comments_do_not_reset_stall_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = read_request(&mut stream).await;
+            let head =
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+            stream.write_all(head.as_bytes()).await.unwrap();
+            for _ in 0..5 {
+                if stream.write_all(b": keep-alive\n\n").await.is_err() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(40)).await;
+            }
+        });
+        let mut c = client(&base)
+            .await
+            .with_retry_policy(0, 0, 0)
+            .with_stall_timeout(Duration::from_millis(120));
+        let started = std::time::Instant::now();
+        let result = c.complete(request()).await;
+        assert!(matches!(
+            result,
+            Err(Error::Interrupted(TransportFailure::Timeout))
+        ));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn output_limit_is_not_retried() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = read_request(&mut stream).await;
+            let incomplete = json!({
+                "status": "incomplete",
+                "incomplete_details": {"reason": "max_output_tokens"},
+                "output": [],
+                "usage": {"input_tokens": 3, "output_tokens": 5}
+            });
+            let body = format!(
+                "data: {}\n\n",
+                json!({"type": "response.incomplete", "response": incomplete})
+            );
+            stream
+                .write_all(&response("200 OK", "", &body))
+                .await
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        });
+        let mut c = client(&base).await;
+        assert!(matches!(
+            c.complete(request()).await,
+            Err(Error::OutputLimit)
+        ));
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn budget_refusal_never_returns_the_previous_empty_reply() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = read_request(&mut stream).await;
+            stream
+                .write_all(&response("200 OK", "", &completed("")))
+                .await
+                .unwrap();
+        });
+        let mut c = client(&base).await;
+        let mut admitted = 0;
+        let result = c
+            .complete_if(request(), move |_| {
+                admitted += 1;
+                admitted == 1
+            })
+            .await;
+        assert!(matches!(result, Err(Error::NotSent)));
+        server.await.unwrap();
     }
 }

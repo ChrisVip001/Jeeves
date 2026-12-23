@@ -415,7 +415,7 @@ impl Lane {
                     reported(client, response);
                     if e["type"] == "response.incomplete" {
                         if response["incomplete_details"]["reason"] != "steered" {
-                            return Err(Error::Incomplete);
+                            return Err(gpt::incomplete_error(response));
                         }
                     } else {
                         calls = gpt::decode(response)?.calls;
@@ -511,7 +511,7 @@ impl Lane {
                     self.idle_since = Instant::now();
                     reported(client, response);
                     if e["type"] == "response.incomplete" {
-                        return Err(Error::Incomplete);
+                        return Err(gpt::incomplete_error(response));
                     }
                     return gpt::decode(response);
                 }

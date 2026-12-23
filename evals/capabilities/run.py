@@ -286,6 +286,7 @@ class Harness:
         env["PATH"] = str(self.bin_dir) + os.pathsep + env.get("PATH", "")
         env["NO_COLOR"] = "1"
         env["CLICOLOR"] = "0"
+        env["JEEVES_MCP_DAEMON_IDLE_SECS"] = "1"
         if extra:
             env.update(extra)
         return env
@@ -734,13 +735,13 @@ for line in sys.stdin:
             text = request_text(body)
             last = last_user_text(body)
             if "context summarization assistant" in instr or "Summarize the beginning of this conversation" in text:
-                return {"text": "Goal: remember launch code\nCritical Context: ALPHA-731"}
-            if "Remember the launch code ALPHA-731" in last:
-                return {"text": "Noted ALPHA-731."}
+                return {"text": "Goal: remember launch code ALPHA-731\nConstraints & Preferences: none\nProgress: first turn completed\nKey Decisions: remember ALPHA-731\nNext Steps: answer the launch code question\nCritical Context: ALPHA-731"}
             if "What is the launch code" in last:
                 if "ALPHA-731" in text and "compacted" in text.lower():
                     return {"text": "CODE_AFTER_COMPACT=ALPHA-731"}
                 return {"text": "MISSING"}
+            if "Remember the launch code ALPHA-731" in last:
+                return {"text": "Noted ALPHA-731."}
             return {"text": "OK"}
 
         self.provider.reset(responder)
@@ -772,6 +773,11 @@ for line in sys.stdin:
             "post_compact_turn_completed": resumed["exit"] == 0 and resumed_res.get("status") == "completed",
             "post_compact_request_uses_summary": "compacted" in last_text.lower() and "ALPHA-731" in last_text,
             "post_compact_answer_correct": resumed_res.get("answer") == "CODE_AFTER_COMPACT=ALPHA-731",
+            "original_request_kept": isinstance(compacted, dict) and "<original_user_request>" in raw_prompt
+            and "Remember the launch code ALPHA-731." in raw_prompt,
+            "archive_written": isinstance(compacted, dict) and isinstance(compacted.get("archive"), str)
+            and Path(compacted["archive"]).is_file()
+            and "Noted ALPHA-731." in Path(compacted["archive"]).read_text(),
         }
         details = {
             "session_id": sid,
@@ -1263,7 +1269,7 @@ for line in sys.stdin:
         home = self.new_home("context-integrity")
         cwd = self.new_project("context-integrity")
         self.provider.reset(lambda body: (
-            {"text": "Summary"} if not body.get("tools") else
+            {"text": "Goal: preserve edits\nConstraints & Preferences: keep pairs\nProgress: two calls executed\nKey Decisions: edit the second call\nNext Steps: compact context\nCritical Context: paired records"} if not body.get("tools") else
             {"text": "Done"} if tool_outputs(body) else {"calls": ["printf first", "printf second"]}))
         run = self.run_cli(home, cwd, ["-p", "Start", "--json"])
         sid = self.result_event(run["stdout"])["sessionId"]
@@ -1305,6 +1311,70 @@ for line in sys.stdin:
         self.stop_web(web)
         self.record("context_integrity", "Preserve pairings and summarize only current model-visible context",
                     checks, {}, time.monotonic() - started)
+
+    def task_compaction_middle(self):
+        started = time.monotonic()
+        home = self.new_home("compaction-middle")
+        cwd = self.new_project("compaction-middle")
+        summary = ("Goal: keep the original request and middle decision\n"
+                   "Constraints & Preferences: preserve evidence\n"
+                   "Progress: older exchanges summarized\n"
+                   "Key Decisions: keep MIDDLE_DECISION_MARKER\n"
+                   "Next Steps: continue from summary\n"
+                   "Critical Context: archive retains full history")
+        self.provider.reset(lambda body: {"text": summary} if not body.get("tools") else {"text": "Done"})
+        first = self.run_cli(home, cwd, ["-p", "Start", "--json"])
+        sid = (self.result_event(first["stdout"]) or {}).get("sessionId", "")
+        groups = []
+        for index in range(40):
+            output = f"row-{index} " + "x" * 4000
+            if index == 0:
+                output += " OLDEST_GROUP_MARKER"
+            if index == 25:
+                output += " MIDDLE_DECISION_MARKER"
+            groups.append({
+                "reply": {
+                    "text": "",
+                    "calls": [{"id": f"c{index}", "name": "bash", "arguments": {"command": f"cat f{index}"}}],
+                    "state": None,
+                    "usage": {},
+                },
+                "observations": [{"id": f"c{index}", "output": output}],
+            })
+        web, port, token = self.start_web(home, cwd)
+        try:
+            path = "/api/sessions/" + sid
+            state = {"history": groups, "phase": "Ready", "usage": []}
+            replaced = self.http_json(port, token, "POST", path + "/context", {
+                "action": "replace_state",
+                "state": state,
+                "prompt": "Initial goal: keep MIDDLE_DECISION_MARKER and original constraints",
+            })
+            compacted = self.http_json(port, token, "POST", path + "/context", {"action": "compact"})
+            raw = self.http_json(port, token, "GET", path + "/context?raw=1")
+        finally:
+            self.stop_web(web)
+        summary_requests = [request_text(body) for body in self.provider.snapshot() if not body.get("tools")]
+        summary_input = summary_requests[-1] if summary_requests else ""
+        prompt = raw[1].get("raw_prompt", "") if raw[0] == 200 else ""
+        archive = compacted[1].get("archive") if compacted[0] == 200 else None
+        archive_text = Path(archive).read_text() if isinstance(archive, str) and Path(archive).is_file() else ""
+        checks = {
+            "replace_ok": replaced[0] == 200,
+            "compact_ok": compacted[0] == 200 and bool(summary),
+            "summary_seen": len(summary_requests) == 1,
+            "middle_in_summary_input": "MIDDLE_DECISION_MARKER" in summary_input,
+            "oldest_omitted_from_summary_input": "OLDEST_GROUP_MARKER" not in summary_input
+            and "earliest exchanges omitted" in summary_input,
+            "original_request_kept": "Initial goal: keep MIDDLE_DECISION_MARKER and original constraints" in prompt
+            and "<original_user_request>" in prompt,
+            "archive_keeps_full_history": "OLDEST_GROUP_MARKER" in archive_text
+            and "MIDDLE_DECISION_MARKER" in archive_text and "row-39 " in archive_text,
+            "archive_pointer_in_prompt": isinstance(archive, str) and archive in prompt,
+        }
+        self.record("compaction_middle", "Overflow compaction drops oldest exchanges and preserves the near-tail middle plus archive",
+                    checks, {"summary_input_chars": len(summary_input), "archive": archive},
+                    time.monotonic() - started)
 
     def task_window(self, mode: str):
         started = time.monotonic()
@@ -1574,6 +1644,7 @@ for line in sys.stdin:
                 self.task_window(mode)
             self.task_window_settings()
             self.task_summary_requests()
+            self.task_compaction_middle()
             self.task_interrupted_evidence()
             self.task_optional_requests()
             self.task_context_integrity()

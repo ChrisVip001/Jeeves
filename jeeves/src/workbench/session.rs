@@ -4,6 +4,14 @@ use super::*;
 use std::fs::{self, File};
 use std::os::unix::fs::MetadataExt;
 
+#[derive(Default, Serialize, Deserialize)]
+struct QueuesFile {
+    #[serde(default)]
+    steer: Vec<String>,
+    #[serde(default)]
+    pending: Vec<String>,
+}
+
 pub(super) type Stamp = (u64, u64, i64, i64);
 pub(super) fn stamp(metadata: fs::Metadata) -> Stamp {
     (
@@ -334,6 +342,57 @@ impl GeneralHost {
         Ok(sessions.entry(id.to_owned()).or_insert(slot).clone())
     }
 
+    fn queue_path(&self, id: &str) -> Option<PathBuf> {
+        let valid = !id.is_empty()
+            && id
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_');
+        valid.then(|| {
+            self.inner
+                .general_dir
+                .join("sessions")
+                .join(id)
+                .join("queues.json")
+        })
+    }
+
+    fn load_queues(&self, id: &str) -> (Vec<String>, Vec<String>) {
+        let Some(path) = self.queue_path(id) else {
+            return (Vec::new(), Vec::new());
+        };
+        let Ok(bytes) = std::fs::read(path) else {
+            return (Vec::new(), Vec::new());
+        };
+        serde_json::from_slice::<QueuesFile>(&bytes)
+            .map(|file| (file.steer, file.pending))
+            .unwrap_or_default()
+    }
+
+    fn persist_queues(&self, id: &str, steer: &[String], pending: &[String]) -> bool {
+        let Some(path) = self.queue_path(id) else {
+            return false;
+        };
+        let Some(parent) = path.parent() else {
+            return false;
+        };
+        if std::fs::create_dir_all(parent).is_err() {
+            return false;
+        }
+        let payload = QueuesFile {
+            steer: steer.to_vec(),
+            pending: pending.to_vec(),
+        };
+        let Ok(bytes) = serde_json::to_vec(&payload) else {
+            return false;
+        };
+        let Ok(mut temp) = tempfile::NamedTempFile::new_in(parent) else {
+            return false;
+        };
+        std::io::Write::write_all(&mut temp, &bytes).is_ok()
+            && temp.as_file().sync_all().is_ok()
+            && temp.persist(&path).is_ok()
+    }
+
     pub(super) fn queue_for(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
         let mut queues = self
             .inner
@@ -342,7 +401,10 @@ impl GeneralHost {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         queues
             .entry(id.to_owned())
-            .or_insert_with(|| Arc::new(Mutex::new(Vec::new())))
+            .or_insert_with(|| {
+                let (steer, _) = self.load_queues(id);
+                Arc::new(Mutex::new(steer))
+            })
             .clone()
     }
 
@@ -352,13 +414,19 @@ impl GeneralHost {
         if text.is_empty() {
             return false;
         }
-        self.queue_for(id)
-            .lock()
-            .map(|mut queue| {
-                queue.push(text.to_owned());
-                true
-            })
-            .unwrap_or(false)
+        let pending = self.pending_messages(id);
+        let queue = self.queue_for(id);
+        let mut guard = match queue.lock() {
+            Ok(guard) => guard,
+            Err(_) => return false,
+        };
+        guard.push(text.to_owned());
+        if self.persist_queues(id, &guard, &pending) {
+            true
+        } else {
+            guard.pop();
+            false
+        }
     }
 
     fn pending_for(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
@@ -369,7 +437,10 @@ impl GeneralHost {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         queues
             .entry(id.to_owned())
-            .or_insert_with(|| Arc::new(Mutex::new(Vec::new())))
+            .or_insert_with(|| {
+                let (_, pending) = self.load_queues(id);
+                Arc::new(Mutex::new(pending))
+            })
             .clone()
     }
 
@@ -379,30 +450,49 @@ impl GeneralHost {
         if text.is_empty() {
             return false;
         }
-        self.pending_for(id)
-            .lock()
-            .map(|mut queue| {
-                queue.push(text.to_owned());
-                true
-            })
-            .unwrap_or(false)
+        let steer = self.steering_messages(id);
+        let queue = self.pending_for(id);
+        let mut guard = match queue.lock() {
+            Ok(guard) => guard,
+            Err(_) => return false,
+        };
+        guard.push(text.to_owned());
+        if self.persist_queues(id, &steer, &guard) {
+            true
+        } else {
+            guard.pop();
+            false
+        }
     }
 
     pub fn take_pending(&self, id: &str) -> Option<String> {
-        self.pending_for(id).lock().ok().and_then(|mut queue| {
-            if queue.is_empty() {
-                None
-            } else {
-                Some(queue.remove(0))
-            }
-        })
+        let steer = self.steering_messages(id);
+        let queue = self.pending_for(id);
+        let mut guard = queue.lock().ok()?;
+        if guard.is_empty() {
+            return None;
+        }
+        let item = guard.remove(0);
+        if !self.persist_queues(id, &steer, &guard) {
+            guard.insert(0, item);
+            return None;
+        }
+        Some(item)
     }
 
     pub fn take_queued(&self, id: &str) -> Vec<String> {
-        self.queue_for(id)
-            .lock()
-            .map(|mut queue| queue.drain(..).collect())
-            .unwrap_or_default()
+        let pending = self.pending_messages(id);
+        let queue = self.queue_for(id);
+        let mut guard = match queue.lock() {
+            Ok(guard) => guard,
+            Err(_) => return Vec::new(),
+        };
+        let items: Vec<String> = guard.drain(..).collect();
+        if !self.persist_queues(id, &guard, &pending) {
+            guard.extend(items.iter().cloned());
+            return Vec::new();
+        }
+        items
     }
 
     pub fn queued_messages(&self, id: &str) -> Vec<String> {
@@ -475,15 +565,35 @@ impl GeneralHost {
                 false
             }
         };
+        let other = if next_turn {
+            self.steering_messages(id)
+        } else {
+            self.pending_messages(id)
+        };
         let queue = if next_turn {
             self.pending_for(id)
         } else {
             self.queue_for(id)
         };
-        queue
-            .lock()
-            .map(|mut queue| remove(&mut queue))
-            .unwrap_or(false)
+        let mut guard = match queue.lock() {
+            Ok(guard) => guard,
+            Err(_) => return false,
+        };
+        let before = guard.clone();
+        let removed = remove(&mut guard);
+        if !removed {
+            return false;
+        }
+        let persisted = if next_turn {
+            self.persist_queues(id, &other, &guard)
+        } else {
+            self.persist_queues(id, &guard, &other)
+        };
+        if !persisted {
+            *guard = before;
+            return false;
+        }
+        true
     }
 
     /// Ask a running turn of *id* to stop. Returns true if a turn was busy.
@@ -615,6 +725,7 @@ impl GeneralHost {
             "queued": self.queued_messages(id),
             "pending": self.pending_messages(id),
             "busy": busy,
+            "active_turn_id": self.active_turn_id(id),
             "checkpoints": checkpoints,
             "next_turn": stored.next_turn,
             "decision": stored.decision,

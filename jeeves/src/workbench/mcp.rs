@@ -4,10 +4,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{UnixListener, UnixStream};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct McpServer {
@@ -326,24 +327,296 @@ impl Drop for StdioSession {
     }
 }
 
+fn server_key(directory: &Path, name: &str, server: &McpServer) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(directory.to_string_lossy().as_bytes());
+    hasher.update([0]);
+    hasher.update(name.as_bytes());
+    hasher.update([0]);
+    hasher.update(serde_json::to_vec(server).unwrap_or_default());
+    format!("{:x}", hasher.finalize())
+        .chars()
+        .take(32)
+        .collect()
+}
+
+/// Keep the socket path short (macOS limits Unix socket paths to 104 bytes)
+/// while isolating it by uid and by the exact home/name/server specification.
+fn socket_path(directory: &Path, name: &str, server: &McpServer) -> Result<PathBuf, String> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let uid = nix::unistd::getuid().as_raw();
+    let dir = PathBuf::from(format!("/tmp/jeeves-mcp-{uid}"));
+    if dir.exists() {
+        let metadata = std::fs::symlink_metadata(&dir).map_err(|error| error.to_string())?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() || metadata.uid() != uid {
+            return Err("unsafe MCP socket directory ownership".to_owned());
+        }
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    } else {
+        std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        let metadata = std::fs::symlink_metadata(&dir).map_err(|error| error.to_string())?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() || metadata.uid() != uid {
+            return Err("unsafe MCP socket directory ownership".to_owned());
+        }
+    }
+    Ok(dir.join(format!("{}.sock", server_key(directory, name, server))))
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct DaemonRequest {
+    method: String,
+    #[serde(default)]
+    params: Option<Value>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct DaemonResponse {
+    ok: bool,
+    #[serde(default)]
+    result: Option<Value>,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+struct SocketGuard(PathBuf);
+impl Drop for SocketGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+const INITIALIZE: &str = "initialize";
+
+fn initialize_params() -> Value {
+    json!({
+        "protocolVersion": "2024-11-05",
+        "capabilities": {},
+        "clientInfo": {"name": "jeeves-general", "version": env!("CARGO_PKG_VERSION")}
+    })
+}
+
+fn daemon_idle_seconds() -> u64 {
+    std::env::var("JEEVES_MCP_DAEMON_IDLE_SECS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(300)
+        .clamp(1, 3600)
+}
+
+/// Hidden CLI entry (`jeeves __mcp-daemon GENERAL_DIR NAME`) that owns one
+/// persistent stdio MCP session and serves JSON-line requests over a private
+/// Unix socket. A broken stdio connection terminates the daemon after reporting
+/// the error so a side-effecting call is never silently replayed.
+pub async fn daemon(general_dir: &str, name: &str) -> Result<i32, String> {
+    let directory = Path::new(general_dir);
+    let server = load(directory)
+        .map_err(|error| error.to_string())?
+        .servers
+        .remove(name)
+        .ok_or_else(|| format!("No MCP server named {name:?}."))?;
+    if server.url.is_some() {
+        return Err("MCP daemon only serves stdio servers".to_owned());
+    }
+    let socket = socket_path(directory, name, &server)?;
+    if socket.exists() {
+        if UnixStream::connect(&socket).await.is_ok() {
+            return Ok(0);
+        }
+        let _ = std::fs::remove_file(&socket);
+    }
+    let listener =
+        UnixListener::bind(&socket).map_err(|error| format!("bind MCP socket: {error}"))?;
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600));
+    }
+    let _guard = SocketGuard(socket.clone());
+    let mut session = StdioSession::start(&server).await?;
+    session
+        .request(INITIALIZE, Some(initialize_params()))
+        .await?;
+    let _ = session.notify("notifications/initialized").await;
+    let idle = Duration::from_secs(daemon_idle_seconds());
+    loop {
+        let Ok(Ok((stream, _))) = tokio::time::timeout(idle, listener.accept()).await else {
+            break;
+        };
+        let (reader, mut writer) = stream.into_split();
+        let mut lines = BufReader::new(reader).lines();
+        let broken = loop {
+            let line = match tokio::time::timeout(idle, lines.next_line()).await {
+                Ok(Ok(Some(line))) => line,
+                _ => break false,
+            };
+            let request: DaemonRequest = match serde_json::from_str(&line) {
+                Ok(request) => request,
+                Err(error) => {
+                    let response = DaemonResponse {
+                        ok: false,
+                        result: None,
+                        error: Some(format!("invalid MCP request: {error}")),
+                    };
+                    let _ = writer
+                        .write_all(
+                            format!("{}\n", serde_json::to_string(&response).unwrap_or_default())
+                                .as_bytes(),
+                        )
+                        .await;
+                    let _ = writer.flush().await;
+                    break false;
+                }
+            };
+            match session.request(&request.method, request.params).await {
+                Ok(result) => {
+                    let response = DaemonResponse {
+                        ok: true,
+                        result: Some(result),
+                        error: None,
+                    };
+                    let mut text = serde_json::to_string(&response).unwrap_or_default();
+                    text.push('\n');
+                    if writer.write_all(text.as_bytes()).await.is_err()
+                        || writer.flush().await.is_err()
+                    {
+                        break false;
+                    }
+                }
+                Err(error) => {
+                    let response = DaemonResponse {
+                        ok: false,
+                        result: None,
+                        error: Some(error),
+                    };
+                    let mut text = serde_json::to_string(&response).unwrap_or_default();
+                    text.push('\n');
+                    let _ = writer.write_all(text.as_bytes()).await;
+                    let _ = writer.flush().await;
+                    break true;
+                }
+            }
+        };
+        if broken {
+            // A stdio failure may have happened after transmission. Never
+            // retry the request against a fresh server automatically.
+            break;
+        }
+    }
+    Ok(0)
+}
+
+async fn daemon_request(
+    socket: &Path,
+    method: &str,
+    params: Option<Value>,
+) -> Result<Value, String> {
+    let mut stream = UnixStream::connect(socket)
+        .await
+        .map_err(|error| format!("MCP daemon connection failed: {error}"))?;
+    let mut text = serde_json::to_string(&DaemonRequest {
+        method: method.to_owned(),
+        params,
+    })
+    .map_err(|error| error.to_string())?;
+    text.push('\n');
+    stream
+        .write_all(text.as_bytes())
+        .await
+        .map_err(|error| format!("MCP daemon write failed: {error}"))?;
+    stream
+        .flush()
+        .await
+        .map_err(|error| format!("MCP daemon write failed: {error}"))?;
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    tokio::time::timeout(Duration::from_secs(75), reader.read_line(&mut line))
+        .await
+        .map_err(|_| "MCP server timed out".to_owned())?
+        .map_err(|error| format!("MCP daemon read failed: {error}"))?;
+    if line.trim().is_empty() {
+        return Err("MCP daemon closed without an answer".to_owned());
+    }
+    let response: DaemonResponse = serde_json::from_str(line.trim())
+        .map_err(|_| "MCP daemon sent an invalid answer".to_owned())?;
+    if response.ok {
+        Ok(response.result.unwrap_or(Value::Null))
+    } else {
+        Err(response
+            .error
+            .unwrap_or_else(|| "MCP request failed".to_owned()))
+    }
+}
+
+async fn connect_or_start_daemon(
+    directory: &Path,
+    name: &str,
+    socket: &Path,
+) -> Result<(), String> {
+    if UnixStream::connect(socket).await.is_ok() {
+        return Ok(());
+    }
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let general = directory
+        .to_str()
+        .ok_or_else(|| "MCP state directory is not valid UTF-8".to_owned())?;
+    let log_dir = directory.join("mcp");
+    std::fs::create_dir_all(&log_dir).map_err(|error| error.to_string())?;
+    let log_path = log_dir.join(format!(
+        "daemon-{}.log",
+        name.chars()
+            .map(
+                |ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                    ch
+                } else {
+                    '_'
+                }
+            )
+            .collect::<String>()
+    ));
+    let log = std::fs::File::create(&log_path).ok();
+    let mut command = tokio::process::Command::new(executable);
+    command
+        .args(["__mcp-daemon", general, name])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .process_group(0);
+    if let Some(log) = log {
+        let err = log.try_clone().ok();
+        command.stdout(Stdio::from(log));
+        command.stderr(err.map_or_else(Stdio::null, Stdio::from));
+    } else {
+        command.stdout(Stdio::null()).stderr(Stdio::null());
+    }
+    let _child = command
+        .spawn()
+        .map_err(|error| format!("could not start MCP daemon: {error}"))?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    loop {
+        if UnixStream::connect(socket).await.is_ok() {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            let log = std::fs::read_to_string(&log_path).unwrap_or_default();
+            return Err(format!(
+                "MCP daemon did not become ready: {}",
+                log.lines().rev().take(3).collect::<Vec<_>>().join(" | ")
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+}
+
 async fn run_stdio(
+    directory: &Path,
+    name: &str,
     server: &McpServer,
     method: &str,
     params: Option<Value>,
 ) -> Result<Value, String> {
-    let mut session = StdioSession::start(server).await?;
-    session
-        .request(
-            "initialize",
-            Some(json!({
-                "protocolVersion": "2024-11-05",
-                "capabilities": {},
-                "clientInfo": {"name": "jeeves-general", "version": env!("CARGO_PKG_VERSION")}
-            })),
-        )
-        .await?;
-    let _ = session.notify("notifications/initialized").await;
-    session.request(method, params).await
+    let socket = socket_path(directory, name, server)?;
+    connect_or_start_daemon(directory, name, &socket).await?;
+    daemon_request(&socket, method, params).await
 }
 
 pub async fn tools(directory: &Path, name: &str, tool: Option<&str>) -> Result<Value, String> {
@@ -355,7 +628,7 @@ pub async fn tools(directory: &Path, name: &str, tool: Option<&str>) -> Result<V
     if server.url.is_some() {
         run_http(&server, "tools/list", Some(json!({}))).await
     } else {
-        run_stdio(&server, "tools/list", Some(json!({}))).await
+        run_stdio(directory, name, &server, "tools/list", Some(json!({}))).await
     }
     .and_then(|result| {
         let mut tools = result["tools"].as_array().cloned().unwrap_or_default();
@@ -384,6 +657,6 @@ pub async fn call(
     if server.url.is_some() {
         run_http(&server, "tools/call", Some(params)).await
     } else {
-        run_stdio(&server, "tools/call", Some(params)).await
+        run_stdio(directory, name, &server, "tools/call", Some(params)).await
     }
 }

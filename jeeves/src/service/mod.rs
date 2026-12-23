@@ -1053,8 +1053,8 @@ async fn route(
                 ));
             }
             let result = if let Some(worktree) = body.get("worktree").filter(|v| v.is_object()) {
-                if shell == ShellMode::Isolated {
-                    Err("Select an existing folder for an isolated session.".to_owned())
+                if shell != ShellMode::Native {
+                    Err("Select an existing folder for a restricted session.".to_owned())
                 } else if cwd.is_empty() {
                     Err("Select a project folder before creating a worktree.".to_owned())
                 } else {
@@ -1791,8 +1791,8 @@ async fn route(
             }
         }),
         ("POST", ["api", "sessions", id, "terminal", "start"]) => match host.session(id).await {
-            Ok(view) if view.meta.shell == ShellMode::Isolated => {
-                bad("Interactive terminals are disabled for isolated sessions.")
+            Ok(view) if view.meta.shell != ShellMode::Native => {
+                bad("Interactive terminals are disabled for restricted sessions.")
             }
             Ok(view) => {
                 let cwd = PathBuf::from(&view.meta.cwd);
@@ -2633,8 +2633,8 @@ async fn route(
                 "start" => {
                     let session = body["session"].as_str().unwrap_or("");
                     match host.session(session).await {
-                        Ok(view) if view.meta.shell == ShellMode::Isolated => {
-                            bad("Interactive terminals are disabled for isolated sessions.")
+                        Ok(view) if view.meta.shell != ShellMode::Native => {
+                            bad("Interactive terminals are disabled for restricted sessions.")
                         }
                         Ok(view) => {
                             let count = terminals().lock().map(|map| map.len()).unwrap_or(0);

@@ -36,17 +36,30 @@ pub struct GeneralEnv {
     turn_status: Option<TurnStatus>,
     pub(super) confirm_all: bool,
     pub(super) awaiting_user: bool,
+    deny_commands: Vec<String>,
+    safety_home: PathBuf,
 }
 
-fn parse_call(args: &Value) -> Option<(&str, Duration)> {
+#[derive(Clone, Copy)]
+struct CallSpec<'a> {
+    command: &'a str,
+    timeout: Duration,
+    background: bool,
+}
+
+fn parse_spec(args: &Value) -> Option<CallSpec<'_>> {
     let object = args.as_object()?;
-    if object
-        .keys()
-        .any(|k| !matches!(k.as_str(), "command" | "timeout_s" | "confirm"))
-    {
+    if object.keys().any(|k| {
+        !matches!(
+            k.as_str(),
+            "command" | "timeout_s" | "confirm" | "background"
+        )
+    }) {
         return None;
     }
-    if object.get("confirm").is_some_and(|x| !x.is_boolean()) {
+    if object.get("confirm").is_some_and(|x| !x.is_boolean())
+        || object.get("background").is_some_and(|x| !x.is_boolean())
+    {
         return None;
     }
     let command = object.get("command")?.as_str()?;
@@ -59,7 +72,16 @@ fn parse_call(args: &Value) -> Option<(&str, Duration)> {
             .as_u64()
             .filter(|seconds| (1..=86_400).contains(seconds))?,
     };
-    Some((command, Duration::from_secs(timeout)))
+    Some(CallSpec {
+        command,
+        timeout: Duration::from_secs(timeout),
+        background: object.get("background").and_then(Value::as_bool) == Some(true),
+    })
+}
+
+fn parse_call(args: &Value) -> Option<(&str, Duration)> {
+    let spec = parse_spec(args)?;
+    Some((spec.command, spec.timeout))
 }
 
 impl GeneralEnv {
@@ -113,6 +135,8 @@ impl GeneralEnv {
             turn_status: None,
             confirm_all: false,
             awaiting_user: false,
+            deny_commands: Vec::new(),
+            safety_home: PathBuf::new(),
         }
     }
 
@@ -133,6 +157,18 @@ impl GeneralEnv {
         self
     }
 
+    fn jobs_dir(&self) -> PathBuf {
+        self.outputs
+            .parent()
+            .map_or_else(|| self.outputs.join("jobs"), |parent| parent.join("jobs"))
+    }
+
+    pub(super) fn with_safety(mut self, home: PathBuf, deny: Vec<String>) -> Self {
+        self.deny_commands = deny;
+        self.safety_home = home;
+        self
+    }
+
     async fn execute(
         &self,
         id: &str,
@@ -145,12 +181,36 @@ impl GeneralEnv {
             .suffix(".log")
             .tempfile_in(&self.outputs)?;
         let (mut log, path) = file.keep().map_err(|e| e.error)?;
-        let restricted =
-            (self.shell == crate::workbench::ShellMode::Isolated).then_some(self.outputs.as_path());
-        let (mut process, _scratch) =
-            crate::workbench::shell::session_command(&self.cwd, command, restricted).await?;
-        process.env("JEEVES_OUTPUTS", &self.outputs);
-        if let Some(status) = &self.turn_status {
+        let turn_status = self
+            .turn_status
+            .as_ref()
+            .map(|status| status.snapshot().to_string());
+        let (mut process, _scratch) = match self.shell {
+            crate::workbench::ShellMode::Container => (
+                crate::workbench::shell::container_command(
+                    &self.cwd,
+                    command,
+                    &self.outputs,
+                    turn_status.as_deref(),
+                )
+                .await?,
+                None,
+            ),
+            _ => {
+                let restricted = (self.shell == crate::workbench::ShellMode::Isolated)
+                    .then_some(self.outputs.as_path());
+                crate::workbench::shell::session_command(&self.cwd, command, restricted).await?
+            }
+        };
+        if self.shell != crate::workbench::ShellMode::Container {
+            process.env("JEEVES_OUTPUTS", &self.outputs);
+        }
+        if self.shell == crate::workbench::ShellMode::Native {
+            process.env("JEEVES_JOBS", self.jobs_dir());
+        }
+        if self.shell != crate::workbench::ShellMode::Container
+            && let Some(status) = &self.turn_status
+        {
             process.env("JEEVES_TURN_STATUS", status.snapshot().to_string());
         }
         let mut pending = [Vec::new(), Vec::new()];
@@ -265,7 +325,15 @@ impl GeneralEnv {
     // Publish the intent before starting hooks or a process. A cancelled
     // future or failed log write must never yield a successful observation.
     async fn recorded_call(&mut self, call: &Call) -> Option<Observation> {
-        let (command, timeout) = parse_call(&call.arguments)?;
+        let spec = parse_spec(&call.arguments)?;
+        let command = spec.command;
+        let timeout = spec.timeout;
+        if spec.background && self.shell != crate::workbench::ShellMode::Native {
+            return Some(Observation {
+                id: call.id.clone(),
+                output: "Refused: background jobs require the native shell.".into(),
+            });
+        }
         if let Err(error) = self.journal.begin(&call.id, command) {
             self.journal_error = Some(error.to_string());
             return None;
@@ -278,18 +346,38 @@ impl GeneralEnv {
         if self.interrupt.fired() {
             return None;
         }
-        let (outcome, visible, elapsed) = match self.run_call(&call.id, command, timeout).await {
-            Ok(result) => result,
-            Err(error) => {
-                self.events.emit(GeneralEvent::ToolEnd {
-                    id: call.id.clone(),
-                    ok: false,
-                    status: "unconfirmed".into(),
-                    output: format!("Command or output recording failed: {error}"),
-                });
-                return None;
+        let (outcome, visible, elapsed) = if spec.background {
+            match super::jobs::spawn(&self.outputs, &self.cwd, command).await {
+                Ok(job) => {
+                    let id = job["id"].as_str().unwrap_or("");
+                    let visible = format!(
+                        "id: {id}\nStarted background job. This receipt is not task completion; use `\"$JEEVES_EXECUTABLE\" job list|status {id}|logs {id}|wait {id} [--timeout_s N]|kill {id}` to inspect or stop it."
+                    );
+                    (CommandOutcome::Background, visible, Duration::ZERO)
+                }
+                Err(error) => (
+                    CommandOutcome::Exit(1),
+                    format!("Could not start background job: {error}"),
+                    Duration::ZERO,
+                ),
+            }
+        } else {
+            match self.run_call(&call.id, command, timeout).await {
+                Ok(result) => result,
+                Err(error) => {
+                    self.events.emit(GeneralEvent::ToolEnd {
+                        id: call.id.clone(),
+                        ok: false,
+                        status: "unconfirmed".into(),
+                        output: format!("Command or output recording failed: {error}"),
+                    });
+                    return None;
+                }
             }
         };
+        if let Some(turn) = &self.turn_status {
+            turn.record_outcome(&outcome, &visible);
+        }
         let status = outcome.to_string();
         let mut output = if outcome == CommandOutcome::Blocked {
             visible.clone()
@@ -334,6 +422,8 @@ impl Environment for GeneralEnv {
                     crate::workbench::ShellMode::Native => "with the user's permissions",
                     crate::workbench::ShellMode::Isolated =>
                         "inside the workspace sandbox without network access",
+                    crate::workbench::ShellMode::Container =>
+                        "inside an explicit container with only the workspace mounted and no network",
                 },
             ),
             parameters: json!({
@@ -341,6 +431,7 @@ impl Environment for GeneralEnv {
                 "properties": {
                     "command": {"type":"string","minLength":1},
                     "confirm": {"type":"boolean","description":"Request approval before running the command."},
+                    "background": {"type":"boolean","description":"Start a managed background job for a long-running command and return immediately with a job id. Use the job command through bash to inspect logs, wait or stop it."},
                     "decision": {
                         "type":"object","description":"Instead of a command, use alone for a blocking question or review. Include the proposal in prompt. Options only for clarify.",
                         "properties":{
@@ -380,6 +471,21 @@ impl Environment for GeneralEnv {
                     .map(|c| Observation {
                         id: c.id.clone(),
                         output: "Nothing executed. Request one decision alone.".into(),
+                    })
+                    .collect(),
+            );
+        }
+        if let Some(reason) = calls.iter().find_map(|call| {
+            call.arguments["command"].as_str().and_then(|command| {
+                super::decision::blocked_command(command, &self.deny_commands, &self.safety_home)
+            })
+        }) {
+            return Dispatch::Complete(
+                calls
+                    .iter()
+                    .map(|call| Observation {
+                        id: call.id.clone(),
+                        output: reason.clone(),
                     })
                     .collect(),
             );
@@ -425,6 +531,40 @@ mod tests {
             Arc::default(),
         )
     }
+    #[tokio::test]
+    async fn background_call_returns_a_job_handle_and_records_real_completion() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("outputs")).unwrap();
+        let mut environment = env(root);
+        let call = Call {
+            id: "bg".into(),
+            name: "bash".into(),
+            arguments: json!({"command":"printf bg-ok; sleep 0.05","background":true}),
+        };
+        let Dispatch::Complete(observations) = environment.dispatch(&[call]).await else {
+            panic!("background dispatch should complete with a handle");
+        };
+        let output = &observations[0].output;
+        assert!(
+            output.contains("Started background job") && output.contains("not task completion"),
+            "{output}"
+        );
+        let id = output
+            .lines()
+            .find_map(|line| line.strip_prefix("id: "))
+            .unwrap();
+        let waited = crate::workbench::jobs::wait_from(&root.join("outputs"), id, 5)
+            .await
+            .unwrap();
+        assert_eq!(waited["state"], "exited", "{waited}");
+        assert_eq!(waited["exit_code"], 0);
+        let logs = crate::workbench::jobs::logs_from(&root.join("outputs"), id, 4096)
+            .await
+            .unwrap();
+        assert_eq!(logs, "bg-ok");
+    }
+
     #[test]
     fn reject_unrecognized_execution_options_before_any_side_effects() {
         for args in [

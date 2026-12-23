@@ -11,6 +11,7 @@
 | 在 Mac 上看屏幕、改口或操作应用 | [操作电脑](desktop-control.zh.md) | 一次授权、连续操作、语音打断和键鼠接管 |
 | 安排后续跟进 | [工作台指南](products.zh.md) | 复查文件、审阅候选稿、管理每周提醒 |
 | 跨多次执行跟进任务 | [一个 Jeeves](planning/unified-agent.zh.md) | 同一件事如何关联对话、本地检查和模拟交接 |
+| 对标五个 Agent 项目 | [五项目对标审计](planning/agent-comparison.zh.md) | 已核实的差距、实施设计卡与分阶段验收门禁 |
 | 嵌入 Rust 引擎 | [技术架构](architecture.zh.md) | 从模型决策到执行再到结果返回，跟踪一次请求 |
 | 复核评测结论 | [评测指南](evaluation.zh.md) | 重跑确定性检查，核对成绩背后的证据 |
 | 参与开发 | [贡献指南](../CONTRIBUTING.zh.md) | 选择小改动、找到回归测试、提交拉取请求 |

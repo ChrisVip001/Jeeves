@@ -5,6 +5,24 @@ use serde_json::{Value, json};
 
 pub fn set_reply_text(reply: &mut Reply<Value>, text: String) {
     reply.text = text;
+    if let Some(object) = reply.state.as_object_mut()
+        && let Some(content) = object.get_mut("content")
+    {
+        if let Some(blocks) = content.as_array_mut() {
+            let mut replacement = Some(reply.text.as_str());
+            for block in blocks.iter_mut().filter(|block| block["type"] == "text") {
+                block["text"] = json!(replacement.take().unwrap_or_default());
+            }
+            if let Some(text) = replacement {
+                let at = blocks
+                    .iter()
+                    .position(|block| block["type"] == "tool_use")
+                    .unwrap_or(blocks.len());
+                blocks.insert(at, json!({"type": "text", "text": text}));
+            }
+        }
+        return;
+    }
     let Some(items) = reply.state.as_array_mut() else {
         return;
     };
@@ -44,6 +62,13 @@ pub fn set_call_argument(reply: &mut Reply<Value>, index: usize, key: &str, valu
         Value::Object(map) => {
             if let Some(original) = map.get_mut("arguments").and_then(Value::as_object_mut) {
                 original.insert(call.id.clone(), Value::String(call.arguments.to_string()));
+            }
+            if let Some(blocks) = map.get_mut("content").and_then(Value::as_array_mut) {
+                for block in blocks {
+                    if block["type"] == "tool_use" && block["id"] == call.id {
+                        block["input"] = call.arguments.clone();
+                    }
+                }
             }
         }
         Value::Array(items) => {

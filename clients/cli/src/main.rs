@@ -24,6 +24,7 @@ const USAGE: &str = "Usage: jeeves [OPTIONS] [FIRST_MESSAGE]
        jeeves models [--provider NAME] [--sync]
        jeeves usage
        jeeves read-public URL
+       jeeves job list|status ID|logs ID [--tail BYTES]|wait ID [--timeout_s N]|kill ID
        jeeves sessions [list|search QUERY|rm ID|export ID]
        jeeves decisions
        jeeves decide SESSION REQUEST approve|answer|accept|revise|decline [TEXT]
@@ -47,6 +48,7 @@ const USAGE: &str = "Usage: jeeves [OPTIONS] [FIRST_MESSAGE]
 Options:
   -p, --print TASK        run one task without the interactive UI ('-' reads stdin)
       --isolated          create a restricted macOS shell session, or require one on resume
+      --container         create a container-isolated session (requires JEEVES_CONTAINER_IMAGE), or require one on resume
       --json              with -p: print one JSON event per line
   -c, --continue          continue the latest session in this folder
       --resume [SESSION]  resume a session by id/prefix (or latest here)
@@ -63,6 +65,7 @@ Options:
 #[derive(Default)]
 struct RootArgs {
     isolated: bool,
+    container: bool,
     task: Option<String>,
     json: bool,
     cont: bool,
@@ -154,6 +157,7 @@ fn parse_root(args: &[String]) -> Result<RootArgs, String> {
                 parsed.task = Some(if task == "-" { read_stdin()? } else { task });
             }
             "--isolated" => parsed.isolated = true,
+            "--container" => parsed.container = true,
             "--json" => parsed.json = true,
             "-c" | "--continue" => parsed.cont = true,
             "--fork" | "--fork-session" => parsed.fork = true,
@@ -184,6 +188,9 @@ fn parse_root(args: &[String]) -> Result<RootArgs, String> {
     }
     if parsed.task.is_some() && parsed.first_message.is_some() {
         return Err("give the task once: after -p, or as the first message".to_owned());
+    }
+    if parsed.isolated && parsed.container {
+        return Err("choose either --isolated or --container, not both".to_owned());
     }
     if parsed.fork && parsed.resume.is_none() && !parsed.cont {
         return Err("--fork requires -c/--continue or --resume".to_owned());
@@ -494,13 +501,7 @@ async fn cmd_login(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
     };
     let env_name = key_env.unwrap_or_else(|| default_env.to_owned());
     let key = if io::stdin().is_terminal() {
-        eprint!("{env_name} API key (input is visible): ");
-        let _ = io::stderr().flush();
-        let mut line = String::new();
-        io::stdin()
-            .read_line(&mut line)
-            .map_err(|error| error.to_string())?;
-        line
+        read_secret_line(&format!("{env_name} API key (input hidden): "))?
     } else {
         read_stdin()?
     };
@@ -1631,6 +1632,32 @@ async fn headless(
     }
 }
 
+fn read_secret_line(prompt: &str) -> Result<String, String> {
+    use io::{BufRead, Write};
+    use nix::sys::termios::{LocalFlags, SetArg, tcgetattr, tcsetattr};
+    let stdin = io::stdin();
+    eprint!("{prompt}");
+    let _ = io::stderr().flush();
+    let original = match tcgetattr(&stdin) {
+        Ok(original) => {
+            let mut hidden = original.clone();
+            hidden.local_flags.remove(LocalFlags::ECHO);
+            tcsetattr(&stdin, SetArg::TCSANOW, &hidden)
+                .ok()
+                .map(|()| original)
+        }
+        Err(_) => None,
+    };
+    let mut line = String::new();
+    let result = stdin.lock().read_line(&mut line);
+    if let Some(original) = original {
+        let _ = tcsetattr(&stdin, SetArg::TCSANOW, &original);
+        eprintln!();
+    }
+    result.map_err(|error| error.to_string())?;
+    Ok(line)
+}
+
 async fn run() -> Result<i32, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "-V" || arg == "--version") && args.len() == 1 {
@@ -1639,6 +1666,15 @@ async fn run() -> Result<i32, String> {
     }
     if args.first().is_some_and(|arg| arg == "read-public") {
         return jeeves::workbench::read_public(&args[1..]).await;
+    }
+    if args.first().is_some_and(|arg| arg == "job") {
+        return jeeves::workbench::job_cli(&args[1..]).await;
+    }
+    if args.first().is_some_and(|arg| arg == "__mcp-daemon") {
+        let [_, general_dir, name] = args.as_slice() else {
+            return Err("invalid internal MCP daemon invocation".to_owned());
+        };
+        return jeeves::workbench::mcp_daemon(general_dir, name).await;
     }
     if args.is_empty() || args.iter().any(|arg| arg == "-h" || arg == "--help") {
         println!("{USAGE}");
@@ -1830,13 +1866,20 @@ async fn run() -> Result<i32, String> {
     } else {
         let shell = if parsed.isolated {
             ShellMode::Isolated
+        } else if parsed.container {
+            ShellMode::Container
         } else {
             ShellMode::Native
         };
         host.create_session_with_shell(&cwd, None, shell).await?
     };
     if parsed.isolated && session.meta.shell != ShellMode::Isolated {
-        return Err("This is a native session. Start a new isolated session.".into());
+        return Err("This session is not isolated. Start a new isolated session.".into());
+    }
+    if parsed.container && session.meta.shell != ShellMode::Container {
+        return Err(
+            "This session is not container-isolated. Start a new container session.".into(),
+        );
     }
 
     if has_overrides(&parsed) && (parsed.resume.is_some() || parsed.cont) {

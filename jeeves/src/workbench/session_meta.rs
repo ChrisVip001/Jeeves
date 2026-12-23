@@ -11,6 +11,7 @@ pub enum ShellMode {
     #[default]
     Native,
     Isolated,
+    Container,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]

@@ -82,8 +82,16 @@ pub async fn run_piped(
             Ok(exit)
         }
         failure => {
-            drop(group);
-            let _ = child.kill().await;
+            // Give tools a brief chance to flush logs and remove temporary files
+            // before the group is forcibly killed. Never reuse this PID after
+            // the child has been reaped.
+            let _ = kill_process_group(pid, Signal::TERM);
+            let exited = tokio::time::timeout(Duration::from_millis(500), child.wait()).await;
+            if !matches!(exited, Ok(Ok(_))) {
+                let _ = kill_process_group(pid, Signal::KILL);
+                let _ = child.wait().await;
+            }
+            group.disarm();
             Err(match failure {
                 Ok(Err(e)) => e,
                 _ => io::ErrorKind::TimedOut.into(),

@@ -155,7 +155,22 @@ fn serve(stream: &mut TcpStream, saw_queued: &Arc<AtomicBool>, index: usize) {
         write!(stream,"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}",data.len()).unwrap();
         return;
     }
-    let chunks = if body["model"] == "deepseek-flash" {
+    let summary_request = input.iter().any(|item| {
+        item["content"]
+            .as_str()
+            .is_some_and(|text| text.contains("Summarize the earlier part of this conversation"))
+    });
+    let summary = "Goal: preserve session facts\nConstraints & Preferences: none\nProgress: compacted\nKey Decisions: keep current receipts\nNext Steps: continue\nCritical Context: after-limit facts";
+    let chunks = if summary_request {
+        vec![
+            json!({"type":"response.output_text.delta","delta":summary}),
+            json!({"type":"response.completed","response":{
+                "status":"completed",
+                "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":summary}]}],
+                "usage":{"input_tokens":5,"output_tokens":2}
+            }}),
+        ]
+    } else if body["model"] == "deepseek-flash" {
         deepseek_batch(&body, index)
     } else if text == "broken-stream" || (text == "retry-stream" && index == 0) {
         vec![json!({"type":"response.output_text.delta","delta":"failed fragment"})]

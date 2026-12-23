@@ -1,13 +1,179 @@
 //! ACP v1 agent over stdio for `jeeves acp` (newline-delimited JSON-RPC).
 //! Sessions load, prompts stream updates, and cancellation interrupts the host turn.
-use jeeves::{GeneralEvent, GeneralHost, TranscriptEntry};
+use jeeves::workbench::{DecisionAction, DecisionReply};
+use jeeves::{GeneralEvent, GeneralHost, GeneralTurn, TranscriptEntry};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 type Output = Arc<tokio::sync::Mutex<tokio::io::BufWriter<tokio::io::Stdout>>>;
+
+#[derive(Default)]
+struct PendingPermissions {
+    next: AtomicU64,
+    waiting: Mutex<HashMap<String, (String, tokio::sync::oneshot::Sender<Value>)>>,
+}
+
+impl PendingPermissions {
+    fn decline_session(&self, session_id: &str) {
+        let drained: Vec<_> = {
+            let mut guard = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
+            let keys: Vec<String> = guard
+                .iter()
+                .filter(|(_, (sid, _))| sid == session_id)
+                .map(|(key, _)| key.clone())
+                .collect();
+            keys.into_iter()
+                .filter_map(|key| guard.remove(&key))
+                .collect()
+        };
+        for (_, tx) in drained {
+            let _ = tx.send(json!({"result": {"outcome": {"optionId": "decline"}}}));
+        }
+    }
+
+    async fn ask(&self, out: &Output, session_id: &str, decision: &Value) -> Option<Value> {
+        let id = format!(
+            "jeeves-perm-{}",
+            self.next.fetch_add(1, Ordering::SeqCst) + 1
+        );
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.waiting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id.clone(), (session_id.to_owned(), tx));
+        let kind = decision["kind"].as_str().unwrap_or("approval");
+        let approve_label = if kind == "review" {
+            "Accept"
+        } else {
+            "Allow once"
+        };
+        let commands = decision["commands"].clone();
+        let params = json!({
+            "sessionId": session_id,
+            "toolCall": {
+                "toolCallId": format!("decision-{}", decision["id"].as_str().unwrap_or("pending")),
+                "title": decision["prompt"].as_str().unwrap_or("Approve command"),
+                "kind": "execute",
+                "rawInput": {"commands": commands, "commands_preview": commands},
+            },
+            "options": [
+                {"optionId": "approve", "name": approve_label, "kind": "allow_once"},
+                {"optionId": "decline", "name": "Decline", "kind": "reject_once"}
+            ]
+        });
+        send_message(
+            out,
+            json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": params}),
+        )
+        .await;
+        match tokio::time::timeout(std::time::Duration::from_secs(3600), rx).await {
+            Ok(Ok(value)) => Some(value),
+            _ => {
+                self.waiting
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&id);
+                None
+            }
+        }
+    }
+}
+
+enum Phase {
+    Message(String, Vec<String>),
+    Decision(DecisionReply),
+}
+
+async fn stream_events(
+    out: Output,
+    sid: String,
+    mut rx: tokio::sync::mpsc::Receiver<GeneralEvent>,
+) {
+    let mut tool_text: HashMap<String, String> = HashMap::new();
+    while let Some(event) = rx.recv().await {
+        let update = match event {
+            GeneralEvent::TextDelta { delta } => json!({
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": delta}
+            }),
+            GeneralEvent::ReasoningDelta { delta } => json!({
+                "sessionUpdate": "agent_thought_chunk",
+                "content": {"type": "text", "text": delta}
+            }),
+            GeneralEvent::ToolStart { id, command } => {
+                tool_text.insert(id.clone(), String::new());
+                json!({
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": id,
+                    "title": command,
+                    "kind": "execute",
+                    "status": "in_progress",
+                    "rawInput": {"command": command}
+                })
+            }
+            GeneralEvent::ToolOutput { id, delta, .. } => {
+                let text = tool_text.entry(id.clone()).or_default();
+                text.push_str(&delta);
+                if text.len() > 20_000 {
+                    let cut = text.ceil_char_boundary(text.len() - 20_000);
+                    text.drain(..cut);
+                }
+                json!({
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": id,
+                    "status": "in_progress",
+                    "content": [{"type": "content", "content": {"type": "text", "text": text.clone()}}]
+                })
+            }
+            GeneralEvent::ToolEnd { id, ok, output, .. } => {
+                tool_text.remove(&id);
+                json!({
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": id,
+                    "status": if ok { "completed" } else { "failed" },
+                    "rawOutput": output,
+                    "content": [{"type": "content", "content": {"type": "text", "text": output}}]
+                })
+            }
+            _ => continue,
+        };
+        send_message(
+            &out,
+            json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {"sessionId": sid, "update": update}
+            }),
+        )
+        .await;
+    }
+}
+
+async fn run_phase(
+    host: &GeneralHost,
+    out: &Output,
+    sid: &str,
+    phase: Phase,
+) -> Result<GeneralTurn, String> {
+    let (tx, rx) = tokio::sync::mpsc::channel::<GeneralEvent>(64);
+    let emitter = super::committed_events(move |event: GeneralEvent| {
+        jeeves::workbench::forward_event(&tx, event);
+    });
+    let pump = tokio::spawn(stream_events(out.clone(), sid.to_owned(), rx));
+    let result = match phase {
+        Phase::Message(text, images) => {
+            host.send_message_with_images(sid, &text, images, emitter)
+                .await
+        }
+        Phase::Decision(reply) => host.resume_decision(sid, reply, emitter).await,
+    };
+    let _ = pump.await;
+    result
+}
 
 async fn send_message(out: &Output, value: Value) {
     let text = serde_json::to_string(&value).unwrap_or_default();
@@ -208,6 +374,7 @@ pub async fn serve(host: GeneralHost) -> Result<i32, String> {
         tokio::io::stdout(),
     )));
     let mut sessions: HashMap<String, Arc<AtomicBool>> = HashMap::new();
+    let pending_permissions = Arc::new(PendingPermissions::default());
     let mut initialized = false;
     while let Some(line) = lines.next_line().await.map_err(|error| error.to_string())? {
         let line = line.trim();
@@ -221,6 +388,34 @@ pub async fn serve(host: GeneralHost) -> Result<i32, String> {
                 continue;
             }
         };
+        if message.is_object()
+            && message.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
+            && message.get("method").is_none()
+        {
+            if let Some(id) = message.get("id") {
+                let key = id
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| id.to_string());
+                if let Some((_, tx)) = pending_permissions
+                    .waiting
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&key)
+                {
+                    let _ = tx.send(message.clone());
+                    continue;
+                }
+            }
+            send_error(
+                &out,
+                message.get("id").cloned().unwrap_or(Value::Null),
+                -32600,
+                "Invalid request",
+            )
+            .await;
+            continue;
+        }
         let valid = message.is_object()
             && message.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
             && message.get("method").and_then(Value::as_str).is_some()
@@ -487,89 +682,74 @@ pub async fn serve(host: GeneralHost) -> Result<i32, String> {
                 let host = host.clone();
                 let out = out.clone();
                 let sid = session_id.clone();
+                let pending = pending_permissions.clone();
                 tokio::spawn(async move {
-                    let (tx, mut rx) = tokio::sync::mpsc::channel::<GeneralEvent>(64);
-                    let emitter = super::committed_events(move |event: GeneralEvent| {
-                        jeeves::workbench::forward_event(&tx, event);
-                    });
-                    let event_out = out.clone();
-                    let event_sid = sid.clone();
-                    let pump = tokio::spawn(async move {
-                        let mut tool_text: HashMap<String, String> = HashMap::new();
-                        while let Some(event) = rx.recv().await {
-                            let update = match event {
-                                GeneralEvent::TextDelta { delta } => json!({
-                                    "sessionUpdate": "agent_message_chunk",
-                                    "content": {"type": "text", "text": delta}
-                                }),
-                                GeneralEvent::ReasoningDelta { delta } => json!({
-                                    "sessionUpdate": "agent_thought_chunk",
-                                    "content": {"type": "text", "text": delta}
-                                }),
-                                GeneralEvent::ToolStart { id, command } => {
-                                    tool_text.insert(id.clone(), String::new());
-                                    json!({
-                                        "sessionUpdate": "tool_call",
-                                        "toolCallId": id,
-                                        "title": command,
-                                        "kind": "execute",
-                                        "status": "in_progress",
-                                        "rawInput": {"command": command}
-                                    })
-                                }
-                                GeneralEvent::ToolOutput { id, delta, .. } => {
-                                    let text = tool_text.entry(id.clone()).or_default();
-                                    text.push_str(&delta);
-                                    if text.len() > 20_000 {
-                                        let cut = text.ceil_char_boundary(text.len() - 20_000);
-                                        text.drain(..cut);
-                                    }
-                                    json!({
-                                        "sessionUpdate": "tool_call_update",
-                                        "toolCallId": id,
-                                        "status": "in_progress",
-                                        "content": [{"type": "content", "content": {"type": "text", "text": text.clone()}}]
-                                    })
-                                }
-                                GeneralEvent::ToolEnd { id, ok, output, .. } => {
-                                    tool_text.remove(&id);
-                                    json!({
-                                        "sessionUpdate": "tool_call_update",
-                                        "toolCallId": id,
-                                        "status": if ok { "completed" } else { "failed" },
-                                        "rawOutput": output,
-                                        "content": [{"type": "content", "content": {"type": "text", "text": output}}]
-                                    })
-                                }
-                                _ => continue,
-                            };
-                            send_message(
-                                &event_out,
-                                json!({
-                                    "jsonrpc": "2.0",
-                                    "method": "session/update",
-                                    "params": {"sessionId": event_sid, "update": update}
-                                }),
-                            )
-                            .await;
+                    let mut result =
+                        run_phase(&host, &out, &sid, Phase::Message(text, images)).await;
+                    while matches!(&result, Ok(turn) if turn.status == "waiting_for_user") {
+                        let extras = host.session_extras(&sid).await.unwrap_or_default();
+                        let decision = extras["decision"].clone();
+                        if decision.is_null() {
+                            break;
                         }
-                    });
-                    let result = host
-                        .send_message_with_images(&sid, &text, images, emitter)
-                        .await;
-                    let _ = pump.await;
+                        let kind = decision["kind"].as_str().unwrap_or("");
+                        if kind != "approval" && kind != "review" {
+                            send_message(&out,json!({"jsonrpc":"2.0","method":"session/update","params":{
+                                "sessionId":sid.clone(),"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text",
+                                "text":format!("Waiting for a decision in Jeeves · {}\n{}",sid,decision)}}}})).await;
+                            break;
+                        }
+                        let Some(response) = pending.ask(&out, &sid, &decision).await else {
+                            break;
+                        };
+                        let option = response["result"]["outcome"]["optionId"]
+                            .as_str()
+                            .or_else(|| response["result"]["optionId"].as_str())
+                            .unwrap_or("decline");
+                        let request_id = decision["id"].as_str().unwrap_or("").to_owned();
+                        if option == "approve" {
+                            let reply = DecisionReply {
+                                id: request_id,
+                                action: if kind == "review" {
+                                    DecisionAction::Accept
+                                } else {
+                                    DecisionAction::Approve
+                                },
+                                text: String::new(),
+                            };
+                            result = run_phase(&host, &out, &sid, Phase::Decision(reply)).await;
+                        } else {
+                            let reply = DecisionReply {
+                                id: request_id,
+                                action: DecisionAction::Decline,
+                                text: String::new(),
+                            };
+                            if let Err(error) = host.decline_decision(&sid, &reply).await {
+                                result = Err(error);
+                            } else if let Ok(session) = host.session(&sid).await {
+                                result = Ok(GeneralTurn {
+                                    evidence: jeeves::ExecutionEvidence::default(),
+                                    session,
+                                    status: "cancelled".into(),
+                                    answer: None,
+                                    model_calls: 0,
+                                    input_tokens: 0,
+                                    output_tokens: 0,
+                                });
+                            } else {
+                                result = Err("declined".into());
+                            }
+                            break;
+                        }
+                    }
                     // A client may issue session/load as soon as the final
                     // reply is visible on stdout. Publish idle first.
                     active.store(false, Ordering::SeqCst);
                     match result {
                         Ok(turn) => {
-                            if turn.status == "waiting_for_user" {
-                                let d = host.session_extras(&sid).await.unwrap_or_default();
-                                send_message(&out,json!({"jsonrpc":"2.0","method":"session/update","params":{
-                                    "sessionId":sid,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text",
-                                    "text":format!("Waiting for a decision in Jeeves · {}\n{}",sid,d["decision"])}}}})).await;
-                            }
-                            let stop_reason = if turn.status == "cancelled" {
+                            let stop_reason = if turn.status == "cancelled"
+                                || turn.status == "waiting_for_user"
+                            {
                                 "cancelled"
                             } else {
                                 "end_turn"
@@ -578,13 +758,13 @@ pub async fn serve(host: GeneralHost) -> Result<i32, String> {
                                 send_result(&out, id, json!({"stopReason": stop_reason})).await;
                             }
                         }
-                        Err(_) => {
+                        Err(message) => {
                             if let Some(id) = id {
                                 send_error(
                                     &out,
                                     id,
                                     -32603,
-                                    "The turn failed or reached a usage limit.",
+                                    &format!("The turn failed: {message}"),
                                 )
                                 .await;
                             }
@@ -595,6 +775,7 @@ pub async fn serve(host: GeneralHost) -> Result<i32, String> {
             "session/cancel" | "$/cancelRequest" => {
                 if let Some(sid) = params["sessionId"].as_str() {
                     host.interrupt(sid);
+                    pending_permissions.decline_session(sid);
                 }
                 if let Some(id) = id {
                     send_result(&out, id, Value::Null).await;

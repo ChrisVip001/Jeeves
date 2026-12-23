@@ -11,9 +11,11 @@ mod delivery;
 mod desktop;
 mod env;
 mod evidence;
+mod guard;
 mod hooks;
 mod images;
 mod instructions;
+mod jobs;
 mod mcp;
 mod plan;
 mod public_read;
@@ -29,6 +31,8 @@ mod turn;
 mod usage;
 mod workspace;
 
+pub use jobs::cli as job_cli;
+pub use mcp::daemon as mcp_daemon;
 pub use public_read::read_public;
 
 pub use catalog::{CatalogModel, ModelCatalog};
@@ -206,6 +210,9 @@ struct StoredSession {
     suggestion: Option<suggestions::Suggestion>,
     #[serde(default)]
     prompt: String,
+    /// The first user request, kept verbatim across repeated compactions.
+    #[serde(default)]
+    original_prompt: String,
     #[serde(default)]
     state: Option<AgentState<Value>>,
     #[serde(default)]
@@ -276,6 +283,7 @@ impl Interrupt {
 pub(crate) struct BusyGuard {
     host: GeneralHost,
     id: String,
+    turn_id: String,
     interrupt: Arc<Interrupt>,
 }
 
@@ -283,6 +291,11 @@ impl Drop for BusyGuard {
     fn drop(&mut self) {
         if let Ok(mut busy) = self.host.inner.busy.lock() {
             busy.remove(&self.id);
+        }
+        if let Ok(mut active) = self.host.inner.active_turns.lock()
+            && active.get(&self.id) == Some(&self.turn_id)
+        {
+            active.remove(&self.id);
         }
     }
 }
@@ -299,6 +312,7 @@ struct HostInner {
     queues: Mutex<HashMap<String, Arc<Mutex<Vec<String>>>>>,
     pending_queues: Mutex<HashMap<String, Arc<Mutex<Vec<String>>>>>,
     busy: Mutex<HashMap<String, Arc<Interrupt>>>,
+    active_turns: Mutex<HashMap<String, String>>,
 }
 
 #[derive(Clone)]
@@ -339,6 +353,7 @@ impl GeneralHost {
                 queues: Mutex::new(HashMap::new()),
                 pending_queues: Mutex::new(HashMap::new()),
                 busy: Mutex::new(HashMap::new()),
+                active_turns: Mutex::new(HashMap::new()),
             }),
         })
     }

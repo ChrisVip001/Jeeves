@@ -1,7 +1,7 @@
 //! Only the login PATH is cached, in process memory. Never load or refresh
 //! legacy shell-env.json. Isolated commands skip login and inherited variables.
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tokio::process::Command;
 use tokio::sync::OnceCell;
 
@@ -109,17 +109,179 @@ pub(crate) async fn command(cwd: &Path, script: &str) -> Command {
     command
 }
 
+pub(crate) fn container_runtime() -> Option<PathBuf> {
+    let executable = |path: &Path| {
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
+    if let Some(explicit) = std::env::var_os("JEEVES_CONTAINER_RUNTIME") {
+        let path = PathBuf::from(explicit);
+        if executable(&path) {
+            return Some(path);
+        }
+        if !path
+            .components()
+            .any(|c| c != std::path::Component::Normal(c.as_os_str()))
+        {
+            for dir in std::env::split_paths(&std::env::var_os("PATH")?) {
+                let candidate = dir.join(&path);
+                if executable(&candidate) {
+                    return Some(candidate);
+                }
+            }
+        }
+        return None;
+    }
+    for name in ["docker", "podman"] {
+        for dir in std::env::split_paths(&std::env::var_os("PATH")?) {
+            let candidate = dir.join(name);
+            if executable(&candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn container_image() -> Option<String> {
+    std::env::var("JEEVES_CONTAINER_IMAGE")
+        .ok()
+        .map(|image| image.trim().to_owned())
+        .filter(|image| !image.is_empty())
+}
+
+fn container_run_args(
+    cwd: &Path,
+    logs: &Path,
+    image: &str,
+    script: &str,
+    turn_status: Option<&str>,
+) -> Vec<OsString> {
+    let uid = nix::unistd::getuid().as_raw();
+    let gid = nix::unistd::getgid().as_raw();
+    let mut args: Vec<OsString> = [
+        "run",
+        "--rm",
+        "--init",
+        "--network",
+        "none",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--read-only",
+        "--tmpfs",
+        "/tmp:rw,mode=1777,nosuid,size=256m",
+        "--tmpfs",
+        "/home/sandbox:rw,mode=1777,nosuid,size=64m",
+    ]
+    .into_iter()
+    .map(OsString::from)
+    .collect();
+    args.push("--user".into());
+    args.push(format!("{uid}:{gid}").into());
+    args.push("--volume".into());
+    args.push(format!("{}:/workspace:rw", cwd.display()).into());
+    args.push("--volume".into());
+    args.push(format!("{}:/logs:ro", logs.display()).into());
+    args.push("--workdir".into());
+    args.push("/workspace".into());
+    for (key, value) in [
+        ("HOME", "/home/sandbox"),
+        ("TMPDIR", "/tmp"),
+        ("LANG", "en_US.UTF-8"),
+        ("JEEVES_OUTPUTS", "/logs"),
+    ] {
+        args.push("--env".into());
+        args.push(format!("{key}={value}").into());
+    }
+    if let Some(status) = turn_status {
+        args.push("--env".into());
+        args.push(format!("JEEVES_TURN_STATUS={status}").into());
+    }
+    args.push("--entrypoint".into());
+    args.push("/bin/bash".into());
+    args.push(image.into());
+    for value in ["--noprofile", "--norc", "-c", script] {
+        args.push(value.into());
+    }
+    args
+}
+
+/// Explicit container execution. The caller opts in per session and must set
+/// `JEEVES_CONTAINER_IMAGE`; a missing runtime or image blocks instead of
+/// falling back to the native shell.
+pub(crate) async fn container_command(
+    cwd: &Path,
+    script: &str,
+    logs: &Path,
+    turn_status: Option<&str>,
+) -> std::io::Result<Command> {
+    let runtime = container_runtime().ok_or_else(|| {
+        std::io::Error::other("Container runtime is unavailable; refusing native fallback.")
+    })?;
+    let image = container_image().ok_or_else(|| {
+        std::io::Error::other("JEEVES_CONTAINER_IMAGE is required for a container session.")
+    })?;
+    std::fs::create_dir_all(logs)?;
+    let cwd = cwd.canonicalize()?;
+    let logs = logs.canonicalize()?;
+    let cwd_text = cwd.to_string_lossy();
+    if cwd_text.contains([':', ',', '\n']) {
+        return Err(std::io::Error::other(
+            "Container workspace path contains unsupported characters.",
+        ));
+    }
+    let mut child = Command::new(runtime);
+    child
+        .env_clear()
+        .envs(
+            [
+                "PATH",
+                "HOME",
+                "TMPDIR",
+                "TMP",
+                "TEMP",
+                "USER",
+                "DOCKER_HOST",
+                "DOCKER_CONFIG",
+                "DOCKER_CONTEXT",
+                "XDG_RUNTIME_DIR",
+                "CONTAINER_HOST",
+            ]
+            .iter()
+            .filter_map(|key| std::env::var_os(key).map(|value| (*key, value))),
+        )
+        .args(container_run_args(&cwd, &logs, &image, script, turn_status))
+        .current_dir(&cwd);
+    Ok(child)
+}
+
 impl crate::GeneralHost {
     pub fn isolation_available() -> bool {
         cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file()
+    }
+
+    pub fn container_available() -> bool {
+        container_runtime().is_some() && container_image().is_some()
     }
 
     pub(crate) fn validate_shell(&self, mode: crate::ShellMode, cwd: &Path) -> Result<(), String> {
         if mode == crate::ShellMode::Native {
             return Ok(());
         }
-        if !Self::isolation_available() {
-            return Err("Isolated shell is unavailable on this host.".into());
+        match mode {
+            crate::ShellMode::Isolated if !Self::isolation_available() => {
+                return Err("Isolated shell is unavailable on this host.".into());
+            }
+            crate::ShellMode::Container if !Self::container_available() => {
+                return Err(
+                    "Container isolation requires docker or podman and JEEVES_CONTAINER_IMAGE; refusing native fallback."
+                        .into(),
+                );
+            }
+            _ => {}
         }
         let home = self.home().canonicalize().map_err(|e| e.to_string())?;
         let private = home.join("general/workspaces");
@@ -134,13 +296,16 @@ impl crate::GeneralHost {
                 "Select a dedicated workspace outside the home and session data folders.".into(),
             );
         }
+        if mode == crate::ShellMode::Container && cwd.to_string_lossy().contains([':', ',', '\n']) {
+            return Err("Container workspace path contains unsupported characters.".into());
+        }
         Ok(())
     }
 
     pub(crate) fn session_hooks(&self, mode: crate::ShellMode) -> crate::workbench::hooks::Hooks {
         match mode {
             crate::ShellMode::Native => crate::workbench::hooks::load(self.general_dir()),
-            crate::ShellMode::Isolated => Default::default(),
+            crate::ShellMode::Isolated | crate::ShellMode::Container => Default::default(),
         }
     }
 }
@@ -289,5 +454,61 @@ mod tests {
             assert!(result.success());
         }
         assert!(!dir.path().join("shell-env.json").exists());
+    }
+}
+
+#[cfg(test)]
+mod container_tests {
+    use super::*;
+
+    #[test]
+    fn container_args_isolate_network_filesystem_and_credentials() {
+        let args = container_run_args(
+            Path::new("/tmp/work"),
+            Path::new("/tmp/logs"),
+            "debian:bookworm-slim",
+            "echo hi",
+            Some("{\"elapsed_ms\":1}"),
+        );
+        let args: Vec<String> = args
+            .into_iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let joined = args.join(" ");
+        assert!(joined.contains("--network none"));
+        assert!(joined.contains("--cap-drop ALL"));
+        assert!(joined.contains("--read-only"));
+        assert!(joined.contains("/tmp/work:/workspace:rw"));
+        assert!(joined.contains("/tmp/logs:/logs:ro"));
+        assert!(joined.contains("--workdir /workspace"));
+        assert!(joined.contains("JEEVES_OUTPUTS=/logs"));
+        assert!(joined.contains("JEEVES_TURN_STATUS="));
+        assert!(!joined.contains("OPENAI_API_KEY"));
+        assert!(!joined.contains("JEEVES_HOME="));
+        assert_eq!(args.last().map(String::as_str), Some("echo hi"));
+        assert!(args.iter().any(|arg| arg.contains(":/workspace:rw")));
+    }
+
+    #[tokio::test]
+    async fn container_mode_fails_closed_and_rejects_home_workspace() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = crate::GeneralHost::open(temp.path()).unwrap();
+        let work = temp.path().join("work");
+        std::fs::create_dir(&work).unwrap();
+        assert!(
+            host.validate_shell(crate::ShellMode::Container, temp.path())
+                .is_err()
+        );
+        if !crate::GeneralHost::container_available() {
+            let error = host
+                .validate_shell(crate::ShellMode::Container, &work)
+                .unwrap_err();
+            assert!(error.contains("Container isolation requires"), "{error}");
+            assert!(
+                host.create_session_with_shell(&work, None, crate::ShellMode::Container)
+                    .await
+                    .is_err()
+            );
+        }
     }
 }

@@ -38,7 +38,7 @@ just check-harness
 python3 -B evals/capabilities/run.py --suite harness --out "$(mktemp -d)"
 ```
 
-Check the **applicable** count first. The full suite has 25 cases. Its 18 Harness cases cover three request histories, window settings, summary requests, interrupted receipts, suggestion deduplication, context edits, search previews, checked replacements, shell facts, call groups, five delivery types and a missing reply after an edit. The other cases cover skills, MCP, memory, session isolation and preference removal. Scripted replies exercise real request and execution paths. Measure model judgment separately.
+Check the **applicable** count first. The full suite has 25 cases. Its 18 Harness cases cover three request histories, window settings, summary requests, overflow compaction preservation, interrupted receipts, suggestion deduplication, context edits, search previews, checked edits, shell facts, call groups, five delivery types and a missing reply after an edit. The other cases cover skills, MCP, memory, session isolation and preference removal. Scripted replies exercise real request and execution paths. Measure model judgment separately.
 
 ## Exercise the interface
 
