@@ -98,7 +98,7 @@
 
 1. **P0 · 窗口判断。** [配置](../../jeeves/src/workbench/config.rs)按最终路由的 `provider/model` 解析覆盖项。[上下文](../../engine/kernel/src/context.rs)统一计算预留、输入空间和主动阈值。始终保留最新一组、失败输出和缺失日志的预览。显式摘要和真实溢出恢复均可用。
 2. **P0 · 命令结果。** [执行环境](../../jeeves/src/workbench/env.rs)产生结构化结果。[日志](../../jeeves/src/workbench/recovery.rs)按顺序持久化意图和匹配的回执，只有读取旧记录时才从既有输出头恢复结果。无法判断时保留未知。[工作台交付](../../jeeves/src/workbench/delivery.rs)分别计算回复、失败、未确认和验证状态。[宿主](../../jeeves/src/workbench/evidence.rs)核对工作区版本。
-3. **P1 · 通用状态。** [AgentState](../../engine/kernel/src/state.rs)提供追加输入、受检编辑、整组删除和检查点前缀恢复。[执行循环](../../engine/kernel/src/loop.rs)负责组内配对和决策间取消。[持久运行时](../../engine/runtime/src/recovery.rs)在继续执行前核对已完成的前缀，保留租约、授权和环境版本检查。[模型适配器](../../engine/models/src/history.rs)负责编辑后同步原生回放字段。
+3. **P1 · 通用状态。** [AgentState](../../engine/kernel/src/state.rs)提供追加输入、受检编辑、整组删除和检查点前缀恢复。[执行循环](../../engine/kernel/src/loop.rs)负责组内配对和决策间取消。[工作台命令日志](../../jeeves/src/workbench/recovery.rs)将命令意图与回执成对保存，保留授权与取消检查。[模型适配器](../../engine/models/src/history.rs)负责编辑后同步原生回放字段。
 4. **P2 · 宿主与可选请求。** [GeneralHost](../../jeeves/src/workbench/mod.rs)保留公开入口。[连接](../../jeeves/src/workbench/connections.rs)、[会话与队列](../../jeeves/src/workbench/session.rs)、[工作区](../../jeeves/src/workbench/workspace.rs)、[上下文](../../jeeves/src/workbench/context.rs)、[建议](../../jeeves/src/workbench/suggestions.rs)各自维护相关操作。[单轮执行](../../jeeves/src/workbench/turn.rs)复用内核循环。建议请求只使用当前可见的对话文字，接受后只填入草稿。
 
 ### 复验边界

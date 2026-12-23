@@ -45,7 +45,7 @@ git switch -c fix/model-list-layout
 | 单个 Rust 包 | `cargo test --locked -p jeeves-kernel` | 指定包的测试。把包名换成你修改的包。 |
 | 请求历史与交付 | `just check-harness` | 本机模拟请求、回执回放、独立文件核对、技能、MCP 和记忆 |
 | 网页端与桌面端 | `just check-web` | JavaScript 语法、内嵌资源、桌面壳和更新逻辑 |
-| 浏览器交互 | `just check-ui` | 可选的 Chromium 测试，使用本地模拟模型和登录服务。需确保 Node 可以加载 Playwright，且已安装配套 Chromium。 |
+| 浏览器交互 | `just check-ui` | Chromium 测试，使用本地模拟模型和登录服务。先运行 `npm ci --prefix clients/web` 和 `npx --prefix clients/web playwright install chromium`。 |
 | 本机 Shell | `just smoke-native` | 命令输出、超时、凭据和日志写入失败。先下载 Cargo 依赖。 |
 | 评测题定义 | `python3 -B evals/cross-agent/bench.py validate` | 校验评测定义，无需实跑模型。 |
 

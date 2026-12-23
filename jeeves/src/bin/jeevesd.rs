@@ -8,6 +8,15 @@ async fn main() {
         if args.first().is_some_and(|arg| arg == "read-public") {
             return jeeves::workbench::read_public(&args[1..]).await;
         }
+        if args.first().is_some_and(|arg| arg == "job") {
+            return jeeves::workbench::job_cli(&args[1..]).await;
+        }
+        if args.first().is_some_and(|arg| arg == "__mcp-daemon") {
+            let [_, general_dir, name] = args.as_slice() else {
+                return Err("invalid internal MCP daemon invocation".to_owned());
+            };
+            return jeeves::workbench::mcp_daemon(general_dir, name).await;
+        }
         if args.iter().any(|arg| arg == "-V" || arg == "--version") {
             println!("jeevesd {}", env!("CARGO_PKG_VERSION"));
             return Ok(0);
@@ -20,6 +29,9 @@ async fn main() {
         }
         let home = home().map_err(|error| error.to_string())?;
         let host = GeneralHost::open(&home).map_err(|error| error.to_string())?;
+        if args.first().is_some_and(|arg| arg == "mcp") {
+            return jeeves::workbench::mcp_cli(&host, &args[1..]).await;
+        }
         service::serve(&host, &args, None).await
     }
     .await;

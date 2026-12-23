@@ -42,16 +42,15 @@ python3 -B evals/capabilities/run.py --suite harness --out "$(mktemp -d)"
 
 ## 检查交互界面
 
-在仓库根目录运行，使用 Node.js 22.12 及以上版本和 npm。可选的浏览器工具安装在仓库之外。`mktemp` 之后的两条命令会下载依赖。
+在仓库根目录运行，使用 Node.js 22.12 及以上版本和 npm。仓库内的 `clients/web` 测试包已固定 Playwright 版本，先安装它及配套 Chromium 浏览器再运行套件。
 
 ```sh
-tools=$(mktemp -d)
-npm install --prefix "$tools" playwright
-"$tools/node_modules/.bin/playwright" install chromium
-JEEVES_TEST_PLAYWRIGHT="$tools/node_modules/playwright" just check-ui
+npm ci --prefix clients/web
+npx --prefix clients/web playwright install chromium
+just check-ui
 ```
 
-若已有配套的 Playwright 和 Chromium，可跳过下载。只需将 `JEEVES_TEST_PLAYWRIGHT` 指向该包的绝对路径。未指定时沿用 Node 默认查找方式，仓库中的旧包可能优先于外部工具。
+仅在明确要改用其他 Playwright 包时设置 `JEEVES_TEST_PLAYWRIGHT`。
 
 [工作台测试](../clients/web/tests/general-ui.cjs)从提交请求走到文件实际变更、查看差异和验证恢复，同时检查窄屏布局、命令中断和消息排队。[登录测试](../clients/web/tests/general-auth.cjs)使用本机模拟认证服务。真实厂商连接、账号权限和操作系统打包需要分别验证。
 

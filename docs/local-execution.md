@@ -291,6 +291,6 @@ The [local HTTP server](../jeeves/src/service/mod.rs) implements the following r
 | `just check` | Workspace tests, formatting, Clippy, architecture, links and static desktop checks. |
 | `just smoke-native` | Native shell previews, timeouts, cancellation, credential filtering and log failures. |
 | `just check-harness` | Test context, replay, five artifact types, skills, MCP and memory with local fixtures. |
-| `just check-ui` | Browser and sign-in regressions with temporary profiles, local model and identity fixtures. Requires Node to resolve Playwright and a matching Chromium installation. |
+| `just check-ui` | Browser and sign-in regressions with temporary profiles, local model and identity fixtures. Run `npm ci --prefix clients/web` and `npx --prefix clients/web playwright install chromium` once first. |
 
 The browser suite checks English and Chinese layouts from 320 to 1440 pixels, long model IDs, math, the changes drawer and queued drafts. It also covers interrupted turns, undo and simulated ChatGPT, Copilot and Vertex flows. Real provider consent and billing require separate verification. See [local rehearsals](rehearsal.md) and the [six-task report](../evals/cross-agent/studies/reliability/README.md) for test scope.

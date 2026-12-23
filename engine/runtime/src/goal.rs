@@ -1,4 +1,4 @@
-//! Versioned owner request shared by execution, recovery and delegation.
+//! Versioned owner request shared by execution, storage and delegation.
 use serde::{Deserialize, Serialize};
 use std::io;
 

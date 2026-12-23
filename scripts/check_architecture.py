@@ -32,7 +32,7 @@ ROLES = {
 # The one product crate owns these modules; engine crates must never import them.
 MODULES = {
     "engine/kernel": ("model", "state", "loop", "action", "context"),
-    "engine/runtime": ("execution", "storage", "authority", "scheduler", "delegation", "recovery", "goal"),
+    "engine/runtime": ("execution", "storage", "authority", "scheduler", "delegation", "goal"),
     "jeeves": ("lib", "identity", "task", "memory", "handoff"),
 }
 PRODUCT_MODULES = ("workbench", "commitments", "host", "service")

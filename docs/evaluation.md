@@ -42,16 +42,15 @@ Check the **applicable** count first. The full suite has 25 cases. Its 18 Harnes
 
 ## Exercise the interface
 
-Run from the repository root with Node.js 22.12+ and npm. Install the optional browser tools outside the checkout. The first two commands after `mktemp` download dependencies.
+Run from the repository root with Node.js 22.12+ and npm. The checked-in `clients/web` test package pins Playwright; install it and its matching Chromium browser before running the suite.
 
 ```sh
-tools=$(mktemp -d)
-npm install --prefix "$tools" playwright
-"$tools/node_modules/.bin/playwright" install chromium
-JEEVES_TEST_PLAYWRIGHT="$tools/node_modules/playwright" just check-ui
+npm ci --prefix clients/web
+npx --prefix clients/web playwright install chromium
+just check-ui
 ```
 
-If you already have matching Playwright and Chromium versions, skip the downloads. Set `JEEVES_TEST_PLAYWRIGHT` to the absolute package path. Otherwise Node uses its normal resolution order and a local package can shadow external tools.
+Set `JEEVES_TEST_PLAYWRIGHT` only when you intentionally use a different Playwright package path.
 
 The [workbench test](../clients/web/tests/general-ui.cjs) goes from a request to a real file diff and a checked restore. It exercises narrow layouts, interrupted commands and queued messages. The [sign-in test](../clients/web/tests/general-auth.cjs) uses local identity fixtures. Real provider access, account entitlements and OS-level packaging need separate checks.
 

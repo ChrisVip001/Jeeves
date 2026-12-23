@@ -291,6 +291,6 @@ jeeves verify ID 'cargo test --locked'
 | `just check` | 工作区测试、格式、Clippy、架构、链接和桌面静态检查。 |
 | `just smoke-native` | 本机 Shell 输出预览、超时、取消、凭据过滤和日志故障。 |
 | `just check-harness` | 检查上下文、回放、五类文件交付、技能、MCP 和记忆，使用本机模拟服务。 |
-| `just check-ui` | 使用临时配置、本地模拟模型和身份服务进行浏览器及登录回归。需要 Node 可以加载 Playwright，并已安装配套 Chromium。 |
+| `just check-ui` | 使用临时配置、本地模拟模型和身份服务进行浏览器及登录回归。先运行一次 `npm ci --prefix clients/web` 和 `npx --prefix clients/web playwright install chromium`。 |
 
 浏览器测试覆盖 320 到 1440 像素宽的中英文布局、长模型 ID、公式、改动抽屉和排队草稿，还会检查任务中断、撤销及模拟的 ChatGPT、Copilot、Vertex 登录流程。真实账号授权和费用需要单独验证。详见[本地演练](rehearsal.zh.md)与[六题回归报告](../evals/cross-agent/studies/reliability/README.zh.md)中的测试范围。

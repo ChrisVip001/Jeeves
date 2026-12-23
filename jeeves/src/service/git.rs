@@ -580,11 +580,7 @@ pub(super) fn session_project_path(meta: &crate::SessionMeta) -> String {
     meta.cwd.trim().to_owned()
 }
 
-pub(super) async fn git_workflow(
-    host: &GeneralHost,
-    cwd: &Path,
-    body: &Value,
-) -> Result<Value, String> {
+pub(super) fn git_workflow(host: &GeneralHost, cwd: &Path, body: &Value) -> Result<Value, String> {
     let action = body["action"].as_str().unwrap_or("");
     let confirm = body["confirm"].as_bool() == Some(true);
     let output = match action {
@@ -618,7 +614,13 @@ pub(super) async fn git_workflow(
             };
             let root = git_root_for(cwd)?;
             git_command(&root, &["add", "-A", "--", "."])?;
-            let mut out = git_command(&root, &["commit", "-m", message]).unwrap_or_default();
+            let clean = git_quiet(&root, &["status", "--porcelain"])
+                .is_some_and(|status| status.trim().is_empty());
+            let mut out = if clean {
+                String::new()
+            } else {
+                git_command(&root, &["commit", "-m", message])?
+            };
             out.push_str(&git_perform_push(&root, body)?);
             out
         }
@@ -804,7 +806,7 @@ pub(super) async fn git_workflow(
                 return Err("Cannot remove the current worktree.".to_owned());
             }
             let target_text = target.to_string_lossy().into_owned();
-            let active = host.list_sessions().await.unwrap_or_default();
+            let active = host.session_index().unwrap_or_default();
             if active
                 .iter()
                 .any(|meta| canonical_path_string(&meta.cwd) == target_text)
@@ -1023,5 +1025,69 @@ pub(super) fn git_command(cwd: &Path, args: &[&str]) -> Result<String, String> {
         } else {
             text
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(cwd: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(cwd)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    }
+
+    #[tokio::test]
+    async fn commit_push_stops_when_pre_commit_hook_rejects_the_commit() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let remote = tmp.path().join("remote.git");
+        std::fs::create_dir(&remote).unwrap();
+        run(&remote, &["init", "--bare", "--quiet"]);
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        run(&repo, &["init", "--quiet", "-b", "main"]);
+        run(&repo, &["config", "user.name", "Test"]);
+        run(&repo, &["config", "user.email", "test@example.invalid"]);
+        std::fs::write(repo.join("base.txt"), "base\n").unwrap();
+        run(&repo, &["add", "-A", "--", "."]);
+        run(&repo, &["commit", "--quiet", "-m", "base"]);
+        run(
+            &repo,
+            &["remote", "add", "origin", remote.to_string_lossy().as_ref()],
+        );
+        let hook = repo.join(".git/hooks/pre-commit");
+        std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(repo.join("next.txt"), "next\n").unwrap();
+        let base = run(&repo, &["rev-parse", "HEAD"]);
+        let home = tmp.path().join("home");
+        let host = GeneralHost::open(&home).unwrap();
+        let error = git_workflow(
+            &host,
+            &repo,
+            &json!({"action": "commit-push", "message": "next", "confirm": true}),
+        )
+        .unwrap_err();
+        assert!(!error.is_empty());
+        assert_eq!(run(&repo, &["rev-parse", "HEAD"]), base);
+        let refs = Command::new("git")
+            .args(["--git-dir", remote.to_string_lossy().as_ref(), "show-ref"])
+            .output()
+            .unwrap();
+        assert!(
+            refs.stdout.is_empty(),
+            "nothing may be pushed after a rejected commit"
+        );
     }
 }

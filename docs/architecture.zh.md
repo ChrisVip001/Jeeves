@@ -20,7 +20,7 @@ Jeeves 的目标是**薄 Harness**。从用户输入到模型看到下一条回�
 |---|---|---|
 | 模型怎样进入下一步 | [内核循环](../engine/kernel/src/loop.rs) · [状态](../engine/kernel/src/state.rs) | 内存历史、待完成调用、观察结果、用量和结束状态 |
 | 模型每次收到什么 | [上下文](../engine/kernel/src/context.rs) · [模型适配](../engine/models/src) | 从历史生成请求视图、处理流式响应、协议格式与厂商特有的回放字段 |
-| 中断后怎样接续 | [运行时](../engine/runtime/src) | 带版本的目标和委托、本地存储、租约、回执、调度与恢复 |
+| 中断后怎样接续 | [运行时](../engine/runtime/src) | 带版本的目标和委托、本地存储、租约、回执与调度 |
 | 产品如何判断进展 | [工作台](../jeeves/src/workbench) · [约定与记忆](../jeeves/src/commitments) · [交接核验](../environments/physical/src/handoff.rs) | 产品指令、会话元数据、交办、偏好和交接判定 |
 | 动作在哪里执行 | [Jeeves 宿主与服务](../jeeves/src) · [设备宿主](../environments/physical/src/device/mod.rs) | 一个产品 crate 装配身份、任务、记忆和模型服务。本机命令使用[数字环境](../environments/digital/src/)，设备任务使用[仿真环境](../environments/physical/src/) |
 | 用户怎样操作 | [命令行](../clients/cli/src/) · [Web](../clients/web/) · [桌面端](../clients/desktop/) | 产品之上的薄通道：终端和非交互会话、浏览器界面、原生系统集成 |
@@ -99,7 +99,7 @@ DeepSeek Flash 的官方 Chat Completions 路径把工作约定及 Shell 权限�
 
 - **更换模型。** 实现 [`Model`](../engine/kernel/src/model.rs)，用关联状态保存厂商特有的回放数据，通过 `Reply` 返回文本、调用和已上报的用量。
 - **更换环境。** 实现 [`Environment`](../engine/kernel/src/action.rs)。参数校验应无副作用，执行时再核实权限。无法确认结果时返回 `Pending`。空环境 `()` 只允许对话。
-- **按需加入持久化执行。** [`Store`](../engine/runtime/src/storage.rs) 依赖私有本地目录和遵守相同协议的进程。持久化文档与同目录的锁文件需要一并保留。[运行恢复](../engine/runtime/src/recovery.rs)适用于绑定了目标、模型路由和环境版本的宿主。[委托](../engine/runtime/src/delegation.rs)会核对已批准的消息、接收方、动作、输入、有效期和撤销情况。工作台使用自己的命令日志来恢复本机 Shell 工作。
+- **按需加入持久化执行。** [`Store`](../engine/runtime/src/storage.rs) 依赖私有本地目录和遵守相同协议的进程。持久化文档与同目录的锁文件需要一并保留。[委托](../engine/runtime/src/delegation.rs)会核对已批准的消息、接收方、动作、输入、有效期和撤销情况。工作台使用自己的命令日志来恢复本机 Shell 工作。
 
 ### 验证改动
 

@@ -16,6 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 mod assets;
+mod ui;
 use assets::*;
 mod files;
 use files::*;
@@ -60,354 +61,7 @@ struct ServerInfo {
     shutdown_notify: tokio::sync::Notify,
 }
 
-fn list_workspace(root: &Path) -> Vec<String> {
-    const MAX_FILES: usize = 20_000;
-    let mut out = Vec::new();
-    let mut stack = vec![(root.to_path_buf(), 0usize)];
-    while let Some((dir, depth)) = stack.pop() {
-        if out.len() >= MAX_FILES || depth > 8 {
-            continue;
-        }
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        let mut items: Vec<_> = entries.flatten().collect();
-        items.sort_by_key(|entry| entry.file_name());
-        let mut subdirs = Vec::new();
-        for entry in items {
-            if out.len() >= MAX_FILES {
-                break;
-            }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') || matches!(name.as_str(), "node_modules" | "target") {
-                continue;
-            }
-            let path = entry.path();
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            let relative = path.strip_prefix(root).unwrap_or(&path);
-            if kind.is_dir() {
-                out.push(format!("{}/", relative.to_string_lossy()));
-                subdirs.push((path, depth + 1));
-            } else if kind.is_file() {
-                out.push(relative.to_string_lossy().into_owned());
-            }
-        }
-        for dir in subdirs.into_iter().rev() {
-            stack.push(dir);
-        }
-    }
-    out
-}
-
-fn key_ready(host: &GeneralHost, config: &crate::GeneralConfig) -> (String, bool) {
-    match config.auth.as_str() {
-        "none" => return (String::new(), true),
-        "chatgpt" | "copilot" => return (String::new(), host.account_ready(&config.auth)),
-        "google" => return (String::new(), host.account_ready("vertex")),
-        _ => {}
-    }
-    let env_name = config
-        .api_key_env
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| config.provider.default_key_env().to_owned());
-    let ready = std::env::var(&env_name)
-        .ok()
-        .is_some_and(|value| !value.trim().is_empty())
-        || host.saved_keys().iter().any(|name| name == &env_name);
-    (env_name, ready)
-}
-
-fn ui_changes_payload(mut value: Value) -> Value {
-    let mut stats: HashMap<String, (u64, u64, bool)> = HashMap::new();
-    let mut current = None;
-    let mut hunk = false;
-    for line in value["patch"].as_str().unwrap_or("").lines() {
-        if let Some(header) = line.strip_prefix("diff --git ") {
-            hunk = false;
-            current = header.strip_prefix("a/").and_then(|names| {
-                let (path, _) = names.split_once(" b/")?;
-                Some(stats.entry(path.to_owned()).or_default())
-            });
-        } else if let Some(entry) = current.as_deref_mut() {
-            if line.starts_with("@@ ") {
-                hunk = true;
-            } else if line.starts_with("Binary files ") {
-                entry.2 = true;
-            } else if hunk && line.starts_with('+') {
-                entry.0 += 1;
-            } else if hunk && line.starts_with('-') {
-                entry.1 += 1;
-            }
-        }
-    }
-    if let Some(files) = value["files"].as_array_mut() {
-        for file in files {
-            let path = file["path"].as_str().unwrap_or("").to_owned();
-            let raw_status = file["status"].as_str().unwrap_or("M").to_owned();
-            let status = if raw_status.starts_with('R') || raw_status.starts_with('C') {
-                "M".to_owned()
-            } else {
-                raw_status
-                    .chars()
-                    .next()
-                    .map(|ch| ch.to_string())
-                    .unwrap_or_else(|| "M".to_owned())
-            };
-            let (added, deleted, binary) = stats.get(&path).copied().unwrap_or((0, 0, false));
-            file["status"] = json!(status);
-            file["added"] = json!(added);
-            file["deleted"] = json!(deleted);
-            file["binary"] = json!(binary);
-        }
-    }
-    if let Some(label) = value["label"].as_str() {
-        let clipped: String = label.chars().take(200).collect();
-        value["label"] = json!(clipped);
-    }
-    value
-}
-
-fn stable_hash(text: &str) -> u64 {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for byte in text.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
-}
-
-fn service_label(config: &crate::GeneralConfig) -> &'static str {
-    if matches!(config.auth.as_str(), "chatgpt") {
-        return "ChatGPT plan";
-    }
-    if config.auth == "copilot" {
-        return "GitHub Copilot";
-    }
-    match config.provider {
-        ProviderKind::Gpt => "OpenAI API",
-        ProviderKind::DeepSeek => "DeepSeek API",
-        ProviderKind::Anthropic => "Anthropic API",
-        ProviderKind::Chat => "OpenAI-compatible API",
-        ProviderKind::Vertex => "Google Vertex AI",
-    }
-}
-
-async fn ui_models_reply(
-    host: &GeneralHost,
-    config: &crate::GeneralConfig,
-    sync: Option<bool>,
-) -> Value {
-    let routed = crate::apply_gateway_route(config);
-    let scope = ui_scope(host, &routed);
-    let plan = config.auth == "chatgpt";
-    let deepseek = routed.provider == ProviderKind::DeepSeek && key_ready(host, &routed).1;
-    let stale = !host.model_catalog(&routed).fresh();
-    let warning = match sync {
-        Some(force) if plan && (force || host.account_ready("chatgpt")) => {
-            host.sync_plan(config, force).await.err()
-        }
-        Some(force) if deepseek && (force || stale) => host.discover_models_for(config).await.err(),
-        _ => None,
-    };
-    let catalog = host.model_catalog(&routed);
-    let mut efforts = BTreeMap::new();
-    let mut labels = BTreeMap::new();
-    let mut defaults = BTreeMap::new();
-    let mut metadata = BTreeMap::new();
-    for model in &catalog.models {
-        efforts.insert(&model.slug, &model.efforts);
-        if !model.display_name.is_empty() {
-            labels.insert(&model.slug, &model.display_name);
-        }
-        defaults.insert(&model.slug, &model.default);
-        if sync.is_some() {
-            metadata.insert(&model.slug, model.metadata());
-        }
-    }
-    let mut reply = json!({
-        "provider":routed.provider.as_str(), "current":routed.model,
-        "models":catalog.ids(), "efforts":efforts, "labels":labels, "defaults":defaults,
-        "models_scope":scope
-    });
-    if sync.is_some() {
-        reply["metadata"] = json!(metadata);
-    }
-    if plan || deepseek {
-        reply["catalog"] = json!(if catalog.discovered() && plan {
-            "chatgpt"
-        } else {
-            "local"
-        });
-        reply["refresh_needed"] =
-            json!(sync.is_none() && stale && ((plan && host.account_ready("chatgpt")) || deepseek));
-        reply["warning"] = json!(warning);
-    }
-    reply
-}
-
-fn ui_settings_payload(host: &GeneralHost, cwd: Option<&str>) -> Value {
-    let settings = host.settings();
-    let config = host.config();
-    let (env_name, _) = key_ready(host, &config);
-    let saved = host.saved_keys();
-    let mut credentials = Vec::new();
-    for (id, label) in [
-        ("chatgpt", "ChatGPT"),
-        ("copilot", "GitHub Copilot"),
-        ("vertex", "Google Vertex AI"),
-    ] {
-        let ready = host.account_ready(id);
-        credentials.push(json!({
-            "id": id, "label": label, "name": label, "present": ready,
-            "source": if ready { "sign-in" } else { "" },
-            "detail": host.account_summary(id).unwrap_or_default(),
-            "primary": id == "chatgpt",
-        }));
-    }
-    for key_name in &saved {
-        credentials.push(json!({
-            "id": key_name,
-            "label": key_name,
-            "name": key_name,
-            "present": true,
-            "source": "saved",
-            "detail": key_name,
-            "primary": false,
-        }));
-    }
-    if !env_name.is_empty()
-        && std::env::var(&env_name).is_ok_and(|value| !value.trim().is_empty())
-        && !saved.iter().any(|name| name == &env_name)
-    {
-        credentials.push(json!({
-            "id": env_name,
-            "label": env_name,
-            "name": env_name,
-            "present": true,
-            "source": "environment",
-            "detail": env_name,
-            "primary": false,
-        }));
-    }
-    let mcp: Vec<Value> = host
-        .mcp_list()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(name, server)| {
-            let kind = if server.url.is_some() {
-                "url"
-            } else {
-                "command"
-            };
-            let target = if let Some(url) = server.url.as_deref() {
-                url.to_owned()
-            } else {
-                let mut line = server.command.clone().unwrap_or_default();
-                for arg in &server.args {
-                    line.push(' ');
-                    line.push_str(arg);
-                }
-                line
-            };
-            json!({"name": name, "target": target, "kind": kind})
-        })
-        .collect();
-    let mut skills = Vec::new();
-    if let Some(cwd) = cwd.filter(|value| {
-        !value.trim().is_empty() && host.project_trust(Path::new(value)) == Some(true)
-    }) {
-        for item in project_skills(Path::new(cwd)) {
-            if item["kind"] == "skill" {
-                skills.push(json!({
-                    "name": item["name"],
-                    "description": "",
-                    "path": item["path"],
-                    "model_invocation": true,
-                }));
-            }
-        }
-    }
-    let home_agents = host.home().join("AGENTS.md");
-    let instructions = home_agents
-        .is_file()
-        .then(|| home_agents.to_string_lossy().into_owned());
-    let current = if matches!(config.auth.as_str(), "chatgpt" | "copilot") {
-        config.auth.as_str()
-    } else {
-        match config.provider {
-            ProviderKind::Gpt => "openai",
-            ProviderKind::Anthropic => "anthropic",
-            ProviderKind::DeepSeek => "deepseek",
-            ProviderKind::Vertex => "vertex",
-            ProviderKind::Chat => "custom",
-        }
-    };
-    json!({
-        "credentials": credentials,
-        "provider": config.provider.as_str(),
-        "model": config.model,
-        "current": current,
-        "gateway": config.gateway.is_some(),
-        "api_base": config.api_base,
-        "connection_name": connection_name(&config),
-        "connection_credential": credential_overview(host, &config),
-        "values": settings.value(),
-        "mcp": mcp,
-        "skills": skills,
-        "instructions": instructions,
-        "home": host.home().to_string_lossy(),
-        "version": env!("CARGO_PKG_VERSION"),
-        "paths": {
-            "config": host.general_dir().join("config.json").to_string_lossy(),
-            "sessions": host.general_dir().to_string_lossy(),
-        },
-    })
-}
-
-fn ui_row(host: &GeneralHost, meta: &crate::SessionMeta) -> Value {
-    let project_path = session_project_path(meta);
-    let project = if project_path.trim().is_empty() {
-        "No project".to_owned()
-    } else {
-        Path::new(&project_path)
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| project_path.clone())
-    };
-    let updated = meta.updated_at / 1000;
-    json!({
-        "id": meta.id,
-        "title": meta.title,
-        "updated": updated,
-        "asked": updated,
-        "project": project,
-        "branch": meta.worktree.as_ref().map(|worktree| worktree.branch.clone()).unwrap_or_default(),
-        "calls": meta.model_calls,
-        "busy": host.is_busy(&meta.id),
-        "pinned": meta.pinned,
-        "archived": meta.archived,
-    })
-}
-
-fn copy_recursive(source: &Path, target: &Path) -> Result<(), String> {
-    if source.is_dir() {
-        std::fs::create_dir_all(target).map_err(|error| error.to_string())?;
-        for entry in std::fs::read_dir(source).map_err(|error| error.to_string())? {
-            let entry = entry.map_err(|error| error.to_string())?;
-            let name = entry.file_name();
-            if name == ".git" {
-                continue;
-            }
-            copy_recursive(&entry.path(), &target.join(name))?;
-        }
-    } else {
-        std::fs::copy(source, target).map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
+use ui::*;
 
 async fn handle(host: GeneralHost, info: Arc<ServerInfo>, mut stream: TcpStream) {
     let Ok(Some(request)) = read_request(&mut stream).await else {
@@ -676,6 +330,14 @@ async fn route(
                     let has_api_base = body.get("api_base").is_some();
                     let has_api_key_env = body.get("api_key_env").is_some();
                     let session_id = body["sessionId"].as_str().map(str::to_owned);
+                    if !api_base.is_empty() && !jeeves_models::valid_endpoint_url(&api_base) {
+                        return Some(bad("api_base must be an https URL or a loopback http URL."));
+                    }
+                    if !api_key_env.is_empty() && !valid_key_env(&api_key_env) {
+                        return Some(bad(
+                            "api_key_env must be an uppercase environment variable name.",
+                        ));
+                    }
                     match host.configure(|config| {
                         if let Some(provider) = provider {
                             config.provider = provider;
@@ -969,13 +631,7 @@ async fn route(
                 .collect();
             ok(json!({"hits": hits, "projects": projects}))
         }
-        ("GET", ["api", "files"]) => {
-            let cwd = query_param(query, "cwd").unwrap_or_default();
-            ok(ws_files_for(
-                &cwd,
-                &query_param(query, "q").unwrap_or_default(),
-            ))
-        }
+        ("GET", ["api", "files"]) => files::files_get(query).await,
         ("GET", ["api", "commands"]) => {
             let session_id = query_param(query, "session");
             let cwd = match session_id.as_deref() {
@@ -1419,7 +1075,30 @@ async fn route(
                     Some(_) => Ok(()),
                     None => Err("unknown provider"),
                 },
-                "api_base" | "api_key_env" => Ok(()),
+                "api_base" => {
+                    let base = match &value {
+                        Value::Null => String::new(),
+                        Value::String(text) => text.trim().to_owned(),
+                        _ => return Some(bad("api_base must be a string or null.")),
+                    };
+                    if base.is_empty() || jeeves_models::valid_endpoint_url(&base) {
+                        Ok(())
+                    } else {
+                        Err("api_base must be an https URL or a loopback http URL.")
+                    }
+                }
+                "api_key_env" => {
+                    let env = match &value {
+                        Value::Null => String::new(),
+                        Value::String(text) => text.trim().to_owned(),
+                        _ => return Some(bad("api_key_env must be a string or null.")),
+                    };
+                    if env.is_empty() || valid_key_env(&env) {
+                        Ok(())
+                    } else {
+                        Err("api_key_env must be an uppercase environment variable name.")
+                    }
+                }
                 _ => Err("that setting cannot be changed on a session"),
             };
             match validation {
@@ -1489,81 +1168,16 @@ async fn route(
             .await),
             Err(error) => not_found(error),
         },
-        ("GET", ["api", "sessions", id, "files"]) => match host.session(id).await {
-            Ok(view) => ok(ws_files_for(
-                &view.meta.cwd,
-                &query_param(query, "q").unwrap_or_default(),
-            )),
-            Err(error) => not_found(error),
-        },
-        ("GET", ["api", "sessions", id, "image"]) => match host.session(id).await {
-            Ok(view) => match resolve_linked(
-                Path::new(&view.meta.cwd),
-                &query_param(query, "path").unwrap_or_default(),
-            ) {
-                Ok(path) => image_response(&path),
-                Err(error) => bad(error),
-            },
-            Err(error) => not_found(error),
-        },
-        ("GET", ["api", "sessions", id, "file"]) => match query_param(query, "path") {
-            Some(relative) => match host.session(id).await {
-                Ok(view) => match read_workspace_file(Path::new(&view.meta.cwd), &relative) {
-                    Ok(file) => ok(file),
-                    Err(error) => bad(error),
-                },
-                Err(error) => not_found(error),
-            },
-            None => bad("path is required"),
-        },
-        ("GET", ["api", "sessions", id, "file-info"]) => match query_param(query, "path") {
-            Some(relative) => match host.session(id).await {
-                Ok(view) => match resolve_linked(Path::new(&view.meta.cwd), &relative) {
-                    Ok(path) => ok(file_info_json(&path, &relative)),
-                    Err(error) => bad(error),
-                },
-                Err(error) => not_found(error),
-            },
-            None => bad("path is required"),
-        },
-        ("GET", ["api", "sessions", id, "file-preview"]) => match query_param(query, "path") {
-            Some(relative) => match host.session(id).await {
-                Ok(view) => match resolve_linked(Path::new(&view.meta.cwd), &relative) {
-                    Ok(path) => match ui_file_preview_json(&path, &relative) {
-                        Ok(preview) => ok(preview),
-                        Err(error) => bad(error),
-                    },
-                    Err(error) => bad(error),
-                },
-                Err(error) => not_found(error),
-            },
-            None => bad("path is required"),
-        },
-        ("GET", ["api", "sessions", id, "pdf"]) => match query_param(query, "path") {
-            Some(relative) => match host.session(id).await {
-                Ok(view) => match resolve_linked(Path::new(&view.meta.cwd), &relative) {
-                    Ok(path) => match read_capped(&path, 30_000_000) {
-                        Ok(bytes) if bytes.len() <= 30_000_000 && bytes.starts_with(b"%PDF") => {
-                            response(
-                                "200 OK",
-                                "application/pdf",
-                                &[
-                                    ("Content-Disposition", "inline"),
-                                    ("Content-Security-Policy", "sandbox; frame-ancestors 'self'"),
-                                    ("Cache-Control", "no-store"),
-                                ],
-                                &bytes,
-                            )
-                        }
-                        Ok(_) => fail("415 Unsupported Media Type", "Not a PDF."),
-                        Err(error) => bad(error),
-                    },
-                    Err(error) => bad(error),
-                },
-                Err(error) => not_found(error),
-            },
-            None => bad("path is required"),
-        },
+        ("GET", ["api", "sessions", id, "files"]) => files::session_files(host, id, query).await,
+        ("GET", ["api", "sessions", id, "image"]) => files::session_image(host, id, query).await,
+        ("GET", ["api", "sessions", id, "file"]) => files::session_file(host, id, query).await,
+        ("GET", ["api", "sessions", id, "file-info"]) => {
+            files::session_file_info(host, id, query).await
+        }
+        ("GET", ["api", "sessions", id, "file-preview"]) => {
+            files::session_file_preview(host, id, query).await
+        }
+        ("GET", ["api", "sessions", id, "pdf"]) => files::session_pdf(host, id, query).await,
         ("POST", ["api", "sessions", id, "file-action"]) => {
             body_or_error!(request, |body| match host.session(id).await {
                 Ok(view) => {
@@ -1614,54 +1228,9 @@ async fn route(
                 Err(error) => not_found(error),
             })
         }
-        ("GET", ["api", "sessions", id, "download"]) => match query_param(query, "path") {
-            Some(relative) => match host.session(id).await {
-                Ok(view) => match resolve_linked(Path::new(&view.meta.cwd), &relative) {
-                    Ok(path) => {
-                        let meta = std::fs::metadata(&path).map_err(|error| error.to_string());
-                        match meta {
-                            Ok(meta) if meta.len() > DOWNLOAD_MAX => fail(
-                                "413 Payload Too Large",
-                                "This file is too large to download here.",
-                            ),
-                            Ok(_) => match std::fs::read(&path) {
-                                Ok(bytes) => {
-                                    let name = path
-                                        .file_name()
-                                        .map(|name| name.to_string_lossy().into_owned())
-                                        .unwrap_or_else(|| "download".to_owned());
-                                    let safe: String = name
-                                        .chars()
-                                        .filter(|ch| *ch != '"' && *ch != '\n' && *ch != '\r')
-                                        .collect();
-                                    response(
-                                        "200 OK",
-                                        "application/octet-stream",
-                                        &[
-                                            (
-                                                "Content-Disposition",
-                                                &format!("attachment; filename=\"{safe}\""),
-                                            ),
-                                            (
-                                                "Content-Security-Policy",
-                                                "sandbox; default-src 'none'",
-                                            ),
-                                            ("Cache-Control", "no-store"),
-                                        ],
-                                        &bytes,
-                                    )
-                                }
-                                Err(error) => bad(error.to_string()),
-                            },
-                            Err(error) => bad(error),
-                        }
-                    }
-                    Err(error) => bad(error),
-                },
-                Err(error) => not_found(error),
-            },
-            None => bad("path is required"),
-        },
+        ("GET", ["api", "sessions", id, "download"]) => {
+            files::session_download(host, id, query).await
+        }
         ("GET", ["api", "sessions", id, "export"]) => match host.session(id).await {
             Ok(view) => {
                 let markdown = query_param(query, "format").as_deref() == Some("md");
@@ -1691,23 +1260,8 @@ async fn route(
             Ok(diff) => ok(json!({"diff": diff})),
             Err(error) => bad(error),
         },
-        ("GET", ["api", "sessions", id, "skills"]) => match host.session(id).await {
-            Ok(view) => {
-                let items = project_skills(Path::new(&view.meta.cwd));
-                ok(json!({"items": items}))
-            }
-            Err(error) => not_found(error),
-        },
-        ("GET", ["api", "sessions", id, "csv"]) => match query_param(query, "path") {
-            Some(relative) => match host.session(id).await {
-                Ok(view) => match resolve_linked(Path::new(&view.meta.cwd), &relative) {
-                    Ok(path) => csv_preview_json(&path, &relative),
-                    Err(error) => bad(error),
-                },
-                Err(error) => not_found(error),
-            },
-            None => bad("path is required"),
-        },
+        ("GET", ["api", "sessions", id, "skills"]) => files::session_skills(host, id).await,
+        ("GET", ["api", "sessions", id, "csv"]) => files::session_csv(host, id, query).await,
         ("GET", ["api", "sessions", id, "git"]) => {
             let operation = query_param(query, "op").unwrap_or_else(|| "status".to_owned());
             match host.session(id).await {
@@ -1740,9 +1294,14 @@ async fn route(
             body_or_error!(request, |body| match host.session(id).await {
                 Ok(view) => {
                     let cwd = PathBuf::from(&view.meta.cwd);
-                    match git_workflow(host, &cwd, &body).await {
-                        Ok(result) => ok(result),
-                        Err(error) => bad(error),
+                    let host = host.clone();
+                    let body = body.clone();
+                    match tokio::task::spawn_blocking(move || git_workflow(&host, &cwd, &body))
+                        .await
+                    {
+                        Ok(Ok(result)) => ok(result),
+                        Ok(Err(error)) => bad(error),
+                        Err(_) => server_error("Could not run git."),
                     }
                 }
                 Err(error) => not_found(error),
@@ -1783,113 +1342,23 @@ async fn route(
                 }
             })
         }
-        ("POST", ["api", "sessions", id, "terminal"]) => body_or_error!(request, |body| {
-            let command = body["command"].as_str().unwrap_or("").trim().to_owned();
-            if command.is_empty() {
-                bad("command is required")
-            } else {
-                match host.run_shell_command(id, &command, false).await {
-                    Ok(result) => ok(result),
-                    Err(error) => bad(error),
-                }
-            }
-        }),
-        ("POST", ["api", "sessions", id, "terminal", "start"]) => match host.session(id).await {
-            Ok(view) if view.meta.shell != ShellMode::Native => {
-                bad("Interactive terminals are disabled for restricted sessions.")
-            }
-            Ok(view) => {
-                let cwd = PathBuf::from(&view.meta.cwd);
-                let terminal_log = host
-                    .general_dir()
-                    .join("terminals")
-                    .join(format!("{}.log", safe_filename(id)));
-                match start_terminal(&cwd, id, None, 30, 100, Some(terminal_log)) {
-                    Ok(terminal) => ok(json!({"id": terminal})),
-                    Err(error) => bad(error),
-                }
-            }
-            Err(error) => not_found(error),
-        },
-        ("POST", ["api", "sessions", _id, "terminal", "input"]) => {
-            body_or_error!(request, |body| {
-                let terminal_id = body["id"].as_str().unwrap_or("");
-                let data = body["data"].as_str().unwrap_or("");
-                let terminal = terminals()
-                    .lock()
-                    .ok()
-                    .and_then(|map| map.get(terminal_id).cloned());
-                match terminal {
-                    Some(terminal) => match terminal.lock() {
-                        Ok(mut terminal) => match terminal.write_input(data.as_bytes()) {
-                            Ok(()) => ok(json!({"ok": true})),
-                            Err(error) => bad(error.to_string()),
-                        },
-                        Err(_) => server_error("terminal busy"),
-                    },
-                    None => not_found("terminal not found"),
-                }
-            })
+        ("POST", ["api", "sessions", id, "terminal"]) => {
+            terminal::session_route(host, id, "shell", request, query).await
         }
-        ("GET", ["api", "sessions", id, "terminal", "history"]) => match host.session(id).await {
-            Ok(_) => {
-                let path = host
-                    .general_dir()
-                    .join("terminals")
-                    .join(format!("{}.log", safe_filename(id)));
-                let bytes = std::fs::read(&path).unwrap_or_default();
-                let start = bytes.len().saturating_sub(512 * 1024);
-                ok(json!({
-                    "output": String::from_utf8_lossy(&bytes[start..]),
-                    "bytes": bytes.len(),
-                    "truncated": start > 0,
-                }))
-            }
-            Err(error) => not_found(error),
-        },
-        ("GET", ["api", "sessions", _id, "terminal", "output"]) => {
-            let terminal_id = query_param(query, "id").unwrap_or_default();
-            let after: usize = query_param(query, "after")
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(0);
-            let terminal = terminals()
-                .lock()
-                .ok()
-                .and_then(|map| map.get(&terminal_id).cloned());
-            match terminal {
-                Some(terminal) => match terminal.lock() {
-                    Ok(terminal) => {
-                        let data = terminal
-                            .output
-                            .lock()
-                            .map(|data| data.clone())
-                            .unwrap_or_default();
-                        let start = after.min(data.len());
-                        let text = String::from_utf8_lossy(&data[start..]).into_owned();
-                        ok(
-                            json!({"output": text, "next": data.len(), "exited": terminal.exited.load(Ordering::Relaxed)}),
-                        )
-                    }
-                    Err(_) => server_error("terminal busy"),
-                },
-                None => not_found("terminal not found"),
-            }
+        ("POST", ["api", "sessions", id, "terminal", "start"]) => {
+            terminal::session_route(host, id, "start", request, query).await
         }
-        ("POST", ["api", "sessions", _id, "terminal", "close"]) => {
-            body_or_error!(request, |body| {
-                let terminal_id = body["id"].as_str().unwrap_or("");
-                let removed = terminals()
-                    .lock()
-                    .ok()
-                    .and_then(|mut map| map.remove(terminal_id));
-                if let Some(terminal) = removed
-                    && let Ok(mut terminal) = terminal.lock()
-                {
-                    let _ = terminal.child.kill();
-                    let _ = terminal.child.wait();
-                }
-                ok(json!({"ok": true}))
-            })
+        ("POST", ["api", "sessions", id, "terminal", "input"]) => {
+            terminal::session_route(host, id, "input", request, query).await
+        }
+        ("GET", ["api", "sessions", id, "terminal", "history"]) => {
+            terminal::session_route(host, id, "history", request, query).await
+        }
+        ("GET", ["api", "sessions", id, "terminal", "output"]) => {
+            terminal::session_route(host, id, "output", request, query).await
+        }
+        ("POST", ["api", "sessions", id, "terminal", "close"]) => {
+            terminal::session_route(host, id, "close", request, query).await
         }
         ("GET", ["api", "mcp"]) => match host.mcp_list() {
             Ok(servers) => {
@@ -2016,11 +1485,14 @@ async fn route(
                 .and_then(|value| value.parse::<usize>().ok())
                 .unwrap_or(100)
                 .clamp(1, 500);
-            match git_status_payload_limit(&folder, limit) {
-                Ok(value) => ok(value),
-                Err(error) => ok(
+            match tokio::task::spawn_blocking(move || git_status_payload_limit(&folder, limit))
+                .await
+            {
+                Ok(Ok(value)) => ok(value),
+                Ok(Err(error)) => ok(
                     json!({"git": false, "error": error, "branch": "", "files": [], "worktrees": [], "upstream": "", "ahead": 0, "behind": 0}),
                 ),
+                Err(_) => server_error("Could not read git status."),
             }
         }
         ("GET", ["api", "workbench", "git-summary"]) => {
@@ -2034,11 +1506,13 @@ async fn route(
                 Ok(folder) => folder,
                 Err(error) => return Some(conflict(error)),
             };
-            match git_summary_payload(&folder) {
-                Ok(value) => ok(value),
-                Err(error) => ok(
-                    json!({"git": false, "error": error, "root": folder.to_string_lossy(), "branch": "", "changes": 0, "dirty": false, "worktrees": [], "gh": false, "web": null}),
+            let shown = folder.to_string_lossy().into_owned();
+            match tokio::task::spawn_blocking(move || git_summary_payload(&folder)).await {
+                Ok(Ok(value)) => ok(value),
+                Ok(Err(error)) => ok(
+                    json!({"git": false, "error": error, "root": shown, "branch": "", "changes": 0, "dirty": false, "worktrees": [], "gh": false, "web": null}),
                 ),
+                Err(_) => server_error("Could not read git status."),
             }
         }
         ("GET", ["api", "workbench", "git-diff"]) => {
@@ -2055,9 +1529,14 @@ async fn route(
             let relative = query_param(query, "path").unwrap_or_default();
             let staged = query_param(query, "staged").as_deref() == Some("1");
             let untracked = query_param(query, "untracked").as_deref() == Some("1");
-            match git_diff_payload(&folder, &relative, staged, untracked) {
-                Ok(value) => ok(value),
-                Err(error) => bad(error),
+            match tokio::task::spawn_blocking(move || {
+                git_diff_payload(&folder, &relative, staged, untracked)
+            })
+            .await
+            {
+                Ok(Ok(value)) => ok(value),
+                Ok(Err(error)) => bad(error),
+                Err(_) => server_error("Could not read git diff."),
             }
         }
         ("GET", ["api", "workbench", "git-commit"]) => {
@@ -2072,9 +1551,11 @@ async fn route(
                 Err(error) => return Some(conflict(error)),
             };
             let revision = query_param(query, "commit").unwrap_or_default();
-            match git_commit_payload(&folder, &revision) {
-                Ok(value) => ok(value),
-                Err(error) => bad(error),
+            match tokio::task::spawn_blocking(move || git_commit_payload(&folder, &revision)).await
+            {
+                Ok(Ok(value)) => ok(value),
+                Ok(Err(error)) => bad(error),
+                Err(_) => server_error("Could not read the commit."),
             }
         }
         ("GET", ["api", "workbench", "state"]) => ok(json!({
@@ -2197,20 +1678,13 @@ async fn route(
                 "note": "Local session estimates, not a provider bill or remaining subscription quota.",
             }))
         }
-        ("GET", ["api", "workbench", "csv"]) => {
-            let session = query_param(query, "session").unwrap_or_default();
-            let relative = query_param(query, "path").unwrap_or_default();
-            match host.session(&session).await {
-                Ok(view) => match resolve_linked(Path::new(&view.meta.cwd), &relative) {
-                    Ok(path) => csv_preview_json(&path, &relative),
-                    Err(error) => bad(error),
-                },
-                Err(error) => not_found(error),
-            }
-        }
+        ("GET", ["api", "workbench", "csv"]) => files::workbench_csv(host, query).await,
         ("GET", ["api", "workbench", "health"]) => {
             let config_error = host.config_problem();
-            let disk_free = disk_free_bytes(host.home());
+            let home_path = host.home().to_path_buf();
+            let disk_free = tokio::task::spawn_blocking(move || disk_free_bytes(&home_path))
+                .await
+                .unwrap_or(0);
             let ui_bytes = std::fs::metadata(crate::workbench::state::workbench_state_path(
                 host.general_dir(),
             ))
@@ -2234,25 +1708,7 @@ async fn route(
                 "config_error": config_error,
             }))
         }
-        ("GET", ["api", "workbench", "files"]) => {
-            if let Some(session) = query_param(query, "session").filter(|value| !value.is_empty()) {
-                let path = query_param(query, "path").unwrap_or_default();
-                let session_root = query_param(query, "root").as_deref() == Some("session");
-                match workbench_files_browse(host, &session, &path, session_root).await {
-                    Ok(value) => ok(value),
-                    Err(error) => bad(error),
-                }
-            } else {
-                let folder = query_param(query, "folder")
-                    .or_else(|| query_param(query, "cwd"))
-                    .unwrap_or_default();
-                let path = query_param(query, "path").unwrap_or_default();
-                match ui_folder_browse(&folder, &path) {
-                    Ok(value) => ok(value),
-                    Err(error) => bad(error),
-                }
-            }
-        }
+        ("GET", ["api", "workbench", "files"]) => files::workbench_files(host, query).await,
         ("GET", ["api", "workbench", "limits"]) => {
             let fresh = query_param(query, "fresh").as_deref() == Some("1");
             let mut items = Vec::new();
@@ -2631,127 +2087,9 @@ async fn route(
                 }
             }
         }),
-        ("POST", ["api", "workbench", "terminal"]) => body_or_error!(request, |body| {
-            let action = body["action"].as_str().unwrap_or("");
-            match action {
-                "start" => {
-                    let session = body["session"].as_str().unwrap_or("");
-                    match host.session(session).await {
-                        Ok(view) if view.meta.shell != ShellMode::Native => {
-                            bad("Interactive terminals are disabled for restricted sessions.")
-                        }
-                        Ok(view) => {
-                            let count = terminals().lock().map(|map| map.len()).unwrap_or(0);
-                            if count >= 12 {
-                                conflict("Close a terminal before opening another (maximum 12).")
-                            } else {
-                                let cwd = PathBuf::from(&view.meta.cwd);
-                                let name = body["name"].as_str();
-                                let terminal_log = host
-                                    .general_dir()
-                                    .join("terminals")
-                                    .join(format!("{}.log", safe_filename(session)));
-                                match start_terminal(
-                                    &cwd,
-                                    session,
-                                    name,
-                                    body["rows"].as_u64().unwrap_or(30) as u16,
-                                    body["cols"].as_u64().unwrap_or(100) as u16,
-                                    Some(terminal_log),
-                                ) {
-                                    Ok(id) => {
-                                        if let Some(command) = body["command"]
-                                            .as_str()
-                                            .filter(|value| !value.trim().is_empty())
-                                        {
-                                            let terminal = terminals()
-                                                .lock()
-                                                .ok()
-                                                .and_then(|map| map.get(&id).cloned());
-                                            if let Some(terminal) = terminal
-                                                && let Ok(mut terminal) = terminal.lock()
-                                            {
-                                                let _ = terminal.write_input(
-                                                    format!("{}\r", command.trim()).as_bytes(),
-                                                );
-                                            }
-                                        }
-                                        ok(json!({
-                                            "id": id,
-                                            "owner": session,
-                                            "name": body["name"].as_str().unwrap_or("Terminal"),
-                                            "cwd": cwd.to_string_lossy(),
-                                            "rows": body["rows"].as_u64().unwrap_or(30),
-                                            "cols": body["cols"].as_u64().unwrap_or(100),
-                                            "exited": false,
-                                            "exit": null,
-                                            "cursor": 0,
-                                            "output": "",
-                                        }))
-                                    }
-                                    Err(error) => bad(error),
-                                }
-                            }
-                        }
-                        Err(error) => not_found(error),
-                    }
-                }
-                "input" => {
-                    let terminal_id = body["id"].as_str().unwrap_or("");
-                    let text = body["text"].as_str().unwrap_or("");
-                    let terminal = terminals()
-                        .lock()
-                        .ok()
-                        .and_then(|map| map.get(terminal_id).cloned());
-                    match terminal {
-                        Some(terminal) => match terminal.lock() {
-                            Ok(mut terminal) => match terminal.write_input(text.as_bytes()) {
-                                Ok(()) => ok(json!({"ok": true})),
-                                Err(error) => bad(error.to_string()),
-                            },
-                            Err(_) => server_error("terminal busy"),
-                        },
-                        None => not_found("No such terminal."),
-                    }
-                }
-                "resize" => {
-                    let terminal_id = body["id"].as_str().unwrap_or("");
-                    let rows = body["rows"].as_u64().unwrap_or(30) as u16;
-                    let cols = body["cols"].as_u64().unwrap_or(100) as u16;
-                    let terminal = terminals()
-                        .lock()
-                        .ok()
-                        .and_then(|map| map.get(terminal_id).cloned());
-                    match terminal {
-                        Some(terminal) => match terminal.lock() {
-                            Ok(mut terminal) => match terminal.resize(rows, cols) {
-                                Ok(()) => ok(
-                                    json!({"ok": true, "rows": terminal.rows, "cols": terminal.cols}),
-                                ),
-                                Err(error) => bad(error),
-                            },
-                            Err(_) => server_error("terminal busy"),
-                        },
-                        None => not_found("No such terminal."),
-                    }
-                }
-                "close" => {
-                    let terminal_id = body["id"].as_str().unwrap_or("");
-                    let removed = terminals()
-                        .lock()
-                        .ok()
-                        .and_then(|mut map| map.remove(terminal_id));
-                    if let Some(terminal) = removed
-                        && let Ok(mut terminal) = terminal.lock()
-                    {
-                        let _ = terminal.child.kill();
-                        let _ = terminal.child.wait();
-                    }
-                    ok(json!({"ok": true}))
-                }
-                other => bad(format!("unknown terminal action {other}")),
-            }
-        }),
+        ("POST", ["api", "workbench", "terminal"]) => {
+            terminal::workbench_route(host, request).await
+        }
         ("POST", ["api", "workbench", "open-folder"]) => body_or_error!(request, |body| {
             let raw = if let Some(session) = body["session"].as_str() {
                 host.session(session)
@@ -2886,9 +2224,14 @@ async fn route(
             match host.session(session).await {
                 Ok(view) => {
                     let cwd = PathBuf::from(&view.meta.cwd);
-                    match git_workflow(host, &cwd, &body).await {
-                        Ok(result) => ok(result),
-                        Err(error) => bad(error),
+                    let host = host.clone();
+                    let body = body.clone();
+                    match tokio::task::spawn_blocking(move || git_workflow(&host, &cwd, &body))
+                        .await
+                    {
+                        Ok(Ok(result)) => ok(result),
+                        Ok(Err(error)) => bad(error),
+                        Err(_) => server_error("Could not run git."),
                     }
                 }
                 Err(error) => not_found(error),
@@ -3238,6 +2581,30 @@ mod tests {
         assert_eq!(changes["files"][0]["added"], 1);
         assert_eq!(changes["files"][0]["deleted"], 1);
         assert_eq!(changes["files"][1]["binary"], true);
+    }
+
+    #[test]
+    fn workspace_copy_skips_symlinks_and_external_targets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("secret.txt"), "outside").unwrap();
+        let source = tmp.path().join("source");
+        std::fs::create_dir_all(source.join("nested")).unwrap();
+        std::fs::write(source.join("nested/keep.txt"), "keep").unwrap();
+        std::fs::write(source.join(".git"), "skip").unwrap();
+        std::os::unix::fs::symlink(&outside, source.join("outside-link")).unwrap();
+        std::os::unix::fs::symlink(source.join("nested"), source.join("loop")).unwrap();
+        let target = tmp.path().join("target");
+        copy_recursive(&source, &target).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(target.join("nested/keep.txt")).unwrap(),
+            "keep"
+        );
+        assert!(!target.join(".git").exists());
+        assert!(!target.join("outside-link").exists());
+        assert!(!target.join("loop").exists());
+        assert!(!target.join("outside-link/secret.txt").exists());
     }
 
     #[test]

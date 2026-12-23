@@ -93,7 +93,7 @@ impl Journal {
         if messages.is_empty() {
             return Err(denied());
         }
-        self.initialize(scope, operations, None, messages)
+        self.initialize(scope, operations, messages)
     }
 
     pub fn withdraw(&self, scope: &Scope, id: &str) -> io::Result<()> {

@@ -6,7 +6,8 @@ pub(super) struct EventModel {
     client: Client,
     window: jeeves_kernel::context::Window,
     events: EventSink,
-    queue: Arc<Mutex<Vec<String>>>,
+    host: GeneralHost,
+    session: String,
     images: Vec<String>,
     before: Option<Arc<tokio::sync::Notify>>,
 }
@@ -16,11 +17,7 @@ impl Model for EventModel {
     type Error = ModelError;
 
     fn take_input(&mut self) -> Option<Value> {
-        let text = {
-            let mut queue = self.queue.lock().ok()?;
-            let queued: Vec<String> = queue.drain(..).collect();
-            queued.join("\n")
-        };
+        let text = self.host.take_queued(&self.session).join("\n");
         let text = text.trim().to_owned();
         if text.is_empty() {
             return None;
@@ -371,7 +368,8 @@ impl GeneralHost {
                     move |text| GeneralEnv::recoverable(&outputs, text)
                 }),
                 events: record_sink.clone(),
-                queue: self.queue_for(id),
+                host: self.clone(),
+                session: id.to_owned(),
                 images: attempt_images,
             };
             let mut environment = GeneralEnv::new(
@@ -702,5 +700,38 @@ mod tests {
         drop(reopened);
         let third = GeneralHost::open(home.path()).unwrap();
         assert!(third.queued_messages(id).is_empty());
+    }
+
+    #[test]
+    fn queue_updates_are_shared_between_hosts_and_concurrent_producers() {
+        let home = tempfile::tempdir().unwrap();
+        let first = GeneralHost::open(home.path()).unwrap();
+        let second = GeneralHost::open(home.path()).unwrap();
+        let id = "shared";
+        assert!(first.enqueue_message(id, "one"));
+        assert!(second.enqueue_message(id, "two"));
+        assert_eq!(first.steering_messages(id), ["one", "two"]);
+        assert_eq!(second.take_queued(id), ["one", "two"]);
+        assert!(first.steering_messages(id).is_empty());
+
+        let left = first.clone();
+        let right = second.clone();
+        let producer = move |host: GeneralHost, prefix: &'static str| {
+            std::thread::spawn(move || {
+                for index in 0..25 {
+                    assert!(host.enqueue_pending(id, &format!("{prefix}-{index}")));
+                }
+            })
+        };
+        producer(left, "left").join().unwrap();
+        producer(right, "right").join().unwrap();
+        let items = first.pending_messages(id);
+        assert_eq!(items.len(), 50);
+        for prefix in ["left", "right"] {
+            for index in 0..25 {
+                assert!(items.contains(&format!("{prefix}-{index}")));
+            }
+        }
+        assert_eq!(second.take_pending(id).as_deref(), Some("left-0"));
     }
 }

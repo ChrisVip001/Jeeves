@@ -11,14 +11,14 @@ unsafe_code = "forbid"
 
 [dependencies]
 jeeves-kernel = { path = "../kernel" }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
-rustls = { version = "0.23", default-features = false }
-futures-util = { version = "0.3", default-features = false, features = ["std", "async-await", "sink"] }
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
-serde_json = "1"
-thiserror = "2"
-tokio = { version = "1", features = ["time", "rt"] }
+reqwest = { workspace = true, features = ["json", "rustls-tls", "stream"] }
+rustls.workspace = true
+futures-util = { workspace = true, features = ["std", "async-await", "sink"] }
+tokio-tungstenite = { workspace = true, features = ["handshake"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time", "rt"] }
 
 [dev-dependencies]
 http = "1"
-tokio = { version = "1", features = ["macros", "rt", "net", "sync"] }
+tokio = { workspace = true, features = ["macros", "rt", "net", "sync"] }

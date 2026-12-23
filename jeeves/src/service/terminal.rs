@@ -78,6 +78,23 @@ pub(super) fn terminals() -> &'static Mutex<HashMap<String, Arc<Mutex<Terminal>>
     TERMINALS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+pub(super) fn owned_terminal(session: &str, id: &str) -> Option<Arc<Mutex<Terminal>>> {
+    let terminals = terminals().lock().ok()?;
+    let terminal = terminals.get(id)?;
+    let owned = terminal.lock().ok()?.owner == session;
+    owned.then(|| terminal.clone())
+}
+
+pub(super) fn take_owned_terminal(session: &str, id: &str) -> Option<Arc<Mutex<Terminal>>> {
+    let mut terminals = terminals().lock().ok()?;
+    let owned = terminals.get(id).is_some_and(|terminal| {
+        terminal
+            .lock()
+            .is_ok_and(|terminal| terminal.owner == session)
+    });
+    if owned { terminals.remove(id) } else { None }
+}
+
 pub(super) fn start_terminal(
     cwd: &Path,
     owner: &str,
@@ -193,4 +210,261 @@ pub(super) fn start_terminal(
             })),
         );
     Ok(id)
+}
+
+pub(super) async fn session_route(
+    host: &GeneralHost,
+    id: &str,
+    action: &str,
+    request: &Request,
+    query: &str,
+) -> Vec<u8> {
+    match action {
+        "shell" => {
+            let body = match json_body(request) {
+                Ok(body) => body,
+                Err(error) => return bad(error),
+            };
+            let command = body["command"].as_str().unwrap_or("").trim().to_owned();
+            if command.is_empty() {
+                bad("command is required")
+            } else {
+                match host.run_shell_command(id, &command, false).await {
+                    Ok(result) => ok(result),
+                    Err(error) => bad(error),
+                }
+            }
+        }
+        "start" => match host.session(id).await {
+            Ok(view) if view.meta.shell != ShellMode::Native => {
+                bad("Interactive terminals are disabled for restricted sessions.")
+            }
+            Ok(view) => {
+                let cwd = PathBuf::from(&view.meta.cwd);
+                let terminal_log = host
+                    .general_dir()
+                    .join("terminals")
+                    .join(format!("{}.log", safe_filename(id)));
+                match start_terminal(&cwd, id, None, 30, 100, Some(terminal_log)) {
+                    Ok(terminal) => ok(json!({"id": terminal})),
+                    Err(error) => bad(error),
+                }
+            }
+            Err(error) => not_found(error),
+        },
+        "input" => {
+            let body = match json_body(request) {
+                Ok(body) => body,
+                Err(error) => return bad(error),
+            };
+            let terminal_id = body["id"].as_str().unwrap_or("");
+            let data = body["data"].as_str().unwrap_or("");
+            match owned_terminal(id, terminal_id) {
+                Some(terminal) => match terminal.lock() {
+                    Ok(mut terminal) => match terminal.write_input(data.as_bytes()) {
+                        Ok(()) => ok(json!({"ok": true})),
+                        Err(error) => bad(error.to_string()),
+                    },
+                    Err(_) => server_error("terminal busy"),
+                },
+                None => not_found("terminal not found"),
+            }
+        }
+        "history" => match host.session(id).await {
+            Ok(_) => {
+                let path = host
+                    .general_dir()
+                    .join("terminals")
+                    .join(format!("{}.log", safe_filename(id)));
+                let bytes =
+                    tokio::task::spawn_blocking(move || std::fs::read(path).unwrap_or_default())
+                        .await
+                        .unwrap_or_default();
+                let start = bytes.len().saturating_sub(512 * 1024);
+                ok(json!({
+                    "output": String::from_utf8_lossy(&bytes[start..]),
+                    "bytes": bytes.len(),
+                    "truncated": start > 0,
+                }))
+            }
+            Err(error) => not_found(error),
+        },
+        "output" => {
+            let terminal_id = query_param(query, "id").unwrap_or_default();
+            let after: usize = query_param(query, "after")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(0);
+            match owned_terminal(id, &terminal_id) {
+                Some(terminal) => match terminal.lock() {
+                    Ok(terminal) => {
+                        let data = terminal
+                            .output
+                            .lock()
+                            .map(|data| data.clone())
+                            .unwrap_or_default();
+                        let start = after.min(data.len());
+                        let text = String::from_utf8_lossy(&data[start..]).into_owned();
+                        ok(
+                            json!({"output": text, "next": data.len(), "exited": terminal.exited.load(Ordering::Relaxed)}),
+                        )
+                    }
+                    Err(_) => server_error("terminal busy"),
+                },
+                None => not_found("terminal not found"),
+            }
+        }
+        "close" => {
+            let body = match json_body(request) {
+                Ok(body) => body,
+                Err(error) => return bad(error),
+            };
+            let terminal_id = body["id"].as_str().unwrap_or("");
+            if let Some(terminal) = take_owned_terminal(id, terminal_id)
+                && let Ok(mut terminal) = terminal.lock()
+            {
+                let _ = terminal.child.kill();
+                let _ = terminal.child.wait();
+            }
+            ok(json!({"ok": true}))
+        }
+        _ => not_found("terminal not found"),
+    }
+}
+
+pub(super) async fn workbench_route(host: &GeneralHost, request: &Request) -> Vec<u8> {
+    let body = match json_body(request) {
+        Ok(body) => body,
+        Err(error) => return bad(error),
+    };
+    let action = body["action"].as_str().unwrap_or("");
+    match action {
+        "start" => {
+            let session = body["session"].as_str().unwrap_or("");
+            match host.session(session).await {
+                Ok(view) if view.meta.shell != ShellMode::Native => {
+                    bad("Interactive terminals are disabled for restricted sessions.")
+                }
+                Ok(view) => {
+                    let count = terminals().lock().map(|map| map.len()).unwrap_or(0);
+                    if count >= 12 {
+                        conflict("Close a terminal before opening another (maximum 12).")
+                    } else {
+                        let cwd = PathBuf::from(&view.meta.cwd);
+                        let name = body["name"].as_str();
+                        let terminal_log = host
+                            .general_dir()
+                            .join("terminals")
+                            .join(format!("{}.log", safe_filename(session)));
+                        match start_terminal(
+                            &cwd,
+                            session,
+                            name,
+                            body["rows"].as_u64().unwrap_or(30) as u16,
+                            body["cols"].as_u64().unwrap_or(100) as u16,
+                            Some(terminal_log),
+                        ) {
+                            Ok(id) => {
+                                if let Some(command) = body["command"]
+                                    .as_str()
+                                    .filter(|value| !value.trim().is_empty())
+                                {
+                                    let terminal = terminals()
+                                        .lock()
+                                        .ok()
+                                        .and_then(|map| map.get(&id).cloned());
+                                    if let Some(terminal) = terminal
+                                        && let Ok(mut terminal) = terminal.lock()
+                                    {
+                                        let _ = terminal.write_input(
+                                            format!("{}\r", command.trim()).as_bytes(),
+                                        );
+                                    }
+                                }
+                                ok(json!({
+                                    "id": id,
+                                    "owner": session,
+                                    "name": body["name"].as_str().unwrap_or("Terminal"),
+                                    "cwd": cwd.to_string_lossy(),
+                                    "rows": body["rows"].as_u64().unwrap_or(30),
+                                    "cols": body["cols"].as_u64().unwrap_or(100),
+                                    "exited": false,
+                                    "exit": null,
+                                    "cursor": 0,
+                                    "output": "",
+                                }))
+                            }
+                            Err(error) => bad(error),
+                        }
+                    }
+                }
+                Err(error) => not_found(error),
+            }
+        }
+        "input" => {
+            let session = body["session"].as_str().unwrap_or("");
+            let terminal_id = body["id"].as_str().unwrap_or("");
+            let text = body["text"].as_str().unwrap_or("");
+            match owned_terminal(session, terminal_id) {
+                Some(terminal) => match terminal.lock() {
+                    Ok(mut terminal) => match terminal.write_input(text.as_bytes()) {
+                        Ok(()) => ok(json!({"ok": true})),
+                        Err(error) => bad(error.to_string()),
+                    },
+                    Err(_) => server_error("terminal busy"),
+                },
+                None => not_found("No such terminal."),
+            }
+        }
+        "resize" => {
+            let session = body["session"].as_str().unwrap_or("");
+            let terminal_id = body["id"].as_str().unwrap_or("");
+            let rows = body["rows"].as_u64().unwrap_or(30) as u16;
+            let cols = body["cols"].as_u64().unwrap_or(100) as u16;
+            match owned_terminal(session, terminal_id) {
+                Some(terminal) => match terminal.lock() {
+                    Ok(mut terminal) => match terminal.resize(rows, cols) {
+                        Ok(()) => {
+                            ok(json!({"ok": true, "rows": terminal.rows, "cols": terminal.cols}))
+                        }
+                        Err(error) => bad(error),
+                    },
+                    Err(_) => server_error("terminal busy"),
+                },
+                None => not_found("No such terminal."),
+            }
+        }
+        "close" => {
+            let session = body["session"].as_str().unwrap_or("");
+            let terminal_id = body["id"].as_str().unwrap_or("");
+            if let Some(terminal) = take_owned_terminal(session, terminal_id)
+                && let Ok(mut terminal) = terminal.lock()
+            {
+                let _ = terminal.child.kill();
+                let _ = terminal.child.wait();
+            }
+            ok(json!({"ok": true}))
+        }
+        other => bad(format!("unknown terminal action {other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_lookup_and_close_require_the_owning_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = start_terminal(dir.path(), "session-a", Some("test"), 24, 80, None).unwrap();
+        assert!(owned_terminal("session-a", &id).is_some());
+        assert!(owned_terminal("session-b", &id).is_none());
+        assert!(take_owned_terminal("session-b", &id).is_none());
+        assert!(owned_terminal("session-a", &id).is_some());
+        let terminal = take_owned_terminal("session-a", &id).unwrap();
+        if let Ok(mut terminal) = terminal.lock() {
+            let _ = terminal.child.kill();
+            let _ = terminal.child.wait();
+        }
+        assert!(owned_terminal("session-a", &id).is_none());
+    }
 }

@@ -1,0 +1,12 @@
+{
+  "name": "jeeves-general-web-tests",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Browser regression tests for the Jeeves web client",
+  "scripts": {
+    "check": "node tests/general-ui.cjs && node tests/general-auth.cjs && node tests/follow-ui.cjs && node tests/decisions.cjs && node tests/weekly.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

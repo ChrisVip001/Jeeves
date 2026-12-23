@@ -1807,7 +1807,10 @@ fn general_headless_tools_sessions_and_web() {
         port,
         "POST",
         "/api/workbench/terminal",
-        Some(&json!({"action": "resize", "id": term_id, "rows": 24, "cols": 100}).to_string()),
+        Some(
+            &json!({"session": ctx_id, "action": "resize", "id": term_id, "rows": 24, "cols": 100})
+                .to_string(),
+        ),
     );
     assert_eq!(status, 200, "{resized}");
     assert!(resized.contains("\"rows\":24"), "{resized}");
@@ -1816,7 +1819,7 @@ fn general_headless_tools_sessions_and_web() {
         "POST",
         "/api/workbench/terminal",
         Some(
-            &json!({"action": "input", "id": term_id, "text": "echo wb-term-ok\nstty size\n"})
+            &json!({"session": ctx_id, "action": "input", "id": term_id, "text": "echo wb-term-ok\nstty size\n"})
                 .to_string(),
         ),
     );
@@ -1845,7 +1848,7 @@ fn general_headless_tools_sessions_and_web() {
         port,
         "POST",
         "/api/workbench/terminal",
-        Some(&json!({"action": "close", "id": term_id}).to_string()),
+        Some(&json!({"session": ctx_id, "action": "close", "id": term_id}).to_string()),
     );
     assert_eq!(status, 200);
     let (status, restarted) = http(

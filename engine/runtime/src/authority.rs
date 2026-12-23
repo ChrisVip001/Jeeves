@@ -1,6 +1,6 @@
 #[path = "delegation.rs"]
 mod delegation;
-use crate::{Store, recovery::Checkpoint};
+use crate::Store;
 pub use delegation::Delegation;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -61,7 +61,6 @@ struct Run {
     generation: u64,
     revoked: bool,
     operations: Vec<(Intent, Phase)>,
-    checkpoint: Option<Checkpoint>,
     delegations: Vec<Delegation>,
     withdrawn: Vec<String>,
 }
@@ -84,13 +83,12 @@ impl Journal {
         Store::open(path).map(Self)
     }
     pub fn create(&self, scope: &Scope, operations: &[Intent]) -> io::Result<Lease<'_>> {
-        self.initialize(scope, operations, None, &[])
+        self.initialize(scope, operations, &[])
     }
     pub(crate) fn initialize(
         &self,
         scope: &Scope,
         operations: &[Intent],
-        checkpoint: Option<Checkpoint>,
         delegations: &[Delegation],
     ) -> io::Result<Lease<'_>> {
         if [
@@ -103,7 +101,7 @@ impl Journal {
         .iter()
         .any(|v| v.trim().is_empty())
             || scope.goal_revision == 0
-            || (operations.is_empty() && checkpoint.is_none() && delegations.is_empty())
+            || (operations.is_empty() && delegations.is_empty())
             || operations.iter().enumerate().any(|(i, op)| {
                 op.receiver.trim().is_empty()
                     || op.id.trim().is_empty()
@@ -119,7 +117,6 @@ impl Journal {
                 return Err(ErrorKind::AlreadyExists.into());
             }
             let run = Run {
-                checkpoint,
                 delegations: delegations.to_vec(),
                 withdrawn: vec![],
                 scope: scope.clone(),
@@ -150,43 +147,9 @@ impl Journal {
             })
         })
     }
-    /// Take over fixed operations or reconcile an uncertain effect. To claim
-    /// an ordinary checkpoint use resume with the exact route and version.
+    /// Take over fixed operations or reconcile an uncertain effect.
     pub fn takeover(&self, scope: &Scope) -> io::Result<Lease<'_>> {
-        self.claim(scope, |run| {
-            if run
-                .checkpoint
-                .as_ref()
-                .is_some_and(|cp| cp.pending.is_none())
-            {
-                return Err(denied());
-            }
-            Ok(())
-        })
-    }
-    /// Reject mismatched resumptions before they can fence a legitimate executor.
-    pub fn resume(
-        &self,
-        scope: &Scope,
-        goal: &crate::Goal,
-        route: &str,
-        version: &str,
-    ) -> io::Result<Lease<'_>> {
-        self.claim(scope, |run| {
-            run.checkpoint
-                .as_ref()
-                .ok_or_else(denied)?
-                .verify(goal, route, version)
-        })
-    }
-    /// Keep the host grant valid across a bounded operation such as publication.
-    /// Does not issue a worker lease. Do not reenter this journal from the callback.
-    pub fn with_grant<T>(&self, scope: &Scope, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
-        self.0.inspect(|s| {
-            let run = s.as_ref().ok_or_else(denied)?;
-            run.check(scope, run.generation)?;
-            f()
-        })
+        self.claim(scope, |_| Ok(()))
     }
     fn claim(
         &self,
@@ -247,32 +210,6 @@ impl Run {
     }
 }
 impl Lease<'_> {
-    pub(crate) fn fence(&self) -> io::Result<std::fs::File> {
-        self.journal.0.dispatch_fence()
-    }
-    pub(crate) fn checkpoint(&self) -> io::Result<Checkpoint> {
-        self.journal.0.inspect(|slot| {
-            let run = slot.as_ref().ok_or_else(denied)?;
-            run.check(&self.scope, self.generation)?;
-            run.checkpoint.clone().ok_or_else(denied)
-        })
-    }
-    pub(crate) fn save(&self, cp: &mut Checkpoint) -> io::Result<()> {
-        self.journal.0.update(|slot| {
-            let run = slot.as_mut().ok_or_else(denied)?;
-            run.check(&self.scope, self.generation)?;
-            if run
-                .checkpoint
-                .as_ref()
-                .is_none_or(|old| old.sequence != cp.sequence)
-            {
-                return Err(denied());
-            }
-            cp.sequence = cp.sequence.checked_add(1).ok_or_else(denied)?;
-            run.checkpoint = Some(cp.clone());
-            Ok(())
-        })
-    }
     fn transaction<R>(
         &self,
         op: &Intent,
@@ -293,14 +230,6 @@ impl Lease<'_> {
                 }
             }
             Err(denied())
-        })
-    }
-    /// Revalidate at the point of access. Do not export credentials to the worker.
-    pub fn access<R>(&self, read: impl FnOnce(&Scope) -> io::Result<R>) -> io::Result<R> {
-        self.journal.0.inspect(|s| {
-            let run = s.as_ref().ok_or_else(denied)?;
-            run.check(&self.scope, self.generation)?;
-            read(&run.scope)
         })
     }
     pub fn prepare(&self, op: &Intent) -> io::Result<Phase> {

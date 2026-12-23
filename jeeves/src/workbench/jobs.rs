@@ -129,6 +129,7 @@ fn job_status(jobs: &Path, meta: &JobMeta) -> Value {
     }
     if let Ok(text) = fs::read_to_string(stopped_path(jobs, id))
         && let Ok(value) = serde_json::from_str::<Value>(&text)
+        && value["confirmed"] == true
     {
         return json!({
             "id": id, "state": "stopped", "exit_code": null,
@@ -190,8 +191,13 @@ async fn write_meta(path: &Path, meta: &JobMeta) -> Result<(), String> {
 }
 
 const WRAPPER: &str = r#"
+( while :; do : > "$JEEVES_JOB_HEARTBEAT"; sleep 1; done ) &
+heartbeat=$!
 /bin/bash -c "$JEEVES_JOB_COMMAND" > "$JEEVES_JOB_LOG" 2>&1
 code=$?
+kill "$heartbeat" 2>/dev/null
+wait "$heartbeat" 2>/dev/null
+rm -f "$JEEVES_JOB_HEARTBEAT"
 tmp="$JEEVES_JOB_EXIT.tmp"
 printf '%s\n' "$code" > "$tmp" && mv "$tmp" "$JEEVES_JOB_EXIT"
 exit "$code"
@@ -343,10 +349,12 @@ pub async fn kill_from(outputs: &Path, id: &str) -> Result<Value, String> {
         "signal": if confirmed { "terminated" } else { "kill_unconfirmed" },
         "at": super::now_ms(),
     });
-    let path = stopped_path(&jobs, id);
-    if let Some(parent) = path.parent() {
-        let _ = fs::write(parent.join("stopped.json.tmp"), stop.to_string());
-        let _ = fs::rename(parent.join("stopped.json.tmp"), &path);
+    if confirmed {
+        let path = stopped_path(&jobs, id);
+        if let Some(parent) = path.parent() {
+            let _ = fs::write(parent.join("stopped.json.tmp"), stop.to_string());
+            let _ = fs::rename(parent.join("stopped.json.tmp"), &path);
+        }
     }
     Ok(json!({
         "id": id, "state": if confirmed { "stopped" } else { "running" },
@@ -459,5 +467,41 @@ mod tests {
         assert_eq!(killed["state"], "orphaned", "{killed}");
         // Let the harmless helper process exit on its own.
         tokio::time::sleep(Duration::from_millis(650)).await;
+    }
+
+    #[tokio::test]
+    async fn unconfirmed_stop_receipt_is_not_reported_as_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let outputs = outputs(dir.path());
+        fs::create_dir_all(&outputs).unwrap();
+        let started = spawn(&outputs, dir.path(), "sleep 10").await.unwrap();
+        let id = started["id"].as_str().unwrap().to_owned();
+        let jobs = jobs_dir_from(&outputs);
+        fs::write(
+            stopped_path(&jobs, &id),
+            json!({"confirmed": false, "signal": "kill_unconfirmed", "at": 1}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(status_from(&outputs, &id).unwrap()["state"], "running");
+        let stopped = kill_from(&outputs, &id).await.unwrap();
+        assert_eq!(stopped["state"], "stopped");
+        assert_eq!(stopped["confirmed"], true);
+    }
+
+    #[tokio::test]
+    async fn background_job_refreshes_heartbeat_while_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let outputs = outputs(dir.path());
+        fs::create_dir_all(&outputs).unwrap();
+        let started = spawn(&outputs, dir.path(), "sleep 2").await.unwrap();
+        let id = started["id"].as_str().unwrap().to_owned();
+        let jobs = jobs_dir_from(&outputs);
+        let heartbeat = heartbeat_path(&jobs, &id);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while fs::metadata(&heartbeat).map(|m| m.len()).unwrap_or(1) != 0 {
+            assert!(Instant::now() < deadline);
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let _ = kill_from(&outputs, &id).await.unwrap();
     }
 }

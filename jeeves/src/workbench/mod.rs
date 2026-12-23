@@ -32,6 +32,7 @@ mod usage;
 mod workspace;
 
 pub use jobs::cli as job_cli;
+pub use mcp::cli as mcp_cli;
 pub use mcp::daemon as mcp_daemon;
 pub use public_read::read_public;
 
@@ -309,8 +310,6 @@ struct HostInner {
     plan_sync: AsyncMutex<Option<(String, u64, String)>>,
     desktop: AsyncMutex<Option<desktop::OpenPanel>>,
     sessions: AsyncMutex<HashMap<String, Arc<AsyncMutex<SessionSlot>>>>,
-    queues: Mutex<HashMap<String, Arc<Mutex<Vec<String>>>>>,
-    pending_queues: Mutex<HashMap<String, Arc<Mutex<Vec<String>>>>>,
     busy: Mutex<HashMap<String, Arc<Interrupt>>>,
     active_turns: Mutex<HashMap<String, String>>,
 }
@@ -350,8 +349,6 @@ impl GeneralHost {
                 plan_sync: AsyncMutex::new(None),
                 desktop: AsyncMutex::new(None),
                 sessions: AsyncMutex::new(HashMap::new()),
-                queues: Mutex::new(HashMap::new()),
-                pending_queues: Mutex::new(HashMap::new()),
                 busy: Mutex::new(HashMap::new()),
                 active_turns: Mutex::new(HashMap::new()),
             }),

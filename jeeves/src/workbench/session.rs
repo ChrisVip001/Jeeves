@@ -1,8 +1,49 @@
 //! Session files are shared by CLI, Desktop, Web and ACP processes. The
 //! per-session file lock is held across a turn; other readers see an atomic file.
 use super::*;
+use jeeves_runtime::Store;
 use std::fs::{self, File};
 use std::os::unix::fs::MetadataExt;
+use std::sync::OnceLock;
+
+static QUEUE_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+
+fn queue_lock(path: &Path) -> Arc<Mutex<()>> {
+    QUEUE_LOCKS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .entry(path.to_owned())
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
+}
+
+fn read_queues_file(path: &Path) -> QueuesFile {
+    fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn can_remove(queue: &[String], text: &str) -> bool {
+    if text.is_empty() {
+        !queue.is_empty()
+    } else {
+        queue.iter().any(|item| item.trim() == text)
+    }
+}
+
+fn remove_queued(queue: &mut Vec<String>, text: &str) -> bool {
+    if !can_remove(queue, text) {
+        return false;
+    }
+    if text.is_empty() {
+        queue.pop();
+    } else if let Some(at) = queue.iter().rposition(|item| item.trim() == text) {
+        queue.remove(at);
+    }
+    true
+}
 
 #[derive(Default, Serialize, Deserialize)]
 struct QueuesFile {
@@ -356,56 +397,23 @@ impl GeneralHost {
         })
     }
 
-    fn load_queues(&self, id: &str) -> (Vec<String>, Vec<String>) {
+    fn read_queues(&self, id: &str) -> QueuesFile {
         let Some(path) = self.queue_path(id) else {
-            return (Vec::new(), Vec::new());
+            return QueuesFile::default();
         };
-        let Ok(bytes) = std::fs::read(path) else {
-            return (Vec::new(), Vec::new());
-        };
-        serde_json::from_slice::<QueuesFile>(&bytes)
-            .map(|file| (file.steer, file.pending))
-            .unwrap_or_default()
+        let lock = queue_lock(&path);
+        let _guard = lock.lock().ok();
+        read_queues_file(&path)
     }
 
-    fn persist_queues(&self, id: &str, steer: &[String], pending: &[String]) -> bool {
-        let Some(path) = self.queue_path(id) else {
-            return false;
-        };
-        let Some(parent) = path.parent() else {
-            return false;
-        };
-        if std::fs::create_dir_all(parent).is_err() {
-            return false;
-        }
-        let payload = QueuesFile {
-            steer: steer.to_vec(),
-            pending: pending.to_vec(),
-        };
-        let Ok(bytes) = serde_json::to_vec(&payload) else {
-            return false;
-        };
-        let Ok(mut temp) = tempfile::NamedTempFile::new_in(parent) else {
-            return false;
-        };
-        std::io::Write::write_all(&mut temp, &bytes).is_ok()
-            && temp.as_file().sync_all().is_ok()
-            && temp.persist(&path).is_ok()
-    }
-
-    pub(super) fn queue_for(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
-        let mut queues = self
-            .inner
-            .queues
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        queues
-            .entry(id.to_owned())
-            .or_insert_with(|| {
-                let (steer, _) = self.load_queues(id);
-                Arc::new(Mutex::new(steer))
-            })
-            .clone()
+    fn update_queues<R>(&self, id: &str, edit: impl FnOnce(&mut QueuesFile) -> R) -> Option<R> {
+        let path = self.queue_path(id)?;
+        let lock = queue_lock(&path);
+        let _guard = lock.lock().ok()?;
+        Store::<QueuesFile>::open(&path)
+            .ok()?
+            .update(|queues| Ok(edit(queues)))
+            .ok()
     }
 
     /// Queue a user message for delivery at the kernel model's next decision step.
@@ -414,34 +422,8 @@ impl GeneralHost {
         if text.is_empty() {
             return false;
         }
-        let pending = self.pending_messages(id);
-        let queue = self.queue_for(id);
-        let mut guard = match queue.lock() {
-            Ok(guard) => guard,
-            Err(_) => return false,
-        };
-        guard.push(text.to_owned());
-        if self.persist_queues(id, &guard, &pending) {
-            true
-        } else {
-            guard.pop();
-            false
-        }
-    }
-
-    fn pending_for(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
-        let mut queues = self
-            .inner
-            .pending_queues
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        queues
-            .entry(id.to_owned())
-            .or_insert_with(|| {
-                let (_, pending) = self.load_queues(id);
-                Arc::new(Mutex::new(pending))
-            })
-            .clone()
+        self.update_queues(id, |queues| queues.steer.push(text.to_owned()))
+            .is_some()
     }
 
     /// Queue a whole follow-up turn for after the running turn finishes.
@@ -450,64 +432,46 @@ impl GeneralHost {
         if text.is_empty() {
             return false;
         }
-        let steer = self.steering_messages(id);
-        let queue = self.pending_for(id);
-        let mut guard = match queue.lock() {
-            Ok(guard) => guard,
-            Err(_) => return false,
-        };
-        guard.push(text.to_owned());
-        if self.persist_queues(id, &steer, &guard) {
-            true
-        } else {
-            guard.pop();
-            false
-        }
+        self.update_queues(id, |queues| queues.pending.push(text.to_owned()))
+            .is_some()
     }
 
     pub fn take_pending(&self, id: &str) -> Option<String> {
-        let steer = self.steering_messages(id);
-        let queue = self.pending_for(id);
-        let mut guard = queue.lock().ok()?;
-        if guard.is_empty() {
+        let path = self.queue_path(id)?;
+        let lock = queue_lock(&path);
+        let _guard = lock.lock().ok()?;
+        if read_queues_file(&path).pending.is_empty() {
             return None;
         }
-        let item = guard.remove(0);
-        if !self.persist_queues(id, &steer, &guard) {
-            guard.insert(0, item);
-            return None;
-        }
-        Some(item)
+        Store::<QueuesFile>::open(&path)
+            .ok()?
+            .update(|queues| Ok((!queues.pending.is_empty()).then(|| queues.pending.remove(0))))
+            .ok()?
     }
 
     pub fn take_queued(&self, id: &str) -> Vec<String> {
-        let pending = self.pending_messages(id);
-        let queue = self.queue_for(id);
-        let mut guard = match queue.lock() {
-            Ok(guard) => guard,
-            Err(_) => return Vec::new(),
+        let Some(path) = self.queue_path(id) else {
+            return Vec::new();
         };
-        let items: Vec<String> = guard.drain(..).collect();
-        if !self.persist_queues(id, &guard, &pending) {
-            guard.extend(items.iter().cloned());
+        let lock = queue_lock(&path);
+        let Ok(_guard) = lock.lock() else {
+            return Vec::new();
+        };
+        if read_queues_file(&path).steer.is_empty() {
             return Vec::new();
         }
-        items
+        Store::<QueuesFile>::open(&path)
+            .and_then(|store| store.update(|queues| Ok(std::mem::take(&mut queues.steer))))
+            .unwrap_or_default()
     }
 
     pub fn queued_messages(&self, id: &str) -> Vec<String> {
-        let mut items = self.steering_messages(id);
-        if let Ok(pending) = self.pending_for(id).lock() {
-            items.extend(pending.iter().cloned());
-        }
-        items
+        let queues = self.read_queues(id);
+        queues.steer.into_iter().chain(queues.pending).collect()
     }
 
     pub fn steering_messages(&self, id: &str) -> Vec<String> {
-        self.queue_for(id)
-            .lock()
-            .map(|queue| queue.clone())
-            .unwrap_or_default()
+        self.read_queues(id).steer
     }
 
     /// An in-flight edit must never fall through to the next unrelated turn.
@@ -524,10 +488,7 @@ impl GeneralHost {
     }
 
     pub fn pending_messages(&self, id: &str) -> Vec<String> {
-        self.pending_for(id)
-            .lock()
-            .map(|queue| queue.clone())
-            .unwrap_or_default()
+        self.read_queues(id).pending
     }
 
     pub fn is_busy(&self, id: &str) -> bool {
@@ -554,46 +515,34 @@ impl GeneralHost {
 
     pub fn unqueue_message(&self, id: &str, text: &str, next_turn: bool) -> bool {
         let text = text.trim();
-        let remove = |queue: &mut Vec<String>| -> bool {
-            if text.is_empty() {
-                return queue.pop().is_some();
-            }
-            if let Some(at) = queue.iter().rposition(|item| item.trim() == text) {
-                queue.remove(at);
-                true
-            } else {
-                false
-            }
+        let Some(path) = self.queue_path(id) else {
+            return false;
         };
-        let other = if next_turn {
-            self.steering_messages(id)
+        let lock = queue_lock(&path);
+        let Ok(_guard) = lock.lock() else {
+            return false;
+        };
+        let current = read_queues_file(&path);
+        let target = if next_turn {
+            &current.pending
         } else {
-            self.pending_messages(id)
+            &current.steer
         };
-        let queue = if next_turn {
-            self.pending_for(id)
-        } else {
-            self.queue_for(id)
-        };
-        let mut guard = match queue.lock() {
-            Ok(guard) => guard,
-            Err(_) => return false,
-        };
-        let before = guard.clone();
-        let removed = remove(&mut guard);
-        if !removed {
+        if !can_remove(target, text) {
             return false;
         }
-        let persisted = if next_turn {
-            self.persist_queues(id, &other, &guard)
-        } else {
-            self.persist_queues(id, &guard, &other)
-        };
-        if !persisted {
-            *guard = before;
-            return false;
-        }
-        true
+        Store::<QueuesFile>::open(&path)
+            .and_then(|store| {
+                store.update(|queues| {
+                    let target = if next_turn {
+                        &mut queues.pending
+                    } else {
+                        &mut queues.steer
+                    };
+                    Ok(remove_queued(target, text))
+                })
+            })
+            .unwrap_or(false)
     }
 
     /// Ask a running turn of *id* to stop. Returns true if a turn was busy.

@@ -1,5 +1,6 @@
 //! Minimal MCP server management for General. Servers live in
 //! `$JEEVES_HOME/general/mcp.json`; CLI commands talk to stdio or HTTP servers.
+use jeeves_runtime::Store;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -54,18 +55,11 @@ fn config_path(directory: &Path) -> io::Result<std::path::PathBuf> {
 }
 
 fn load(directory: &Path) -> io::Result<Config> {
-    let path = config_path(directory)?;
-    match std::fs::read_to_string(&path) {
-        Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Config::default()),
-        Err(error) => Err(error),
-    }
+    Store::load(config_path(directory)?)
 }
 
-fn store(directory: &Path, config: &Config) -> io::Result<()> {
-    let path = config_path(directory)?;
-    let text = serde_json::to_vec_pretty(config)?;
-    std::fs::write(path, text)
+fn update(directory: &Path, edit: impl FnOnce(&mut Config) -> bool) -> io::Result<bool> {
+    Store::open(config_path(directory)?)?.update(|config| Ok(edit(config)))
 }
 
 pub fn list_servers(directory: &Path) -> io::Result<Vec<(String, McpServer)>> {
@@ -83,18 +77,15 @@ pub fn add_server(directory: &Path, name: &str, server: McpServer) -> io::Result
             "server name must contain letters, digits, '.', '-' or '_'",
         ));
     }
-    let mut config = load(directory)?;
-    config.servers.insert(name.to_owned(), server);
-    store(directory, &config)
+    update(directory, |config| {
+        config.servers.insert(name.to_owned(), server);
+        true
+    })?;
+    Ok(())
 }
 
 pub fn remove_server(directory: &Path, name: &str) -> io::Result<bool> {
-    let mut config = load(directory)?;
-    let removed = config.servers.remove(name).is_some();
-    if removed {
-        store(directory, &config)?;
-    }
-    Ok(removed)
+    update(directory, |config| config.servers.remove(name).is_some())
 }
 
 fn error_message(error: &Value, fallback: &str) -> String {
@@ -196,12 +187,8 @@ async fn run_http(
         .as_deref()
         .ok_or_else(|| "MCP server has no URL".to_owned())?;
     let url = expand(raw);
-    if !url.starts_with("https://")
-        && !url.starts_with("http://127.0.0.1")
-        && !url.starts_with("http://localhost")
-        && !url.starts_with("http://[::1]")
-    {
-        return Err("MCP URLs must use HTTPS or loopback HTTP".to_owned());
+    if !jeeves_models::valid_endpoint_url(&url) {
+        return Err("MCP URLs must use HTTPS or exact loopback HTTP".to_owned());
     }
     let _ = http_request(
         server,
@@ -658,5 +645,307 @@ pub async fn call(
         run_http(&server, "tools/call", Some(params)).await
     } else {
         run_stdio(directory, name, &server, "tools/call", Some(params)).await
+    }
+}
+
+fn parse_pairs(values: &[String]) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    for value in values {
+        let Some((key, val)) = value.split_once('=') else {
+            return Err(format!("{value:?} is not NAME=VALUE"));
+        };
+        out.insert(key.to_owned(), val.to_owned());
+    }
+    Ok(out)
+}
+
+fn read_stdin() -> Result<String, String> {
+    use std::io::Read;
+    let mut text = String::new();
+    std::io::stdin()
+        .read_to_string(&mut text)
+        .map_err(|error| error.to_string())?;
+    Ok(text)
+}
+
+/// Shared `mcp` subcommand for the CLI and the service executable.
+pub async fn cli(host: &crate::GeneralHost, args: &[String]) -> Result<i32, String> {
+    let action = args.first().map(String::as_str).unwrap_or("list");
+    match action {
+        "list" => {
+            let servers = host.mcp_list()?;
+            if args.iter().any(|arg| arg == "--json") {
+                let items: Vec<Value> = servers
+                    .iter()
+                    .map(|(name, server)| json!({"name": name, "server": server}))
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&items).unwrap_or_default()
+                );
+            } else if servers.is_empty() {
+                println!(
+                    "No MCP servers configured. Add one with `jeeves mcp add NAME -- COMMAND [ARGS...]` or `--url URL`."
+                );
+            } else {
+                for (name, server) in servers {
+                    if let Some(url) = server.url {
+                        println!("{name}  {url}");
+                    } else {
+                        println!(
+                            "{name}  {} {}",
+                            server.command.unwrap_or_default(),
+                            server.args.join(" ")
+                        );
+                    }
+                }
+            }
+            Ok(0)
+        }
+        "add" => {
+            let mut name = None;
+            let mut server = McpServer::default();
+            let mut index = 1;
+            while index < args.len() {
+                match args[index].as_str() {
+                    "--" => {
+                        let command = args.get(index + 1).cloned();
+                        if let Some(command) = command {
+                            server.command = Some(command);
+                            server.args = args[index + 2..].to_vec();
+                        }
+                        break;
+                    }
+                    "--url" => {
+                        index += 1;
+                        server.url = Some(
+                            args.get(index)
+                                .cloned()
+                                .ok_or_else(|| "--url needs a value".to_owned())?,
+                        );
+                    }
+                    "--header" => {
+                        index += 1;
+                        let pair = args
+                            .get(index)
+                            .cloned()
+                            .ok_or_else(|| "--header needs NAME=VALUE".to_owned())?;
+                        let pairs = parse_pairs(&[pair])?;
+                        server.headers.extend(pairs);
+                    }
+                    "--env" => {
+                        index += 1;
+                        let pair = args
+                            .get(index)
+                            .cloned()
+                            .ok_or_else(|| "--env needs NAME=VALUE".to_owned())?;
+                        let pairs = parse_pairs(&[pair])?;
+                        server.env.extend(pairs);
+                    }
+                    other if other.starts_with('-') => {
+                        return Err(format!("unknown mcp add option {other}"));
+                    }
+                    other => {
+                        if name.is_some() {
+                            return Err("unexpected extra argument in mcp add".to_owned());
+                        }
+                        name = Some(other.to_owned());
+                    }
+                }
+                index += 1;
+            }
+            let Some(name) = name else {
+                eprintln!(
+                    "Usage: jeeves mcp add NAME [--env K=V] [--header K=V] [--url URL | -- COMMAND ...]"
+                );
+                return Ok(2);
+            };
+            if server.url.is_none() && server.command.is_none() {
+                eprintln!("Give either --url URL or -- COMMAND [ARGS...].");
+                return Ok(2);
+            }
+            host.mcp_add(&name, server)?;
+            println!("Added MCP server {name}.");
+            Ok(0)
+        }
+        "remove" | "rm" => {
+            let Some(name) = args.get(1) else {
+                eprintln!("Usage: jeeves mcp remove NAME");
+                return Ok(2);
+            };
+            if host.mcp_remove(name)? {
+                println!("Removed MCP server {name}.");
+                Ok(0)
+            } else {
+                eprintln!("No MCP server named {name:?}.");
+                Ok(1)
+            }
+        }
+        "tools" => {
+            let Some(name) = args.get(1) else {
+                eprintln!("Usage: jeeves mcp tools NAME [TOOL] [--json]");
+                return Ok(2);
+            };
+            let json_out = args.iter().any(|arg| arg == "--json");
+            let tool = args
+                .get(2)
+                .filter(|value| !value.starts_with('-'))
+                .map(String::as_str);
+            let result = host.mcp_tools(name, tool).await?;
+            let tools = result["tools"].as_array().cloned().unwrap_or_default();
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&tools).unwrap_or_default()
+                );
+            } else if let Some(tool_name) = tool {
+                let Some(found) = tools
+                    .iter()
+                    .find(|item| item["name"].as_str() == Some(tool_name))
+                else {
+                    eprintln!("No tool named {tool_name:?} on {name}.");
+                    return Ok(1);
+                };
+                println!("{}", found["name"].as_str().unwrap_or(""));
+                println!("{}", found["description"].as_str().unwrap_or("").trim());
+                println!(
+                    "\nInput schema:\n{}",
+                    serde_json::to_string_pretty(&found["inputSchema"]).unwrap_or_default()
+                );
+            } else {
+                for tool in &tools {
+                    let description = tool["description"]
+                        .as_str()
+                        .unwrap_or("")
+                        .lines()
+                        .next()
+                        .unwrap_or("");
+                    println!(
+                        "{}  {}",
+                        tool["name"].as_str().unwrap_or(""),
+                        description.chars().take(160).collect::<String>()
+                    );
+                }
+                if tools.is_empty() {
+                    println!("{name} offers no tools.");
+                }
+            }
+            Ok(0)
+        }
+        "call" => {
+            let Some(name) = args.get(1) else {
+                eprintln!("Usage: jeeves mcp call NAME TOOL JSON");
+                return Ok(2);
+            };
+            let Some(tool) = args.get(2) else {
+                eprintln!("Usage: jeeves mcp call NAME TOOL JSON");
+                return Ok(2);
+            };
+            let raw = args.get(3).map(String::as_str).unwrap_or("{}");
+            let raw = if raw == "-" {
+                read_stdin()?
+            } else {
+                raw.to_owned()
+            };
+            let arguments: Value = serde_json::from_str(&raw)
+                .map_err(|error| format!("arguments are not valid JSON: {error}"))?;
+            if !arguments.is_object() {
+                return Err("arguments must be a JSON object".to_owned());
+            }
+            let result = host.mcp_call(name, tool, arguments).await?;
+            if args.iter().any(|arg| arg == "--json") {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&result).unwrap_or_default()
+                );
+            } else if let Some(parts) = result["content"].as_array() {
+                for part in parts {
+                    if let Some(text) = part["text"].as_str() {
+                        println!("{text}");
+                    } else if part["type"].as_str() == Some("image") {
+                        println!("[image: {}]", part["mimeType"].as_str().unwrap_or("image"));
+                    }
+                }
+            } else {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&result).unwrap_or_default()
+                );
+            }
+            Ok(if result["isError"] == json!(true) {
+                1
+            } else {
+                0
+            })
+        }
+        other => {
+            eprintln!("Unknown mcp action {other:?}");
+            Ok(2)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn corrupt_config_is_reported_and_never_overwritten() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("mcp.json");
+        let original = b"{not json\n";
+        std::fs::write(&path, original)?;
+        assert!(list_servers(dir.path()).is_err());
+        let server = McpServer {
+            command: Some("example".into()),
+            ..Default::default()
+        };
+        assert!(add_server(dir.path(), "demo", server.clone()).is_err());
+        assert!(remove_server(dir.path(), "demo").is_err());
+        assert_eq!(std::fs::read(&path)?, original);
+        assert!(tools(dir.path(), "demo", None).await.is_err());
+        assert!(call(dir.path(), "demo", "ping", json!({})).await.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn concurrent_adds_persist_every_server_with_private_permissions() -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().to_path_buf();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let mut threads = Vec::new();
+        for index in 0..8 {
+            let root = root.clone();
+            let barrier = barrier.clone();
+            threads.push(std::thread::spawn(move || {
+                barrier.wait();
+                add_server(
+                    &root,
+                    &format!("server-{index}"),
+                    McpServer {
+                        command: Some("example".into()),
+                        args: vec![index.to_string()],
+                        ..Default::default()
+                    },
+                )
+            }));
+        }
+        for thread in threads {
+            thread.join().unwrap()?;
+        }
+        let servers = list_servers(&root)?;
+        assert_eq!(servers.len(), 8);
+        assert_eq!(
+            std::fs::metadata(root.join("mcp.json"))?
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        assert!(remove_server(&root, "server-3")?);
+        assert!(!remove_server(&root, "server-3")?);
+        assert_eq!(list_servers(&root)?.len(), 7);
+        Ok(())
     }
 }

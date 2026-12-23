@@ -34,3 +34,16 @@ jobs:
           ../../target/desktop-fixture/JeevesControl.app/Contents/MacOS/JeevesControl --check-review
           npm run check:mac
           JEEVES_HOME="$RUNNER_TEMP/jeeves-smoke" npm run smoke
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: extractions/setup-just@v3
+      - run: rustup show
+      - run: npm ci --prefix clients/web
+      - working-directory: clients/web
+        run: npx playwright install --with-deps chromium
+      - run: just check-ui

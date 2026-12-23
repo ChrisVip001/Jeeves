@@ -24,6 +24,44 @@ fn request(port: u16, token: &str, method: &str, path: &str) -> String {
 }
 
 #[test]
+fn service_binary_dispatches_internal_commands() {
+    let profile = tempfile::tempdir().unwrap();
+    let mcp = Command::new(env!("CARGO_BIN_EXE_jeevesd"))
+        .env("JEEVES_HOME", profile.path())
+        .args(["mcp", "list"])
+        .output()
+        .unwrap();
+    assert!(
+        mcp.status.success(),
+        "{}",
+        String::from_utf8_lossy(&mcp.stderr)
+    );
+    assert!(String::from_utf8_lossy(&mcp.stdout).contains("No MCP servers configured"));
+    let job = Command::new(env!("CARGO_BIN_EXE_jeevesd"))
+        .env("JEEVES_HOME", profile.path())
+        .env_remove("JEEVES_JOBS")
+        .args(["job", "list"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&job.stderr);
+    assert!(!job.status.success());
+    assert!(stderr.contains("JEEVES_JOBS is not set"), "{stderr}");
+    assert!(!stderr.contains("unknown web option"), "{stderr}");
+    let daemon = Command::new(env!("CARGO_BIN_EXE_jeevesd"))
+        .env("JEEVES_HOME", profile.path())
+        .arg("__mcp-daemon")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&daemon.stderr);
+    assert!(!daemon.status.success());
+    assert!(
+        stderr.contains("invalid internal MCP daemon invocation"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("unknown web option"), "{stderr}");
+}
+
+#[test]
 fn daemon_starts_background_service_from_a_fresh_profile() {
     let profile = tempfile::tempdir().unwrap();
     let launch = Command::new(env!("CARGO_BIN_EXE_jeevesd"))

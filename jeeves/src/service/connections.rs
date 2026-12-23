@@ -1,5 +1,16 @@
 use super::*;
 
+pub(super) fn valid_key_env(env: &str) -> bool {
+    env.len() <= 100
+        && env
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_uppercase() || ch == '_')
+        && env
+            .chars()
+            .all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_')
+}
+
 pub(super) fn connection_name(config: &crate::GeneralConfig) -> String {
     match config.auth.as_str() {
         "chatgpt" => "ChatGPT sign-in".to_owned(),
@@ -44,12 +55,55 @@ fn connection_config(item: &Value) -> Result<crate::GeneralConfig, String> {
     Ok(config)
 }
 
+fn validate_gateway_config(gateway: &crate::GatewayConfig) -> Result<(), String> {
+    let base = gateway.api_base.trim().trim_end_matches('/');
+    if !jeeves_models::valid_endpoint_url(base) {
+        return Err("gateway api_base must be an https URL or a loopback http URL.".to_owned());
+    }
+    if let Some(anthropic) = gateway
+        .anthropic_api_base
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        && !jeeves_models::valid_endpoint_url(anthropic.trim_end_matches('/'))
+    {
+        return Err(
+            "gateway anthropic_api_base must be an https URL or a loopback http URL.".to_owned(),
+        );
+    }
+    if let Some(env) = gateway
+        .api_key_env
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        && !valid_key_env(env)
+    {
+        return Err(
+            "gateway api_key_env must be an uppercase environment variable name.".to_owned(),
+        );
+    }
+    if gateway.accounts.len() > 100
+        || gateway.accounts.iter().any(|(prefix, account)| {
+            prefix.is_empty()
+                || prefix.len() > 100
+                || account.trim().is_empty()
+                || account.len() > 120
+        })
+    {
+        return Err("gateway accounts must map short model prefixes to account names.".to_owned());
+    }
+    Ok(())
+}
+
 fn validate_connection_config(
     host: &GeneralHost,
     config: &crate::GeneralConfig,
 ) -> Result<(), String> {
     if config.model.trim().is_empty() {
         return Err("model is required".to_owned());
+    }
+    if let Some(gateway) = &config.gateway {
+        validate_gateway_config(gateway)?;
     }
     if !host.model_efforts(config).contains(&config.reasoning)
         && !GeneralHost::default_efforts().contains(&config.reasoning)
@@ -61,9 +115,7 @@ fn validate_connection_config(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        && !(base.starts_with("https://")
-            || base.starts_with("http://127.0.0.1")
-            || base.starts_with("http://localhost"))
+        && !jeeves_models::valid_endpoint_url(base)
     {
         return Err("api_base must be an https URL or a loopback http URL".to_owned());
     }
@@ -72,14 +124,7 @@ fn validate_connection_config(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        && (env.len() > 100
-            || !env
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_ascii_uppercase() || ch == '_')
-            || !env
-                .chars()
-                .all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_'))
+        && !valid_key_env(env)
     {
         return Err("api_key_env must be an uppercase environment variable name".to_owned());
     }
@@ -291,10 +336,7 @@ pub(super) fn apply_advanced(host: &GeneralHost, body: &Value) -> Result<Value, 
                         .ok_or("api_base must be a string or null.")?
                         .trim()
                         .to_owned();
-                    if !(base.starts_with("https://")
-                        || base.starts_with("http://127.0.0.1")
-                        || base.starts_with("http://localhost"))
-                    {
+                    if !jeeves_models::valid_endpoint_url(&base) {
                         return Err(
                             "api_base must be an https URL or a loopback http URL.".to_owned()
                         );
@@ -311,15 +353,7 @@ pub(super) fn apply_advanced(host: &GeneralHost, body: &Value) -> Result<Value, 
                         .ok_or("api_key_env must be a string or null.")?
                         .trim()
                         .to_owned();
-                    if env.len() > 100
-                        || !env
-                            .chars()
-                            .next()
-                            .is_some_and(|ch| ch.is_ascii_uppercase() || ch == '_')
-                        || !env
-                            .chars()
-                            .all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_')
-                    {
+                    if !valid_key_env(&env) {
                         return Err(
                             "api_key_env must be an uppercase environment variable name."
                                 .to_owned(),
@@ -362,64 +396,7 @@ pub(super) fn apply_advanced(host: &GeneralHost, body: &Value) -> Result<Value, 
                         serde_json::from_value(value.clone()).map_err(|_| {
                             "gateway must be an object with api_base and optional api_key_env, anthropic_api_base, accounts."
                         })?;
-                    let base = gateway.api_base.trim().trim_end_matches('/');
-                    let valid_url = |text: &str| {
-                        text.starts_with("https://")
-                            || text.starts_with("http://127.0.0.1")
-                            || text.starts_with("http://localhost")
-                    };
-                    if !valid_url(base) {
-                        return Err(
-                            "gateway api_base must be an https URL or a loopback http URL."
-                                .to_owned(),
-                        );
-                    }
-                    if let Some(anthropic) = gateway
-                        .anthropic_api_base
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|text| !text.is_empty())
-                        && !valid_url(anthropic.trim_end_matches('/'))
-                    {
-                        return Err(
-                            "gateway anthropic_api_base must be an https URL or a loopback http URL."
-                                .to_owned(),
-                        );
-                    }
-                    if let Some(env) = gateway
-                        .api_key_env
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|text| !text.is_empty())
-                    {
-                        let valid = env.len() <= 100
-                            && env
-                                .chars()
-                                .next()
-                                .is_some_and(|ch| ch.is_ascii_uppercase() || ch == '_')
-                            && env.chars().all(|ch| {
-                                ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_'
-                            });
-                        if !valid {
-                            return Err(
-                                "gateway api_key_env must be an uppercase environment variable name."
-                                    .to_owned(),
-                            );
-                        }
-                    }
-                    if gateway.accounts.len() > 100
-                        || gateway.accounts.iter().any(|(prefix, account)| {
-                            prefix.is_empty()
-                                || prefix.len() > 100
-                                || account.trim().is_empty()
-                                || account.len() > 120
-                        })
-                    {
-                        return Err(
-                            "gateway accounts must map short model prefixes to account names."
-                                .to_owned(),
-                        );
-                    }
+                    validate_gateway_config(&gateway)?;
                     next.gateway = Some(gateway);
                 }
             }
@@ -1013,5 +990,37 @@ mod tests {
         assert!(host.config().auth.is_empty());
         assert!(!host.auth_path().exists());
         assert!(!crate::workbench::state::connections_path(host.general_dir()).exists());
+    }
+
+    #[test]
+    fn connection_and_gateway_urls_reject_loopback_prefix_spoofing() {
+        let home = tempfile::tempdir().unwrap();
+        let host = GeneralHost::open(home.path()).unwrap();
+        for url in [
+            "http://127.0.0.1.evil.test/v1",
+            "http://localhost.evil.test/v1",
+            "http://localhost@evil.test/v1",
+        ] {
+            let body = json!({
+                "name": "Bad",
+                "config": {
+                    "provider": "openai-chat",
+                    "auth": "api_key",
+                    "model": "custom",
+                    "api_base": url
+                }
+            });
+            assert!(handle_connection_post(&host, &body).is_err(), "{url}");
+            assert!(
+                apply_advanced(&host, &json!({"values": {"api_base": url}})).is_err(),
+                "{url}"
+            );
+            assert!(
+                apply_advanced(&host, &json!({"values": {"gateway": {"api_base": url}}})).is_err(),
+                "{url}"
+            );
+        }
+        assert!(host.config().api_base.is_none());
+        assert!(host.config().gateway.is_none());
     }
 }

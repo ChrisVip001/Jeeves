@@ -28,6 +28,37 @@ pub enum Delta {
     Reasoning(String),
 }
 
+/// An HTTPS endpoint, or plain HTTP on an exact loopback host. Userinfo,
+/// queries, fragments and whitespace are never accepted as an endpoint base.
+pub fn valid_endpoint_url(raw: &str) -> bool {
+    if raw.is_empty()
+        || raw.len() > 2048
+        || raw
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace() || ch == '\\')
+    {
+        return false;
+    }
+    let Ok(url) = reqwest::Url::parse(raw) else {
+        return false;
+    };
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return false;
+    }
+    match url.scheme() {
+        "https" => true,
+        "http" => matches!(host, "127.0.0.1" | "localhost" | "[::1]"),
+        _ => false,
+    }
+}
+
 pub(crate) fn image_data(url: &str) -> Option<(&'static str, &str)> {
     let rest = url.strip_prefix("data:")?;
     let (meta, data) = rest.split_once(',')?;
@@ -297,17 +328,11 @@ impl Client {
     /// Override the provider API prefix. Plain HTTP is allowed only on loopback for local gateways and tests.
     pub fn with_api_base(mut self, base: &str) -> Result<Self, Error> {
         let base = base.trim().trim_end_matches('/');
-        if base.is_empty() {
-            return Err(Error::Configuration);
-        }
-        let loopback = base.starts_with("http://127.0.0.1")
-            || base.starts_with("http://localhost")
-            || base.starts_with("http://[::1]");
-        if !base.starts_with("https://") && !loopback {
+        if base.is_empty() || !valid_endpoint_url(base) {
             return Err(Error::Configuration);
         }
         self.http = reqwest::Client::builder()
-            .https_only(!loopback)
+            .https_only(!base.starts_with("http://"))
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .connect_timeout(Duration::from_secs(15))
@@ -831,6 +856,51 @@ fn classify_http_error(
         return Error::ContextLimit;
     }
     Error::Http(status)
+}
+
+#[cfg(test)]
+mod endpoint_url_tests {
+    use super::*;
+
+    #[test]
+    fn endpoint_base_allows_only_https_or_exact_loopback_http() {
+        for allowed in [
+            "https://api.example.com/v1",
+            "http://127.0.0.1:11434/v1",
+            "http://localhost:11434/v1",
+            "http://[::1]:11434/v1",
+        ] {
+            assert!(valid_endpoint_url(allowed), "{allowed}");
+            assert!(
+                Client::anonymous(Provider::Chat, "fixture")
+                    .unwrap()
+                    .with_api_base(allowed)
+                    .is_ok()
+            );
+        }
+        for rejected in [
+            "",
+            "http://127.0.0.1.evil.test/v1",
+            "http://localhost.evil.test/v1",
+            "http://localhost@evil.test/v1",
+            "http://127.0.0.1@evil.test/v1",
+            "http://127.0.0.1:80@evil.test/v1",
+            "https://user:pass@example.com/v1",
+            "https://example.com/v1?key=secret",
+            "https://example.com/v1#fragment",
+            "https://example.com\\@evil.test/v1",
+            "ftp://127.0.0.1/v1",
+        ] {
+            assert!(!valid_endpoint_url(rejected), "{rejected}");
+            assert!(
+                Client::anonymous(Provider::Chat, "fixture")
+                    .unwrap()
+                    .with_api_base(rejected)
+                    .is_err(),
+                "{rejected}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

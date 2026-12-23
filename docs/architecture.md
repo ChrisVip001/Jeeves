@@ -20,7 +20,7 @@ With fixed inputs, compare actual requests, automatic model calls, repeated acti
 |---|---|---|
 | How decisions advance | [Kernel](../engine/kernel/src/loop.rs) · [State](../engine/kernel/src/state.rs) | In-memory history, pending calls, observations, usage and completion |
 | What a model receives | [Context](../engine/kernel/src/context.rs) · [Model adapters](../engine/models/src) | History projection, streaming, wire formats and provider-specific replay |
-| How work survives interruption | [Runtime](../engine/runtime/src) | Versioned goals and delegation, local storage, leases, receipts, scheduling and recovery |
+| How work survives interruption | [Runtime](../engine/runtime/src) | Versioned goals and delegation, local storage, leases, receipts and scheduling |
 | What counts as progress | [Workbench](../jeeves/src/workbench) · [Commitments](../jeeves/src/commitments) · [Handoff](../environments/physical/src/handoff.rs) | Product instructions, session metadata, commitments, preferences and handoff criteria |
 | What runs and where | [Jeeves host and service](../jeeves/src) · [Device host](../environments/physical/src/device/mod.rs) | One product crate assembles identity, tasks, memory and providers. Local commands use [digital execution](../environments/digital/src/). Device work uses [simulation](../environments/physical/src/) |
 | How people interact | [CLI](../clients/cli/src/) · [Web](../clients/web/) · [Desktop](../clients/desktop/) | Thin channels over the product: terminal and headless sessions, browser UI and native integration |
@@ -99,7 +99,7 @@ A [local pipe](../environments/digital/src/desktop.rs) connects the [Mac panel](
 
 - **Replace the model.** Implement [`Model`](../engine/kernel/src/model.rs). Keep provider-specific replay data in its associated state. Return text, calls and reported usage in `Reply`.
 - **Replace the environment.** Implement [`Environment`](../engine/kernel/src/action.rs). Validate arguments without side effects, enforce authority at dispatch and report uncertain outcomes as `Pending`. The empty environment `()` permits only conversation.
-- **Add durable execution when needed.** [`Store`](../engine/runtime/src/storage.rs) expects a private local directory and cooperating processes. Keep each durable document and its sibling lock together. [Journal recovery](../engine/runtime/src/recovery.rs) supports hosts that bind a goal, route and environment version. [Delegation](../engine/runtime/src/delegation.rs) checks an approved message, recipient, action, input, expiry and withdrawal. The workbench uses its own command journal for local shell work.
+- **Add durable execution when needed.** [`Store`](../engine/runtime/src/storage.rs) expects a private local directory and cooperating processes. Keep each durable document and its sibling lock together. [Delegation](../engine/runtime/src/delegation.rs) checks an approved message, recipient, action, input, expiry and withdrawal. The workbench uses its own command journal for local shell work.
 
 ### Check your changes
 

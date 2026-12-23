@@ -372,7 +372,10 @@ pub(super) async fn workspaces_overview(host: &GeneralHost) -> Value {
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let canonical = canonical_path_string(&path.to_string_lossy());
-            let (bytes, files, partial) = dir_inventory(&path);
+            let scan = path.clone();
+            let (bytes, files, partial) = tokio::task::spawn_blocking(move || dir_inventory(&scan))
+                .await
+                .unwrap_or((0, 0, true));
             let mut owners = Vec::new();
             for meta in &sessions {
                 if Path::new(&canonical_path_string(&meta.cwd)).starts_with(&canonical) {
@@ -400,5 +403,9 @@ pub(super) async fn workspaces_overview(host: &GeneralHost) -> Value {
             }));
         }
     }
-    json!({"items": items, "free": disk_free_bytes(host.home())})
+    let home = host.home().to_path_buf();
+    let free = tokio::task::spawn_blocking(move || disk_free_bytes(&home))
+        .await
+        .unwrap_or(0);
+    json!({"items": items, "free": free})
 }

@@ -104,3 +104,69 @@ impl Policy {
         Ok(due)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weekly_missed_occurrences_merge_without_shifting_the_schedule() {
+        let policy = Policy::default();
+        let due_at = 10 * DAY + 9 * 60;
+        let now = due_at + 2 * WEEK + 3 * DAY + 17;
+        let due = policy
+            .due(now, [("weekly", due_at, Cadence::Weekly)])
+            .unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].next_due, Some(due_at + 3 * WEEK));
+        assert!(
+            policy.due(now, [("once", due_at, Cadence::Once)]).unwrap()[0]
+                .next_due
+                .is_none()
+        );
+        assert!(
+            policy
+                .due(due_at - 1, [("future", due_at, Cadence::Once)])
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn quiet_hours_wrap_midnight_and_survive_clock_offset_changes() {
+        let policy = Policy {
+            utc_offset: 0,
+            quiet: Some((22 * 60, 7 * 60)),
+            vacation_until: None,
+        };
+        policy.validate().unwrap();
+        assert_eq!(policy.next_wake(23 * 60, 23 * 60).unwrap(), 31 * 60);
+        assert_eq!(policy.next_wake(6 * 60 + 59, 6 * 60 + 59).unwrap(), 7 * 60);
+        assert_eq!(policy.next_wake(7 * 60, 7 * 60).unwrap(), 7 * 60);
+        let shifted = Policy {
+            utc_offset: 60,
+            ..policy
+        };
+        assert_eq!(policy.rebase(22 * 60, &shifted).unwrap(), 21 * 60);
+        assert_eq!(shifted.next_wake(22 * 60, 22 * 60).unwrap(), 30 * 60);
+        assert!(
+            Policy {
+                quiet: Some((100, 100)),
+                ..Policy::default()
+            }
+            .next_wake(0, 0)
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn clock_watermark_never_moves_backwards() {
+        let mut clock = 100;
+        advance(&mut clock, 100).unwrap();
+        assert_eq!(clock, 100);
+        assert!(advance(&mut clock, 99).is_err());
+        assert_eq!(clock, 100);
+        advance(&mut clock, 140).unwrap();
+        assert_eq!(clock, 140);
+    }
+}

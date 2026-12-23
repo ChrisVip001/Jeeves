@@ -769,6 +769,290 @@ pub(super) async fn workbench_files_browse(
     } else {
         PathBuf::from(&view.meta.cwd)
     };
+    let raw = raw_path.to_owned();
+    tokio::task::spawn_blocking(move || workbench_files_browse_sync(&base, &raw))
+        .await
+        .map_err(|_| "Could not browse files.".to_owned())?
+}
+
+pub(super) async fn files_get(query: &str) -> Vec<u8> {
+    #[allow(clippy::needless_return)]
+    return {
+        let cwd = query_param(query, "cwd").unwrap_or_default();
+        let q = query_param(query, "q").unwrap_or_default();
+        match tokio::task::spawn_blocking(move || ws_files_for(&cwd, &q)).await {
+            Ok(value) => ok(value),
+            Err(_) => server_error("Could not list files."),
+        }
+    };
+}
+
+pub(super) async fn session_files(host: &GeneralHost, id: &str, query: &str) -> Vec<u8> {
+    #[allow(clippy::needless_return)]
+    return match host.session(id).await {
+        Ok(view) => {
+            let cwd = view.meta.cwd.clone();
+            let q = query_param(query, "q").unwrap_or_default();
+            match tokio::task::spawn_blocking(move || ws_files_for(&cwd, &q)).await {
+                Ok(value) => ok(value),
+                Err(_) => server_error("Could not list files."),
+            }
+        }
+        Err(error) => not_found(error),
+    };
+}
+
+pub(super) async fn session_image(host: &GeneralHost, id: &str, query: &str) -> Vec<u8> {
+    #[allow(clippy::needless_return)]
+    return match host.session(id).await {
+        Ok(view) => {
+            let cwd = PathBuf::from(&view.meta.cwd);
+            let relative = query_param(query, "path").unwrap_or_default();
+            tokio::task::spawn_blocking(move || match resolve_linked(&cwd, &relative) {
+                Ok(path) => image_response(&path),
+                Err(error) => bad(error),
+            })
+            .await
+            .unwrap_or_else(|_| server_error("Could not read image."))
+        }
+        Err(error) => not_found(error),
+    };
+}
+
+pub(super) async fn session_file(host: &GeneralHost, id: &str, query: &str) -> Vec<u8> {
+    #[allow(clippy::needless_return)]
+    return match query_param(query, "path") {
+        Some(relative) => match host.session(id).await {
+            Ok(view) => {
+                let cwd = PathBuf::from(&view.meta.cwd);
+                match tokio::task::spawn_blocking(move || read_workspace_file(&cwd, &relative))
+                    .await
+                {
+                    Ok(Ok(file)) => ok(file),
+                    Ok(Err(error)) => bad(error),
+                    Err(_) => server_error("Could not read file."),
+                }
+            }
+            Err(error) => not_found(error),
+        },
+        None => bad("path is required"),
+    };
+}
+
+pub(super) async fn session_file_info(host: &GeneralHost, id: &str, query: &str) -> Vec<u8> {
+    #[allow(clippy::needless_return)]
+    return match query_param(query, "path") {
+        Some(relative) => match host.session(id).await {
+            Ok(view) => {
+                let cwd = PathBuf::from(&view.meta.cwd);
+                match tokio::task::spawn_blocking(move || {
+                    resolve_linked(&cwd, &relative).map(|path| file_info_json(&path, &relative))
+                })
+                .await
+                {
+                    Ok(Ok(value)) => ok(value),
+                    Ok(Err(error)) => bad(error),
+                    Err(_) => server_error("Could not inspect file."),
+                }
+            }
+            Err(error) => not_found(error),
+        },
+        None => bad("path is required"),
+    };
+}
+
+pub(super) async fn session_file_preview(host: &GeneralHost, id: &str, query: &str) -> Vec<u8> {
+    #[allow(clippy::needless_return)]
+    return match query_param(query, "path") {
+        Some(relative) => match host.session(id).await {
+            Ok(view) => {
+                let cwd = PathBuf::from(&view.meta.cwd);
+                match tokio::task::spawn_blocking(move || {
+                    let path = resolve_linked(&cwd, &relative)?;
+                    ui_file_preview_json(&path, &relative)
+                })
+                .await
+                {
+                    Ok(Ok(preview)) => ok(preview),
+                    Ok(Err(error)) => bad(error),
+                    Err(_) => server_error("Could not preview file."),
+                }
+            }
+            Err(error) => not_found(error),
+        },
+        None => bad("path is required"),
+    };
+}
+
+pub(super) async fn session_pdf(host: &GeneralHost, id: &str, query: &str) -> Vec<u8> {
+    #[allow(clippy::needless_return)]
+    return match query_param(query, "path") {
+        Some(relative) => match host.session(id).await {
+            Ok(view) => {
+                let cwd = PathBuf::from(&view.meta.cwd);
+                tokio::task::spawn_blocking(move || match resolve_linked(&cwd, &relative) {
+                    Ok(path) => match read_capped(&path, 30_000_000) {
+                        Ok(bytes) if bytes.len() <= 30_000_000 && bytes.starts_with(b"%PDF") => {
+                            response(
+                                "200 OK",
+                                "application/pdf",
+                                &[
+                                    ("Content-Disposition", "inline"),
+                                    ("Content-Security-Policy", "sandbox; frame-ancestors 'self'"),
+                                    ("Cache-Control", "no-store"),
+                                ],
+                                &bytes,
+                            )
+                        }
+                        Ok(_) => fail("415 Unsupported Media Type", "Not a PDF."),
+                        Err(error) => bad(error),
+                    },
+                    Err(error) => bad(error),
+                })
+                .await
+                .unwrap_or_else(|_| server_error("Could not read PDF."))
+            }
+            Err(error) => not_found(error),
+        },
+        None => bad("path is required"),
+    };
+}
+
+pub(super) async fn session_download(host: &GeneralHost, id: &str, query: &str) -> Vec<u8> {
+    #[allow(clippy::needless_return)]
+    return match query_param(query, "path") {
+        Some(relative) => match host.session(id).await {
+            Ok(view) => {
+                let cwd = PathBuf::from(&view.meta.cwd);
+                tokio::task::spawn_blocking(move || match resolve_linked(&cwd, &relative) {
+                    Ok(path) => {
+                        let meta = std::fs::metadata(&path).map_err(|error| error.to_string());
+                        match meta {
+                            Ok(meta) if meta.len() > DOWNLOAD_MAX => fail(
+                                "413 Payload Too Large",
+                                "This file is too large to download here.",
+                            ),
+                            Ok(_) => match std::fs::read(&path) {
+                                Ok(bytes) => {
+                                    let name = path
+                                        .file_name()
+                                        .map(|name| name.to_string_lossy().into_owned())
+                                        .unwrap_or_else(|| "download".to_owned());
+                                    let safe: String = name
+                                        .chars()
+                                        .filter(|ch| *ch != '"' && *ch != '\n' && *ch != '\r')
+                                        .collect();
+                                    response(
+                                        "200 OK",
+                                        "application/octet-stream",
+                                        &[
+                                            (
+                                                "Content-Disposition",
+                                                &format!("attachment; filename=\"{safe}\""),
+                                            ),
+                                            (
+                                                "Content-Security-Policy",
+                                                "sandbox; default-src 'none'",
+                                            ),
+                                            ("Cache-Control", "no-store"),
+                                        ],
+                                        &bytes,
+                                    )
+                                }
+                                Err(error) => bad(error.to_string()),
+                            },
+                            Err(error) => bad(error),
+                        }
+                    }
+                    Err(error) => bad(error),
+                })
+                .await
+                .unwrap_or_else(|_| server_error("Could not read download."))
+            }
+            Err(error) => not_found(error),
+        },
+        None => bad("path is required"),
+    };
+}
+
+pub(super) async fn session_skills(host: &GeneralHost, id: &str) -> Vec<u8> {
+    #[allow(clippy::needless_return)]
+    return match host.session(id).await {
+        Ok(view) => {
+            let cwd = PathBuf::from(&view.meta.cwd);
+            match tokio::task::spawn_blocking(move || project_skills(&cwd)).await {
+                Ok(items) => ok(json!({"items": items})),
+                Err(_) => server_error("Could not list project skills."),
+            }
+        }
+        Err(error) => not_found(error),
+    };
+}
+
+pub(super) async fn session_csv(host: &GeneralHost, id: &str, query: &str) -> Vec<u8> {
+    #[allow(clippy::needless_return)]
+    return match query_param(query, "path") {
+        Some(relative) => match host.session(id).await {
+            Ok(view) => {
+                let cwd = PathBuf::from(&view.meta.cwd);
+                tokio::task::spawn_blocking(move || match resolve_linked(&cwd, &relative) {
+                    Ok(path) => csv_preview_json(&path, &relative),
+                    Err(error) => bad(error),
+                })
+                .await
+                .unwrap_or_else(|_| server_error("Could not preview CSV."))
+            }
+            Err(error) => not_found(error),
+        },
+        None => bad("path is required"),
+    };
+}
+
+pub(super) async fn workbench_csv(host: &GeneralHost, query: &str) -> Vec<u8> {
+    #[allow(clippy::needless_return)]
+    return {
+        let session = query_param(query, "session").unwrap_or_default();
+        let relative = query_param(query, "path").unwrap_or_default();
+        match host.session(&session).await {
+            Ok(view) => {
+                let cwd = PathBuf::from(&view.meta.cwd);
+                tokio::task::spawn_blocking(move || match resolve_linked(&cwd, &relative) {
+                    Ok(path) => csv_preview_json(&path, &relative),
+                    Err(error) => bad(error),
+                })
+                .await
+                .unwrap_or_else(|_| server_error("Could not preview CSV."))
+            }
+            Err(error) => not_found(error),
+        }
+    };
+}
+
+pub(super) async fn workbench_files(host: &GeneralHost, query: &str) -> Vec<u8> {
+    #[allow(clippy::needless_return)]
+    return {
+        if let Some(session) = query_param(query, "session").filter(|value| !value.is_empty()) {
+            let path = query_param(query, "path").unwrap_or_default();
+            let session_root = query_param(query, "root").as_deref() == Some("session");
+            match workbench_files_browse(host, &session, &path, session_root).await {
+                Ok(value) => ok(value),
+                Err(error) => bad(error),
+            }
+        } else {
+            let folder = query_param(query, "folder")
+                .or_else(|| query_param(query, "cwd"))
+                .unwrap_or_default();
+            let path = query_param(query, "path").unwrap_or_default();
+            match tokio::task::spawn_blocking(move || ui_folder_browse(&folder, &path)).await {
+                Ok(Ok(value)) => ok(value),
+                Ok(Err(error)) => bad(error),
+                Err(_) => server_error("Could not browse folders."),
+            }
+        }
+    };
+}
+
+fn workbench_files_browse_sync(base: &Path, raw_path: &str) -> Result<Value, String> {
     if !base.is_dir() {
         return Err("The working folder is missing.".to_owned());
     }
@@ -837,11 +1121,6 @@ pub(super) async fn workbench_files_browse(
         }
         let directory = canonical.is_dir();
         let info = std::fs::metadata(&canonical).ok();
-        let relative = canonical
-            .strip_prefix(&base_canonical)
-            .map(|value| value.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let _ = relative;
         rows.push(json!({
             "name": name,
             "path": canonical.to_string_lossy(),
@@ -1195,7 +1474,7 @@ pub(super) fn read_workspace_file(root: &Path, relative: &str) -> Result<Value, 
             "dataUrl": format!("data:{mime};base64,{encoded}")
         }));
     }
-    let bytes = std::fs::read(&resolved).map_err(|error| error.to_string())?;
+    let bytes = read_capped(&resolved, MAX_TEXT)?;
     if bytes[..bytes.len().min(8192)].contains(&0) {
         return Ok(json!({
             "path": relative,
@@ -1204,19 +1483,20 @@ pub(super) fn read_workspace_file(root: &Path, relative: &str) -> Result<Value, 
             "binary": true
         }));
     }
+    let truncated = bytes.len() > MAX_TEXT;
     let text = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_TEXT)]).into_owned();
     Ok(json!({
         "path": relative,
         "size": meta.len(),
         "mime": "text/plain",
-        "truncated": bytes.len() > MAX_TEXT,
+        "truncated": truncated,
         "text": text
     }))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_csv_text;
+    use super::{parse_csv_text, read_workspace_file};
 
     #[test]
     fn table_preview_handles_quotes_line_endings_and_limits() {
@@ -1233,5 +1513,26 @@ mod tests {
         let (rows, cut) = parse_csv_text(&",".repeat(100), ',');
         assert!(cut);
         assert_eq!(rows[0].len(), 100);
+    }
+
+    #[test]
+    fn workspace_file_read_is_capped_before_decoding() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let large = "a".repeat(512 * 1024);
+        std::fs::write(root.join("large.txt"), &large).unwrap();
+        let value = read_workspace_file(root, "large.txt").unwrap();
+        assert_eq!(value["size"], large.len());
+        assert_eq!(value["truncated"], true);
+        assert_eq!(value["text"].as_str().unwrap().len(), 256 * 1024);
+        std::fs::write(root.join("binary.bin"), [b'a'; 8192]).unwrap();
+        let binary = read_workspace_file(root, "binary.bin").unwrap();
+        assert!(binary.get("binary").is_none());
+        let mut content = vec![b'x'; 4096];
+        content.push(0);
+        std::fs::write(root.join("null.bin"), content).unwrap();
+        let binary = read_workspace_file(root, "null.bin").unwrap();
+        assert_eq!(binary["binary"], true);
+        assert!(binary.get("text").is_none());
     }
 }
