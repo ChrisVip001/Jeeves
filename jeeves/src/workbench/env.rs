@@ -411,7 +411,7 @@ impl Environment for GeneralEnv {
         Some(Action {
             name: "bash".to_owned(),
             description: format!(
-                "Run bash in {}{} {}. Calls in one reply run in order, each in a fresh shell with its own status and output.",
+                "Run bash in {}{} {}. Calls in one reply run in order in fresh shells; batch independent read-only calls.",
                 self.cwd.display(),
                 if self.no_repository {
                     " (no Git repository at turn start)"
@@ -531,6 +531,24 @@ mod tests {
             Arc::default(),
         )
     }
+    #[test]
+    fn action_description_mentions_batching_and_stays_compact() {
+        let dir = tempfile::tempdir().unwrap();
+        let environment = env(dir.path());
+        let action = Environment::action(&environment).unwrap();
+        assert!(
+            action
+                .description
+                .contains("fresh shells; batch independent read-only calls.")
+        );
+        let suffix = action
+            .description
+            .split_once("with the user's permissions. ")
+            .unwrap()
+            .1;
+        assert_eq!(suffix.chars().count(), 83);
+    }
+
     #[tokio::test]
     async fn background_call_returns_a_job_handle_and_records_real_completion() {
         let dir = tempfile::tempdir().unwrap();
