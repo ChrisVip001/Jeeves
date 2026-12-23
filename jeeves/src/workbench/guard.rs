@@ -133,15 +133,39 @@ pub fn sensitive(command: &str) -> bool {
     let parsed = analyze(command);
     let words = lower_words(&parsed.words);
     let plain = command.replace(['\\', '\'', '"'], "").to_ascii_lowercase();
-    let dynamic_exec = has_word(
-        &words,
-        &[
-            "bash", "sh", "zsh", "dash", "ksh", "python", "python3", "node", "ruby", "perl",
-        ],
-    ) && words.iter().any(|word| word == "-c" || word == "-e")
-        && words
+    // Only the code argument immediately following `-c`/`-e` matters. Variables
+    // elsewhere in the command (for example `$JEEVES_EXECUTABLE` or a `$tmp`
+    // path interpolated into literal Python code) do not make the code dynamic.
+    let dynamic_exec = words.iter().enumerate().any(|(index, word)| {
+        let interpreter = matches!(
+            word.as_str(),
+            "bash"
+                | "sh"
+                | "zsh"
+                | "dash"
+                | "ksh"
+                | "python"
+                | "python3"
+                | "node"
+                | "ruby"
+                | "perl"
+        );
+        if !interpreter {
+            return false;
+        }
+        let Some(flag) = words
             .iter()
-            .any(|word| word.contains('$') || word.contains('`'));
+            .enumerate()
+            .skip(index + 1)
+            .find(|(_, word)| *word == "-c" || *word == "-e")
+            .map(|(flag, _)| flag)
+        else {
+            return false;
+        };
+        words
+            .get(flag + 1)
+            .is_some_and(|code| code.starts_with('$') || code.contains("$(") || code.contains('`'))
+    });
     let assignment_effect = words.iter().any(|word| {
         word.split_once('=').is_some_and(|(name, value)| {
             !name.is_empty()
@@ -256,6 +280,12 @@ mod tests {
         assert!(sensitive("echo 'unterminated"));
         assert!(sensitive("bash -c \"$CMD\""));
         assert!(sensitive("grep -n 'rm' src/main.rs || true"));
+        assert!(!sensitive(
+            "tmp=$(mktemp -d); python -c \"from django import x; print('$tmp')\""
+        ));
+        assert!(!sensitive(
+            "$JEEVES_EXECUTABLE read-public URL | python -c \"print('$tag')\""
+        ));
     }
 
     #[test]
