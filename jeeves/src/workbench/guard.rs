@@ -173,9 +173,14 @@ pub fn denied(command: &str, deny_commands: &[String]) -> bool {
             return false;
         }
         let rule_words: Vec<String> = rule.split_whitespace().map(str::to_owned).collect();
-        command == rule
-            || command.starts_with(&format!("{rule} "))
-            || parsed.starts_with(&rule_words)
+        // Prefix semantics: "touch denied" covers "touch denied.txt".
+        // Word-prefix matching also catches quoting/whitespace normalisation.
+        command.starts_with(&rule)
+            || (parsed.len() >= rule_words.len()
+                && parsed
+                    .iter()
+                    .zip(&rule_words)
+                    .all(|(word, prefix)| word.starts_with(prefix)))
     })
 }
 
@@ -258,6 +263,7 @@ mod tests {
         let deny = vec!["rm -rf".to_owned(), "curl --upload".to_owned()];
         assert!(denied("  rm   -rf   build ", &deny));
         assert!(denied("RM -rf build", &deny));
+        assert!(denied("touch denied.txt", &["touch denied".to_owned()]));
         assert!(!denied("rm build", &deny));
         assert!(!denied("printf rm", &deny));
     }
