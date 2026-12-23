@@ -411,7 +411,7 @@ impl Environment for GeneralEnv {
         Some(Action {
             name: "bash".to_owned(),
             description: format!(
-                "Run bash in {}{} {}. Calls in one reply run in order, each in a fresh shell with its own status and output. Independent read-only commands can be sent as separate calls in one reply; chain dependent steps in one command.",
+                "Run bash in {}{} {}. Calls in one reply run in order, each in a fresh shell with its own status and output.",
                 self.cwd.display(),
                 if self.no_repository {
                     " (no Git repository at turn start)"
