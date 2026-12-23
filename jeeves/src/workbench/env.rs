@@ -453,7 +453,7 @@ impl Environment for GeneralEnv {
 
     fn argument_error(&self) -> Option<&'static str> {
         Some(
-            "Not executed: expected command with optional timeout_s (1 to 86400) and confirm, or decision alone.",
+            "Not executed: expected command with optional timeout_s (1 to 86400), confirm and background, or decision alone.",
         )
     }
 
@@ -547,6 +547,7 @@ mod tests {
             .unwrap()
             .1;
         assert_eq!(suffix.chars().count(), 83);
+        assert!(environment.argument_error().unwrap().contains("background"));
     }
 
     #[tokio::test]

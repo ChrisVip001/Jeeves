@@ -113,7 +113,7 @@ impl GeneralHost {
                 .collect();
             if !names.is_empty() {
                 workspace.set("mcp", format!(
-                    "Configured MCP servers: {}. From bash use `jeeves mcp tools NAME` and `jeeves mcp call NAME TOOL JSON` to inspect or call their tools.",
+                    "Configured MCP servers: {}. From bash use `\"$JEEVES_EXECUTABLE\" mcp tools NAME` and `\"$JEEVES_EXECUTABLE\" mcp call NAME TOOL JSON` to inspect or call their tools.",
                     names.join(", ")
                 ));
             }
@@ -255,6 +255,31 @@ fn expand_custom_command(cwd: &Path, name: &str, args: &str) -> Option<String> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn mcp_catalog_uses_current_executable() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = GeneralHost::open(temp.path()).unwrap();
+        host.mcp_add(
+            "demo",
+            McpServer {
+                command: Some("python3".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let instructions = host.turn_instructions(temp.path(), ShellMode::Native, true);
+        assert!(
+            instructions
+                .workspace
+                .contains("`\"$JEEVES_EXECUTABLE\" mcp tools NAME`")
+        );
+        assert!(
+            instructions
+                .workspace
+                .contains("`\"$JEEVES_EXECUTABLE\" mcp call NAME TOOL JSON`")
+        );
+    }
 
     #[test]
     fn instructions_require_current_trust_and_respect_nested_revocation() {

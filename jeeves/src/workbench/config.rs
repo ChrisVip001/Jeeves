@@ -108,11 +108,6 @@ impl Default for CompactionConfig {
 }
 
 impl GeneralConfig {
-    /// Map retired provider model IDs to the names the provider serves now.
-    pub fn canonicalize_model(&mut self) {
-        self.model = canonical_model(self.provider, &self.model);
-    }
-
     pub(super) fn limits(&self) -> jeeves_kernel::context::Limits {
         let defaults = CompactionConfig::default();
         let base = self.compaction.as_ref().unwrap_or(&defaults);
@@ -210,7 +205,6 @@ impl Default for GeneralConfig {
 /// Gemini names use Chat Completions at the base, everything else Responses.
 pub fn apply_gateway_route(config: &GeneralConfig) -> GeneralConfig {
     let mut routed = config.clone();
-    routed.canonicalize_model();
     let Some(gateway) = config.gateway.as_ref() else {
         return routed;
     };
@@ -276,7 +270,7 @@ pub(super) fn model_error_text(error: ModelError) -> String {
             "the model rejected the input as exceeding its context window".to_owned()
         }
         ModelError::OutputLimit => {
-            "the model stopped at its output token limit before completing a tool call".to_owned()
+            "the model stopped at its output token limit before completing its reply or tool call".to_owned()
         }
         ModelError::Incomplete => {
             "model response was interrupted or incomplete. Check your connection, then try again."
@@ -334,14 +328,11 @@ pub(super) fn context_window_for(config: &GeneralConfig) -> u64 {
 
 impl GeneralHost {
     pub fn config(&self) -> GeneralConfig {
-        let mut config = self
-            .inner
+        self.inner
             .config
             .read()
             .map(|guard| guard.clone())
-            .unwrap_or_default();
-        config.canonicalize_model();
-        config
+            .unwrap_or_default()
     }
 
     /// Change the in-memory provider/model selection for CLI overrides without
@@ -349,7 +340,6 @@ impl GeneralHost {
     pub fn override_config(&self, update: impl FnOnce(&mut GeneralConfig)) -> GeneralConfig {
         if let Ok(mut guard) = self.inner.config.write() {
             update(&mut guard);
-            guard.canonicalize_model();
             guard.clone()
         } else {
             self.config()
@@ -365,7 +355,6 @@ impl GeneralHost {
         let path = self.inner.general_dir.join("config.json");
         let saved = jeeves_runtime::Store::<GeneralConfig>::open(&path)?.update(|config| {
             update(config);
-            config.canonicalize_model();
             Ok(config.clone())
         })?;
         *guard = saved.clone();
@@ -409,9 +398,7 @@ impl GeneralHost {
 
     pub async fn session_config(&self, id: &str) -> Result<GeneralConfig, String> {
         self.read_session_slot(id, |slot, _| {
-            let mut config = slot.stored.config.clone().unwrap_or_else(|| self.config());
-            config.canonicalize_model();
-            Ok(config)
+            Ok(slot.stored.config.clone().unwrap_or_else(|| self.config()))
         })
         .await
     }
@@ -429,7 +416,6 @@ impl GeneralHost {
         }
         let mut config = guard.stored.config.clone().unwrap_or_else(|| self.config());
         update(&mut config);
-        config.canonicalize_model();
         let model = self.model_entry(&config);
         if let Some(level) = model.fit(&config.reasoning) {
             config.reasoning = level.to_owned();
@@ -447,6 +433,12 @@ impl GeneralHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_limit_error_covers_replies_and_tool_calls() {
+        let text = model_error_text(ModelError::OutputLimit);
+        assert!(text.contains("reply or tool call"), "{text}");
+    }
 
     #[test]
     fn gateway_routes_claude_gemini_and_other_models() {
