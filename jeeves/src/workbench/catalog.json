@@ -17,7 +17,7 @@
     {"matches": ["gpt-4o-mini"], "context_window": 128000, "max_output": 16384, "input_per_m": 0.15, "cached_per_m": 0.075, "output_per_m": 0.6},
     {"matches": ["gpt-4o"], "context_window": 128000, "max_output": 16384, "input_per_m": 2.5, "cached_per_m": 1.25, "output_per_m": 10.0},
     {"matches": ["deepseek-v4-pro"], "context_window": 1048576, "max_output": 393216, "input_per_m": 1.32, "cached_per_m": 0.044, "output_per_m": 3.96},
-    {"matches": ["deepseek-flash", "deepseek-v4-flash"], "context_window": 1048576, "max_output": 393216, "input_per_m": 0.3, "cached_per_m": 0.006, "output_per_m": 1.2},
+    {"matches": ["deepseek-flash"], "context_window": 1048576, "max_output": 393216, "input_per_m": 0.3, "cached_per_m": 0.006, "output_per_m": 1.2},
     {"matches": ["claude-opus"], "context_window": 200000, "max_output": 64000, "input_per_m": 15.0, "cached_per_m": 1.5, "output_per_m": 75.0},
     {"matches": ["claude-sonnet", "claude-fable"], "context_window": 200000, "max_output": 64000, "input_per_m": 3.0, "cached_per_m": 0.3, "output_per_m": 15.0},
     {"matches": ["claude-haiku"], "context_window": 200000, "max_output": 64000, "input_per_m": 1.0, "cached_per_m": 0.1, "output_per_m": 5.0},

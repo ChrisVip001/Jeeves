@@ -134,10 +134,12 @@ pub(super) fn safe_filename(title: &str) -> String {
 }
 
 pub(super) fn ui_scope(host: &GeneralHost, config: &crate::GeneralConfig) -> String {
+    // Model lists belong to the connection (provider, endpoint, credentials),
+    // not to one selected model. Keeping the model out of the scope lets old
+    // sessions share a refreshed catalog with new ones.
     let identity = format!(
-        "{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}",
         config.provider.as_str(),
-        config.model,
         config.api_base.clone().unwrap_or_default(),
         config.api_key_env.clone().unwrap_or_default(),
         config.auth,

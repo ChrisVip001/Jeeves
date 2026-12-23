@@ -378,7 +378,7 @@ mod tests {
             action: Some(&action),
             images: &[],
         };
-        let body = encode("deepseek-chat", Some("high"), &req);
+        let body = encode("deepseek-flash", Some("high"), &req);
         assert_eq!(body["thinking"], json!({"type": "enabled"}));
         assert_eq!(body["reasoning_effort"], "high");
         assert_eq!(body["messages"][0]["content"], "hello");
@@ -558,7 +558,7 @@ mod tests {
                 ])
             );
         }
-        let legacy = Client::anonymous(Provider::DeepSeek, "deepseek-chat")
+        let pro = Client::anonymous(Provider::DeepSeek, "deepseek-v4-pro")
             .unwrap()
             .with_instruction_sections(
                 "contract".into(),
@@ -566,7 +566,7 @@ mod tests {
                 "communication".into(),
             );
         let gateway = client.with_api_base("http://127.0.0.1:8080").unwrap();
-        for client in [gateway, legacy] {
+        for client in [gateway, pro] {
             assert_eq!(
                 prepared_body(&client, &req)["messages"],
                 json!([

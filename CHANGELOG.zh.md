@@ -4,7 +4,8 @@
 
 ## 尚未发布
 
-- DeepSeek 连接改用当前有效的 `deepseek-flash` 和 `deepseek-v4-pro` 模型 ID；已保存的旧 ID（`deepseek-v4.1-flash`、`deepseek-chat`、`deepseek-reasoner`）会自动迁移，请求不再因 HTTP 400 失败。
+- DeepSeek 模型目录会从 `GET /models` 自动刷新，并读取每个模型支持的推理档位和默认档位。
+- DeepSeek 连接只使用当前有效的 `deepseek-flash` 和 `deepseek-v4-pro` 模型 ID，不再提供已停用的模型 ID。
 - 模型设置不再限制回复长度：界面移除输出 Token 上限字段，普通对话由服务商按模型默认值决定输出长度；Anthropic Messages 必需 `max_tokens`，使用模型上限。
 - 窗口充足时保留完整命令回执。接近上限时按需缩短早期成功输出，已保存的历史不变。
 - 在「改动」查看本轮结果，或运行 `jeeves evidence ID` 和 `jeeves verify ID 'COMMAND'`。检查只在明确请求时执行，与文件快照关联。

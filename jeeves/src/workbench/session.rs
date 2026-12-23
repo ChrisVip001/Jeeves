@@ -53,12 +53,6 @@ impl SessionSlot {
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut file, &mut bytes)?;
         let mut stored: StoredSession = serde_json::from_slice(&bytes)?;
-        if let Some(provider) = ProviderKind::parse(&stored.meta.provider) {
-            stored.meta.model = canonical_model(provider, &stored.meta.model);
-        }
-        if let Some(config) = stored.config.as_mut() {
-            config.canonicalize_model();
-        }
         if path.parent().and_then(Path::file_name) != Some(std::ffi::OsStr::new(&stored.meta.id)) {
             return Err(invalid("session ID does not match its directory"));
         }

@@ -200,15 +200,19 @@ async fn ui_models_reply(
     config: &crate::GeneralConfig,
     sync: Option<bool>,
 ) -> Value {
-    let scope = ui_scope(host, config);
+    let routed = crate::apply_gateway_route(config);
+    let scope = ui_scope(host, &routed);
     let plan = config.auth == "chatgpt";
+    let deepseek = routed.provider == ProviderKind::DeepSeek && key_ready(host, &routed).1;
+    let stale = !host.model_catalog(&routed).fresh();
     let warning = match sync {
         Some(force) if plan && (force || host.account_ready("chatgpt")) => {
             host.sync_plan(config, force).await.err()
         }
+        Some(force) if deepseek && (force || stale) => host.discover_models_for(config).await.err(),
         _ => None,
     };
-    let catalog = host.model_catalog(config);
+    let catalog = host.model_catalog(&routed);
     let mut efforts = BTreeMap::new();
     let mut labels = BTreeMap::new();
     let mut defaults = BTreeMap::new();
@@ -224,21 +228,21 @@ async fn ui_models_reply(
         }
     }
     let mut reply = json!({
-        "provider":crate::apply_gateway_route(config).provider.as_str(), "current":config.model,
+        "provider":routed.provider.as_str(), "current":routed.model,
         "models":catalog.ids(), "efforts":efforts, "labels":labels, "defaults":defaults,
         "models_scope":scope
     });
     if sync.is_some() {
         reply["metadata"] = json!(metadata);
     }
-    if plan {
-        reply["catalog"] = json!(if catalog.discovered() {
+    if plan || deepseek {
+        reply["catalog"] = json!(if catalog.discovered() && plan {
             "chatgpt"
         } else {
             "local"
         });
         reply["refresh_needed"] =
-            json!(sync.is_none() && !catalog.fresh() && host.account_ready("chatgpt"));
+            json!(sync.is_none() && stale && ((plan && host.account_ready("chatgpt")) || deepseek));
         reply["warning"] = json!(warning);
     }
     reply
@@ -3263,5 +3267,70 @@ mod tests {
         assert!(token_matches("abc", "abc"));
         assert!(!token_matches("abc", "abd"));
         assert!(!token_matches("ab", "abc"));
+    }
+
+    #[test]
+    fn model_scope_follows_the_connection_not_the_selected_model() {
+        let home = tempfile::tempdir().unwrap();
+        let host = GeneralHost::open(home.path()).unwrap();
+        let old = crate::GeneralConfig {
+            provider: ProviderKind::DeepSeek,
+            model: "deepseek-v4.1-flash".into(),
+            ..Default::default()
+        };
+        let current = crate::GeneralConfig {
+            model: "deepseek-flash".into(),
+            ..old.clone()
+        };
+        assert_eq!(ui_scope(&host, &old), ui_scope(&host, &current));
+    }
+
+    #[tokio::test]
+    async fn deepseek_connection_models_refresh_from_models_endpoint() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let body = r#"{"object":"list","data":[
+            {"id":"deepseek-flash","object":"model","name":"DeepSeek-V4.1-Flash",
+             "effort":{"supported_levels":["low","high","max"],"default_level":"high"}},
+            {"id":"deepseek-v4-pro","object":"model","name":"DeepSeek-V4-Pro",
+             "effort":{"supported_levels":["low","high","max"],"default_level":"high"}}
+        ]}"#;
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = vec![0u8; 8192];
+            let _ = stream.read(&mut buffer).await;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+        });
+        let home = tempfile::tempdir().unwrap();
+        let host = GeneralHost::open(home.path()).unwrap();
+        host.save_key("TEST_KEY", "secret").unwrap();
+        let config = crate::GeneralConfig {
+            provider: ProviderKind::DeepSeek,
+            model: "deepseek-flash".into(),
+            api_base: Some(base),
+            api_key_env: Some("TEST_KEY".into()),
+            ..Default::default()
+        };
+        let reply = ui_models_reply(&host, &config, Some(true)).await;
+        server.await.unwrap();
+        assert_eq!(reply["current"], "deepseek-flash");
+        assert_eq!(
+            reply["models"],
+            json!(["deepseek-flash", "deepseek-v4-pro"])
+        );
+        assert_eq!(
+            reply["efforts"]["deepseek-flash"],
+            json!(["low", "high", "max"])
+        );
+        assert_eq!(reply["defaults"]["deepseek-flash"], "high");
+        assert_eq!(reply["labels"]["deepseek-flash"], "DeepSeek-V4.1-Flash");
+        assert!(reply["warning"].is_null());
+        let cached = ui_models_reply(&host, &config, None).await;
+        assert_eq!(cached["refresh_needed"], false);
     }
 }

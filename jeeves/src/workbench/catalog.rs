@@ -38,22 +38,6 @@ pub(super) fn default_effort() -> String {
     BUILTINS.default_effort.clone()
 }
 
-/// Retired provider model IDs that still exist in saved settings. The provider
-/// only serves the current names, so requests use the replacement.
-pub(super) fn canonical_model(provider: ProviderKind, model: &str) -> String {
-    if provider != ProviderKind::DeepSeek {
-        return model.to_owned();
-    }
-    match model.trim().to_ascii_lowercase().as_str() {
-        "deepseek-chat"
-        | "deepseek-v4.1-flash"
-        | "deepseek-v4-flash"
-        | "deepseek-v4-flash-vision-exp" => "deepseek-flash".to_owned(),
-        "deepseek-reasoner" => "deepseek-v4-pro".to_owned(),
-        _ => model.to_owned(),
-    }
-}
-
 impl ProviderKind {
     pub fn default_model(self) -> &'static str {
         &BUILTINS.models[self.as_str()][0]
@@ -152,7 +136,8 @@ impl ModelCatalog {
             let mut model = CatalogModel::fallback(id);
             if let Some(name) = entry["display_name"]
                 .as_str()
-                .filter(|s| !s.trim().is_empty() && s.len() <= 256)
+                .or_else(|| entry["name"].as_str())
+                .filter(|s| !s.trim().is_empty() && s.len() <= 256 && *s != id)
             {
                 model.display_name = name.to_owned();
             }
@@ -160,7 +145,12 @@ impl ModelCatalog {
             // empty list means the service chooses the level; never invent one.
             let levels = entry
                 .get("supported_reasoning_levels")
-                .or_else(|| entry.get("reasoning_efforts"));
+                .or_else(|| entry.get("reasoning_efforts"))
+                .or_else(|| {
+                    entry
+                        .get("effort")
+                        .and_then(|effort| effort.get("supported_levels"))
+                });
             if plan || levels.is_some() {
                 model.reported_efforts = levels.is_some();
                 model.efforts.clear();
@@ -179,6 +169,7 @@ impl ModelCatalog {
                 model.default = entry["default_reasoning_level"]
                     .as_str()
                     .or_else(|| entry["default_reasoning_effort"].as_str())
+                    .or_else(|| entry["effort"]["default_level"].as_str())
                     .filter(|v| model.efforts.iter().any(|e| e == v))
                     .map(str::to_owned)
                     .or_else(|| model.efforts.first().cloned());
@@ -311,30 +302,20 @@ mod tests {
     }
 
     #[test]
-    fn retired_deepseek_models_map_to_current_wire_names() {
-        for model in [
-            "deepseek-chat",
-            "deepseek-v4.1-flash",
-            "deepseek-v4-flash",
-            "deepseek-v4-flash-vision-exp",
-        ] {
-            assert_eq!(
-                canonical_model(ProviderKind::DeepSeek, model),
-                "deepseek-flash"
-            );
-        }
-        assert_eq!(
-            canonical_model(ProviderKind::DeepSeek, "deepseek-reasoner"),
-            "deepseek-v4-pro"
-        );
-        assert_eq!(
-            canonical_model(ProviderKind::DeepSeek, "custom-deepseek"),
-            "custom-deepseek"
-        );
-        assert_eq!(
-            canonical_model(ProviderKind::Gpt, "deepseek-flash"),
-            "deepseek-flash"
-        );
+    fn deepseek_models_endpoint_sets_current_ids_and_effort_levels() {
+        let source = json!({"object":"list","data":[
+            {"id":"deepseek-flash","object":"model","name":"DeepSeek-V4.1-Flash",
+             "effort":{"supported_levels":["low","high","max"],"default_level":"high"}},
+            {"id":"deepseek-v4-pro","object":"model","name":"DeepSeek-V4-Pro",
+             "effort":{"supported_levels":["low","high","max"],"default_level":"high"}}
+        ]});
+        let catalog = ModelCatalog::parse(&source, false).unwrap();
+        assert_eq!(catalog.ids(), ["deepseek-flash", "deepseek-v4-pro"]);
+        let model = catalog.entry("deepseek-flash");
+        assert_eq!(model.display_name, "DeepSeek-V4.1-Flash");
+        assert_eq!(model.efforts, ["low", "high", "max"]);
+        assert_eq!(model.default.as_deref(), Some("high"));
+        assert!(model.reported_efforts);
     }
 
     #[test]

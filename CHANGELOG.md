@@ -4,7 +4,8 @@
 
 ## Unreleased
 
-- DeepSeek connections use the current `deepseek-flash` and `deepseek-v4-pro` model IDs. Saved retired IDs (`deepseek-v4.1-flash`, `deepseek-chat`, `deepseek-reasoner`) migrate automatically so requests no longer fail with HTTP 400.
+- DeepSeek model catalogs refresh automatically from `GET /models`, including each model's supported reasoning levels and default level.
+- DeepSeek connections use the current `deepseek-flash` and `deepseek-v4-pro` model IDs; retired model IDs are no longer offered.
 - Model settings no longer cap reply length: the output token limit field is gone, ordinary turns leave output length to the provider's model default, and Anthropic Messages uses each model's maximum because its API requires `max_tokens`.
 - Jeeves keeps complete command receipts while the window allows. Earlier successful output can be shortened under pressure without changing the saved transcript.
 - Check the latest result in **Changes** or run `jeeves evidence ID` and `jeeves verify ID 'COMMAND'`. A check is tied to a snapshot. The command runs only on request.

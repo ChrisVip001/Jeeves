@@ -80,7 +80,7 @@ Jeeves refreshes ChatGPT credentials when they approach expiry. If refresh fails
 
 **Signed in** describes one connection. **Default** selects the connection for new conversations. When adding a connection, check **Use for new conversations**. For a saved connection, select **Make default** and start a new conversation. Existing sessions keep their own settings.
 
-For example, if ChatGPT shows **Signed in** while OpenAI shows **Needs an API key**, you have two separate connections. Pick ChatGPT as the default to use that sign-in. For API connections the **Local model catalog** includes built-in and cached entries.
+For example, if ChatGPT shows **Signed in** while OpenAI shows **Needs an API key**, you have two separate connections. Pick ChatGPT as the default to use that sign-in. For API connections the **Local model catalog** includes built-in and cached entries; DeepSeek connections also refresh from `GET https://api.deepseek.com/models` when checked or when the model picker opens.
 
 Click the model name beside the message box. The picker stays open with the selected model focused. Adjust the reasoning effort below it or choose another model. Changes are saved immediately. Click outside the picker or press `Esc` to close it.
 

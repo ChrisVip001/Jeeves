@@ -36,7 +36,7 @@ pub use mcp::daemon as mcp_daemon;
 pub use public_read::read_public;
 
 pub use catalog::{CatalogModel, ModelCatalog};
-use catalog::{canonical_model, default_effort, model_pricing};
+use catalog::{default_effort, model_pricing};
 pub(crate) use config::build_general_client;
 pub use config::{
     CompactionConfig, GatewayConfig, GeneralConfig, ProviderKind, apply_gateway_route,
@@ -339,9 +339,7 @@ impl GeneralHost {
         let config_path = general_dir.join("config.json");
         // Keep the repair UI available. A damaged config cannot authorize
         // inference with a fallback provider (see resolve_credentials).
-        let mut config: GeneralConfig =
-            jeeves_runtime::Store::load(config_path).unwrap_or_default();
-        config.canonicalize_model();
+        let config: GeneralConfig = jeeves_runtime::Store::load(config_path).unwrap_or_default();
         Ok(Self {
             inner: Arc::new(HostInner {
                 home,

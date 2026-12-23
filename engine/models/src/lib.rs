@@ -855,7 +855,7 @@ mod output_limit_tests {
             .with_api_base("http://127.0.0.1:1/v1")
             .unwrap();
         assert!(body(&chat).get("max_tokens").is_none());
-        let deepseek = Client::anonymous(Provider::DeepSeek, "deepseek-chat").unwrap();
+        let deepseek = Client::anonymous(Provider::DeepSeek, "deepseek-flash").unwrap();
         assert!(body(&deepseek).get("max_tokens").is_none());
         let gpt = Client::anonymous(Provider::Gpt, "gpt-fixture").unwrap();
         assert!(body(&gpt).get("max_output_tokens").is_none());
