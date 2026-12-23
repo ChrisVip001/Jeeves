@@ -18,6 +18,7 @@ mod instructions;
 mod jobs;
 mod mcp;
 mod plan;
+mod presets;
 mod public_read;
 mod recovery;
 mod rewind;
@@ -34,6 +35,7 @@ mod workspace;
 pub use jobs::cli as job_cli;
 pub use mcp::cli as mcp_cli;
 pub use mcp::daemon as mcp_daemon;
+pub use presets::service_login_spec;
 pub use public_read::read_public;
 
 pub use catalog::{CatalogModel, ModelCatalog};

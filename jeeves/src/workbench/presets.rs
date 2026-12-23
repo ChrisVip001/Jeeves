@@ -1,7 +1,9 @@
-//! Built-in connection presets for the terminal client.
-use jeeves::ProviderKind;
+//! Built-in service login presets shared by CLI, TUI and web connection flows.
+//! The CLI is a thin transport channel; provider defaults belong to the product.
+use super::ProviderKind;
 
 /// Built-in provider preset used by CLI, TUI and login flows.
+/// Returns `(provider, key_env, default_model, optional_api_base_template)`.
 pub fn service_login_spec(
     name: &str,
 ) -> Option<(
@@ -167,4 +169,34 @@ pub fn service_login_spec(
         ),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aliases_share_one_spec() {
+        for aliases in [
+            &["openai", "gpt", "openai-responses"][..],
+            &["anthropic", "claude"][..],
+            &["xai", "grok"][..],
+            &["openai-chat", "chat", "compatible"][..],
+        ] {
+            let first = service_login_spec(aliases[0]).unwrap();
+            for alias in aliases.iter().skip(1) {
+                assert_eq!(service_login_spec(alias).unwrap(), first, "alias {alias}");
+            }
+        }
+        assert!(service_login_spec("unknown-service").is_none());
+    }
+
+    #[test]
+    fn builtin_provider_models_come_from_the_catalog() {
+        for name in ["openai", "deepseek", "anthropic"] {
+            let (provider, _, model, base) = service_login_spec(name).unwrap();
+            assert_eq!(model, provider.default_model());
+            assert!(base.is_none());
+        }
+    }
 }

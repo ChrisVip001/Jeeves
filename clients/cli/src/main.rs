@@ -1,12 +1,11 @@
 //! General: Jeeves's self-developed coding-agent CLI/TUI on the shared kernel.
 mod acp;
-mod stats;
 mod tui;
 
 use jeeves::{
-    GeneralConfig, GeneralEvent, GeneralHost, ProviderKind, SessionMeta, ShellMode, TranscriptEntry,
+    GeneralConfig, GeneralEvent, GeneralHost, ProviderKind, SessionMeta, ShellMode,
+    TranscriptEntry, service_login_spec,
 };
-use jeeves_cli::service_login_spec;
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::PathBuf;
 use std::sync::{
@@ -33,7 +32,6 @@ const USAGE: &str = "Usage: jeeves [OPTIONS] [FIRST_MESSAGE]
        jeeves evidence ID
        jeeves verify ID 'COMMAND'
        jeeves trace [ID] [--verify] [--request N] [--json]
-       jeeves stats [--days N] [--by-model]
        jeeves skills
        jeeves trust [--deny] DIR
        jeeves mcp [list|add NAME ...|remove NAME|tools NAME [TOOL]|call NAME TOOL JSON]
@@ -1024,39 +1022,6 @@ async fn cmd_trace(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
-async fn cmd_stats(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
-    let mut days = 7.0;
-    let mut by_model = false;
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--days" => {
-                index += 1;
-                days = args
-                    .get(index)
-                    .ok_or_else(|| "--days needs a value".to_owned())?
-                    .parse()
-                    .map_err(|_| "--days must be a number".to_owned())?;
-            }
-            "--by-model" => by_model = true,
-            other => return Err(format!("unknown stats option {other}")),
-        }
-        index += 1;
-    }
-    let groups = stats::collect(host, days).await?;
-    println!(
-        "Token use in the last {days} days (Jeeves sessions; Codex and Claude Code from local logs)"
-    );
-    if groups.is_empty() {
-        println!("Nothing recorded in this period.");
-    } else {
-        for row in stats::report(&groups, by_model) {
-            println!("{row}");
-        }
-    }
-    Ok(0)
-}
-
 async fn cmd_gc(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
     let mut days = 30.0;
     let mut dry_run = false;
@@ -1544,7 +1509,6 @@ async fn run() -> Result<i32, String> {
             | "trace"
             | "evidence"
             | "verify"
-            | "stats"
             | "skills"
             | "trust"
             | "mcp"
@@ -1577,7 +1541,6 @@ async fn run() -> Result<i32, String> {
                 Ok(i32::from(result["verification"] != "passed"))
             }
             "trace" => cmd_trace(&host, &args[1..]).await,
-            "stats" => cmd_stats(&host, &args[1..]).await,
             "skills" => cmd_skills(&host),
             "trust" => {
                 let (dir, trusted) = match &args[1..] {

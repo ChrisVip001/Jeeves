@@ -8,7 +8,10 @@ use crossterm::{
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
-use jeeves::{GeneralEvent, GeneralHost, GeneralTurn, ProviderKind, SessionMeta, TranscriptEntry};
+use jeeves::{
+    GeneralEvent, GeneralHost, GeneralTurn, ProviderKind, SessionMeta, TranscriptEntry,
+    service_login_spec,
+};
 use ratatui::{
     Terminal,
     backend::CrosstermBackend,
@@ -1591,7 +1594,7 @@ impl App {
             }
             "/login" => {
                 let service = if argument.is_empty() { "openai" } else { argument };
-                if let Some((provider, env, model, api_base)) = jeeves_cli::service_login_spec(service) {
+                if let Some((provider, env, model, api_base)) = service_login_spec(service) {
                     self.login = Some(LoginPrompt {
                         provider,
                         env: env.to_owned(),
@@ -1632,7 +1635,7 @@ impl App {
                         .api_key_env
                         .unwrap_or_else(|| self.host.config().provider.default_key_env().to_owned())
                 } else {
-                    jeeves_cli::service_login_spec(argument)
+                    service_login_spec(argument)
                         .map(|(_, env, _, _)| env.to_owned())
                         .unwrap_or_else(|| argument.to_owned())
                 };
