@@ -45,10 +45,49 @@ TRANSFER = [
     ("scroll", "继续往下滚动", .021, 229),
     ("split", "请把光标放在|标题后面", .015, 173),
 ]
-CASES = STANDARD + TRANSFER
+FOLLOWUP = [
+    ("takeover", "我来操作", .012, 187),
+    ("abort", "取消操作", .007, 211),
+    ("notyet", "先不要删除我再想想", .009, 164),
+    ("mark", "标出最便宜的那一项", .025, 194),
+    ("readback", "结果出来以后把日期念给我听", .016, 175),
+    ("move", "把右边那张照片拖到中间", .022, 200),
+    ("skip", "不要第一行选它下面那行", .031, 192),
+    ("datechange", "下周三|哦不对改到周四", .005, 182),
+    ("cross", "看一下现在在哪个窗口", .011, 200),
+    ("refuse", "别点发送先检查一遍", .007, 182),
+    ("start", "打开日历看看周末有没有事", .006, 206),
+    ("limit", "金额最多两千五百元", .013, 186),
+    ("show", "你帮我看一下上面写的是什么", .016, 212),
+    ("twostep", "把这段复制下来然后打开备忘录", .01, 195),
+]
+CHALLENGE = [
+    ("confirm", "只看一下不要发送", .016, 202),
+    ("hours", "把提醒挪到明天下午", .007, 171),
+    ("read", "帮我读读第三段写了什么", .02, 183),
+    ("privacy", "显示最后一行别复制", .004, 211),
+    ("correction", "等等我说的是左边那个", .006, 183),
+    ("selection", "选中这几行然后把字放大", .014, 205),
+    ("map", "在地图里面找到人民广场", .03, 190),
+    ("dismiss", "我来接管", .014, 170),
+    ("pausemid", "帮我在这里|插入一行空白", .018, 185),
+    ("negative", "留在这一页先别往下翻", .021, 208),
+    ("review", "看看金额再告诉我", .006, 194),
+    ("repeat", "请你重复一遍刚才的话", .013, 169),
+]
+CASES = STANDARD + TRANSFER + FOLLOWUP + CHALLENGE
 
 
 def synthesize(text, speed, rms, path, voice):
+    for attempt in range(3):
+        try:
+            return render(text, speed, rms, path, voice)
+        except subprocess.TimeoutExpired:
+            if attempt == 2:
+                raise
+
+
+def render(text, speed, rms, path, voice):
     if not text:
         return [0.] * RATE
     parts = []
@@ -148,6 +187,7 @@ def trial(child, name, text, samples):
                 exact=normalize(result) == expected and len(final) == int(bool(expected)),
                 errors=edits(expected, normalize(result)), characters=len(expected),
                 candidate_match=len(final) == 1 and expected in candidates(captions[final[0]]),
+                unclear=len(final) == 1 and bool(captions[final[0]].get("unclear")),
                 local_stop=len(final) == 1 and captions[final[0]].get("stop"),
                 onsets_ms=onsets,
                 first_caption_ms=elapsed[0] if elapsed else None,
@@ -179,11 +219,13 @@ def main():
     parser.add_argument("--helper", type=Path, default=DEFAULT)
     parser.add_argument("--baseline", type=Path, help="Also replay the same samples on this older helper first")
     parser.add_argument("--voice", default="Tingting")
-    parser.add_argument("--transfer", action="store_true")
-    parser.add_argument("--cases", nargs="+", choices=[case[0] for case in CASES])
+    group = parser.add_mutually_exclusive_group()
+    for name, cases in (("transfer", TRANSFER), ("challenge", CHALLENGE), ("followup", FOLLOWUP)):
+        group.add_argument("--" + name, action="store_const", dest="suite", const=cases)
+    group.add_argument("--cases", nargs="+", choices=[case[0] for case in CASES])
     args = parser.parse_args()
     selected = ([c for c in CASES if c[0] in args.cases] if args.cases
-                else TRANSFER if args.transfer else STANDARD)
+                else args.suite or STANDARD)
     with tempfile.TemporaryDirectory() as temp:
         data = [(name, text, synthesize(text, speed, rms, temp, args.voice))
                 for name, text, rms, speed in selected]

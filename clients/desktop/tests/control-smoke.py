@@ -6,6 +6,7 @@ from pathlib import Path
 import selectors
 import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[3] / "target/desktop-fixture"
 HELPER = ROOT / "JeevesControl.app/Contents/MacOS/JeevesControl"
@@ -132,6 +133,40 @@ def run(mode):
                 assert instruction["text"] == "校对后改成周五 15:30" and proof()["editable"]
             version = instruction["version"]
             first = see(1, version)
+            if mode in ("motion", "background-motion"):
+                assert first.get("motion", {}).get("scope") and not first["motion"]["frames"], (
+                    first["info"].get("thumbnail_reference_only"), first["info"]["screens"],
+                    "motion" in first, proof())
+                start = time.monotonic()
+                act(2, first, "wait", duration_ms=2500, note="等待下一次变化")
+                receipt = result("observed")
+                ms = round((time.monotonic() - start) * 1000)
+                thumbnail = first["info"].get("thumbnail_reference_only", False)
+                assert first["motion"]["thumbnail"] == thumbnail
+                expected = "New thumbnail. Reference only." if thumbnail else "New frame."
+                assert ms < 2450 and receipt["reason"] == expected, (ms, receipt)
+                time.sleep(1.6)  # Let the real window change while no observation is requested.
+                after = see(3, version)
+                motion = after["motion"]
+                assert first["motion"]["scope"] == motion["scope"]
+                assert first["images"][0] != after["images"][0]
+                changes = motion["frames"]
+                times = [f["ms"] for f in changes]
+                assert times == sorted(set(times)) and all(t < motion["now"] for t in times)
+                assert len({f["image"] for f in changes}) >= 3, times
+                assert all(f["image"].startswith("data:image/jpeg;base64,") for f in changes)
+                if thumbnail:
+                    screen = after["info"]["screens"][0]
+                    assert screen["time_ms"] == 0 and max(times) < screen["still_requested_ms"]
+                    assert "pointer" not in after["info"]
+                send("answer", version=version, text="完成")
+                final = stopped()
+                assert final["clearedMotion"] and final["edits"] == final["clicks"] == final["sends"] == 0
+                if mode.startswith("background"):
+                    assert final["foregroundIntact"] and final["collapsed"] and not final["restored"]
+                print(mode, len(changes), "earlier frames, wake after", ms, "ms, scope cleared",
+                      "stills" if thumbnail else "stream", flush=True)
+                return
             if mode in ("drag", "drag-interrupt"):
                 screen = first["info"]["screens"][0]
                 scale = screen["width"] / 520
@@ -500,6 +535,8 @@ def run(mode):
 if __name__ == "__main__":
     for scenario in sys.argv[1:] or (
         "local-dictation",
+        "motion",
+        "background-motion",
         "voice-entry",
         "voice-wait",
         "voice-edit",

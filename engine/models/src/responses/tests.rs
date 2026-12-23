@@ -44,6 +44,95 @@ fn done(id: &str, output: Value) -> Value {
     json!({"type":"response.completed","response":{"id":id,"status":"completed","output":[output],"usage":{"input_tokens":2,"output_tokens":1}}})
 }
 
+#[tokio::test]
+async fn text_is_streamed_before_completion_but_tool_fragments_are_not() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut client = Client::anonymous(Provider::Gpt, "gpt-6.1-terra")
+        .unwrap()
+        .with_api_base(&format!("http://{}/v1", listener.local_addr().unwrap()))
+        .unwrap()
+        .with_delta_observer(move |delta| {
+            if let crate::Delta::Text(part) = delta {
+                tx.send(part).unwrap();
+            }
+        });
+    let server = async {
+        let mut peer = accept_async(listener.accept().await.unwrap().0)
+            .await
+            .unwrap();
+        assert_eq!(get(&mut peer).await["model"], "gpt-6.1-terra");
+        put(&mut peer, opened("live")).await;
+        for (kind, delta) in [
+            ("response.function_call_arguments.delta", "do not send"),
+            ("response.output_text.delta", ""),
+            ("response.output_text.delta", "first"),
+            ("response.output_text.delta", " second"),
+        ] {
+            put(
+                &mut peer,
+                json!({"type":kind,"delta":delta,"response_id":"live"}),
+            )
+            .await;
+        }
+        assert_eq!(rx.recv().await.as_deref(), Some("first"));
+        assert_eq!(rx.recv().await.as_deref(), Some(" second"));
+        put(
+            &mut peer,
+            done(
+                "live",
+                json!({"type":"message","role":"assistant",
+            "content":[{"type":"output_text","text":"first second"}]}),
+            ),
+        )
+        .await;
+    };
+    let caller = async {
+        let result = ResponsesSession::default()
+            .complete_if(&mut client, request(&[]), &|_| true)
+            .await
+            .unwrap();
+        assert_eq!(result.text, "first second");
+        assert!(result.calls.is_empty());
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(server, caller)
+    })
+    .await
+    .unwrap();
+    assert!(rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_late_delta_from_another_response_never_reaches_the_observer() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut client = local(&listener).with_delta_observer(|_| panic!("foreign delta"));
+    let server = async {
+        let mut peer = accept_async(listener.accept().await.unwrap().0)
+            .await
+            .unwrap();
+        get(&mut peer).await;
+        put(&mut peer, opened("active")).await;
+        put(
+            &mut peer,
+            json!({"type":"response.output_text.delta",
+            "response_id":"old","delta":"ignored"}),
+        )
+        .await;
+    };
+    let user = async {
+        let mut session = ResponsesSession::default();
+        let reply = session
+            .complete_if(&mut client, request(&[]), &|_| true)
+            .await;
+        assert!(matches!(reply, Err(Error::InvalidResponse)));
+        assert!(!session.connected());
+    };
+    timeout(Duration::from_secs(4), async { tokio::join!(user, server) })
+        .await
+        .unwrap();
+}
+
 async fn exercise(pending: bool) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let reports = Arc::new(Mutex::new(Vec::new()));

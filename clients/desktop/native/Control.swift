@@ -90,6 +90,7 @@ enum Main {
 final class Control: NSObject, NSApplicationDelegate {
   let ui = Controls()
   let capture = Capture()
+  let motion = WindowMotion()
   let gate = InputGate()
   lazy var speech = Speech(gate)
   private let writer = DispatchQueue(label: "jeeves.control.output")
@@ -152,7 +153,9 @@ final class Control: NSObject, NSApplicationDelegate {
     gate.quit = { [weak self] in self?.finish() }
     gate.changed = { [weak self] id, reason, reset in self?.interrupted(id, reason, reset: reset) }
     capture.onFailure = { [weak self] in self?.finish() }
+    capture.onSuspension = { [weak self] in self?.motion.clear() }
     capture.onBlank = { [weak self] in
+      self?.motion.clear()
       self?.gate.pause("共享画面不可见，已暂停")
       self?.reference = nil
       self?.timeline = nil
@@ -531,19 +534,26 @@ final class Control: NSObject, NSApplicationDelegate {
     let change =
       text.utf8.count > 32768
       ? SpokenTurn.Change.stop
-      : spoken.update(text, final: final, now: ProcessInfo.processInfo.systemUptime)
+      : spoken.update(
+        text, final: final, now: ProcessInfo.processInfo.systemUptime,
+        unclear: speech.unclear && ui.dictationMode != .proofread,
+        alternatives: ui.dictationMode == .proofread ? [] : speech.alternatives)
     switch change {
     case .caption:
       break
     case .start(let clause):
       begin(clause, replacing: token, partial: true)
-    case .retract, .stop:
-      let end = change == .stop
+    case .retract, .stop, .unclear:
+      let end = change != .retract
       guard let id = gate.retract(token, final: end) else { return }
       interrupted(id, end ? "已暂停" : "正在听", reset: end)
       if end {
         reference = nil
-        ui.note(text.isEmpty ? "没听清，请再说一遍" : "已暂停")
+        if change == .unclear || text.isEmpty {
+          ui.note("没听清，请重说或修改文字", repeatSpeech: true)
+        } else {
+          ui.note("已暂停")
+        }
       }
     case .complete:
       if ui.dictationMode == .proofread {
@@ -639,6 +649,7 @@ final class Control: NSObject, NSApplicationDelegate {
   }
 
   private func dropView() {
+    motion.clear()
     viewID = ""
     snapshot = nil
     windowView = nil

@@ -23,7 +23,8 @@
                 var result: Object = ["text": text, "id": id, "final": final]
                 if final, let speech {
                     result["alternatives"] = speech.alternatives.map(\.info)
-                    result["stop"] = SpokenTurn().isStop(text)
+                    result["stop"] = SpokenTurn().isStop(text, alternatives: speech.alternatives)
+                    result["unclear"] = speech.unclear
                 }
                 send(result)
             }

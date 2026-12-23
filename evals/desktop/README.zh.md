@@ -1,6 +1,8 @@
 # Jeeves 桌面对照实验
 
-[English](README.md) · [操作电脑](../../docs/desktop-control.zh.md) · [完整题组](results.zh.md) · [语音、后台和连续操作](responsiveness.zh.md)
+[English](README.md) · [操作电脑](../../docs/desktop-control.zh.md) · [完整题组](results.zh.md) · [语音、后台和连续操作](responsiveness.zh.md) · [与 MiniSkydive 的同模型对照](../studies/skydive-paired/README.zh.md)
+
+本页记录早期的 Jeeves 内部固定组和快慢组。与 MiniSkydive 的 13 项英文阶梯赛使用另一套入口、任务设置和额度。下表是内部实验当时的配置，当前单窗口快慢强度见[操作指南](../../docs/desktop-control.zh.md)。
 
 对照实验复用真实的桌面会话、Terra 连接、单一 `bash` 动作和回执处理。模型只看任务说明与获准的图文输入。两个实验组共用同一个测试二进制，分组开关仅在测试构建中启用。
 

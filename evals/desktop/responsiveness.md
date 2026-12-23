@@ -1,6 +1,6 @@
 # From end of speech to first input · 2026-12-22
 
-[简体中文](responsiveness.zh.md) · [User guide](../../docs/desktop-control.md) · [Reproduction](README.md) · [Earlier full suite](results.md)
+[简体中文](responsiveness.zh.md) · [User guide](../../docs/desktop-control.md) · [Reproduction](README.md) · [Earlier full suite](results.md) · [Same-model comparison with MiniSkydive](../studies/skydive-paired/README.md)
 
 **The Mac can work in a covered window while another app is in use. It can batch independent inputs in one view. Decisions that depend on each new frame still take seconds.** GPT-6.1 Terra passed 23 narrowly scoped Mac trials and neither of two public real-time Arena trials. Fewer short utterances were missed. Transcription errors can still change the meaning of an instruction.
 

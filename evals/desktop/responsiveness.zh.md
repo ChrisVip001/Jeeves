@@ -1,6 +1,6 @@
 # 从说完到开始操作 · 2026-12-22
 
-[English](responsiveness.md) · [操作指南](../../docs/desktop-control.zh.md) · [复测步骤](README.zh.md) · [上轮完整题组](results.zh.md)
+[English](responsiveness.md) · [操作指南](../../docs/desktop-control.zh.md) · [复测步骤](README.zh.md) · [上轮完整题组](results.zh.md) · [与 MiniSkydive 的同模型对照](../studies/skydive-paired/README.zh.md)
 
 **能边用其他应用边处理指定窗口，同一画面里的连续输入也加快了。每一步都要看新画面再判断的任务仍有秒级等待。** 这轮用 GPT-6.1 Terra 执行了 23 次限定范围的 Mac 任务，全部通过。公开 Arena 的两场实时测试都没通过。合成语音的漏听减少了，错字仍可能改变指令含义。
 

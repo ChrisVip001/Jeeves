@@ -4,6 +4,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 
 mod evaluation;
+mod matched;
 
 fn panel(dir: &Path, script: &str) -> Bridge {
     let path = dir.join("panel");
@@ -317,6 +318,20 @@ fn desktop_is_one_bash_capability_with_no_shell_and_a_read_only_mode() {
         }
         .action();
         assert_eq!(action.name, "bash");
+        let wait =
+            json!({"op":"wait","view":"v","duration_ms":800,"note":"Watching for the change"});
+        assert!(valid(&json!({"desktop":wait}), control));
+        for (key, value) in [
+            ("note", json!(" \n")),
+            ("note", json!("x".repeat(181))),
+            ("op", json!("observe")),
+            ("duration_ms", json!(2501)),
+            ("duration_ms", json!(-4)),
+        ] {
+            let mut bad = wait.clone();
+            bad[key] = value;
+            assert!(!valid(&json!({"desktop":bad}), control));
+        }
         assert_eq!(
             action.parameters["properties"].as_object().unwrap().len(),
             1
@@ -562,36 +577,51 @@ async fn a_sequence_keeps_its_confirmed_prefix_but_never_replays_an_unknown_suff
 }
 
 #[tokio::test]
-async fn a_write_consumes_its_view_even_with_batched_calls() {
-    let tmp = tempfile::tempdir().unwrap();
-    let script = r#"read -r action
+async fn both_writes_and_waits_consume_their_view_even_with_batched_calls() {
+    for (op, status, writes) in [
+        (
+            json!({"op":"type","view":"v1","text":"draft"}),
+            "applied",
+            1,
+        ),
+        (
+            json!({"op":"wait","view":"v1","note":"Waiting for preview"}),
+            "observed",
+            0,
+        ),
+        (json!({"op":"observe","view":"v1"}), "observed", 0),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let script = r#"read -r action
 echo '{"kind":"result","id":1,"version":1,"status":"applied"}'"#;
-    let mut link = panel(tmp.path(), script);
-    link.version = 1;
-    link.view = "v1".into();
-    let bridge = AsyncMutex::new(link);
-    let ledger = Store::open(tmp.path().join("receipt.json")).unwrap();
-    let mut env = Desktop {
-        bridge: &bridge,
-        version: 1,
-        access: action::Access {
-            control: true,
-            background: false,
-        },
-        ledger: &ledger,
-    };
-    let calls = ["first", "second"].map(|id| Call {
-        id: id.into(),
-        name: "bash".into(),
-        arguments: json!({"desktop":{"op":"type","view":"v1","text":"draft"}}),
-    });
-    let Dispatch::Complete(items) = env.dispatch(&calls).await else {
-        panic!("lost receipt")
-    };
-    assert_eq!(items.len(), 2);
-    assert!(items[0].output.contains("applied"));
-    assert!(items[1].output.contains("Not executed"));
-    assert_eq!(ledger.read().unwrap().number, 1);
+        let mut link = panel(tmp.path(), &script.replace("applied", status));
+        link.version = 1;
+        link.view = "v1".into();
+        let bridge = AsyncMutex::new(link);
+        let ledger = Store::open(tmp.path().join("receipt.json")).unwrap();
+        let mut env = Desktop {
+            bridge: &bridge,
+            version: 1,
+            access: action::Access {
+                control: true,
+                background: false,
+            },
+            ledger: &ledger,
+        };
+        let mut calls = ["first", "second"].map(|id| Call {
+            id: id.into(),
+            name: "bash".into(),
+            arguments: json!({"desktop":{"op":"type","view":"v1","text":"draft"}}),
+        });
+        calls[0].arguments = json!({"desktop":op});
+        let Dispatch::Complete(items) = env.dispatch(&calls).await else {
+            panic!("lost receipt")
+        };
+        assert_eq!(items.len(), 2);
+        assert!(items[0].output.contains(status));
+        assert!(items[1].output.contains("Not executed"));
+        assert_eq!(ledger.read().unwrap().number, writes);
+    }
 }
 
 #[tokio::test]
@@ -1121,6 +1151,10 @@ struct Allowance {
 
 impl Allowance {
     fn approved() -> Self {
+        Self::for_model(TERRA, 300)
+    }
+
+    fn for_model(model: &str, maximum: u64) -> Self {
         let setting = |key: &str, default: u64| {
             std::env::var(key)
                 .map(|s| s.parse::<u64>().expect("Invalid test ceiling"))
@@ -1130,10 +1164,10 @@ impl Allowance {
             .expect("Provide a shared approved test ledger");
         let total = setting("JEEVES_LIVE_DESKTOP_LIMIT", 6);
         let trial = setting("JEEVES_LIVE_DESKTOP_TRIAL", total.min(6));
-        assert!((1..=300).contains(&total) && (1..=total).contains(&trial));
+        assert!((1..=maximum).contains(&total) && (1..=total).contains(&trial));
         assert_eq!(
             std::env::var("JEEVES_LIVE_DESKTOP_MODEL").as_deref(),
-            Ok(TERRA)
+            Ok(model)
         );
         Self {
             ledger: Store::open(path).unwrap(),
@@ -1269,14 +1303,21 @@ async fn native_smoke(live: bool, mode: &'static str) {
                 assert_eq!(req["tools"].as_array().unwrap().len(), 1);
                 assert_eq!(req["tools"][0]["name"], "bash");
                 let wire = req.to_string();
-                let frames = wire.matches("data:image/jpeg").count();
+                let current = req["input"].as_array().unwrap().last().unwrap().to_string();
+                let frames = current.matches("data:image/jpeg").count();
+                let views = wire.matches("Current desktop view ").count();
+                assert!((1..=5).contains(&views));
+                assert!(current.contains(&format!("Current desktop view v{}.", 1 + step * 2)));
+                assert!(wire.matches("data:image/jpeg").count() <= views * 10);
                 if spoken {
                     assert!(wire.contains("周五"));
                     assert_eq!(wire.contains("周六"), step > 0);
                     assert_eq!(wire.contains("Full utterance"), step > 0);
                     if mode == "stream" && step < 2 {
+                        // Each speech revision starts a fresh visual prefix.
+                        assert_eq!(views, 1);
                         assert!(
-                            wire.contains(if step == 0 {
+                            current.contains(if step == 0 {
                                 "speech_onset_reference_only"
                             } else {
                                 "spoken_word_reference_only"
@@ -1286,13 +1327,18 @@ async fn native_smoke(live: bool, mode: &'static str) {
                     }
                     if frames == 2 {
                         assert!(
-                            wire.contains("speech_onset_reference_only")
-                                || wire.contains("spoken_word_reference_only")
+                            current.contains("speech_onset_reference_only")
+                                || current.contains("spoken_word_reference_only")
                         );
                     }
                 }
                 assert!(
-                    frames == 1 || ((spoken || mode == "voice-entry") && step < 2 && frames == 2)
+                    frames == 1
+                        || ((spoken || mode == "voice-entry") && step < 2 && frames == 2)
+                        || (frames == 0
+                            && views >= 2
+                            && current.contains("Unchanged pixels")
+                            && wire.contains("data:image/jpeg"))
                 );
                 let receipts: Vec<_> = req["input"]
                     .as_array()
@@ -1309,22 +1355,30 @@ async fn native_smoke(live: bool, mode: &'static str) {
                     );
                 } else if mode == "background-immediate" {
                     let tool = req["tools"][0].to_string();
-                    assert!(wire.contains("window_controls"));
+                    assert!(current.contains("window_controls"));
                     assert!(!tool.contains("\"activate\"") && !tool.contains("\"key\""));
                 } else if !spoken {
-                    assert_eq!(wire.contains("window_view"), step == 1 || step == 4);
+                    assert_eq!(current.contains("window_view"), step == 1 || step == 4);
                 }
                 let navigation = !spoken
                     && step == 2
                     && receipts[1].contains("New target frame, local pixels changed.");
                 assert_eq!(
                     req["reasoning"]["effort"],
-                    if step == 0 && mode == "voice-entry" {
-                        "none"
-                    } else if step == 0 || navigation {
+                    if current.contains("thumbnail_reference_only")
+                        || current.contains("\\\"reference_only\\\"")
+                    {
+                        if step == 0 || navigation {
+                            "low"
+                        } else {
+                            "medium"
+                        }
+                    } else if spoken && step == 0 {
                         "low"
+                    } else if step == 0 || navigation {
+                        "none"
                     } else {
-                        "medium"
+                        "low"
                     }
                 );
                 assert!(

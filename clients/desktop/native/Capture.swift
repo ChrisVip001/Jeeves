@@ -275,6 +275,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
   private var failed = false
   var onFailure: (() -> Void)?
   var onBlank: (() -> Void)?
+  var onSuspension: (() -> Void)?
   var revision: UInt64 = 0
 
   // macOS can deny a repeated request without showing another prompt.
@@ -418,7 +419,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         if let id = self.sources[key] {
           self.latest[id] = nil
           self.suspended = status == .suspended && self.binding?.valid == true
-          if !self.suspended { self.onBlank?() }
+          if self.suspended { self.onSuspension?() } else { self.onBlank?() }
         }
       }
       return
@@ -456,8 +457,19 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     // scene() and the field's AX identity, geometry and value are rechecked.
     if reuseReadback, let stamp = latest[0]?.requested, HostTime.now - stamp <= 0.15 { return }
     latest[0] = nil
-    guard let binding, binding.valid, let window = selectedWindow, window.windowID == binding.id,
-      CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() else { return }
+    guard var frame = await windowStill() else { return }
+    sequences[0, default: 0] &+= 1
+    frame.sequence = sequences[0]!
+    latest[0] = frame
+    revision &+= 1
+  }
+
+  // The passive sampler uses the same single-window filter, but must never
+  // advance an action's readback sequence or replace its latest frame.
+  @MainActor func windowStill() async -> Frame? {
+    guard #available(macOS 14, *), suspended, !failed,
+      let binding, binding.valid, let window = selectedWindow, window.windowID == binding.id,
+      CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() else { return nil }
     let filter = SCContentFilter(desktopIndependentWindow: window)
     let requested = HostTime.now
     let image: CGImage?
@@ -483,15 +495,13 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
       cfg.height = Int(window.frame.height * scale)
       image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
     }
-    guard let image, suspended, !failed,
-      selectedWindow === window, binding.valid, CGPreflightScreenCaptureAccess()
-    else { return }
+    guard let image, suspended, !failed, !Task.isCancelled,
+      selectedWindow === window, binding.valid, CGPreflightScreenCaptureAccess(), AXIsProcessTrusted()
+    else { return nil }
     let received = HostTime.now
-    sequences[0, default: 0] &+= 1
     let frame = Frame(display: 0, rect: binding.bounds, image: image, time: 0,
-      received: received, sequence: sequences[0]!, requested: requested)
-    latest[0] = max(image.width, image.height) > 1728 ? frame.preview(longest: 1728) : frame
-    revision &+= 1
+      received: received, requested: requested)
+    return max(image.width, image.height) > 1728 ? frame.preview(longest: 1728) : frame
   }
 
   func invalidate() {

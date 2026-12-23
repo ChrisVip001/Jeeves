@@ -2,7 +2,7 @@
 //! cancellation and receipt ledger for both arms of a public benchmark.
 use super::*;
 
-fn quoted(path: &Path) -> String {
+pub(super) fn quoted(path: &Path) -> String {
     assert!(path.is_absolute());
     format!("'{}'", path.to_str().unwrap().replace('\'', "'\\''"))
 }

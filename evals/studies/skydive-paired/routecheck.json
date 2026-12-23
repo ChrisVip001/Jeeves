@@ -1,0 +1,530 @@
+{
+  "complete": false,
+  "build": {
+    "rust": "ecaeae33a01a0f388dfa85dc6611cd61024d86aef06b150d2ffc9a22998511e2",
+    "adapter": "ee92fcdafeb3ed6be453666e805919def775943f2a8ea3708597927c6b2886d4",
+    "mini": "69f2cb8b47240fe2be55848faeaa7e8e44194288a2db655a4222a8e568f4fe51",
+    "config": "41e24ce6ffc405de94f2980ca328d6640ac5e7ed966f94b5b2f920ce0cac5cb4",
+    "arena": "615e9e0400915e1dea1b2c3f4ad1e4fddece8e615148918d649e27ac6a4c80ba",
+    "voice": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+    "vocab": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+  },
+  "pairs": [
+    {
+      "game": "penguin",
+      "mini": 255,
+      "jeeves": 261,
+      "same_transport": true,
+      "both_active": false,
+      "difference": 6
+    }
+  ],
+  "by_arm": {
+    "mini": {
+      "count": 1,
+      "score": 255,
+      "stopped": {
+        "ceiling": 1
+      },
+      "start_input_ms": 3606,
+      "ms": 3045,
+      "p90_ms": 4191,
+      "first_decision_ms": 3908,
+      "later_decision_ms": 3000.5,
+      "first_output_tokens": 10,
+      "input_gap_ms": 3983.0,
+      "p90_gap_ms": 11386,
+      "within_second": 0,
+      "gaps": 24,
+      "ending_at_limit": 1,
+      "via": {
+        "WebSocket": 41
+      },
+      "levels_passed": 1,
+      "levels": 5,
+      "attempts": 42,
+      "handshakes": 1,
+      "bytes": 109595692,
+      "unfinished": 0,
+      "decisions": 41,
+      "fast": 39,
+      "slow": 2,
+      "tools": null,
+      "controls": 25,
+      "rejected": 0,
+      "unsettled": 0,
+      "input": 1915560,
+      "cached": 1826315,
+      "output": 1042,
+      "reasoning": 0,
+      "reported": 41,
+      "uncached": 89245
+    },
+    "jeeves": {
+      "count": 1,
+      "score": 261,
+      "stopped": {
+        "finish": 1
+      },
+      "start_input_ms": 4161,
+      "ms": 2723.5,
+      "p90_ms": 3183,
+      "first_decision_ms": 4089,
+      "later_decision_ms": 2713,
+      "first_output_tokens": 34,
+      "input_gap_ms": 8805.0,
+      "p90_gap_ms": 16399,
+      "within_second": 2,
+      "gaps": 20,
+      "ending_at_limit": 0,
+      "via": {
+        "WebSocket": 30
+      },
+      "levels_passed": 1,
+      "levels": 5,
+      "attempts": 31,
+      "handshakes": 1,
+      "bytes": 11105621,
+      "unfinished": 0,
+      "decisions": 30,
+      "fast": 5,
+      "slow": 25,
+      "tools": 30,
+      "controls": 21,
+      "rejected": 0,
+      "unsettled": 0,
+      "input": 173612,
+      "cached": 78337,
+      "output": 1986,
+      "reasoning": 0,
+      "reported": 30,
+      "uncached": 95275
+    }
+  },
+  "overall": {
+    "games": [
+      "penguin"
+    ],
+    "mini": 255,
+    "jeeves": 261,
+    "difference": 6,
+    "wins": 1,
+    "ties": 0,
+    "losses": 0
+  },
+  "groups": {
+    "A": {
+      "games": [
+        "penguin"
+      ],
+      "mini": 255,
+      "jeeves": 261,
+      "difference": 6,
+      "wins": 1,
+      "ties": 0,
+      "losses": 0
+    },
+    "B": null,
+    "C": null,
+    "D": null,
+    "E": null
+  },
+  "difference_omitting_one": {},
+  "sensitivity": {
+    "same_transport": {
+      "games": [
+        "penguin"
+      ],
+      "mini": 255,
+      "jeeves": 261,
+      "difference": 6,
+      "wins": 1,
+      "ties": 0,
+      "losses": 0
+    },
+    "both_active": null
+  },
+  "runs": [
+    {
+      "prompt_sha": "83938a529f80a71090341dd9a55dd4422b202f314ea54710065f606da6a70db2",
+      "model": "gpt-6.1-terra",
+      "interval_ms": 85,
+      "resolution": [
+        1280,
+        800
+      ],
+      "chromium": "158.0.8127.18",
+      "language": "en",
+      "asr": "local:sensevoice-int8",
+      "vad": "silero",
+      "seeds": [
+        "live-01",
+        "live-01",
+        "live-01",
+        "live-01",
+        "live-01"
+      ],
+      "version": "0.5",
+      "game": "penguin",
+      "arm": "mini",
+      "score": 255,
+      "rounds": [
+        858,
+        146,
+        144,
+        102,
+        25
+      ],
+      "passed": 1,
+      "flags": [],
+      "task_sha256": "cba604b9388afe3767e67d694d9881b109f566bfba19dceccc286e2f444a6849",
+      "outcomes": [
+        {
+          "Result": "Home safe",
+          "Time": "22.9s",
+          "Ink used": "80%",
+          "Splashes": 0,
+          "Fish": "7/9"
+        },
+        {
+          "Result": "Too many falls",
+          "Time": "37.4s",
+          "Ink used": "89%",
+          "Splashes": 4,
+          "Fish": "3/9"
+        },
+        {
+          "Result": "Too many falls",
+          "Time": "41.4s",
+          "Ink used": "64%",
+          "Splashes": 4,
+          "Fish": "5/12",
+          "Icicle hits": 0
+        },
+        {
+          "Result": "Too many falls",
+          "Time": "24.6s",
+          "Ink used": "44%",
+          "Splashes": 3,
+          "Fish": "2/12",
+          "Icicle hits": 0
+        },
+        {
+          "Result": "Too many falls",
+          "Time": "18.2s",
+          "Ink used": "0%",
+          "Splashes": 3,
+          "Fish": "0/15",
+          "Icicle hits": 0
+        }
+      ],
+      "official_sha256": "457c084b3a492abe4bf7c27f9157c1c91189928d828e233a4fb3d929ecf18f73",
+      "first_wire": 1437,
+      "last_wire": 1478,
+      "limit": 42,
+      "attempts": 42,
+      "handshakes": 1,
+      "bytes": 109595692,
+      "decisions": 41,
+      "unfinished": 0,
+      "fast": 39,
+      "slow": 2,
+      "tools": null,
+      "controls": 25,
+      "rejected": 0,
+      "unsettled": 0,
+      "verbs": {
+        "click": 1,
+        "stroke": 10,
+        "drag": 13,
+        "press": 1
+      },
+      "start_input_ms": 3606,
+      "start_ms": 3784,
+      "last_input_ms": 147003,
+      "elapsed_ms": 173809,
+      "frames": 2012,
+      "max_gap_ms": 185,
+      "audio_blocks": 1992,
+      "voice_blocks": 50,
+      "transcripts": 0,
+      "terminal": "ceiling",
+      "controller_end_ms": 147552,
+      "ms": [
+        3908,
+        2142,
+        2466,
+        2198,
+        2037,
+        2129,
+        2448,
+        2258,
+        1925,
+        2779,
+        2178,
+        2645,
+        2881,
+        3708,
+        3048,
+        4828,
+        2466,
+        2806,
+        2467,
+        2717,
+        3439,
+        2574,
+        2837,
+        3837,
+        2603,
+        3395,
+        3045,
+        2956,
+        3863,
+        3231,
+        4950,
+        3971,
+        4120,
+        3977,
+        3451,
+        3372,
+        3540,
+        4191,
+        3657,
+        6605,
+        4197
+      ],
+      "input_times_ms": [
+        3606,
+        6355,
+        9280,
+        19130,
+        21845,
+        24195,
+        39619,
+        43059,
+        50919,
+        54254,
+        57266,
+        60450,
+        64456,
+        67575,
+        70682,
+        81679,
+        92198,
+        95857,
+        105446,
+        110068,
+        114592,
+        118552,
+        130867,
+        142253,
+        147003
+      ],
+      "first_output_tokens": 10,
+      "via": {
+        "WebSocket": 41
+      },
+      "reported": 41,
+      "input": 1915560,
+      "cached": 1826315,
+      "output": 1042,
+      "reasoning": 0
+    },
+    {
+      "prompt_sha": "83938a529f80a71090341dd9a55dd4422b202f314ea54710065f606da6a70db2",
+      "model": "gpt-6.1-terra",
+      "interval_ms": 85,
+      "resolution": [
+        1280,
+        800
+      ],
+      "chromium": "158.0.8127.18",
+      "language": "en",
+      "asr": "local:sensevoice-int8",
+      "vad": "silero",
+      "seeds": [
+        "live-01",
+        "live-01",
+        "live-01",
+        "live-01",
+        "live-01"
+      ],
+      "version": "0.5",
+      "game": "penguin",
+      "arm": "jeeves",
+      "score": 261,
+      "rounds": [
+        721,
+        254,
+        121,
+        119,
+        90
+      ],
+      "passed": 1,
+      "flags": [],
+      "task_sha256": "cba604b9388afe3767e67d694d9881b109f566bfba19dceccc286e2f444a6849",
+      "outcomes": [
+        {
+          "Result": "Home safe",
+          "Time": "39.1s",
+          "Ink used": "82%",
+          "Splashes": 2,
+          "Fish": "8/9"
+        },
+        {
+          "Result": "Too many falls",
+          "Time": "42.5s",
+          "Ink used": "83%",
+          "Splashes": 4,
+          "Fish": "7/9"
+        },
+        {
+          "Result": "Too many falls",
+          "Time": "35.5s",
+          "Ink used": "57%",
+          "Splashes": 4,
+          "Fish": "3/12",
+          "Icicle hits": 0
+        },
+        {
+          "Result": "Too many falls",
+          "Time": "28.2s",
+          "Ink used": "40%",
+          "Splashes": 3,
+          "Fish": "3/12",
+          "Icicle hits": 1
+        },
+        {
+          "Result": "Too many falls",
+          "Time": "31.0s",
+          "Ink used": "50%",
+          "Splashes": 3,
+          "Fish": "3/15",
+          "Icicle hits": 3
+        }
+      ],
+      "official_sha256": "ef2886ae56cb05ddb4588dec962d976a660fc427ca7e76da76ea4023506f05f7",
+      "first_wire": 1406,
+      "last_wire": 1436,
+      "limit": 42,
+      "attempts": 31,
+      "handshakes": 1,
+      "bytes": 11105621,
+      "decisions": 30,
+      "unfinished": 0,
+      "fast": 5,
+      "slow": 25,
+      "tools": 30,
+      "controls": 21,
+      "rejected": 0,
+      "unsettled": 0,
+      "verbs": {
+        "click": 1,
+        "stroke": 20
+      },
+      "start_input_ms": 4161,
+      "start_ms": 4384,
+      "last_input_ms": 204086,
+      "elapsed_ms": 206171,
+      "frames": 2390,
+      "max_gap_ms": 249,
+      "audio_blocks": 2364,
+      "voice_blocks": 70,
+      "transcripts": 0,
+      "terminal": "finish",
+      "controller_end_ms": null,
+      "ms": [
+        4089,
+        3024,
+        3183,
+        1859,
+        1891,
+        2699,
+        2473,
+        2184,
+        2542,
+        2143,
+        1696,
+        3168,
+        2312,
+        3734,
+        2756,
+        2420,
+        2177,
+        2886,
+        2996,
+        3004,
+        2317,
+        2354,
+        2734,
+        2807,
+        2803,
+        2322,
+        2906,
+        3329,
+        2926,
+        2713
+      ],
+      "input_times_ms": [
+        4161,
+        11283,
+        11574,
+        20492,
+        24408,
+        36055,
+        55451,
+        55686,
+        69865,
+        78550,
+        86752,
+        103092,
+        111989,
+        120834,
+        145140,
+        153816,
+        161317,
+        177716,
+        186817,
+        195582,
+        204086
+      ],
+      "first_output_tokens": 34,
+      "via": {
+        "WebSocket": 30
+      },
+      "reported": 30,
+      "input": 173612,
+      "cached": 78337,
+      "output": 1986,
+      "reasoning": 0
+    }
+  ],
+  "followup": {
+    "primary_binary": "ecaeae33a01a0f388dfa85dc6611cd61024d86aef06b150d2ffc9a22998511e2",
+    "primary_last_attempt": 1281,
+    "original_pairs": [
+      {
+        "game": "penguin",
+        "mini": 242,
+        "jeeves": 391,
+        "same_transport": false,
+        "both_active": false,
+        "difference": 149
+      }
+    ]
+  },
+  "budget": {
+    "total": 1478,
+    "ceiling": 1500,
+    "phases": {
+      "complete": 1181,
+      "followup": 124,
+      "ladder": 2,
+      "main": 46,
+      "probes": 12,
+      "routecheck": 73,
+      "w1": 20,
+      "w2": 20
+    }
+  }
+}

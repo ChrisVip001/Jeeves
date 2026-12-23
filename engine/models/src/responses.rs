@@ -489,6 +489,19 @@ impl Lane {
         loop {
             let e = event(&mut self.socket).await?;
             match id(&e["type"])? {
+                "response.output_text.delta" => {
+                    if let Some(response) = e.get("response_id")
+                        && Some(id(response)?) != self.active.as_deref()
+                    {
+                        return Err(Error::InvalidResponse);
+                    }
+                    if let Some(observer) = &client.observer
+                        && let Some(text) = e["delta"].as_str().filter(|s| !s.is_empty())
+                        && let Ok(mut emit) = observer.lock()
+                    {
+                        emit(super::Delta::Text(text.to_owned()));
+                    }
+                }
                 "response.completed" | "response.incomplete" => {
                     let response = &e["response"];
                     if Some(id(&response["id"])?) != self.active.as_deref() {

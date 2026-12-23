@@ -326,6 +326,46 @@ private func checkSampling(_ scene: Scene) {
       time: 9 + Double(seq) / 10, sequence: seq)
     return Scene(frames: [source], pointer: CGPoint(x: -20, y: 20))
   }
+  // Only real, monotonic samples from a single granted window can be kept.
+  func window(_ gray: CGFloat, _ seq: UInt64) -> Frame {
+    let base = slide(gray, seq).frames[0]
+    return Frame(display: 0, rect: base.rect, image: base.image, time: base.time, sequence: seq)
+  }
+  var changes = WindowChanges()
+  changes.append(slide(1, 1).frames[0])
+  changes.append(window(0, 2))
+  changes.append(window(0, 3))
+  changes.append(window(1, 4))
+  changes.append(window(0.5, 3))
+  var stillOnly = window(0, 5)
+  stillOnly.requested = 9.5
+  changes.append(stillOnly)
+  let previews = changes.earlier(than: window(0, 6), now: 9.7)
+  precondition(previews.map(\.sequence) == [2, 4])
+  precondition(changes.earlier(than: stillOnly, now: 9.7).isEmpty)
+  precondition(changes.earlier(than: window(0, 6), now: 19).isEmpty)
+  let clip = WindowClip(scope: "one", now: 9.7, changes: previews)
+  precondition((clip.packet(maxBytes: 10)["frames"] as? [Object])?.isEmpty == true)
+  let packet = clip.packet(maxBytes: 100_000)
+  precondition((packet["frames"] as? [Object])?.count == 2)
+  for i: UInt64 in 6...66 { changes.append(window(i.isMultiple(of: 2) ? 0 : 1, i)) }
+  precondition(changes.earlier(than: window(1, 67), now: 16).count == 48)
+  func thumbnail(_ gray: CGFloat, _ stamp: TimeInterval) -> Frame {
+    let base = window(gray, 1)
+    return Frame(display: 0, rect: base.rect, image: base.image, time: 0,
+      received: stamp + 0.1, requested: stamp)
+  }
+  changes.append(thumbnail(0, 17))
+  precondition(!changes.changed)
+  changes.append(thumbnail(1, 17.4))
+  precondition(changes.changed)
+  precondition(changes.earlier(than: window(0, 90), now: 18).isEmpty)
+  let old = changes.earlier(than: thumbnail(1, 17.45), now: 18)
+  precondition(old.count == 1 && old[0].time == 0 && old[0].received == 17.1)
+  changes.append(thumbnail(1, 17.4), at: 27)
+  precondition(!changes.changed)
+  precondition(changes.earlier(than: thumbnail(1, 18), now: 18).isEmpty)
+  print("PASS scoped motion, ordering, duplicate suppression, expiry and limits")
   var lead = PointerHistory()
   lead.record(slide(0, 1), at: 9.2)
   let still = slide(1, 2)
@@ -379,6 +419,33 @@ private func checkSampling(_ scene: Scene) {
 }
 
 private func checkSpokenInput() {
+  var quality = RecognitionQuality()
+  quality.record("按", confidence: nil)
+  quality.record("。", confidence: 0.1)
+  quality.record("这里", confidence: 0.9)
+  quality.record("名字", confidence: 0.4)
+  precondition(!quality.unclear)
+  for _ in 0..<8 { quality.record("词", confidence: 0.9) }
+  quality.record("拿", confidence: 0.2)
+  precondition(!quality.unclear)
+  quality.record("到", confidence: 0.8)
+  quality.record("交", confidence: 0.3)
+  precondition(quality.unclear)
+  var uncertain = SpokenTurn()
+  _ = uncertain.update("选中标题", final: false, now: 0)
+  precondition(uncertain.update("选中标题然后继续", final: false, now: 0.3) == .start("选中标题"))
+  precondition(uncertain.update("选中标题然后提交", final: false, now: 0.6, unclear: true) == .retract)
+  precondition(uncertain.update("选中标题然后提交", final: true, now: 1, unclear: true) == .unclear)
+  precondition(uncertain.update("先别动", final: true, now: 1.1, unclear: true) == .stop)
+  let takeover = RecognitionChoice("接", offset: 2, options: ["接管"])!
+  precondition(uncertain.isStop("我来接。", alternatives: [takeover]))
+  precondition(!uncertain.isStop("我来接电话", alternatives: [takeover]))
+  precondition(!uncertain.isStop("我来写", alternatives: [takeover]))
+  let wrongOffset = RecognitionChoice("接", offset: .max, options: ["接管"])!
+  precondition(!uncertain.isStop("我来接", alternatives: [wrongOffset]))
+  let send = RecognitionChoice("看", offset: 0, options: ["发"])!
+  precondition(uncertain.update("看", final: true, now: 1.2, unclear: true,
+                              alternatives: [send]) == .unclear)
   var turn = SpokenTurn()
   func expect(_ text: String, _ seconds: Double, _ change: SpokenTurn.Change, final: Bool = false) {
     precondition(

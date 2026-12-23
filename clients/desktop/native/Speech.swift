@@ -36,6 +36,7 @@ final class Speech {
     var began: ((Int) -> Void)?
     private(set) var wordTimes: [WordTime] = []
     private(set) var alternatives: [RecognitionChoice] = []
+    private(set) var unclear = false
     private(set) var deviceName = ""
     var transcript: ((String, Int, Bool) -> Void)?
     var unavailable: ((String) -> Void)?
@@ -239,7 +240,7 @@ final class Speech {
 
     @MainActor private func accept(
         _ text: String, _ token: Int, _ final: Bool, _ times: [WordTime],
-        _ choices: [RecognitionChoice] = []
+        _ choices: [RecognitionChoice] = [], unclear: Bool = false
     ) {
         guard active, token == current else { return }
         if final {
@@ -249,7 +250,9 @@ final class Speech {
         }
         wordTimes = times
         alternatives = Array(choices.suffix(12))
+        self.unclear = unclear
         transcript?(text, token, final)
+        self.unclear = false
         wordTimes = []
         alternatives = []
     }
@@ -262,7 +265,7 @@ final class Speech {
             transcriber = SpeechTranscriber(
                 locale: locale, transcriptionOptions: [],
                 reportingOptions: [.volatileResults, .fastResults, .alternativeTranscriptions],
-                attributeOptions: [.audioTimeRange])
+                attributeOptions: [.audioTimeRange, .transcriptionConfidence])
             analyzer = SpeechAnalyzer(modules: [transcriber])
         }
     }
@@ -295,13 +298,18 @@ final class Speech {
             var committed = ""
             var times: [WordTime] = []
             var choices: [RecognitionChoice] = []
+            var quality = RecognitionQuality()
             var shownThrough = 0.0
             for try await result in transcriber.results {
                 let chunk = String(result.text.characters)
                 var next = times
                 var offset = committed.utf16.count
                 for run in result.text.runs {
-                    let length = String(result.text[run.range].characters).utf16.count
+                    let piece = String(result.text[run.range].characters)
+                    let length = piece.utf16.count
+                    if result.isFinal {
+                        quality.record(piece, confidence: run.transcriptionConfidence)
+                    }
                     if let range = run.audioTimeRange,
                         let mark = WordTime(
                             NSRange(location: offset, length: length), origin: origin,
@@ -317,7 +325,7 @@ final class Speech {
                 // report an older audio prefix as a new spoken correction.
                 let end = result.range.end.seconds
                 if !result.isFinal || end >= shownThrough {
-                    await self.accept(committed + chunk, token, false, next)
+                    await self.accept(committed + chunk, token, false, next, unclear: quality.unclear)
                     if end.isFinite { shownThrough = max(shownThrough, end) }
                 }
                 if result.isFinal {
@@ -331,7 +339,7 @@ final class Speech {
                     times = next
                 }
             }
-            return (committed, times, choices)
+            return (committed, times, choices, quality.unclear)
         }
         do {
             let samples = audio.map { input -> AnalyzerInput in
@@ -357,8 +365,8 @@ final class Speech {
             }
             _ = try await analyzer.analyzeSequence(samples)
             try await analyzer.finalizeAndFinishThroughEndOfInput()
-            let (text, times, choices) = try await captions.value
-            if !Task.isCancelled { await self.accept(text, token, true, times, choices) }
+            let (text, times, choices, unclear) = try await captions.value
+            if !Task.isCancelled { await self.accept(text, token, true, times, choices, unclear: unclear) }
         } catch {
             captions.cancel()
             await analyzer.cancelAndFinishNow()

@@ -250,8 +250,11 @@ extension Control {
     #if DESKTOP_FIXTURE
       let t2 = HostTime.now
     #endif
-    let images = await Task.detached(priority: .userInitiated) { [frames] in
-      frames.compactMap { $0.jpeg() }
+    let clip = motion.clip(self, scene: scene, focus: current, token: token)
+    let (images, changes) = await Task.detached(priority: .userInitiated) { [frames] in
+      let images = frames.compactMap { $0.jpeg() }
+      let remaining = 11 * 1024 * 1024 - images.reduce(0, { $0 + $1.utf8.count })
+      return (images, clip?.packet(maxBytes: remaining))
     }.value
     #if DESKTOP_FIXTURE
       let t3 = HostTime.now
@@ -287,10 +290,14 @@ extension Control {
       firstSpokenAction?.view = HostTime.now
       firstSpokenAction?.decision = nil
     }
-    emit([
+    var reply: Object = [
       "kind": "result", "id": request["id"] ?? -1, "version": token,
       "view": id, "images": images, "info": info,
-    ])
+    ]
+    if let clip, let changes, clip.scope == motion.scope, current.sameWindow(latest) {
+      reply["motion"] = changes
+    }
+    emit(reply)
   }
 
   @MainActor func act(_ request: Object) async {
@@ -336,15 +343,40 @@ extension Control {
       let revision = capture.revision
       let token = version
       let target = pendingFrame
+      let until = HostTime.now + Double(min(2500, max(80, raw["duration_ms"] as? Int ?? 2000))) / 1000
+      if let note = raw["note"] as? String, !note.isEmpty {
+        ui.active("进度 · " + String(note.prefix(180)))
+      }
+      // Include changes since the model saw this view. A slow response can
+      // arrive after the event it meant to watch. Never use a preview as a
+      // post-input receipt or to authorize a new input.
+      let scope = motion.scope
+      let previous = scope == nil ? nil : scene.frames.first
       Task { @MainActor in
         var changed = false
-        for _ in 0..<40 {
-          guard self.gate.current(token), let scene = self.capture.scene() else { break }
-          changed = target.map { $0.newer(in: scene) != nil } ?? (self.capture.revision != revision)
-          if changed { break }
-          try? await Task.sleep(nanoseconds: 50_000_000)
+        var checked = previous?.time
+        while self.gate.current(token), let scene = self.capture.scene() {
+          if let target {
+            changed = target.newer(in: scene) != nil
+          } else if let previous {
+            guard self.motion.scope == scope, let sample = scene.frames.first,
+              scene.frames.count == 1, sample.display == 0, sample.rect == previous.rect
+            else { break }
+            if previous.requested != nil {
+              changed = self.motion.changed
+            } else if sample.time != checked {
+              changed = sample.materiallyDiffers(from: previous, minimum: 3)
+              checked = sample.time
+            }
+          } else {
+            changed = self.capture.revision != revision
+          }
+          let remaining = until - HostTime.now
+          if changed || remaining <= 0 { break }
+          try? await Task.sleep(for: .seconds(min(0.05, remaining)))
         }
-        self.result(request, .read(changed ? "New frame." : "No change observed."))
+        let evidence = previous?.requested == nil ? "New frame." : "New thumbnail. Reference only."
+        self.result(request, .read(changed ? evidence : "No change observed."))
       }
     default:
       guard pendingFrame == nil else {

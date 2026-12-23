@@ -1,6 +1,6 @@
 # Jeeves desktop evaluation · 2026-12-22
 
-[简体中文](results.zh.md) · [Reproduction](README.md) · [Desktop control](../../docs/desktop-control.md) · [Follow-up voice and background trials](responsiveness.md)
+[简体中文](results.zh.md) · [Reproduction](README.md) · [Desktop control](../../docs/desktop-control.md) · [Follow-up voice and background trials](responsiveness.md) · [Same-model comparison with MiniSkydive](../studies/skydive-paired/README.md)
 
 **The adaptive arm completed these Mac document tasks. Real-time games remain a limitation.** In Preview and TextEdit, the fixed arm delivered 20/21 tasks and the adaptive arm delivered 21/21. Both completed nine more trials in a calendar fixture. The adaptive arm reduced image transfer and tokens, with a 0.21 second increase in median task time. Neither arm passed any of the 12 public Arena games with a pass criterion.
 

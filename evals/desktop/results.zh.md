@@ -1,6 +1,6 @@
 # Jeeves 桌面实测 · 2026-12-22
 
-[English](results.md) · [复测方法](README.zh.md) · [在 Mac 上操作电脑](../../docs/desktop-control.zh.md) · [后续的语音和后台实测](responsiveness.zh.md)
+[English](results.md) · [复测方法](README.zh.md) · [在 Mac 上操作电脑](../../docs/desktop-control.zh.md) · [后续的语音和后台实测](responsiveness.zh.md) · [与 MiniSkydive 的同模型对照](../studies/skydive-paired/README.zh.md)
 
 **快慢组能完成这批 Mac 文档任务，实时游戏仍是短板。** 在真实的预览和文本编辑中，固定组完整交付 20/21，快慢组 21/21。另有 9 对隔离的测试日历任务，两组全部交付。快慢组减少了复核图和令牌用量，整题耗时中位数增加 0.21 秒。两组均未通过 Arena 的 12 个有通关判定的公开关卡。
 

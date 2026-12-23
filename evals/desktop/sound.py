@@ -13,11 +13,20 @@ MIX = """
 (() => {
   const original = AudioNode.prototype.connect;
   const seen = new WeakSet();
+  // Mix into one silent observer per output. A separate processor per
+  // short-lived sound keeps posting silence long after a voice has stopped.
+  const meters = new WeakMap();
   AudioNode.prototype.connect = function(dest, ...args) {
     const value = original.call(this, dest, ...args);
     if (dest !== this.context.destination || seen.has(this)) return value;
     seen.add(this);
-    const meter = this.context.createScriptProcessor(4096, 1, 1);
+    let meter = meters.get(dest);
+    if (meter) {
+      original.call(this, meter);
+      return value;
+    }
+    meter = this.context.createScriptProcessor(4096, 1, 1);
+    meters.set(dest, meter);
     original.call(this, meter);
     original.call(meter, dest);
     meter.onaudioprocess = event => {

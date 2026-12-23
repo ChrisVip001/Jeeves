@@ -81,7 +81,7 @@ struct PointerSample {
 }
 
 extension Frame {
-  func materiallyDiffers(from other: Frame) -> Bool {
+  func materiallyDiffers(from other: Frame, minimum: Int = 39) -> Bool {
     func luma(_ source: Frame) -> [UInt8]? {
       var bytes = [UInt8](repeating: 0, count: 24 * 16)
       let rendered = bytes.withUnsafeMutableBytes { buffer in
@@ -98,7 +98,7 @@ extension Frame {
       return rendered ? bytes : nil
     }
     guard let a = luma(self), let b = luma(other) else { return false }
-    return a.indices.filter { abs(Int(a[$0]) - Int(b[$0])) > 24 }.count >= 39
+    return a.indices.filter { abs(Int(a[$0]) - Int(b[$0])) > 24 }.count >= minimum
   }
 }
 

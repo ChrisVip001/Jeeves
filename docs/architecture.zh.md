@@ -89,7 +89,7 @@ DeepSeek Flash 的官方 Chat Completions 路径把工作约定及 Shell 权限�
 
 [Web 服务](../jeeves/src/service/mod.rs)在本机回环地址提供共用界面，检查 API 凭据和请求来源，签发限定范围的只读票据，支持重连时回放带编号的会话事件。[桌面外壳](../clients/desktop/main.js)通过 `jeevesd --background` 启动或复用服务，定期访问 `/api/ping` 检查状态。[隔离的预加载脚本](../clients/desktop/preload.js)负责原生目录选择和读取剪贴板图片等操作。
 
-[操作电脑](desktop-control.zh.md)在临时会话里复用当前 Responses 连接、`gpt-6.1-terra` 和同一内核。[工作台](../jeeves/src/workbench/desktop/)只提供一个参数限定为 `desktop` 的 `bash` 动作。完整语音指令在无需复核的首轮使用 `none`，打字、稳定分句和导航使用 `low`。编辑、成组操作、风险和改口在既有的下一轮用 `medium` 核对。[模型适配器](../engine/models/src/responses.rs)负责授权后的提前建连、WebSocket、生成中的改口和 HTTP 回退。普通请求只附当前观察。生成中的改口可以沿用上一版响应，只有通过校验的后继响应能产生动作。
+[操作电脑](desktop-control.zh.md)在临时会话里复用当前 Responses 连接、`gpt-6.1-terra` 和同一内核。[工作台](../jeeves/src/workbench/desktop/)只提供一个参数限定为 `desktop` 的 `bash` 动作。身份稳定、画面可用的单窗口使用 `none` 快速操作和 `low` 复核。其他范围使用 `low` 和 `medium`，其中无需复核的完整语音首轮可用 `none`。复核复用下一次判断。[模型适配器](../engine/models/src/responses.rs)负责授权后的提前建连、WebSocket、生成中的改口和 HTTP 回退。每次操作都要有当前视图。[单窗口采样](../clients/desktop/native/WindowMotion.swift)保留同一授权下的短时变化。[判断时的参考画面](../jeeves/src/workbench/desktop/motion.rs)只在一条指令内短时复用，不写入内核会话，旧编号不能投递操作。生成中的改口可以沿用上一版响应，只有通过校验的后继响应能产生动作。
 
 [本机管道](../environments/digital/src/desktop.rs)连接[Mac 面板](../clients/desktop/native/)。服务端只能打开或重新显示面板。会话、模型和共享范围由本机绑定。[听写](../clients/desktop/native/Speech.swift)在音频回调中撤销旧操作，按用户选择发送稳定分句、完整指令，或等用户校对后再提交。每个分句最多允许一次判断。[指针采样](../clients/desktop/native/SpeechTimeline.swift)按语音时间对齐参考画面。原始音频只在本机处理。
 

@@ -123,6 +123,7 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   private(set) var listening = false
   private(set) var wantsVoice = false
   private(set) var status = ""
+  private var repeatSpeech = false
   private(set) var deviceID: String?
   private(set) var transcript = ""
   var scope = Scope.all
@@ -542,7 +543,8 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     let verb = controlling ? "查看并操作" : "仅查看"
     let area = selection == nil ? scopeName : "所选显示器"
     let title = "允许 Jeeves \(verb)\(background ? "一个后台窗口" : area)" + (voice ? "并听写？" : "？")
-    let privacy = "画面和指令会发给 \(recipient)。"
+    let pictures = windowOnly ? "当前和近期窗口画面" : "画面"
+    let privacy = "\(pictures)和指令会发给 \(recipient)。"
     let mode = voice ? "中文听写在本机进行，原始音频不会上传。\n" : ""
     let pick = delayed ? "允许后 3 秒内切到目标窗口。" : ""
     let target: String
@@ -611,7 +613,7 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   private func updateIndicator() {
     guard let button = indicator?.button else { return }
     let note = showing == .answer ? "有回复" : busy ? "执行中" : "共享中"
-    button.title = listening ? "J · 听写" : "J · " + note
+    button.title = listening ? (repeatSpeech ? "J · 请重说" : "J · 听写") : "J · " + note
     button.toolTip = "Jeeves · \(window.title) · \(note) · 点按展开" + speechTiming
     button.setAccessibilityLabel("展开 Jeeves 控制条")
   }
@@ -637,9 +639,9 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     present(.status, text)
   }
 
-  func note(_ text: String) {
+  func note(_ text: String, repeatSpeech: Bool = false) {
     busy = false
-    present(.status, text)
+    present(.status, text, repeatSpeech: repeatSpeech)
   }
 
   func answer(_ text: String) {
@@ -753,7 +755,10 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
 
   func windowWillClose(_ notification: Notification) { exit?() }
 
-  private func present(_ next: Sheet, _ heading: String = "", _ message: String = "") {
+  private func present(
+    _ next: Sheet, _ heading: String = "", _ message: String = "", repeatSpeech: Bool = false
+  ) {
+    self.repeatSpeech = repeatSpeech
     showing = next
     if next == .status, let app = boundApp, !heading.isEmpty {
       status = "后台 · \(app.prefix(14)) · " + heading

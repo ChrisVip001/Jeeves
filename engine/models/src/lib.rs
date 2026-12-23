@@ -162,6 +162,17 @@ pub struct Client {
     output_limit: Option<u32>,
 }
 impl Client {
+    pub fn model_id(&self) -> &str {
+        &self.model
+    }
+
+    /// Provisional output for hosts using an interruptible Responses session.
+    /// A partial string is never a completed tool call.
+    pub fn with_delta_observer(mut self, observe: impl FnMut(Delta) + Send + 'static) -> Self {
+        self.observer = Some(Arc::new(Mutex::new(Box::new(observe))));
+        self
+    }
+
     pub fn new(provider: Provider, model: &str, token: &str) -> Result<Self, Error> {
         match provider {
             Provider::DeepSeek | Provider::Gpt => {

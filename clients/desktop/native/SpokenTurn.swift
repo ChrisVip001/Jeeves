@@ -1,5 +1,21 @@
 import Foundation
 
+// Only finalized lexical spans count. A punctuation mark, a provisional
+// revision or a single unusual name should not interrupt a clear sentence.
+struct RecognitionQuality {
+    private var position = 0
+    private var previous: Int?
+    private(set) var unclear = false
+
+    mutating func record(_ text: String, confidence: Double?) {
+        guard text.contains(where: { $0.isLetter || $0.isNumber }) else { return }
+        position += 1
+        guard let confidence, (0..<0.5).contains(confidence) else { return }
+        if let previous, position - previous < 8 { unclear = true }
+        previous = position
+    }
+}
+
 // Keep short, genuinely different word choices indexed into the transcript.
 // These are uncertain observations, never additional instructions.
 struct RecognitionChoice {
@@ -31,6 +47,7 @@ struct SpokenTurn {
         case start(String)
         case retract
         case stop
+        case unclear
         case complete
     }
 
@@ -80,20 +97,39 @@ struct SpokenTurn {
 
     mutating func received() { waiting = false }
 
-    func isStop(_ text: String) -> Bool {
+    func isStop(_ text: String, alternatives: [RecognitionChoice] = []) -> Bool {
         let words = Self.words(text)
         // A short ambiguous homophone should leave execution paused.
         // Don't match it within a longer request to listen to something.
         let shortNegative = words.count <= 5 && ["不要", "先别", "先不要"].contains(where: words.hasPrefix)
-        return words.isEmpty || shortNegative || words.hasSuffix("不对") || Self.stops.contains(where: words.hasSuffix)
+        if words.isEmpty || shortNegative || words.hasSuffix("不对")
+            || Self.stops.contains(where: words.hasSuffix)
             || ["听", "听一下", "先听一下", "听一听", "听下"].contains(words)
+        { return true }
+        // A local alternative may only revoke authority, never grant it.
+        // Require a single, aligned replacement matching an entire command.
+        guard words.count <= 6 else { return false }
+        return alternatives.contains { item in
+            let length = item.heard.utf16.count
+            guard item.offset <= text.utf16.count - length,
+                let range = Range(NSRange(location: item.offset, length: length), in: text),
+                text[range] == item.heard
+            else { return false }
+            let other = text.replacingCharacters(in: range, with: item.other)
+            return Self.stops.contains(Self.words(other))
+        }
     }
 
-    mutating func update(_ text: String, final: Bool, now: TimeInterval) -> Change {
+    mutating func update(
+        _ text: String, final: Bool, now: TimeInterval, unclear: Bool = false,
+        alternatives: [RecognitionChoice] = []
+    ) -> Change {
         let words = Self.words(text)
         if final {
-            return isStop(text) ? .stop : .complete
+            if isStop(text, alternatives: alternatives) { return .stop }
+            return unclear ? .unclear : .complete
         }
+        if unclear { return started ? .retract : .caption }
         // The recognizer may emit a burst of single-character extensions
         // within a few milliseconds. Count the burst as a single pass.
         if now - sampledAt >= 0.22 {

@@ -1,6 +1,8 @@
 # Desktop evaluation
 
-[简体中文](README.zh.md) · [Desktop control](../../docs/desktop-control.md) · [Full suite](results.md) · [Voice, background and continuous actions](responsiveness.md)
+[简体中文](README.zh.md) · [Desktop control](../../docs/desktop-control.md) · [Full suite](results.md) · [Voice, background and continuous actions](responsiveness.md) · [Same-model comparison with MiniSkydive](../studies/skydive-paired/README.md)
+
+This page describes the earlier fixed and adaptive Jeeves arms. The 13 English ladders against MiniSkydive use separate drivers, task settings and allowances. The table describes the internal experiment at the time. See the [desktop guide](../../docs/desktop-control.md) for the current single-window effort settings.
 
 Both arms run the real desktop session, one Terra connection, one `bash` action and the normal receipt loop. The same test binary runs both configurations. The comparison switches exist only in tests.
 

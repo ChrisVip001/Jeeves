@@ -178,6 +178,15 @@
             self.field.stringValue = "周一 08:45"
             self.field.selectText(nil)
           }
+        } else if change == "motion" {
+          for (i, color) in [NSColor.systemBlue, .systemOrange, .systemGreen, .systemPink, .systemYellow].enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i + 1) * 0.25) {
+              self.summary.stringValue = "窗口变化 \(i + 1)"
+              self.window.backgroundColor = color
+              self.window.contentView?.needsDisplay = true
+              self.window.display()
+            }
+          }
         } else if change == "other-edit" {
           DispatchQueue.main.async {
             if self.entries.count == 6 { self.entries[1].stringValue = "保留外部修改" }
@@ -631,6 +640,17 @@
     }
 
     func ready(_ control: Control) {
+      if ["motion", "background-motion"].contains(mode) {
+        Task { @MainActor in
+          for _ in 0..<180 {
+            if control.motion.scope != nil {
+              self.changes.fileHandleForWriting.write(Data("motion\n".utf8))
+              return
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+          }
+        }
+      }
       if background {
         record(["stage": "ready", "held": 0, "proposals": 0])
         Task { @MainActor in
@@ -968,6 +988,9 @@
     }
 
     func answer(_ control: Control, _ event: Object) {
+      if ["motion", "background-motion"].contains(mode) {
+        record(["clearedMotion": control.motion.scope == nil])
+      }
       if ["background-voice", "voice-entry", "voice-wait"].contains(mode) {
         guard let hint = control.ui.mic.toolTip, hint.contains("说完到首次操作"), hint.contains("其中听写")
         else { fail(control, "No timing for the first speech dispatch"); return }

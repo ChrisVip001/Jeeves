@@ -15,12 +15,31 @@ pub(super) struct Access {
     pub background: bool,
 }
 
-impl Access {
-    pub fn action(self) -> Action {
+// The owner chooses the input vocabulary once, before the first model
+// request. A panel message cannot opt into a different host's permissions.
+pub(super) trait Controls: Copy + Send + Sync {
+    fn action(self) -> Action;
+    fn decode(self, args: &Value) -> Option<Value>;
+
+    fn valid(self, args: &Value) -> bool {
+        self.decode(args).is_some()
+    }
+}
+
+impl Controls for Access {
+    fn action(self) -> Action {
         let mut operations = vec!["observe", "wait"];
         let mut fields = Map::new();
         let mut description = String::from(
-            "Use desktop with the current view ID. wait watches for a change. Shell unavailable.",
+            "Use desktop with the current view ID. wait watches for a change up to duration_ms (default 2000), with an optional short progress note. Shell unavailable.",
+        );
+        fields.insert(
+            "duration_ms".into(),
+            json!({"type":"integer","minimum":80,"maximum":2500}),
+        );
+        fields.insert(
+            "note".into(),
+            json!({"type":"string","minLength":1,"maxLength":180}),
         );
         let coordinate = json!({"type":"integer","minimum":0,"maximum":65535});
         if !self.background {
@@ -62,10 +81,6 @@ impl Access {
                 "dy".into(),
                 json!({"type":"integer","minimum":-60,"maximum":60}),
             );
-            fields.insert(
-                "duration_ms".into(),
-                json!({"type":"integer","minimum":80,"maximum":2500}),
-            );
             description.push_str(" click presses a target. type sets a target field directly, or the focused field if omitted. insert adds one line at the caret. scroll uses target and dy lines (positive up, optional duration_ms for continuous scrolling). Use sequence for 2–6 independent routine steps on distinct targets already visible. Only a native page or zoom button may repeat consecutively when requested. Never include submission, confirmation or steps depending on a new screen. Check the completed prefix.");
             if !self.background {
                 operations.extend(["key", "drag", "activate"]);
@@ -96,11 +111,7 @@ impl Access {
         }
     }
 
-    pub fn valid(self, args: &Value) -> bool {
-        self.decode(args).is_some()
-    }
-
-    pub fn decode(self, args: &Value) -> Option<Value> {
+    fn decode(self, args: &Value) -> Option<Value> {
         let outer = args.as_object().filter(|o| o.len() == 1)?;
         let mut d = outer.get("desktop")?.as_object()?.clone();
         if d.get("op")?.as_str()? == "sequence" {
@@ -126,7 +137,9 @@ impl Access {
         }
         self.accept(&d, false).then_some(Value::Object(d))
     }
+}
 
+impl Access {
     fn accept(self, d: &Map<String, Value>, step: bool) -> bool {
         let string = |k: &str, limit| {
             d.get(k)
@@ -154,10 +167,21 @@ impl Access {
             fields -= 1;
         }
         if let Some(duration) = d.get("duration_ms") {
-            if !matches!(op, "scroll" | "drag")
+            if !matches!(op, "wait" | "scroll" | "drag")
                 || !duration
                     .as_u64()
                     .is_some_and(|ms| (80..=2500).contains(&ms))
+            {
+                return false;
+            }
+            fields -= 1;
+        }
+        if let Some(note) = d.get("note") {
+            if op != "wait"
+                || !string("note", 180)
+                || note
+                    .as_str()
+                    .is_none_or(|s| s.chars().any(char::is_control) || s.trim().is_empty())
             {
                 return false;
             }
