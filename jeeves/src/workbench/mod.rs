@@ -35,6 +35,7 @@ mod workspace;
 pub use jobs::cli as job_cli;
 pub use mcp::cli as mcp_cli;
 pub use mcp::daemon as mcp_daemon;
+pub(crate) use presets::local_service_base;
 pub use presets::service_login_spec;
 pub use public_read::read_public;
 

@@ -234,9 +234,11 @@ pub(super) fn connections_overview(host: &GeneralHost) -> Value {
         built_in("copilot", "GitHub Copilot", ProviderKind::Chat, "copilot"),
         built_in("chatgpt", "ChatGPT sign-in", ProviderKind::Gpt, "chatgpt"),
         {"id": "ollama", "name": "Ollama (local)",
-         "config": {"provider": "openai-chat", "api_base": "http://localhost:11434/v1", "auth": "none"}},
+         "config": {"provider": "openai-chat",
+                    "api_base": crate::workbench::local_service_base("ollama"), "auth": "none"}},
         {"id": "lmstudio", "name": "LM Studio (local)",
-         "config": {"provider": "openai-chat", "api_base": "http://localhost:1234/v1", "auth": "none"}},
+         "config": {"provider": "openai-chat",
+                    "api_base": crate::workbench::local_service_base("lmstudio"), "auth": "none"}},
         built_in("openai", "OpenAI API key", ProviderKind::Gpt, "api_key"),
         built_in("anthropic", "Anthropic API key", ProviderKind::Anthropic, "api_key"),
         built_in("deepseek", "DeepSeek API key", ProviderKind::DeepSeek, "api_key"),
@@ -857,6 +859,19 @@ mod tests {
         .unwrap();
         let overview = connections_overview(&host);
         let presets = overview["presets"].as_array().unwrap();
+        for (service, base) in [
+            (
+                "ollama",
+                crate::workbench::local_service_base("ollama").unwrap(),
+            ),
+            (
+                "lmstudio",
+                crate::workbench::local_service_base("lmstudio").unwrap(),
+            ),
+        ] {
+            let preset = presets.iter().find(|p| p["id"] == service).unwrap();
+            assert_eq!(preset["config"]["api_base"], base);
+        }
         let mut ids = Vec::new();
         for (service, provider, auth, model) in [
             ("copilot", "openai-chat", "copilot", "gpt-4o"),

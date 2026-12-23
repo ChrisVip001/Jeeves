@@ -2,6 +2,18 @@
 //! The CLI is a thin transport channel; provider defaults belong to the product.
 use super::ProviderKind;
 
+/// Loopback bases for bundled local model servers, shared by CLI and web presets.
+pub(super) const OLLAMA_BASE: &str = "http://127.0.0.1:11434/v1";
+pub(super) const LMSTUDIO_BASE: &str = "http://127.0.0.1:1234/v1";
+
+pub fn local_service_base(name: &str) -> Option<&'static str> {
+    match name {
+        "ollama" => Some(OLLAMA_BASE),
+        "lmstudio" => Some(LMSTUDIO_BASE),
+        _ => None,
+    }
+}
+
 /// Built-in provider preset used by CLI, TUI and login flows.
 /// Returns `(provider, key_env, default_model, optional_api_base_template)`.
 pub fn service_login_spec(
@@ -32,7 +44,7 @@ pub fn service_login_spec(
             ProviderKind::Chat,
             "OLLAMA_API_KEY",
             "llama3.1",
-            Some("http://127.0.0.1:11434/v1"),
+            local_service_base("ollama"),
         ),
         "openai-chat" | "chat" | "compatible" => (ProviderKind::Chat, "OPENAI_API_KEY", "", None),
         "gemini" => (
@@ -189,6 +201,23 @@ mod tests {
             }
         }
         assert!(service_login_spec("unknown-service").is_none());
+    }
+
+    #[test]
+    fn local_service_bases_are_shared_by_login_and_connection_presets() {
+        assert_eq!(
+            local_service_base("ollama"),
+            service_login_spec("ollama").unwrap().3
+        );
+        assert_eq!(
+            local_service_base("ollama").unwrap(),
+            "http://127.0.0.1:11434/v1"
+        );
+        assert_eq!(
+            local_service_base("lmstudio").unwrap(),
+            "http://127.0.0.1:1234/v1"
+        );
+        assert!(local_service_base("unknown").is_none());
     }
 
     #[test]

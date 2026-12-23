@@ -643,12 +643,11 @@ fn cmd_logout(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
             }
             keys
         }
-        Some("openai") | Some("gpt") | Some("openai-responses") => {
-            vec!["OPENAI_API_KEY".to_owned()]
+        Some(service) => {
+            let (_, env, _, _) = service_login_spec(service)
+                .ok_or_else(|| format!("unsupported service {service:?}"))?;
+            vec![env.to_owned()]
         }
-        Some("deepseek") => vec!["DEEPSEEK_API_KEY".to_owned()],
-        Some("anthropic") | Some("claude") => vec!["ANTHROPIC_API_KEY".to_owned()],
-        Some(other) => return Err(format!("unsupported service {other:?}")),
     };
     let mut removed = 0;
     for env in env_names {
