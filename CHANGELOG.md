@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Model settings no longer cap reply length: the output token limit field is gone, ordinary turns leave output length to the provider's model default, and Anthropic Messages uses each model's maximum because its API requires `max_tokens`.
 - Jeeves keeps complete command receipts while the window allows. Earlier successful output can be shortened under pressure without changing the saved transcript.
 - Check the latest result in **Changes** or run `jeeves evidence ID` and `jeeves verify ID 'COMMAND'`. A check is tied to a snapshot. The command runs only on request.
 - macOS users can select `--isolated` for a new session. [Review the command boundary](SECURITY.md). Native mode remains the default.

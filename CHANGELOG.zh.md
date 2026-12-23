@@ -4,6 +4,7 @@
 
 ## 尚未发布
 
+- 模型设置不再限制回复长度：界面移除输出 Token 上限字段，普通对话由服务商按模型默认值决定输出长度；Anthropic Messages 必需 `max_tokens`，使用模型上限。
 - 窗口充足时保留完整命令回执。接近上限时按需缩短早期成功输出，已保存的历史不变。
 - 在「改动」查看本轮结果，或运行 `jeeves evidence ID` 和 `jeeves verify ID 'COMMAND'`。检查只在明确请求时执行，与文件快照关联。
 - macOS 新会话可选择 `--isolated`。默认仍使用原生模式。请先了解[命令权限](SECURITY.zh.md)。

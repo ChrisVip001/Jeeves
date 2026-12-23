@@ -261,7 +261,8 @@ impl Client {
         })
     }
 
-    /// Opt in to a per-request output ceiling. Leave ordinary turns unchanged.
+    /// Opt in to a per-request output ceiling for bounded requests such as
+    /// background suggestions. Ordinary turns leave the provider's own default.
     pub fn with_output_limit(mut self, tokens: u32) -> Self {
         self.output_limit = Some(tokens);
         self
@@ -476,7 +477,9 @@ impl Client {
                     &self.instructions,
                     req,
                     anthropic::Options {
-                        max_tokens: self.output_limit.unwrap_or(16_384),
+                        // Messages requires max_tokens; without a host ceiling
+                        // send the model's own maximum so the model decides.
+                        max_tokens: self.output_limit.unwrap_or(64_000),
                         effort: self.effort.wire(),
                         cache: true,
                     },
@@ -828,6 +831,49 @@ fn classify_http_error(
         return Error::ContextLimit;
     }
     Error::Http(status)
+}
+
+#[cfg(test)]
+mod output_limit_tests {
+    use super::*;
+
+    fn body(client: &Client) -> Value {
+        let req = Request {
+            prompt: "hello",
+            history: &[],
+            action: None,
+            images: &[],
+        };
+        let request = client.prepare(&req).unwrap();
+        serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn ordinary_turns_leave_output_length_to_the_provider() {
+        let chat = Client::anonymous(Provider::Chat, "fixture-chat")
+            .unwrap()
+            .with_api_base("http://127.0.0.1:1/v1")
+            .unwrap();
+        assert!(body(&chat).get("max_tokens").is_none());
+        let deepseek = Client::anonymous(Provider::DeepSeek, "deepseek-chat").unwrap();
+        assert!(body(&deepseek).get("max_tokens").is_none());
+        let gpt = Client::anonymous(Provider::Gpt, "gpt-fixture").unwrap();
+        assert!(body(&gpt).get("max_output_tokens").is_none());
+        let anthropic = Client::anonymous(Provider::Anthropic, "claude-fixture").unwrap();
+        assert_eq!(body(&anthropic)["max_tokens"], 64_000);
+    }
+
+    #[test]
+    fn explicit_output_ceiling_is_sent_for_bounded_requests() {
+        let gpt = Client::anonymous(Provider::Gpt, "gpt-fixture")
+            .unwrap()
+            .with_output_limit(8_192);
+        assert_eq!(body(&gpt)["max_output_tokens"], 8_192);
+        let anthropic = Client::anonymous(Provider::Anthropic, "claude-fixture")
+            .unwrap()
+            .with_output_limit(8_192);
+        assert_eq!(body(&anthropic)["max_tokens"], 8_192);
+    }
 }
 
 #[cfg(test)]

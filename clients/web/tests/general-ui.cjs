@@ -539,7 +539,8 @@ async function check(browser, configured) {
     await advanced.click();
     await settings.getByRole("button", { name: "返回模型", exact: true }).waitFor();
     await settings.getByLabel(/^(Protocol|协议)$/).waitFor({ state: "attached" });
-    for (const label of ["推理强度", "上下文窗口", "Override reasoning_effort", "Override context_window"]) {
+    for (const label of ["推理强度", "上下文窗口", "输出 Token 上限", "Override reasoning_effort",
+      "Override context_window", "Override max_output_tokens"]) {
       assert.equal(await settings.getByLabel(label, { exact: true }).count(), 0);
     }
     await settings.locator("nav [data-tab=defaults]").click();

@@ -349,10 +349,8 @@ impl GeneralHost {
         let prefix = attempt_state.map_or(0, |s| s.history().len());
         let (result, answer, new_state, outcomes, awaiting) = {
             let instructions = self.turn_instructions(&cwd, shell, guard.stored.progress_updates());
-            let output_limit = config.output_limit_for(guard.stored.last_input);
             let client =
                 build_general_client(&config, &key, &extra_headers, base.as_deref(), reasoning)?
-                    .with_output_limit(output_limit)
                     .with_instruction_sections(
                         instructions.contract,
                         instructions.workspace,

@@ -183,8 +183,7 @@
 .act-stop:disabled { opacity: .6; }
 .act-card .act-empty { grid-column: 1 / -1; }
 
-/* Keep the provenance beside the editable limits, including on narrow settings pages. */
-.model-limit-note { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+/* Keep the per-model heading and inputs consistent across the settings dialog. */
 /* The heading, ID entry, checklist and list actions each own a full row. */
 dialog.settings .card.model-list-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .model-list-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }

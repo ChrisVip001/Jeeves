@@ -77,7 +77,6 @@
     }));
     return node;
   };
-  const unit = (node, word) => { const box = el("span", "unit"); box.append(node, word); return box; };
   const value = (words) => el("span", "value", words);
   const actions = (note, ...buttons) => {
     const box = el("div", "settings-actions");
@@ -1261,7 +1260,7 @@
     // Models, as a newcomer meets it: what new conversations will use and whether it works, the connections as
     // rows that open in place (model from a list, the key pasted where it is missing),
     // and adding one as two steps: pick a service, then sign in or paste its key. Everything else about a
-    // connection (protocol, endpoint, gateway, limits) is under its Advanced settings, the full editor.
+    // connection (protocol, endpoint, gateway, per-model options) is under its Advanced settings, the full editor.
     async models(body, sid, options = {}) {
       if (modelsView.advanced === "active") {
         modelsView.advanced = (await request("connections")).active;
@@ -2069,12 +2068,11 @@
       values.auth || "auto");
       authentication.setAttribute("aria-label", "Authentication");
       const fields = {};
-      const numbers = new Set(["max_output_tokens"]);
-      const entry = (key, title, detail, placeholder = "", word = "") => {
-        const node = textBox(values[key] ?? "", numbers.has(key) ? "number" : "text", placeholder);
+      const entry = (key, title, detail, placeholder = "") => {
+        const node = textBox(values[key] ?? "", "text", placeholder);
         node.setAttribute("aria-label", title);
         fields[key] = node;
-        return card(title, detail, word ? unit(node, word) : node);
+        return card(title, detail, node);
       };
       const ready = profile?.credential?.ready;
       const key = textBox("", "password", profile && !ready ? tr("Paste your API key", "粘贴 API 密钥")
@@ -2154,77 +2152,6 @@
         "Applied when saving. Shared key variables affect other connections too; environment variables stay unchanged.",
         "保存时生效。不会删除环境变量；使用同一密钥变量的其他连接也会受影响。"),
       toggle(false, (on) => { removeKey = on; forgetChoices(); }, tr("Remove saved key", "移除已保存的密钥"))));
-      const budgets = [
-        entry("max_output_tokens", tr("Output token limit", "输出 Token 上限"), tr(
-          "Maximum tokens per reply. ChatGPT sign-in ignores this setting.",
-          "每次回复的 Token 上限；ChatGPT 登录模式不使用此项。"), "", "tokens"),
-      ];
-      const limitNote = text("", "model-limit-note");
-      limitNote.setAttribute("role", "status");
-      const automaticLimits = new Map(), manualLimits = new Set(), scopedLimits = new Set();
-      const removedModelLimits = new Set();
-      const metadata = new Map();
-      let limitsRevision = 0, limitsTimer;
-      for (const name of ["max_output_tokens"]) {
-        if (fields[name].value) manualLimits.add(name);
-        fields[name].addEventListener("input", () => {
-          manualLimits.add(name);
-          automaticLimits.delete(name);
-          fields[name].removeAttribute("data-catalog");
-          const row = modelRows.find((row) => row.box.isConnected && row.id.value.trim() === fields.model.value.trim());
-          if (scopedLimits.has(name) && row) row.inputs[name].value = fields[name].value;
-        });
-      }
-      const refreshLimits = async () => {
-        clearTimeout(limitsTimer);
-        const revision = ++limitsRevision, id = fields.model.value.trim();
-        let info = metadata.get(id), failed = false;
-        if (id && !info) {
-          try {
-            info = (await request("model-metadata", { model: id, ...(profile?.id ? { connection: profile.id } : {}) }, null)).metadata || {};
-            metadata.set(id, info);
-          } catch { failed = true; }
-        }
-        if (!active(body) || revision !== limitsRevision || fields.model.value.trim() !== id) return;
-        const saved = modelRows.find((row) => row.box.isConnected && row.id.value.trim() === id)?.inputs || {};
-        let found = false, filled = false;
-        for (const name of ["max_output_tokens"]) {
-          // An empty explicit model override inherits the connection; do not silently pin a catalog value.
-          const suggested = saved[name] ? saved[name].value : (!removedModelLimits.has(id) && info?.[name]);
-          found ||= Boolean(suggested);
-          // Even an intentionally cleared field must survive a late lookup or a subsequent model pick.
-          if (manualLimits.has(name)) continue;
-          const value = suggested ? String(suggested) : "";
-          fields[name].value = value;
-          automaticLimits.set(name, value);
-          if (saved[name]) scopedLimits.add(name);
-          if (value) {
-            fields[name].dataset.catalog = "true";
-            scopedLimits.add(name);
-            filled = true;
-          } else fields[name].removeAttribute("data-catalog");
-        }
-        limitNote.textContent = filled ? tr(
-          "Model limits filled in · Saved for this model only. Your entries are kept; service limits may differ.",
-          "已自动填入模型限额 · 自动值仅为此模型保存，保留手动填写值；服务实际限额可能不同。")
-          : Object.keys(saved).length && !manualLimits.size ? tr(
-            "This model inherits connection defaults. Empty output uses the runtime default.",
-            "此模型沿用连接默认限额，输出上限留空时使用运行时默认值。")
-          : found ? tr("Your manual limits are kept. You can also set limits for individual models below.",
-            "已保留手动限额，也可在下方为单个模型设置限额。")
-          : failed ? tr("Could not read the local catalog. You can still enter limits manually.",
-            "暂时无法读取本地目录，仍可手动填写限额。")
-          : id ? tr("No limits in the local catalog. Enter your service's limits, or leave empty for defaults.",
-            "本地目录暂无此模型的限额。可按服务说明填写，或留空使用默认值。")
-          : tr("Choose or type a model ID to fill limits from the local catalog. No network lookup is needed.",
-            "选择或输入模型 ID，即可从本地目录填入限额，无需联网查询。");
-      };
-      fields.model.addEventListener("input", () => {
-        ++limitsRevision;
-        clearTimeout(limitsTimer);
-        limitsTimer = setTimeout(refreshLimits, 150);
-      });
-      fields.model.addEventListener("change", () => { void refreshLimits(); });
       const requestFields = [
         jsonField("gateway", tr("Gateway (JSON)", "网关（JSON）"), tr(
           "Uses api_base, api_key_env, accounts and optional anthropic_api_base. Overrides the endpoint; "
@@ -2244,18 +2171,6 @@
         const idField = field(tr("Model ID", "模型 ID"), id);
         idField.input.setAttribute("aria-label", "Override model ID");
         const inputs = {};
-        for (const [key, title] of [["max_output_tokens", tr("Output token limit", "输出 Token 上限")]]) {
-          const f = field(title, values[key] ?? "", "number");
-          f.input.setAttribute("aria-label", `Override ${key}`);
-          inputs[key] = f.input;
-          f.input.addEventListener("input", () => {
-            if (idField.input.value.trim() !== fields.model.value.trim() || !scopedLimits.has(key)) return;
-            fields[key].value = f.input.value;
-            manualLimits.delete(key);
-            automaticLimits.set(key, f.input.value);
-          });
-          box.append(f.wrap);
-        }
         const modelTier = tierSelect(values.service_tier, true);
         modelTier.setAttribute("aria-label", "Override service_tier");
         inputs.service_tier = modelTier;
@@ -2271,9 +2186,7 @@
         inputs.request_extra = extra.input;
         box.prepend(idField.wrap);
         box.append(extra.wrap, button(tr("Remove model override", "移除模型覆盖"), () => {
-          removedModelLimits.add(idField.input.value.trim());
           box.remove();
-          void refreshLimits();
           box.dispatchEvent(new Event("input", { bubbles: true }));
           modelOptions.dispatchEvent(new Event("input", { bubbles: true }));
         }));
@@ -2293,7 +2206,6 @@
         if (picked) {
           fields.model.value = picked;
           fields.model.dispatchEvent(new Event("input", { bubbles: true }));
-          void refreshLimits();
         }
       });
       choices.setAttribute("aria-label", "Available models");
@@ -2336,10 +2248,6 @@
       browse.className = "link-btn load-models";
       model.querySelector(".what").append(browse);
       const save = button(profile ? tr("Save", "保存") : tr("Save defaults", "保存默认配置"), async () => {
-        const selectedModel = fields.model.value.trim();
-        await refreshLimits();
-        if (fields.model.value.trim() !== selectedModel) throw new Error(tr(
-          "The selected model changed. Review its limits and save again.", "所选模型已更改，请确认限额后重新保存。"));
         const next = { provider: provider.value, auth: authentication.value };
         // Preserve advanced image budgets that have no dedicated form field.
         if (values.image_max_bytes) next.image_max_bytes = values.image_max_bytes;
@@ -2360,29 +2268,17 @@
             if (key === "request_extra") {
               try { overrides[id][key] = JSON.parse(value); }
               catch { throw new Error(tr("Extra parameters must be valid JSON.", "额外参数必须是有效 JSON。")); }
-            } else overrides[id][key] = key === "service_tier" ? value : Number(value);
+            } else overrides[id][key] = value;
           }
         }
         for (const [name, node] of Object.entries(fields)) {
           const typed = name === "service_tier" && provider.value !== "openai-responses" ? "" : node.value.trim();
-          const automatic = automaticLimits.has(name) && typed === automaticLimits.get(name);
-          if (automatic || scopedLimits.has(name) && selectedModel) {
-            // Edits to a suggested limit must change that model's value, not a lower-priority connection default.
-            if (selectedModel && typed) {
-              overrides[selectedModel] ||= {};
-              if (automatic) overrides[selectedModel][name] ??= Number(typed);
-              else overrides[selectedModel][name] = Number(typed);
-            } else if (selectedModel && overrides[selectedModel] && !automatic) {
-              delete overrides[selectedModel][name];
-              if (!Object.keys(overrides[selectedModel]).length) delete overrides[selectedModel];
-            }
-            next[name] = null;
-          } else if (["gateway", "request_extra"].includes(name) && typed) {
+          if (["gateway", "request_extra"].includes(name) && typed) {
             try {
               next[name] = JSON.parse(typed);
               if (!next[name] || Array.isArray(next[name]) || typeof next[name] !== "object") throw new Error();
             } catch { throw new Error(tr(`${name} must be a JSON object.`, `${name} 必须是 JSON 对象。`)); }
-          } else next[name] = !typed ? null : numbers.has(name) ? Number(typed) : typed;
+          } else next[name] = !typed ? null : typed;
         }
         next.model_options = Object.keys(overrides).length ? overrides : null;
         const name = next.gateway?.api_key_env || next.api_key_env
@@ -2450,14 +2346,13 @@
       authentication.addEventListener("change", showKey);
       showKey();
       if (modelOnly) {
-        body.replaceChildren(...identity, ...(checkCard ? [checkCard] : []), model, ...budgets, limitNote,
-          tierCard, keyCard, ...forNew, signInHint,
+        body.replaceChildren(...identity, ...(checkCard ? [checkCard] : []), model, tierCard, keyCard, ...forNew,
+          signInHint,
           disclosure(tr("Endpoint and authentication", "接口与认证"), ...connection, ...requestFields),
           disclosure(tr("Per-model overrides", "单模型覆盖"), modelOptions),
           actions("", ...(options.footer || []), save));
       }
       if (profile && !profile.id && profile.preset === "custom") body.querySelector("details").open = true;
-      void refreshLimits();
     },
     async skills(body) {
       const data = await request("skills");

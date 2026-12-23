@@ -65,9 +65,7 @@
     "Restore the files changed by the last message. Overlapping edits will stop the restore.":
       "恢复上一条消息改动的文件。如果后续编辑与这些改动重叠，将停止恢复。",
     "Saved connections": "已保存的连接", "Connection name": "连接名称", "Service preset": "服务预设",
-    "Output token limit": "输出 Token 上限",
     "Override model ID": "覆盖模型 ID",
-    "Override max_output_tokens": "覆盖输出 Token 上限",
     "Override request_extra": "覆盖请求参数", "Custom compatible service": "自定义兼容服务",
     "ChatGPT sign-in": "ChatGPT 登录", "Ollama (local)": "Ollama（本地）", "LM Studio (local)": "LM Studio（本地）",
     "Current connection": "当前连接", "Gateway": "网关",

@@ -128,14 +128,6 @@ impl GeneralConfig {
         )
     }
 
-    /// Fit an output ceiling to both the model limit and the remaining window.
-    pub(super) fn output_limit_for(&self, input_tokens: u64) -> u32 {
-        let catalog = model_pricing(&self.model).map_or(16_384, |p| p.max_output);
-        let window = context_window_for(self);
-        let remaining = window.saturating_sub(input_tokens).saturating_sub(1024);
-        catalog.min(remaining.max(1024)).min(u32::MAX as u64) as u32
-    }
-
     /// Keep resolved values separate from the editable per-model rules.
     pub fn effective_compaction(&self) -> Value {
         let resolved = apply_gateway_route(self).limits();
