@@ -41,6 +41,7 @@ fn connection_config(item: &Value) -> Result<crate::GeneralConfig, String> {
     if config.model.trim().is_empty() {
         config.model = default_connection_model(config.provider, &config.auth).to_owned();
     }
+    config.canonicalize_model();
     Ok(config)
 }
 
@@ -136,7 +137,21 @@ fn stored_connections(host: &GeneralHost) -> (String, Vec<Value>) {
     let data = crate::workbench::state::read_value(&crate::workbench::state::connections_path(
         host.general_dir(),
     ));
-    let items = data["items"].as_array().cloned().unwrap_or_default();
+    let mut items = data["items"].as_array().cloned().unwrap_or_default();
+    for item in &mut items {
+        let has_model = item["config"]
+            .get("model")
+            .and_then(Value::as_str)
+            .is_some_and(|model| !model.trim().is_empty());
+        let canonical = has_model
+            .then(|| connection_config(item).ok().map(|config| config.model))
+            .flatten();
+        if let Some(model) = canonical
+            && let Some(object) = item["config"].as_object_mut()
+        {
+            object.insert("model".into(), json!(model));
+        }
+    }
     if items.is_empty() {
         let config = host.config();
         let value = serde_json::to_value(&config).unwrap_or_default();
@@ -429,6 +444,7 @@ pub(super) fn apply_advanced(host: &GeneralHost, body: &Value) -> Result<Value, 
     if next.model.is_empty() {
         next.model = default_connection_model(next.provider, &next.auth).to_owned();
     }
+    next.canonicalize_model();
     validate_connection_config(host, &next)?;
     host.configure(|config| *config = next)
         .map_err(|error| error.to_string())?;
@@ -556,6 +572,7 @@ pub(super) fn handle_connection_post(host: &GeneralHost, body: &Value) -> Result
                 .filter(|model| !model.trim().is_empty())
             {
                 config.model = model.trim().to_owned();
+                config.canonicalize_model();
                 item["config"]["model"] = json!(config.model);
             }
             validate_connection_config(host, &config)?;
@@ -885,7 +902,7 @@ mod tests {
             ("copilot", "openai-chat", "copilot", "gpt-4o"),
             ("chatgpt", "openai-responses", "chatgpt", "gpt-6.2-sol"),
             ("vertex", "vertex", "google", "gemini-2.5-pro"),
-            ("deepseek", "deepseek", "", "deepseek-chat"),
+            ("deepseek", "deepseek", "", "deepseek-flash"),
             ("anthropic", "anthropic", "", "claude-sonnet-4-6"),
             ("openai", "openai-responses", "", "gpt-6.2-sol"),
         ] {
@@ -1013,5 +1030,41 @@ mod tests {
         assert!(host.config().auth.is_empty());
         assert!(!host.auth_path().exists());
         assert!(!crate::workbench::state::connections_path(host.general_dir()).exists());
+    }
+
+    #[test]
+    fn retired_deepseek_models_are_canonicalized_before_saving_and_reading() {
+        let home = tempfile::tempdir().unwrap();
+        let host = GeneralHost::open(home.path()).unwrap();
+        let saved = handle_connection_post(
+            &host,
+            &json!({
+                "name": "DeepSeek",
+                "config": {"provider": "deepseek", "model": "deepseek-v4.1-flash"},
+                "default": true
+            }),
+        )
+        .unwrap();
+        let id = saved["id"].as_str().unwrap();
+        assert_eq!(host.config().model, "deepseek-flash");
+        let stored = crate::workbench::state::read_value(
+            &crate::workbench::state::connections_path(host.general_dir()),
+        );
+        let item = stored["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == id)
+            .unwrap();
+        assert_eq!(item["config"]["model"], "deepseek-flash");
+        let connection = connections_overview(&host)["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == id)
+            .unwrap()
+            .clone();
+        assert_eq!(connection["config"]["model"], "deepseek-flash");
+        assert_eq!(connection_by_id(&host, id).unwrap().model, "deepseek-flash");
     }
 }

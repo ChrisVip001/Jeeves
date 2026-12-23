@@ -330,7 +330,7 @@ mod tests {
             (2, 200, 120, 20)
         );
         let expected =
-            (40.0 * 0.15 + 60.0 * 0.075 + 10.0 * 0.6 + 40.0 * 0.27 + 60.0 * 0.07 + 10.0 * 1.1)
+            (40.0 * 0.15 + 60.0 * 0.075 + 10.0 * 0.6 + 40.0 * 0.3 + 60.0 * 0.006 + 10.0 * 1.2)
                 / 1_000_000.0;
         assert!(meta.cost_known && (meta.cost_usd - expected).abs() < 1e-12);
         assert_eq!(stored.usage_details.inference.input, 100);

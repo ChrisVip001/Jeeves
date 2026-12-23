@@ -38,6 +38,22 @@ pub(super) fn default_effort() -> String {
     BUILTINS.default_effort.clone()
 }
 
+/// Retired provider model IDs that still exist in saved settings. The provider
+/// only serves the current names, so requests use the replacement.
+pub(super) fn canonical_model(provider: ProviderKind, model: &str) -> String {
+    if provider != ProviderKind::DeepSeek {
+        return model.to_owned();
+    }
+    match model.trim().to_ascii_lowercase().as_str() {
+        "deepseek-chat"
+        | "deepseek-v4.1-flash"
+        | "deepseek-v4-flash"
+        | "deepseek-v4-flash-vision-exp" => "deepseek-flash".to_owned(),
+        "deepseek-reasoner" => "deepseek-v4-pro".to_owned(),
+        _ => model.to_owned(),
+    }
+}
+
 impl ProviderKind {
     pub fn default_model(self) -> &'static str {
         &BUILTINS.models[self.as_str()][0]
@@ -292,6 +308,33 @@ mod tests {
             assert_eq!(Some(kind.default_model()), ids.first().map(String::as_str));
             assert!(ids.iter().all(|id| valid_id(id)));
         }
+    }
+
+    #[test]
+    fn retired_deepseek_models_map_to_current_wire_names() {
+        for model in [
+            "deepseek-chat",
+            "deepseek-v4.1-flash",
+            "deepseek-v4-flash",
+            "deepseek-v4-flash-vision-exp",
+        ] {
+            assert_eq!(
+                canonical_model(ProviderKind::DeepSeek, model),
+                "deepseek-flash"
+            );
+        }
+        assert_eq!(
+            canonical_model(ProviderKind::DeepSeek, "deepseek-reasoner"),
+            "deepseek-v4-pro"
+        );
+        assert_eq!(
+            canonical_model(ProviderKind::DeepSeek, "custom-deepseek"),
+            "custom-deepseek"
+        );
+        assert_eq!(
+            canonical_model(ProviderKind::Gpt, "deepseek-flash"),
+            "deepseek-flash"
+        );
     }
 
     #[test]
