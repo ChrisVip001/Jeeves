@@ -67,7 +67,7 @@ fn parse_spec(args: &Value) -> Option<CallSpec<'_>> {
         return None;
     }
     let timeout = match object.get("timeout_s") {
-        None | Some(Value::Null) => 120,
+        None | Some(Value::Null) => 60,
         Some(value) => value
             .as_u64()
             .filter(|seconds| (1..=86_400).contains(seconds))?,
@@ -411,7 +411,7 @@ impl Environment for GeneralEnv {
         Some(Action {
             name: "bash".to_owned(),
             description: format!(
-                "Run bash in {}{} {}. Calls in one reply run in order, each in a fresh shell with its own status and output.",
+                "Run bash in {}{} {}. Calls in one reply run in order, each in a fresh shell with its own status and output. Independent read-only commands can be sent as separate calls in one reply; chain dependent steps in one command.",
                 self.cwd.display(),
                 if self.no_repository {
                     " (no Git repository at turn start)"
@@ -440,7 +440,7 @@ impl Environment for GeneralEnv {
                             "options":{"type":"array","maxItems":8,"items":{"type":"string","maxLength":512}}
                         },"required":["kind","prompt"],"additionalProperties":false
                     },
-                    "timeout_s": {"type":"integer","minimum":1,"maximum":86400,"description":"timeout in seconds (default 120)"}
+                    "timeout_s": {"type":"integer","minimum":1,"maximum":86400,"description":"timeout in seconds (default 60; set higher for long tests or builds)"}
                 },
                 "additionalProperties": false
             }),
@@ -578,6 +578,10 @@ mod tests {
         assert_eq!(
             parse_call(&json!({"command":"pwd","timeout_s":86400})),
             Some(("pwd", Duration::from_secs(86400)))
+        );
+        assert_eq!(
+            parse_call(&json!({"command":"pwd"})),
+            Some(("pwd", Duration::from_secs(60)))
         );
     }
 
