@@ -362,6 +362,9 @@ impl GeneralHost {
         if conversation.trim().is_empty() {
             return Err("There is no earlier conversation to compact yet.".to_owned());
         }
+        if let Some(error) = usage::budget_error(stored, config, None) {
+            return Err(error);
+        }
         let (key, extra_headers, auth_base) = self.resolve_credentials(config).await?;
         let base = auth_base.or_else(|| config.api_base.clone());
         if config.provider == ProviderKind::Chat

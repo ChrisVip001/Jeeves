@@ -38,8 +38,10 @@ pub struct GeneralEnv {
     pub(super) confirm_all: bool,
     pub(super) awaiting_user: bool,
     deny_commands: Vec<String>,
+    allow_commands: Vec<String>,
     safety_home: PathBuf,
     approved: BTreeSet<String>,
+    unattended: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -138,8 +140,10 @@ impl GeneralEnv {
             confirm_all: false,
             awaiting_user: false,
             deny_commands: Vec::new(),
+            allow_commands: Vec::new(),
             safety_home: PathBuf::new(),
             approved: BTreeSet::new(),
+            unattended: false,
         }
     }
 
@@ -174,6 +178,16 @@ impl GeneralEnv {
 
     pub(super) fn with_approved(mut self, approved: BTreeSet<String>) -> Self {
         self.approved = approved;
+        self
+    }
+
+    pub(super) fn with_allow_rules(mut self, rules: Vec<String>) -> Self {
+        self.allow_commands = rules;
+        self
+    }
+
+    pub(super) fn with_unattended(mut self, unattended: bool) -> Self {
+        self.unattended = unattended;
         self
     }
 
@@ -501,9 +515,42 @@ impl Environment for GeneralEnv {
             self.awaiting_user = true;
             return Dispatch::Pending;
         }
-        if super::decision::approval_ask(calls, self.confirm_all, &self.cwd, &self.approved)
-            .is_some()
-        {
+        if let Some(ask) = super::decision::approval_ask(
+            calls,
+            self.confirm_all,
+            &self.cwd,
+            &self.approved,
+            &self.allow_commands,
+        ) {
+            if self.unattended {
+                let category = ask.kind.map(|kind| kind.as_str()).unwrap_or("every_group");
+                let reason = format!(
+                    "Not executed (unattended): {category} action needs human approval, but this session has no human. No command in this group ran. Request: {}",
+                    ask.prompt
+                );
+                for call in calls {
+                    let command = call.arguments["command"].as_str().unwrap_or("").to_owned();
+                    self.events.emit(GeneralEvent::ToolStart {
+                        id: call.id.clone(),
+                        command,
+                    });
+                    self.events.emit(GeneralEvent::ToolEnd {
+                        id: call.id.clone(),
+                        ok: false,
+                        status: "declined".into(),
+                        output: reason.clone(),
+                    });
+                }
+                return Dispatch::Complete(
+                    calls
+                        .iter()
+                        .map(|call| Observation {
+                            id: call.id.clone(),
+                            output: reason.clone(),
+                        })
+                        .collect(),
+                );
+            }
             self.awaiting_user = true;
             return Dispatch::Pending;
         }
@@ -750,5 +797,82 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(750)).await;
         assert!(!dir.path().join("leaked").exists());
         assert!(!dir.path().join("leaked2").exists());
+    }
+    #[tokio::test]
+    async fn unattended_critical_group_is_refused_without_execution() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("outputs")).unwrap();
+        let mut environment = env(root).with_unattended(true);
+        let call = Call {
+            id: "critical".into(),
+            name: "bash".into(),
+            arguments: json!({"command": "printf x >> marker; git push origin main"}),
+        };
+        let Dispatch::Complete(observations) = environment.dispatch(&[call]).await else {
+            panic!("unattended critical action should not wait for a human");
+        };
+        assert!(
+            observations[0].output.contains("unattended"),
+            "{:?}",
+            observations[0].output
+        );
+        assert!(observations[0].output.contains("git push origin"));
+        assert!(!root.join("marker").exists());
+
+        let local = Call {
+            id: "local".into(),
+            name: "bash".into(),
+            arguments: json!({"command": "printf ok > local.txt"}),
+        };
+        let Dispatch::Complete(observations) = environment.dispatch(&[local]).await else {
+            panic!("local work should run unattended");
+        };
+        assert!(!observations[0].output.contains("unattended"));
+        assert_eq!(fs::read_to_string(root.join("local.txt")).unwrap(), "ok");
+    }
+
+    #[tokio::test]
+    async fn allow_rules_skip_approval_but_deny_rules_still_refuse() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("outputs")).unwrap();
+        let mut environment = env(root)
+            .with_allow_rules(vec!["printf safe".to_owned()])
+            .with_safety(root.to_path_buf(), vec!["git push".to_owned()]);
+        let allowed = Call {
+            id: "allowed".into(),
+            name: "bash".into(),
+            arguments: json!({"command": "printf safe > allowed.txt; git push origin main"}),
+        };
+        // Compound commands never match a prefix allow rule.
+        assert!(matches!(
+            environment.dispatch(&[allowed]).await,
+            Dispatch::Pending
+        ));
+
+        let allowed = Call {
+            id: "allowed".into(),
+            name: "bash".into(),
+            arguments: json!({"command": "printf safe"}),
+        };
+        let Dispatch::Complete(observations) = environment.dispatch(&[allowed]).await else {
+            panic!("allowed prefix should run");
+        };
+        assert!(
+            observations[0].output.contains("exit 0"),
+            "{:?}",
+            observations[0].output
+        );
+
+        let denied = Call {
+            id: "denied".into(),
+            name: "bash".into(),
+            arguments: json!({"command": "git push origin main"}),
+        };
+        let Dispatch::Complete(observations) = environment.dispatch(&[denied]).await else {
+            panic!("deny rules refuse without waiting");
+        };
+        assert!(observations[0].output.contains("explicit user deny rule"));
     }
 }

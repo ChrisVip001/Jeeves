@@ -108,6 +108,7 @@ API 连接也可运行 `jeeves models --sync` 同步模型目录。不同服务�
 - `jeeves status` 显示当前数据目录、模型、账号和密钥来源。`doctor` 检查安装环境及 Git，仅凭它的密钥检查无法判断账号权限。
 - `jeeves models` 列出模型，`models --sync` 向配置的服务请求列表。**`jeeves check` 会发起真实模型请求**，可能产生费用。
 - 可用 `--provider`、`--model`、`--api-base`、`--api-key-env` 和 `--effort low|medium|high` 指定会话参数。续接时传入的参数也会更新该会话。地区、资源、项目和部署选项见[命令行预设](../clients/cli/src/main.rs)。
+- `--unattended` 让会话对关键动作直接给出拒绝回执而不等待人工；`--max-cost USD` 设置每次发送模型请求前检查的单会话费用上限。用 `jeeves allow [PREFIX | --remove PREFIX]` 管理持久允许规则，用 `jeeves skills trust|untrust NAME` 管理全局技能信任。
 - 高级设置中的 `gateway` 可按模型名称选择协议。Claude 使用 Anthropic Messages，Gemini 使用 Chat Completions，其余使用 Responses。启用前请核对 `api_base`、可选的 `anthropic_api_base` 和密钥来源。
 
 ## 执行任务
@@ -155,6 +156,8 @@ API 连接也可运行 `jeeves models --sync` 同步模型目录。不同服务�
 - **审阅**可以接受方案或提出修改。接受方案不会自动授权下一组命令。
 
 默认策略直接执行常规本地工作，包括编辑、构建、测试、安装依赖、本地 Git 操作、回环地址 HTTP 和 GET 下载。宿主只对上面四类关键动作暂停；脚本仍可能隐藏其他行为。可在**设置 → 通用 → 每组命令都需确认**选择作用于新会话，或当前及新会话，让每组命令都确认。审批不扩大隔离 Shell 的权限。详情见[安全说明](../SECURITY.zh.md)。
+
+**设置 → 通用 → 审批允许规则**和 `jeeves allow [PREFIX | --remove PREFIX]` 维护 Jeeves 数据目录中的用户级 `approval-rules.json`。每条规则只保存纯命令词，只匹配解析后的词以该前缀开头的单条简单命令；拒绝规则、安全底线、每组确认模式和动态脚本始终优先于允许规则。规则是用户配置，不是沙箱：原生命令仍以你的账号运行并可修改本机文件。无人值守会话（`--unattended` 或会话配置 `unattended`）会直接拒绝关键命令组并返回回执，而不是暂停等待。会话费用上限（`--max-cost USD` 或会话配置 `max_cost_usd`）会在每次模型请求前检查，包括重试、压缩、建议和关联的后续跟进；达到上限或成本未知/缺失时停止新的请求，不会中断已经在运行的命令。
 
 终端界面使用 `/decision` 查看，使用 `/decide answer 内容` 等命令回应。`jeeves -p ... --json` 遇到待决策会输出 `waiting_for_user` 和请求，退出码为 2。`jeeves decisions` 列出待处理会话（加 `--json` 输出结构化列表），使用 `jeeves decide SESSION REQUEST ACTION [TEXT]` 回应。可用动作是 `answer`、`approve`、`approve_session`、`accept`、`revise` 和 `decline`。ACP 把相同选项映射到权限应答，提问则提示在工作台或命令行处理。
 
@@ -264,7 +267,7 @@ jeeves verify ID 'cargo test --locked'
 
 ### 项目上下文和自动化
 
-默认不加载未经信任的项目上下文。用 `jeeves trust DIR` 启用项目说明、技能和自定义命令，或用 `jeeves trust --deny DIR` 关闭。信任决定会记录当时文件夹内每个指令文件、项目技能和自定义命令的内容摘要；只有字节仍与记录一致的摘要文件才会加载。文件被修改或新增后会留在模型上下文之外，文件夹显示为已变更，直到再次运行 `jeeves trust DIR` 或在网页对话框中确认当前文件。系统沿实际路径向上查找，最近的一项明确决定生效。目录信任只控制上下文加载。受信项目同名技能优先级为 `.jeeves/skills`、`.agents/skills`、`$JEEVES_HOME/skills`，最后一项仅在原生模式可用。读取各自 `<name>/SKILL.md` 的开头 8 KiB，提取最多 200 字符的单行 `description` 或一级标题，正文按需读取。
+默认不加载未经信任的项目上下文。用 `jeeves trust DIR` 启用项目说明、技能和自定义命令，或用 `jeeves trust --deny DIR` 关闭。信任决定会记录当时文件夹内每个指令文件、项目技能和自定义命令的内容摘要；只有字节仍与记录一致的摘要文件才会加载。文件被修改或新增后会留在模型上下文之外，文件夹显示为已变更，直到再次运行 `jeeves trust DIR` 或在网页对话框中确认当前文件。系统沿实际路径向上查找，最近的一项明确决定生效。目录信任只控制上下文加载。受信项目同名技能优先级为 `.jeeves/skills`、`.agents/skills`、`$JEEVES_HOME/skills`，最后一项仅在原生模式可用。`$JEEVES_HOME/skills` 下的全局技能只有在**设置 → 技能**或 `jeeves skills trust NAME` 批准当前 `SKILL.md` 摘要后才会进入模型指令；修改已信任技能或在 Jeeves 之外改动都会让它重新变为未信任，需要再次确认（`jeeves skills untrust NAME` 撤销信任）。读取各自 `<name>/SKILL.md` 的开头 8 KiB，提取最多 200 字符的单行 `description` 或一级标题，正文按需读取。
 
 以下操作适用于原生模式。启用自动化前请检查每条命令。`on_session_start`、`pre_bash`、`post_bash` 和 `post_turn` 钩子都在本机执行。`pre_bash` 失败会阻止工具命令运行。每个项目可以在 `project_scripts` 中保存最多 30 条单行命令。链接工作树共用这批脚本，创建时会自动执行标为 `setup` 的条目。请按本机可执行程序的权限要求审查 MCP 服务。用 `jeeves mcp list`、`jeeves mcp tools NAME` 和 `jeeves mcp call NAME TOOL JSON` 可以从命令行查看或调用它们。
 

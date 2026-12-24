@@ -10,6 +10,8 @@ pub(super) struct EventModel {
     session: String,
     images: Vec<String>,
     before: Option<Arc<tokio::sync::Notify>>,
+    budget: Option<usage::Budget>,
+    meter: Meter,
 }
 
 impl Model for EventModel {
@@ -57,9 +59,12 @@ impl EventModel {
             action: request.action,
             images: &self.images,
         };
+        let budget = self.budget.clone();
+        let meter = self.meter.clone();
         self.client
-            .complete_streaming(
+            .complete_streaming_if(
                 req,
+                move |_bytes| budget.as_ref().is_none_or(|budget| budget.allows(&meter)),
                 move |delta| match delta {
                     Delta::Text(delta) => events.emit(GeneralEvent::TextDelta { delta }),
                     Delta::Reasoning(delta) => events.emit(GeneralEvent::ReasoningDelta { delta }),
@@ -409,6 +414,7 @@ impl GeneralHost {
                 images.clone()
             };
             let ready = Arc::new(tokio::sync::Notify::new());
+            let budget = usage::Budget::for_session(&guard.stored, &config);
             let model = EventModel {
                 before: (!approved).then(|| ready.clone()),
                 client: meter.attach(client),
@@ -420,6 +426,8 @@ impl GeneralHost {
                 host: self.clone(),
                 session: id.to_owned(),
                 images: attempt_images,
+                budget,
+                meter: meter.clone(),
             };
             let mut environment = GeneralEnv::new(
                 cwd.clone(),
@@ -440,6 +448,8 @@ impl GeneralHost {
                 progress: Default::default(),
             })
             .with_safety(self.home().to_path_buf(), config.deny_commands.clone())
+            .with_allow_rules(self.allow_rules())
+            .with_unattended(guard.stored.unattended)
             .with_approved(approved_keys);
             environment.confirm_all = guard.stored.confirm_all;
             let mut agent = if let Some(r) = reply {
@@ -517,6 +527,7 @@ impl GeneralHost {
                 && is_follow_up
                 && !summary_attempted
                 && !interrupt.fired()
+                && usage::budget_error(&guard.stored, &config, Some(&meter)).is_none()
                 && matches!(
                     result,
                     Err(jeeves_kernel::Error::Model(ModelError::ContextLimit))

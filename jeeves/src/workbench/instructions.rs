@@ -319,6 +319,71 @@ impl GeneralHost {
         skill_paths(&self.inner.home, &["skills"])
     }
 
+    fn global_skill_key(&self, path: &Path) -> Option<String> {
+        let file = path.canonicalize().ok()?;
+        let root = self.inner.home.canonicalize().ok()?.join("skills");
+        if !file.starts_with(&root) || !file.is_file() {
+            return None;
+        }
+        Some(file.to_str()?.to_owned())
+    }
+
+    fn global_skill_digest(&self, path: &Path) -> Option<(String, String)> {
+        let key = self.global_skill_key(path)?;
+        let meta = std::fs::metadata(&key).ok()?;
+        if meta.len() > 1_000_000 {
+            return None;
+        }
+        let bytes = std::fs::read(&key).ok()?;
+        Some((key, sha256_hex(&bytes)))
+    }
+
+    /// A global skill is loaded into model instructions only while its bytes
+    /// match the digest the user last approved.
+    pub fn global_skill_trusted(&self, path: &Path) -> bool {
+        let Some((key, digest)) = self.global_skill_digest(path) else {
+            return false;
+        };
+        self.workspace_prefs()
+            .trusted_skills
+            .get(&key)
+            .is_some_and(|stored| stored == &digest)
+    }
+
+    pub fn trust_global_skill_path(&self, path: &Path) -> Result<(), String> {
+        let (key, digest) = self
+            .global_skill_digest(path)
+            .ok_or("Only regular skills under the Jeeves skills folder can be trusted.")?;
+        self.update_workspace_prefs(|prefs| {
+            prefs.trusted_skills.insert(key, digest);
+        })
+        .map(|_| ())
+    }
+
+    pub fn distrust_global_skill_path(&self, path: &Path) {
+        let Some(key) = self.global_skill_key(path) else {
+            return;
+        };
+        let _ = self.update_workspace_prefs(|prefs| {
+            prefs.trusted_skills.remove(&key);
+        });
+    }
+
+    pub fn trust_global_skill(&self, name: &str) -> Result<(), String> {
+        let Some(path) = self.global_skill_paths().get(name).cloned() else {
+            return Err(format!("No global skill named {name}."));
+        };
+        self.trust_global_skill_path(&path)
+    }
+
+    pub fn distrust_global_skill(&self, name: &str) -> Result<(), String> {
+        let Some(path) = self.global_skill_paths().get(name).cloned() else {
+            return Err(format!("No global skill named {name}."));
+        };
+        self.distrust_global_skill_path(&path);
+        Ok(())
+    }
+
     pub(super) fn turn_instructions(
         &self,
         cwd: &Path,
@@ -335,6 +400,9 @@ impl GeneralHost {
         let mut skills: BTreeMap<String, (PathBuf, Option<String>)> = BTreeMap::new();
         if shell == ShellMode::Native {
             for (name, path) in self.global_skill_paths() {
+                if !self.global_skill_trusted(&path) {
+                    continue;
+                }
                 let summary = description(&path);
                 skills.insert(name, (path, summary));
             }
@@ -690,6 +758,8 @@ mod tests {
             home.join("skills/escape/SKILL.md"),
         )
         .unwrap();
+        host.trust_global_skill("shared").unwrap();
+        host.trust_global_skill("zulu").unwrap();
         let untrusted = host
             .turn_instructions(&cwd, ShellMode::Native, true)
             .workspace;
@@ -829,6 +899,48 @@ mod tests {
         assert_eq!(
             skill_catalog(one),
             "Read SKILL.md when relevant:\n- inspect — A short summary (/tmp/one/SKILL.md)"
+        );
+    }
+
+    #[test]
+    fn global_skill_changes_need_explicit_user_review() {
+        let tmp = tempfile::tempdir().unwrap();
+        let host = GeneralHost::open(tmp.path().join("home")).unwrap();
+        let cwd = tmp.path().join("repo");
+        fs::create_dir_all(&cwd).unwrap();
+        let folder = tmp.path().join("home/skills/release");
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("SKILL.md");
+        fs::write(&file, "# Release notes draft\nFirst trusted guidance").unwrap();
+        let before = host
+            .turn_instructions(&cwd, ShellMode::Native, true)
+            .workspace;
+        assert!(!before.contains("Release notes draft"));
+        host.trust_global_skill("release").unwrap();
+        let trusted = host
+            .turn_instructions(&cwd, ShellMode::Native, true)
+            .workspace;
+        assert!(trusted.contains("Release notes draft"));
+        assert!(host.global_skill_trusted(&file));
+        fs::write(&file, "# Release notes draft\nInjected change").unwrap();
+        assert!(!host.global_skill_trusted(&file));
+        let changed = host
+            .turn_instructions(&cwd, ShellMode::Native, true)
+            .workspace;
+        assert!(!changed.contains("Release notes draft"));
+        host.trust_global_skill("release").unwrap();
+        assert!(
+            host.turn_instructions(&cwd, ShellMode::Native, true)
+                .workspace
+                .contains("Release notes draft")
+        );
+        host.distrust_global_skill("release").unwrap();
+        assert!(!host.global_skill_trusted(&file));
+        assert!(
+            !host
+                .turn_instructions(&cwd, ShellMode::Native, true)
+                .workspace
+                .contains("Release notes draft")
         );
     }
 

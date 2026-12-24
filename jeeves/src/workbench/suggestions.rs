@@ -99,6 +99,8 @@ impl GeneralHost {
             if self.is_busy(id) || !guard.stored.next_question {
                 return Ok(response(turn, &[]));
             }
+            let config =
+                apply_gateway_route(&guard.stored.config.clone().unwrap_or_else(|| self.config()));
             let Some(current) = guard
                 .stored
                 .suggestion
@@ -112,8 +114,9 @@ impl GeneralHost {
             }
             current.results = Some(Vec::new());
             guard.save().map_err(|e| e.to_string())?;
-            let config =
-                apply_gateway_route(&guard.stored.config.clone().unwrap_or_else(|| self.config()));
+            if usage::budget_error(&guard.stored, &config, None).is_some() {
+                return Ok(response(turn, &[]));
+            }
             let context = guard.stored.suggestion_context();
             (config, context)
         };

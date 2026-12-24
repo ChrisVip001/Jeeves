@@ -1242,3 +1242,80 @@ fn shell_futures_do_not_embed_pipe_buffers() {
         assert!(size < 16 * 1024, "large shell future: {size} bytes");
     }
 }
+
+#[tokio::test]
+async fn session_cost_budget_stops_new_requests_and_unknown_cost_fails_closed() {
+    // Before the first request there is no prior spend, so the first request
+    // is admitted; a second request in the same turn is refused once the
+    // first answered cost already exceeds the limit.
+    let tmp = tempfile::tempdir().unwrap();
+    let model = Fake::start();
+    let host = fake_session(&model, &tmp.path().join("home"));
+    host.configure(|config| config.model = "gpt-6.2-sol".into())
+        .unwrap();
+    let cwd = tmp.path().join("work");
+    std::fs::create_dir(&cwd).unwrap();
+    let id = host.create_session(&cwd, None).await.unwrap().meta.id;
+    host.set_max_cost(&id, Some(0.000001)).await.unwrap();
+    let err = host
+        .send_message(&id, "first", Arc::new(|_| {}))
+        .await
+        .unwrap_err();
+    assert!(
+        err.contains("budget_stopped") && err.contains("cost limit"),
+        "{err}"
+    );
+    assert_eq!(model.calls(), 1);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let model = Fake::start();
+    let host = fake_session(&model, &tmp.path().join("home"));
+    host.configure(|config| config.model = "gpt-6.2-sol".into())
+        .unwrap();
+    let cwd = tmp.path().join("work");
+    std::fs::create_dir(&cwd).unwrap();
+    let id = host.create_session(&cwd, None).await.unwrap().meta.id;
+    host.send_message(&id, "first", Arc::new(|_| {}))
+        .await
+        .unwrap();
+    assert_eq!(model.calls(), 2);
+    let saved = host.session(&id).await.unwrap();
+    assert!(saved.meta.cost_known && saved.meta.cost_usd > 0.000001);
+    host.set_max_cost(&id, Some(0.000001)).await.unwrap();
+    let err = host
+        .send_message(&id, "second", Arc::new(|_| {}))
+        .await
+        .unwrap_err();
+    assert!(
+        err.contains("budget_stopped") && err.contains("cost limit"),
+        "{err}"
+    );
+    assert_eq!(model.calls(), 2);
+
+    // An unpriced model is never treated as zero cost once a request ran.
+    let tmp = tempfile::tempdir().unwrap();
+    let unpriced = Fake::start();
+    let host = fake_session(&unpriced, &tmp.path().join("home"));
+    let cwd = tmp.path().join("work");
+    std::fs::create_dir(&cwd).unwrap();
+    let id = host.create_session(&cwd, None).await.unwrap().meta.id;
+    host.send_message(&id, "first", Arc::new(|_| {}))
+        .await
+        .unwrap();
+    assert_eq!(unpriced.calls(), 2);
+    host.set_max_cost(&id, Some(10.0)).await.unwrap();
+    let err = host
+        .send_message(&id, "second", Arc::new(|_| {}))
+        .await
+        .unwrap_err();
+    assert!(
+        err.contains("budget_stopped") && err.contains("cost is unknown"),
+        "{err}"
+    );
+    assert_eq!(unpriced.calls(), 2);
+    host.set_max_cost(&id, None).await.unwrap();
+    host.send_message(&id, "third", Arc::new(|_| {}))
+        .await
+        .unwrap();
+    assert_eq!(unpriced.calls(), 3);
+}

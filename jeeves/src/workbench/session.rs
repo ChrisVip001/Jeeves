@@ -63,6 +63,23 @@ pub(super) fn stamp(metadata: fs::Metadata) -> Stamp {
     )
 }
 
+/// Search only the user-visible transcript projection: user messages and
+/// assistant replies. Tool receipts, command text and internal state never match.
+fn visible_match_line(stored: &StoredSession, needle: &str) -> Option<String> {
+    for entry in &stored.transcript {
+        let text = match entry {
+            TranscriptEntry::User { text } | TranscriptEntry::Assistant { text } => text,
+            _ => continue,
+        };
+        for line in text.lines() {
+            if line.to_lowercase().contains(needle) {
+                return Some(line.chars().take(400).collect());
+            }
+        }
+    }
+    None
+}
+
 pub(super) struct SessionSlot {
     pub(super) stored: StoredSession,
     pub(super) path: PathBuf,
@@ -679,6 +696,8 @@ impl GeneralHost {
             "next_turn": stored.next_turn,
             "decision": stored.decision,
             "confirm_all": stored.confirm_all,
+            "unattended": stored.unattended,
+            "max_cost_usd": stored.max_cost_usd,
             "progress_updates": stored.progress_updates(),
             "next_question": stored.next_question,
             "suggestion_turn": stored.suggestion.as_ref().map(|s| &s.turn),
@@ -850,32 +869,56 @@ impl GeneralHost {
         Ok(folders.len())
     }
 
-    /// Simple session search across title, workspace, model and transcript text.
-    pub async fn search_sessions(&self, query: &str) -> Result<Vec<SessionMeta>, String> {
+    /// Session search across title, workspace, model and user-visible text
+    /// (user messages and assistant replies). Tool output, reasoning, command
+    /// arguments and persisted state are never searched.
+    pub async fn search_sessions_hits(
+        &self,
+        query: &str,
+    ) -> Result<Vec<(SessionMeta, String)>, String> {
         let needle = query.trim().to_lowercase();
         let sessions = self.list_sessions().await?;
         if needle.is_empty() {
-            return Ok(sessions.into_iter().take(30).collect());
+            return Ok(sessions
+                .into_iter()
+                .take(30)
+                .map(|meta| (meta, String::new()))
+                .collect());
         }
         let mut hits = Vec::new();
         for meta in sessions {
             let haystack =
                 format!("{} {} {} {}", meta.id, meta.title, meta.cwd, meta.model).to_lowercase();
-            let mut matched = haystack.contains(&needle);
-            if !matched
-                && let Ok(path) = self.session_path(&meta.id)
-                && let Ok(text) = std::fs::read_to_string(path)
-            {
-                matched = text.to_lowercase().contains(&needle);
-            }
+            let mut line = String::new();
+            let matched = if haystack.contains(&needle) {
+                true
+            } else if let Ok(path) = self.session_path(&meta.id) {
+                SessionSlot::load(path)
+                    .ok()
+                    .map(|slot| visible_match_line(&slot.stored, &needle))
+                    .unwrap_or_default()
+                    .map(|found| line = found)
+                    .is_some()
+            } else {
+                false
+            };
             if matched {
-                hits.push(meta);
+                hits.push((meta, line));
                 if hits.len() >= 60 {
                     break;
                 }
             }
         }
         Ok(hits)
+    }
+
+    pub async fn search_sessions(&self, query: &str) -> Result<Vec<SessionMeta>, String> {
+        Ok(self
+            .search_sessions_hits(query)
+            .await?
+            .into_iter()
+            .map(|(meta, _)| meta)
+            .collect())
     }
 
     /// Delete a session for good (skip the trash): used by `sessions rm`.
@@ -1010,5 +1053,62 @@ mod tests {
             turns - 1
         );
         println!("history turns={turns} full={full} bytes={bytes} save_us={micros}");
+    }
+
+    #[tokio::test]
+    async fn session_search_matches_only_user_visible_text_and_returns_snippet() {
+        let tmp = tempfile::tempdir().unwrap();
+        let host = GeneralHost::open(tmp.path().join("home")).unwrap();
+        let cwd = tmp.path().join("work");
+        std::fs::create_dir(&cwd).unwrap();
+        let created = host
+            .create_session(&cwd, Some("Search fixture"))
+            .await
+            .unwrap();
+        let mut stored = StoredSession {
+            meta: created.meta.clone(),
+            transcript: vec![
+                TranscriptEntry::User {
+                    text: "please inspect the visible marker".into(),
+                },
+                TranscriptEntry::Assistant {
+                    text: "I found visible-marker in the reply".into(),
+                },
+                TranscriptEntry::Tool {
+                    id: "tool-1".into(),
+                    command: "echo hidden-tool-only".into(),
+                    status: "exit 0".into(),
+                    output: "output-hidden-tool-only-marker".into(),
+                },
+                TranscriptEntry::Error {
+                    message: "error-hidden-marker".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        stored.meta.id = created.meta.id.clone();
+        let path = host.session_path(&created.meta.id).unwrap();
+        std::fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+        let hits = host.search_sessions_hits("visible-marker").await.unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].1.contains("visible-marker"), "{:?}", hits[0].1);
+        assert!(
+            host.search_sessions("hidden-tool-only")
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            host.search_sessions("output-hidden")
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            host.search_sessions("error-hidden")
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 }

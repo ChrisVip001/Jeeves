@@ -596,6 +596,20 @@ impl Client {
     pub async fn complete_streaming(
         &mut self,
         req: Request<'_, Value>,
+        observer: impl FnMut(Delta) + Send + 'static,
+        discard: impl Fn() + Send + Sync,
+    ) -> Result<Reply<Value>, Error> {
+        self.complete_streaming_if(req, |_| true, observer, discard)
+            .await
+    }
+
+    /// Stream provisional text while running `allow` before every transmitted
+    /// attempt, including retries. A refused attempt returns `Error::NotSent`
+    /// without touching provider state.
+    pub async fn complete_streaming_if(
+        &mut self,
+        req: Request<'_, Value>,
+        mut allow: impl FnMut(usize) -> bool + Send,
         mut observer: impl FnMut(Delta) + Send + 'static,
         discard: impl Fn() + Send + Sync,
     ) -> Result<Reply<Value>, Error> {
@@ -620,9 +634,9 @@ impl Client {
             observer(delta);
         }))));
         let result = self
-            .complete_if(req, |_| {
+            .complete_if(req, |bytes| {
                 pending.clear();
-                true
+                allow(bytes)
             })
             .await;
         self.observer = None;

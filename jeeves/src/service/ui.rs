@@ -296,6 +296,7 @@ pub(super) fn ui_settings_payload(host: &GeneralHost, cwd: Option<&str>) -> Valu
         "connection_name": connection_name(&config),
         "connection_credential": credential_overview(host, &config),
         "values": settings.value(),
+        "allow_rules": host.allow_rules(),
         "mcp": mcp,
         "skills": skills,
         "instructions": instructions,

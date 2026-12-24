@@ -251,6 +251,38 @@ async function check(browser) {
     assert.equal(requests.length,used);
     assert.equal(fs.readFileSync(marker,"utf8"),"xrevisedzq");
     console.log("PASS killed after write, no pending approval, replay or extra request");
+
+    // Persistent allow rules require user API/CLI and skip only matching
+    // simple commands; unattended runs refuse critical actions with a receipt.
+    await start();
+    const invalidRule=await api("/api/allow-rules",{rule:"git push; rm -rf /"});
+    assert.equal(invalidRule.status,400);
+    const addedRule=await api("/api/allow-rules",{rule:"  Git  PUSH origin "});
+    assert.equal(addedRule.status,200);
+    assert.deepEqual(addedRule.data.rules,["git push origin"]);
+    assert.equal((await api("/api/settings",{key:"confirm_all",value:false})).status,200);
+    const ruleSession=(await api("/api/sessions",{cwd,title:"Rule test"})).data.id;
+    const ruleBase="/api/sessions/"+ruleSession;
+    const badLimit=await api(ruleBase+"/config",{key:"max_cost_usd",value:-1});
+    assert.equal(badLimit.status,400);
+    script.push([{command:"git push origin main"}]);
+    const beforeRule=requests.length;
+    assert.equal((await api(ruleBase+"/message",{text:"push with rule"})).status,200);
+    for(let i=0;i<200;i++){
+      const {state}=(await api(ruleBase)).data;
+      if(!state.busy && !state.decision) break;
+      if(i===199) assert.fail("allow rule did not complete");
+      await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    assert.equal(requests.length-beforeRule,2);
+    assert.equal((await api(ruleBase)).data.state.decision,null);
+    assert.deepEqual((await api("/api/allow-rules",{remove:"git push origin"})).data.rules,[]);
+
+    script.push([{command:"git push origin main"}]);
+    const unattended=await cli(["--unattended","-p","try critical","--json"]);
+    assert.match(unattended.stdout,/unattended/);
+    assert.doesNotMatch(unattended.stdout,/"type":"decision"/);
+    console.log("PASS persistent allow rules, budget validation and unattended refusal");
     assert.deepEqual(errors,[]);
   } finally {
     await context.close();

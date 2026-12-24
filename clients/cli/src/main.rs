@@ -33,6 +33,7 @@ const USAGE: &str = "Usage: jeeves [OPTIONS] [FIRST_MESSAGE]
        jeeves verify ID 'COMMAND'
        jeeves trace [ID] [--verify] [--request N] [--json]
        jeeves skills
+       jeeves allow [PREFIX | --remove PREFIX]
        jeeves trust [--deny] DIR
        jeeves mcp [list|add NAME ...|remove NAME|tools NAME [TOOL]|call NAME TOOL JSON]
        jeeves acp
@@ -56,6 +57,8 @@ Options:
       --api-key-env NAME  environment variable holding the API key
       --effort LEVEL      Model reasoning level (see models --sync)
       --cwd DIR           workspace folder (default: current directory)
+      --unattended        never wait for approval; refuse critical actions with a receipt
+      --max-cost USD      stop new model requests once this session reaches the cost limit
   -h, --help              show this help
   -V, --version           show version";
 
@@ -74,6 +77,8 @@ struct RootArgs {
     api_key_env: Option<String>,
     effort: Option<String>,
     cwd: Option<PathBuf>,
+    unattended: bool,
+    max_cost: Option<f64>,
     first_message: Option<String>,
 }
 
@@ -143,6 +148,13 @@ fn parse_root(args: &[String]) -> Result<RootArgs, String> {
                 "--api-key-env" => parsed.api_key_env = Some(value),
                 "--effort" => parsed.effort = Some(value),
                 "--cwd" => parsed.cwd = Some(PathBuf::from(value)),
+                "--max-cost" => {
+                    parsed.max_cost = Some(
+                        value
+                            .parse::<f64>()
+                            .map_err(|_| "--max-cost must be a positive number".to_owned())?,
+                    );
+                }
                 _ => return Err(format!("unknown option {flag}")),
             }
             index += 1;
@@ -173,6 +185,15 @@ fn parse_root(args: &[String]) -> Result<RootArgs, String> {
             "--api-key-env" => parsed.api_key_env = Some(take_value(args, &mut index, arg)?),
             "--effort" => parsed.effort = Some(take_value(args, &mut index, arg)?),
             "--cwd" => parsed.cwd = Some(PathBuf::from(take_value(args, &mut index, arg)?)),
+            "--unattended" => parsed.unattended = true,
+            "--max-cost" => {
+                let value = take_value(args, &mut index, arg)?;
+                parsed.max_cost = Some(
+                    value
+                        .parse::<f64>()
+                        .map_err(|_| "--max-cost must be a positive number".to_owned())?,
+                );
+            }
             _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
             _ => {
                 if parsed.first_message.is_some() {
@@ -783,21 +804,17 @@ async fn cmd_sessions(host: &GeneralHost, args: &[String]) -> Result<i32, String
                 eprintln!("Usage: jeeves sessions search QUERY");
                 return Ok(2);
             };
-            let needle = needle.to_lowercase();
-            let sessions = host.list_sessions().await?;
-            let mut found = 0;
-            for meta in sessions {
-                if meta.title.to_lowercase().contains(&needle)
-                    || meta.cwd.to_lowercase().contains(&needle)
-                    || meta.model.to_lowercase().contains(&needle)
-                {
-                    println!(
-                        "{}  {}  {}",
-                        &meta.id[..meta.id.len().min(10)],
-                        meta.title,
-                        meta.cwd
-                    );
-                    found += 1;
+            let hits = host.search_sessions_hits(needle).await?;
+            let found = hits.len();
+            for (meta, line) in hits {
+                println!(
+                    "{}  {}  {}",
+                    &meta.id[..meta.id.len().min(10)],
+                    meta.title,
+                    meta.cwd
+                );
+                if !line.is_empty() {
+                    println!("  {line}");
                 }
             }
             if found == 0 {
@@ -846,7 +863,52 @@ async fn cmd_sessions(host: &GeneralHost, args: &[String]) -> Result<i32, String
     }
 }
 
-fn cmd_skills(host: &GeneralHost) -> Result<i32, String> {
+fn cmd_allow(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
+    let rules = match args {
+        [] => {
+            let rules = host.allow_rules();
+            if rules.is_empty() {
+                println!("No allow rules.");
+            } else {
+                for rule in &rules {
+                    println!("{rule}");
+                }
+            }
+            return Ok(0);
+        }
+        [flag, rule] if flag == "--remove" => {
+            let rules = host.remove_allow_rule(rule)?;
+            println!("Removed allow rule: {rule}");
+            rules
+        }
+        [rule] if !rule.starts_with('-') => {
+            let rules = host.add_allow_rule(rule)?;
+            if let Some(saved) = rules.last() {
+                println!("Allow rule: {saved}");
+            }
+            rules
+        }
+        _ => return Err("usage: jeeves allow [PREFIX | --remove PREFIX]".into()),
+    };
+    let _ = rules;
+    Ok(0)
+}
+
+fn cmd_skills(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
+    match args {
+        [action, name] if action == "trust" || action == "untrust" => {
+            if action == "trust" {
+                host.trust_global_skill(name)?;
+                println!("Global skill trusted: {name}");
+            } else {
+                host.distrust_global_skill(name)?;
+                println!("Global skill no longer trusted: {name}");
+            }
+            return Ok(0);
+        }
+        [] => {}
+        _ => return Err("usage: jeeves skills [trust NAME | untrust NAME]".into()),
+    }
     let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
     let mut printed = false;
     for name in ["AGENTS.override.md", "AGENTS.md"] {
@@ -861,8 +923,17 @@ fn cmd_skills(host: &GeneralHost) -> Result<i32, String> {
         println!("Skill: {name} ({})", path.display());
         printed = true;
     }
+    for (name, path) in host.global_skill_paths() {
+        let state = if host.global_skill_trusted(&path) {
+            "trusted"
+        } else {
+            "needs review"
+        };
+        println!("Global skill: {name} [{state}] ({})", path.display());
+        printed = true;
+    }
     if !printed {
-        println!("No AGENTS.md or project skills found in {}.", cwd.display());
+        println!("No AGENTS.md or skills found in {}.", cwd.display());
     }
     println!("General home: {}", host.general_dir().display());
     Ok(0)
@@ -1612,6 +1683,7 @@ async fn run() -> Result<i32, String> {
             | "evidence"
             | "verify"
             | "skills"
+            | "allow"
             | "trust"
             | "mcp"
             | "acp"
@@ -1643,7 +1715,8 @@ async fn run() -> Result<i32, String> {
                 Ok(i32::from(result["verification"] != "passed"))
             }
             "trace" => cmd_trace(&host, &args[1..]).await,
-            "skills" => cmd_skills(&host),
+            "skills" => cmd_skills(&host, &args[1..]),
+            "allow" => cmd_allow(&host, &args[1..]),
             "trust" => {
                 let (dir, trusted) = match &args[1..] {
                     [dir] if !dir.starts_with('-') => (dir, true),
@@ -1730,6 +1803,12 @@ async fn run() -> Result<i32, String> {
             apply_config_args(config, &parsed, provider);
         })
         .await?;
+    }
+    if parsed.unattended {
+        host.set_unattended(&session.meta.id, true).await?;
+    }
+    if let Some(limit) = parsed.max_cost {
+        host.set_max_cost(&session.meta.id, Some(limit)).await?;
     }
     if let Some(task) = parsed.task {
         headless(&host, &session.meta.id, &task, parsed.json).await

@@ -73,6 +73,7 @@ pub(super) fn approval_ask(
     confirm_all: bool,
     cwd: &Path,
     approved: &BTreeSet<String>,
+    allow_rules: &[String],
 ) -> Option<Ask> {
     if confirm_all {
         return Some(Ask {
@@ -91,6 +92,11 @@ pub(super) fn approval_ask(
         let Some(risk) = super::guard::assess(command, cwd) else {
             continue;
         };
+        if risk.kind != super::guard::CriticalKind::OpaqueDynamic
+            && super::guard::allowed(command, allow_rules)
+        {
+            continue;
+        }
         let key = risk
             .memo
             .as_ref()
@@ -282,6 +288,7 @@ impl StoredSession {
                     self.confirm_all,
                     Path::new(&self.meta.cwd),
                     &BTreeSet::new(),
+                    &[],
                 )
                 .unwrap_or_else(|| Ask {
                     origin: "confirm_all",
@@ -447,6 +454,71 @@ impl StoredSession {
 }
 
 impl GeneralHost {
+    pub fn allow_rules(&self) -> Vec<String> {
+        super::state::load_allow_rules(self.general_dir())
+    }
+
+    pub fn add_allow_rule(&self, rule: &str) -> Result<Vec<String>, String> {
+        let normalized = super::guard::normalize_allow_rule(rule)?;
+        super::state::update_allow_rules(self.general_dir(), |rules| {
+            let mut cleaned: Vec<String> = Vec::new();
+            for existing in rules.drain(..) {
+                if let Ok(rule) = super::guard::normalize_allow_rule(&existing)
+                    && !cleaned.contains(&rule)
+                {
+                    cleaned.push(rule);
+                }
+            }
+            if !cleaned.contains(&normalized) {
+                if cleaned.len() >= 64 {
+                    return Err("At most 64 allow rules can be stored.".to_owned());
+                }
+                cleaned.push(normalized);
+            }
+            *rules = cleaned;
+            Ok(())
+        })
+    }
+
+    pub fn remove_allow_rule(&self, rule: &str) -> Result<Vec<String>, String> {
+        let normalized = super::guard::normalize_allow_rule(rule)
+            .map_err(|_| "No such allow rule.".to_owned())?;
+        super::state::update_allow_rules(self.general_dir(), |rules| {
+            let before = rules.len();
+            rules.retain(|existing| {
+                super::guard::normalize_allow_rule(existing).ok().as_deref()
+                    != Some(normalized.as_str())
+            });
+            if rules.len() == before {
+                return Err("No such allow rule.".to_owned());
+            }
+            Ok(())
+        })
+    }
+
+    pub async fn set_unattended(&self, id: &str, enabled: bool) -> Result<(), String> {
+        let slot = self.slot(id).await?;
+        let mut guard = slot.lock().await;
+        let _writer = guard.begin_update()?;
+        guard.ensure_settled()?;
+        guard.stored.unattended = enabled;
+        guard.save().map_err(|e| e.to_string())
+    }
+
+    pub async fn set_max_cost(&self, id: &str, limit: Option<f64>) -> Result<(), String> {
+        if let Some(limit) = limit
+            && (!limit.is_finite() || limit <= 0.0 || limit > 100_000.0)
+        {
+            return Err("max_cost_usd must be a positive number up to 100000.".to_owned());
+        }
+        let slot = self.slot(id).await?;
+        let mut guard = slot.lock().await;
+        let _writer = guard.begin_update()?;
+        guard.ensure_settled()?;
+        guard.stored.max_cost_usd = limit;
+        guard.save().map_err(|e| e.to_string())
+    }
+
     pub async fn set_confirm_all(&self, id: &str, enabled: bool) -> Result<(), String> {
         let slot = self.slot(id).await?;
         let mut guard = slot.lock().await;
@@ -554,7 +626,7 @@ mod tests {
         assert!(question(&a).is_some());
         let call = [call(a)];
         assert!(question(&call[0].arguments).is_some());
-        assert!(approval_ask(&call, false, Path::new("/tmp"), &BTreeSet::new()).is_none());
+        assert!(approval_ask(&call, false, Path::new("/tmp"), &BTreeSet::new(), &[]).is_none());
     }
 
     #[test]
@@ -568,7 +640,7 @@ mod tests {
             "curl -X POST https://example.invalid",
             "rm -rf /etc/nginx",
         ] {
-            let ask = approval_ask(&make(command), false, cwd, &BTreeSet::new())
+            let ask = approval_ask(&make(command), false, cwd, &BTreeSet::new(), &[])
                 .unwrap_or_else(|| panic!("expected ask for {command}"));
             assert_eq!(ask.origin, "critical", "{command}");
             assert!(ask.session_allow, "{command}");
@@ -580,23 +652,31 @@ mod tests {
             call(json!({"command":"pwd","confirm":true})),
             call(json!({"command":"jeeves mcp tools sample"})),
         ];
-        assert!(approval_ask(&batch, false, cwd, &BTreeSet::new()).is_none());
-        let strict = approval_ask(&batch, true, cwd, &BTreeSet::new()).unwrap();
+        assert!(approval_ask(&batch, false, cwd, &BTreeSet::new(), &[]).is_none());
+        let strict = approval_ask(&batch, true, cwd, &BTreeSet::new(), &[]).unwrap();
         assert_eq!(strict.origin, "confirm_all");
         assert!(!strict.session_allow);
 
         // A repeated critical category is skipped only inside the same session
         // scope; dynamic scripts never receive a reusable memo.
-        let push =
-            approval_ask(&make("git push origin main"), false, cwd, &BTreeSet::new()).unwrap();
+        let push = approval_ask(
+            &make("git push origin main"),
+            false,
+            cwd,
+            &BTreeSet::new(),
+            &[],
+        )
+        .unwrap();
         let memo = push.memo.clone().expect("push memo");
         let approved = BTreeSet::from([format!("external_irreversible:{memo}")]);
-        assert!(approval_ask(&make("git push origin main"), false, cwd, &approved).is_none());
-        assert!(approval_ask(&make("git push origin dev"), false, cwd, &approved).is_none());
-        assert!(approval_ask(&make("git push upstream main"), false, cwd, &approved).is_some());
-        assert!(approval_ask(&make("npm publish"), false, cwd, &approved).is_some());
+        assert!(approval_ask(&make("git push origin main"), false, cwd, &approved, &[]).is_none());
+        assert!(approval_ask(&make("git push origin dev"), false, cwd, &approved, &[]).is_none());
+        assert!(
+            approval_ask(&make("git push upstream main"), false, cwd, &approved, &[]).is_some()
+        );
+        assert!(approval_ask(&make("npm publish"), false, cwd, &approved, &[]).is_some());
         let dynamic =
-            approval_ask(&make("bash -c \"$CMD\""), false, cwd, &BTreeSet::new()).unwrap();
+            approval_ask(&make("bash -c \"$CMD\""), false, cwd, &BTreeSet::new(), &[]).unwrap();
         assert!(!dynamic.session_allow);
         assert!(dynamic.memo.is_none());
     }
@@ -717,5 +797,83 @@ mod tests {
         assert!(state.valid_history());
         assert_eq!(state.status(), Status::Ready);
         assert_eq!(state.history()[0].observations[0].id, "call1");
+    }
+    #[test]
+    fn allow_rules_skip_only_simple_matching_critical_actions() {
+        let cwd = Path::new("/tmp");
+        let make = |command: &str| [call(json!({"command": command}))];
+        let rules = vec!["git push origin".to_owned()];
+        assert!(
+            approval_ask(
+                &make("git push origin main"),
+                false,
+                cwd,
+                &BTreeSet::new(),
+                &rules,
+            )
+            .is_none()
+        );
+        assert!(
+            approval_ask(
+                &make("git push upstream main"),
+                false,
+                cwd,
+                &BTreeSet::new(),
+                &rules,
+            )
+            .is_some()
+        );
+        assert!(
+            approval_ask(
+                &make("git push origin main"),
+                true,
+                cwd,
+                &BTreeSet::new(),
+                &rules,
+            )
+            .is_some()
+        );
+        let opaque = vec!["bash -c".to_owned()];
+        assert!(
+            approval_ask(
+                &make("bash -c \"$CMD\""),
+                false,
+                cwd,
+                &BTreeSet::new(),
+                &opaque,
+            )
+            .is_some()
+        );
+        assert!(
+            approval_ask(
+                &make("git push origin main && rm -rf /etc"),
+                false,
+                cwd,
+                &BTreeSet::new(),
+                &rules,
+            )
+            .is_some()
+        );
+    }
+
+    #[test]
+    fn allow_rules_are_user_config_persisted_and_validated() {
+        let home = tempfile::tempdir().unwrap();
+        let host = GeneralHost::open(home.path()).unwrap();
+        assert!(host.allow_rules().is_empty());
+        let rules = host.add_allow_rule("  Git   PUSH origin ").unwrap();
+        assert_eq!(rules, ["git push origin"]);
+        assert_eq!(host.add_allow_rule("git push origin").unwrap().len(), 1);
+        assert!(host.add_allow_rule("git push; rm -rf /").is_err());
+        assert!(host.add_allow_rule("git push $REF").is_err());
+        let reopened = GeneralHost::open(home.path()).unwrap();
+        assert_eq!(reopened.allow_rules(), ["git push origin"]);
+        assert!(
+            reopened
+                .remove_allow_rule("git push origin")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(reopened.remove_allow_rule("missing rule").is_err());
     }
 }

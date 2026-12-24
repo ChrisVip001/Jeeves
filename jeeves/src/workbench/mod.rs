@@ -205,6 +205,10 @@ struct StoredSession {
     #[serde(default)]
     confirm_all: bool,
     #[serde(default)]
+    unattended: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max_cost_usd: Option<f64>,
+    #[serde(default)]
     usage_details: usage::Breakdown,
     // Legacy conversations already used the progress instruction.
     #[serde(default, skip_serializing_if = "Option::is_none")]

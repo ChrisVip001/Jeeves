@@ -337,7 +337,7 @@ pub(super) fn model_error_text(error: ModelError) -> String {
         ModelError::Refused => "the model declined the request".to_owned(),
         ModelError::InvalidResponse => "the model returned an invalid response".to_owned(),
         ModelError::NotSent => {
-            "budget_stopped: the model request was refused by the host budget or policy before transmission"
+            "budget_stopped: this session's cost limit was reached or its cost is unknown, so no model request was sent"
                 .to_owned()
         }
     }

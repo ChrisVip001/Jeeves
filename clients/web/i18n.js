@@ -14,6 +14,8 @@
     "Usage limit reached.": "已达到用量上限。",
     "Stopped at the limit of model calls for one turn.": "已达到本轮模型调用上限，执行已停止。",
     "Stopped at this session's cost limit.": "已达到本次会话的费用上限，执行已停止。",
+    "budget_stopped: this session's cost limit was reached or its cost is unknown, so no model request was sent":
+      "费用预算已停止：本次会话达到费用上限或费用未知，未发送新的模型请求。",
     ["Shell work was interrupted. Review the recorded commands and workspace before resetting the context "
       + "or starting a new session. No command was retried."]:
       "命令执行已中断，未自动重试。重置上下文或开始新会话前，请先核对命令记录和工作区改动。",
@@ -107,6 +109,15 @@
     "Local folder for this conversation": "此会话的本地目录", "DeepSeek and more": "DeepSeek 等更多服务",
     "Commands run locally with your permissions. Risk prompts do not isolate the shell.": "命令以你的本机权限运行。风险提示不能隔离 Shell。",
     "Confirm every command group": "每组命令都需确认",
+    "Approval allow rules": "审批允许规则",
+    "Commands starting with these exact words skip critical-action approval.":
+      "以这些词开头的单条命令会跳过关键动作审批。",
+    "Allow rule prefix": "允许规则前缀",
+    "Allow a command prefix": "允许某个命令前缀",
+    "Adds one plain command-word prefix. It never bypasses deny rules, hardline limits, strict every-group mode or dynamic scripts. Native commands can still edit local files; this is not a sandbox.":
+      "添加一条纯命令词前缀。它不会绕过拒绝规则、安全底线、严格每组确认模式或动态脚本。原生命令仍可修改本机文件；它不是沙箱。",
+    "Add rule": "添加规则",
+    "Remove": "移除",
     "Confirm this command group": "确认执行这组命令",
     "Confirm an external action": "确认对外动作",
     "Confirm an action outside the workspace": "确认工作区外的操作",

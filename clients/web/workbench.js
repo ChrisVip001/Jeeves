@@ -2382,13 +2382,29 @@
           || file.name.replace(/\.md$/i, "").replace(/^SKILL$/i, "");
         upload.value = "";
       }));
-      const rows = data.items.map((skill) => card(skill.name, about(skill.text) || short(skill.path),
-        button(tr("Edit", "编辑"), () => edit(skill)),
-        button(tr("Remove…", "移除…"), async () => {
-          if (await danger("Remove skill?", skill.name, "Remove")) {
-            await post("skill", { name: skill.name, remove: true, confirm: true }); await open("skills");
-          }
-        }, "danger")));
+      const rows = data.items.map((skill) => {
+        const status = skill.trusted
+          ? tr("Loaded while its contents stay unchanged.", "内容未变时会加载。")
+          : tr("Not loaded: review and trust its current contents.", "未加载：请核对并信任当前内容。");
+        const trust = skill.trusted
+          ? button(tr("Stop loading", "停止加载"), async () => {
+            await post("skill", { name: skill.name, distrust: true });
+            await open("skills"); toast("Skill no longer trusted");
+          }, "quiet-btn")
+          : button(tr("Trust current file", "信任当前文件"), async () => {
+            await post("skill", { name: skill.name, trust: true });
+            await open("skills"); toast("Skill trusted");
+          }, "ink");
+        return card(skill.name + (skill.trusted ? "" : " · " + tr("Needs review", "待确认")),
+          (about(skill.text) || short(skill.path)) + " · " + status,
+          trust,
+          button(tr("Edit", "编辑"), () => edit(skill)),
+          button(tr("Remove…", "移除…"), async () => {
+            if (await danger("Remove skill?", skill.name, "Remove")) {
+              await post("skill", { name: skill.name, remove: true, confirm: true }); await open("skills");
+            }
+          }, "danger"));
+      });
       const nameRow = card(tr("Name", "名称"), tr("Letters, digits and dashes", "字母、数字和连字符"), name);
       sheet.append(el("h3", "", tr("Write a skill", "编写技能")), nameRow, content.wrap,
         actions(tr("Review a skill before you save it: conversations follow it.", "保存前请检查：会话会照做。"),

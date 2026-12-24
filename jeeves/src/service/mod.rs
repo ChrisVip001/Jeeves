@@ -591,13 +591,13 @@ async fn route(
         ("GET", ["api", "search"]) => {
             let q = query_param(query, "q").unwrap_or_default();
             let hits: Vec<Value> = host
-                .search_sessions(&q.chars().take(200).collect::<String>())
+                .search_sessions_hits(&q.chars().take(200).collect::<String>())
                 .await
                 .unwrap_or_default()
                 .into_iter()
-                .map(|meta| {
+                .map(|(meta, line)| {
                     let mut row = ui_row(host, &meta);
-                    row["line"] = json!("");
+                    row["line"] = json!(line);
                     row
                 })
                 .collect();
@@ -1055,15 +1055,50 @@ async fn route(
                 Err(error) => bad(error),
             }
         }),
+        ("GET", ["api", "allow-rules"]) => ok(json!({"rules": host.allow_rules()})),
+        ("POST", ["api", "allow-rules"]) => body_or_error!(request, |body| {
+            let result = if let Some(rule) = body["remove"].as_str() {
+                host.remove_allow_rule(rule)
+            } else if let Some(rule) = body["rule"].as_str() {
+                host.add_allow_rule(rule)
+            } else {
+                Err("rule or remove is required".to_owned())
+            };
+            match result {
+                Ok(rules) => ok(json!({"ok": true, "rules": rules})),
+                Err(error) => bad(error),
+            }
+        }),
         ("POST", ["api", "sessions", id, "config"]) => body_or_error!(request, |body| {
             let key = body["key"].as_str().unwrap_or("");
             let value = body.get("value").cloned().unwrap_or(Value::Null);
-            if matches!(key, "progress_updates" | "next_question" | "confirm_all") {
+            if key == "max_cost_usd" {
+                let limit = match &value {
+                    Value::Null => None,
+                    Value::Number(number) => number.as_f64(),
+                    _ => return Some(bad("max_cost_usd must be a positive number or null")),
+                };
+                if let Some(limit) = limit
+                    && (!limit.is_finite() || limit <= 0.0 || limit > 100_000.0)
+                {
+                    return Some(bad("max_cost_usd must be a positive number up to 100000"));
+                }
+                return Some(match host.set_max_cost(id, limit).await {
+                    Ok(()) => ok(json!({"state": ui_state(host, id).await.unwrap_or(Value::Null)})),
+                    Err(error) => bad(error),
+                });
+            }
+            if matches!(
+                key,
+                "progress_updates" | "next_question" | "confirm_all" | "unattended"
+            ) {
                 let Some(enabled) = value.as_bool() else {
                     return Some(bad("expected a boolean setting"));
                 };
                 let saved = if key == "confirm_all" {
                     host.set_confirm_all(id, enabled).await
+                } else if key == "unattended" {
+                    host.set_unattended(id, enabled).await
                 } else if key == "progress_updates" {
                     host.set_progress_updates(id, enabled).await
                 } else {
@@ -1634,7 +1669,12 @@ async fn route(
                 if file.metadata().is_ok_and(|meta| meta.len() <= 1_000_000)
                     && let Ok(text) = std::fs::read_to_string(&file)
                 {
-                    items.push(json!({"name": name, "text": text, "path": file}));
+                    items.push(json!({
+                        "name": name,
+                        "text": text,
+                        "path": file,
+                        "trusted": host.global_skill_trusted(&file),
+                    }));
                 }
             }
             ok(json!({"items": items}))
@@ -1928,10 +1968,19 @@ async fn route(
                 let target = folder.join("SKILL.md");
                 if root.is_symlink() || folder.is_symlink() || target.is_symlink() {
                     bad("A linked skill cannot be edited here.")
+                } else if body["trust"].as_bool() == Some(true) {
+                    match host.trust_global_skill_path(&target) {
+                        Ok(()) => ok(json!({"ok": true, "trusted": true})),
+                        Err(error) => bad(error),
+                    }
+                } else if body["distrust"].as_bool() == Some(true) {
+                    host.distrust_global_skill_path(&target);
+                    ok(json!({"ok": true, "trusted": false}))
                 } else if body["remove"].as_bool() == Some(true) {
                     if body["confirm"].as_bool() != Some(true) {
                         bad("Confirm removal.")
                     } else {
+                        host.distrust_global_skill_path(&target);
                         match std::fs::remove_file(&target) {
                             Ok(()) => {
                                 let _ = std::fs::remove_dir(&folder);
@@ -1953,7 +2002,10 @@ async fn route(
                             std::fs::rename(temp, &target)
                         });
                         match result {
-                            Ok(()) => ok(json!({"ok": true})),
+                            Ok(()) => match host.trust_global_skill_path(&target) {
+                                Ok(()) => ok(json!({"ok": true, "trusted": true})),
+                                Err(error) => bad(error),
+                            },
                             Err(error) => bad(error.to_string()),
                         }
                     }

@@ -423,6 +423,7 @@ class Harness:
             f"---\ndescription: {SKILL_GLOBAL_HEAD}\n---\n{SKILL_GLOBAL_TAIL}\n",
             encoding="utf-8",
         )
+        self.run_cli(home, project_a, ["skills", "trust", "global-skill"])
         project_skill = project_a / ".agents" / "skills" / "project-skill"
         project_skill.mkdir(parents=True)
         (project_skill / "SKILL.md").write_text(
@@ -939,6 +940,7 @@ for line in sys.stdin:
             f"# Live Skill\nWhen answering, always include the exact token {global_token}.\n",
             encoding="utf-8",
         )
+        self.run_cli(home, project_a, ["skills", "trust", "live-global"])
         project_dir = project_a / ".jeeves" / "skills" / "live-project"
         project_dir.mkdir(parents=True)
         (project_dir / "SKILL.md").write_text(

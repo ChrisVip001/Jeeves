@@ -97,6 +97,11 @@ pub struct WorkspacePrefs {
     pub hidden: Vec<String>,
     #[serde(default)]
     pub trusted: BTreeMap<String, ProjectTrust>,
+    /// Digests of global `$JEEVES_HOME/skills/<name>/SKILL.md` files the user
+    /// approved. Changed or new global skills stay out of the catalog until
+    /// explicitly trusted again.
+    #[serde(default)]
+    pub trusted_skills: BTreeMap<String, String>,
 }
 
 fn edit<T: Serialize + serde::de::DeserializeOwned + Default, R>(
@@ -293,6 +298,35 @@ pub fn read_workbench_state(general_dir: &Path) -> Value {
     } else {
         json!({})
     }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct AllowRulesFile {
+    #[serde(default)]
+    rules: Vec<String>,
+}
+
+pub fn allow_rules_path(general_dir: &Path) -> std::path::PathBuf {
+    general_dir.join("approval-rules.json")
+}
+
+pub fn load_allow_rules(general_dir: &Path) -> Vec<String> {
+    let file: AllowRulesFile =
+        jeeves_runtime::Store::load(allow_rules_path(general_dir)).unwrap_or_default();
+    file.rules
+}
+
+pub fn update_allow_rules(
+    general_dir: &Path,
+    update: impl FnOnce(&mut Vec<String>) -> Result<(), String>,
+) -> Result<Vec<String>, String> {
+    edit(
+        &allow_rules_path(general_dir),
+        |file: &mut AllowRulesFile| {
+            update(&mut file.rules)?;
+            Ok(file.rules.clone())
+        },
+    )
 }
 
 #[cfg(test)]

@@ -6172,6 +6172,36 @@ async function openSettings(tab = null, adding = null) {
           detail: "When off, Jeeves runs ordinary local work and pauses only critical actions: external or irreversible changes, actions outside the workspace, possible secret uploads and dynamic scripts. This is not a sandbox.",
           restart: "Restart the local service to configure command approval.",
         });
+        const rules = Array.isArray(data.allow_rules) ? data.allow_rules : [];
+        pane.append(el("h3", "", "Approval allow rules"));
+        for (const rule of rules) {
+          const remove = el("button", "btn danger", "Remove");
+          remove.type = "button";
+          remove.addEventListener("click", guard(async () => {
+            try {
+              const result = await api("/api/allow-rules", { remove: rule });
+              data.allow_rules = result.rules;
+              draw();
+            } catch (err) { toast(err.message); }
+          }));
+          pane.append(card(rule, "Commands starting with these exact words skip critical-action approval.", remove));
+        }
+        const ruleInput = el("input");
+        ruleInput.type = "text";
+        ruleInput.placeholder = "git push origin main";
+        ruleInput.setAttribute("aria-label", "Allow rule prefix");
+        const addRule = el("button", "btn", "Add rule");
+        addRule.type = "button";
+        addRule.addEventListener("click", guard(async () => {
+          try {
+            const result = await api("/api/allow-rules", { rule: ruleInput.value });
+            data.allow_rules = result.rules;
+            draw();
+          } catch (err) { toast(err.message); }
+        }));
+        pane.append(card("Allow a command prefix",
+          "Adds one plain command-word prefix. It never bypasses deny rules, hardline limits, strict every-group mode or dynamic scripts. Native commands can still edit local files; this is not a sandbox.",
+          el("div", "row", ruleInput, addRule)));
         communicationSetting("progress_updates", {
           title: "Progress updates", default: true,
           saved: "Progress updates saved", apply: "Apply progress updates to",

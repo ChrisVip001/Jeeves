@@ -284,6 +284,9 @@ impl Job<'_> {
             .session
             .as_deref()
             .ok_or_else(|| invalid("Missing session."))?;
+        if let Some(error) = self.host.session_budget_error(session)? {
+            return Err(invalid(error));
+        }
         let route = || {
             let (config, destination) = self.host.draft_route(session)?;
             if destination["route"] != draft.route {

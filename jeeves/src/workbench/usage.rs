@@ -251,6 +251,89 @@ impl Meter {
     }
 }
 
+/// Explicit per-session cost limit. Checked before every paid model request,
+/// including retries; once a prior request's cost is unknown it fails closed.
+#[derive(Clone)]
+pub(super) struct Budget {
+    limit_usd: f64,
+    base_spent: f64,
+    base_calls: u64,
+    base_missing: u64,
+    base_known: bool,
+    pricing: Option<(f64, f64, f64)>,
+}
+
+impl Budget {
+    pub(super) fn for_session(stored: &StoredSession, config: &GeneralConfig) -> Option<Self> {
+        let limit_usd = stored.max_cost_usd?;
+        let pricing = model_pricing(&config.model)
+            .map(|price| (price.input_per_m, price.cached_per_m, price.output_per_m));
+        Some(Self {
+            limit_usd,
+            base_spent: stored.meta.cost_usd,
+            base_calls: stored.meta.model_calls,
+            base_missing: stored.usage_details.missing_usage,
+            base_known: stored.meta.cost_known,
+            pricing,
+        })
+    }
+
+    pub(super) fn refusal(&self, meter: Option<&Meter>) -> Option<&'static str> {
+        let mut totals = Totals::default();
+        if let Some(meter) = meter {
+            let events = meter.0.lock().unwrap_or_else(|e| e.into_inner());
+            for event in events.iter().copied() {
+                totals.apply(event);
+            }
+        }
+        let calls = self.base_calls.saturating_add(totals.calls);
+        if calls == 0 {
+            return None;
+        }
+        let missing = self.base_missing.saturating_add(totals.missing_usage);
+        let local_known = totals.calls > totals.missing_usage;
+        let known = self.pricing.is_some() && missing == 0 && (self.base_known || local_known);
+        let Some((input, cached, output)) = self.pricing else {
+            return Some("the session's cost is unknown");
+        };
+        if !known {
+            return Some("the session's cost is unknown");
+        }
+        let spent = self.base_spent
+            + ((totals.input.saturating_sub(totals.cached) as f64) * input
+                + totals.cached as f64 * cached
+                + totals.output as f64 * output)
+                / 1_000_000.0;
+        (spent >= self.limit_usd).then_some("the session's cost limit is reached")
+    }
+
+    pub(super) fn allows(&self, meter: &Meter) -> bool {
+        self.refusal(Some(meter)).is_none()
+    }
+}
+
+pub(super) fn budget_error(
+    stored: &StoredSession,
+    config: &GeneralConfig,
+    meter: Option<&Meter>,
+) -> Option<String> {
+    let budget = Budget::for_session(stored, config)?;
+    budget
+        .refusal(meter)
+        .map(|reason| format!("Cost budget stopped: {reason}; no new model request was sent."))
+}
+
+impl GeneralHost {
+    /// Background follow-ups check the linked session's root budget without
+    /// taking its writer lock. The session file is read atomically.
+    pub(crate) fn session_budget_error(&self, session: &str) -> io::Result<Option<String>> {
+        let path = self.session_path(session)?;
+        let stored: StoredSession = serde_json::from_slice(&std::fs::read(path)?)?;
+        let config = apply_gateway_route(&stored.config.clone().unwrap_or_else(|| self.config()));
+        Ok(budget_error(&stored, &config, None))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,5 +445,81 @@ mod tests {
         let snapshot = status.snapshot();
         assert_eq!(snapshot["last_exit_code"], 127);
         assert_eq!(snapshot["last_setup_hint"], "command_not_found");
+    }
+    #[test]
+    fn budget_stops_before_new_requests_and_fails_closed_on_unknown_cost() {
+        let config = GeneralConfig {
+            model: "gpt-6.2-sol".into(),
+            ..Default::default()
+        };
+        let mut stored = StoredSession {
+            max_cost_usd: Some(0.25),
+            ..Default::default()
+        };
+        let budget = Budget::for_session(&stored, &config).unwrap();
+        assert_eq!(budget.refusal(None), None);
+        stored.meta.model_calls = 1;
+        stored.meta.cost_known = true;
+        stored.meta.cost_usd = 0.50;
+        let budget = Budget::for_session(&stored, &config).unwrap();
+        assert_eq!(
+            budget.refusal(None),
+            Some("the session's cost limit is reached")
+        );
+        stored.meta.cost_usd = 0.10;
+        let budget = Budget::for_session(&stored, &config).unwrap();
+        assert_eq!(budget.refusal(None), None);
+        stored.usage_details.missing_usage = 1;
+        let budget = Budget::for_session(&stored, &config).unwrap();
+        assert_eq!(budget.refusal(None), Some("the session's cost is unknown"));
+
+        let mut custom = stored.clone();
+        custom.usage_details.missing_usage = 0;
+        let custom_config = GeneralConfig {
+            model: "custom-unpriced-model".into(),
+            ..Default::default()
+        };
+        let budget = Budget::for_session(&custom, &custom_config).unwrap();
+        assert_eq!(budget.refusal(None), Some("the session's cost is unknown"));
+
+        let mut fresh = StoredSession {
+            max_cost_usd: Some(0.0001),
+            ..Default::default()
+        };
+        let budget = Budget::for_session(&fresh, &config).unwrap();
+        let meter = Meter::default();
+        meter.0.lock().unwrap().extend([
+            RequestEvent::Started { retry: false },
+            RequestEvent::Reported(jeeves_kernel::Usage {
+                input: Some(1_000_000),
+                output: Some(10_000),
+                cached: Some(0),
+                reasoning: None,
+            }),
+        ]);
+        assert!(!budget.allows(&meter));
+        assert!(!budget.allows(&meter.clone()));
+        assert!(usage_error(&fresh, &config, &meter).is_some());
+        fresh.max_cost_usd = None;
+        assert!(usage_error(&fresh, &config, &meter).is_none());
+
+        let empty_meter = Meter::default();
+        fresh.max_cost_usd = Some(10.0);
+        let budget = Budget::for_session(&fresh, &config).unwrap();
+        assert!(budget.allows(&empty_meter));
+        empty_meter
+            .0
+            .lock()
+            .unwrap()
+            .push(RequestEvent::Started { retry: false });
+        assert!(!budget.allows(&empty_meter));
+    }
+
+    fn usage_error(
+        stored: &StoredSession,
+        config: &GeneralConfig,
+        meter: &Meter,
+    ) -> Option<String> {
+        budget_error(stored, config, Some(meter))
     }
 }
