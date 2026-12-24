@@ -42,7 +42,7 @@ trial=$(mktemp -d)
 
 See the [local guide](docs/local-execution.md) for desktop prerequisites, ChatGPT, Copilot, Vertex AI, API keys, model selection, skills, MCP and recovery. **0.2.0 is a source release.** Build the desktop app locally with Node.js 22.12 or later and npm.
 
-Try [desktop control on Mac](docs/desktop-control.md) with a Responses connection that supports GPT-6.1 Terra. Press **⌘⇧Space** and ask “Where is the date field? Point it out.” After granting access, try “Change it to Friday. Leave it unsaved.” To keep working in another app, select **后台操作** and check the target before granting access and use **−** to collapse the bar. Press Esc to take over.
+Try [desktop control on Mac](docs/desktop-control.md) with a Responses connection that supports GPT-6.1 Terra or a DeepSeek connection. Press **⌘⇧Space** and ask “Where is the date field? Point it out.” After granting access, try “Change it to Friday. Leave it unsaved.” To keep working in another app, select **后台操作** and check the target before granting access and use **−** to collapse the bar. Press Esc to take over.
 
 ## One kernel, three ways to check the outcome
 

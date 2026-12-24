@@ -229,21 +229,8 @@ async fn matched_arena() {
     assert!(!dir.join("receipt.json").exists() && !dir.join("trial.json").exists());
     let host = GeneralHost::open(crate::home().unwrap()).unwrap();
     let config = host.config();
-    let config = if model == "deepseek-flash" {
-        let mut config = config;
-        config.provider = ProviderKind::DeepSeek;
-        config.model = model.to_owned();
-        config.auth.clear();
-        config.api_key_env = Some(ProviderKind::DeepSeek.default_key_env().to_owned());
-        config.api_base = None;
-        config.context_window = None;
-        config.reasoning = "medium".into();
-        config
-    } else {
-        let mut config = desktop_config(config.clone(), &config.model).unwrap();
-        config.model = model.to_owned();
-        config
-    };
+    let mut config = desktop_config(config.clone(), &config.model).unwrap();
+    config.model = model.to_owned();
     let mut conn = host.desktop_transport(config).await.unwrap();
     assert_eq!(conn.client.model_id(), model);
     let wire = limit.clone();

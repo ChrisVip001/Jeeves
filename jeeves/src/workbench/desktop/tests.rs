@@ -24,7 +24,7 @@ echo '{{"kind":"result","version":1,"id":1,"view":"v1","info":"test","images":["
 }
 
 #[test]
-fn terra_uses_the_existing_responses_connection_without_changing_chat() {
+fn desktop_config_uses_terra_or_the_selected_deepseek_model() {
     let mut original = GeneralConfig {
         model: "gpt-6.2-sol".into(),
         provider: ProviderKind::Gpt,
@@ -38,10 +38,18 @@ fn terra_uses_the_existing_responses_connection_without_changing_chat() {
     assert_eq!(desktop.api_base, original.api_base);
     assert_eq!(original.model, "gpt-6.2-sol");
     assert_eq!(original.reasoning, "high");
+    let mut deepseek = original.clone();
+    deepseek.provider = ProviderKind::DeepSeek;
+    deepseek.model = "deepseek-flash".into();
+    let desktop = desktop_config(deepseek.clone(), "deepseek-flash").unwrap();
+    assert_eq!(desktop.provider, ProviderKind::DeepSeek);
+    assert_eq!(desktop.model, "deepseek-flash");
+    assert_eq!(desktop.reasoning, "medium");
+    assert_eq!(deepseek.reasoning, "high");
+    assert!(desktop_config(deepseek.clone(), "deepseek-v4-pro").is_err());
     for provider in [
         ProviderKind::Chat,
         ProviderKind::Anthropic,
-        ProviderKind::DeepSeek,
         ProviderKind::Vertex,
     ] {
         original.provider = provider;

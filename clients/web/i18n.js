@@ -284,7 +284,7 @@
     "Finish the current turn before starting desktop control.": "请先结束当前操作，再开启桌面控制。",
     "This connection sends text only. Select a connection with image input.": "当前连接仅发送文字，请选择支持图片输入的连接。",
     "The selected model changed. Open desktop control again.": "模型已切换，请重新打开桌面控制。",
-    "Desktop control requires a Responses connection with GPT-6.1 Terra.": "操作电脑需要支持 GPT-6.1 Terra 的 Responses 连接，请在当前对话中选择。",
+    "Desktop control requires a Responses connection with GPT-6.1 Terra or a DeepSeek connection.": "操作电脑需要支持 GPT-6.1 Terra 的 Responses 连接或 DeepSeek 连接，请在当前对话中选择。",
     "Rebuild the desktop application with its native control helper.": "当前服务缺少桌面控制组件，请重新构建并启动桌面应用。",
     "Desktop already in use": "桌面控制已打开，请查看悬浮面板。",
     "Session menu": "会话菜单",

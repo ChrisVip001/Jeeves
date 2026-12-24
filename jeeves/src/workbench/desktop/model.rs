@@ -1,5 +1,6 @@
 //! Project transient evidence only inside an authorized inference loop.
-//! The kernel conversation and logs never retain screen pixels.
+//! Responses uses the interruptible Responses session; DeepSeek uses Chat
+//! Completions. The kernel conversation and logs never retain screen pixels.
 use super::*;
 use jeeves_kernel::Exchange;
 

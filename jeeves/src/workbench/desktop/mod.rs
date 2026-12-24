@@ -1,5 +1,6 @@
-//! Temporary desktop conversations use Terra on the selected Responses connection,
-//! never the shell's authority, workspace prompts or persistent attachments.
+//! Temporary desktop conversations use Terra on a Responses connection or the
+//! selected model on a DeepSeek connection, never the shell's authority,
+//! workspace prompts or persistent attachments.
 mod action;
 mod bridge;
 mod model;
@@ -23,10 +24,16 @@ fn desktop_config(mut config: GeneralConfig, selected: &str) -> Result<GeneralCo
     if selected.is_empty() || config.model != selected {
         return Err("The selected model changed. Open desktop control again.".into());
     }
-    if apply_gateway_route(&config).provider != ProviderKind::Gpt {
-        return Err("Desktop control requires a Responses connection with GPT-6.1 Terra.".into());
+    match apply_gateway_route(&config).provider {
+        ProviderKind::Gpt => config.model = TERRA.into(),
+        ProviderKind::DeepSeek => {}
+        _ => {
+            return Err(
+                "Desktop control requires a Responses connection with GPT-6.1 Terra or a DeepSeek connection."
+                    .into(),
+            );
+        }
     }
-    config.model = TERRA.into();
     config.reasoning = "medium".into();
     config.context_window = None;
     Ok(config)
