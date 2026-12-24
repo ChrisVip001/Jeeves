@@ -399,7 +399,8 @@ impl GeneralHost {
         let attempt_state = guard.stored.state.as_ref();
         let prefix = attempt_state.map_or(0, |s| s.history().len());
         let (result, answer, new_state, outcomes, awaiting) = {
-            let instructions = self.turn_instructions(&cwd, shell, guard.stored.progress_updates());
+            let instructions =
+                self.turn_instructions(&cwd, shell, self.settings().progress_updates);
             let client =
                 build_general_client(&config, &key, &extra_headers, base.as_deref(), reasoning)?
                     .with_instruction_sections(
@@ -451,7 +452,7 @@ impl GeneralHost {
             .with_allow_rules(self.allow_rules())
             .with_unattended(guard.stored.unattended)
             .with_approved(approved_keys);
-            environment.confirm_all = guard.stored.confirm_all;
+            environment.confirm_all = self.settings().confirm_all;
             let mut agent = if let Some(r) = reply {
                 // Consume the capability under the session writer BEFORE dispatch.
                 // A crash from this point leaves an unapprovable Waiting state.
@@ -597,7 +598,9 @@ impl GeneralHost {
         }
         guard.stored.state = Some(new_state);
         if awaiting && interrupted {
-            guard.stored.request_decision(&hooks)?;
+            guard
+                .stored
+                .request_decision(&hooks, self.settings().confirm_all)?;
         }
         let mut entries =
             std::mem::take(&mut *transcript.lock().unwrap_or_else(|e| e.into_inner()));
@@ -636,7 +639,9 @@ impl GeneralHost {
         guard.stored.undo_after = None;
         guard.stored.undo_paths.clear();
         guard.stored.undo_expected = None;
-        guard.stored.push_checkpoint(checkpoint);
+        guard
+            .stored
+            .push_checkpoint(checkpoint, self.settings().next_question);
         self.save_session(&mut guard)?;
         guard.clear_progress()?;
         let turn = GeneralTurn {

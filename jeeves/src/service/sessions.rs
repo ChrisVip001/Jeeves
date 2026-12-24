@@ -170,6 +170,7 @@ pub(super) fn ui_state_from_snapshot(
         json!(canonical_path_string(&project))
     };
     let (efforts, reasoning) = host.model_selection(config);
+    let settings = host.settings();
     let context_tokens = extras["last_input_tokens"].as_u64().unwrap_or(0);
     let cost = if meta.cost_known && meta.cost_usd > 0.0 {
         format!("${:.4}", meta.cost_usd)
@@ -184,7 +185,7 @@ pub(super) fn ui_state_from_snapshot(
         "busy": extras["busy"],
         "active_turn_id": extras["active_turn_id"],
         "decision": extras["decision"],
-        "confirm_all": extras["confirm_all"],
+        "confirm_all": settings.confirm_all,
         "project": project,
         "stopping": false,
         "retry": null,
@@ -196,8 +197,8 @@ pub(super) fn ui_state_from_snapshot(
         "model": config.model,
         "reasoning_effort": reasoning,
         "efforts": efforts,
-        "progress_updates": extras["progress_updates"].as_bool().unwrap_or(true),
-        "next_question": extras["next_question"].as_bool().unwrap_or(false),
+        "progress_updates": settings.progress_updates,
+        "next_question": settings.next_question,
         "suggestion_turn": extras["suggestion_turn"],
         "provider": config.provider.as_str(),
         "models_scope": ui_scope(host,config),

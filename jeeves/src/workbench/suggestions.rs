@@ -59,17 +59,15 @@ fn parse(text: &str) -> Vec<String> {
 }
 
 impl GeneralHost {
-    /// The Web setting explicitly covers this conversation and new ones.
-    pub async fn set_next_question(&self, id: &str, enabled: bool) -> Result<(), String> {
+    /// Turning suggestions off withdraws any offer and drops in-flight replies.
+    pub async fn clear_suggestion(&self, id: &str) -> Result<(), String> {
         let slot = self.slot(id).await?;
         let mut guard = slot.lock().await;
         let _writer = guard.begin_update()?;
-        guard.stored.next_question = enabled;
-        if !enabled {
+        if guard.stored.suggestion.is_some() {
             guard.stored.suggestion = None;
+            guard.save().map_err(|e| e.to_string())?;
         }
-        guard.save().map_err(|e| e.to_string())?;
-        self.save_setting("next_question", Some(&Value::Bool(enabled)))?;
         Ok(())
     }
 
@@ -96,7 +94,8 @@ impl GeneralHost {
             let mut guard = slot.lock().await;
             let _writer = guard.begin_update()?;
             guard.ensure_settled()?;
-            if self.is_busy(id) || !guard.stored.next_question {
+            if self.is_busy(id) || !self.settings().next_question {
+                guard.stored.suggestion = None;
                 return Ok(response(turn, &[]));
             }
             let config =
@@ -154,8 +153,13 @@ impl GeneralHost {
         let _writer = guard.begin_update()?;
         meter.record(&mut guard.stored, &config, Purpose::Suggestions);
         // A cancellation or newer turn can arrive while the request is in flight.
+        let enabled = self.settings().next_question;
+        if !enabled {
+            guard.stored.suggestion = None;
+        }
         let mut body = response(turn, &[]);
-        if let Some(current) = &mut guard.stored.suggestion
+        if enabled
+            && let Some(current) = &mut guard.stored.suggestion
             && Some(current.turn.as_str()) == turn
             && let Ok(items) = &result
         {

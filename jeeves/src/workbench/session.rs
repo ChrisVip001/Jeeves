@@ -243,9 +243,9 @@ impl StoredSession {
         Ok(())
     }
 
-    pub(super) fn push_checkpoint(&mut self, cp: TurnCheckpoint) {
+    pub(super) fn push_checkpoint(&mut self, cp: TurnCheckpoint, next_question: bool) {
         self.next_turn = cp.n + 1;
-        self.suggestion = (self.next_question
+        self.suggestion = (next_question
             && cp
                 .evidence
                 .as_ref()
@@ -321,13 +321,9 @@ impl GeneralHost {
             meta.title.push_str(" (fork)");
             0
         };
-        let settings = self.settings();
         let mut stored = StoredSession {
             meta: meta.clone(),
             config: source.config.clone(),
-            confirm_all: source.confirm_all,
-            progress_updates: Some(settings.progress_updates),
-            next_question: settings.next_question,
             checkpoints: source.checkpoints[..end].to_vec(),
             ..Default::default()
         };
@@ -594,26 +590,6 @@ impl GeneralHost {
     }
 
     /// Apply the preference to this session and the default for new sessions.
-    pub async fn set_progress_updates(&self, id: &str, enabled: bool) -> Result<(), String> {
-        let slot = self.slot(id).await?;
-        let mut guard = slot.lock().await;
-        let _writer = guard.begin_update()?;
-        let previous = guard.stored.progress_updates;
-        guard.stored.progress_updates = Some(enabled);
-        if let Err(error) = guard.save() {
-            guard.stored.progress_updates = previous;
-            return Err(error.to_string());
-        }
-        if let Err(error) = self.save_setting("progress_updates", Some(&Value::Bool(enabled))) {
-            guard.stored.progress_updates = previous;
-            guard.save().map_err(|rollback| {
-                format!("{error}. Could not restore the session setting: {rollback}")
-            })?;
-            return Err(error);
-        }
-        Ok(())
-    }
-
     /// Session details beyond the transcript: queue, busy flag and the
     /// checkpoint list the web UI uses for per-message rewind/branch.
     pub async fn session_extras(&self, id: &str) -> Result<Value, String> {
@@ -695,11 +671,8 @@ impl GeneralHost {
             "checkpoints": checkpoints,
             "next_turn": stored.next_turn,
             "decision": stored.decision,
-            "confirm_all": stored.confirm_all,
             "unattended": stored.unattended,
             "max_cost_usd": stored.max_cost_usd,
-            "progress_updates": stored.progress_updates(),
-            "next_question": stored.next_question,
             "suggestion_turn": stored.suggestion.as_ref().map(|s| &s.turn),
             "undo_available": stored.undo_after.is_some(),
             "last_input_tokens": stored.last_input,
@@ -964,7 +937,7 @@ mod tests {
                 cp.prompt = session.prompt.clone();
                 cp.prompt_images = session.prompt_images.clone();
             }
-            session.push_checkpoint(cp);
+            session.push_checkpoint(cp, false);
             let text = format!("{i}-{}", "x".repeat(1024));
             assert!(
                 session

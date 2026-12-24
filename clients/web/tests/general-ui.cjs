@@ -681,7 +681,6 @@ async function check(browser, configured) {
     console.log("PASS Trash confirmation, cancellation and permanent deletion");
     const currentId = new URL(page.url()).hash.slice(1);
     const progress = settings.locator(".progress-setting .switch");
-    const progressScope = settings.locator(".progress-scope select");
     const sessionProgress = async id => {
       const result = await workbenchApi("/api/sessions/" + id, "GET");
       assert.equal(result.status, 200);
@@ -689,26 +688,13 @@ async function check(browser, configured) {
     };
     const beforeProgress = requests.length;
     await settings.locator("nav [data-tab=defaults]").click();
-    await progressScope.selectOption("defaults");
     assert.equal(await progress.getAttribute("aria-checked"), "true");
     await progress.click();
     await settings.locator('.progress-setting [aria-checked="false"]').waitFor();
-    assert.equal(await sessionProgress(currentId), true);
+    assert.equal(await sessionProgress(currentId), false);
     const quiet = await workbenchApi("/api/sessions", "POST", { cwd, title: "Quiet progress fixture" });
     assert.equal(quiet.status, 201);
     assert.equal(await sessionProgress(quiet.data.id), false);
-    await progressScope.selectOption("current");
-    await progress.click();
-    await settings.locator('.progress-setting [aria-checked="false"]').waitFor();
-    assert.equal(await sessionProgress(currentId), false);
-    await progress.click();
-    await settings.locator('.progress-setting [aria-checked="true"]').waitFor();
-    assert.equal(await sessionProgress(currentId), true);
-    const loud = await workbenchApi("/api/sessions", "POST", { cwd, title: "Progress enabled fixture" });
-    assert.equal(loud.status, 201);
-    assert.equal(await sessionProgress(loud.data.id), true);
-    assert.equal(await sessionProgress(quiet.data.id), false);
-    assert.equal(requests.length, beforeProgress, "saving progress preferences must not call the model");
     const progressRequest = async (text, instruction) => {
       const id = quiet.data.id;
       const requested = once(model, "request", { signal: AbortSignal.timeout(7000) });
@@ -722,11 +708,14 @@ async function check(browser, configured) {
       return body;
     };
     const before = await progressRequest("回归验证静默提示", "Skip unsolicited progress updates");
-    const changed = await workbenchApi(`/api/sessions/${quiet.data.id}/config`, "POST", {
-      key: "progress_updates", value: true,
-    });
-    assert.equal(changed.status, 200);
-    assert.equal(requests.length, beforeProgress + 1, "updating an active conversation must not call the model");
+    await progress.click();
+    await settings.locator('.progress-setting [aria-checked="true"]').waitFor();
+    assert.equal(await sessionProgress(currentId), true);
+    assert.equal(await sessionProgress(quiet.data.id), true);
+    const loud = await workbenchApi("/api/sessions", "POST", { cwd, title: "Progress enabled fixture" });
+    assert.equal(loud.status, 201);
+    assert.equal(await sessionProgress(loud.data.id), true);
+    assert.equal(requests.length, beforeProgress + 1, "saving progress preferences must not call the model");
     const after = await progressRequest("回归验证进度提示", "Give a one-sentence progress update");
     assert.equal(requests.length, beforeProgress + 2);
     assert.equal(before.input[0].role, "developer");

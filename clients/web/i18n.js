@@ -142,7 +142,6 @@
     "When off, Jeeves runs ordinary local work and pauses only critical actions: external or irreversible changes, actions outside the workspace, possible secret uploads and dynamic scripts. This is not a sandbox.":
       "关闭时，Jeeves 自动执行常规本地工作，只在关键动作前暂停：对外或不可逆改动、工作区外操作、可能外发密钥、无法归类的动态脚本。它不是沙箱。",
     "Approval preference saved": "已保存命令审批设置",
-    "Apply command approval to": "命令审批应用范围",
     "When off, Jeeves asks about recognized risky commands. Scripts can hide other effects. This is not a sandbox.":
       "关闭时，Jeeves 会对识别出的风险命令请求确认。脚本可能隐藏其他操作，审批不能替代沙箱。",
     "Restart the local service to configure command approval.": "重启本地服务以配置命令审批。",
@@ -562,12 +561,11 @@
       "重启本地服务后即可使用进度汇报。请停止并重新启动 jeeves web，然后打开新的地址；仅刷新页面不会更新后端。",
     "Restart required": "需要重启服务",
     "Progress updates saved": "进度汇报设置已保存",
-    "Apply progress updates to": "进度汇报应用于",
     "Brief updates in the conversation at key findings, changes of direction or blockers. On by default.":
       "在对话中简短汇报重要发现、方向调整或遇到的阻碍。默认开启。",
     "Next question": "下一问建议", "Enable next-question suggestions?": "开启下一问建议？",
     "Enable suggestions": "开启建议", "Next-question suggestions saved": "下一问建议设置已保存",
-    "Apply next-question suggestions to": "下一问建议应用于", "Suggested next message": "下一条消息建议",
+    "Suggested next message": "下一条消息建议",
     ["Suggest a message after the next reply. Tab or → accepts it as a draft. Off by default."]:
       "从下一次回复开始显示建议。按 Tab、→ 或点击即可填入草稿，不会自动发送。默认关闭。",
     ["This may increase your costs. Each suggestion sends recent conversation text to this conversation's "
@@ -580,8 +578,6 @@
     ["Restart the local service to use next-question suggestions. Reloading the window only refreshes "
       + "the interface. Stop and restart jeeves web, then reopen its address."]:
       "重启本地服务后即可使用下一问建议。请停止并重新启动 jeeves web，然后打开新的地址；仅刷新页面不会更新后端。",
-    "Applies after the current turn": "将在当前轮次结束后生效",
-    "This conversation and new ones": "当前会话及新会话",
     "How conversations behave, and when Jeeves asks for your attention.": "会话如何运作，以及 Jeeves 何时提醒你。",
     "Theme, type and spacing. The theme follows you to every window.": "主题、文字与间距。主题会同步到每个窗口。",
     "Keys for what you do most. Choose one and press the new keys.": "常用操作的快捷键。点击后按下新的组合键。",

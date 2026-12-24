@@ -5989,8 +5989,6 @@ async function openSettings(tab = null, adding = null) {
   let confirming = null, notifyNote = "";
   window.jeevesWorkbench?.resetModels(adding);
   const progressSession = view.session;
-  const communicationScopes = {confirm_all: progressSession ? "current" : "defaults", progress_updates: progressSession ? "current" : "defaults",
-    next_question: progressSession ? "current" : "defaults"};
   const mcpDraft = { name: "", target: "", pairs: "" };
   await openDialog((box, done) => {
     const alive = () => dialog.open && dialogResolve === done;
@@ -6056,11 +6054,10 @@ async function openSettings(tab = null, adding = null) {
         pane.append(el("h3", "", "Conversation"));
         const communicationSetting = (key, words) => {
           const cls = key === "progress_updates" ? "progress" : key === "confirm_all" ? "approval" : "suggestion";
-          const current = communicationScopes[key] === "current" && progressSession === view.session && view.state;
+          const current = Boolean(progressSession && progressSession === view.session && view.state);
           const has = (obj) => Object.prototype.hasOwnProperty.call(obj, key);
           const supported = has(v) && (!current || has(view.state));
-          const on = current ? (view.state.pending?.[key] ?? view.state[key]) === true
-            : (v[key] ?? words.default) === true;
+          const on = current ? view.state[key] === true : (v[key] ?? words.default) === true;
           const control = toggle(on, async (enabled) => {
             // Consent, where asked, precedes persistence: cancelling, Esc or a failed save leave the switch as it was.
             control.setAttribute("aria-checked", String(on));
@@ -6073,7 +6070,7 @@ async function openSettings(tab = null, adding = null) {
                 const result = await api(`/api/sessions/${progressSession}/config`, {key, value: enabled});
                 if (view.session === progressSession) setState(result.state);
                 data.values[key] = enabled;
-                toast(result.state.busy ? "Applies after the current turn" : words.saved);
+                toast(words.saved);
                 draw();
               } else {
                 await post("/api/settings", {key, value: enabled});
@@ -6108,28 +6105,10 @@ async function openSettings(tab = null, adding = null) {
           const row = card(words.title, detail, shown);
           row.classList.add(`${cls}-setting`);
           pane.append(row);
-          if (supported && progressSession && progressSession === view.session) {
-            const scope = el("select");
-            for (const [value, label] of [["current", "This conversation and new ones"],
-              ["defaults", "New conversations"]]) {
-              const option = el("option", "", label);
-              option.value = value;
-              scope.append(option);
-            }
-            scope.value = communicationScopes[key];
-            scope.setAttribute("aria-label", words.apply);
-            scope.addEventListener("change", () => { communicationScopes[key] = scope.value; draw(); });
-            const scopeCard = card(words.apply, "", scope);
-            scopeCard.classList.add(`${cls}-scope`);
-            pane.append(scopeCard);
-            if (current && Object.prototype.hasOwnProperty.call(view.state.pending || {}, key)) {
-              pane.append(el("p", "lede", "Applies after the current turn"));
-            }
-          }
         };
         communicationSetting("confirm_all", {
           title: "Confirm every command group", default: false,
-          saved: "Approval preference saved", apply: "Apply command approval to",
+          saved: "Approval preference saved",
           detail: "When off, Jeeves runs ordinary local work and pauses only critical actions: external or irreversible changes, actions outside the workspace, possible secret uploads and dynamic scripts. This is not a sandbox.",
           restart: "Restart the local service to configure command approval.",
         });
@@ -6165,14 +6144,14 @@ async function openSettings(tab = null, adding = null) {
           el("div", "row", ruleInput, addRule)));
         communicationSetting("progress_updates", {
           title: "Progress updates", default: true,
-          saved: "Progress updates saved", apply: "Apply progress updates to",
+          saved: "Progress updates saved",
           detail: "Brief updates in the conversation at key findings, changes of direction or blockers. On by default.",
           restart: "Restart the local service to use progress updates. Reloading the window only refreshes "
             + "the interface.",
         });
         communicationSetting("next_question", {
           title: "Next question", question: "Enable next-question suggestions?", enable: "Enable suggestions",
-          saved: "Next-question suggestions saved", apply: "Apply next-question suggestions to",
+          saved: "Next-question suggestions saved",
           detail: "Suggest a message after the next reply. Tab or → accepts it as a draft. Off by default.",
           warning: "This may increase your costs. Each suggestion sends recent conversation text to this conversation's "
             + "model in a separate request counted in session usage. Cancelling cannot undo tokens already "

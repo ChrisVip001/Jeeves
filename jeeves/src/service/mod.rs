@@ -1095,14 +1095,17 @@ async fn route(
                 let Some(enabled) = value.as_bool() else {
                     return Some(bad("expected a boolean setting"));
                 };
-                let saved = if key == "confirm_all" {
-                    host.set_confirm_all(id, enabled).await
-                } else if key == "unattended" {
+                let saved = if key == "unattended" {
                     host.set_unattended(id, enabled).await
-                } else if key == "progress_updates" {
-                    host.set_progress_updates(id, enabled).await
                 } else {
-                    host.set_next_question(id, enabled).await
+                    let saved = host
+                        .save_setting(key, Some(&Value::Bool(enabled)))
+                        .map(|_| ())
+                        .map_err(|error| error.to_string());
+                    if saved.is_ok() && key == "next_question" && !enabled {
+                        let _ = host.clear_suggestion(id).await;
+                    }
+                    saved
                 };
                 return Some(match saved {
                     Ok(()) => ok(json!({"state": ui_state(host, id).await.unwrap_or(Value::Null)})),

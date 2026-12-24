@@ -258,7 +258,11 @@ impl StoredSession {
         ])))
     }
 
-    pub(super) fn request_decision(&mut self, hooks: &hooks::Hooks) -> Result<(), String> {
+    pub(super) fn request_decision(
+        &mut self,
+        hooks: &hooks::Hooks,
+        confirm_all: bool,
+    ) -> Result<(), String> {
         let calls = self.held()?;
         let question = question(&calls[0].arguments);
         let commands: Vec<Value> = if question.is_none() {
@@ -285,7 +289,7 @@ impl StoredSession {
             None => {
                 let ask = approval_ask(
                     calls,
-                    self.confirm_all,
+                    confirm_all,
                     Path::new(&self.meta.cwd),
                     &BTreeSet::new(),
                     &[],
@@ -519,22 +523,6 @@ impl GeneralHost {
         guard.save().map_err(|e| e.to_string())
     }
 
-    pub async fn set_confirm_all(&self, id: &str, enabled: bool) -> Result<(), String> {
-        let slot = self.slot(id).await?;
-        let mut guard = slot.lock().await;
-        let _writer = guard.begin_update()?;
-        guard.ensure_settled()?;
-        let old = guard.stored.confirm_all;
-        guard.stored.confirm_all = enabled;
-        guard.save().map_err(|e| e.to_string())?;
-        if let Err(e) = self.save_setting("confirm_all", Some(&Value::Bool(enabled))) {
-            guard.stored.confirm_all = old;
-            guard.save().map_err(|e| e.to_string())?;
-            return Err(e);
-        }
-        Ok(())
-    }
-
     pub(crate) async fn check_decision_reply(
         &self,
         id: &str,
@@ -697,7 +685,7 @@ mod tests {
             .unwrap(),
         );
         let hooks = hooks::Hooks::default();
-        s.request_decision(&hooks).unwrap();
+        s.request_decision(&hooks, false).unwrap();
         let d = s.decision.as_ref().unwrap();
         assert_eq!(d.kind, Kind::Approval);
         assert_eq!(d.origin, "critical");
@@ -745,7 +733,7 @@ mod tests {
         );
         s.decision = None;
         s.meta.decision_id = None;
-        s.request_decision(&hooks).unwrap();
+        s.request_decision(&hooks, false).unwrap();
         let d = s.decision.as_ref().unwrap();
         assert!(!d.session_allow);
         let reply = DecisionReply {
@@ -772,7 +760,7 @@ mod tests {
             .unwrap(),
         );
         let hooks = hooks::Hooks::default();
-        s.request_decision(&hooks).unwrap();
+        s.request_decision(&hooks, false).unwrap();
         let mut s: StoredSession =
             serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
         let mut reply = DecisionReply {
