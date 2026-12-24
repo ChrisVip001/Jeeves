@@ -480,10 +480,17 @@ pub(super) fn handle_connection_post(host: &GeneralHost, body: &Value) -> Result
                 if !config.auth.is_empty() {
                     return Err("Only API key connections can change saved keys.".to_owned());
                 }
-                let env = crate::apply_gateway_route(&config)
+                let routed = crate::apply_gateway_route(&config);
+                let env = routed
                     .api_key_env
-                    .filter(|value| !value.trim().is_empty())
-                    .unwrap_or_else(|| config.provider.default_key_env().to_owned());
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| match config.custom_endpoint() {
+                        Some(base) => crate::custom_key_env(&base),
+                        None => config.provider.default_key_env().to_owned(),
+                    });
                 config.api_key_env = Some(env.clone());
                 if remove_key {
                     host.remove_key(&env).map_err(|error| error.to_string())?;
@@ -1005,6 +1012,32 @@ mod tests {
         assert!(host.config().auth.is_empty());
         assert!(!host.auth_path().exists());
         assert!(!crate::workbench::state::connections_path(host.general_dir()).exists());
+    }
+
+    #[test]
+    fn saving_a_key_for_a_custom_endpoint_uses_a_dedicated_variable() {
+        let home = tempfile::tempdir().unwrap();
+        let host = GeneralHost::open(home.path()).unwrap();
+        let body = json!({
+            "name": "Custom compatible service",
+            "config": {
+                "provider": "openai-chat", "auth": "api_key", "model": "custom",
+                "api_base": "https://custom.example/v1"
+            },
+            "key": "secret-key"
+        });
+        let saved = handle_connection_post(&host, &body).unwrap();
+        let config = connection_by_id(&host, saved["id"].as_str().unwrap()).unwrap();
+        let env = config.api_key_env.clone().expect("dedicated key variable");
+        assert_eq!(env, crate::custom_key_env("https://custom.example/v1"));
+        assert_ne!(env, "OPENAI_API_KEY");
+        assert!(host.saved_keys().contains(&env));
+        assert_eq!(config.key_env(), env);
+        assert!(
+            !connections_overview(&host)
+                .to_string()
+                .contains("secret-key")
+        );
     }
 
     #[test]

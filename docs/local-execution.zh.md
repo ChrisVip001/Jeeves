@@ -103,7 +103,7 @@ API 连接也可运行 `jeeves models --sync` 同步模型目录。不同服务�
 | `jeeves login vertex --project PROJECT_ID` | 用本机 ADC 配置访问指定项目。 |
 | `jeeves login deepseek` | 从标准输入读取并保存密钥。其他预设包括 `openai`、`anthropic` 和 `openrouter`。 |
 
-**命令行的密钥输入提示会回显输入内容。** 建议使用应用内密钥输入框，或通过密钥管理器提供环境变量。用 API 密钥连接时，非空的 `OPENAI_API_KEY`、`DEEPSEEK_API_KEY`、`ANTHROPIC_API_KEY` 等环境变量优先于保存的同名密钥。登录参数 `--key-env NAME` 指定保存时的名称，密钥值仍从标准输入读取。避免把密钥原文写入命令历史。
+**命令行的密钥输入提示会回显输入内容。** 建议使用应用内密钥输入框，或通过密钥管理器提供环境变量。用 API 密钥连接时，非空的 `OPENAI_API_KEY`、`DEEPSEEK_API_KEY`、`ANTHROPIC_API_KEY` 等环境变量优先于保存的同名密钥。登录参数 `--key-env NAME` 指定保存时的名称，密钥值仍从标准输入读取。避免把密钥原文写入命令历史。使用自定义 `api_base` 或 `gateway` 的连接不会回退到服务商官方密钥变量：发送请求前必须用 `api_key_env`（或 `gateway.api_key_env`）指定用于该端点的密钥变量。为这类连接保存密钥时会使用独立的 `JEEVES_ENDPOINT_…_API_KEY` 变量，不会复用官方变量，因此环境中已有的 `OPENAI_API_KEY` 等官方密钥绝不会被发送到第三方端点。
 
 - `jeeves status` 显示当前数据目录、模型、账号和密钥来源。`doctor` 检查安装环境及 Git，仅凭它的密钥检查无法判断账号权限。
 - `jeeves models` 列出模型，`models --sync` 向配置的服务请求列表。**`jeeves check` 会发起真实模型请求**，可能产生费用。
@@ -265,7 +265,7 @@ jeeves verify ID 'cargo test --locked'
 
 ### 项目上下文和自动化
 
-默认不加载未经信任的项目上下文。用 `jeeves trust DIR` 启用项目说明、技能和自定义命令，或用 `jeeves trust --deny DIR` 关闭。系统沿实际路径向上查找，最近的一项明确决定生效。目录信任只控制上下文加载。受信项目同名技能优先级为 `.jeeves/skills`、`.agents/skills`、`$JEEVES_HOME/skills`，最后一项仅在原生模式可用。读取各自 `<name>/SKILL.md` 的开头 8 KiB，提取最多 200 字符的单行 `description` 或一级标题，正文按需读取。
+默认不加载未经信任的项目上下文。用 `jeeves trust DIR` 启用项目说明、技能和自定义命令，或用 `jeeves trust --deny DIR` 关闭。信任决定会记录当时文件夹内每个指令文件、项目技能和自定义命令的内容摘要；只有字节仍与记录一致的摘要文件才会加载。文件被修改或新增后会留在模型上下文之外，文件夹显示为已变更，直到再次运行 `jeeves trust DIR` 或在网页对话框中确认当前文件。系统沿实际路径向上查找，最近的一项明确决定生效。目录信任只控制上下文加载。受信项目同名技能优先级为 `.jeeves/skills`、`.agents/skills`、`$JEEVES_HOME/skills`，最后一项仅在原生模式可用。读取各自 `<name>/SKILL.md` 的开头 8 KiB，提取最多 200 字符的单行 `description` 或一级标题，正文按需读取。
 
 以下操作适用于原生模式。启用自动化前请检查每条命令。`on_session_start`、`pre_bash`、`post_bash` 和 `post_turn` 钩子都在本机执行。`pre_bash` 失败会阻止工具命令运行。每个项目可以在 `project_scripts` 中保存最多 30 条单行命令。链接工作树共用这批脚本，创建时会自动执行标为 `setup` 的条目。请按本机可执行程序的权限要求审查 MCP 服务。用 `jeeves mcp list`、`jeeves mcp tools NAME` 和 `jeeves mcp call NAME TOOL JSON` 可以从命令行查看或调用它们。
 

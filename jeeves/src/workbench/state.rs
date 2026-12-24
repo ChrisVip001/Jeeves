@@ -64,6 +64,31 @@ impl Settings {
     }
 }
 
+/// Content digests captured when the user trusts a project folder. Only files
+/// whose bytes still match an entry are loaded as trusted project context.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct TrustedProject {
+    #[serde(default)]
+    pub files: BTreeMap<String, String>,
+}
+
+/// One project folder's trust record. Older builds stored a bare boolean; a
+/// legacy `true` has no digests and therefore needs a fresh review.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ProjectTrust {
+    Decision(bool),
+    Files(TrustedProject),
+}
+
+/// What the host currently knows about a folder's trust decision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectTrustState {
+    Trusted,
+    Changed,
+    Denied,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct WorkspacePrefs {
     #[serde(default)]
@@ -71,7 +96,7 @@ pub struct WorkspacePrefs {
     #[serde(default)]
     pub hidden: Vec<String>,
     #[serde(default)]
-    pub trusted: BTreeMap<String, bool>,
+    pub trusted: BTreeMap<String, ProjectTrust>,
 }
 
 fn edit<T: Serialize + serde::de::DeserializeOwned + Default, R>(
@@ -267,5 +292,37 @@ pub fn read_workbench_state(general_dir: &Path) -> Value {
         data["values"].clone()
     } else {
         json!({})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_boolean_trust_loads_and_digest_records_round_trip() {
+        let legacy: WorkspacePrefs =
+            serde_json::from_str(r#"{"trusted":{"/a":true,"/b":false}}"#).unwrap();
+        assert!(matches!(legacy.trusted["/a"], ProjectTrust::Decision(true)));
+        assert!(matches!(
+            legacy.trusted["/b"],
+            ProjectTrust::Decision(false)
+        ));
+
+        let mut prefs = legacy;
+        prefs.trusted.insert(
+            "/c".into(),
+            ProjectTrust::Files(TrustedProject {
+                files: BTreeMap::from([("/c/AGENTS.md".into(), "abc".into())]),
+            }),
+        );
+        let saved = serde_json::to_string(&prefs).unwrap();
+        let again: WorkspacePrefs = serde_json::from_str(&saved).unwrap();
+        assert!(matches!(again.trusted["/a"], ProjectTrust::Decision(true)));
+        let ProjectTrust::Files(record) = &again.trusted["/c"] else {
+            panic!("digest record did not round trip");
+        };
+        assert_eq!(record.files["/c/AGENTS.md"], "abc");
+        assert!(again.trusted.contains_key("/b"));
     }
 }

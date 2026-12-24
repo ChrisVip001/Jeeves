@@ -48,11 +48,10 @@ pub(super) fn key_ready(host: &GeneralHost, config: &crate::GeneralConfig) -> (S
         "google" => return (String::new(), host.account_ready("vertex")),
         _ => {}
     }
-    let env_name = config
-        .api_key_env
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| config.provider.default_key_env().to_owned());
+    let env_name = config.key_env();
+    if env_name.is_empty() {
+        return (String::new(), false);
+    }
     let ready = std::env::var(&env_name)
         .ok()
         .is_some_and(|value| !value.trim().is_empty())
@@ -256,11 +255,13 @@ pub(super) fn ui_settings_payload(host: &GeneralHost, cwd: Option<&str>) -> Valu
         })
         .collect();
     let mut skills = Vec::new();
-    if let Some(cwd) = cwd.filter(|value| {
-        !value.trim().is_empty() && host.project_trust(Path::new(value)) == Some(true)
-    }) {
+    if let Some(cwd) = cwd.filter(|value| !value.trim().is_empty()) {
         for item in project_skills(Path::new(cwd)) {
-            if item["kind"] == "skill" {
+            if item["kind"] == "skill"
+                && item["path"]
+                    .as_str()
+                    .is_some_and(|path| host.project_file_approved(Path::new(cwd), Path::new(path)))
+            {
                 skills.push(json!({
                     "name": item["name"],
                     "description": "",

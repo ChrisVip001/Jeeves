@@ -586,6 +586,11 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 #dock > * { max-width: 760px; margin-left: auto; margin-right: auto; }
 #dock::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 22px; max-width: none;
                 background: linear-gradient(transparent, var(--bg)); pointer-events: none; }
+#trust-review { margin-bottom: 8px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--amber) 50%, var(--hair));
+                color: var(--amber); background: var(--raised); border-radius: 10px; font-size: 13px; text-align: left;
+                cursor: pointer; }
+#trust-review:hover { background: var(--hover); }
+#trust-review[hidden] { display: none; }
 #notice { margin-bottom: 8px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--amber) 50%, var(--hair));
           color: var(--amber); background: var(--raised); border-radius: 10px; white-space: pre-wrap;
           font-size: 13px; overflow-wrap: anywhere; max-height: max(40px, 10dvh); overflow-y: auto; }

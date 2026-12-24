@@ -4,7 +4,7 @@ mod tui;
 
 use jeeves::{
     GeneralConfig, GeneralEvent, GeneralHost, ProviderKind, SessionMeta, ShellMode,
-    TranscriptEntry, service_login_spec,
+    TranscriptEntry, custom_key_env, service_login_spec,
 };
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::PathBuf;
@@ -496,7 +496,15 @@ async fn cmd_login(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
         )?),
         other => other.map(str::to_owned),
     };
-    let env_name = key_env.unwrap_or_else(|| default_env.to_owned());
+    let user_base = api_base.is_some();
+    let api_base = api_base.or(preset_base);
+    let env_name = key_env.unwrap_or_else(|| {
+        if user_base && let Some(base) = api_base.as_deref() {
+            custom_key_env(base)
+        } else {
+            default_env.to_owned()
+        }
+    });
     let key = if io::stdin().is_terminal() {
         read_secret_line(&format!("{env_name} API key (input hidden): "))?
     } else {
@@ -521,7 +529,6 @@ async fn cmd_login(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
         eprintln!("This service needs --model NAME.");
         return Ok(1);
     }
-    let api_base = api_base.or(preset_base);
     if provider == ProviderKind::Chat
         && api_base
             .as_deref()
@@ -664,15 +671,12 @@ fn cmd_logout(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
 
 async fn cmd_status(host: &GeneralHost) -> Result<i32, String> {
     let config = host.config();
-    let env_name = config
-        .api_key_env
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| config.provider.default_key_env().to_owned());
-    let env_set = std::env::var(&env_name)
-        .ok()
-        .is_some_and(|value| !value.trim().is_empty());
-    let saved = host.saved_keys().iter().any(|name| name == &env_name);
+    let env_name = config.key_env();
+    let env_set = !env_name.is_empty()
+        && std::env::var(&env_name)
+            .ok()
+            .is_some_and(|value| !value.trim().is_empty());
+    let saved = !env_name.is_empty() && host.saved_keys().iter().any(|name| name == &env_name);
     println!("jeeves {VERSION}");
     println!("home: {}", host.home().display());
     println!(
@@ -693,16 +697,22 @@ async fn cmd_status(host: &GeneralHost) -> Result<i32, String> {
         println!("api_base: {base}");
     }
     if config.auth.is_empty() {
-        println!(
-            "key {env_name}: {}",
-            if env_set {
-                "set in environment"
-            } else if saved {
-                "saved in auth.json"
-            } else {
-                "missing (run `jeeves login`)"
-            }
-        );
+        if env_name.is_empty() {
+            println!(
+                "key: custom endpoint needs api_key_env named on this connection or its gateway"
+            );
+        } else {
+            println!(
+                "key {env_name}: {}",
+                if env_set {
+                    "set in environment"
+                } else if saved {
+                    "saved in auth.json"
+                } else {
+                    "missing (run `jeeves login`)"
+                }
+            );
+        }
     }
     println!(
         "sessions: {}",
@@ -882,17 +892,20 @@ fn cmd_doctor(host: &GeneralHost) -> Result<i32, String> {
         config.model,
         config.reasoning
     );
-    let env_name = config
-        .api_key_env
-        .unwrap_or_else(|| config.provider.default_key_env().to_owned());
-    let available = std::env::var(&env_name)
-        .ok()
-        .is_some_and(|value| !value.trim().is_empty())
-        || host.saved_keys().iter().any(|name| name == &env_name);
-    println!(
-        "  key       {env_name}: {}",
-        if available { "ready" } else { "missing" }
-    );
+    let env_name = config.key_env();
+    let available = !env_name.is_empty()
+        && (std::env::var(&env_name)
+            .ok()
+            .is_some_and(|value| !value.trim().is_empty())
+            || host.saved_keys().iter().any(|name| name == &env_name));
+    if env_name.is_empty() {
+        println!("  key       custom endpoint needs api_key_env");
+    } else {
+        println!(
+            "  key       {env_name}: {}",
+            if available { "ready" } else { "missing" }
+        );
+    }
     println!(
         "  web       {} static files",
         include_str!("../../web/index.html").len()
@@ -1197,11 +1210,15 @@ async fn cmd_check(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
         }
         index += 1;
     }
+    let mut preset_env = None;
     if let Some(service) = service.as_deref() {
-        if let Some((p, _, m, base)) = service_login_spec(service) {
+        if let Some((p, env, m, base)) = service_login_spec(service) {
             provider = Some(p.as_str().to_owned());
             model = model.or_else(|| Some(m.to_owned()));
-            api_base = api_base.or_else(|| base.map(str::to_owned));
+            if let Some(base) = base {
+                api_base = api_base.or_else(|| Some(base.to_owned()));
+                preset_env = Some(env.to_owned());
+            }
         } else {
             return Err(format!("unsupported check service {service:?}"));
         }
@@ -1221,6 +1238,10 @@ async fn cmd_check(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
         }
         if let Some(env) = &key_env {
             config.api_key_env = Some(env.clone());
+        } else if let Some(env) = &preset_env {
+            config.api_key_env = Some(env.clone());
+        } else if let Some(base) = &api_base {
+            config.api_key_env = Some(custom_key_env(base));
         }
     });
     let temp = tempfile::tempdir().map_err(|error| error.to_string())?;

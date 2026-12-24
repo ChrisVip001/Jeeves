@@ -983,10 +983,11 @@ fn general_headless_tools_sessions_and_web() {
     assert_eq!(status, 200);
     assert!(pinned.contains("pinned"), "{pinned}");
     let grants = &serde_json::from_str::<Value>(&pinned).unwrap()["prefs"]["trusted"];
-    assert_eq!(grants[canonical_grant.to_str().unwrap()], true);
-    assert_ne!(
-        grants[project.canonicalize().unwrap().to_str().unwrap()],
-        true
+    let recorded = &grants[canonical_grant.to_str().unwrap()];
+    assert!(recorded["files"].is_object(), "{recorded}");
+    assert!(
+        grants[project.canonicalize().unwrap().to_str().unwrap()].is_null(),
+        "renaming a folder or symlinking another path never transfers trust"
     );
     let (status, flag) = http(
         port,

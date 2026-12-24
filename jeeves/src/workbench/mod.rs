@@ -44,6 +44,7 @@ use catalog::{default_effort, model_pricing};
 pub(crate) use config::build_general_client;
 pub use config::{
     CompactionConfig, GatewayConfig, GeneralConfig, ProviderKind, apply_gateway_route,
+    custom_key_env,
 };
 use config::{context_window_for, key_env, model_error_text};
 use context::COMPACT_PREFIX;

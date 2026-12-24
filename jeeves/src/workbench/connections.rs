@@ -30,6 +30,12 @@ impl GeneralHost {
 
     fn api_key(&self, config: &GeneralConfig) -> Result<String, String> {
         let env_name = key_env(config);
+        if env_name.is_empty() {
+            return Err(
+                "This connection uses a custom endpoint. Set api_key_env (or the gateway's api_key_env) to the environment variable that holds its API key, or choose no authentication."
+                    .to_owned(),
+            );
+        }
         if let Ok(value) = std::env::var(&env_name)
             && !value.trim().is_empty()
         {

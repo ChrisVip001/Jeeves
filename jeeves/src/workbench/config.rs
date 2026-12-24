@@ -1,5 +1,6 @@
 //! Provider routing, settings and the resolved context window.
 use super::*;
+use sha2::{Digest, Sha256};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProviderKind {
@@ -181,6 +182,63 @@ pub struct GeneralConfig {
     pub deny_commands: Vec<String>,
 }
 
+/// A key variable dedicated to one custom endpoint. Custom routes never alias
+/// a provider's official key variable, which may already hold that provider's
+/// own account key in the environment.
+pub fn custom_key_env(base: &str) -> String {
+    let digest = format!(
+        "{:x}",
+        Sha256::digest(base.trim().trim_end_matches('/').as_bytes())
+    );
+    format!(
+        "JEEVES_ENDPOINT_{}_API_KEY",
+        digest[..10].to_ascii_uppercase()
+    )
+}
+
+impl GeneralConfig {
+    /// The custom endpoint this connection talks to, if it is not the
+    /// provider's built-in address.
+    pub fn custom_endpoint(&self) -> Option<String> {
+        if let Some(gateway) = &self.gateway {
+            let base = gateway.api_base.trim().trim_end_matches('/');
+            if !base.is_empty() {
+                return Some(base.to_owned());
+            }
+        }
+        self.api_base
+            .as_deref()
+            .map(str::trim)
+            .filter(|base| !base.is_empty())
+            .map(str::to_owned)
+    }
+
+    pub fn key_env(&self) -> String {
+        if let Some(gateway) = &self.gateway
+            && let Some(name) = gateway
+                .api_key_env
+                .as_deref()
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+        {
+            return name.to_owned();
+        }
+        if let Some(name) = self
+            .api_key_env
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+        {
+            return name.to_owned();
+        }
+        if self.custom_endpoint().is_some() {
+            String::new()
+        } else {
+            self.provider.default_key_env().to_owned()
+        }
+    }
+}
+
 impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
@@ -286,11 +344,7 @@ pub(super) fn model_error_text(error: ModelError) -> String {
 }
 
 pub(super) fn key_env(config: &GeneralConfig) -> String {
-    config
-        .api_key_env
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| config.provider.default_key_env().to_owned())
+    config.key_env()
 }
 
 pub(crate) fn build_general_client(
@@ -480,5 +534,42 @@ mod tests {
             routed.api_base.as_deref(),
             Some("https://gateway.example/anthropic")
         );
+    }
+}
+
+#[cfg(test)]
+mod key_env_tests {
+    use super::*;
+
+    #[test]
+    fn custom_endpoints_never_fall_back_to_the_official_key_variable() {
+        let mut config = GeneralConfig {
+            provider: ProviderKind::DeepSeek,
+            ..Default::default()
+        };
+        assert_eq!(config.key_env(), "DEEPSEEK_API_KEY");
+        config.api_base = Some("https://gateway.example/v1".into());
+        assert_eq!(config.key_env(), "");
+        config.api_key_env = Some("GATEWAY_KEY".into());
+        assert_eq!(config.key_env(), "GATEWAY_KEY");
+
+        let mut gateway = GeneralConfig {
+            provider: ProviderKind::DeepSeek,
+            gateway: Some(GatewayConfig {
+                api_base: "https://gateway.example/v1".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(gateway.key_env(), "");
+        gateway.api_key_env = Some("OUTER_KEY".into());
+        assert_eq!(gateway.key_env(), "OUTER_KEY");
+        gateway.gateway.as_mut().unwrap().api_key_env = Some("GATEWAY_KEY".into());
+        assert_eq!(gateway.key_env(), "GATEWAY_KEY");
+
+        let derived = custom_key_env("https://gateway.example/v1/");
+        assert_eq!(derived, custom_key_env("https://gateway.example/v1"));
+        assert_ne!(derived, "DEEPSEEK_API_KEY");
+        assert!(derived.starts_with("JEEVES_ENDPOINT_") && derived.ends_with("_API_KEY"));
     }
 }

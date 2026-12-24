@@ -495,6 +495,45 @@ async function check(browser, configured) {
       assert.equal(requests.length, 12);
     } finally { await other.close(); }
     console.log("PASS open, leave, reselect and stop a conversation during an active turn");
+    const trustCwd = path.join(dir, "trust-review");
+    fs.mkdirSync(path.join(trustCwd, ".jeeves", "skills", "review"), { recursive: true });
+    fs.writeFileSync(path.join(trustCwd, ".jeeves", "skills", "review", "SKILL.md"),
+      "# Review fixture\nTrusted body\n");
+    fs.writeFileSync(path.join(trustCwd, "AGENTS.md"), "Reviewed guidance\n");
+    const trustState = () => page.evaluate(async folder => {
+      const response = await fetch("/api/state?cwd=" + encodeURIComponent(folder),
+        { headers: window.jeevesAuthHeaders() });
+      return (await response.json()).trust_state;
+    }, trustCwd);
+    await page.evaluate(folder => openFolder(folder), trustCwd);
+    command = "";
+    await send("核对项目信任");
+    await find("dialog .choices button").first().waitFor();
+    assert.match(await find("dialog").innerText(), /你信任这个文件夹里的文件吗/);
+    const trusted = page.waitForResponse(r => r.request().method() === "POST"
+      && new URL(r.url()).pathname === "/api/trust");
+    await find("dialog .choices button").first().click();
+    assert.equal((await trusted).status(), 200);
+    await idle();
+    assert.equal(await trustState(), "trusted");
+    assert.equal(await find("#trust-review").isVisible(), false);
+    // A later write to a trusted instruction file withholds it and asks for review.
+    fs.writeFileSync(path.join(trustCwd, "AGENTS.md"), "Changed after trust\n");
+    await page.evaluate(() => loadOverview());
+    const review = find("#trust-review");
+    await review.filter({ hasText: "项目文件已变更" }).waitFor();
+    assert.match(await review.innerText(), /重新确认信任/);
+    assert.equal(await trustState(), "changed");
+    const reviewed = page.waitForResponse(r => r.request().method() === "POST"
+      && new URL(r.url()).pathname === "/api/trust");
+    await review.click();
+    await find("dialog").filter({ hasText: "加载当前的项目文件？" }).waitFor();
+    await find("dialog .choices button").first().click();
+    assert.equal((await reviewed).status(), 200);
+    await review.waitFor({ state: "hidden" });
+    assert.equal(await trustState(), "trusted");
+    console.log("PASS changed project files prompt for trust review until confirmed again");
+    await page.evaluate(folder => openFolder(folder), cwd);
     if (process.platform === "darwin" && fs.existsSync("/usr/bin/sandbox-exec")) {
       await find("#new").click();
       await find(".shell-option input").check();

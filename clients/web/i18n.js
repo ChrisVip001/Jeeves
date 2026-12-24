@@ -459,6 +459,13 @@
     "Yes, I trust this folder": "是，我信任这个文件夹", "No": "否",
     "Its AGENTS.md and project skills are loaded": "会加载其中的 AGENTS.md 和项目技能",
     "Its AGENTS.md and project skills are left out": "不会加载其中的 AGENTS.md 和项目技能",
+    "Project files changed — review trust": "项目文件已变更 — 重新确认信任",
+    "Project files changed since you trusted this folder. The changed files are not loaded.":
+      "自你信任此文件夹后，项目文件已发生变化。变更的文件暂不加载。",
+    "Project context files changed since you trusted them. Review the current files.":
+      "自你信任项目后，项目上下文文件已发生变化。请核对当前文件。",
+    "Load the current project files?": "加载当前的项目文件？",
+    "Trust the current files": "信任当前文件", "Keep them unloaded": "暂不加载",
     "Isolate Bash for new conversations": "为新会话启用 Bash 隔离",
     "Bash can edit this folder. Network, hooks and interactive terminals are disabled.":
       "Bash 可以修改此目录，禁用命令联网、钩子和交互终端。",

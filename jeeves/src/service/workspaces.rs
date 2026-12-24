@@ -141,6 +141,14 @@ pub(super) async fn overview(host: &GeneralHost, active_cwd: Option<&str>) -> Va
     let trust = active
         .as_deref()
         .and_then(|path| host.project_trust(Path::new(path)));
+    let trust_state = active
+        .as_deref()
+        .and_then(|path| host.project_trust_state(Path::new(path)))
+        .map(|state| match state {
+            crate::workbench::state::ProjectTrustState::Trusted => "trusted",
+            crate::workbench::state::ProjectTrustState::Changed => "changed",
+            crate::workbench::state::ProjectTrustState::Denied => "denied",
+        });
     let project_name = active.as_deref().map(|path| {
         Path::new(path)
             .file_name()
@@ -188,6 +196,7 @@ pub(super) async fn overview(host: &GeneralHost, active_cwd: Option<&str>) -> Va
         "pinned": pinned_rows,
         "decisions": sessions.iter().filter(|m|m.decision_id.is_some()).map(|m|json!({"id":m.id,"title":m.title,"cwd":m.cwd,"decision_id":m.decision_id})).collect::<Vec<_>>(),
         "trust": trust,
+        "trust_state": trust_state,
         "project": project_key,
         "project_name": project_name,
         "efforts": efforts,

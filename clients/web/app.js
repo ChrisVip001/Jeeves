@@ -3165,6 +3165,7 @@ async function loadOverview(cwd, current = () => true) {
   if (!view.state || pickerName() !== previousName) drawModel();
   $("about").textContent = "";                        // the version is in Settings, About
   drawSessions();
+  drawTrustReview();
   return data;
 }
 
@@ -4077,6 +4078,44 @@ function watchServer(id, stream) {
   setTimeout(check, 1000);
 }
 
+// A folder that was trusted before its instruction, skill or command files
+// changed: those files stay out of the model's context until the user reviews
+// the current bytes again.
+function drawTrustReview() {
+  const button = $("trust-review");
+  const cwd = view.overview?.trust_state === "changed" ? view.overview.cwd : null;
+  button.hidden = !cwd;
+  if (!cwd) return;
+  button.textContent = "Project files changed — review trust";
+  button.onclick = guard(async () => {
+    if (await reviewTrust(cwd, true)) await loadOverview();
+  });
+}
+
+async function reviewTrust(cwd, changed = false) {
+  // the folder on a line of its own, where it can be read, and what trusting it does and does not mean
+  const about = el("div");
+  const folder = el("div", "trust-folder");
+  folder.title = cwd;
+  folder.append(icon("folder"), el("span", "", short(cwd)));
+  about.append(folder, el("p", "", changed
+    ? "Project files changed since you trusted this folder. The changed files are not loaded."
+    : view.isolateNew
+      ? "Bash can edit this folder. Network, hooks and interactive terminals are disabled."
+      : "Commands run locally with your permissions. Risk prompts do not isolate the shell."));
+  const trusted = await choose(
+    changed ? "Load the current project files?" : "Do you trust the files in this folder?",
+    about,
+    changed
+      ? [{ value: true, label: "Trust the current files", detail: "Its AGENTS.md and project skills are loaded" },
+         { value: false, label: "Keep them unloaded", detail: "Its AGENTS.md and project skills are left out" }]
+      : [{ value: true, label: "Yes, I trust this folder", detail: "Its AGENTS.md and project skills are loaded" },
+         { value: false, label: "No", detail: "Its AGENTS.md and project skills are left out" }]);
+  if (trusted === null) return false;
+  await api("/api/trust", { cwd, trusted });
+  return true;
+}
+
 async function createSession() {
   const extra = { ...window.jeevesNewSession?.(), shell: view.isolateNew ? "isolated" : "native" };
   if (view.cwd === null) extra.workspace = true;
@@ -4088,19 +4127,7 @@ async function createSession() {
     return made((await api("/api/sessions", { ...locationBody(), ...extra })).id);
   } catch (err) {
     if (err.code !== "needs_trust") throw err;
-    // the folder on a line of its own, where it can be read, and what trusting it does and does not mean
-    const about = el("div");
-    const folder = el("div", "trust-folder");
-    folder.title = err.project;
-    folder.append(icon("folder"), el("span", "", short(err.project)));
-    about.append(folder, el("p", "", view.isolateNew
-      ? "Bash can edit this folder. Network, hooks and interactive terminals are disabled."
-      : "Commands run locally with your permissions. Risk prompts do not isolate the shell."));
-    const trusted = await choose("Do you trust the files in this folder?", about, [
-      { value: true, label: "Yes, I trust this folder", detail: "Its AGENTS.md and project skills are loaded" },
-      { value: false, label: "No", detail: "Its AGENTS.md and project skills are left out" }]);
-    if (trusted === null) return null;
-    await api("/api/trust", { cwd: err.project, trusted });
+    if (!(await reviewTrust(err.project, Boolean(err.changed)))) return null;
     return made((await api("/api/sessions", { ...locationBody(), ...extra })).id);
   }
 }

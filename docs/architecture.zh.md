@@ -64,7 +64,7 @@ Jeeves 的目标是**薄 Harness**。从用户输入到模型看到下一条回�
 ### 请求和命令执行
 
 1. [`GeneralHost`](../jeeves/src/workbench/turn.rs) 锁定会话，检查上次工作是否中断，解析模型连接，再按规范化路径锁定工作区。它可以恢复已保存的 `AgentState`，也可以开始新会话。[本机服务](../jeeves/src/service/turns.rs)先占用会话，再确认请求已接受，并通过独立的事件流发送进展。网页和桌面端共用这条路径。
-2. [指令装配](../jeeves/src/workbench/instructions.rs)将产品约定和受信任的项目内容组装成有名称、顺序固定的区段。扩展可以追加区段，或按名称原位替换。权限区段说明会话的 Shell 边界。技能按名称列出简短描述和文件位置，正文按需读取。原生模式还可列出全局技能与 MCP 服务，通过 `bash` 调用 CLI。
+2. [指令装配](../jeeves/src/workbench/instructions.rs)将产品约定和受信任的项目内容组装成有名称、顺序固定的区段。扩展可以追加区段，或按名称原位替换。权限区段说明会话的 Shell 边界。技能按名称列出简短描述和文件位置，正文按需读取。技能目录在固定字符预算内始终保留每个名称和路径；完整描述超出预算时按剩余空间均匀缩短。原生模式还可列出全局技能与 MCP 服务，通过 `bash` 调用 CLI。
 3. [`EventModel`](../jeeves/src/workbench/turn.rs) 附加图片并通过[上下文视图](../engine/kernel/src/context.rs)组装请求。窗口充足时保留原始回执。有压力时只缩短较早且能从日志找回的成功输出，保留最近一组、错误、配对与模型状态。若厂商拒绝超长请求且仍能缩短，先用较小视图重试一次。需要模型摘要时沿用已有的历史压缩，保留本轮调用、回执与新增输入。
 4. [模型适配层](../engine/models/src)处理包括 DeepSeek 在内的 Chat Completions、OpenAI Responses 和 Anthropic Messages，保留 DeepSeek 的 `reasoning_content` 等协议回放字段。宿主流式发送文本和推理事件，在重置时撤回临时输出，并[分类记录](../jeeves/src/workbench/usage.rs)重试、压缩、后续建议的消耗以及用量缺失的请求。
 5. [`GeneralEnv`](../jeeves/src/workbench/env.rs) 只提供 `bash`。[宿主](../jeeves/src/workbench/shell.rs)按序执行调用，实时转发输出并分别记录完整日志。模型收到有长度上限的预览。[恢复日志](../jeeves/src/workbench/recovery.rs)先写执行意图，再追加结果。存在未核实影响时暂停后续执行。

@@ -649,8 +649,15 @@ async fn route(
                 "new", "model", "effort", "diff", "undo", "rewind", "context", "rename", "export",
                 "copy", "mcp", "skills", "login", "settings", "help", "pin", "archive",
             ];
-            let items = if host.project_trust(&cwd) == Some(true) {
+            let items: Vec<Value> = if !cwd.as_os_str().is_empty() {
                 project_skills(&cwd)
+                    .into_iter()
+                    .filter(|item| {
+                        item["path"]
+                            .as_str()
+                            .is_some_and(|path| host.project_file_approved(&cwd, Path::new(path)))
+                    })
+                    .collect()
             } else {
                 Vec::new()
             };
@@ -701,15 +708,26 @@ async fn route(
             };
             let workspace = body["workspace"].as_bool() == Some(true)
                 || (cwd.is_empty() && body["no_project"].as_bool() == Some(true));
+            let project_path = Path::new(cwd);
+            let trust_state = if cwd.is_empty() {
+                None
+            } else {
+                host.project_trust_state(project_path)
+            };
+            let changed = trust_state == Some(crate::workbench::state::ProjectTrustState::Changed)
+                && host.project_has_context(project_path);
             if !workspace
                 && !cwd.is_empty()
-                && host.project_trust(Path::new(cwd)).is_none()
-                && !project_skills(Path::new(cwd)).is_empty()
+                && ((trust_state.is_none() && !project_skills(project_path).is_empty()) || changed)
             {
+                let error = if changed {
+                    "Project context files changed since you trusted them. Review the current files."
+                } else {
+                    "Choose whether to load project instructions."
+                };
                 return Some(reply(
                     "409 Conflict",
-                    json!({"code":"needs_trust", "project":cwd,
-                    "error":"Choose whether to load project instructions."}),
+                    json!({"code":"needs_trust", "project":cwd, "changed": changed, "error": error}),
                 ));
             }
             let result = if let Some(worktree) = body.get("worktree").filter(|v| v.is_object()) {
