@@ -428,7 +428,12 @@ async fn warm_connection(
     if let Some(login) = login {
         login.renew(client).await.map_err(io::Error::other)?;
     }
-    responses.start_preconnect(client).map_err(io::Error::other)
+    if client.provider() == jeeves_models::Provider::Gpt {
+        responses
+            .start_preconnect(client)
+            .map_err(io::Error::other)?;
+    }
+    Ok(())
 }
 
 async fn serve(
@@ -645,7 +650,10 @@ impl GeneralHost {
         let destination = base
             .and_then(|b| reqwest::Url::parse(b).ok())
             .and_then(|url| url.host_str().map(str::to_owned))
-            .unwrap_or_else(|| "api.openai.com".to_owned());
+            .unwrap_or_else(|| match config.provider {
+                ProviderKind::DeepSeek => "api.deepseek.com".to_owned(),
+                _ => "api.openai.com".to_owned(),
+            });
         let reasoning = self.reasoning(&config, &config.reasoning)?;
         let client = build_general_client(&config, &key, &headers, base, reasoning)?;
         let login = if config.auth == "chatgpt" {

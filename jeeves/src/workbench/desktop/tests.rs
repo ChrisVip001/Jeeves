@@ -23,6 +23,16 @@ echo '{{"kind":"result","version":1,"id":1,"view":"v1","info":"test","images":["
     )
 }
 
+#[tokio::test]
+async fn warm_connection_skips_responses_preconnect_for_deepseek() {
+    let mut client =
+        Client::anonymous(jeeves_models::Provider::DeepSeek, "deepseek-flash").unwrap();
+    let mut responses = jeeves_models::ResponsesSession::default();
+    warm_connection(&mut client, None, &mut responses)
+        .await
+        .unwrap();
+}
+
 #[test]
 fn desktop_config_uses_terra_or_the_selected_deepseek_model() {
     let mut original = GeneralConfig {
