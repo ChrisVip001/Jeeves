@@ -1,0 +1,76 @@
+{
+  "pcm_sha256": "d43d7e67e26a3fbc8fa650145023ea3ec2a2cbd0101e36b011ed0da6de0a2eec",
+  "utterances": 280,
+  "models": {
+    "sense": {
+      "direct": {
+        "exact": 25,
+        "edits": 365,
+        "characters": 1120,
+        "cer": 32.59
+      },
+      "other": {
+        "exact": 54,
+        "edits": 189,
+        "characters": 1512,
+        "cer": 12.5
+      }
+    },
+    "qwen": {
+      "direct": {
+        "exact": 50,
+        "edits": 356,
+        "characters": 1120,
+        "cer": 31.79
+      },
+      "other": {
+        "exact": 53,
+        "edits": 234,
+        "characters": 1512,
+        "cer": 15.48
+      }
+    },
+    "qwen-lang": {
+      "direct": {
+        "exact": 48,
+        "edits": 360,
+        "characters": 1120,
+        "cer": 32.14
+      },
+      "other": {
+        "exact": 58,
+        "edits": 213,
+        "characters": 1512,
+        "cer": 14.09
+      }
+    },
+    "qwen-field": {
+      "direct": {
+        "exact": 55,
+        "edits": 310,
+        "characters": 1120,
+        "cer": 27.68
+      },
+      "other": {
+        "exact": 65,
+        "edits": 208,
+        "characters": 1512,
+        "cer": 13.76
+      }
+    },
+    "qwen-form": {
+      "direct": {
+        "exact": 62,
+        "edits": 396,
+        "characters": 1120,
+        "cer": 35.36
+      },
+      "other": {
+        "exact": 78,
+        "edits": 193,
+        "characters": 1512,
+        "cer": 12.76
+      }
+    }
+  }
+}

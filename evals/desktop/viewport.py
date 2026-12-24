@@ -98,6 +98,7 @@ class Tab:
         return "timeout"
 
     async def match(self, agent, button, download, calibrate=False):
+        await self.playback.synchronize(self.page)
         self.clock = time.monotonic()
         workers = [asyncio.create_task(self.sample()), asyncio.create_task(self.playback.listen())]
         watcher = asyncio.create_task(asyncio.sleep(40, "calibration") if calibrate
@@ -140,6 +141,8 @@ class Tab:
                     prompt_sha=hashlib.sha256(prompt.encode()).hexdigest(),
                     frames=self.seq, max_frame_gap_ms=self.max_gap, page_audio_blocks=self.playback.blocks,
                     voiced=self.playback.voiced, captions=list(self.playback.captions.values()),
+                    max_audio_lag_ms=self.playback.late, reordered=self.playback.reordered,
+                    notes_ms_midi=list(self.playback.tones.notes),
                     actions=self.controls.log, views=self.views, notes=self.notes)
 
 
@@ -160,7 +163,7 @@ def configuration(spec, history):
     return cfg
 
 
-async def play(browser, directory, spec):
+async def play(browser, directory, spec, granted=None):
     page = await new_page(browser)
     game = spec["game"]
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="arena-") as history:
@@ -182,6 +185,14 @@ async def play(browser, directory, spec):
             raise ValueError("Unknown player")
         result = await tab.match(controller, start, done, spec.get("calibrate", False))
         report = tab.report(result, prompt)
+        if spec.get("opening"):
+            # Observe the existing public start control only after both
+            # controller and sensors have stopped. Never feed this back.
+            if result != "calibration":
+                raise ValueError("Expected an unscored opening diagnostic")
+            report["started_from_menu"] = not await start.is_visible()
+        if granted is not None:
+            report.update(grant_to_ready_ms=round((tab.clock - granted) * 1000))
         report.update(chromium=browser.version, language="en", resolution=[WIDTH, HEIGHT],
                       interval_ms=round(tab.interval * 1000), model=spec["model"],
                       asr=tab.playback.asr.name, vad=tab.playback.vad.backend_name)

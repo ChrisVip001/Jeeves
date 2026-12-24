@@ -236,7 +236,7 @@ struct DesktopTarget: Equatable {
 
   // A title can be localized, incomplete or misleading. Names can escalate
   // risk. An unfamiliar command does not become safe just by omitting a verb.
-  private func concern(editing: Bool) -> String? {
+  func concern(editing: Bool) -> String? {
     let words = Self.normalized(
       [label, detail, subrole, url?.absoluteString.removingPercentEncoding ?? ""]
         .joined(separator: " "))

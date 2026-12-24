@@ -1,0 +1,344 @@
+{
+  "trials": [
+    {
+      "kind": "tune",
+      "hit_ms": 59.1,
+      "armed": 264,
+      "key": "a",
+      "cue": "tune",
+      "values": [
+        53,
+        58,
+        56
+      ],
+      "matched": 1594,
+      "dispatch": 1657
+    },
+    {
+      "kind": "color",
+      "hit_ms": 75.4,
+      "armed": 1841,
+      "key": "d",
+      "cue": "color",
+      "values": [
+        600,
+        300,
+        120
+      ],
+      "matched": 2078,
+      "dispatch": 2087
+    },
+    {
+      "kind": "transpose",
+      "hit_ms": 83.3,
+      "armed": 2275,
+      "key": "a",
+      "cue": "transpose",
+      "values": [
+        55,
+        60,
+        58
+      ],
+      "matched": 3642,
+      "dispatch": 3704
+    },
+    {
+      "kind": "color",
+      "hit_ms": 85.2,
+      "armed": 3883,
+      "key": "d",
+      "cue": "color",
+      "values": [
+        600,
+        300,
+        120
+      ],
+      "matched": 4126,
+      "dispatch": 4139
+    },
+    {
+      "kind": "tune",
+      "hit_ms": 58.5,
+      "armed": 4309,
+      "key": "a",
+      "cue": "tune",
+      "values": [
+        57,
+        62,
+        60
+      ],
+      "matched": 5647,
+      "dispatch": 5711
+    },
+    {
+      "kind": "color",
+      "hit_ms": 85.7,
+      "armed": 5844,
+      "key": "d",
+      "cue": "color",
+      "values": [
+        600,
+        300,
+        120
+      ],
+      "matched": 6089,
+      "dispatch": 6101
+    },
+    {
+      "kind": "transpose",
+      "hit_ms": 78.9,
+      "armed": 6270,
+      "key": "a",
+      "cue": "transpose",
+      "values": [
+        59,
+        64,
+        62
+      ],
+      "matched": 7631,
+      "dispatch": 7695
+    },
+    {
+      "kind": "color",
+      "hit_ms": 87.3,
+      "armed": 7810,
+      "key": "d",
+      "cue": "color",
+      "values": [
+        600,
+        300,
+        120
+      ],
+      "matched": 8055,
+      "dispatch": 8068
+    },
+    {
+      "kind": "tune",
+      "hit_ms": 51.7,
+      "armed": 8258,
+      "key": "a",
+      "cue": "tune",
+      "values": [
+        61,
+        66,
+        64
+      ],
+      "matched": 9594,
+      "dispatch": 9657
+    },
+    {
+      "kind": "color",
+      "hit_ms": 84.9,
+      "armed": 9771,
+      "key": "d",
+      "cue": "color",
+      "values": [
+        600,
+        300,
+        120
+      ],
+      "matched": 10020,
+      "dispatch": 10032
+    },
+    {
+      "kind": "transpose",
+      "hit_ms": 67.9,
+      "armed": 10207,
+      "key": "a",
+      "cue": "transpose",
+      "values": [
+        63,
+        68,
+        66
+      ],
+      "matched": 11556,
+      "dispatch": 11620
+    },
+    {
+      "kind": "color",
+      "hit_ms": 75.9,
+      "armed": 11738,
+      "key": "d",
+      "cue": "color",
+      "values": [
+        600,
+        300,
+        120
+      ],
+      "matched": 11982,
+      "dispatch": 11990
+    },
+    {
+      "kind": "tune",
+      "hit_ms": 73.1,
+      "armed": 12166,
+      "key": "a",
+      "cue": "tune",
+      "values": [
+        65,
+        70,
+        68
+      ],
+      "matched": 13519,
+      "dispatch": 13583
+    },
+    {
+      "kind": "color",
+      "hit_ms": 80.2,
+      "armed": 13707,
+      "key": "d",
+      "cue": "color",
+      "values": [
+        600,
+        300,
+        120
+      ],
+      "matched": 13946,
+      "dispatch": 13958
+    },
+    {
+      "kind": "transpose",
+      "hit_ms": 51.3,
+      "armed": 14127,
+      "key": "a",
+      "cue": "transpose",
+      "values": [
+        53,
+        58,
+        56
+      ],
+      "matched": 15460,
+      "dispatch": 15523
+    },
+    {
+      "kind": "color",
+      "hit_ms": 86.9,
+      "armed": 15663,
+      "key": "d",
+      "cue": "color",
+      "values": [
+        600,
+        300,
+        120
+      ],
+      "matched": 15907,
+      "dispatch": 15921
+    },
+    {
+      "kind": "tune",
+      "hit_ms": 72.7,
+      "armed": 16090,
+      "key": "a",
+      "cue": "tune",
+      "values": [
+        55,
+        60,
+        58
+      ],
+      "matched": 17444,
+      "dispatch": 17507
+    },
+    {
+      "kind": "color",
+      "hit_ms": 84.4,
+      "armed": 17625,
+      "key": "d",
+      "cue": "color",
+      "values": [
+        600,
+        300,
+        120
+      ],
+      "matched": 17870,
+      "dispatch": 17881
+    },
+    {
+      "kind": "transpose",
+      "hit_ms": 68.6,
+      "armed": 18060,
+      "key": "a",
+      "cue": "transpose",
+      "values": [
+        57,
+        62,
+        60
+      ],
+      "matched": 19407,
+      "dispatch": 19471
+    },
+    {
+      "kind": "color",
+      "hit_ms": 95.2,
+      "armed": 19590,
+      "key": "d",
+      "cue": "color",
+      "values": [
+        600,
+        300,
+        120
+      ],
+      "matched": 19833,
+      "dispatch": 19859
+    },
+    {
+      "kind": "tune",
+      "hit_ms": 50.0,
+      "armed": 20014,
+      "key": "a",
+      "cue": "tune",
+      "values": [
+        59,
+        64,
+        62
+      ],
+      "matched": 21350,
+      "dispatch": 21410
+    },
+    {
+      "kind": "color",
+      "hit_ms": 10.9,
+      "armed": 21555,
+      "key": "d",
+      "cue": "color",
+      "values": [
+        600,
+        300,
+        120
+      ],
+      "matched": 21711,
+      "dispatch": 21741
+    },
+    {
+      "kind": "transpose",
+      "hit_ms": 52.5,
+      "armed": 21892,
+      "key": "a",
+      "cue": "transpose",
+      "values": [
+        61,
+        66,
+        64
+      ],
+      "matched": 23226,
+      "dispatch": 23290
+    },
+    {
+      "kind": "color",
+      "hit_ms": 75.0,
+      "armed": 23441,
+      "key": "d",
+      "cue": "color",
+      "values": [
+        600,
+        300,
+        120
+      ],
+      "matched": 23673,
+      "dispatch": 23687
+    }
+  ],
+  "max_frame_gap": 88,
+  "audio_lag": 4,
+  "reordered": 0,
+  "blocks": 1105
+}

@@ -16,7 +16,7 @@ async fn desktop_benchmark() {
     let spec: Value = serde_json::from_slice(&std::fs::read(&spec_path).unwrap()).unwrap();
     let fixed = match spec["arm"].as_str() {
         Some("fixed") => true,
-        Some("adaptive" | "background" | "cold" | "warm" | "quick" | "form") => false,
+        Some("adaptive" | "background" | "cold" | "warm" | "quick" | "field" | "form") => false,
         _ => panic!("Unknown arm"),
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();

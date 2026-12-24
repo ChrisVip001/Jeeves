@@ -23,7 +23,7 @@ func same(_ a: AXUIElement?, _ b: AXUIElement?) -> Bool {
   return CFEqual(a, b)
 }
 
-private func isSecure(_ item: AXUIElement?) -> Bool {
+func isSecure(_ item: AXUIElement?) -> Bool {
   (attribute(item, kAXSubroleAttribute) as? String) == kAXSecureTextFieldSubrole
 }
 
@@ -342,6 +342,10 @@ struct Proposal {
   private let destination: AXUIElement?
   private var originalText: String?
   private var insertion: Insertion?
+  private(set) var cue: CuePlan?
+  var cueLimit: Int { cue?.limit ?? 1 }
+  private var cueTarget: CueTarget?
+  private var repeatBounds: CGRect?
 
   var reviewPoint: CGPoint? {
     if let point { return point }
@@ -350,6 +354,7 @@ struct Proposal {
   }
 
   var activity: String {
+    if cue != nil { return "正在等待触发条件，最多 8 秒" }
     let label = String((identity?.label ?? "").prefix(25))
     if selection != nil { return "正在" + preview }
     switch operation {
@@ -362,6 +367,9 @@ struct Proposal {
   }
 
   var reviewReason: String? {
+    if cue != nil {
+      return cueLimit == 1 ? "允许条件满足时按键一次吗？" : "允许每次出现新信号时按键，最多 \(cueLimit) 次吗？"
+    }
     let requested = args["confirm"] as? Bool == true ? "模型请求你核对这一步" : nil
     if selection != nil || operation == "scroll" { return requested }
     if operation == "drag" && !same(target, destination) { return "拖放可能移动、覆盖或外发内容" }
@@ -378,6 +386,17 @@ struct Proposal {
 
   var repeatableClick: Bool {
     operation == "click" && identity?.repeatableButton == true && reviewReason == nil
+  }
+
+  // AXPress paints the button's pressed/focus state. Only consecutive,
+  // explicitly requested native page/zoom presses may keep that highlight.
+  // The first press always requires the original pixels.
+  mutating func bindRepeat(after previous: Proposal) -> Bool {
+    guard repeatableClick, previous.repeatableClick, identity == previous.identity,
+      let point, point == previous.point, let owner, same(owner, previous.owner),
+      let rect = geometry(owner), rect.contains(point) else { return false }
+    repeatBounds = rect
+    return true
   }
 
   var nextBoundField: Bool {
@@ -428,6 +447,10 @@ struct Proposal {
     self.focus = focus
     self.version = version
     self.operation = operation
+    if args["cue"] != nil || args["occurrences"] != nil || args["other_cues"] != nil {
+      guard operation == "key", args["cue"] != nil
+      else { throw ControlError("Only a reviewed key can use signal conditions.") }
+    }
     let indexed: WindowControl?
     if let index = args["control"] as? Int {
       guard focus.binding != nil, controls.indices.contains(index),
@@ -529,7 +552,17 @@ struct Proposal {
         }
         originalText = value
       }
-      preview = "\(name)\n" + (key == "return" ? "在当前控件按回车" : "按键 \(key)")
+      if args["cue"] != nil {
+        guard point == nil, let surface = CueTarget(focus, in: scene),
+          let cue = CuePlan(args, in: scene) else {
+          throw ControlError("Cue needs an active, non-editable target in a single live window.")
+        }
+        self.cue = cue
+        cueTarget = surface
+        preview = "\(name)\n\(cue.description)"
+      } else {
+        preview = "\(name)\n" + (key == "return" ? "在当前控件按回车" : "按键 \(key)")
+      }
     case "click", "scroll", "drag":
       guard let point else {
         throw ControlError(
@@ -602,7 +635,10 @@ struct Proposal {
     let local = (operation == "scroll" || operation == "click") && reviewReason == nil
     let boundEdit = nextBoundField
     let projected = scene.frames.first?.requested != nil || latest.frames.first?.requested != nil
-    if !local && !(boundEdit && projected) {
+    if let cueTarget {
+      guard cue != nil, operation == "key", same(focus.field, now.field),
+        cueTarget == CueTarget(now, in: latest) else { return .changed }
+    } else if !local && !(boundEdit && projected) {
       guard point != nil && operation == "type" || same(focus.field, now.field) else {
         return .blocked("Input focus changed. No input sent.")
       }
@@ -639,14 +675,20 @@ struct Proposal {
     let sameLink =
       local && operation == "click" && identity?.role == "AXLink"
       && identity?.url != nil && geometry(owner)?.contains(p) == true
-    guard sameLink || same(target, hit.item), scene.matches(latest, at: p) else { return .redrawn }
+    guard sameLink || same(target, hit.item) else { return .redrawn }
+    if let repeatBounds {
+      guard repeatableClick, geometry(owner) == repeatBounds,
+        attribute(owner, kAXEnabledAttribute) as? Bool == true else { return .changed }
+    } else if !scene.matches(latest, at: p) { return .redrawn }
     if let end, !same(destination, now.hit(end)) || !scene.matches(latest, at: end) {
       return .changed
     }
     return nil
   }
 
-  @MainActor func perform(_ gate: InputGate) async -> ResultInfo {
+  @MainActor func perform(_ gate: InputGate, trigger: CuePlan.Hit? = nil,
+    cueDeadline: TimeInterval? = nil, cueScene: Scene? = nil) async -> ResultInfo {
+    guard (cue == nil) == (trigger == nil) else { return .changed }
     if let selection { return await selection.perform(gate, version: version) }
     if operation == "scroll", focus.access.permits(operation) { return await scroll(gate) }
     guard focus.access == .interactive else { return .changed }
@@ -715,7 +757,11 @@ struct Proposal {
         return actual
       }
     }
-    if operation == "key", focus.binding == nil, let key = args["key"] as? String {
+    if operation == "key", focus.binding == nil, var key = args["key"] as? String {
+      if let trigger {
+        guard let cue, cue.rules.indices.contains(trigger.index) else { return .changed }
+        key = cue.rules[trigger.index].key
+      }
       let codes: [String: CGKeyCode] = [
         "tab": 48, "return": 36, "escape": 53, "left": 123, "right": 124, "up": 126, "down": 125,
         "delete": 51, "space": 49,
@@ -730,10 +776,24 @@ struct Proposal {
       else { return .changed }
       down.flags = []
       up.flags = []
-      guard let now = Focus(), focus.sameWindow(now), same(focus.field, now.field),
-        originalText == nil || attribute(now.field, kAXValueAttribute) as? String == originalText
-      else { return .changed }
-      guard gate.post(down, version: version, releaseAfter: up) else { return .changed }
+      if let trigger, let cue {
+        // Run the full AX and window check once, immediately before posting.
+        // No suspension or user-interface work between validation and input.
+        guard let cueScene, let frame = cueScene.frames.first, cueTarget != nil else { return .changed }
+        if let issue = rejection(cueScene, gate) { return issue }
+        let signal = cue.rules[trigger.index].signal
+        if case .color = signal, signal.lit(frame) != true {
+          return .blocked("The color already changed. No key sent.")
+        }
+      } else {
+        guard let now = Focus(), focus.sameWindow(now), same(focus.field, now.field),
+          originalText == nil || attribute(now.field, kAXValueAttribute) as? String == originalText
+        else { return .changed }
+      }
+      guard gate.post(down, version: version, releaseAfter: up, triggeredAt: trigger?.time,
+        cueDeadline: cueDeadline) else {
+        return .changed
+      }
       return gate.post(up, version: version) ? .posted : .unknown
     }
     guard let p = point else { return .changed }
@@ -755,6 +815,9 @@ struct Proposal {
       else { return .changed }
       if result == .success { return .posted }
       if menu || result != .actionUnsupported { return .unknown }
+      if repeatBounds != nil {
+        return .blocked("Repeated navigation requires a native button. No pointer event sent.")
+      }
     }
     guard focus.binding == nil else {
       return .blocked("This control has no supported background action. No mouse or key event sent.")

@@ -34,6 +34,7 @@ check-ui:
 check-harness:
     {{python}} -B -m unittest discover -s evals/studies/decision-points
     {{python}} -B -m unittest discover -s evals/studies/skydive-paired
+    {{python}} -B -m unittest discover -s evals/studies/skydive-av
     {{python}} -B -m unittest discover -s evals/desktop
     cargo build --locked -p jeeves-cli --bin jeeves
     {{python}} -B evals/capabilities/run.py

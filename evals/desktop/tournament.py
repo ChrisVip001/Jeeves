@@ -13,7 +13,7 @@ from match import GAMES
 
 ROOT = Path(__file__).resolve().parents[2]
 TEST = "workbench::desktop::tests::matched::matched_arena"
-MODELS = ["gpt-6-luna", "gpt-6.1-terra", "gpt-5.6-luna"]
+MODELS = ["gpt-6-luna", "gpt-6.1-terra", "gpt-5.6-luna", "deepseek-flash"]
 # Public ladder. Both sides share a per-task ceiling, including every upgrade.
 LIMITS = dict(zip(GAMES, (46, 42, 62, 38, 36, 40, 56, 60, 58, 40, 74, 42, 58)))
 
@@ -33,6 +33,7 @@ def tree(folder, glob):
 
 def build_ids(binary, upstream):
     return dict(rust=sha(binary), adapter=tree(Path(__file__).parent, "*.py"),
+                tones=sha(ROOT / "clients/desktop/native/Tones.h"),
                 mini=tree(upstream / "src", "*.py"),
                 config=sha(upstream / "config.toml"),
                 arena=tree(upstream / "skydive-arena", "*"),
@@ -48,8 +49,14 @@ def plan(args):
     if not args.model:
         raise ValueError("Supply the same model for both players")
     if args.calibrate:
-        for arm in ("mini", "jeeves"):
-            yield arm, dict(arm=arm, game="studio", model=args.model, limit=10, calibrate=True)
+        for game in args.only or ["studio"]:
+            if getattr(args, "opening", False):
+                # One counted upgrade plus one decision, no scored result.
+                yield game + "-jeeves", dict(arm="jeeves", game=game, model=args.model,
+                                              limit=2, calibrate=True, opening=True)
+                continue
+            for arm in ("mini", "jeeves"):
+                yield game + "-" + arm, dict(arm=arm, game=game, model=args.model, limit=10, calibrate=True)
         return
     for i, game in enumerate(GAMES):
         if args.only and game not in args.only:
@@ -94,7 +101,7 @@ def run(args):
         directory = args.output.resolve() / name
         directory.mkdir(parents=True, exist_ok=False)
         spec = dict(trial, python=sys.executable, arena=str(upstream / "skydive-arena"),
-                    mini=str(upstream), hashes=lock)
+                    mini=str(upstream), hashes=lock, preconnect=args.preconnect and not args.probes)
         path = directory / "spec.json"
         path.write_text(json.dumps(spec, indent=2))
         env = dict(os.environ, JEEVES_DESKTOP_CASE=str(path),
@@ -102,6 +109,8 @@ def run(args):
                    JEEVES_LIVE_DESKTOP_LIMIT=str(args.approved),
                    JEEVES_LIVE_DESKTOP_TRIAL=str(trial["limit"]),
                    JEEVES_LIVE_DESKTOP_MODEL=trial["model"])
+        if trial.get("opening"):
+            env["JEEVES_TEST_OPENING"] = "1"
         print(time.strftime("%T"), "Starting", name, "used", used, flush=True)
         with (directory / "log").open("w") as log:
             subprocess.run([binary, TEST, "--exact", "--ignored", "--nocapture"], cwd=ROOT,
@@ -139,6 +148,8 @@ if __name__ == "__main__":
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--mini", type=Path, required=True)
     parser.add_argument("--approved", type=int, default=0)
+    parser.add_argument("--preconnect", action="store_true",
+                        help="Both players start their counted handshake at grant, during page setup.")
     parser.add_argument("--ledger", type=Path)
     parser.add_argument("--only", nargs="+", choices=GAMES)
     parser.add_argument("--retry-empty", action="store_true",

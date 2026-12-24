@@ -68,7 +68,7 @@
 
   // Real ScreenCaptureKit streams, synthetic display IDs. Both are our
   // disposable children, so no other window or physical desktop is read.
-  @MainActor func checkWindowStreams() async throws {
+  @MainActor func checkWindowStreams(audio: Bool = false) async throws {
     let children = [Process(), Process()]
     let pipes = [Pipe(), Pipe()]
     let streams = [Capture(), Capture()]
@@ -83,6 +83,7 @@
       let child = children[i]
       child.executableURL = Bundle.main.executableURL
       child.arguments = ["--playground", "--frame-stream"] + (i == 0 ? [] : ["--secondary"])
+      if audio && i == 0 { child.arguments?.append("--sound-card") }
       child.standardInput = pipes[i]
       child.standardOutput = FileHandle.nullDevice
       try child.run()
@@ -103,7 +104,9 @@
         try await Task.sleep(for: .milliseconds(80))
       }
       guard identified else { throw ControlError("No stable window for stream \(i)") }
-      try await streams[i].start(nil, windowOf: child.processIdentifier)
+      let expected = Capture.frontWindow(child.processIdentifier)?.id
+      try await streams[i].start(nil, windowOf: child.processIdentifier, expected: expected,
+        appAudio: audio && i == 0)
     }
     func latest() -> Scene? {
       let frames = streams.enumerated().compactMap { i, source -> Frame? in
@@ -120,6 +123,42 @@
     }
     func paint(_ slot: Int, _ value: Int) {
       pipes[slot].fileHandleForWriting.write(Data("\(value)\n".utf8))
+    }
+    if audio {
+      guard let playback = streams[0].playback, streams[1].playback == nil else {
+        throw ControlError("Unexpected audio scope")
+      }
+      var info: Object = [:]
+      let grant = HostTime.now
+      _ = playback.observe(7, at: grant, info: &info)
+      paint(0, 99)
+      var hits: [Int] = []
+      for _ in 0..<400 {
+        try await Task.sleep(for: .milliseconds(20))
+        guard latest() != nil else { throw ControlError("No live test window") }
+        let now = HostTime.now
+        _ = playback.observe(7, at: now, info: &info)
+        if hits.isEmpty, let at = playback.notes.match([62, 67, 65], transposed: false, after: grant) {
+          hits.append(Int((now - at) * 1000))
+        }
+        #if LOCAL_SPEECH
+          let correct = (info["speech_ms"] as? [Object])?.contains { item in
+            (item["text"] as? String)?.filter { $0.isLetter || $0.isNumber } == "请把星期填成周五"
+              && item["final"] as? Bool == true
+          } == true
+        #else
+          let correct = true
+        #endif
+        if correct && !hits.isEmpty {
+          playback.clear()
+          var empty: Object = [:]
+          let next = playback.observe(8, at: HostTime.now, info: &empty)
+          precondition(next.isEmpty && playback.notes.events.isEmpty)
+          print("PASS app audio scope, timing, playback reset, last note to match ms", hits)
+          return
+        }
+      }
+      throw ControlError("Test audio missing or unmatched. Notes \(playback.notes.events.count), matches \(hits.count), revisions \(playback.revision).")
     }
     let secondaryOnly = Readback(submitted: HostTime.now, display: 1)
     func changed(_ frame: Frame) -> Bool? {

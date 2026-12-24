@@ -1,0 +1,205 @@
+{
+  "pairs": 6,
+  "paired_medians": {
+    "before": {
+      "asr_ms": 806.5,
+      "observe_ms": 44.0,
+      "decision_ms": 2861.0,
+      "dispatch_ms": 23.5,
+      "total_ms": 3697.5
+    },
+    "after": {
+      "asr_ms": 640.0,
+      "observe_ms": 48.0,
+      "decision_ms": 3367.0,
+      "dispatch_ms": 21.5,
+      "total_ms": 4066.5
+    }
+  },
+  "trials": {
+    "before": [
+      {
+        "seed": 5018,
+        "passed": true,
+        "attempts": 3,
+        "decisions": 2,
+        "input": 3319,
+        "output": 61,
+        "asr_ms": 828,
+        "observe_ms": 40,
+        "decision_ms": 3217,
+        "dispatch_ms": 28,
+        "total_ms": 4113,
+        "first_delta_ms": null
+      },
+      {
+        "seed": 3868,
+        "passed": true,
+        "attempts": 3,
+        "decisions": 2,
+        "input": 3307,
+        "output": 41,
+        "asr_ms": 796,
+        "observe_ms": 41,
+        "decision_ms": 2932,
+        "dispatch_ms": 19,
+        "total_ms": 3788,
+        "first_delta_ms": null
+      },
+      {
+        "seed": 6798,
+        "passed": true,
+        "attempts": 3,
+        "decisions": 2,
+        "input": 3319,
+        "output": 53,
+        "asr_ms": 729,
+        "observe_ms": 44,
+        "decision_ms": 5026,
+        "dispatch_ms": 26,
+        "total_ms": 5825,
+        "first_delta_ms": null
+      },
+      {
+        "seed": 8548,
+        "passed": true,
+        "attempts": 3,
+        "decisions": 2,
+        "input": 3307,
+        "output": 41,
+        "asr_ms": 817,
+        "observe_ms": 59,
+        "decision_ms": 2481,
+        "dispatch_ms": 22,
+        "total_ms": 3379,
+        "first_delta_ms": null
+      },
+      {
+        "seed": 4128,
+        "passed": true,
+        "attempts": 3,
+        "decisions": 2,
+        "input": 3307,
+        "output": 43,
+        "asr_ms": 756,
+        "observe_ms": 44,
+        "decision_ms": 2790,
+        "dispatch_ms": 17,
+        "total_ms": 3607,
+        "first_delta_ms": null
+      },
+      {
+        "seed": 9588,
+        "passed": true,
+        "attempts": 3,
+        "decisions": 2,
+        "input": 3319,
+        "output": 61,
+        "asr_ms": 833,
+        "observe_ms": 44,
+        "decision_ms": 2354,
+        "dispatch_ms": 25,
+        "total_ms": 3256,
+        "first_delta_ms": null
+      }
+    ],
+    "after": [
+      {
+        "seed": 5018,
+        "passed": true,
+        "attempts": 3,
+        "decisions": 2,
+        "input": 3578,
+        "output": 36,
+        "asr_ms": 637,
+        "observe_ms": 46,
+        "decision_ms": 5252,
+        "dispatch_ms": 21,
+        "total_ms": 5956,
+        "first_delta_ms": 3993
+      },
+      {
+        "seed": 3868,
+        "passed": true,
+        "attempts": 3,
+        "decisions": 2,
+        "input": 3578,
+        "output": 38,
+        "asr_ms": 618,
+        "observe_ms": 41,
+        "decision_ms": 3359,
+        "dispatch_ms": 22,
+        "total_ms": 4040,
+        "first_delta_ms": 2993
+      },
+      {
+        "seed": 6798,
+        "passed": true,
+        "attempts": 3,
+        "decisions": 2,
+        "input": 3578,
+        "output": 38,
+        "asr_ms": 643,
+        "observe_ms": 49,
+        "decision_ms": 2352,
+        "dispatch_ms": 24,
+        "total_ms": 3068,
+        "first_delta_ms": 2081
+      },
+      {
+        "seed": 8548,
+        "passed": true,
+        "attempts": 3,
+        "decisions": 2,
+        "input": 3578,
+        "output": 38,
+        "asr_ms": 629,
+        "observe_ms": 47,
+        "decision_ms": 5840,
+        "dispatch_ms": 20,
+        "total_ms": 6536,
+        "first_delta_ms": 5655
+      },
+      {
+        "seed": 4128,
+        "passed": true,
+        "attempts": 3,
+        "decisions": 2,
+        "input": 3578,
+        "output": 38,
+        "asr_ms": 651,
+        "observe_ms": 58,
+        "decision_ms": 2386,
+        "dispatch_ms": 19,
+        "total_ms": 3114,
+        "first_delta_ms": 2217
+      },
+      {
+        "seed": 9588,
+        "passed": true,
+        "attempts": 3,
+        "decisions": 2,
+        "input": 3583,
+        "output": 43,
+        "asr_ms": 645,
+        "observe_ms": 51,
+        "decision_ms": 3375,
+        "dispatch_ms": 22,
+        "total_ms": 4093,
+        "first_delta_ms": 2455
+      }
+    ]
+  },
+  "hashes": {
+    "before": {
+      "rust": "9810a3810f67d9cea41a2115fc8eb2fd86283b58b6e7b3505907d9bc54915d85",
+      "helper": "fe830ea715b1065ee0501e33bacb5680a183e19f5a3ee8aa3bae922867ae1187",
+      "phrase": "a06218d1b0e94ca0963625555fea9dcd37fe8f8bc66e64fca51033f5d035c1dc"
+    },
+    "after": {
+      "rust": "624a0789b363b4e23584880e8a07c17ca461a081c85a958df3b429973e106744",
+      "helper": "3e641ad111aaa190099d5c1f2d607cc89151520b9dd78da9ade6b2e18f637995",
+      "phrase": "a06218d1b0e94ca0963625555fea9dcd37fe8f8bc66e64fca51033f5d035c1dc"
+    }
+  }
+}

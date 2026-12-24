@@ -66,9 +66,23 @@ fn translate(messages: &[Value]) -> io::Result<(String, Vec<Exchange<Value>>)> {
     Ok((system, history))
 }
 
-async fn relay(mut link: Bridge, mut conn: Connection, limit: &Allowance) -> io::Result<()> {
+async fn relay(
+    mut link: Bridge,
+    mut conn: Connection,
+    limit: &Allowance,
+    preconnect: bool,
+) -> io::Result<()> {
     link.send(json!({"kind":"open","model":conn.client.model_id(),"protocol":1}))
         .await?;
+    if preconnect {
+        let consent = link.read().await?;
+        if consent["kind"] != "granted" || consent["protocol"] != 1 {
+            return Err(invalid("Missing shared player grant."));
+        }
+        if conn.client.provider() == jeeves_models::Provider::Gpt {
+            warm_connection(&mut conn.client, conn.login.as_ref(), &mut conn.responses).await?;
+        }
+    }
     let mut expected = 1;
     loop {
         let mut call = link.read().await?;
@@ -114,12 +128,16 @@ async fn relay(mut link: Bridge, mut conn: Connection, limit: &Allowance) -> io:
             .client
             .clone()
             .with_reasoning(effort)
-            .with_instructions(system)
-            .with_delta_observer(move |delta| {
+            .with_instructions(system);
+        // Chat retries can repeat an already streamed delta; only the
+        // Responses lane can safely deliver partial text to the peer.
+        if conn.client.provider() == jeeves_models::Provider::Gpt {
+            client = client.with_delta_observer(move |delta| {
                 if let jeeves_models::Delta::Text(text) = delta {
                     let _ = tx.send(text);
                 }
             });
+        }
         let Some((head, tail)) = history.split_first() else {
             return Err(invalid("Missing user message"));
         };
@@ -142,7 +160,15 @@ async fn relay(mut link: Bridge, mut conn: Connection, limit: &Allowance) -> io:
         let start = std::time::Instant::now();
         let mut first = None;
         let completed = {
-            let reply = conn.responses.complete_if(&mut client, request, &admit);
+            let reply = async {
+                if conn.client.provider() == jeeves_models::Provider::Gpt {
+                    conn.responses
+                        .complete_if(&mut client, request, &admit)
+                        .await
+                } else {
+                    client.complete_if(request, |n| limit.admit(n)).await
+                }
+            };
             tokio::pin!(reply);
             loop {
                 tokio::select! {
@@ -163,7 +189,8 @@ async fn relay(mut link: Bridge, mut conn: Connection, limit: &Allowance) -> io:
         let result = match completed {
             Ok(r) => {
                 let u = r.usage;
-                let stats = json!({"via":if conn.responses.connected(){"WebSocket"}else{"HTTP/SSE"},"id":id,"first":first,"ms":ms,"input":u.input,"output":u.output,"cached":u.cached,"reasoning":u.reasoning,"effort":call["effort"]});
+                let gpt = conn.client.provider() == jeeves_models::Provider::Gpt;
+                let stats = json!({"via":if gpt && conn.responses.connected(){"WebSocket"}else{"HTTP/SSE"},"id":id,"first":first,"wire_first":if gpt {conn.responses.first_delta().map(|d|d.as_millis())}else{None},"ms":ms,"input":u.input,"output":u.output,"cached":u.cached,"reasoning":u.reasoning,"effort":call["effort"]});
                 println!("PEER {stats}");
                 json!({"kind":"result","id":id,"text":r.text,"stats":stats})
             }
@@ -188,7 +215,7 @@ async fn matched_arena() {
     let model = spec["model"].as_str().unwrap();
     assert!(matches!(
         model,
-        "gpt-6-luna" | "gpt-5.6-luna" | "gpt-6.1-terra"
+        "gpt-6-luna" | "gpt-5.6-luna" | "gpt-6.1-terra" | "deepseek-flash"
     ));
     let limit = Arc::new(Allowance::for_model(model, 1500));
     assert_eq!(
@@ -202,8 +229,21 @@ async fn matched_arena() {
     assert!(!dir.join("receipt.json").exists() && !dir.join("trial.json").exists());
     let host = GeneralHost::open(crate::home().unwrap()).unwrap();
     let config = host.config();
-    let mut config = desktop_config(config.clone(), &config.model).unwrap();
-    config.model = model.to_owned();
+    let config = if model == "deepseek-flash" {
+        let mut config = config;
+        config.provider = ProviderKind::DeepSeek;
+        config.model = model.to_owned();
+        config.auth.clear();
+        config.api_key_env = Some(ProviderKind::DeepSeek.default_key_env().to_owned());
+        config.api_base = None;
+        config.context_window = None;
+        config.reasoning = "medium".into();
+        config
+    } else {
+        let mut config = desktop_config(config.clone(), &config.model).unwrap();
+        config.model = model.to_owned();
+        config
+    };
     let mut conn = host.desktop_transport(config).await.unwrap();
     assert_eq!(conn.client.model_id(), model);
     let wire = limit.clone();
@@ -232,7 +272,7 @@ async fn matched_arena() {
             )
             .await
         } else {
-            relay(link, conn, &limit).await
+            relay(link, conn, &limit, spec["preconnect"] == true).await
         }
     })
     .await

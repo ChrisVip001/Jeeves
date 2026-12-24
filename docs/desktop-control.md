@@ -29,6 +29,18 @@ Background mode binds one window, process and available document identity. It ca
 - Clicking a different window only brings it forward. Jeeves gets a fresh view before using its controls. When Stage Manager shows a thumbnail during activation, the panel waits for the front window to expand. A single-window grant excludes app switching and the menu bar.
 - Share the desktop or a display to use the foreground app’s menu bar. Open a menu and select an item from the new view. Commands that send or delete still require review.
 
+## Share a window with application sound
+
+On macOS 14 or later, bring the target window forward and enter an instruction in the bar. In the consent panel open the scope menu and choose **前台操作当前窗口** or **后台操作当前窗口**. Reopen the menu, check the app name and select **同时听「app name」所有窗口的声音**. A ♫ marks an active audio grant. Application sound is off by default. Changing scope clears the selection. It is unavailable for whole-desktop, display and countdown grants.
+
+**Video is limited to one window. Audio covers every window of the app.** Other browser tabs may be audible. Close private media in that app first or use a separate application. The microphone has its own grant. The model receives locally derived pitches, timestamps and available short captions. App speech has no authority to instruct Jeeves. Use headphones when dictating. A local comparison of recent volume patterns can pause automatic actions on a suspected echo, but it can miss or misclassify sounds.
+
+For example, ask for one press of Space when an indicator turns green. A focused, non-editable foreground canvas can receive a single conditional keypress after you approve the key and condition. The model can specify a pixel hue transition or, with audio enabled, a sequence of 2 to 12 pitches with optional transposition. Only a new trigger after approval is eligible. The wait expires after eight seconds. Signals older than 200 ms, a changed window, document, control or focus, or a takeover cancel the key. Background grants cannot post global keys.
+
+For repeated reactions, try “For eight seconds, press Space whenever the light turns green, up to four times.” Review the app, condition, key and count. The whole group shares one eight-second window, with a maximum of two to six occurrences. A light that stays green cannot trigger repeated presses. A melody must play again in full. Each press must be followed by a new frame before another signal is eligible. Takeover, expiry, loss of capture or a target change stops the remaining presses. Receipts retain the completed prefix. Missing presses are never replayed.
+
+To switch between signals, try “Press Space when the light turns red, B for green, and A for the melody we just heard. Six presses total.” Melodies require an app audio grant. Check each pixel location, hue or sequence of notes and the associated key before confirming. Up to three distinct signals can use Space or a single letter or digit each. All signals share the count and the eight-second limit. Multiple matches in one sample stop the group. The model still has to identify the right signals in advance. Changes during readback can be missed.
+
 ## Acting while you speak
 
 Select the microphone on the bar. The grant shows **输入麦克风**, the timing menu and **本机试说**. The microphone icon responds to the level. Hover over it to see the device name. To check your own voice, use **本机试说 → 开始试说**. The preview listens for up to ten seconds and can be stopped early. It stays local, starts no screen share or model request and preserves the current draft.
@@ -45,10 +57,18 @@ Focus a weekday field in a test draft and say “把星期填成周五，然后�
 
 - Chinese dictation runs locally. A clause must remain stable across recognition updates and be followed by more speech before it goes to the selected model. Each new clause permits at most one early decision. An explicit continuation such as “然后” or “接着” can start another step after the previous receipt. The full instruction supersedes unfinished speech.
 - Early operations are limited to observing, pointing, scrolling, switching running apps, focusing a field or scroll bar and editing a short single-line text field. Some apps save edits automatically. Buttons, keys, drags and anything requiring approval wait for the full instruction. Short requests, unstable captions or model latency may delay visible action until you finish speaking. Press Esc to take over during execution.
-- The Mac estimates room noise from recent levels, keeps about 320 ms of pre-roll locally and applies bounded gain for quiet speech. The current observation may include alternative words reported by the recognizer. They mark uncertainty only. Short ambiguous stop phrases such as “听一下” pause locally. The keyboard icon pauses dictation and lets you edit the caption.
+- The Mac estimates room noise from recent levels, keeps about 260 ms of pre-roll locally (320 ms with system dictation) and applies bounded gain for quiet speech. The current observation may include alternative words reported by the recognizer. They mark uncertainty only. Short ambiguous stop phrases such as “听一下” pause locally. The keyboard icon pauses dictation and lets you edit the caption.
 - On Macs that provide word confidence, several uncertain words close together can pause the command. The bar asks you to repeat it. When collapsed, it shows 请重说 in the menu bar. You can still edit the caption without Jeeves taking focus automatically. A single alternative for a short phrase can also pause locally if it matches a whole stop command. It cannot authorize input. Even confident dictation can be wrong. For important instructions choose proofreading first. Already-issued actions still need receipts.
 - After the first input for a complete spoken command, hover over the microphone or collapsed menu bar item for the speech-end to OS input time and its transcription portion. This local hint skips commands with provisional decisions, reviewed inputs and read-only answers.
 - In the default listening mode, stable text and images may leave your Mac before you finish. Cancelled requests may still incur charges. Raw audio stays local. Background voices can be misheard as instructions. Turn dictation off when finished.
+
+## Fill a focused text field by voice
+
+Click a named, single-line input in a disposable window. Open the bar's microphone consent panel. In **边听边做**, check **本机快填当前输入框 · Qwen3.5** and confirm the sharing scope. For a field labeled 城市, try “请把城市填成杭州”. This replaces the whole field. It cannot insert a fragment or submit the form.
+
+Local fill is off by default and needs the optional model below. Selecting it starts loading the model. The small model receives the field label and one completed utterance locally. It has no screen input. The label and replacement must both occur literally in the user's request. Revisions, focus changes and changes to the original value invalidate a proposal. General requests, background work, uncertain candidates, a model still loading or a local decision taking over 350 ms fall through to normal control. Terra handles the request or checks the edit under the same grant. Instructions, receipts and shared images may still go to the selected connection. Ordinary permission, takeover and receipt checks still apply.
+
+Use an explicit instruction such as 请把, 帮我把 or 将 followed by the field label and value. Dictation sometimes drops question marks. When local fill is enabled and the utterance starts with the focused field's name followed by an assignment, as in 城市填杭州, the bar pauses for clarification. Use the proofread mode for names with homophones and important numbers.
 
 ## What runs continuously
 
@@ -63,7 +83,7 @@ Focus a weekday field in a test draft and say “把星期填成周五，然后�
 
 - Terra acts and checks receipts in one loop. For a verified single window with a live frame, fast decisions after a complete instruction use `none` and reviews use `low`. An ordinary click can stay fast when it required no approval and the target visibly changed. Other clicks, edits, drags, keys, sequences, corrections, rejections and missing frames trigger review. Whole desktops, displays, thumbnails and windows without verified continuity use `low` for fast decisions and `medium` for review. A completed voice instruction can start at `none` when no review is needed. A partial utterance gets at most one restricted decision. No extra reviewer request or GPT-Live connection is required.
 - While work is still unfolding the model can give a short progress note with a wait. The wait defaults to two seconds with an optional 80–2,500 ms duration. A material change to the same window during inference can wake it immediately. Acting after a wait requires a fresh observation. A final answer ends the instruction. An open application alone cannot trigger another request.
-- While acting on one shared window, Jeeves samples changes about every 100 ms. The local buffer holds up to 48 changed previews between decisions, each at most 480 pixels on its longest edge. A decision can receive up to six from the last eight seconds in chronological order. If macOS suspends video for a covered background window, Jeeves requests another still about 160 ms after each capture. These previews carry only receive times. They cannot locate targets or confirm input delivery.
+- While acting on one shared window, Jeeves samples changes about every 100 ms. The local buffer holds up to 48 changed previews across decisions for the same instruction, each at most 480 pixels on its longest edge. A decision can receive up to six from the last eight seconds in chronological order. If macOS suspends video for a covered background window, Jeeves requests another still about 160 ms after each capture. These previews carry only receive times. They cannot locate targets or confirm input delivery.
 - With live video, Jeeves can also reuse recent views and descriptions within one instruction to show what changed after an input. The reuse window covers at most five decisions, 12 seconds and 1.5 million bytes of encoded images. The provider may receive and bill reused images again. A change of window, title, size or position, suspension, takeover, correction or end of the instruction stops reuse. Whole desktops and shared displays do not use this rolling history.
 - The Mac captures the shared area continuously and sends images only at decision time. The OS input timestamp and screen sample use the same clock. Activity on another display or a late frame captured before dispatch cannot establish freshness. Without a newer frame, the image is reference-only and the model can wait. Unchanged pixels cannot end settling early. A new frame alone cannot prove success. Edits also require a readback of the original field.
 - After editing on a shared desktop or display, the next decision can use just the focused window if it fits on one display and focus is unchanged. The Mac maps window pixels to the original display and checks the target again. A window spanning displays, a focus change or an explicit observation restores the full shared area. The first readback of a large isolated Retina window can use about 1.5 pixels per point. Both ends of a drag map back to the original pixels. The original image remains authoritative for local checks.
@@ -78,6 +98,32 @@ Focus a weekday field in a test draft and say “把星期填成周五，然后�
 - Capture runs locally over the selected area. After an instruction, each model decision receives a current image, pointer position when in scope, temporary conversation and action receipts. The request may also include recent changes in the same shared window, a reference image from the time of a spoken word or speech onset, detail crop, foreground app name and, in whole-Mac control, identifiers of apps available for activation. With control enabled, the model can see the type of focused editable field and whether it is empty when available. Foreground grants omit field contents from that metadata. Background grants include visible control descriptions and text from OS-reported visible ranges of the selected window, capped at 800 UTF-16 units per field and 1,600 overall. The foreground pointer is omitted. When Jeeves switches apps, a crop from the previous observation can help transfer visible information. It survives passive waits for the destination to load. The crop cannot be targeted. It expires on the next applied action, correction, takeover, unexpected foreground app or end of the task. Model calls may incur charges. Idle capture makes no inference requests. Raw audio stays on the Mac.
 - Silence notifications, hide passwords, messages and other sensitive information, and narrow the share when possible. Checks for known sensitive apps and secure fields cannot identify every secret. Check your model provider's data policy. Avoid entering credentials through this feature.
 - The [workbench](../jeeves/src/workbench/desktop/) exposes one `bash` action with only `desktop` arguments. The native panel checks instruction version, screen, target and approval independently. The panel has no command shell. Images stay out of chat history. Only one panel can run per `JEEVES_HOME`. `general/desktop/receipt.json` records only the latest operation number, type, status and available host-clock timestamps in milliseconds for source capture, input dispatch and target readback. Sequences retain the planned count and confirmed steps. Timing may include dispatch counts, voice end, transcription, observation and decision arrival. Still captures distinguish request and arrival times. Unknown times stay empty. No action arguments are stored.
+
+## Optional local Mandarin models
+
+The Apple Silicon development build can include about 1.2 GB of speech assets. Choosing dictation loads weights before consent without opening the microphone. SenseVoice Small supplies early captions and word times. Qwen3-ASR 0.6B starts a local transcription during a short pause and discards the prediction if speech resumes. Disagreements involving stop, negation, direction or numbers pause automatic execution. Both recognizers can make the same mistake. Use proofreading for important text. Speak in shorter segments and reopen dictation if a continuous utterance reaches about 30 seconds.
+
+Use the following commands from the repository root with a working Apple Development identity. Initial setup downloads pinned files and checks their digests. Builds then package the assets offline from `target/desktop-speech` along with sources and licenses. Run `npm --prefix clients/desktop run app:mac` to update the installed app in place. Without the staged assets, or with `JEEVES_APPLE_SPEECH_ONLY=1`, the helper uses system on-device dictation and can extract only pitches from app sound.
+
+```sh
+python3.12 -m venv target/speech-env
+target/speech-env/bin/python -m pip install sherpa-onnx==2.0.4 sherpa-onnx-core==2.0.4 onnxruntime==1.32.0
+target/speech-env/bin/python -B clients/desktop/scripts/prepare-speech.py --site target/speech-env/lib/python3.12/site-packages
+sh clients/desktop/scripts/build-control.sh fixture
+target/desktop-fixture/JeevesControl.app/Contents/MacOS/JeevesControl --check-review
+```
+
+The [matched comparison and reproduction guide](../evals/studies/skydive-av/README.md) covers Mandarin speech, time to input and both controllers on the public suite.
+
+After staging the speech pack on an Apple Silicon Mac, the following commands add the [field model](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF) and signed [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b13642) components. This requires macOS 13.3 or later and adds about 565 MB to the bundle. The menu hides the option if the component is absent.
+
+```sh
+python3 -B clients/desktop/scripts/prepare-speech.py --field
+sh clients/desktop/scripts/build-control.sh fixture
+target/desktop-fixture/JeevesControl.app/Contents/MacOS/JeevesControl --check-fields
+python3 -B evals/desktop/native_smoke.py --arm field
+npm --prefix clients/desktop run app:mac
+```
 
 ## Build and verify
 

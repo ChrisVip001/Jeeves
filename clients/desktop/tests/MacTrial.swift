@@ -8,6 +8,7 @@
     let fixed: Bool
     let background: Bool
     let spoken: Bool
+    let fastFill: Bool
     var form: Bool { app == "form" }
     var values: [String] { (1...6).map { "草稿 \($0)" } }
     private let directory = FileManager.default.temporaryDirectory
@@ -24,13 +25,14 @@
     init?(_ mode: String) {
       let values = mode.split(separator: "-")
       guard values.count == 5, values[0] == "mac",
-        ["fixed", "adaptive", "background", "cold", "warm", "quick", "form"].contains(values[3]),
+        ["fixed", "adaptive", "background", "cold", "warm", "quick", "field", "form"].contains(values[3]),
         let id = Int(values[2]), (1000...9999).contains(id), Int32(values[4]) == getppid()
       else { return nil }
       seed = id
       fixed = values[3] == "fixed"
       background = values[3] == "background"
-      spoken = ["cold", "warm", "quick"].contains(values[3])
+      fastFill = values[3] == "field"
+      spoken = ["cold", "warm", "quick", "field"].contains(values[3])
       app = String(values[1])
       if values[3] == "form" {
         guard app == "form" else { return nil }
@@ -188,6 +190,11 @@
       control.ui.scope = background ? .background : .window
       control.ui.controlling = write
       if spoken {
+        #if LOCAL_FIELD
+          control.ui.fastFill = fastFill
+        #else
+          if fastFill { control.fixture.fail(control, "Field model missing"); return }
+        #endif
         control.toggleVoice()
       } else {
         control.ui.input.stringValue = prompt

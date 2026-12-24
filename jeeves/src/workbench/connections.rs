@@ -306,9 +306,18 @@ impl GeneralHost {
         }
     }
 
-    /// Sync the selected provider into its own catalog, without retaining the raw response.
+    /// Sync the active provider into its own catalog, without retaining the raw response.
     pub async fn discover_models(&self) -> Result<Vec<String>, String> {
-        let config = self.config();
+        self.discover_models_for(&self.config()).await
+    }
+
+    /// Sync one connection's provider into its own catalog, without retaining
+    /// the raw response.
+    pub async fn discover_models_for(
+        &self,
+        selected: &GeneralConfig,
+    ) -> Result<Vec<String>, String> {
+        let config = apply_gateway_route(selected);
         if config.auth == "chatgpt" {
             return self
                 .sync_plan(&config, true)
@@ -318,7 +327,6 @@ impl GeneralHost {
         if matches!(config.provider, ProviderKind::Vertex) {
             return Err("Vertex model discovery requires an explicit endpoint".to_owned());
         }
-        let config = apply_gateway_route(&config);
         let (key, extra_headers, auth_base) = self.resolve_credentials(&config).await?;
         let base = auth_base
             .or_else(|| config.api_base.clone())

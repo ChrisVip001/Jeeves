@@ -246,10 +246,10 @@ def run(mode):
                              for i in range(6)]
                 if mode == "sequence-duplicate":
                     steps[1] = steps[0]
-                if mode in ("sequence-zoom", "sequence-save-twice"):
-                    steps = [steps[1]] * (4 if mode == "sequence-zoom" else 2)
+                if mode.startswith("sequence-zoom") or mode == "sequence-save-twice":
+                    steps = [steps[1]] * (4 if mode.startswith("sequence-zoom") else 2)
                 blocked = mode in ("sequence-risk", "sequence-duplicate", "sequence-save-twice")
-                cut = mode in ("sequence-interrupt", "sequence-drift", "background-drift")
+                cut = mode in ("sequence-interrupt", "sequence-drift", "background-drift", "sequence-zoom-drift")
                 if mode == "serial-many":
                     receipts = []
                     view = first
@@ -290,6 +290,8 @@ def run(mode):
                     assert final["foregroundIntact"] and final["otherAppEdits"] >= 1 and final["restored"], final
                 if mode == "sequence-zoom":
                     assert final["clicks"] == 4 and final["edits"] == 0, final
+                elif mode == "sequence-zoom-drift":
+                    assert final["retargeted"] and final["clicks"] == 1 and final["edits"] == 0, final
                 elif mode == "background-drift":
                     assert final["entries"] == ["草稿 1", "保留外部修改", "", "", "", ""], final
                 elif many:
@@ -421,8 +423,12 @@ def run(mode):
                 if mode == "voice-stop":
                     assert receive("pause")["reset"]
                 final = stopped()
-                word = "暂停" if mode == "voice-stop" else "周四"
-                assert final["held"] == final["edits"] == 0 and word in final["spoken"], final
+                assert final["held"] == final["edits"] == final["sends"] == 0, final
+                if mode == "speech-mouse" and "lateCaptionBlocked" in final:
+                    assert final["lateCaptionBlocked"] and "spoken" not in final, final
+                else:
+                    word = "暂停" if mode == "voice-stop" else "周四"
+                    assert word in final["spoken"], final
                 assert panel.stdout.read() == b"", "A stop or takeover must not start another model turn"
                 print(f"{mode}: paused locally, no new request", flush=True)
                 return
@@ -552,6 +558,7 @@ if __name__ == "__main__":
         "sequence-risk",
         "sequence-duplicate",
         "sequence-zoom",
+        "sequence-zoom-drift",
         "sequence-save-twice",
         "sequence-drift",
         "sequence-interrupt",

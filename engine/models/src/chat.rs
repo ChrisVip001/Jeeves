@@ -40,14 +40,12 @@ pub(super) fn encode(
     reasoning_effort: Option<&str>,
     req: &Request<'_, Value>,
 ) -> Value {
-    let deepseek = reasoning_effort.is_some();
+    // "none" disables DeepSeek thinking; `thinking: enabled` with an effort
+    // of "none" still spends reasoning tokens on the DeepSeek endpoint.
+    let thinking = reasoning_effort.filter(|effort| *effort != "none");
     let mut messages = vec![json!({
         "role": "user",
-        "content": if deepseek {
-            Value::String(req.prompt.to_owned())
-        } else {
-            content_value(req.prompt, req.images)
-        }
+        "content": content_value(req.prompt, req.images)
     })];
     for exchange in req.history {
         let reply = &exchange.reply;
@@ -58,11 +56,7 @@ pub(super) fn encode(
         {
             messages.push(json!({
                 "role": "user",
-                "content": if deepseek {
-                    Value::String(content.to_owned())
-                } else {
-                    content_value(content, &state_images(&reply.state))
-                }
+                "content": content_value(content, &state_images(&reply.state))
             }));
             continue;
         }
@@ -70,7 +64,7 @@ pub(super) fn encode(
         // DeepSeek requires every retained assistant state when tools are
         // present, including answers without tool calls. Keep the prefix stable.
         // https://api-docs.deepseek.com/guides/thinking_mode#tool-calls
-        if deepseek && req.action.is_some() {
+        if thinking.is_some() && req.action.is_some() {
             assistant["reasoning_content"] = reply.state["reasoning_content"]
                 .as_str()
                 .unwrap_or_default()
@@ -108,9 +102,13 @@ pub(super) fn encode(
         "stream": true,
         "stream_options": {"include_usage": true}
     });
-    if let Some(effort) = reasoning_effort {
-        body["thinking"] = json!({"type": "enabled"});
-        body["reasoning_effort"] = json!(effort);
+    match reasoning_effort {
+        Some("none") => body["thinking"] = json!({"type": "disabled"}),
+        Some(effort) => {
+            body["thinking"] = json!({"type": "enabled"});
+            body["reasoning_effort"] = json!(effort);
+        }
+        None => {}
     }
     if let Some(action) = req.action {
         body["tools"] = json!([{
@@ -383,6 +381,34 @@ mod tests {
         assert_eq!(body["reasoning_effort"], "high");
         assert_eq!(body["messages"][0]["content"], "hello");
         assert_eq!(body["messages"][1]["reasoning_content"], "thought");
+    }
+
+    #[test]
+    fn deepseek_keeps_images_and_disables_thinking_for_none() {
+        let images = vec!["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=".to_owned()];
+        let action = Action {
+            name: "bash".into(),
+            description: "run".into(),
+            parameters: json!({"type": "object"}),
+        };
+        let req = Request {
+            prompt: "look",
+            history: &[],
+            action: Some(&action),
+            images: &images,
+        };
+        let body = encode("deepseek-flash", Some("none"), &req);
+        assert_eq!(body["thinking"], json!({"type": "disabled"}));
+        assert!(body.get("reasoning_effort").is_none());
+        assert_eq!(body["messages"][0]["content"][0]["type"], "text");
+        assert_eq!(body["messages"][0]["content"][1]["type"], "image_url");
+        assert_eq!(
+            body["messages"][0]["content"][1]["image_url"]["url"],
+            images[0]
+        );
+        let low = encode("deepseek-flash", Some("low"), &req);
+        assert_eq!(low["thinking"], json!({"type": "enabled"}));
+        assert_eq!(low["reasoning_effort"], "low");
     }
 
     #[test]

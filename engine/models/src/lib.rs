@@ -211,6 +211,10 @@ impl Client {
         &self.model
     }
 
+    pub fn provider(&self) -> Provider {
+        self.provider
+    }
+
     /// Provisional output for hosts using an interruptible Responses session.
     /// A partial string is never a completed tool call.
     pub fn with_delta_observer(mut self, observe: impl FnMut(Delta) + Send + 'static) -> Self {

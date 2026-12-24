@@ -263,6 +263,14 @@ struct Readback {
 
 final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
   private let worker = DispatchQueue(label: "jeeves.screens", qos: .userInitiated)
+  private let sound = DispatchQueue(label: "jeeves.playback", qos: .userInitiated)
+  private(set) var playback: WindowAudio?
+  #if DESKTOP_FIXTURE
+    @MainActor func simulatedPlayback(_ source: WindowAudio?) {
+      precondition(playback == nil || source == nil)
+      playback = source
+    }
+  #endif
   private let ci = CIContext(options: [.cacheIntermediates: false])
   private var streams: [SCStream] = []
   private var sources: [ObjectIdentifier: CGDirectDisplayID] = [:]
@@ -320,8 +328,11 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
 
   @MainActor func start(
     _ display: CGDirectDisplayID?, windowOf pid: pid_t? = nil, background: Bool = false,
-    expected: CGWindowID? = nil
+    expected: CGWindowID? = nil, appAudio: Bool = false
   ) async throws {
+    if appAudio && (pid == nil || expected == nil || display != nil) {
+      throw ControlError("请先选定要共享声音的应用和窗口。")
+    }
     if background {
       guard let pid, let bound = BoundWindow(pid), expected == nil || bound.id == expected else {
         throw ControlError("无法唯一锁定这个窗口，请允许辅助功能并选中一个独立的可见窗口。")
@@ -329,7 +340,8 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
       binding = bound
     }
     if let pid {
-      guard #available(macOS 14.0, *), let id = Self.frontWindow(pid)?.id else {
+      guard #available(macOS 14.0, *), let id = Self.frontWindow(pid)?.id,
+        expected == nil || expected == id else {
         throw ControlError("找不到可共享的前台窗口")
       }
       if let binding, binding.id != id { throw ControlError("选中的窗口已变化") }
@@ -349,6 +361,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         guard !Self.protectedApp(window.owningApplication?.bundleIdentifier ?? "") else { break }
         selectedWindow = window
         order = [0]
+        if appAudio { playback = WindowAudio() }
         try await connect(SCContentFilter(desktopIndependentWindow: window), 0, window.frame.size)
         return
       }
@@ -393,11 +406,22 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     cfg.queueDepth = 3
     cfg.pixelFormat = kCVPixelFormatType_32BGRA
     cfg.showsCursor = false
-    cfg.capturesAudio = false
+    if playback != nil {
+      guard id == 0, selectedWindow != nil else { throw ControlError("应用声音授权已失效。") }
+      cfg.capturesAudio = true
+      cfg.excludesCurrentProcessAudio = true
+      cfg.sampleRate = 16000
+      cfg.channelCount = 1
+    } else {
+      cfg.capturesAudio = false
+    }
     let stream = SCStream(filter: filter, configuration: cfg, delegate: self)
     sources[ObjectIdentifier(stream)] = id
     streams.append(stream)
     try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: worker)
+    if let playback {
+      try stream.addStreamOutput(playback, type: .audio, sampleHandlerQueue: sound)
+    }
     try await stream.startCapture()
   }
 
@@ -417,6 +441,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
       // neither pending input nor a model request can reuse them.
       DispatchQueue.main.async {
         if let id = self.sources[key] {
+          self.playback?.clear()
           self.latest[id] = nil
           self.suspended = status == .suspended && self.binding?.valid == true
           if self.suspended { self.onSuspension?() } else { self.onBlank?() }
@@ -512,6 +537,8 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
   }
 
   func stop() {
+    playback?.clear()
+    playback = nil
     latest.removeAll()
     sequences.removeAll()
     sources.removeAll()

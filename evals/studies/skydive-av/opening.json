@@ -1,0 +1,1686 @@
+{
+  "pairs": 13,
+  "summary": {
+    "before": {
+      "started": 2,
+      "decisions": 13,
+      "attempts": 26,
+      "decision_ms": {
+        "n": 13,
+        "p50": 2780
+      },
+      "ready_to_input_ms": {
+        "n": 2,
+        "p50": 2125.0
+      },
+      "grant_to_input_ms": {
+        "n": 2,
+        "p50": 4591.0
+      }
+    },
+    "after": {
+      "started": 7,
+      "decisions": 13,
+      "attempts": 26,
+      "decision_ms": {
+        "n": 13,
+        "p50": 2755
+      },
+      "ready_to_input_ms": {
+        "n": 7,
+        "p50": 2937
+      },
+      "grant_to_input_ms": {
+        "n": 7,
+        "p50": 5623
+      }
+    },
+    "settle": {
+      "started": 13,
+      "decisions": 13,
+      "attempts": 26,
+      "decision_ms": {
+        "n": 13,
+        "p50": 2627
+      },
+      "ready_to_input_ms": {
+        "n": 13,
+        "p50": 2692
+      },
+      "grant_to_input_ms": {
+        "n": 13,
+        "p50": 5162
+      }
+    }
+  },
+  "build": {
+    "before": {
+      "rust": "861b8fb00db260a2d9e3a5a63c76d202a91304b30c9306247bfcefac89bd11ac",
+      "adapter": "ecb1cd813f58719666282f97b5bd21b66e52136de99a39c0af1c70dda9e7fff2",
+      "tones": "278c61212043a86ab901a9489cfef420a618a9b8b63671ea8fd1e56704c1ddb0",
+      "mini": "69f2cb8b47240fe2be55848faeaa7e8e44194288a2db655a4222a8e568f4fe51",
+      "config": "41e24ce6ffc405de94f2980ca328d6640ac5e7ed966f94b5b2f920ce0cac5cb4",
+      "arena": "615e9e0400915e1dea1b2c3f4ad1e4fddece8e615148918d649e27ac6a4c80ba",
+      "voice": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+      "vocab": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+    },
+    "after": {
+      "rust": "31f53a7d518939da02ad45637889645432157f35689588d5b4db44fea86c4ef8",
+      "adapter": "ecb1cd813f58719666282f97b5bd21b66e52136de99a39c0af1c70dda9e7fff2",
+      "tones": "278c61212043a86ab901a9489cfef420a618a9b8b63671ea8fd1e56704c1ddb0",
+      "mini": "69f2cb8b47240fe2be55848faeaa7e8e44194288a2db655a4222a8e568f4fe51",
+      "config": "41e24ce6ffc405de94f2980ca328d6640ac5e7ed966f94b5b2f920ce0cac5cb4",
+      "arena": "615e9e0400915e1dea1b2c3f4ad1e4fddece8e615148918d649e27ac6a4c80ba",
+      "voice": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+      "vocab": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+    },
+    "settle": {
+      "rust": "a758bc0ad3b7ca5f120585b599179e88e981986e82263f2ae763286d1b666c03",
+      "adapter": "455a1176e25dfe6c1f7421c1d8894bd623848b1fc2a491516cd09c717700baf9",
+      "tones": "278c61212043a86ab901a9489cfef420a618a9b8b63671ea8fd1e56704c1ddb0",
+      "mini": "69f2cb8b47240fe2be55848faeaa7e8e44194288a2db655a4222a8e568f4fe51",
+      "config": "41e24ce6ffc405de94f2980ca328d6640ac5e7ed966f94b5b2f920ce0cac5cb4",
+      "arena": "615e9e0400915e1dea1b2c3f4ad1e4fddece8e615148918d649e27ac6a4c80ba",
+      "voice": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+      "vocab": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+    }
+  },
+  "trials": {
+    "before": [
+      {
+        "game": "cups",
+        "first_wire": 1404,
+        "last_wire": 1405,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 2518,
+        "inputs": 0,
+        "shape": {
+          "actions": "null",
+          "current": false,
+          "do": [
+            "integer",
+            [
+              "click",
+              "integer",
+              "integer"
+            ]
+          ],
+          "fields": 1,
+          "parsed": false,
+          "view": "null"
+        },
+        "prompt_sha": "0ba9612abdf921c90687c2d66d697042f8014107a082988ca1b1881a6b650aaf",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "penguin",
+        "first_wire": 1410,
+        "last_wire": 1411,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 3426,
+        "inputs": 0,
+        "shape": {
+          "actions": "null",
+          "current": false,
+          "do": [
+            "text",
+            "integer",
+            "integer"
+          ],
+          "fields": 1,
+          "parsed": true,
+          "view": "null"
+        },
+        "prompt_sha": "83938a529f80a71090341dd9a55dd4422b202f314ea54710065f606da6a70db2",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "that",
+        "first_wire": 1412,
+        "last_wire": 1413,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 2362,
+        "inputs": 0,
+        "shape": {
+          "actions": "null",
+          "current": false,
+          "do": [
+            "integer",
+            "integer",
+            "integer"
+          ],
+          "fields": 1,
+          "parsed": false,
+          "view": "null"
+        },
+        "prompt_sha": "cf56c559b62d5a2aa6a54af8340651477dd5009a1a97bc8c5dab8645e678a4b1",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "chorus",
+        "first_wire": 1418,
+        "last_wire": 1419,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 4496,
+        "inputs": 0,
+        "shape": {
+          "actions": "null",
+          "current": false,
+          "do": [
+            "integer",
+            "integer",
+            "integer"
+          ],
+          "fields": 1,
+          "parsed": false,
+          "view": "null"
+        },
+        "prompt_sha": "f3fbf982b873f2df92e0fc76213576def2da7b1224b826888a349bd824697e53",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "foley",
+        "first_wire": 1420,
+        "last_wire": 1421,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 2452,
+        "inputs": 0,
+        "shape": {
+          "actions": "null",
+          "current": false,
+          "do": [
+            "integer",
+            "integer",
+            "integer"
+          ],
+          "fields": 1,
+          "parsed": false,
+          "view": "null"
+        },
+        "prompt_sha": "ab532798faebae8c5bb19aaadadfe5996ac25d90ba60ffe851cf7bdbedb1da1a",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "stop",
+        "first_wire": 1426,
+        "last_wire": 1427,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 2084,
+        "inputs": 0,
+        "shape": {
+          "actions": "null",
+          "current": false,
+          "do": [
+            "integer",
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "text",
+              "text"
+            ]
+          ],
+          "fields": 1,
+          "parsed": false,
+          "view": "null"
+        },
+        "prompt_sha": "10ac7854fbbd8ff484378a79f4002642b9acdf90d1828c1f68d63bc27efa5b79",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "studio",
+        "first_wire": 1428,
+        "last_wire": 1429,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 3342,
+        "inputs": 0,
+        "shape": {
+          "actions": "null",
+          "current": false,
+          "do": [
+            "text",
+            "integer",
+            "integer"
+          ],
+          "fields": 1,
+          "parsed": true,
+          "view": "null"
+        },
+        "prompt_sha": "ae03a79f62a9f86cbd9c84ae078c16e18f04c15a480e9a672cd5de625a836db8",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "courier",
+        "first_wire": 1434,
+        "last_wire": 1435,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 2954,
+        "inputs": 0,
+        "shape": {
+          "actions": "null",
+          "current": false,
+          "do": [
+            "integer",
+            [
+              "click",
+              "integer",
+              "integer"
+            ]
+          ],
+          "fields": 1,
+          "parsed": false,
+          "view": "null"
+        },
+        "prompt_sha": "ea56f7172aa042f0e1b9bde68b663e3b06854206d45382493b28dbeedade14fc",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "festival",
+        "first_wire": 1436,
+        "last_wire": 1437,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 2780,
+        "inputs": 0,
+        "shape": {
+          "actions": "null",
+          "current": false,
+          "do": [
+            "integer",
+            "integer"
+          ],
+          "fields": 1,
+          "parsed": false,
+          "view": "null"
+        },
+        "prompt_sha": "8dd7f27b54dac514596d5bd83da09752983580020843590355bb7fec811f57df",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "duet",
+        "first_wire": 1442,
+        "last_wire": 1443,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2199,
+        "grant_to_input_ms": 4650,
+        "decision_ms": 2135,
+        "inputs": 1,
+        "shape": {
+          "actions": "null",
+          "current": true,
+          "do": [
+            "first-id",
+            "integer",
+            "integer"
+          ],
+          "fields": 1,
+          "parsed": true,
+          "view": "null"
+        },
+        "prompt_sha": "9f9d66ae1d6b32b6f5140e074ced74c667a99fbb1444cba6b86a11f6ad4e17c0",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "desk",
+        "first_wire": 1444,
+        "last_wire": 1445,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 3658,
+        "inputs": 0,
+        "shape": {
+          "actions": "null",
+          "current": false,
+          "do": [
+            "integer",
+            "integer",
+            "integer"
+          ],
+          "fields": 1,
+          "parsed": false,
+          "view": "null"
+        },
+        "prompt_sha": "f85fabe999e0b5ea8ce64d085a841faa73ca776e94afb779019559edf5d7f604",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "mask",
+        "first_wire": 1450,
+        "last_wire": 1451,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2051,
+        "grant_to_input_ms": 4532,
+        "decision_ms": 1985,
+        "inputs": 1,
+        "shape": {
+          "actions": "null",
+          "current": true,
+          "do": [
+            "first-id",
+            "integer",
+            "integer"
+          ],
+          "fields": 1,
+          "parsed": true,
+          "view": "null"
+        },
+        "prompt_sha": "f3532f80302666bd258831d61c2c69e21d1633b0f835458fd10e10dd4770c207",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "robot",
+        "first_wire": 1452,
+        "last_wire": 1453,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 3691,
+        "inputs": 0,
+        "shape": {
+          "actions": "null",
+          "current": false,
+          "do": [
+            "integer",
+            "integer",
+            "integer"
+          ],
+          "fields": 1,
+          "parsed": false,
+          "view": "null"
+        },
+        "prompt_sha": "f0b103e4a0a13dc474c9b670d75393845867d681b1125a1674fec1b8e90f589e",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      }
+    ],
+    "after": [
+      {
+        "game": "cups",
+        "first_wire": 1406,
+        "last_wire": 1407,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 2742,
+        "inputs": 0,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "text",
+              "integer"
+            ]
+          ],
+          "current": false,
+          "do": "null",
+          "fields": 2,
+          "parsed": false,
+          "view": "first-id"
+        },
+        "prompt_sha": "0ba9612abdf921c90687c2d66d697042f8014107a082988ca1b1881a6b650aaf",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "penguin",
+        "first_wire": 1408,
+        "last_wire": 1409,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 3026,
+        "grant_to_input_ms": 5744,
+        "decision_ms": 2962,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "83938a529f80a71090341dd9a55dd4422b202f314ea54710065f606da6a70db2",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "that",
+        "first_wire": 1414,
+        "last_wire": 1415,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 2591,
+        "inputs": 0,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "text",
+              "integer"
+            ]
+          ],
+          "current": false,
+          "do": "null",
+          "fields": 2,
+          "parsed": false,
+          "view": "first-id"
+        },
+        "prompt_sha": "cf56c559b62d5a2aa6a54af8340651477dd5009a1a97bc8c5dab8645e678a4b1",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "chorus",
+        "first_wire": 1416,
+        "last_wire": 1417,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 2977,
+        "inputs": 0,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "text",
+              "integer"
+            ]
+          ],
+          "current": false,
+          "do": "null",
+          "fields": 2,
+          "parsed": false,
+          "view": "first-id"
+        },
+        "prompt_sha": "f3fbf982b873f2df92e0fc76213576def2da7b1224b826888a349bd824697e53",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "foley",
+        "first_wire": 1422,
+        "last_wire": 1423,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2831,
+        "grant_to_input_ms": 5368,
+        "decision_ms": 2767,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "ab532798faebae8c5bb19aaadadfe5996ac25d90ba60ffe851cf7bdbedb1da1a",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "stop",
+        "first_wire": 1424,
+        "last_wire": 1425,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 3378,
+        "grant_to_input_ms": 6029,
+        "decision_ms": 3319,
+        "inputs": 2,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "text",
+              "text"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "10ac7854fbbd8ff484378a79f4002642b9acdf90d1828c1f68d63bc27efa5b79",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "studio",
+        "first_wire": 1430,
+        "last_wire": 1431,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 3071,
+        "grant_to_input_ms": 5623,
+        "decision_ms": 3010,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "ae03a79f62a9f86cbd9c84ae078c16e18f04c15a480e9a672cd5de625a836db8",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "courier",
+        "first_wire": 1432,
+        "last_wire": 1433,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2205,
+        "grant_to_input_ms": 4861,
+        "decision_ms": 2145,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "ea56f7172aa042f0e1b9bde68b663e3b06854206d45382493b28dbeedade14fc",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "festival",
+        "first_wire": 1438,
+        "last_wire": 1439,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2937,
+        "grant_to_input_ms": 6786,
+        "decision_ms": 2854,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "8dd7f27b54dac514596d5bd83da09752983580020843590355bb7fec811f57df",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "duet",
+        "first_wire": 1440,
+        "last_wire": 1441,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 2238,
+        "inputs": 0,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "text",
+              "integer"
+            ]
+          ],
+          "current": false,
+          "do": "null",
+          "fields": 2,
+          "parsed": false,
+          "view": "first-id"
+        },
+        "prompt_sha": "9f9d66ae1d6b32b6f5140e074ced74c667a99fbb1444cba6b86a11f6ad4e17c0",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "desk",
+        "first_wire": 1446,
+        "last_wire": 1447,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2158,
+        "grant_to_input_ms": 4695,
+        "decision_ms": 2095,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "f85fabe999e0b5ea8ce64d085a841faa73ca776e94afb779019559edf5d7f604",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "mask",
+        "first_wire": 1448,
+        "last_wire": 1449,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 2755,
+        "inputs": 0,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "text",
+              "integer"
+            ]
+          ],
+          "current": false,
+          "do": "null",
+          "fields": 2,
+          "parsed": false,
+          "view": "first-id"
+        },
+        "prompt_sha": "f3532f80302666bd258831d61c2c69e21d1633b0f835458fd10e10dd4770c207",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "robot",
+        "first_wire": 1454,
+        "last_wire": 1455,
+        "attempts": 2,
+        "responses": 1,
+        "success": false,
+        "ready_to_input_ms": null,
+        "grant_to_input_ms": null,
+        "decision_ms": 2648,
+        "inputs": 0,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "text",
+              "integer"
+            ]
+          ],
+          "current": false,
+          "do": "null",
+          "fields": 2,
+          "parsed": false,
+          "view": "first-id"
+        },
+        "prompt_sha": "f0b103e4a0a13dc474c9b670d75393845867d681b1125a1674fec1b8e90f589e",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      }
+    ],
+    "settle": [
+      {
+        "game": "cups",
+        "first_wire": 1456,
+        "last_wire": 1457,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2184,
+        "grant_to_input_ms": 5011,
+        "decision_ms": 2116,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "wait",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "0ba9612abdf921c90687c2d66d697042f8014107a082988ca1b1881a6b650aaf",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "penguin",
+        "first_wire": 1458,
+        "last_wire": 1459,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2994,
+        "grant_to_input_ms": 5700,
+        "decision_ms": 2933,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "observe"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "83938a529f80a71090341dd9a55dd4422b202f314ea54710065f606da6a70db2",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "that",
+        "first_wire": 1460,
+        "last_wire": 1461,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2358,
+        "grant_to_input_ms": 4740,
+        "decision_ms": 2295,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "wait",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "cf56c559b62d5a2aa6a54af8340651477dd5009a1a97bc8c5dab8645e678a4b1",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "chorus",
+        "first_wire": 1462,
+        "last_wire": 1463,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2214,
+        "grant_to_input_ms": 5527,
+        "decision_ms": 2138,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "wait",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "f3fbf982b873f2df92e0fc76213576def2da7b1224b826888a349bd824697e53",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "foley",
+        "first_wire": 1464,
+        "last_wire": 1465,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2884,
+        "grant_to_input_ms": 5672,
+        "decision_ms": 2822,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "wait",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "ab532798faebae8c5bb19aaadadfe5996ac25d90ba60ffe851cf7bdbedb1da1a",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "stop",
+        "first_wire": 1466,
+        "last_wire": 1467,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2692,
+        "grant_to_input_ms": 5155,
+        "decision_ms": 2627,
+        "inputs": 2,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "text",
+              "text"
+            ],
+            [
+              "wait",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "10ac7854fbbd8ff484378a79f4002642b9acdf90d1828c1f68d63bc27efa5b79",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "studio",
+        "first_wire": 1468,
+        "last_wire": 1469,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 3011,
+        "grant_to_input_ms": 5515,
+        "decision_ms": 2944,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "wait",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "ae03a79f62a9f86cbd9c84ae078c16e18f04c15a480e9a672cd5de625a836db8",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "courier",
+        "first_wire": 1470,
+        "last_wire": 1471,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2422,
+        "grant_to_input_ms": 5014,
+        "decision_ms": 2367,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "wait",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "ea56f7172aa042f0e1b9bde68b663e3b06854206d45382493b28dbeedade14fc",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "festival",
+        "first_wire": 1472,
+        "last_wire": 1473,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 3171,
+        "grant_to_input_ms": 5678,
+        "decision_ms": 3108,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "wait",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "8dd7f27b54dac514596d5bd83da09752983580020843590355bb7fec811f57df",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "duet",
+        "first_wire": 1474,
+        "last_wire": 1475,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2708,
+        "grant_to_input_ms": 5162,
+        "decision_ms": 2645,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "wait",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "9f9d66ae1d6b32b6f5140e074ced74c667a99fbb1444cba6b86a11f6ad4e17c0",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "desk",
+        "first_wire": 1476,
+        "last_wire": 1477,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 3320,
+        "grant_to_input_ms": 5776,
+        "decision_ms": 3252,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "wait",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "f85fabe999e0b5ea8ce64d085a841faa73ca776e94afb779019559edf5d7f604",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "mask",
+        "first_wire": 1478,
+        "last_wire": 1479,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2237,
+        "grant_to_input_ms": 4714,
+        "decision_ms": 2169,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "wait",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "f3532f80302666bd258831d61c2c69e21d1633b0f835458fd10e10dd4770c207",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      },
+      {
+        "game": "robot",
+        "first_wire": 1480,
+        "last_wire": 1481,
+        "attempts": 2,
+        "responses": 1,
+        "success": true,
+        "ready_to_input_ms": 2467,
+        "grant_to_input_ms": 4958,
+        "decision_ms": 2402,
+        "inputs": 1,
+        "shape": {
+          "actions": [
+            [
+              "click",
+              "integer",
+              "integer"
+            ],
+            [
+              "wait",
+              "integer"
+            ]
+          ],
+          "current": true,
+          "do": "null",
+          "fields": 2,
+          "parsed": true,
+          "view": "first-id"
+        },
+        "prompt_sha": "f0b103e4a0a13dc474c9b670d75393845867d681b1125a1674fec1b8e90f589e",
+        "context": {
+          "chromium": "158.0.8127.18",
+          "model": "gpt-6.1-terra",
+          "language": "en",
+          "resolution": [
+            1280,
+            800
+          ],
+          "asr": "local:sensevoice-int8",
+          "vad": "silero",
+          "interval_ms": 85
+        }
+      }
+    ]
+  }
+}

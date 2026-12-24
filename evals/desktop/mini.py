@@ -96,9 +96,10 @@ class Mini:
         audio = self.tab.playback.context()
         speech = audio and audio != self.last_audio
         change = f.ms - self.last >= 85 and f.diff >= 0.0035
-        if speech and ("speech_ms" in audio or f.ms - getattr(self, "tone_ts", 0) >= 480):
+        # Forward each changed observation at the shared capture rate. No
+        # extra timer delaying music on just one side of the comparison.
+        if speech:
             self.last_audio = audio
-            self.tone_ts = f.ms
             self.runtime.push_live_stream_update(
                 speech=f"Page audio at {format_ts(f.ts)} (elapsed {f.ms} ms) " +
                        json.dumps(audio, separators=(",", ":")))

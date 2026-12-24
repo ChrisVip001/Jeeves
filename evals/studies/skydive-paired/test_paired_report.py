@@ -106,6 +106,21 @@ class TournamentAudit(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "task_sha256"):
             verify(self.root, partial=True)
 
+    def test_interrupted_response_requires_an_unfinished_request(self):
+        folder = self.root / "stop-jeeves"
+        path = folder / "trial.json"
+        raw = json.loads(path.read_text())
+        raw.update(stopped={"reason": "answer", "t": 245},
+                   notes=[{"answer": "model response was interrupted: request timed out."}])
+        write(path, raw)
+        self.assertEqual(verify(self.root, partial=True)["by_arm"]["jeeves"]["stopped"], {"answer": 1})
+        # Keep the same number of debits, but count a second nonempty request.
+        log = folder / "log"
+        log.write_text(log.read_text().split("\n", 1)[1].replace('"n": 5', '"n": 4')
+                       + '\nADMIT {"n": 5, "bytes": 5000}\n')
+        arm = verify(self.root, partial=True)["by_arm"]["jeeves"]
+        self.assertEqual((arm["stopped"], arm["unfinished"]), ({"transport": 1}, 1))
+
     def test_a_final_answer_at_the_limit_is_still_an_answer(self):
         path = self.root / "stop-jeeves" / "trial.json"
         raw = json.loads(path.read_text())

@@ -83,15 +83,18 @@ def checked_trial(path, game, arm, lock):
     require(all(0 <= a["t"] <= a["end"] <= t["elapsed"] for a in sent)
             and all(a["end"] <= b["t"] for a, b in zip(sent, sent[1:])), path, "input clock mismatch")
     reason = (t.get("stopped") or {}).get("reason")
+    # A host interruption also arrives on the answer channel. It needs both
+    # the transport diagnostic and a paid payload with no completed decision.
+    unfinished = sum(a["bytes"] > 0 for a in admissions) - len(outputs)
     if reason == "answer" and any(
         "request was not sent" in item.get("answer", "") or "connection failed" in item.get("answer", "")
+        or (unfinished and item.get("answer", "").startswith("model response was interrupted: "))
         for item in t["notes"]
     ):
         reason = "transport"
     elif reason == "host_limit_or_failure":
         reason = "transport"
-    if (reason == "transport" and len(admissions) == s["limit"]
-            and len(outputs) == sum(a["bytes"] > 0 for a in admissions)):
+    if reason == "transport" and len(admissions) == s["limit"] and not unfinished:
         reason = "ceiling"
     starts = [a["t"] for a in sent]
     data = {k: t[k] for k in COMMON}
@@ -103,7 +106,7 @@ def checked_trial(path, game, arm, lock):
                 first_wire=indices[0], last_wire=indices[-1], limit=s["limit"],
                 attempts=len(indices), handshakes=sum(a["bytes"] == 0 for a in admissions),
                 bytes=sum(a["bytes"] for a in admissions), decisions=len(outputs),
-                unfinished=sum(a["bytes"] > 0 for a in admissions) - len(outputs),
+                unfinished=unfinished,
                 fast=sum(q.get("effort") == "none" or q.get("pace") == "fast" for q in outputs),
                 slow=sum(q.get("effort") == "low" or q.get("pace") == "review" for q in outputs),
                 tools=sum(q.get("calls", 0) for q in outputs) if arm == "jeeves" else None,

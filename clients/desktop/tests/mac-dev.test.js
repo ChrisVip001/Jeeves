@@ -53,6 +53,12 @@ try {
     assert.equal(opts.hardenedRuntime, true);
     assert.equal(opts.timestamp, "none");
   }
+  for (const child of ["MacOS/JeevesField", "Frameworks/llama.framework", "Frameworks/libonnxruntime.dylib"]) {
+    const opts = signingOptions(target, path.join(helper, "Contents", child));
+    assert.equal(opts.entitlements, server.entitlements);
+    assert.equal(opts.hardenedRuntime, true);
+    assert.equal(opts.timestamp, "none");
+  }
   for (const file of [server.entitlements, signingOptions(target, target).entitlements]) {
     assert.ok(fs.statSync(file).isFile());
   }

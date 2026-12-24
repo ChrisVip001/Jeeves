@@ -6,6 +6,11 @@ struct WordTime {
   let range: NSRange
   let time: TimeInterval
 
+  init(_ range: NSRange, measured time: TimeInterval) {
+    self.range = range
+    self.time = time
+  }
+
   init?(_ range: NSRange, origin: TimeInterval?, start: TimeInterval, duration: TimeInterval) {
     guard let origin, origin.isFinite, origin > 0, start.isFinite, start >= 0,
       duration > 0, duration <= 0.8, range.length > 0

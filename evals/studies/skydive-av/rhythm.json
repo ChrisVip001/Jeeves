@@ -1,0 +1,61 @@
+{
+  "synthetic": {
+    "solo": {
+      "trials": 32,
+      "shipped": 32,
+      "on_beat": 32,
+      "all_main_pitches_detected": 32
+    },
+    "low_extra": {
+      "trials": 32,
+      "shipped": 0,
+      "on_beat": 32,
+      "all_main_pitches_detected": 32
+    },
+    "wrong_interval": {
+      "trials": 32,
+      "shipped": 0,
+      "on_beat": 0,
+      "all_main_pitches_detected": 0
+    },
+    "missing": {
+      "trials": 32,
+      "shipped": 0,
+      "on_beat": 0,
+      "all_main_pitches_detected": 0
+    },
+    "high_extra": {
+      "trials": 32,
+      "shipped": 0,
+      "on_beat": 0,
+      "all_main_pitches_detected": 32
+    },
+    "literal_low": {
+      "trials": 32,
+      "shipped": 0,
+      "on_beat": 32,
+      "all_main_pitches_detected": 32
+    },
+    "passing": {
+      "trials": 32,
+      "shipped": 0,
+      "on_beat": 14,
+      "all_main_pitches_detected": 32
+    },
+    "unrelated": {
+      "trials": 32,
+      "shipped": 0,
+      "on_beat": 0,
+      "all_main_pitches_detected": 0
+    }
+  },
+  "retained_tail": [
+    {
+      "armed": 202943,
+      "heard_ms": [
+        204592
+      ],
+      "dispatched": null
+    }
+  ]
+}

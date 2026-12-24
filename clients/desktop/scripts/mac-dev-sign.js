@@ -25,8 +25,11 @@ function signingOptions(app, file) {
   if (rel === server) {
     options.additionalArguments = ["--identifier", build.appId + ".jeevesd"];
     options.entitlements = path.join(__dirname, "../build/empty.plist");
-  } else if (rel === control || rel.startsWith(control + "/")) {
+  } else if (rel === control || rel === control + "/Contents/MacOS/JeevesControl") {
     options.entitlements = path.join(__dirname, "../native/Control.entitlements");
+  } else if (rel.startsWith(control + "/")) {
+    // The text-only decoder and nested libraries need no microphone entitlement.
+    options.entitlements = path.join(__dirname, "../build/empty.plist");
   } else {
     options.entitlements = path.join(__dirname, "..", build.mac.entitlements);
   }

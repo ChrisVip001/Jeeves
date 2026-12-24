@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import time
 
 from playwright.async_api import async_playwright
 
@@ -109,13 +110,16 @@ async def run(path, spec):
     hello = await incoming()
     assert (hello["kind"], hello["model"], hello["protocol"]) == ("open", spec["model"], 1)
     assert not hello.get("pending")
+    granted = time.monotonic()
+    if spec.get("preconnect"):
+        emit(kind="granted", protocol=1)
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(args=["--enable-unsafe-swiftshader", "--mute-audio"])
         if spec["arm"] == "probe":
             result = await probe(browser, spec)
         else:
             from viewport import play
-            result = await play(browser, path.parent, spec)
+            result = await play(browser, path.parent, spec, granted)
         await browser.close()
     (path.parent / "trial.json").write_text(json.dumps(result, indent=2, ensure_ascii=False))
     if spec["arm"] != "jeeves":

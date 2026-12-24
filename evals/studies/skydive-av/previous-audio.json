@@ -1,0 +1,185 @@
+{
+  "that": {
+    "mini": {
+      "by_level": [
+        "3/3",
+        "3/3",
+        "3/3",
+        "3/3",
+        "1/3"
+      ],
+      "hits": 13,
+      "total": 15,
+      "false_alarms": 0,
+      "extra_presses": 0,
+      "captions": 15,
+      "captions_after_stop": 1,
+      "caption_ms": {
+        "n": 15,
+        "p50": 1594,
+        "p90": 2710,
+        "maximum": 2724
+      },
+      "control_end_ms": 224645,
+      "no_choice": 2,
+      "incorrect_choice": 0,
+      "selection_ms": {
+        "n": 13,
+        "p50": 5015,
+        "p90": 7129,
+        "maximum": 9128
+      }
+    },
+    "jeeves": {
+      "by_level": [
+        "3/3",
+        "1/3",
+        "0/3",
+        "0/3",
+        "0/3"
+      ],
+      "hits": 4,
+      "total": 15,
+      "false_alarms": 0,
+      "extra_presses": 0,
+      "captions": 15,
+      "captions_after_stop": 11,
+      "caption_ms": {
+        "n": 15,
+        "p50": 1584,
+        "p90": 2711,
+        "maximum": 2713
+      },
+      "control_end_ms": 66969,
+      "no_choice": 11,
+      "incorrect_choice": 0,
+      "selection_ms": {
+        "n": 4,
+        "p50": 3720.5,
+        "p90": 4275,
+        "maximum": 4275
+      }
+    },
+    "matching_utterances_in_order": 15
+  },
+  "chorus": {
+    "mini": {
+      "by_level": [
+        "0/3",
+        "0/3",
+        "0/3",
+        "0/4",
+        "0/4"
+      ],
+      "hits": 0,
+      "total": 17,
+      "false_alarms": 0,
+      "extra_presses": 0,
+      "captions": 2,
+      "captions_after_stop": 1,
+      "caption_ms": {
+        "n": 2,
+        "p50": 2758.0,
+        "p90": 5039,
+        "maximum": 5039
+      },
+      "control_end_ms": 109332,
+      "official_delta_ms": [],
+      "old_pattern": 0
+    },
+    "jeeves": {
+      "by_level": [
+        "0/3",
+        "0/3",
+        "0/3",
+        "0/4",
+        "0/4"
+      ],
+      "hits": 0,
+      "total": 17,
+      "false_alarms": 0,
+      "extra_presses": 0,
+      "captions": 2,
+      "captions_after_stop": 0,
+      "caption_ms": {
+        "n": 2,
+        "p50": 2780.5,
+        "p90": 5041,
+        "maximum": 5041
+      },
+      "control_end_ms": 202532,
+      "official_delta_ms": [],
+      "old_pattern": 0
+    }
+  },
+  "foley": {
+    "mini": {
+      "by_level": [
+        "1/6",
+        "1/8",
+        "2/11",
+        "0/13",
+        "0/16"
+      ],
+      "hits": 4,
+      "total": 54,
+      "false_alarms": 0,
+      "extra_presses": 6,
+      "captions": 1,
+      "captions_after_stop": 0,
+      "caption_ms": {
+        "n": 1,
+        "p50": 480,
+        "p90": 480,
+        "maximum": 480
+      },
+      "control_end_ms": 116460,
+      "nearest_same_kind_ms": [
+        605,
+        -1177,
+        1517,
+        -2440,
+        3141,
+        2186,
+        522,
+        920,
+        -2592,
+        -250
+      ],
+      "outside_all_windows": 5,
+      "inside_wrong_kind": 1,
+      "inside_right_kind": 4
+    },
+    "jeeves": {
+      "by_level": [
+        "0/6",
+        "1/8",
+        "0/11",
+        "0/13",
+        "0/16"
+      ],
+      "hits": 1,
+      "total": 54,
+      "false_alarms": 0,
+      "extra_presses": 6,
+      "captions": 0,
+      "captions_after_stop": 0,
+      "caption_ms": {
+        "n": 0
+      },
+      "control_end_ms": 106348,
+      "nearest_same_kind_ms": [
+        2150,
+        -895,
+        3124,
+        -176,
+        2534,
+        3300,
+        2121
+      ],
+      "outside_all_windows": 6,
+      "inside_wrong_kind": 0,
+      "inside_right_kind": 1
+    }
+  }
+}

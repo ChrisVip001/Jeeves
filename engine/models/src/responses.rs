@@ -37,6 +37,7 @@ pub struct ResponsesSession {
     allow_upgrade: Option<Box<dyn Fn() -> bool + Send + Sync>>,
     http_only: bool,
     created: Option<Box<dyn Fn(bool) + Send + Sync>>,
+    first_delta: Option<Duration>,
 }
 
 const TIMEOUT: Error = Error::Interrupted(TransportFailure::Timeout);
@@ -211,6 +212,7 @@ impl ResponsesSession {
     /// Discard all pending steering and connection-local state on takeover.
     pub fn reset(&mut self) {
         self.lane = None;
+        self.first_delta = None;
         // Dropping the set aborts the optional handshake as well. Never
         // leave a detached connection job after a grant has been withdrawn.
         self.opening = JoinSet::new();
@@ -218,6 +220,12 @@ impl ResponsesSession {
 
     pub fn connected(&self) -> bool {
         self.lane.is_some()
+    }
+
+    /// First non-empty text or function argument fragment in the last
+    /// WebSocket call. Timing only. No partial tool input is published.
+    pub fn first_delta(&self) -> Option<Duration> {
+        self.first_delta
     }
 
     /// A host may also count transport setup against an external wire
@@ -285,6 +293,8 @@ impl ResponsesSession {
         req: Request<'_, Value>,
         allow: &(dyn Fn(usize) -> bool + Sync),
     ) -> Result<Reply<Value>, Error> {
+        let started_at = Instant::now();
+        self.first_delta = None;
         if client.provider != Provider::Gpt {
             return Err(Error::Configuration);
         }
@@ -339,7 +349,10 @@ impl ResponsesSession {
         self.lane = Some(lane);
         let result = timeout(
             Duration::from_secs(120),
-            self.lane.as_mut().unwrap().finish(client),
+            self.lane
+                .as_mut()
+                .unwrap()
+                .finish(client, started_at, &mut self.first_delta),
         )
         .await
         .unwrap_or(Err(TIMEOUT));
@@ -485,18 +498,27 @@ impl Lane {
         }
     }
 
-    async fn finish(&mut self, client: &Client) -> Result<Reply<Value>, Error> {
+    async fn finish(
+        &mut self,
+        client: &Client,
+        started: Instant,
+        first: &mut Option<Duration>,
+    ) -> Result<Reply<Value>, Error> {
         loop {
             let e = event(&mut self.socket).await?;
             match id(&e["type"])? {
-                "response.output_text.delta" => {
+                "response.output_text.delta" | "response.function_call_arguments.delta" => {
                     if let Some(response) = e.get("response_id")
                         && Some(id(response)?) != self.active.as_deref()
                     {
                         return Err(Error::InvalidResponse);
                     }
-                    if let Some(observer) = &client.observer
-                        && let Some(text) = e["delta"].as_str().filter(|s| !s.is_empty())
+                    let Some(text) = e["delta"].as_str().filter(|s| !s.is_empty()) else {
+                        continue;
+                    };
+                    first.get_or_insert_with(|| started.elapsed());
+                    if e["type"] == "response.output_text.delta"
+                        && let Some(observer) = &client.observer
                         && let Ok(mut emit) = observer.lock()
                     {
                         emit(super::Delta::Text(text.to_owned()));

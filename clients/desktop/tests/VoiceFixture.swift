@@ -54,6 +54,10 @@
                     (-1e10...1e10).contains($0) ? $0 : nil
                 })
             }
+            speech.stop()
+            #if LOCAL_SPEECH
+                LocalDecoder.drain()
+            #endif
             exit(0)
         }
 

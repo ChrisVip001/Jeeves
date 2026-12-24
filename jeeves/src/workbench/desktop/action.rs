@@ -13,6 +13,67 @@ const KEYS: &[&str] = &[
 pub(super) struct Access {
     pub control: bool,
     pub background: bool,
+    // Some only for a single foreground window. The enclosed grant covers
+    // audio for its owning application, independently of dictation.
+    pub window_audio: Option<bool>,
+}
+
+pub(super) const PIXEL: &str = r#"["color",x,y,hue] on a new color at an image pixel (degrees 0 red, 60 yellow, 120 green, 240 blue)"#;
+pub(super) const TUNE: &str = r#"["tune",midi,...] on the last note of a matching sequence of 2–12 pitches, or ["transpose",midi,...] allowing one constant pitch shift. notes_ms_midi pairs are [start ms,MIDI]"#;
+
+pub(super) fn cue(args: &[Value], audio: bool, width: u64, height: u64) -> bool {
+    let Some((kind, tail)) = args.split_first() else {
+        return false;
+    };
+    match kind.as_str() {
+        Some("color") => {
+            tail.len() == 3
+                && tail
+                    .iter()
+                    .zip([width, height, 360])
+                    .all(|(v, limit)| v.as_u64().is_some_and(|n| n < limit))
+        }
+        Some("tune" | "transpose") => {
+            audio
+                && (2..=12).contains(&tail.len())
+                && tail
+                    .iter()
+                    .all(|v| v.as_u64().is_some_and(|n| (28..=96).contains(&n)))
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn cue_key(k: &str) -> bool {
+    k == "space"
+        || k.len() == 1
+            && k.bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+}
+
+// The count and deadline belong to the whole proposal. A second signal
+// selects a different key, never an extra sequence or a new input grant.
+fn different_cues(d: &Map<String, Value>, audio: bool) -> Option<()> {
+    let others = d.get("other_cues")?.as_array()?;
+    if !(1..=2).contains(&others.len()) {
+        return None;
+    }
+    let mut bindings = vec![(
+        d.get("key")?.as_str()?,
+        d.get("cue")?.as_array()?.as_slice(),
+    )];
+    for option in others {
+        let (key, signal) = option.as_array()?.split_first()?;
+        let key = key.as_str()?;
+        if !cue_key(key)
+            || !cue(signal, audio, 65536, 65536)
+            || bindings.iter().any(|&(k, s)| key == k || signal == s)
+        {
+            return None;
+        }
+        bindings.push((key, signal));
+    }
+    Some(())
 }
 
 // The owner chooses the input vocabulary once, before the first model
@@ -85,6 +146,23 @@ impl Controls for Access {
             if !self.background {
                 operations.extend(["key", "drag", "activate"]);
                 fields.insert("key".into(), json!({"type":"string","enum":KEYS}));
+                if let Some(audio) = self.window_audio {
+                    let mut hint = format!(
+                        "key only, space or a letter/digit. With confirmation, press once on a future cue within 8s. {PIXEL}."
+                    );
+                    if audio {
+                        hint += &format!(" Or {TUNE}.");
+                    }
+                    fields.insert("cue".into(), json!({"description":hint,"type":"array",
+                      "minItems":3, "maxItems":13,"items":{"anyOf":[{"type":"string"},{"type":"integer"}]}}));
+                    fields.insert("occurrences".into(), json!({"type":"integer","minimum":2,"maximum":6,
+                        "description":"Only with cue if the user asks for repeated reactions. At most this many separate new signals in the same 8s, one key per signal."}));
+                    fields.insert("other_cues".into(), json!({
+                        "description":"With cue and occurrences, optionally map additional distinct signals to distinct keys as [key,kind,...]. All mappings share the same total count and deadline. Simultaneous matches cancel.",
+                        "type":"array","minItems":1,"maxItems":2,"items":{"type":"array","minItems":4,
+                            "maxItems":14,"items":{"anyOf":[{"type":"string"},{"type":"integer"}]}}
+                    }));
+                }
                 fields.insert(
                     "app".into(),
                     json!({"type":"string","minLength":1,"maxLength":200}),
@@ -100,20 +178,58 @@ impl Controls for Access {
             "view".into(),
             json!({"type":"string","minLength":1,"maxLength":64}),
         );
+        let named = json!({"type":"object","required":["op","view"],
+                    "additionalProperties":false,"properties":fields});
+        let desktop = if self.control {
+            let (size, target) = if self.background {
+                (2, "control")
+            } else {
+                (4, "screen,x,y")
+            };
+            let quick = format!(
+                r#"Set the focused field with [view,"type",text]. Click with [view,{target}] or append text to set that field. Other operations and confirm use the object form."#
+            );
+            json!({"anyOf":[{"type":"array","description":quick,"minItems":size.min(3),"maxItems":size+1,
+                "items":{"anyOf":[{"type":"string"},{"type":"integer"}]}},named]})
+        } else {
+            named
+        };
         Action {
             name: "bash".into(),
             description,
             parameters: json!({
                 "type":"object","required":["desktop"],"additionalProperties":false,
-                "properties":{"desktop":{"type":"object","required":["op","view"],
-                    "additionalProperties":false,"properties":fields}}
+                "properties":{"desktop":desktop}
             }),
         }
     }
 
     fn decode(self, args: &Value) -> Option<Value> {
         let outer = args.as_object().filter(|o| o.len() == 1)?;
-        let mut d = outer.get("desktop")?.as_object()?.clone();
+        let value = outer.get("desktop")?;
+        let mut d = if let Some(a) = value.as_array() {
+            let (mut named, text) = match (self.control, self.background, a.as_slice()) {
+                (true, _, [view, op, _]) if op == "type" => (json!({"view":view}), &a[2..]),
+                (true, true, [view, control, rest @ ..]) => {
+                    (json!({"view":view,"control":control}), rest)
+                }
+                (true, false, [view, screen, x, y, rest @ ..]) => {
+                    (json!({"view":view,"screen":screen,"x":x,"y":y}), rest)
+                }
+                _ => return None,
+            };
+            match text {
+                [] => named["op"] = json!("click"),
+                [value] => {
+                    named["op"] = json!("type");
+                    named["text"] = value.clone();
+                }
+                _ => return None,
+            }
+            named.as_object()?.clone()
+        } else {
+            value.as_object()?.clone()
+        };
         if d.get("op")?.as_str()? == "sequence" {
             let steps = d.get_mut("steps")?.as_array_mut()?;
             if !(2..=6).contains(&steps.len()) {
@@ -160,6 +276,36 @@ impl Access {
             return false;
         }
         let mut fields = d.len() - if step { 1 } else { 2 };
+        if let Some(condition) = d.get("cue") {
+            if step
+                || self.background
+                || op != "key"
+                || !d.get("key").and_then(Value::as_str).is_some_and(cue_key)
+                || !self.window_audio.is_some_and(|audio| {
+                    condition
+                        .as_array()
+                        .is_some_and(|a| cue(a, audio, 65536, 65536))
+                })
+            {
+                return false;
+            }
+            fields -= 1;
+            if let Some(value) = d.get("occurrences") {
+                if !value.as_u64().is_some_and(|n| (2..=6).contains(&n)) {
+                    return false;
+                }
+                fields -= 1;
+                if d.contains_key("other_cues") {
+                    if !self
+                        .window_audio
+                        .is_some_and(|audio| different_cues(d, audio).is_some())
+                    {
+                        return false;
+                    }
+                    fields -= 1;
+                }
+            }
+        }
         if let Some(confirm) = d.get("confirm") {
             if step || passive(op) || op == "sequence" || !confirm.is_boolean() {
                 return false;

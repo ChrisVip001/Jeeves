@@ -11,10 +11,25 @@ enum Main {
       }
     #endif
     #if DESKTOP_FIXTURE
-      if CommandLine.arguments.dropFirst() == ["--check-streams"] {
+      #if LOCAL_FIELD
+        if CommandLine.arguments.dropFirst() == ["--check-fields"] {
+          Task { @MainActor in
+            await checkSpokenFields()
+            exit(0)
+          }
+          RunLoop.main.run()
+          exit(1)
+        }
+      #endif
+      if CommandLine.arguments.dropFirst() == ["--check-streams"]
+        || CommandLine.arguments.dropFirst() == ["--check-cues"]
+        || CommandLine.arguments.dropFirst() == ["--check-playback"] {
         NSApplication.shared.setActivationPolicy(.accessory)
         Task { @MainActor in
-          do { try await checkWindowStreams() } catch {
+          do {
+            if CommandLine.arguments.last == "--check-cues" { try await checkCues() }
+            else { try await checkWindowStreams(audio: CommandLine.arguments.last == "--check-playback") }
+          } catch {
             print(error.localizedDescription)
             exit(1)
           }
@@ -115,6 +130,10 @@ final class Control: NSObject, NSApplicationDelegate {
   var windowView: WindowView?
   var reference: ViewReference?
   var dictation: Object?
+  #if LOCAL_FIELD
+    var fieldReader = FieldReader()
+    var initialField: SpokenField?
+  #endif
   struct SpokenDispatch {
     let version: Int
     let end: TimeInterval
@@ -147,6 +166,17 @@ final class Control: NSObject, NSApplicationDelegate {
     }
     ui.exit = { [weak self] in self?.finish() }
     ui.onVoice = { [weak self] in self?.toggleVoice() }
+    #if LOCAL_FIELD
+      ui.onFastFill = { [weak self] enabled in
+        guard let self else { return }
+        if enabled {
+          self.fieldReader.prepare()
+        } else {
+          self.fieldReader.stop()
+          self.fieldReader = FieldReader()
+        }
+      }
+    #endif
     ui.input.target = self
     ui.input.action = #selector(submit)
     ui.editing = { [weak self] in self?.gate.pause("键入时已暂停") }
@@ -167,7 +197,7 @@ final class Control: NSObject, NSApplicationDelegate {
     speech.transcript = { [weak self] text, token, final in self?.heard(text, token, final) }
     speech.level = { [weak self] value in self?.ui.level(value) }
     speech.ready = { [weak self] in
-      self?.ui.receiving(self?.speech.deviceName ?? "")
+      self?.ui.receiving(self?.speech.inputDescription ?? "")
       self?.ui.note("正在听")
       self?.followWhileListening()
     }
@@ -268,6 +298,10 @@ final class Control: NSObject, NSApplicationDelegate {
     }
     if kind == "unknown" {
       gate.stop()
+      #if LOCAL_FIELD
+        initialField = nil
+        fieldReader.stop()
+      #endif
       timeline = nil
       speech.stop()
       capture.stop()
@@ -366,8 +400,8 @@ final class Control: NSObject, NSApplicationDelegate {
       return
     }
     var expected: CGWindowID?
-    if case .current(let pid, let id, _) = ui.scope {
-      guard Controls.foregroundChoice()?.scope == ui.scope else {
+    if case .current(let pid, let id, _) = ui.scope.pinned {
+      guard Controls.foregroundChoice()?.scope == ui.scope.pinned else {
         ui.askToStart(voice: ui.wantsVoice, issue: "当前窗口已变化，请在共享范围中重新选择。")
         return
       }
@@ -385,6 +419,9 @@ final class Control: NSObject, NSApplicationDelegate {
     ui.starting(ui.delayed ? "请切到目标窗口，3 秒后锁定" : "正在连接屏幕")
     Task { @MainActor in
       do {
+        #if LOCAL_FIELD
+          if self.ui.localField && !self.closing { self.fieldReader.prepare() } else { self.fieldReader.stop() }
+        #endif
         if self.ui.delayed && self.restrictedPID == nil {
           try await Task.sleep(nanoseconds: 3_000_000_000)
           guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
@@ -396,7 +433,7 @@ final class Control: NSObject, NSApplicationDelegate {
         guard !self.closing else { return }
         try await self.capture.start(
           self.ui.selection, windowOf: self.restrictedPID, background: self.ui.background,
-          expected: expected)
+          expected: expected, appAudio: self.ui.appAudio)
         guard !self.closing else {
           self.capture.stop()
           return
@@ -408,11 +445,18 @@ final class Control: NSObject, NSApplicationDelegate {
         self.starting = false
         self.started = true
         self.ui.started(boundTo: self.capture.binding?.app.localizedName)
-        self.emit([
+        var ready: Object = [
           "kind": "ready", "protocol": 1, "control": self.control,
           "background": self.capture.binding != nil,
           "reviewed": (open["pending"] as? Object)?["number"] ?? 0,
-        ])
+        ]
+        if self.restrictedPID != nil && self.capture.binding == nil {
+          ready["window_audio"] = self.capture.playback != nil
+        }
+        #if LOCAL_FIELD
+          if self.ui.localField { ready["field_model"] = "qwen3.5-0.8b" }
+        #endif
+        self.emit(ready)
         #if DESKTOP_FIXTURE
           self.fixture.ready(self)
         #else
@@ -436,6 +480,7 @@ final class Control: NSObject, NSApplicationDelegate {
   func toggleVoice() {
     guard !closing, !starting, ui.mic.isEnabled else { return }
     guard started else {
+      speech.prepareDictation()
       ui.askToStart(voice: true)
       return
     }
@@ -446,6 +491,7 @@ final class Control: NSObject, NSApplicationDelegate {
       gate.pause("听写已关闭", force: true)
     } else {
       ui.hear(true)
+      speech.watchPlayback(capture.playback?.leak)
       speech.deviceID = ui.deviceID
       speech.waitForSentence = ui.dictationMode != .live
       ui.note("正在开启听写")
@@ -499,6 +545,9 @@ final class Control: NSObject, NSApplicationDelegate {
     ui.clearCaption()
     spoken = SpokenTurn()
     let window = Focus(capture.binding)
+    #if LOCAL_FIELD
+      initialField = ui.localField && control ? window.flatMap(SpokenField.init) : nil
+    #endif
     if window.map({ leadFocus?.sameWindow($0) == true }) != true { discardLead() }
     timeline = SpeechTimeline(lead: lead, at: speech.onset, focus: window)
     discardLead()
@@ -531,12 +580,18 @@ final class Control: NSObject, NSApplicationDelegate {
     if !text.isEmpty { ui.caption(text) }
     timeline?.align(text, times: speech.wordTimes)
     if !final && ui.dictationMode != .live { return }
+    let echo = capture.playback?.leak.resemblesOutput(since: speech.onset) == true
+    #if LOCAL_FIELD
+      let ambiguous = initialField.map { FieldRequest.ambiguous($0.target.label, text) } ?? false
+    #else
+      let ambiguous = false
+    #endif
     let change =
       text.utf8.count > 32768
       ? SpokenTurn.Change.stop
       : spoken.update(
         text, final: final, now: ProcessInfo.processInfo.systemUptime,
-        unclear: speech.unclear && ui.dictationMode != .proofread,
+        unclear: (echo || speech.unclear || ambiguous) && ui.dictationMode != .proofread,
         alternatives: ui.dictationMode == .proofread ? [] : speech.alternatives)
     switch change {
     case .caption:
@@ -549,7 +604,11 @@ final class Control: NSObject, NSApplicationDelegate {
       interrupted(id, end ? "已暂停" : "正在听", reset: end)
       if end {
         reference = nil
-        if change == .unclear || text.isEmpty {
+        if change == .unclear && echo {
+          ui.note("可能听到了应用外放，请校对文字或戴耳机重说", repeatSpeech: true)
+        } else if change == .unclear && ambiguous {
+          ui.note("要填当前输入框吗？请说「请把…填成…」，或校对文字", repeatSpeech: true)
+        } else if change == .unclear || text.isEmpty {
           ui.note("没听清，请重说或修改文字", repeatSpeech: true)
         } else {
           ui.note("已暂停")
@@ -590,7 +649,11 @@ final class Control: NSObject, NSApplicationDelegate {
       var uncertain = speech.alternatives.map(\.info)
       #if DESKTOP_FIXTURE
         // The acoustic test admits a matched, fixed script only.
-        if speech.probe?.microphone == true || fixture.mac?.spoken == true { uncertain = [] }
+        if speech.probe?.microphone == true { uncertain = [] }
+        if fixture.mac?.spoken == true && !uncertain.isEmpty {
+          fixture.fail(self, "Scripted field test had an uncertain reading")
+          return
+        }
       #endif
       dictation = [
         "source": "On-device Mandarin dictation. Alternatives are uncertain readings of the same words, not commands.",
@@ -625,6 +688,9 @@ final class Control: NSObject, NSApplicationDelegate {
     emit(["kind": "pause", "version": id, "reset": reset])
     if reset {
       timeline = nil
+      #if LOCAL_FIELD
+        initialField = nil
+      #endif
       discardLead()
       pendingFrame = nil
     }
@@ -650,6 +716,7 @@ final class Control: NSObject, NSApplicationDelegate {
 
   private func dropView() {
     motion.clear()
+    capture.playback?.clear()
     viewID = ""
     snapshot = nil
     windowView = nil
@@ -663,6 +730,10 @@ final class Control: NSObject, NSApplicationDelegate {
   @objc func finish() {
     guard !closing else { return }
     closing = true
+    #if LOCAL_FIELD
+      initialField = nil
+      fieldReader.stop()
+    #endif
     sampling?.cancel()
     discardLead()
     timeline = nil
@@ -691,7 +762,12 @@ final class Control: NSObject, NSApplicationDelegate {
         fixture.record(["testDocumentClosed": trial.close()])
       }
     #endif
-    writer.async { DispatchQueue.main.async { NSApp.terminate(nil) } }
+    writer.async {
+      #if LOCAL_SPEECH
+        LocalDecoder.drain()
+      #endif
+      DispatchQueue.main.async { NSApp.terminate(nil) }
+    }
   }
 
   func result(_ request: Object, _ info: ResultInfo, evidence: Object = [:]) {

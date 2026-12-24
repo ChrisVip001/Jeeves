@@ -251,6 +251,12 @@ extension Control {
       let t2 = HostTime.now
     #endif
     let clip = motion.clip(self, scene: scene, focus: current, token: token)
+    var onsets: [Int] = []
+    if let playback = capture.playback {
+      if clip != nil, !capture.suspended, gate.current(token) {
+        onsets = playback.observe(token, at: scene.time, info: &info)
+      } else { playback.clear() }
+    }
     let (images, changes) = await Task.detached(priority: .userInitiated) { [frames] in
       let images = frames.compactMap { $0.jpeg() }
       let remaining = 11 * 1024 * 1024 - images.reduce(0, { $0 + $1.utf8.count })
@@ -294,9 +300,34 @@ extension Control {
       "kind": "result", "id": request["id"] ?? -1, "version": token,
       "view": id, "images": images, "info": info,
     ]
-    if let clip, let changes, clip.scope == motion.scope, current.sameWindow(latest) {
+    if let clip, var changes, clip.scope == motion.scope, current.sameWindow(latest) {
+      if !onsets.isEmpty { changes["onsets"] = onsets }
       reply["motion"] = changes
     }
+    #if LOCAL_FIELD
+      // The first *final* spoken turn alone can request this model. The
+      // screenshot and AX identity must remain authorized throughout.
+      let selected = initialField
+      if firstSpokenAction?.version == token { initialField = nil }
+      if ui.localField, control, firstSpokenAction?.version == token,
+        let field = selected, field.matches(current, scene),
+        let speech = info["dictation"] as? Object,
+        (speech["alternatives"] as? [Object])?.isEmpty == true,
+        info["reference_only"] == nil, info["background_window"] == nil,
+        let data = request["data"] as? Object, let text = data["field_instruction"] as? String,
+        let input = FieldRequest(field.target.label, text) {
+        let before = HostTime.now
+        if let value = await fieldReader.read(input, whileCurrent: { self.gate.current(token) }),
+          field.target.reviewReason("type", args: ["text": value], original: field.original) == nil {
+          reply["field_edit"] = ["field":input.label, "value":value, "ms":Int(1000 * (HostTime.now - before))] as Object
+        }
+        guard gate.current(token), let (latestScene, latestFocus) = observation(),
+          field.matches(latestFocus, latestScene) else {
+          result(request, .changed)
+          return
+        }
+      }
+    #endif
     emit(reply)
   }
 
@@ -341,6 +372,7 @@ extension Control {
       result(request, .read(op == "point" ? "Marked on screen." : "Detail attached to next view."))
     case "wait":
       let revision = capture.revision
+      let audio = capture.playback?.revision
       let token = version
       let target = pendingFrame
       let until = HostTime.now + Double(min(2500, max(80, raw["duration_ms"] as? Int ?? 2000))) / 1000
@@ -356,6 +388,7 @@ extension Control {
         var changed = false
         var checked = previous?.time
         while self.gate.current(token), let scene = self.capture.scene() {
+          if audio != self.capture.playback?.revision { changed = true; break }
           if let target {
             changed = target.newer(in: scene) != nil
           } else if let previous {
@@ -414,6 +447,14 @@ extension Control {
         result(request, .blocked(error.localizedDescription))
         return
       }
+      if let plan = next.cue {
+        guard !partial, motion.scope != nil, !capture.suspended,
+          plan.available(fullImage: windowView == nil, audio: capture.playback != nil)
+        else {
+          result(request, .blocked("Cue unavailable in this view. Nothing armed."))
+          return
+        }
+      }
       // Consume this view before either path. A new effect needs a new
       // observation, including after a declined or interrupted action.
       viewID = ""
@@ -463,29 +504,57 @@ extension Control {
   }
 
   private func dispatch(_ held: Proposal) {
+    let deadline = held.cue == nil ? nil : HostTime.now + 8
     ui.active(held.activity)
     if held.focus.binding == nil { ui.reveal(held.point) }
     Task { @MainActor in
-      let (receipt, evidence) = await self.execute(held, independent: false)
-      self.result(held.request, receipt, evidence: evidence)
+      if let (receipt, evidence) = await self.executePlan(held, cueDeadline: deadline) {
+        self.result(held.request, receipt, evidence: evidence)
+      }
     }
   }
 
-  @MainActor func execute(_ held: Proposal, independent: Bool) async -> (ResultInfo, Object) {
+  @MainActor func executePlan(_ held: Proposal, cueDeadline: TimeInterval?) async -> (ResultInfo, Object)? {
+    if held.cueLimit > 1 {
+      guard held.cue != nil, held.reviewReason != nil, cueDeadline != nil else { return (.changed, [:]) }
+      return await executeSteps(Array(repeating: held, count: held.cueLimit), cueDeadline: cueDeadline)
+    }
+    return await execute(held, independent: false, cueDeadline: cueDeadline)
+  }
+
+  @MainActor func execute(_ held: Proposal, independent: Bool, cueDeadline: TimeInterval? = nil,
+    cursor: CuePlan.Cursor? = nil)
+    async -> (ResultInfo, Object) {
     #if DESKTOP_FIXTURE
       await self.fixture.beforeDispatch(self, held)
     #endif
-    if let rejection = await self.rejection(held) {
+    var trigger: CuePlan.Hit?
+    let deadline = cueDeadline ?? HostTime.now + 8
+    if let cue = held.cue {
+      guard let at = await awaitCue(cue, for: held, until: deadline, cursor: cursor) else {
+        return (.blocked("Cue expired or cancelled. No key sent."), [:])
+      }
+      trigger = at
+    } else if let rejection = await self.rejection(held) {
       return (rejection, [:])
     }
-    let point = held.end ?? held.reviewPoint
+    if let trigger, !(0...0.2).contains(HostTime.now - trigger.time) {
+      return (.blocked("Cue is stale. No key sent."), [:])
+    }
+    let cueScene = trigger == nil ? nil : capture.scene()
+    let point = trigger == nil ? (held.end ?? held.reviewPoint) : nil
     let edit = held.operation == "type" || held.operation == "insert"
     let field = edit ? geometry(held.editField) : nil
     if let target = held.point, held.focus.binding == nil { self.ui.mark(target, briefly: true) }
-    let receipt = await held.perform(self.gate)
+    let receipt = await held.perform(self.gate, trigger: trigger, cueDeadline: deadline, cueScene: cueScene)
     let times = self.gate.takeSubmission(held.version)
     var evidence: Object = [:]
     if let times {
+      if let trigger, let plan = held.cue {
+        evidence["cue_ms"] = Int(trigger.time * 1000)
+        evidence["cue_index"] = trigger.index
+        evidence["cue_key"] = plan.rules[trigger.index].key
+      }
       evidence["first_submitted_ms"] = Int(times.first * 1000)
       evidence["submitted_ms"] = Int(times.last * 1000)
       evidence["dispatches"] = times.count
@@ -531,7 +600,7 @@ extension Control {
         }
         await self.capture.refresh()
         let frame = await target.settle(
-          in: self.capture.scene, changed: changed, independent: independent,
+          in: self.capture.scene, changed: changed, independent: independent || trigger != nil,
           while: { self.gate.current(held.version) })
         if let source = held.scene.frames.first(where: { $0.display == target.display }),
           source.time > 0, source.time <= submitted
@@ -545,6 +614,9 @@ extension Control {
             evidence["still_received_ms"] = Int(frame.received * 1000)
           } else {
             evidence["frame_ms"] = Int(frame.time * 1000)
+            if let before = cueScene?.frames.first {
+              cursor?.prior = (before, submitted, frame)
+            }
           }
           evidence["target_changed"] = changed(frame)
         } else if self.gate.current(held.version) {

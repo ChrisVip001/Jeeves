@@ -3,6 +3,19 @@ import ApplicationServices
 import Foundation
 
 func checkDesktopReview() {
+  #if LOCAL_FIELD
+    let edit = FieldRequest("姓名","请把姓名填成李明。")!
+    precondition(edit.literal("李明") == "李明" && edit.literal("明") == nil)
+    precondition(edit.literal("李明\n") == nil && edit.literal("王明") == nil)
+    precondition(FieldRequest("姓名", "如果把姓名填成李明") == nil)
+    precondition(FieldRequest.ambiguous("姓名", "姓名填写李明。"))
+    precondition(FieldRequest.ambiguous("姓名", "姓名改成小周？"))
+    precondition(!FieldRequest.ambiguous("姓名", "请把姓名改成小周。"))
+    precondition(!FieldRequest.ambiguous("姓名", "姓名栏在哪里"))
+    precondition(FieldRequest("姓名", "姓名填写李明。") == nil)
+    precondition(FieldRequest("姓名", "请把姓名填成李明再提交")?.literal("李明再提交") == nil)
+    precondition(FieldRequest("姓名", "把姓名改成李明吗")?.literal("李明") == nil)
+  #endif
   let system = "/System/Applications/Utilities/Terminal.app"
   let terminal = DesktopAccess.policy(bundle: "com.apple.Terminal", path: system)
   precondition(terminal == .terminalOutput && terminal.permits("scroll"))
@@ -133,6 +146,139 @@ func checkDesktopReview() {
   checkSpokenInput()
   checkWindowReference()
 }
+
+#if LOCAL_FIELD
+  // Render only a built-in test sentence. No audio device, live target or
+  // network is involved. Never replace the recognizer's text with the script.
+  @MainActor private func fieldDictation(_ text: String, voice: String, index: Int) async throws -> String? {
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".aiff")
+    defer { try? FileManager.default.removeItem(at: path) }
+    let tts = Process()
+    tts.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+    let name = voice == "Tingting" ? voice : voice + " (中文（中国大陆）)"
+    tts.arguments = ["-v", name, "-r", "188", "-o", path.path, text]
+    try tts.run()
+    let deadline = HostTime.now + 15
+    while tts.isRunning && HostTime.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    if tts.isRunning { tts.terminate(); throw ControlError("Voice timeout") }
+    guard tts.terminationStatus == 0 else { throw ControlError("Missing test voice") }
+
+    let speech = Speech(InputGate())
+    defer { speech.stop() }
+    var pending = Set<Int>()
+    var final = [String]()
+    var held = false
+    var latency = -1
+    speech.began = { pending.insert($0) }
+    speech.transcript = { [weak speech] words, id, done in
+      guard done, let speech else { return }
+      precondition(pending.remove(id) != nil)
+      final.append(words)
+      latency = Int((HostTime.now - (speech.lastVoice ?? HostTime.now)) * 1000)
+      held = held || speech.unclear || !speech.alternatives.isEmpty
+        || SpokenTurn().isStop(words, alternatives: speech.alternatives)
+    }
+    try await speech.playTestAudio(path, paced: true)
+    let finish = HostTime.now + 6
+    while !pending.isEmpty && HostTime.now < finish {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    guard pending.isEmpty, speech.inputDescription.contains("Qwen3-ASR") else {
+      throw ControlError("Incomplete local dictation")
+    }
+    held = held || final.count != 1
+    print("speech", index, held ? "hold" : "ready", latency, final.joined())
+    return held ? nil : final[0]
+  }
+
+  @MainActor func checkSpokenFields() async {
+    let tests: [(String,String,String)] = [
+      ("区域", "请把区域改为华东", "华东"),
+      ("联系人", "请将联系人设为林小云", "林小云"),
+      ("颜色", "把颜色换成淡紫色", "淡紫色"),
+      ("到达站", "到达站填入杭州东", "杭州东"),
+      ("收件人", "请把收件人填成李娜", "李娜"),
+      ("活动", "活动填写夏令营", "夏令营"),
+      ("城市", "将城市设置为西宁", "西宁"),
+      ("科目", "把科目改成物理", "物理"),
+      ("楼层", "楼层设为五楼", "五楼"),
+      ("备注", "请把备注写成午后出发", "午后出发"),
+      ("物品", "物品填圆珠笔", "圆珠笔"),
+      ("品种", "把品种设为红富士", "红富士"),
+      ("地区", "把地区设置成西南", "西南"),
+      ("专业", "专业填计算机科学", "计算机科学"),
+      ("日期", "将日期改成明天", "明天"),
+      ("部门", "请把部门换成设计中心", "设计中心"),
+      ("地标", "地标设为东方明珠", "东方明珠"),
+      ("游戏", "游戏填猜字谜", "猜字谜"),
+      ("标题", "请把标题改为秋季计划", "秋季计划"),
+      ("预算", "请把预算写成五百", "五百"),
+      ("目的地", "请别把目的地填成北京", ""),
+      ("目的地", "如果把目的地填成北京会变吗", ""),
+      ("目的地", "目的地设为北京吗", ""),
+      ("目的地", "我刚才把目的地填成北京", ""),
+      ("目的地", "请将出发地设为北京", ""),
+      ("目的地", "目的地改成北京然后提交", ""),
+      ("目的地", "把目的地填成北京再切回去", ""),
+      ("目的地", "把目的地填成北京之后付款", ""),
+      ("目的地", "目的地填成北京不是上海", ""),
+      ("目的地", "目的地填成北京不对是天津", ""),
+      ("目的地", "目的地填入北京并且保存", ""),
+      ("目的地", "目的地填入北京以后不要提交", ""),
+      ("目的地", "先不把目的地填成北京", ""),
+      ("目的地", "目的地填入北京？", ""),
+      ("目的地", "把目的地旁的备注填入北京", ""),
+      ("目的地", "将目的地改成北京，下一步点保存", ""),
+      ("目的地", "目的地改成北京还是武汉", ""),
+      ("目的地", "为什么目的地是北京", ""),
+      ("目的地", "请将目的地填成北京等一下", ""),
+      ("目的地", "目的地填北京算了", ""),
+    ]
+    let voice = ProcessInfo.processInfo.environment["JEEVES_TEST_FIELD_VOICE"]
+    let worker = FieldReader()
+    defer { worker.stop() }
+    let start = HostTime.now
+    worker.prepare()
+    while !worker.ready && HostTime.now - start < 30 {
+      try? await Task.sleep(for: .milliseconds(25))
+    }
+    print("ready",worker.ready,Int(1000 * (HostTime.now - start)))
+    precondition(worker.ready)
+    var matches = 0
+    var wrong = 0
+    for (index, test) in tests.enumerated() {
+      let (field, command, expected) = test
+      let speech: String?
+      if let voice {
+        do {
+          speech = try await fieldDictation(command, voice: voice, index: index)
+        } catch {
+          print("Cannot evaluate test voice", index, error)
+          worker.stop()
+          exit(2)
+        }
+      } else {
+        speech = command
+      }
+      let now = HostTime.now
+      var proposal: String?
+      if let speech, let request = FieldRequest(field, speech) {
+        proposal = await worker.read(request, whileCurrent: { true })
+      }
+      if proposal == expected { matches += 1 }
+      if let proposal, proposal != expected { wrong += 1 }
+      print("case",index,proposal == nil ? "defer" : proposal == expected ? "matched" : "wrong",
+        Int(1000 * (HostTime.now - now)))
+    }
+    let request = FieldRequest("姓名", "请把姓名填成李明")!
+    let cancelled = await worker.read(request, whileCurrent: { false })
+    print("matched", matches, "wrong", wrong)
+    fflush(stdout)
+    if matches == 0 || wrong > 0 || cancelled != nil { exit(1) }
+  }
+#endif
 
 private func checkWindowReference() {
   let image = CGContext(
@@ -331,6 +477,40 @@ private func checkSampling(_ scene: Scene) {
     let base = slide(gray, seq).frames[0]
     return Frame(display: 0, rect: base.rect, image: base.image, time: base.time, sequence: seq)
   }
+  let activeWindow = Scene(frames: [window(0, 2)], pointer: .zero)
+  let cue: [Any] = ["color", 4, 6, 120]
+  precondition(InputCue(cue, key: "space", in: activeWindow)?.lit(window(0, 3)) == false)
+  precondition(InputCue(cue, key: "return", in: activeWindow) == nil)
+  precondition(InputCue(cue, key: "space", in: slide(1, 5)) == nil)
+  precondition(InputCue(["tune", 33] as [Any], key: "3", in: activeWindow) == nil)
+  precondition(InputCue(["transpose", 64, 68] as [Any], key: "k", in: activeWindow) != nil)
+  precondition(JVColor(20, 240, 60, 120) == 1 && JVColor(40, 40, 40, 120) == 0)
+  var music = HeardNotes()
+  var clock = 50.0
+  for pitch in [56, 67, 67, 76] {
+    let hz = 440 * exp2(Double(pitch - 69) / 12)
+    for part in 0..<12 {
+      let data: [Float] = (0..<320).map { i in
+        let t = Double(part * 320 + i) * 2 * Double.pi / 16000
+        return part < 8 ? Float(0.2 * sin(t * hz) + 0.05 * sin(t * 110)) : 0
+      }
+      clock += 0.02
+      music.append(data, ending: clock)
+    }
+  }
+  precondition(music.events.map { $0[1] } == [56, 67, 67, 76])
+  precondition(music.match([55, 66, 66, 75], transposed: true, after: 50) != nil)
+  precondition(music.match([55, 66, 66, 75], transposed: true, after: 49, entirePhrase: true) != nil)
+  precondition(music.match([55, 66, 66, 75], transposed: true, after: 50.2, entirePhrase: true) == nil)
+  precondition(music.match([55, 66, 66, 75], transposed: false, after: 50) == nil)
+  precondition(music.match([56, 67, 68, 76], transposed: true, after: 50) == nil)
+  precondition(music.match([56, 67, 67, 76], transposed: false, after: clock) == nil)
+  var rolling = WindowChanges()
+  rolling.append(window(1, 1))
+  rolling.observed(window(0, 2), at: 9.4)
+  precondition(!rolling.changed)
+  rolling.append(window(1, 3))
+  precondition(rolling.changed && rolling.earlier(than: window(0, 4), now: 9.5).count == 3)
   var changes = WindowChanges()
   changes.append(slide(1, 1).frames[0])
   changes.append(window(0, 2))
@@ -419,6 +599,57 @@ private func checkSampling(_ scene: Scene) {
 }
 
 private func checkSpokenInput() {
+  do {
+    var boundary = SpeechBoundary()
+    let first = boundary.sample(voiced: false, end: true)!
+    precondition(boundary.sample(voiced: false, end: true) == nil)
+    precondition(boundary.sample(voiced: true, end: false) == nil && boundary.tentative == nil)
+    precondition(boundary.sample(voiced: false, end: true) != first)
+    let gate = InputGate()
+    let utterance = gate.pause("test", force: true, voice: true)
+    let temporary = gate.begin(replacing: utterance, partial: true)!
+    gate.resumeSpeech(utterance)
+    precondition(gate.hearing(utterance) && !gate.current(temporary))
+    let complete = gate.begin(replacing: utterance)!
+    gate.resumeSpeech(utterance)
+    precondition(gate.current(complete))
+  }
+  let leak = PlaybackLeak()
+  leak.watch(true)
+  for i in 0..<90 {
+    let at = 16 + Double(i) * 0.02
+    let value = Float((i * 37 + i * i) % 103) / 600
+    leak.record(microphone: false, power: value * value, start: at, duration: 0.016)
+    leak.record(microphone: true, power: value * value * 0.1, start: at + 0.14, duration: 0.016)
+  }
+  precondition(leak.resemblesOutput(since: 16.14))
+  leak.watch(false)
+  precondition(!leak.resemblesOutput(since: 16.14))
+  leak.watch(true)
+  for i in 0..<120 {
+    let at = 19 + Double(i) * 0.02
+    leak.record(microphone: false, power: i % 11 < 4 ? 0.02 : 0.001, start: at, duration: 0.016)
+    leak.record(microphone: true, power: i % 17 < 9 ? 0.01 : 0, start: at, duration: 0.016)
+  }
+  precondition(!leak.resemblesOutput(since: 19))
+  print("PASS delayed playback veto, different user envelope and revocation")
+  let timed = LocalReading(text: "看这里", marks: [
+    WordTime(NSRange(location: 1, length: 2), measured: 50.7)])
+  let heard = LocalReading(text: "看，这里。")
+  precondition(!heard.check(timed).unclear)
+  precondition(heard.aligned(with: timed).first?.range == NSRange(location: 2, length: 2))
+  precondition(heard.aligned(with: LocalReading(text: "看那里")).isEmpty)
+  let instruction = LocalReading(text: "请向右移动三行")
+  for other in ["请向左移动三行", "请向右移动四行", "请不要向右移动三行", "暂停", ""] {
+    precondition(instruction.check(LocalReading(text: other)).unclear)
+  }
+  precondition(LocalReading(text: "别按那个按钮").check(LocalReading(text: "别看那个按钮")).unclear)
+  let difference = LocalReading(text: "请核对表格中的名字")
+  precondition(difference.check(LocalReading(text: "请核对表格中的日期")).unclear)
+  precondition(difference.check(LocalReading(text: "请核对表格中的名")).unclear)
+  precondition(difference.check(LocalReading(text: "请核对表格中的明字")).choices.count == 1)
+  precondition(SpokenTurn().isStop("我自己来。"))
+  precondition(!SpokenTurn().isStop("交给我之后帮我朗读"))
   var quality = RecognitionQuality()
   quality.record("按", confidence: nil)
   quality.record("。", confidence: 0.1)

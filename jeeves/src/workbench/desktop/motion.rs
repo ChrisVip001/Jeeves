@@ -17,6 +17,7 @@ pub(super) struct Motion {
 struct Turn {
     before: usize,
     at: u64,
+    preview_times: Vec<u64>,
     evidence: Vec<Exchange<Value>>,
     bytes: usize,
 }
@@ -58,7 +59,7 @@ impl Motion {
         if packet["thumbnail"] == true {
             *self = Self::default();
             let count = images.as_array().map_or(0, Vec::len);
-            if let Some(earlier) = self.project(packet, 10usize.saturating_sub(count).min(6)) {
+            if let Some((earlier, _)) = self.project(packet, 10usize.saturating_sub(count).min(6)) {
                 history.push(earlier);
             }
             history.push(message(note, images));
@@ -103,8 +104,10 @@ impl Motion {
     ) -> Turn {
         let mut evidence = Vec::new();
         let count = images.as_array().map_or(0, Vec::len);
-        if let Some(earlier) = self.project(packet, 10usize.saturating_sub(count).min(6)) {
+        let mut preview_times = Vec::new();
+        if let Some((earlier, times)) = self.project(packet, 10usize.saturating_sub(count).min(6)) {
             evidence.push(earlier);
+            preview_times = times;
         }
         // An unchanged view carries an id but no pixels. Only the last
         // full observation counts, never a preview inserted before it.
@@ -132,12 +135,13 @@ impl Motion {
         Turn {
             before,
             at: now,
+            preview_times,
             evidence,
             bytes,
         }
     }
 
-    fn project(&mut self, packet: &Value, limit: usize) -> Option<Exchange<Value>> {
+    fn project(&mut self, packet: &Value, limit: usize) -> Option<(Exchange<Value>, Vec<u64>)> {
         let now = packet["now"].as_u64()?;
         let last = self.through.replace(now);
         let source = packet["frames"].as_array()?;
@@ -162,21 +166,31 @@ impl Motion {
         let mut chosen = BTreeSet::new();
         // Align deictic references to the speech clock. The previous and
         // next distinct images matter when a speaker changes their mind.
-        let onset = packet["onset"]
-            .as_u64()
-            .filter(|&t| t <= now && now - t <= 12000);
-        if let Some(t) = onset {
-            let n = frames.partition_point(|&(ms, _)| ms <= t);
-            for i in [
-                n.checked_sub(1),
-                n.checked_sub(2),
-                Some(n),
-                n.checked_sub(3),
-                n.checked_add(1),
-            ]
-            .into_iter()
-            .flatten()
-            {
+        // A pause can split a speaker's correction into another utterance.
+        // Select around both starts, latest first, before uniform sampling.
+        let mut anchors = Vec::new();
+        for t in packet["onset"].as_u64().into_iter().chain(
+            packet["onsets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .rev()
+                .take(5)
+                .filter_map(Value::as_u64),
+        ) {
+            if t <= now && now - t <= 12000 && !anchors.contains(&t) {
+                anchors.push(t);
+                if anchors.len() == 2 {
+                    break;
+                }
+            }
+        }
+        for offset in [-1, -2, 0, -3, 1] {
+            for &t in &anchors {
+                let n = frames.partition_point(|&(ms, _)| ms <= t);
+                let Some(i) = n.checked_add_signed(offset) else {
+                    continue;
+                };
                 if chosen.len() < limit
                     && frames.get(i).is_some_and(|&(ms, _)| ms.abs_diff(t) <= 6000)
                 {
@@ -208,15 +222,13 @@ impl Motion {
         // earlier timestamped evidence in this same prefix, including the full
         // screen already sent at the preceding decision time.
         chosen.retain(|&i| {
-            let (ms, image) = frames[i];
-            !self.turns.iter().any(|turn| {
-                turn.at == ms
-                    || turn.evidence.iter().any(|item| {
-                        item.reply.state["images"]
-                            .as_array()
-                            .is_some_and(|images| images.iter().any(|p| p.as_str() == Some(image)))
-                    })
-            })
+            let ms = frames[i].0;
+            // Identical pixels can recur after a transition. The second
+            // occurrence is a new event with a different speech alignment.
+            !self
+                .turns
+                .iter()
+                .any(|turn| turn.at == ms || turn.preview_times.contains(&ms))
         });
         if chosen.is_empty() {
             return None;
@@ -231,11 +243,30 @@ impl Motion {
                 "Earlier background thumbnails received at {times:?} ms. No display timestamps. Reference only. Never target thumbnail pixels."
             )
         } else {
+            // A caption can be delivered after another transition or even
+            // after a later clause. Tie it to the sample clock explicitly.
+            // Only refer to changes actually visible in this request, never
+            // interpolate an absent picture or treat it as an action target.
+            let mut alignment = String::new();
+            for onset in anchors.into_iter().rev() {
+                let i = frames.partition_point(|&(ms, _)| ms <= onset);
+                if let Some(&(at, _)) = i.checked_sub(1).and_then(|j| frames.get(j))
+                    && onset - at <= 2000
+                    && (times.contains(&at)
+                        || self
+                            .turns
+                            .iter()
+                            .any(|t| t.at == at || t.preview_times.contains(&at)))
+                {
+                    alignment
+                        .push_str(&format!(" Speech at {onset} ms follows change at {at} ms."));
+                }
+            }
             format!(
-                "Earlier changes at {times:?} ms in order. Reference only. Use the following current view for actions (now {now} ms)."
+                "Earlier changes at {times:?} ms in order.{alignment} Reference only. Use the following current view for actions (now {now} ms)."
             )
         };
-        Some(message(&note, &Value::Array(pics)))
+        Some((message(&note, &Value::Array(pics)), times))
     }
 }
 
@@ -345,7 +376,7 @@ mod tests {
     fn motion_preserves_onset_changes_and_latest_without_old_authority() {
         let mut m = Motion::default();
         assert!(m.project(&sample(9000, None), 5).is_none());
-        let e = m.project(&sample(14000, Some(5700)), 6).unwrap();
+        let (e, _) = m.project(&sample(14000, Some(5700)), 6).unwrap();
         let state = e.reply.state;
         assert!(
             state["content"]
@@ -356,6 +387,28 @@ mod tests {
         assert_eq!(state["images"].as_array().unwrap().len(), 6);
         assert!(e.reply.calls.is_empty() && e.observations.is_empty());
         assert!(m.project(&sample(14000, None), 6).is_none());
+    }
+
+    #[test]
+    fn a_correction_keeps_both_anchors_and_a_repeated_picture_has_a_new_time() {
+        let mut m = Motion::default();
+        let mut data = sample(10000, Some(8500));
+        data["onsets"] = json!([3100, 8500]);
+        let (context, times) = m.project(&data, 6).unwrap();
+        assert_eq!(times, [2000, 3000, 4000, 7000, 8000, 9000]);
+        let note = context.reply.state["content"].as_str().unwrap();
+        assert!(note.contains("Speech at 3100 ms follows change at 3000 ms."));
+        assert!(note.contains("Speech at 8500 ms follows change at 8000 ms."));
+        data["scope"] = json!("one");
+        let _ = m.context(&[], &data, "initial", &json!(["data:image/jpeg;base64,a"]));
+        data["now"] = json!(12000);
+        data["frames"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"ms":11000,"image":"data:image/jpeg;base64,3"}));
+        data["onset"] = json!(11500);
+        let (_, times) = m.project(&data, 6).unwrap();
+        assert!(times.contains(&11000) && !times.contains(&8000));
     }
 
     #[test]
@@ -392,7 +445,7 @@ mod tests {
         bad["frames"][2] = bad["frames"][1].clone();
         assert!(m.project(&bad, 3).is_none());
         assert!(m.project(&sample(30000, Some(5000)), 0).is_none());
-        let e = m.project(&sample(31000, Some(5000)), 1).unwrap();
+        let (e, _) = m.project(&sample(31000, Some(5000)), 1).unwrap();
         assert_eq!(
             e.reply.state["images"],
             json!(["data:image/jpeg;base64,30"])

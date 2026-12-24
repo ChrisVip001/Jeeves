@@ -26,6 +26,7 @@
     var previous = "周四 09:00"
     private var entries: [NSTextField] = []
     private var recorded: [String] = []
+    private var soundCard: VoiceFixture?
     private var scroll: NSScrollView?
     private var offset = 0
     private var displacements = 0
@@ -43,6 +44,10 @@
     }
 
     private func install() {
+      if CommandLine.arguments.contains("--cue-card") {
+        installCueCard(window)
+        return
+      }
       let weekday = CommandLine.arguments.contains("--weekday")
       if weekday {
         field.stringValue = "周四"
@@ -137,6 +142,15 @@
         DispatchQueue.global().async {
           while let line = readLine(), let number = Int(line) {
             DispatchQueue.main.async {
+              if number == 99 && CommandLine.arguments.contains("--sound-card") {
+                let file = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("tones.wav")
+                let player = VoiceFixture(microphone: false)
+                do {
+                  try player.connect(file: file, volume: 0.18)
+                  try player.play(0)
+                  self.soundCard = player
+                } catch { exit(5) }
+              }
               self.summary.stringValue = "测试帧 " + String(number)
               self.window.backgroundColor = number.isMultiple(of: 2) ? .systemBlue : .systemOrange
               self.window.contentView?.needsDisplay = true
@@ -421,7 +435,7 @@
       if form { playground.arguments = ["--playground", "--form"] }
       if mode.contains("scroll") { playground.arguments = ["--playground", "--scroll"] }
       if dragging { playground.arguments = ["--playground", "--drag"] }
-      if mode == "sequence-zoom" { playground.arguments = ["--playground", "--zoom-button"] }
+      if mode.hasPrefix("sequence-zoom") { playground.arguments = ["--playground", "--zoom-button"] }
       playground.standardOutput = output
       playground.standardInput = changes
       do { try playground.run() } catch {
@@ -799,7 +813,7 @@
       let button =
         [
           "button", "background", "background-immediate", "sequence", "sequence-interrupt", "sequence-drift",
-          "sequence-zoom",
+          "sequence-zoom", "sequence-zoom-drift",
           "repaint", "retarget", "continuous", "layout", "review-interrupt",
           "review-speech", "denied", "kernel",
         ]
@@ -850,6 +864,21 @@
             began?(token)
             self.movePointer(control, pressing: self.mode == "speech-mouse")
             self.record(["hearingAfterPointer": control.gate.hearing(token)])
+            #if LOCAL_SPEECH
+              // The local decoder drops the pending sentence on takeover.
+              // Also inject a late result at the consumer boundary. Waiting
+              // for the cancelled decoder's final callback would hang.
+              if self.mode == "speech-mouse" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                  let caption = control.ui.transcript
+                  let version = control.version
+                  control.heard("保留周四，不要修改。", token, true)
+                  self.record(["lateCaptionBlocked": control.version == version
+                    && !control.gate.hearing(token) && control.ui.transcript == caption])
+                  control.finish()
+                }
+              }
+            #endif
           }
         }
         if ["voice-stop", "speech-mouse"].contains(mode) {
@@ -857,6 +886,11 @@
           control.speech.transcript = { text, token, final in
             original?(text, token, final)
             guard final else { return }
+            #if LOCAL_SPEECH
+              if self.mode == "speech-mouse" {
+                return self.fail(control, "Cancelled local transcript was emitted after takeover")
+              }
+            #endif
             self.record(["spoken": text])
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { control.finish() }
           }
@@ -904,6 +938,11 @@
       if proposals == 2 && mode == "sequence-interrupt" {
         movePointer(control)
         try? await Task.sleep(for: .milliseconds(40))
+        return
+      }
+      if proposals == 2 && mode == "sequence-zoom-drift" {
+        changes.fileHandleForWriting.write(Data("retarget\n".utf8))
+        try? await Task.sleep(for: .milliseconds(140))
         return
       }
       if proposals == 2 && mode == "sequence-drift" {

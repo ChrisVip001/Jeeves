@@ -2,17 +2,53 @@ import AVFoundation
 import AppKit
 import Speech
 
+// Silence nominates a boundary. Until the decoder actually commits it, a
+// resumed voice keeps the same samples and invalidates only the nomination.
+struct SpeechBoundary {
+    private(set) var tentative: Int?
+    private var next = 0
+
+    mutating func sample(voiced: Bool, end: Bool) -> Int? {
+        if voiced { tentative = nil }
+        guard end, !voiced, tentative == nil else { return nil }
+        next += 1
+        tentative = next
+        return next
+    }
+}
+
 // The audio callback revokes the previous instruction at speech onset.
 // Every subsequent recognition result belongs to that same physical utterance.
 final class Speech {
-    private typealias Samples = AsyncStream<AVAudioPCMBuffer>
+    private struct Block {
+        let pcm: AVAudioPCMBuffer
+        let voiced: Bool
+        var boundary: Int?
+    }
+    private typealias Samples = AsyncStream<Block>
     private let gate: InputGate
     private var microphone: Microphone?
+    private var playback: PlaybackLeak?
+
+    func watchPlayback(_ reference: PlaybackLeak?) {
+        lock.withLock {
+            playback?.watch(false)
+            playback = reference
+            reference?.watch(true)
+        }
+    }
     private let lock = NSLock()
     private var input: Samples.Continuation?
     private var lead: [AVAudioPCMBuffer] = []
     private var leadDuration = 0.0
     private var detector = VoiceActivity()
+    private var localLevels = false
+    private var boundary = SpeechBoundary()
+    private var recording = 0
+    #if LOCAL_SPEECH
+        private var chinese: Mandarin?
+        private var preparingChinese: Task<Mandarin?, Never>?
+    #endif
     private var prepared: AnyObject?
     private var preparer: Task<Void, Never>?
     private var locale = Locale(identifier: "zh-CN")
@@ -38,12 +74,38 @@ final class Speech {
     private(set) var alternatives: [RecognitionChoice] = []
     private(set) var unclear = false
     private(set) var deviceName = ""
+    var inputDescription: String {
+        #if LOCAL_SPEECH
+            if chinese != nil { return deviceName + " · 本机 SenseVoice + Qwen3-ASR" }
+        #endif
+        return deviceName + " · 系统本机听写"
+    }
     var transcript: ((String, Int, Bool) -> Void)?
     var unavailable: ((String) -> Void)?
 
     init(_ gate: InputGate) { self.gate = gate }
 
+    // Load local weights while the voice grant is on screen. Never open an
+    // input device or start inference until the grant and audio both arrive.
+    func prepareDictation() {
+        #if LOCAL_SPEECH
+            guard preparingChinese == nil, chinese == nil else { return }
+            preparingChinese = Task.detached(priority: .userInitiated) { await Mandarin.load() }
+        #endif
+    }
+
     @MainActor private func configure(_ id: Int) async throws {
+        #if LOCAL_SPEECH
+            prepareDictation()
+            let ready = await preparingChinese?.value
+            guard generation == id, active else { throw CancellationError() }
+            preparingChinese = nil
+            if let decoders = ready {
+                chinese = decoders
+                setRunning(true, local: true)
+                return
+            }
+        #endif
         let language = Locale(identifier: "zh-CN")
         if #available(macOS 26, *), SpeechTranscriber.isAvailable,
             let locale = await SpeechTranscriber.supportedLocale(equivalentTo: language),
@@ -70,6 +132,7 @@ final class Speech {
 
     func start() {
         guard !active else { return }
+        prepareDictation()
         generation += 1
         let id = generation
         active = true
@@ -108,11 +171,12 @@ final class Speech {
         }
     }
 
-    private func setRunning(_ value: Bool) {
+    private func setRunning(_ value: Bool, local: Bool = false) {
         lock.lock()
         running = value
+        localLevels = local
         if value {
-            if waitForSentence { detector.release = 0.88 }
+            detector.release = waitForSentence ? 0.88 : (local ? 0.51 : 0.60)
             lastSignal = nil
         } else {
             input?.finish()
@@ -131,6 +195,13 @@ final class Speech {
         lock.lock()
         defer { lock.unlock() }
         guard running, source === microphone else { return }
+        if let start {
+            playback?.record(microphone: true, power: block.power, start: start, duration: block.duration)
+        }
+        if input != nil, localLevels, !gate.hearing(recording) {
+            input?.finish()
+            input = nil
+        }
         let state = detector.analyze(block, open: input != nil)
         if let rms = state.level {
             DispatchQueue.main.async { [weak self, weak source] in
@@ -147,20 +218,22 @@ final class Speech {
             if !state.begin {
                 lead.append(buffer)
                 leadDuration += block.duration
-                while let first = lead.first, leadDuration > 0.32, lead.count > 1 {
+                while let first = lead.first, leadDuration > (localLevels ? 0.26 : 0.32), lead.count > 1 {
                     leadDuration -= Double(first.frameLength) / first.format.sampleRate
                     lead.removeFirst()
                 }
                 return
             }
             let id = gate.pause("正在听，请继续", force: true, voice: true)
+            recording = id
+            boundary = SpeechBoundary()
             #if DESKTOP_FIXTURE
                 probe?.revoked(start: start, at: HostTime.now)
             #endif
             let pair = Samples.makeStream(bufferingPolicy: .bufferingOldest(256))
             input = pair.continuation
             let origin = start.map { $0 - leadDuration }
-            for b in lead { input?.yield(b) }
+            for b in lead { input?.yield(Block(pcm: b, voiced: false)) }
             lead.removeAll()
             leadDuration = 0
             DispatchQueue.main.async {
@@ -168,12 +241,16 @@ final class Speech {
                 self.recognize(pair.stream, id, buffer.format, origin: origin)
             }
         }
-        if case .dropped = input?.yield(buffer) {
+        if state.voiced, boundary.tentative != nil {
+            gate.resumeSpeech(recording)
+        }
+        let end = localLevels ? boundary.sample(voiced: state.voiced, end: state.end) : nil
+        if case .dropped = input?.yield(Block(pcm: buffer, voiced: state.voiced, boundary: end)) {
             running = false
             gate.pause("音频积压，听写已暂停", force: true)
             DispatchQueue.main.async { self.fail("音频积压，请重新开启听写。") }
         }
-        if state.end || !running {
+        if (state.end && !localLevels) || !running {
             input?.finish()
             input = nil
         }
@@ -187,6 +264,20 @@ final class Speech {
         legacyTask?.cancel()
         current = token
         began?(token)
+        #if LOCAL_SPEECH
+            if let chinese {
+                let lead = (self.onset ?? 0) - (origin ?? 0)
+                listener = Task {
+                    do {
+                        try await self.local(audio, token, format, origin: origin, lead: lead, using: chinese)
+                    } catch {
+                        guard !Task.isCancelled, self.current == token, self.active else { return }
+                        self.fail("听写未完成，请重说或键入指令。")
+                    }
+                }
+                return
+            }
+        #endif
         if let legacy {
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.requiresOnDeviceRecognition = true
@@ -216,7 +307,7 @@ final class Speech {
                 }
             }
             listener = Task {
-                for await buffer in audio { request.append(buffer) }
+                for await buffer in audio { request.append(buffer.pcm) }
                 request.endAudio()
             }
         } else if #available(macOS 26, *) {
@@ -237,6 +328,102 @@ final class Speech {
             }
         }
     }
+
+    #if LOCAL_SPEECH
+        @MainActor private func overflow(_ token: Int) {
+            guard active, current == token, gate.hearing(token) else { return }
+            // Do not interpret the tail as a second command. Only a fresh
+            // click on the microphone can start another utterance.
+            gate.pause("本句过长，听写已暂停", force: true)
+            fail("本句超过 30 秒，请重新开启听写并分句说。")
+        }
+
+        private func close(_ token: Int, boundary id: Int?) -> Bool {
+            lock.withLock {
+                guard recording == token, gate.hearing(token),
+                    id == nil || boundary.tentative == id else { return false }
+                input?.finish()
+                input = nil
+                return true
+            }
+        }
+
+        private func local(
+            _ audio: Samples, _ token: Int, _ format: AVAudioFormat, origin: TimeInterval?,
+            lead: Double, using recognizers: Mandarin
+        ) async throws {
+            let converter = try MonoInput(format)
+            var samples: [Float] = []
+            var previous = ""
+            // Include the microphone pre-roll for plosives, but don't spend
+            // a decoding pass reporting silence before the voice starts.
+            var silence = 0.0
+            var final: Task<LocalReading, Error>?
+            defer { final?.cancel() }
+            func sentence(_ input: [Float]) -> Task<LocalReading, Error> {
+                Task {
+                    guard let model = await recognizers.primary.value else { throw ControlError("本机听写资源不完整。") }
+                    try Task.checkCancellation()
+                    return try await model.read(input, origin: origin)
+                }
+            }
+            func finish(_ id: Int?) async throws -> Bool {
+                try Task.checkCancellation()
+                guard gate.hearing(token) else { return true }
+                guard samples.count >= 1600 else {
+                    if close(token, boundary: id) { await accept("", token, true, [], unclear: true) }
+                    return true
+                }
+                let pending = final ?? sentence(samples)
+                let timed = try await recognizers.alignment.read(samples, origin: origin)
+                let heard = try await pending.value
+                try Task.checkCancellation()
+                // Check against the microphone callback under its lock. A
+                // newer voiced block may still be queued behind this read.
+                guard close(token, boundary: id) else { return false }
+                let check = heard.check(timed)
+                let marks = heard.aligned(with: timed)
+                await accept(heard.text, token, true, marks, check.choices, unclear: check.unclear)
+                return true
+            }
+            var next = Int(16000 * (min(0.34, max(0, lead)) + 0.28))
+            var speaking = false
+            for await block in audio {
+                try Task.checkCancellation()
+                guard gate.hearing(token) else { return }
+                let pcm = try converter.convert(block.pcm)
+                samples += pcm
+                if block.voiced {
+                    speaking = true
+                    silence = 0
+                    final?.cancel()
+                    final = nil
+                } else if speaking {
+                    silence += Double(pcm.count) / 16000
+                }
+                guard samples.count <= 480000 else {
+                    await overflow(token)
+                    return
+                }
+                // Spend the endpoint hangover decoding locally. A new voiced
+                // block invalidates this exact prefix, even if text looks equal.
+                if silence >= 0.14, final == nil, samples.count >= 4000 {
+                    // Pad the analysis window without waiting for a longer
+                    // pause or treating zeroes as observed speech samples.
+                    final = sentence(samples + [Float](repeating: 0, count: min(1600, 480000 - samples.count)))
+                }
+                if let id = block.boundary, try await finish(id) { return }
+                if samples.count < next || final != nil { continue }
+                next = samples.count + max(3520, samples.count / 12)
+                let rolling = try await recognizers.alignment.read(samples, origin: origin)
+                if gate.hearing(token), rolling.speech && !rolling.text.isEmpty, previous != rolling.text {
+                    previous = rolling.text
+                    await accept(previous, token, false, [])
+                }
+            }
+            _ = try await finish(nil)
+        }
+    #endif
 
     @MainActor private func accept(
         _ text: String, _ token: Int, _ final: Bool, _ times: [WordTime],
@@ -273,6 +460,9 @@ final class Speech {
     // Load the on-device recognizer while the microphone starts. Never
     // block capture waiting for resources, and use each analyzer only once.
     @MainActor private func warm() {
+        #if LOCAL_SPEECH
+            guard chinese == nil else { return }
+        #endif
         guard #available(macOS 26, *), legacy == nil, active else { return }
         preparer?.cancel()
         let session = Recognition(locale)
@@ -342,7 +532,8 @@ final class Speech {
             return (committed, times, choices, quality.unclear)
         }
         do {
-            let samples = audio.map { input -> AnalyzerInput in
+            let samples = audio.map { block -> AnalyzerInput in
+                let input = block.pcm
                 let capacity =
                     AVAudioFrameCount(ceil(Double(input.frameLength) * output.sampleRate / format.sampleRate))
                     + 32
@@ -388,7 +579,14 @@ final class Speech {
         preparer?.cancel()
         preparer = nil
         prepared = nil
+        #if LOCAL_SPEECH
+            preparingChinese?.cancel()
+            preparingChinese = nil
+            chinese?.primary.cancel()
+            chinese = nil
+        #endif
         setRunning(false)
+        watchPlayback(nil)
         lock.withLock {
             microphone?.stop()
             microphone = nil

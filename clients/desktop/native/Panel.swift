@@ -68,7 +68,16 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   enum Scope: Equatable {
     case all, window, background
     case current(pid_t, CGWindowID, String)
+    case front(pid_t, CGWindowID, String)
     case display(CGDirectDisplayID)
+
+    var pinned: Scope? {
+      switch self {
+      case .current: return self
+      case .front(let pid, let id, let name): return .current(pid, id, name)
+      default: return nil
+      }
+    }
   }
   enum DictationMode: Int, CaseIterable {
     case live, sentence, proofread
@@ -126,8 +135,16 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   private var repeatSpeech = false
   private(set) var deviceID: String?
   private(set) var transcript = ""
-  var scope = Scope.all
+  var scope = Scope.all {
+    didSet { if scope != oldValue { appAudio = false } }
+  }
+  private(set) var appAudio = false
   var dictationMode = DictationMode.live
+  #if LOCAL_FIELD
+    var fastFill = false
+    var onFastFill: ((Bool) -> Void)?
+    var localField: Bool { fastFill && wantsVoice && controlling && !background }
+  #endif
   var controlling = true
   var exit: (() -> Void)?
   var editing: (() -> Void)?
@@ -170,7 +187,7 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
       { backgroundButton.performClick(nil) }
     }
   #endif
-  var windowOnly: Bool { scope == .window || background }
+  var windowOnly: Bool { scope == .window || background || scope.pinned != nil }
   var background: Bool {
     if case .current = scope { return true }
     return scope == .background
@@ -308,6 +325,7 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     case .window: return "前台窗口"
     case .background: return "后台窗口"
     case .current(_, _, let name): return "后台 · " + String(name.prefix(14))
+    case .front(_, _, let name): return "前台 · " + String(name.prefix(14))
     case .display(let id): return displays.first { $0.id == id }?.name ?? "显示器"
     }
   }
@@ -324,12 +342,17 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     }
     option("整台 Mac", -1, scope == .all)
     if #available(macOS 14.0, *) {
-      if let current = Self.foregroundChoice() {
-        let item = menu.addItem(withTitle: "后台操作当前窗口 · " + current.name,
-          action: #selector(chooseCurrent(_:)), keyEquivalent: "")
-        item.representedObject = current.scope
-        item.target = self
-        item.state = scope == current.scope ? .on : .off
+      if let current = Self.foregroundChoice(), case .current(let pid, let id, let name) = current.scope {
+        for (title, value) in [("前台", Scope.front(pid, id, name)), ("后台", current.scope)] {
+          let item = menu.addItem(withTitle: title + "操作当前窗口 · " + name,
+            action: #selector(chooseCurrent(_:)), keyEquivalent: "")
+          item.representedObject = value
+          item.target = self
+          item.state = scope == value ? .on : .off
+        }
+      }
+      if case .current(_, _, let name) = scope.pinned {
+        option("同时听「" + name + "」所有窗口的声音", -5, appAudio)
       }
       option("前台窗口（3 秒后锁定）", -2, scope == .window)
       option("后台窗口（3 秒后锁定）", -4, scope == .background)
@@ -397,8 +420,25 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
       item.tag = choice.rawValue
       item.state = choice == dictationMode ? .on : .off
     }
+    #if LOCAL_FIELD
+      if #available(macOS 13.3, *), wantsVoice && controlling && !background {
+        menu.addItem(.separator())
+        let item = menu.addItem(withTitle: "本机快填当前输入框 · Qwen3.5", action: #selector(toggleFill), keyEquivalent: "")
+        item.target = self
+        item.state = fastFill ? .on : .off
+      }
+    #endif
     return menu
   }
+
+  #if LOCAL_FIELD
+    @objc private func toggleFill() {
+      guard awaitingGrant && wantsVoice && controlling && !background else { return }
+      fastFill.toggle()
+      onFastFill?(fastFill)
+      askToStart(voice: true)
+    }
+  #endif
 
   @objc private func chooseTiming() {
     guard awaitingGrant, wantsVoice else { return }
@@ -532,7 +572,12 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     case -2: scope = .window
     case -3: controlling.toggle()
     case -4: scope = .background
-    default: scope = .display(displays[item.tag].id)
+    case -5:
+      guard scope.pinned != nil else { return }
+      appAudio.toggle()
+    default:
+      guard displays.indices.contains(item.tag) else { return }
+      scope = .display(displays[item.tag].id)
     }
     askToStart(voice: wantsVoice)
   }
@@ -545,17 +590,28 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     let title = "允许 Jeeves \(verb)\(background ? "一个后台窗口" : area)" + (voice ? "并听写？" : "？")
     let pictures = windowOnly ? "当前和近期窗口画面" : "画面"
     let privacy = "\(pictures)和指令会发给 \(recipient)。"
-    let mode = voice ? "中文听写在本机进行，原始音频不会上传。\n" : ""
+    var mode = voice ? "中文听写在本机进行，原始音频不会上传。\n" : ""
+    #if LOCAL_FIELD
+      if localField {
+        mode = "本机听写，不上传语音。Qwen3.5 可先填写当前输入框，Terra 复核结果。\n"
+      }
+    #endif
     let pick = delayed ? "允许后 3 秒内切到目标窗口。" : ""
     let target: String
-    if case .current(_, _, let app) = scope { target = "已选「\(app)」当前窗口。" } else { target = "" }
-    let scopeHint = target + pick + (background ? "只共享这个窗口和可见控件文字。锁定后可用其他应用，请勿最小化目标窗口。\n" : "")
+    if case .current(_, _, let app) = scope.pinned { target = "已选「\(app)」当前窗口。" } else { target = "" }
+    #if LOCAL_SPEECH
+      let features = "字幕和音符"
+    #else
+      let features = "音符"
+    #endif
+    let audio = appAudio ? "同时听该应用所有窗口的声音。本机提取的\(features)会发给 \(recipient)，不上传原始声音。\n" : ""
+    let scopeHint = target + pick + audio + (background ? "画面仅限此窗口和可见控件文字。可使用其他应用，请勿最小化目标窗口。\n" : "")
     let caution = controlling ? "发送、删除、付款等会先问你。" : "Jeeves 只会回答或指给你看。"
     let previous = pending ? "上次操作结果未知，请先在应用中核对。不会自动重做。\n" : ""
     scopeButton.title = scopeName + " "
     backgroundButton.title = controlling ? "后台操作" : "后台查看"
     timingButton.title = dictationMode.label + " "
-    start.title = pending ? "已核对并允许" : "允许本次"
+    start.title = pending ? "已核对并允许" : (appAudio ? "允许含声音" : "允许本次")
     present(.grant, title, previous + (issue.map { $0 + "\n" } ?? "") + mode + scopeHint + privacy + caution)
   }
 
@@ -590,6 +646,7 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     input.isEnabled = true
     mic.isEnabled = true
     window.title = app.map { "后台共享 · " + $0 } ?? "正在共享\(scopeName)"
+    if appAudio { window.title += " · 含应用声音" }
     stop.toolTip = "结束共享"
     stop.setAccessibilityLabel("结束共享")
     brand.toolTip = "\(window.title) · \(controlling ? "可操作" : "仅查看")\n\(recipient)"
@@ -614,6 +671,7 @@ final class Controls: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     guard let button = indicator?.button else { return }
     let note = showing == .answer ? "有回复" : busy ? "执行中" : "共享中"
     button.title = listening ? (repeatSpeech ? "J · 请重说" : "J · 听写") : "J · " + note
+    if appAudio { button.title += " ♫" }
     button.toolTip = "Jeeves · \(window.title) · \(note) · 点按展开" + speechTiming
     button.setAccessibilityLabel("展开 Jeeves 控制条")
   }

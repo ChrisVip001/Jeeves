@@ -254,6 +254,7 @@ async fn only_a_confirmed_ordinary_click_keeps_navigation_fast() {
             access: action::Access {
                 control: true,
                 background: false,
+                window_audio: None,
             },
             ledger: &ledger,
         };
@@ -308,6 +309,7 @@ fn desktop_is_one_bash_capability_with_no_shell_and_a_read_only_mode() {
         action::Access {
             control,
             background: false,
+            window_audio: None,
         }
         .valid(args)
     };
@@ -315,6 +317,7 @@ fn desktop_is_one_bash_capability_with_no_shell_and_a_read_only_mode() {
         let action = action::Access {
             control,
             background: false,
+            window_audio: None,
         }
         .action();
         assert_eq!(action.name, "bash");
@@ -458,14 +461,17 @@ fn sequences_are_bounded_same_view_requests_and_background_has_no_global_input()
     let active = action::Access {
         control: true,
         background: false,
+        window_audio: None,
     };
     let background = action::Access {
         control: true,
         background: true,
+        window_audio: None,
     };
     let read = action::Access {
         control: false,
         background: true,
+        window_audio: None,
     };
     let first = json!(["type", 0, 10, 12, "draft"]);
     let second = json!(["click", 0, 72, 57]);
@@ -507,7 +513,7 @@ fn sequences_are_bounded_same_view_requests_and_background_has_no_global_input()
     assert!(background.valid(&bound));
     assert!(!read.valid(&bound) && !active.valid(&bound));
     let schema = background.action().parameters;
-    let properties = &schema["properties"]["desktop"]["properties"];
+    let properties = &schema["properties"]["desktop"]["anyOf"][1]["properties"];
     assert!(properties.get("control").is_some());
     for k in ["screen", "x", "key", "app", "to_x"] {
         assert!(properties.get(k).is_none());
@@ -556,6 +562,7 @@ async fn a_sequence_keeps_its_confirmed_prefix_but_never_replays_an_unknown_suff
             access: action::Access {
                 control: true,
                 background: true,
+                window_audio: None,
             },
             ledger: &ledger,
         };
@@ -605,6 +612,7 @@ echo '{"kind":"result","id":1,"version":1,"status":"applied"}'"#;
             access: action::Access {
                 control: true,
                 background: false,
+                window_audio: None,
             },
             ledger: &ledger,
         };
@@ -639,6 +647,7 @@ async fn missing_reply_stays_pending_and_an_old_version_cannot_write() {
         access: action::Access {
             control: true,
             background: false,
+            window_audio: None,
         },
         ledger: &ledger,
     };
@@ -1593,4 +1602,181 @@ async fn desktop_window_steering_live() {
 #[ignore = "requires explicit microphone, speaker and selected model authorization"]
 async fn desktop_window_microphone_live() {
     native_smoke(true, "microphone").await
+}
+
+#[test]
+fn compact_inputs_and_cues_keep_the_same_authority() {
+    let active = action::Access {
+        control: true,
+        background: false,
+        window_audio: Some(true),
+    };
+    let background = action::Access {
+        background: true,
+        window_audio: None,
+        ..active
+    };
+    let readonly = action::Access {
+        control: false,
+        ..active
+    };
+    let click = json!({"desktop":["v1",0,42,84]});
+    assert_eq!(
+        active.decode(&click).unwrap(),
+        json!({"op":"click","view":"v1","screen":0,"x":42,"y":84})
+    );
+    assert!(!background.valid(&click) && !readonly.valid(&click));
+    let edit = json!({"desktop":["v2",12,"edit"]});
+    assert_eq!(
+        background.decode(&edit).unwrap(),
+        json!({"op":"type","view":"v2","control":12,"text":"edit"})
+    );
+    assert!(!active.valid(&edit));
+    let focused = json!({"desktop":["v3","type","本周"]});
+    for access in [active, background] {
+        assert_eq!(
+            access.decode(&focused),
+            Some(json!({"op":"type","view":"v3","text":"本周"}))
+        );
+        assert!(!access.valid(&json!({"desktop":["v3","key","space"]})));
+        assert!(!access.valid(&json!({"desktop":["v3","type",44]})));
+    }
+    assert!(!readonly.valid(&focused));
+    let tone = json!({"desktop":{"op":"key","view":"v3","key":"space","cue":["tune",60,62,60]}});
+    let mut recurring = tone.clone();
+    for limit in [2, 6] {
+        recurring["desktop"]["occurrences"] = json!(limit);
+        assert!(
+            active.valid(&recurring)
+                && !background.valid(&recurring)
+                && !readonly.valid(&recurring)
+        );
+    }
+    for invalid in [
+        json!(1),
+        json!(0),
+        json!(7),
+        json!(2.3),
+        json!("3"),
+        Value::Null,
+    ] {
+        recurring["desktop"]["occurrences"] = invalid;
+        assert!(!active.valid(&recurring));
+    }
+    assert!(!active.valid(&json!({"desktop":{"op":"key","view":"v3","key":"a","occurrences":3}})));
+    let video = action::Access {
+        window_audio: Some(false),
+        ..active
+    };
+    let mut options = json!({"desktop":{"op":"key","view":"v4","key":"3","cue":["color",5,10,120],
+        "occurrences":6,"other_cues":[["a","color",25,15,95],["space","tune",51,57]]}});
+    assert!(active.valid(&options));
+    assert!(!video.valid(&options) && !background.valid(&options) && !readonly.valid(&options));
+    for invalid in [
+        json!([]),
+        json!(["a", "color", 5, 10, 90]),
+        json!([["escape", "tune", 52, 53]]),
+        json!([["3", "tune", 51, 57]]),
+        json!([["b", "color", 5, 10, 120]]),
+        json!([["a", "tune", 52, 53], ["a", "tune", 54, 55]]),
+        json!([
+            ["a", "tune", 52, 53],
+            ["b", "tune", 54, 55],
+            ["c", "tune", 56, 57]
+        ]),
+        json!([["a", "color", 5, 10, 360]]),
+        json!([["b", "key", "r"]]),
+    ] {
+        options["desktop"]["other_cues"] = invalid;
+        assert!(!active.valid(&options));
+    }
+    options["desktop"]["other_cues"] = json!([["x", "color", 2, 3, 240]]);
+    assert!(video.valid(&options));
+    options["desktop"]
+        .as_object_mut()
+        .unwrap()
+        .remove("occurrences");
+    assert!(!active.valid(&options));
+    assert!(
+        active.valid(&tone)
+            && !video.valid(&tone)
+            && !background.valid(&tone)
+            && !readonly.valid(&tone)
+    );
+    assert!(
+        video
+            .valid(&json!({"desktop":{"op":"key","view":"v4","key":"3","cue":["color",5,10,120]}}))
+    );
+    for bad in [
+        json!(["color", -1, 2, 120]),
+        json!(["color", 1, 2, 360]),
+        json!(["transpose", 48]),
+        json!(["tune", 48, 200]),
+        json!(["tune", 1, 2, 3]),
+        json!([]),
+    ] {
+        let mut invalid = tone.clone();
+        invalid["desktop"]["cue"] = bad;
+        assert!(!active.valid(&invalid));
+    }
+    for bad in ["", "return", "escape", "delete", "ctrl"] {
+        let mut invalid = tone.clone();
+        invalid["desktop"]["key"] = json!(bad);
+        assert!(!active.valid(&invalid));
+    }
+}
+
+#[test]
+fn reviewed_cues_require_separate_fresh_signals_and_preserve_partial_receipts() {
+    let plan = json!({"op":"key","key":"space","cue":["color",32,60,0],"occurrences":3});
+    let step = |at: u64| {
+        json!({
+            "op":"key","status":"applied","reviewed":true,"cue_ms":at,"cue_index":0,"cue_key":"space",
+            "first_submitted_ms":at+45,"submitted_ms":at+46,
+            "frame_ms":at+80,"fresh":true,"dispatches":2
+        })
+    };
+    let partial = json!({"status":"applied","submitted_ms":1446,"steps":[step(1000),step(1400)]});
+    assert_eq!(planned_steps(&plan), Some(3));
+    let receipt = completed_steps(&plan, &partial).unwrap();
+    assert_eq!(receipt.len(), 2);
+    assert_eq!(receipt[1].timing.cue_ms, Some(1400));
+    let mut mixed = partial.clone();
+    mixed["steps"][1]["cue_index"] = json!(1);
+    mixed["steps"][1]["cue_key"] = json!("a");
+    assert!(completed_steps(&plan, &mixed).is_err());
+    let mut approved = plan.clone();
+    approved["other_cues"] = json!([["a", "tune", 51, 55]]);
+    let receipts = completed_steps(&approved, &mixed).unwrap();
+    assert_eq!(receipts[0].cue_key.as_deref(), Some("space"));
+    assert_eq!(receipts[1].cue_key.as_deref(), Some("a"));
+    mixed["steps"][1]["cue_key"] = json!("space");
+    assert!(completed_steps(&approved, &mixed).is_err());
+    for (key, value) in [
+        ("cue_index", json!(1)),
+        ("cue_key", json!("a")),
+        ("cue_key", Value::Null),
+        ("cue_ms", json!(1000)),
+        ("cue_ms", json!(1100)),
+        ("cue_ms", json!(1490)),
+        ("op", json!("click")),
+        ("reviewed", json!(false)),
+        ("cue_ms", Value::Null),
+    ] {
+        let mut bad = partial.clone();
+        bad["steps"][1][key] = value;
+        assert!(completed_steps(&plan, &bad).is_err());
+    }
+    let mut bad = partial.clone();
+    bad["steps"][0]["fresh"] = json!(false);
+    assert!(completed_steps(&plan, &bad).is_err());
+    assert!(completed_steps(&plan, &json!({"status":"unknown","steps":[step(1000)]})).is_ok());
+    assert!(
+        completed_steps(
+            &plan,
+            &json!({"status":"applied","submitted_ms":3246,
+        "steps":[step(1000),step(1400),step(1600),step(3200)]})
+        )
+        .is_err()
+    );
 }

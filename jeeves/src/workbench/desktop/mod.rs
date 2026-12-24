@@ -50,6 +50,8 @@ struct Receipt {
 #[derive(Serialize, Deserialize)]
 struct StepReceipt {
     operation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cue_key: Option<String>,
     timing: InputTiming,
 }
 
@@ -58,6 +60,8 @@ struct StepReceipt {
 #[derive(Serialize, Deserialize)]
 struct InputTiming {
     captured_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cue_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     first_submitted_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -98,6 +102,9 @@ impl InputTiming {
                     && t.decision_ms <= first
             });
         Some(Self {
+            cue_ms: value["cue_ms"]
+                .as_u64()
+                .filter(|ms| *ms > 0 && *ms <= first && first - *ms <= 200),
             captured_ms: value["captured_ms"]
                 .as_u64()
                 .filter(|n| *n > 0 && *n <= first),
@@ -120,15 +127,38 @@ impl InputTiming {
     }
 }
 
+fn planned_steps(args: &Value) -> Option<usize> {
+    if args["op"] == "key" && args["cue"].is_array() {
+        return args["occurrences"]
+            .as_u64()
+            .filter(|n| (2..=6).contains(n))
+            .map(|n| n as usize);
+    }
+    args["steps"].as_array().map(Vec::len)
+}
+
+fn confirmed_cue_key<'a>(args: &'a Value, step: &Value) -> Option<&'a str> {
+    let number = usize::try_from(step["cue_index"].as_u64()?).ok()?;
+    let key = if number == 0 {
+        args.get("key")?
+    } else {
+        args.get("other_cues")?
+            .as_array()?
+            .get(number - 1)?
+            .get(0)?
+    }
+    .as_str()?;
+    (action::cue_key(key) && step["cue_key"] == key).then_some(key)
+}
+
 fn completed_steps(args: &Value, response: &Value) -> io::Result<Vec<StepReceipt>> {
-    let planned = args["steps"]
-        .as_array()
-        .ok_or_else(|| invalid("Missing sequence."))?;
+    let planned = planned_steps(args).ok_or_else(|| invalid("Missing sequence."))?;
+    let signals = args["op"] == "key" && args["cue"].is_array();
     let steps = response["steps"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
-    if steps.len() > planned.len()
+    if steps.len() > planned
         || (response["status"] == "applied" && steps.is_empty())
         || (response["status"] == "rejected" && !steps.is_empty())
     {
@@ -139,9 +169,16 @@ fn completed_steps(args: &Value, response: &Value) -> io::Result<Vec<StepReceipt
     for (index, step) in steps.iter().enumerate() {
         let timing =
             InputTiming::from_receipt(step).ok_or_else(|| invalid("Missing step timing."))?;
-        if step["op"] != planned[index]["op"]
-            || timing.first_submitted_ms.unwrap_or(timing.submitted_ms) < earliest
-            || step["reviewed"] != false
+        let first = timing.first_submitted_ms.unwrap_or(timing.submitted_ms);
+        let expected = if signals {
+            &args["op"]
+        } else {
+            &args["steps"][index]["op"]
+        };
+        if step["op"] != *expected
+            || first < earliest
+            || step["reviewed"] != signals
+            || (signals && timing.cue_ms.is_none_or(|at| at < earliest))
         {
             return Err(invalid("Unexpected sequence receipt."));
         }
@@ -154,6 +191,15 @@ fn completed_steps(args: &Value, response: &Value) -> io::Result<Vec<StepReceipt
                 .as_str()
                 .ok_or_else(|| invalid("Missing step operation."))?
                 .to_owned(),
+            cue_key: if signals {
+                Some(
+                    confirmed_cue_key(args, step)
+                        .ok_or_else(|| invalid("Unexpected cue binding."))?
+                        .to_owned(),
+                )
+            } else {
+                None
+            },
             timing,
         });
     }
@@ -180,6 +226,7 @@ impl<C> Desktop<'_, C> {
         let op = args["op"]
             .as_str()
             .ok_or_else(|| invalid("Missing operation."))?;
+        let planned = planned_steps(args);
         let number = if action::passive(op) {
             None
         } else {
@@ -191,27 +238,27 @@ impl<C> Desktop<'_, C> {
                 r.operation = op.to_owned();
                 r.status = "pending".into();
                 r.timing = None;
-                r.planned = args["steps"].as_array().map(Vec::len);
+                r.planned = planned;
                 r.completed.clear();
                 Ok(r.number)
             })?;
             Some(number)
         };
         let response = link.request("act", args).await?;
-        let completed = if op == "sequence" {
+        let completed = if planned.is_some() {
             completed_steps(args, &response)?
         } else {
             Vec::new()
         };
         let mut summary = String::new();
-        if let Some(steps) = args["steps"].as_array() {
+        if let Some(total) = planned {
             summary = format!(
                 " {} of {} steps confirmed in order [{}].",
                 completed.len(),
-                steps.len(),
+                total,
                 completed
                     .iter()
-                    .map(|s| s.operation.as_str())
+                    .map(|s| s.cue_key.as_deref().unwrap_or(&s.operation))
                     .collect::<Vec<_>>()
                     .join(", ")
             );
@@ -386,6 +433,7 @@ async fn serve(
     serve_with(link, connection, ledger, admit, |ready| action::Access {
         control: ready["control"] == true,
         background: ready["background"] == true,
+        window_audio: ready["window_audio"].as_bool(),
     })
     .await
 }
@@ -441,6 +489,10 @@ async fn serve_with<C: Controls>(
         })?;
     }
     let access = controls(&ready);
+    link.local_field = ready["field_model"] == "qwen3.5-0.8b"
+        && ready["control"] == true
+        && ready["background"] == false
+        && pending.is_none();
     let mut client = status
         .meter
         .attach(client.with_instructions(CONTRACT.to_owned()));

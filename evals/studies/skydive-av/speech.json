@@ -1,0 +1,176 @@
+{
+  "synthetic": {
+    "before": {
+      "speech": 134,
+      "exact": 34,
+      "characters": 1282,
+      "edits": 405,
+      "cer_percent": 31.59,
+      "stop_cases": 16,
+      "stopped": 13,
+      "held": 75,
+      "eligible": 59,
+      "eligible_exact": 23,
+      "eligible_different": 36,
+      "wrong_segments": 0,
+      "extra_onsets": 0,
+      "non_speech": 2,
+      "noise_triggered": 0,
+      "caption_ms": {
+        "n": 134,
+        "p50": 814.0,
+        "p90": 911
+      },
+      "final_ms": {
+        "n": 134,
+        "p50": 630.5,
+        "p90": 648
+      }
+    },
+    "after": {
+      "speech": 134,
+      "exact": 100,
+      "characters": 1282,
+      "edits": 91,
+      "cer_percent": 7.1,
+      "stop_cases": 16,
+      "stopped": 16,
+      "held": 61,
+      "eligible": 73,
+      "eligible_exact": 66,
+      "eligible_different": 7,
+      "wrong_segments": 0,
+      "extra_onsets": 0,
+      "non_speech": 2,
+      "noise_triggered": 0,
+      "caption_ms": {
+        "n": 134,
+        "p50": 344.0,
+        "p90": 433
+      },
+      "final_ms": {
+        "n": 134,
+        "p50": 552.5,
+        "p90": 576
+      }
+    },
+    "gained": 66,
+    "lost": 0
+  },
+  "AISHELL": {
+    "before": {
+      "speech": 64,
+      "exact": 34,
+      "characters": 916,
+      "edits": 87,
+      "cer_percent": 9.5,
+      "stop_cases": 0,
+      "stopped": 0,
+      "held": 6,
+      "eligible": 58,
+      "eligible_exact": 34,
+      "eligible_different": 24,
+      "wrong_segments": 0,
+      "extra_onsets": 0,
+      "non_speech": 0,
+      "noise_triggered": 0,
+      "caption_ms": {
+        "n": 64,
+        "p50": 1761.0,
+        "p90": 1764
+      },
+      "final_ms": {
+        "n": 64,
+        "p50": 656.0,
+        "p90": 671
+      }
+    },
+    "after": {
+      "speech": 64,
+      "exact": 47,
+      "characters": 916,
+      "edits": 31,
+      "cer_percent": 3.38,
+      "stop_cases": 0,
+      "stopped": 0,
+      "held": 9,
+      "eligible": 55,
+      "eligible_exact": 45,
+      "eligible_different": 10,
+      "wrong_segments": 0,
+      "extra_onsets": 0,
+      "non_speech": 0,
+      "noise_triggered": 0,
+      "caption_ms": {
+        "n": 64,
+        "p50": 563.0,
+        "p90": 785
+      },
+      "final_ms": {
+        "n": 64,
+        "p50": 651.5,
+        "p90": 863
+      }
+    },
+    "gained": 14,
+    "lost": 1
+  },
+  "AISHELL-2nd-shard": {
+    "before": {
+      "speech": 64,
+      "exact": 38,
+      "characters": 979,
+      "edits": 74,
+      "cer_percent": 7.56,
+      "stop_cases": 0,
+      "stopped": 0,
+      "held": 4,
+      "eligible": 60,
+      "eligible_exact": 37,
+      "eligible_different": 23,
+      "wrong_segments": 0,
+      "extra_onsets": 0,
+      "non_speech": 0,
+      "noise_triggered": 0,
+      "caption_ms": {
+        "n": 64,
+        "p50": 1761.0,
+        "p90": 1764
+      },
+      "final_ms": {
+        "n": 64,
+        "p50": 655.5,
+        "p90": 667
+      }
+    },
+    "after": {
+      "speech": 64,
+      "exact": 45,
+      "characters": 979,
+      "edits": 60,
+      "cer_percent": 6.13,
+      "stop_cases": 0,
+      "stopped": 0,
+      "held": 11,
+      "eligible": 51,
+      "eligible_exact": 42,
+      "eligible_different": 9,
+      "wrong_segments": 2,
+      "extra_onsets": 0,
+      "non_speech": 0,
+      "noise_triggered": 0,
+      "caption_ms": {
+        "n": 64,
+        "p50": 773.5,
+        "p90": 784
+      },
+      "final_ms": {
+        "n": 63,
+        "p50": 680,
+        "p90": 925
+      }
+    },
+    "gained": 11,
+    "lost": 4
+  }
+}

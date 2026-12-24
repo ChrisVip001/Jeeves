@@ -2,6 +2,7 @@
 import argparse
 import array
 import base64
+import hashlib
 import json
 import math
 import random
@@ -139,6 +140,20 @@ def candidates(event):
     return {normalize((v + raw[start:]).decode("utf-16-le")) for v in variants}
 
 
+def update_pending(pending, event):
+    # Both native decoders stamp onset, partial and final with the same
+    # gate version. Never attach a late final to the next recording.
+    token = event["id"]
+    if "onset_ms" in event:
+        if token in pending:
+            raise ValueError("Repeated speech onset")
+        pending.add(token)
+    elif token not in pending:
+        raise ValueError("Caption without a matching onset in this recording")
+    elif event["final"]:
+        pending.remove(token)
+
+
 def trial(child, name, text, samples):
     rng = random.Random(9087)
     prefix = RATE // 2
@@ -150,6 +165,7 @@ def trial(child, name, text, samples):
     elapsed = []
     captions = []
     onsets = []
+    pending = set()
     start = time.monotonic()
 
     def drain(timeout=0):
@@ -158,6 +174,7 @@ def trial(child, name, text, samples):
             if not raw:
                 raise RuntimeError("Offline recognizer closed")
             event = json.loads(raw)
+            update_pending(pending, event)
             if "onset_ms" in event:
                 onsets.append(event["onset_ms"] - prefix // (RATE // 1000))
                 timeout = 0
@@ -175,15 +192,18 @@ def trial(child, name, text, samples):
             time.sleep(wait)
         child.stdin.write(json.dumps(record).encode() + b"\n")
         drain()
-    deadline = time.monotonic() + 1.3
-    while time.monotonic() < deadline and (text or onsets) and not (captions and captions[-1]["final"]):
+    deadline = time.monotonic() + 6
+    while time.monotonic() < deadline and (pending or (text and not onsets)):
         drain(.025)
+    if pending or (elapsed and elapsed[0] < 0):
+        raise RuntimeError(f"Unsettled recognition for {name}, refusing to mix trials")
     result = "".join(c["text"] for c in captions if c["final"])
     expected = normalize(text)
     final = [i for i, c in enumerate(captions) if c["final"]]
     complete = [i for i, c in enumerate(captions) if expected and normalize(c["text"]) == expected]
     end = round(len(samples) * 1000 / RATE)
     return dict(case=name, actual=result,
+                pcm_sha256=hashlib.sha256(array.array("f", pcm)).hexdigest(),
                 exact=normalize(result) == expected and len(final) == int(bool(expected)),
                 errors=edits(expected, normalize(result)), characters=len(expected),
                 candidate_match=len(final) == 1 and expected in candidates(captions[final[0]]),

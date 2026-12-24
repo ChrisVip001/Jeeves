@@ -88,10 +88,14 @@ async fn text_is_streamed_before_completion_but_tool_fragments_are_not() {
         .await;
     };
     let caller = async {
-        let result = ResponsesSession::default()
+        let mut session = ResponsesSession::default();
+        let result = session
             .complete_if(&mut client, request(&[]), &|_| true)
             .await
             .unwrap();
+        assert!(session.first_delta().is_some());
+        session.reset();
+        assert!(session.first_delta().is_none());
         assert_eq!(result.text, "first second");
         assert!(result.calls.is_empty());
     };

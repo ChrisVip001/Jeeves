@@ -38,10 +38,15 @@ final class InputGate {
     // The drag probe consumes events at the final boundary without
     // moving the user's system pointer, even on the release path.
     var intercepted: [CGEvent]?
+    var receiver: Process?
   #endif
 
   private func deliver(_ event: CGEvent) {
     #if DESKTOP_FIXTURE
+      if let receiver {
+        if receiver.isRunning { event.postToPid(receiver.processIdentifier) }
+        return
+      }
       if intercepted != nil { intercepted?.append(event); return }
     #endif
     event.post(tap: .cghidEventTap)
@@ -108,6 +113,13 @@ final class InputGate {
     return live && counter == id
   }
 
+  // Continuing a still-uncommitted utterance revokes a provisional action
+  // immediately, without losing the earlier words or their sample clock.
+  func resumeSpeech(_ token: Int) {
+    guard let id = retract(token, final: false) else { return }
+    DispatchQueue.main.async { self.changed?(id, "正在听，请继续", false) }
+  }
+
   @discardableResult func pause(
     _ reason: String, force: Bool = false, voice: Bool = false, ifCurrent id: Int? = nil
   ) -> Int {
@@ -155,11 +167,18 @@ final class InputGate {
     return stamp
   }
 
-  func post(_ event: CGEvent, version: Int, releaseAfter: CGEvent? = nil) -> Bool {
+  func post(_ event: CGEvent, version: Int, releaseAfter: CGEvent? = nil,
+    triggeredAt: TimeInterval? = nil, cueDeadline: TimeInterval? = nil) -> Bool {
     submit(version) {
       // Even a future action implementation cannot send a global event
       // from a background session.
       guard confined == nil else { return false }
+      if let triggeredAt {
+        let now = HostTime.now
+        guard let cueDeadline, now < cueDeadline, (0...0.2).contains(now - triggeredAt) else {
+          return false
+        }
+      }
       event.setIntegerValueField(.eventSourceUserData, value: Self.signature)
       releaseAfter?.setIntegerValueField(.eventSourceUserData, value: Self.signature)
       if let releaseAfter { release = releaseAfter }

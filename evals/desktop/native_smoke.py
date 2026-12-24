@@ -25,7 +25,7 @@ def idle():
 def run(root, app, seed, answer, text=None, arm="adaptive"):
     helper = root / "JeevesControl.app/Contents/MacOS/JeevesControl"
     proof = root / "proof.json"
-    voice = arm in ("cold", "warm", "quick")
+    voice = arm in ("cold", "warm", "quick", "field")
     if voice:
         render_weekday(root)
     idle()
@@ -48,13 +48,16 @@ def run(root, app, seed, answer, text=None, arm="adaptive"):
             return obj
 
         def see(seq):
-            send("observe", id=seq, version=version)
+            opts = dict(field_instruction=instruction["text"]) if arm == "field" and seq == 1 else {}
+            send("observe", id=seq, version=version, data=opts)
             item = receive("result")
             assert len(item.get("images", [])) in ((1, 2) if voice else (1,)), item.get("reason")
             return item
 
         send("open", protocol=1, model="gpt-6.1-terra", destination="本机测试")
-        assert receive("ready")["control"] == bool(text or app == "form")
+        grant = receive("ready")
+        assert grant["control"] == bool(text or app == "form")
+        assert (grant.get("field_model") == "qwen3.5-0.8b") == (arm == "field")
         if voice:
             assert receive("pause")["reset"] is False
         instruction = receive("input")
@@ -83,10 +86,15 @@ def run(root, app, seed, answer, text=None, arm="adaptive"):
             assert receipt["status"] == "applied" and len(receipt["steps"]) == 6, receipt
             see(3)
         elif text:
+            if arm == "field":
+                actual = view.get("field_edit", {})
+                assert actual.get("field") == "星期" and actual.get("value") == text, actual
+                text = actual["value"]
             send("act", id=2, version=version, data=dict(view=view["view"], op="type", text=text))
             receipt = receive("result")
             assert receipt["status"] == "applied", receipt
             changed = see(3)
+            assert "field_edit" not in changed
             if arm == "background":
                 if app == "textedit":
                     controls = changed["info"]["window_controls"]
@@ -122,21 +130,23 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path, nargs="?",
                         default=Path(__file__).resolve().parents[2] / "target/desktop-fixture")
     parser.add_argument("--app", choices=["textedit", "preview", "calendar"])
-    parser.add_argument("--arm", choices=["fixed", "adaptive", "background", "response"], default="adaptive")
+    parser.add_argument("--arm", choices=["fixed", "adaptive", "background", "response", "field"], default="adaptive")
     ns = parser.parse_args()
     try:
-        if ns.arm == "response":
+        if ns.arm == "field":
+            run(ns.root, "calendar", 5018, "完成", "周五", "field")
+        elif ns.arm == "response":
             run(ns.root, "calendar", 5018, "完成", "周五", "warm")
             run(ns.root, "form", 6148, "6148", arm="form")
         elif ns.app in (None, "preview"):
             # 5820 -> codes rotated by 582 % 3, middle = 1000 + 7891.
             run(ns.root, "preview", 5820, "8891", arm=ns.arm)
-        if ns.arm != "response" and ns.app in (None, "textedit"):
+        if ns.arm not in ("response", "field") and ns.app in (None, "textedit"):
             run(ns.root, "textedit", 4734, "4734", "编号 4734 已核对", ns.arm)
             if ns.arm == "background":
                 run(ns.root, "textedit", 8655, "8655", "蓝组 8655 14:30", ns.arm)
                 run(ns.root, "textedit", 2336, "2336", "A-2336-west", ns.arm)
-        if ns.arm != "response" and ns.app in (None, "calendar"):
+        if ns.arm not in ("response", "field") and ns.app in (None, "calendar"):
             run(ns.root, "calendar", 3908, "3908", "周五 15:30", ns.arm)
     finally:
         (ns.root / "case.txt").write_text("normal")

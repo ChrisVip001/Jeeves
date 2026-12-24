@@ -10,7 +10,16 @@ private extension Frame {
 struct WindowChanges {
   private var samples: [Frame] = []
   private var through: TimeInterval = 0
-  var changed: Bool { samples.count > 1 }
+  private var seen: TimeInterval?
+  var changed: Bool {
+    guard let seen else { return samples.count > 1 }
+    return samples.last.map { $0.sampleTime > seen } ?? false
+  }
+
+  mutating func observed(_ frame: Frame, at now: TimeInterval) {
+    append(frame, at: now)
+    seen = frame.sampleTime
+  }
 
   mutating func append(_ frame: Frame, at clock: TimeInterval? = nil) {
     // A static stream can keep returning the same display timestamp. Age
@@ -102,8 +111,9 @@ final class WindowMotion {
     guard let scope else { return nil }
     let clip = WindowClip(scope: scope, now: scene.time,
       changes: history.earlier(than: frame, now: scene.time), still: thumbnail)
-    history = WindowChanges()
-    history.append(frame, at: scene.time)
+    // Keep the earlier onset even if a correction spans two model turns.
+    // The host deduplicates by sample timestamp within the same scope.
+    history.observed(frame, at: scene.time)
     if sampler == nil {
       let bounds = frame.rect
       sampler = Task { @MainActor [weak host, weak self] in

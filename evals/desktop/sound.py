@@ -25,7 +25,7 @@ MIX = """
       original.call(this, meter);
       return value;
     }
-    meter = this.context.createScriptProcessor(4096, 1, 1);
+    meter = this.context.createScriptProcessor(1024, 1, 1);
     meters.set(dest, meter);
     original.call(this, meter);
     original.call(meter, dest);
@@ -39,7 +39,13 @@ MIX = """
       }
       const data = btoa(String.fromCharCode(...new Uint8Array(
         samples.buffer, samples.byteOffset, samples.byteLength)));
-      window.playbackBlock({data, rate, rms: Math.sqrt(power / samples.length),
+      // The input ends one buffer before the processor's output. Convert
+      // that audio sample to the same performance clock used for the tab.
+      const stamp = meter.context.getOutputTimestamp();
+      const end = event.playbackTime - samples.length / rate;
+      const playedAt = stamp.performanceTime > 0 ?
+        stamp.performanceTime + 1000 * (end - stamp.contextTime) : performance.now();
+      window.playbackBlock({data, rate, playedAt, rms: Math.sqrt(power / samples.length),
         crossingHz: Math.round(changes * rate / samples.length)});
     };
     return value;

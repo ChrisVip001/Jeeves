@@ -8,6 +8,7 @@ pub(super) struct Bridge {
     pub version: u64,
     pub view: String,
     pub partial: bool,
+    pub local_field: bool,
     pub review: bool,
     #[cfg(test)]
     pub fixed_effort: bool,
@@ -27,6 +28,7 @@ impl Bridge {
             version: 0,
             view: String::new(),
             partial: false,
+            local_field: false,
             review: false,
             #[cfg(test)]
             fixed_effort: false,

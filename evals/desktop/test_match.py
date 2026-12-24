@@ -62,7 +62,8 @@ class Browser(unittest.IsolatedAsyncioTestCase):
             await page.wait_for_timeout(900)
             self.assertEqual(await page.evaluate("window.created"), 1)
             self.assertTrue(any(x > 0.04 for x in blocks))
-            self.assertLess(len(blocks), 32)
+            # 1024 samples per block at 48 kHz, one stream for all sources.
+            self.assertLess(len(blocks), 60)
             await b.close()
 
     async def test_empty_start_does_not_replay_a_decision_or_an_effect(self):
