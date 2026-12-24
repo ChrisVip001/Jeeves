@@ -52,18 +52,33 @@ impl PendingPermissions {
             "Allow once"
         };
         let commands = decision["commands"].clone();
+        let mut options =
+            vec![json!({"optionId": "approve", "name": approve_label, "kind": "allow_once"})];
+        if kind == "approval"
+            && decision["session_allow"].as_bool() == Some(true)
+            && decision["origin"].as_str() != Some("confirm_all")
+        {
+            options.push(json!({
+                "optionId": "approve_session",
+                "name": "Allow this category for this session",
+                "kind": "allow_always"
+            }));
+        }
+        options.push(json!({"optionId": "decline", "name": "Decline", "kind": "reject_once"}));
         let params = json!({
             "sessionId": session_id,
             "toolCall": {
                 "toolCallId": format!("decision-{}", decision["id"].as_str().unwrap_or("pending")),
                 "title": decision["prompt"].as_str().unwrap_or("Approve command"),
                 "kind": "execute",
-                "rawInput": {"commands": commands, "commands_preview": commands},
+                "rawInput": {
+                    "commands": commands,
+                    "commands_preview": commands,
+                    "category": decision["category"],
+                    "target": decision["target"],
+                },
             },
-            "options": [
-                {"optionId": "approve", "name": approve_label, "kind": "allow_once"},
-                {"optionId": "decline", "name": "Decline", "kind": "reject_once"}
-            ]
+            "options": options
         });
         send_message(
             out,
@@ -696,7 +711,7 @@ pub async fn serve(host: GeneralHost) -> Result<i32, String> {
                         if kind != "approval" && kind != "review" {
                             send_message(&out,json!({"jsonrpc":"2.0","method":"session/update","params":{
                                 "sessionId":sid.clone(),"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text",
-                                "text":format!("Waiting for a decision in Jeeves · {}\n{}",sid,decision)}}}})).await;
+                                "text":format!("Waiting for a decision in Jeeves · {}\n{}",sid,crate::decision_summary(&decision))}}}})).await;
                             break;
                         }
                         let Some(response) = pending.ask(&out, &sid, &decision).await else {
@@ -707,14 +722,16 @@ pub async fn serve(host: GeneralHost) -> Result<i32, String> {
                             .or_else(|| response["result"]["optionId"].as_str())
                             .unwrap_or("decline");
                         let request_id = decision["id"].as_str().unwrap_or("").to_owned();
-                        if option == "approve" {
+                        let action = match (option, kind) {
+                            ("approve", "review") => Some(DecisionAction::Accept),
+                            ("approve", _) => Some(DecisionAction::Approve),
+                            ("approve_session", "approval") => Some(DecisionAction::ApproveSession),
+                            _ => None,
+                        };
+                        if let Some(action) = action {
                             let reply = DecisionReply {
                                 id: request_id,
-                                action: if kind == "review" {
-                                    DecisionAction::Accept
-                                } else {
-                                    DecisionAction::Approve
-                                },
+                                action,
                                 text: String::new(),
                             };
                             result = run_phase(&host, &out, &sid, Phase::Decision(reply)).await;

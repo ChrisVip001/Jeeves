@@ -3,7 +3,9 @@
 use super::*;
 use jeeves_kernel::{Call, Observation};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -38,19 +40,74 @@ pub(super) fn question(args: &Value) -> Option<Question> {
     .then_some(q)
 }
 
-// Risk prompts are a convenience, not a shell sandbox. Scripts can conceal
-// arbitrary effects. Confirm-all does not attempt to interpret shell syntax.
-fn sensitive(command: &str) -> bool {
-    super::guard::sensitive(command)
+/// The host's thin default policy: ordinary, reversible local work runs
+/// automatically; only a small closed set of critical actions pauses once.
+#[derive(Clone, Debug)]
+pub(super) struct Ask {
+    pub origin: &'static str,
+    pub kind: Option<super::guard::CriticalKind>,
+    pub target: String,
+    pub prompt: String,
+    pub session_allow: bool,
+    pub memo: Option<String>,
 }
 
-pub(super) fn needs_decision(calls: &[Call], all: bool) -> bool {
-    all || calls.iter().any(|call| {
-        let a = &call.arguments;
-        a.get("decision").is_some()
-            || a["confirm"] == true
-            || a["command"].as_str().is_some_and(sensitive)
-    })
+fn approval_prompt(kind: super::guard::CriticalKind, target: &str) -> String {
+    use super::guard::CriticalKind;
+    match kind {
+        CriticalKind::ExternalIrreversible => format!("Allow this external action: {target}"),
+        CriticalKind::OutsideBoundary => {
+            format!("Allow an action outside the workspace: {target}")
+        }
+        CriticalKind::SecretEgress => {
+            format!("Allow a network action that may send secrets: {target}")
+        }
+        CriticalKind::OpaqueDynamic => {
+            format!("Allow a dynamic script that cannot be classified: {target}")
+        }
+    }
+}
+
+pub(super) fn approval_ask(
+    calls: &[Call],
+    confirm_all: bool,
+    cwd: &Path,
+    approved: &BTreeSet<String>,
+) -> Option<Ask> {
+    if confirm_all {
+        return Some(Ask {
+            origin: "confirm_all",
+            kind: None,
+            target: String::new(),
+            prompt: "Allow this command group? Every-group confirmation is on.".to_owned(),
+            session_allow: false,
+            memo: None,
+        });
+    }
+    for call in calls {
+        let Some(command) = call.arguments["command"].as_str() else {
+            continue;
+        };
+        let Some(risk) = super::guard::assess(command, cwd) else {
+            continue;
+        };
+        let key = risk
+            .memo
+            .as_ref()
+            .map(|memo| format!("{}:{memo}", risk.kind.as_str()));
+        if key.as_ref().is_some_and(|key| approved.contains(key)) {
+            continue;
+        }
+        return Some(Ask {
+            origin: "critical",
+            kind: Some(risk.kind),
+            prompt: approval_prompt(risk.kind, &risk.target),
+            target: risk.target,
+            session_allow: risk.memo.is_some(),
+            memo: risk.memo,
+        });
+    }
+    None
 }
 
 pub(super) fn blocked_command(
@@ -81,12 +138,26 @@ pub struct Decision {
     pub revision: Option<String>,
     nonce: u64,
     binding: String,
+    /// "critical", "confirm_all" or "conversation" (clarify/review).
+    #[serde(default)]
+    pub origin: String,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub target: Option<String>,
+    /// Whether this approval may be remembered for the same category/target
+    /// for the rest of this session.
+    #[serde(default)]
+    pub session_allow: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    memo: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     Approve,
+    ApproveSession,
     Answer,
     Accept,
     Revise,
@@ -109,6 +180,7 @@ impl DecisionReply {
     pub(super) fn display(&self) -> String {
         let verb = match self.action {
             Action::Approve => "Approved once",
+            Action::ApproveSession => "Approved for this session",
             Action::Answer => "Answer",
             Action::Accept => "Accepted",
             Action::Revise => "Changes requested",
@@ -119,6 +191,19 @@ impl DecisionReply {
         } else {
             format!("{verb} · {}", self.text.trim())
         }
+    }
+}
+
+impl Decision {
+    /// Key remembered for the same critical category once the user chooses
+    /// to allow it for this session. Dynamic scripts never qualify.
+    pub(super) fn session_key(&self) -> Option<String> {
+        if !self.session_allow {
+            return None;
+        }
+        let category = self.category.as_deref()?;
+        let memo = self.memo.as_deref()?;
+        Some(format!("{category}:{memo}"))
     }
 }
 
@@ -149,23 +234,83 @@ impl StoredSession {
         ])))
     }
 
+    /// Stable binding for in-memory same-category session approvals. It
+    /// excludes the held calls and revision so repeated critical actions in
+    /// one session share it, while cwd, shell, config or hooks changes reset it.
+    pub(super) fn approval_scope(&self, hooks: &hooks::Hooks) -> Result<String, String> {
+        let m = &self.meta;
+        let dir = std::fs::metadata(&m.cwd).map_err(|e| e.to_string())?;
+        Ok(digest(json!([
+            "approval",
+            m.id,
+            m.cwd,
+            dir.dev(),
+            dir.ino(),
+            m.shell,
+            self.config,
+            hooks
+        ])))
+    }
+
     pub(super) fn request_decision(&mut self, hooks: &hooks::Hooks) -> Result<(), String> {
         let calls = self.held()?;
         let question = question(&calls[0].arguments);
-        let commands = if question.is_none() {
+        let commands: Vec<Value> = if question.is_none() {
             calls.iter().map(|c| c.arguments.clone()).collect()
         } else {
             Vec::new()
         };
-        let Question {
-            kind,
-            prompt,
-            options,
-        } = question.unwrap_or(Question {
-            kind: Kind::Approval,
-            prompt: "Allow this command group once?".into(),
-            options: vec![],
-        });
+        let (kind, prompt, options, origin, category, target, session_allow, memo) = match question
+        {
+            Some(Question {
+                kind,
+                prompt,
+                options,
+            }) => (
+                kind,
+                prompt,
+                options,
+                "conversation".to_owned(),
+                None,
+                None,
+                false,
+                None,
+            ),
+            None => {
+                let ask = approval_ask(
+                    calls,
+                    self.confirm_all,
+                    Path::new(&self.meta.cwd),
+                    &BTreeSet::new(),
+                )
+                .unwrap_or_else(|| Ask {
+                    origin: "confirm_all",
+                    kind: None,
+                    target: String::new(),
+                    prompt: "Allow this command group once?".to_owned(),
+                    session_allow: false,
+                    memo: None,
+                });
+                let Ask {
+                    origin,
+                    kind,
+                    target,
+                    prompt,
+                    session_allow,
+                    memo,
+                } = ask;
+                (
+                    Kind::Approval,
+                    prompt,
+                    Vec::new(),
+                    origin.to_owned(),
+                    kind.map(|kind| kind.as_str().to_owned()),
+                    (!target.is_empty()).then_some(target),
+                    session_allow,
+                    memo,
+                )
+            }
+        };
         let binding = self.binding(hooks)?;
         let created_at = now_ms();
         let revision = self.last_after.clone();
@@ -184,6 +329,11 @@ impl StoredSession {
             revision,
             nonce,
             binding,
+            origin,
+            category,
+            target,
+            session_allow,
+            memo,
         });
         Ok(())
     }
@@ -200,9 +350,10 @@ impl StoredSession {
             || !match reply.action {
                 Action::Decline => true,
                 Action::Approve => d.kind == Kind::Approval && !has_text,
+                Action::ApproveSession => d.kind == Kind::Approval && !has_text && d.session_allow,
                 Action::Answer => d.kind == Kind::Clarify && has_text,
                 Action::Accept => d.kind == Kind::Review && !has_text,
-                Action::Revise => d.kind != Kind::Clarify && has_text,
+                Action::Revise => d.kind != Kind::Clarify,
             }
         {
             return Err("Invalid response for this decision.".into());
@@ -401,39 +552,128 @@ mod tests {
         }
         let a = json!({"decision":{"kind":"clarify","prompt":"Pick","options":["A","B"]}});
         assert!(question(&a).is_some());
-        assert!(needs_decision(&[call(a)], false));
+        let call = [call(a)];
+        assert!(question(&call[0].arguments).is_some());
+        assert!(approval_ask(&call, false, Path::new("/tmp"), &BTreeSet::new()).is_none());
     }
 
     #[test]
-    fn risk_is_checked_across_the_group_even_if_confirm_is_false() {
-        for cmd in [
-            "echo go && /bin/rm -f file",
+    fn critical_actions_pause_while_local_work_and_confirm_flags_run() {
+        let cwd = Path::new("/tmp");
+        let make = |command: &str| [call(json!({"command": command, "confirm": false}))];
+        for command in [
             "git -C x push origin main",
             "sudo id",
             "npm run deploy",
-            "find . -delete",
             "curl -X POST https://example.invalid",
-            "python -c 'import os; os.remove(1)'",
-            "jeeves mcp call x y '{}'",
+            "rm -rf /etc/nginx",
         ] {
-            assert!(
-                needs_decision(
-                    &[
-                        call(json!({"command":"pwd"})),
-                        call(json!({"command":cmd,"confirm":false}))
-                    ],
-                    false
-                ),
-                "{cmd}"
-            );
+            let ask = approval_ask(&make(command), false, cwd, &BTreeSet::new())
+                .unwrap_or_else(|| panic!("expected ask for {command}"));
+            assert_eq!(ask.origin, "critical", "{command}");
+            assert!(ask.session_allow, "{command}");
         }
-        let batch = [call(json!({"command":"git status --short"}))];
-        assert!(!needs_decision(&batch, false));
-        assert!(needs_decision(&batch, true));
-        assert!(needs_decision(
-            &[call(json!({"command":"pwd","confirm":true}))],
-            false
-        ));
+        let batch = [
+            call(json!({"command":"git status --short"})),
+            call(json!({"command":"rm -rf build"})),
+            call(json!({"command":"echo go && /bin/rm -f file"})),
+            call(json!({"command":"pwd","confirm":true})),
+            call(json!({"command":"jeeves mcp tools sample"})),
+        ];
+        assert!(approval_ask(&batch, false, cwd, &BTreeSet::new()).is_none());
+        let strict = approval_ask(&batch, true, cwd, &BTreeSet::new()).unwrap();
+        assert_eq!(strict.origin, "confirm_all");
+        assert!(!strict.session_allow);
+
+        // A repeated critical category is skipped only inside the same session
+        // scope; dynamic scripts never receive a reusable memo.
+        let push =
+            approval_ask(&make("git push origin main"), false, cwd, &BTreeSet::new()).unwrap();
+        let memo = push.memo.clone().expect("push memo");
+        let approved = BTreeSet::from([format!("external_irreversible:{memo}")]);
+        assert!(approval_ask(&make("git push origin main"), false, cwd, &approved).is_none());
+        assert!(approval_ask(&make("git push origin dev"), false, cwd, &approved).is_none());
+        assert!(approval_ask(&make("git push upstream main"), false, cwd, &approved).is_some());
+        assert!(approval_ask(&make("npm publish"), false, cwd, &approved).is_some());
+        let dynamic =
+            approval_ask(&make("bash -c \"$CMD\""), false, cwd, &BTreeSet::new()).unwrap();
+        assert!(!dynamic.session_allow);
+        assert!(dynamic.memo.is_none());
+    }
+
+    #[test]
+    fn approve_session_is_only_valid_for_a_reusable_critical_approval() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = StoredSession::default();
+        s.meta.id = "session".into();
+        s.meta.cwd = dir.path().display().to_string();
+        s.state = Some(
+            serde_json::from_value(json!({
+                "history":[],"usage":[],"phase":{"Waiting":Reply{
+                    state:Value::Null,text:String::new(),usage:Default::default(),
+                    calls:vec![call(json!({"command":"git push origin main"}))]
+                }}
+            }))
+            .unwrap(),
+        );
+        let hooks = hooks::Hooks::default();
+        s.request_decision(&hooks).unwrap();
+        let d = s.decision.as_ref().unwrap();
+        assert_eq!(d.kind, Kind::Approval);
+        assert_eq!(d.origin, "critical");
+        assert_eq!(d.category.as_deref(), Some("external_irreversible"));
+        assert_eq!(d.target.as_deref(), Some("git push origin"));
+        assert!(d.session_allow);
+        assert!(d.prompt.contains("git push origin"));
+        let reply = DecisionReply {
+            id: d.id.clone(),
+            action: Action::ApproveSession,
+            text: String::new(),
+        };
+        assert!(s.check_decision(&reply).is_ok());
+        assert!(
+            s.check_decision(&DecisionReply {
+                action: Action::Approve,
+                ..reply.clone()
+            })
+            .is_ok()
+        );
+        assert!(
+            s.check_decision(&DecisionReply {
+                action: Action::Revise,
+                ..reply.clone()
+            })
+            .is_ok()
+        );
+        assert!(
+            s.check_decision(&DecisionReply {
+                action: Action::ApproveSession,
+                text: "note".into(),
+                ..reply
+            })
+            .is_err()
+        );
+
+        s.state = Some(
+            serde_json::from_value(json!({
+                "history":[],"usage":[],"phase":{"Waiting":Reply{
+                    state:Value::Null,text:String::new(),usage:Default::default(),
+                    calls:vec![call(json!({"command":"bash -c \"$CMD\""}))]
+                }}
+            }))
+            .unwrap(),
+        );
+        s.decision = None;
+        s.meta.decision_id = None;
+        s.request_decision(&hooks).unwrap();
+        let d = s.decision.as_ref().unwrap();
+        assert!(!d.session_allow);
+        let reply = DecisionReply {
+            id: d.id.clone(),
+            action: Action::ApproveSession,
+            text: String::new(),
+        };
+        assert!(s.check_decision(&reply).is_err());
     }
 
     #[test]

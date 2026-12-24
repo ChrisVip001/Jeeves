@@ -1779,8 +1779,10 @@ function showEvent(ev) {
         const d = view.state?.decision, tr = decisionLanguage;
         const subject = ev.decision.subject ?? (d?.id === ev.decision.id
           ? d.commands.map(c => c.command).join("\n") || d.prompt : "");
-        const label = {approve:tr("Approved once", "已允许一次"), decline:tr("Declined", "已拒绝"),
-          answer:tr("Answer", "回答"), accept:tr("Accepted", "已接受方案"), revise:tr("Changes requested", "已退回修改")};
+        const label = {approve:tr("Approved once", "已允许一次"),
+          approve_session:tr("Approved for this session", "已允许本会话同类"),
+          decline:tr("Declined", "已拒绝"), answer:tr("Answer", "回答"),
+          accept:tr("Accepted", "已接受方案"), revise:tr("Changes requested", "已退回修改")};
         const note = el("details", "you decision-note raw");
         note.dataset.at = view.clock;
         if (Number.isSafeInteger(ev.n)) note.dataset.n = ev.n;
@@ -2836,15 +2838,43 @@ function drawDecision(state) {
   if (panel.dataset.request === request.id) return;
   panel.dataset.request = request.id;
   const tr = decisionLanguage, sid = state.id, approval = request.kind === "approval", ask = request.kind === "clarify";
-  const title = approval ? tr("Allow this group once?", "允许执行这组命令一次吗？")
-    : ask ? tr("Your input is needed", "请补充信息") : tr("Review the proposal", "请审阅方案");
+  const category = request.category || "", confirmAll = approval && request.origin === "confirm_all";
+  const title = ask ? tr("Your input is needed", "请补充信息")
+    : !approval ? tr("Review the proposal", "请审阅方案")
+    : confirmAll ? tr("Confirm this command group", "确认执行这组命令")
+    : ({
+      external_irreversible: tr("Confirm an external action", "确认对外动作"),
+      outside_boundary: tr("Confirm an action outside the workspace", "确认工作区外的操作"),
+      secret_egress: tr("Confirm a possible secret upload", "确认可能外发密钥的操作"),
+      opaque_dynamic: tr("Confirm an opaque script", "确认无法预判的脚本"),
+    }[category] || tr("Confirm this command group", "确认执行这组命令"));
   panel.replaceChildren(el("strong", "", title));
   if (approval) {
+    const why = confirmAll
+      ? tr("Every-group confirmation is on for this session.", "你为本次会话开启了每组命令都需确认。")
+      : ({
+        external_irreversible: tr("This can publish, push or change state outside this computer; snapshots cannot undo it.",
+          "该操作会对外发布、推送或改变外部状态，快照无法撤销。"),
+        outside_boundary: tr("This can change files or settings outside the selected workspace.",
+          "该操作可能改动所选工作区外的文件或系统设置。"),
+        secret_egress: tr("This may send credentials or private files over the network.",
+          "该操作可能通过网络外发密钥或隐私文件。"),
+        opaque_dynamic: tr("This dynamic script cannot be classified before it runs; it can do anything.",
+          "该动态脚本在运行前无法归类，可能执行任何操作。"),
+      }[category] || "");
+    if (why) panel.append(el("div", "decision-reason", why));
+    if (request.target) {
+      const target = el("div", "decision-target");
+      target.append(el("span", "", tr("Detected: ", "检测到：")), el("code", "raw", request.target));
+      panel.append(target);
+    }
     const mode = state.shell === "isolated" ? tr("Isolated", "隔离")
       : state.shell === "container" ? tr("Container", "容器") : tr("Native", "原生");
     panel.append(el("div", "decision-scope raw", mode + " · " + state.cwd));
     for (const [i, call] of request.commands.entries()) {
-      panel.append(el("small", "", (i + 1) + " / " + request.commands.length + " · " + (call.timeout_s ?? 120) + "s"),
+      const meta = (i + 1) + " / " + request.commands.length + " · " + (call.timeout_s ?? 60) + "s"
+        + (call.background ? tr(" · background", " · 后台") : "");
+      panel.append(el("small", "", meta),
         el("pre", "raw", call.command.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,
           c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"))));
     }
@@ -2853,7 +2883,8 @@ function drawDecision(state) {
   answer.rows = 2;
   answer.maxLength = 16384;
   answer.placeholder = ask ? tr("Enter your answer", request.options.length ? "输入回答或选择一项" : "输入回答")
-    : tr("Describe changes to request a revision", "如需修改，请写下要求");
+    : approval ? tr("Optional note: reason or changes requested", "可选说明：拒绝原因或修改要求")
+    : tr("Optional note or changes to request", "可选修改要求");
   answer.setAttribute("aria-label", answer.placeholder);
   const submit = async (action, text = "") => {
     if (view.session !== sid || view.state?.decision?.id !== request.id || panel.getAttribute("aria-busy") === "true") return;
@@ -2882,18 +2913,23 @@ function drawDecision(state) {
     answer.value = option;
     answer.focus();
   }, "btn raw"));
-  const primary = button("", () => {
-    const text = answer.value.trim();
-    if (ask && !text) { answer.focus(); return; }
-    return submit(ask ? "answer" : text ? "revise" : approval ? "approve" : "accept", text);
+  const note = () => answer.value.trim();
+  const primary = button(ask ? tr("Submit answer", "提交回答") : approval ? tr("Allow once", "仅允许一次") : tr("Accept", "接受方案"), () => {
+    if (ask) {
+      if (!note()) { answer.focus(); return; }
+      return submit("answer", note());
+    }
+    return submit(approval ? "approve" : "accept", "");
   }, "btn ink");
-  const label = () => {
-    primary.textContent = ask ? tr("Submit answer", "提交回答") : answer.value.trim() ? tr("Request changes", "退回修改")
-      : approval ? tr("Allow once", "仅允许一次") : tr("Accept", "接受方案");
-  };
-  label();
-  answer.addEventListener("input", label);
-  actions.append(button(tr("Decline and stop", "拒绝并停止"), () => submit("decline", answer.value.trim())), primary);
+  actions.append(button(tr("Decline and stop", "拒绝并停止"), () => submit("decline", note())));
+  if (approval && !confirmAll && request.session_allow) {
+    actions.append(button(tr("Allow same category this session", "本会话内同类不再询问"),
+      () => submit("approve_session", "")));
+  }
+  if (!ask) {
+    actions.append(button(tr("Request changes", "要求修改"), () => submit("revise", note())));
+  }
+  actions.append(primary);
   panel.append(options, answer, actions);
 }
 
@@ -6133,7 +6169,7 @@ async function openSettings(tab = null, adding = null) {
         communicationSetting("confirm_all", {
           title: "Confirm every command group", default: false,
           saved: "Approval preference saved", apply: "Apply command approval to",
-          detail: "When off, Jeeves asks about recognized risky commands. Scripts can hide other effects. This is not a sandbox.",
+          detail: "When off, Jeeves runs ordinary local work and pauses only critical actions: external or irreversible changes, actions outside the workspace, possible secret uploads and dynamic scripts. This is not a sandbox.",
           restart: "Restart the local service to configure command approval.",
         });
         communicationSetting("progress_updates", {

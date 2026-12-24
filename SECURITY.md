@@ -27,7 +27,7 @@ The table describes the default native mode. Trust governs automatic loading of 
 
 Commitments and preferences live in the local account file; protect it separately. Handoff verification exercises simulated devices only.
 
-The [approval policy](jeeves/src/workbench/decision.rs) examines model command text. Ordinary data can match a rule. Scripts, aliases and interpreters can hide effects. Approval provides no isolation. One approval covers all commands shown together and their child processes. The snapshot only covers tracked local content. External services, Git refs and excluded files can change independently. Manual terminals, hooks and background follow-ups have separate authority. Native processes run as your user. Keep service tokens and session files away from untrusted processes.
+The [critical-action policy](jeeves/src/workbench/decision.rs) examines model command text. Ordinary data can match a rule. Scripts, aliases and interpreters can hide effects. Approval provides no isolation. One approval covers all commands shown together and their child processes. A same-category session approval is held in host memory, binds to the category and target, and is forgotten on restart, fork or workspace, shell, configuration or hook changes; it is never offered for dynamic scripts or every-group mode. The snapshot only covers tracked local content. External services, Git refs and excluded files can change independently. Manual terminals, hooks and background follow-ups have separate authority. Native processes run as your user. Keep service tokens and session files away from untrusted processes.
 
 ## Isolated shell on macOS
 

@@ -23,7 +23,7 @@ Ask Jeeves to “Fix the export bug, run the failing test and show what changed.
 3. Review changes in the Web or desktop workbench, or use Git in the same folder. With Git snapshots available, you can rewind the conversation, files or both. Check for edits made after the turn before restoring.
 4. Resume a saved session with the same local data directory. If Jeeves flags an interrupted command, inspect the recorded command and current files first. Repeating an edit can apply it twice.
 
-**Native mode runs commands with your OS permissions. Recognized risks prompt for approval.** The working directory sets the starting location. macOS also supports a restricted shell for new sessions. For untrusted input, isolate the whole process. See [local execution](local-execution.md) for setup, trust, snapshots and verification.
+**Native mode runs commands with your OS permissions. Ordinary workspace work runs directly; critical external or out-of-boundary actions pause for approval.** The working directory sets the starting location. macOS also supports a restricted shell for new sessions. For untrusted input, isolate the whole process. See [local execution](local-execution.md) for setup, trust, snapshots and verification.
 
 Try the [CLI and Web integration test](../clients/cli/tests/workbench.rs). A local model fixture asks Jeeves to create `made.txt`. The test checks its contents, resumes a conversation, and exercises the authenticated Web API over loopback.
 

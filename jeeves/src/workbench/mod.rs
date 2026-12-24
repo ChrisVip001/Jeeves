@@ -62,7 +62,7 @@ use session::SessionSlot;
 pub use session_meta::{SessionMeta, SessionStore, ShellMode, WorktreeMeta};
 pub use shell::shell_environment;
 use snapshot::{Snapshots, Writer};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -316,6 +316,16 @@ struct HostInner {
     sessions: AsyncMutex<HashMap<String, Arc<AsyncMutex<SessionSlot>>>>,
     busy: Mutex<HashMap<String, Arc<Interrupt>>>,
     active_turns: Mutex<HashMap<String, String>>,
+    approvals: Mutex<HashMap<String, SessionApprovals>>,
+}
+
+/// In-memory, session-scoped allowance for repeated critical actions of the
+/// same category. Keyed to a stable scope so config, hooks, cwd, shell or
+/// restart changes forget it; forks get a new session id and never inherit it.
+#[derive(Clone, Default)]
+pub(super) struct SessionApprovals {
+    scope: String,
+    keys: BTreeSet<String>,
 }
 
 #[derive(Clone)]
@@ -355,6 +365,7 @@ impl GeneralHost {
                 sessions: AsyncMutex::new(HashMap::new()),
                 busy: Mutex::new(HashMap::new()),
                 active_turns: Mutex::new(HashMap::new()),
+                approvals: Mutex::new(HashMap::new()),
             }),
         })
     }

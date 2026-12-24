@@ -607,24 +607,9 @@ for line in sys.stdin:
             project,
             ["-p", "Use the configured eval-mcp server tools to calculate 19+23, recover from any tool error, and reply with MCP_ANSWER=<result>.", "--json"],
         )
-        # Only the exact three local fixture commands are authorized. A changed
-        # command, unexpected shell argument or different session stops the test.
+        # Under the thin default policy the local MCP tool discovery and call
+        # commands are ordinary local work: they run without an approval pause.
         res = self.result_event(run["stdout"]) or {}
-        session = res.get("sessionId")
-        approvals = 0
-        for expected in (
-            "jeeves mcp tools eval-mcp",
-            """jeeves mcp call eval-mcp calc '{"a":"bad","b":23}'""",
-            """jeeves mcp call eval-mcp calc '{"a":19,"b":23}'""",
-        ):
-            decision = res.get("decision") or {}
-            if (run["exit"] != 2 or res.get("sessionId") != session
-                    or decision.get("kind") != "approval"
-                    or decision.get("commands") != [{"command": expected}]):
-                break
-            run = self.run_cli(home, project, ["decide", session, decision["id"], "approve"])
-            approvals += 1
-            res = json.loads(run["stdout"] or "{}")
         requests = self.provider.snapshot()
         records = []
         if audit.is_file():
@@ -637,7 +622,7 @@ for line in sys.stdin:
         methods = [item.get("method") for item in records]
         last_outputs = tool_outputs(requests[-1]) if requests else []
         checks = {
-            "only_approved_fixture_commands": approvals == 3,
+            "local_fixture_runs_without_approval": run["exit"] == 0 and res.get("status") == "completed" and res.get("decision") is None,
             "mcp_add_ok": add["exit"] == 0 and "Added MCP server eval-mcp" in add["stdout"],
             "mcp_list_shows_server": listed["exit"] == 0 and "eval-mcp" in listed["stdout"],
             "instructions_include_mcp_server": bool(requests) and "eval-mcp" in requests[0].get("instructions", ""),

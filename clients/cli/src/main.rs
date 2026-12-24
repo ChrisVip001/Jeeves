@@ -25,7 +25,7 @@ const USAGE: &str = "Usage: jeeves [OPTIONS] [FIRST_MESSAGE]
        jeeves job list|status ID|logs ID [--tail BYTES]|wait ID [--timeout_s N]|kill ID
        jeeves sessions [list|search QUERY|rm ID|export ID]
        jeeves decisions
-       jeeves decide SESSION REQUEST approve|answer|accept|revise|decline [TEXT]
+       jeeves decide SESSION REQUEST approve|approve_session|answer|accept|revise|decline [TEXT]
        jeeves follow [--json]    list follow-ups, or read one explicit JSON request from stdin
        jeeves task [--json|ID]   list tasks, edit from standard input, or show one task
        jeeves task issue-device TASK DEVICE | revoke-device DEVICE
@@ -1276,6 +1276,73 @@ async fn cmd_check(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
     }
 }
 
+/// Human-readable summary of a pending decision shared by the CLI, TUI and
+/// headless paths. The structured JSON stays available through `--json`.
+pub(crate) fn decision_summary(decision: &serde_json::Value) -> String {
+    let kind = decision["kind"].as_str().unwrap_or("approval");
+    let prompt = decision["prompt"]
+        .as_str()
+        .unwrap_or("Decision needed")
+        .trim();
+    let mut out = match kind {
+        "approval" => format!("Approval needed: {prompt}"),
+        "review" => format!("Review requested: {prompt}"),
+        "clarify" => format!("Question: {prompt}"),
+        _ => prompt.to_owned(),
+    };
+    if let Some(commands) = decision["commands"].as_array()
+        && !commands.is_empty()
+    {
+        out.push_str("\nCommands:");
+        for (index, call) in commands.iter().enumerate() {
+            let command = call["command"]
+                .as_str()
+                .unwrap_or("")
+                .chars()
+                .map(|ch| if ch.is_control() { ' ' } else { ch })
+                .collect::<String>();
+            let timeout = call["timeout_s"].as_u64().unwrap_or(60);
+            let background = if call["background"].as_bool() == Some(true) {
+                " · background"
+            } else {
+                ""
+            };
+            out.push_str(&format!(
+                "\n  {}. {} [{}s{}]",
+                index + 1,
+                command.trim(),
+                timeout,
+                background
+            ));
+        }
+    }
+    if let Some(options) = decision["options"].as_array()
+        && !options.is_empty()
+    {
+        let labels: Vec<&str> = options
+            .iter()
+            .filter_map(|option| option.as_str())
+            .collect();
+        out.push_str(&format!("\nOptions: {}", labels.join(" · ")));
+    }
+    match kind {
+        "approval" => {
+            let reusable = decision["session_allow"].as_bool() == Some(true)
+                && decision["origin"].as_str() != Some("confirm_all");
+            let actions = if reusable {
+                "approve | approve_session | revise [TEXT] | decline"
+            } else {
+                "approve | revise [TEXT] | decline"
+            };
+            out.push_str(&format!("\nActions: {actions}"));
+        }
+        "review" => out.push_str("\nActions: accept | revise [TEXT] | decline"),
+        "clarify" => out.push_str("\nActions: answer TEXT | decline"),
+        _ => {}
+    }
+    out
+}
+
 fn decision_reply(
     id: &str,
     action: &str,
@@ -1348,7 +1415,8 @@ async fn headless(
             };
             if waiting && !json {
                 eprintln!(
-                    "Waiting for your decision · session {session_id}\n{decision}\nUse jeeves decide SESSION REQUEST ACTION [TEXT]."
+                    "Waiting for your decision · session {session_id}\n{}\nUse jeeves decide SESSION REQUEST ACTION [TEXT].",
+                    decision_summary(&decision)
                 );
             }
             if json {
@@ -1448,7 +1516,21 @@ async fn run() -> Result<i32, String> {
     let host = GeneralHost::open(&home).map_err(|error| error.to_string())?;
     let first = args[0].as_str();
     if first == "decisions" {
-        println!("{}", serde_json::json!(host.pending_decisions().await?));
+        let decisions = host.pending_decisions().await?;
+        if args.iter().skip(1).any(|arg| arg == "--json") {
+            println!("{}", serde_json::json!(decisions));
+        } else if decisions.is_empty() {
+            println!("No pending decisions.");
+        } else {
+            for item in &decisions {
+                println!(
+                    "Session {} · {}\n{}\n",
+                    item["session"].as_str().unwrap_or(""),
+                    item["title"].as_str().unwrap_or(""),
+                    decision_summary(&item["decision"])
+                );
+            }
+        }
         return Ok(0);
     }
     if first == "decide" {

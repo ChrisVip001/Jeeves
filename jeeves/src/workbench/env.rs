@@ -1,6 +1,7 @@
 //! General exposes one bash action. The session selects its process boundary.
 use jeeves_kernel::{Action, Call, Dispatch, Environment, Observation};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -38,6 +39,7 @@ pub struct GeneralEnv {
     pub(super) awaiting_user: bool,
     deny_commands: Vec<String>,
     safety_home: PathBuf,
+    approved: BTreeSet<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -137,6 +139,7 @@ impl GeneralEnv {
             awaiting_user: false,
             deny_commands: Vec::new(),
             safety_home: PathBuf::new(),
+            approved: BTreeSet::new(),
         }
     }
 
@@ -166,6 +169,11 @@ impl GeneralEnv {
     pub(super) fn with_safety(mut self, home: PathBuf, deny: Vec<String>) -> Self {
         self.deny_commands = deny;
         self.safety_home = home;
+        self
+    }
+
+    pub(super) fn with_approved(mut self, approved: BTreeSet<String>) -> Self {
+        self.approved = approved;
         self
     }
 
@@ -430,7 +438,6 @@ impl Environment for GeneralEnv {
                 "type": "object",
                 "properties": {
                     "command": {"type":"string","minLength":1},
-                    "confirm": {"type":"boolean","description":"Request approval before running the command."},
                     "background": {"type":"boolean","description":"Start a managed background job for a long-running command and return immediately with a job id. Use the job command through bash to inspect logs, wait or stop it."},
                     "decision": {
                         "type":"object","description":"Instead of a command, use alone for a blocking question or review. Include the proposal in prompt. Options only for clarify.",
@@ -453,7 +460,7 @@ impl Environment for GeneralEnv {
 
     fn argument_error(&self) -> Option<&'static str> {
         Some(
-            "Not executed: expected command with optional timeout_s (1 to 86400), confirm and background, or decision alone.",
+            "Not executed: expected command with optional timeout_s (1 to 86400) and background, or decision alone.",
         )
     }
 
@@ -490,7 +497,13 @@ impl Environment for GeneralEnv {
                     .collect(),
             );
         }
-        if super::decision::needs_decision(calls, self.confirm_all) {
+        if calls.len() == 1 && super::decision::question(&calls[0].arguments).is_some() {
+            self.awaiting_user = true;
+            return Dispatch::Pending;
+        }
+        if super::decision::approval_ask(calls, self.confirm_all, &self.cwd, &self.approved)
+            .is_some()
+        {
             self.awaiting_user = true;
             return Dispatch::Pending;
         }

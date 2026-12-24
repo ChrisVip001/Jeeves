@@ -107,6 +107,29 @@
     "Local folder for this conversation": "此会话的本地目录", "DeepSeek and more": "DeepSeek 等更多服务",
     "Commands run locally with your permissions. Risk prompts do not isolate the shell.": "命令以你的本机权限运行。风险提示不能隔离 Shell。",
     "Confirm every command group": "每组命令都需确认",
+    "Confirm this command group": "确认执行这组命令",
+    "Confirm an external action": "确认对外动作",
+    "Confirm an action outside the workspace": "确认工作区外的操作",
+    "Confirm a possible secret upload": "确认可能外发密钥的操作",
+    "Confirm an opaque script": "确认无法预判的脚本",
+    "Every-group confirmation is on for this session.": "你为本次会话开启了每组命令都需确认。",
+    "This can publish, push or change state outside this computer; snapshots cannot undo it.":
+      "该操作会对外发布、推送或改变外部状态，快照无法撤销。",
+    "This can change files or settings outside the selected workspace.":
+      "该操作可能改动所选工作区外的文件或系统设置。",
+    "This may send credentials or private files over the network.":
+      "该操作可能通过网络外发密钥或隐私文件。",
+    "This dynamic script cannot be classified before it runs; it can do anything.":
+      "该动态脚本在运行前无法归类，可能执行任何操作。",
+    "Detected: ": "检测到：",
+    " · background": " · 后台",
+    "Optional note: reason or changes requested": "可选说明：拒绝原因或修改要求",
+    "Optional note or changes to request": "可选修改要求",
+    "Allow same category this session": "本会话内同类不再询问",
+    "Request changes": "要求修改",
+    "Approved for this session": "已允许本会话同类",
+    "When off, Jeeves runs ordinary local work and pauses only critical actions: external or irreversible changes, actions outside the workspace, possible secret uploads and dynamic scripts. This is not a sandbox.":
+      "关闭时，Jeeves 自动执行常规本地工作，只在关键动作前暂停：对外或不可逆改动、工作区外操作、可能外发密钥、无法归类的动态脚本。它不是沙箱。",
     "Approval preference saved": "已保存命令审批设置",
     "Apply command approval to": "命令审批应用范围",
     "When off, Jeeves asks about recognized risky commands. Scripts can hide other effects. This is not a sandbox.":

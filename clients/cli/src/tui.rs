@@ -684,8 +684,11 @@ impl App {
         match self.host.session_extras(&self.session_id).await {
             Ok(v) => {
                 let d = &v["decision"];
-                self.push_info(format!("Waiting for your decision · {}\n{}\n{}\n/decide approve | answer TEXT | accept | revise TEXT | decline",
-                    d["kind"],d["prompt"],if d["kind"]=="approval"{&d["commands"]}else{&d["options"]}));
+                self.push_info(format!(
+                    "Waiting for your decision · session {}\n{}\nDecide with /decide approve | approve_session | answer TEXT | accept | revise TEXT | decline",
+                    self.session_id,
+                    super::decision_summary(d)
+                ));
             }
             Err(e) => self.push_info(e),
         }
@@ -1050,7 +1053,7 @@ impl App {
             }
             "/quit" | "/exit" => self.quit = true,
             "/help" => self.push_info(
-                "Commands:\n  /decision /decide ACTION [TEXT]\n  /help /clear /new /model NAME /provider NAME /effort LEVEL\n  /sessions [/resume ID] /rename TITLE /export [FILE] /fork /context /compact\n  /diff [all|PATH] /undo /rewind /copy [N|code] /status /usage /skills /mcp [NAME]\n  /theme dark|light  /vim on|off  /login [service]  /logout\n  /quit\nKeys: Enter send · Alt+Enter newline · Ctrl-C/Esc abort · Ctrl-D quit · Ctrl-O expand tools · PageUp/PageDown/mouse scroll · Ctrl-V clipboard image · drag mouse to copy · Tab completes @files",
+                "Commands:\n  /decision /decide approve|approve_session|answer TEXT|accept|revise TEXT|decline\n  /help /clear /new /model NAME /provider NAME /effort LEVEL\n  /sessions [/resume ID] /rename TITLE /export [FILE] /fork /context /compact\n  /diff [all|PATH] /undo /rewind /copy [N|code] /status /usage /skills /mcp [NAME]\n  /theme dark|light  /vim on|off  /login [service]  /logout\n  /quit\nKeys: Enter send · Alt+Enter newline · Ctrl-C/Esc abort · Ctrl-D quit · Ctrl-O expand tools · PageUp/PageDown/mouse scroll · Ctrl-V clipboard image · drag mouse to copy · Tab completes @files",
             ),
             "/clear" => self.entries.clear(),
             "/new" => match self.host.create_session(&self.cwd, None).await {

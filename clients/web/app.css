@@ -1972,6 +1972,9 @@ dialog.settings .connections-panel .connection-model-row .wb-field input { width
 #decision pre { margin: 0; background: var(--codebg); padding: 10px; border-radius: 9px;
   font: 13px/1.5 var(--mono); user-select: text; direction: ltr; unicode-bidi: isolate; }
 #decision small, .decision-scope { color: var(--muted); font-size: 12px; }
+#decision .decision-reason { font-size: 13px; color: var(--ink); line-height: 1.45; }
+#decision .decision-target { font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
+#decision .decision-target code { font: inherit; background: var(--codebg); padding: 2px 5px; border-radius: 5px; }
 #decision textarea { resize: vertical; font: inherit; border: 1px solid var(--hair); border-radius: 10px;
   padding: 9px; color: var(--ink); background: var(--bg); max-height: 20dvh; }
 .decision-actions { display: flex; gap: 7px; flex-wrap: wrap; }

@@ -166,6 +166,39 @@ fn status(
 }
 
 impl GeneralHost {
+    pub(super) fn remember_session_approval(&self, id: &str, scope: &str, key: String) {
+        let Ok(mut approvals) = self.inner.approvals.lock() else {
+            return;
+        };
+        let entry = approvals
+            .entry(id.to_owned())
+            .or_insert_with(|| SessionApprovals {
+                scope: scope.to_owned(),
+                keys: BTreeSet::new(),
+            });
+        if entry.scope != scope {
+            entry.scope = scope.to_owned();
+            entry.keys.clear();
+        }
+        if entry.keys.len() < 64 {
+            entry.keys.insert(key);
+        }
+    }
+
+    pub(super) fn session_approvals(&self, id: &str, scope: &str) -> BTreeSet<String> {
+        self.inner
+            .approvals
+            .lock()
+            .ok()
+            .and_then(|approvals| {
+                approvals
+                    .get(id)
+                    .filter(|entry| entry.scope == scope)
+                    .map(|entry| entry.keys.clone())
+            })
+            .unwrap_or_default()
+    }
+
     pub(crate) fn claim_turn(&self, id: &str) -> Result<BusyGuard, String> {
         let mut busy = self
             .inner
@@ -312,12 +345,28 @@ impl GeneralHost {
         let mut checkpoint = guard.stored.checkpoint(None, text);
 
         let hooks = self.session_hooks(shell);
-        let approved = reply.is_some_and(|r| r.action == decision::Action::Approve);
+        let approval_scope = guard.stored.approval_scope(&hooks)?;
+        let approved = reply.is_some_and(|r| {
+            matches!(
+                r.action,
+                decision::Action::Approve | decision::Action::ApproveSession
+            )
+        });
         if let Some(r) = reply {
             guard
                 .stored
                 .validate_release(r, &hooks, snapshots.as_deref())?;
+            if r.action == decision::Action::ApproveSession
+                && let Some(key) = guard
+                    .stored
+                    .decision
+                    .as_ref()
+                    .and_then(Decision::session_key)
+            {
+                self.remember_session_approval(id, &approval_scope, key);
+            }
         }
+        let approved_keys = self.session_approvals(id, &approval_scope);
 
         let transcript = Arc::new(Mutex::new(Vec::new()));
         let recorded = transcript.clone();
@@ -390,9 +439,9 @@ impl GeneralHost {
                 input_limit: limits.input_limit(),
                 progress: Default::default(),
             })
-            .with_safety(self.home().to_path_buf(), config.deny_commands.clone());
-            environment.confirm_all = guard.stored.confirm_all
-                || reply.is_some_and(|r| r.action == decision::Action::Revise);
+            .with_safety(self.home().to_path_buf(), config.deny_commands.clone())
+            .with_approved(approved_keys);
+            environment.confirm_all = guard.stored.confirm_all;
             let mut agent = if let Some(r) = reply {
                 // Consume the capability under the session writer BEFORE dispatch.
                 // A crash from this point leaves an unapprovable Waiting state.

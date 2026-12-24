@@ -83,6 +83,10 @@ async function check(browser) {
       assert.equal((await api(base+"/message",{text})).status,200);
       return wait();
     };
+    const sendPlain=async text=>{
+      assert.equal((await api(base+"/message",{text})).status,200);
+      await closed();
+    };
     const closed=async () => {
       await panel.waitFor({state:"hidden"});
       await page.locator("#stop").waitFor({state:"hidden"});
@@ -93,12 +97,34 @@ async function check(browser) {
       }
       assert.fail("Decision did not settle");
     };
-    script.push([{command:"printf x >> marker"},{command:"rm discard"}]);
-    const first=await send("请清理文件");
+    // Ordinary local work runs on the thin default policy without a prompt.
+    script.push([{command:"printf local >> local.txt"},{command:"rm discard"}]);
+    await sendPlain("本地清理");
+    assert.equal(requests.length-1,1);
+    assert.equal(fs.readFileSync(path.join(cwd,"local.txt"),"utf8"),"local");
+    assert.ok(!fs.existsSync(target));
+    console.log("PASS ordinary local work runs without approval");
+
+    // Recreate the disposable target for the critical action path.
+    fs.writeFileSync(target,"disposable");
+    fs.writeFileSync(marker,"");
+    script.push([{command:"printf x >> marker; git push origin main"},{command:"rm discard"}]);
+    const first=await send("请推送并清理");
     assert.equal(first.kind,"approval");
     assert.equal(first.commands.length,2);
-    assert.equal(requests.length,1);
-    assert.ok(!fs.existsSync(marker) && fs.existsSync(target));
+    assert.equal(first.category,"external_irreversible");
+    assert.match(first.prompt,/git push origin/);
+    assert.equal(requests.length-1,2);
+    assert.ok(fs.existsSync(target));
+    assert.equal(fs.readFileSync(marker,"utf8"),"");
+    const card=await panel.innerText();
+    assert.match(card,/确认对外动作/);
+    assert.match(card,/快照无法撤销/);
+    assert.match(card,/检测到：git push origin/);
+    assert.match(card,/仅允许一次/);
+    assert.equal(await panel.locator("pre").count(),2);
+    assert.equal(await panel.getByRole("button",{name:"要求修改",exact:true}).count(),1);
+    assert.ok(await panel.getByRole("button",{name:"本会话内同类不再询问",exact:true}).isVisible());
     assert.equal((await api(base+"/message",{text:"approve"})).status,409);
     assert.equal((await api(base+"/decision",{id:first.id,action:"answer",text:"yes"})).status,409);
     assert.equal((await api(base+"/decision",{id:"stale",action:"approve"})).status,409);
@@ -107,20 +133,43 @@ async function check(browser) {
     await shot("approval");
     await page.goto("about:blank");
     await stop();
-    const listed=JSON.parse((await cli(["decisions"])).stdout);
+    const humanList=(await cli(["decisions"])).stdout;
+    assert.match(humanList,/Approval needed: Allow this external action: git push origin/);
+    assert.match(humanList,/1\. printf x >> marker; git push origin main \[60s\]/);
+    const listed=JSON.parse((await cli(["decisions","--json"])).stdout);
     assert.equal(listed[0].decision.id,first.id);
     await start();
     await nav.click();
     assert.equal((await wait()).id,first.id);
-    assert.equal(requests.length,1);
+    assert.equal(requests.length-1,2);
     await panel.locator(".ink").click();
     await closed();
     assert.equal(fs.readFileSync(marker,"utf8"),"x");
     assert.ok(!fs.existsSync(target));
-    assert.equal(requests.length,2);
-    assert.equal(requests[1].input.filter(i=>i.type==="function_call_output").length,2);
+    assert.equal(requests.length-1,3);
+    assert.equal(requests.at(-1).input.filter(i=>i.type==="function_call_output").length,4);
     assert.equal((await api(base+"/decision",{id:first.id,action:"approve"})).status,409);
-    console.log("PASS held group, restart, CLI list, exact approval, stale/double responses");
+    console.log("PASS thin critical approval, readable card, restart, CLI list and exact approval");
+
+    // Allowing the same category for this session skips only that target;
+    // local work and revision feedback never trigger every-group prompts.
+    script.push([{command:"git push origin main"}]);
+    const second=await send("再次推送");
+    assert.equal(second.kind,"approval");
+    await panel.getByRole("button",{name:"本会话内同类不再询问",exact:true}).click();
+    await closed();
+    script.push([{command:"git push origin dev"}]);
+    const beforeMemo=requests.length;
+    await sendPlain("推送同仓库另一分支");
+    assert.equal(requests.length,beforeMemo+2);
+    script.push([{command:"npm publish"}]);
+    const publish=await send("准备发布");
+    assert.equal(publish.kind,"approval");
+    script.push([{command:"printf revised >> marker"}]);
+    await panel.getByRole("button",{name:"要求修改",exact:true}).click();
+    await closed();
+    assert.match(fs.readFileSync(marker,"utf8"),/^xrevised$/);
+    console.log("PASS session category approval and visible request-changes without prompt cascade");
     await page.setViewportSize({width:390,height:780});
     script.push([{decision:{kind:"clarify",prompt:"选择一种格式 <b>?",options:["CSV","JSON"]}}]);
     const clarify=await send("选择格式");
@@ -137,11 +186,11 @@ async function check(browser) {
     const review=await send("审阅");
     assert.equal(review.kind,"review");
     await panel.locator("textarea").fill("改用 UTF-8");
-    await panel.locator(".ink").click();
+    await panel.getByRole("button",{name:"要求修改",exact:true}).click();
     await closed();
     assert.ok(JSON.stringify(requests.at(-1).input).includes("UTF-8"));
     console.log("PASS mobile question, option, review and revision receipts");
-    script.push([{command:"printf y >> marker",confirm:true}]);
+    script.push([{command:"printf y >> marker; git push upstream main"}]);
     const stale=await send("check revision");
     fs.writeFileSync(path.join(cwd,"changed"),"changed");
     const count=requests.length;
@@ -151,7 +200,7 @@ async function check(browser) {
     await panel.locator(".decision-actions:last-child button").first().click();
     await closed();
     assert.equal(requests.length,count);
-    assert.equal(fs.readFileSync(marker,"utf8"),"x");
+    assert.equal(fs.readFileSync(marker,"utf8"),"xrevised");
     const saved=await api(base+"/config",{key:"confirm_all",value:true});
     assert.equal(saved.data.state.confirm_all,true);
     script.push([{command:"printf z >> marker"}]);
@@ -160,7 +209,7 @@ async function check(browser) {
     const race=await Promise.all([1,2].map(()=>api(base+"/decision",{id:strict.id,action:"approve"})));
     assert.deepEqual(race.map(x=>x.status).sort(),[200,409]);
     await closed();
-    assert.equal(fs.readFileSync(marker,"utf8"),"xz");
+    assert.equal(fs.readFileSync(marker,"utf8"),"xrevisedz");
     assert.equal(requests.length,count+2);
     console.log("PASS changed workspace, decline offline, strict policy, concurrent approve once");
     assert.ok((await api(base)).data.transcript.some(row=>row.kind==="decision" && row.subject.includes("选择一种格式") && row.text.includes("CSV")));
@@ -178,12 +227,12 @@ async function check(browser) {
     assert.equal(mixed.transcript.at(-2).text,"mixed");
     assert.equal(requests.length,beforeMixed+2);
     assert.equal(requests.at(-1).input.filter(i=>i.output?.includes("Request one decision alone")).length,2);
-    assert.equal(fs.readFileSync(marker,"utf8"),"xz");
+    assert.equal(fs.readFileSync(marker,"utf8"),"xrevisedz");
     console.log("PASS decision history, accept review and mixed call rejection");
 
     // Kill the consenting client after a real write but before it can publish
     // any receipt. No owner may submit this group again, even across restarts.
-    script.push([{command:"printf q >> marker; sleep 3"}]);
+    script.push([{command:"printf q >> marker; sleep 3; git push upstream main"}]);
     const pending=await send("interruption");
     await page.goto("about:blank");
     await stop();
@@ -191,16 +240,16 @@ async function check(browser) {
     const run=spawn(binary,args,{cwd,env,stdio:"ignore"});
     const ended=once(run,"exit");
     try {
-      for(let i=0;i<250 && fs.readFileSync(marker,"utf8")!=="xzq";i++)
+      for(let i=0;i<250 && fs.readFileSync(marker,"utf8")!=="xrevisedzq";i++)
         await new Promise(resolve=>setTimeout(resolve,20));
-      assert.equal(fs.readFileSync(marker,"utf8"),"xzq");
+      assert.equal(fs.readFileSync(marker,"utf8"),"xrevisedzq");
     } finally { run.kill("SIGKILL"); await ended; }
     const used=requests.length;
-    assert.deepEqual(JSON.parse((await cli(["decisions"])).stdout),[]);
+    assert.deepEqual(JSON.parse((await cli(["decisions","--json"])).stdout),[]);
     await assert.rejects(cli(args),/interrupted|no longer pending/);
     await assert.rejects(cli(["--resume",sid,"-p","retry"]),/interrupted|outstanding effects/);
     assert.equal(requests.length,used);
-    assert.equal(fs.readFileSync(marker,"utf8"),"xzq");
+    assert.equal(fs.readFileSync(marker,"utf8"),"xrevisedzq");
     console.log("PASS killed after write, no pending approval, replay or extra request");
     assert.deepEqual(errors,[]);
   } finally {
