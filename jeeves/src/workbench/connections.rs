@@ -375,6 +375,7 @@ impl GeneralHost {
             .map_err(|_| "invalid model discovery response".to_owned())?;
         let catalog = ModelCatalog::parse(&data, false)?;
         state::write_value(&self.provider_catalog_path(&config), &json!(catalog))?;
+        self.repair_config_model();
         Ok(catalog.models.into_iter().map(|m| m.slug).collect())
     }
 }

@@ -452,7 +452,9 @@ impl GeneralHost {
 
     pub async fn session_config(&self, id: &str) -> Result<GeneralConfig, String> {
         self.read_session_slot(id, |slot, _| {
-            Ok(slot.stored.config.clone().unwrap_or_else(|| self.config()))
+            let mut config = slot.stored.config.clone().unwrap_or_else(|| self.config());
+            self.reconcile_model(&mut config);
+            Ok(config)
         })
         .await
     }
@@ -470,6 +472,7 @@ impl GeneralHost {
         }
         let mut config = guard.stored.config.clone().unwrap_or_else(|| self.config());
         update(&mut config);
+        self.reconcile_model(&mut config);
         let model = self.model_entry(&config);
         if let Some(level) = model.fit(&config.reasoning) {
             config.reasoning = level.to_owned();

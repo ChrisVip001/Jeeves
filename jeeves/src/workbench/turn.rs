@@ -311,8 +311,12 @@ impl GeneralHost {
         } else {
             guard.ensure_settled()?;
         }
-        let config =
-            apply_gateway_route(&guard.stored.config.clone().unwrap_or_else(|| self.config()));
+        let mut session_config = guard.stored.config.clone().unwrap_or_else(|| self.config());
+        if self.reconcile_model(&mut session_config) {
+            guard.stored.meta.model = session_config.model.clone();
+            guard.stored.config = Some(session_config.clone());
+        }
+        let config = apply_gateway_route(&session_config);
         let cwd = PathBuf::from(&guard.stored.meta.cwd);
         if !cwd.is_dir() {
             return Err(format!("workspace {} is not available", cwd.display()));

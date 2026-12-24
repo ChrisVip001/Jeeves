@@ -178,10 +178,28 @@ pub(super) fn credential_overview(host: &GeneralHost, config: &crate::GeneralCon
 }
 
 fn stored_connections(host: &GeneralHost) -> (String, Vec<Value>) {
-    let data = crate::workbench::state::read_value(&crate::workbench::state::connections_path(
-        host.general_dir(),
-    ));
-    let items = data["items"].as_array().cloned().unwrap_or_default();
+    let path = crate::workbench::state::connections_path(host.general_dir());
+    let data = crate::workbench::state::read_value(&path);
+    let active = data["active"].as_str().unwrap_or("").to_owned();
+    let mut items = data["items"].as_array().cloned().unwrap_or_default();
+    let mut repaired = false;
+    for item in &mut items {
+        let Ok(mut config) = connection_config(item) else {
+            continue;
+        };
+        if host.reconcile_model(&mut config)
+            && let Some(values) = item["config"].as_object_mut()
+        {
+            values.insert("model".into(), json!(config.model));
+            repaired = true;
+        }
+    }
+    if repaired {
+        let _ = crate::workbench::state::write_value(
+            &path,
+            &json!({"active": &active, "items": &items}),
+        );
+    }
     if items.is_empty() {
         let config = host.config();
         let value = serde_json::to_value(&config).unwrap_or_default();
@@ -190,7 +208,7 @@ fn stored_connections(host: &GeneralHost) -> (String, Vec<Value>) {
             vec![json!({"id": "current", "name": connection_name(&config), "config": value})],
         )
     } else {
-        (data["active"].as_str().unwrap_or("").to_owned(), items)
+        (active, items)
     }
 }
 
@@ -408,6 +426,7 @@ pub(super) fn apply_advanced(host: &GeneralHost, body: &Value) -> Result<Value, 
     if next.model.is_empty() {
         next.model = default_connection_model(next.provider, &next.auth).to_owned();
     }
+    host.reconcile_model(&mut next);
     validate_connection_config(host, &next)?;
     host.configure(|config| *config = next)
         .map_err(|error| error.to_string())?;
@@ -436,6 +455,7 @@ pub(super) fn handle_connection_post(host: &GeneralHost, body: &Value) -> Result
     match action {
         "save" => {
             let mut config = connection_config(body)?;
+            host.reconcile_model(&mut config);
             validate_connection_config(host, &config)?;
             let name = body["name"].as_str().unwrap_or("").trim().to_owned();
             if name.is_empty() || name.chars().count() > 80 {
@@ -1070,5 +1090,57 @@ mod tests {
         }
         assert!(host.config().api_base.is_none());
         assert!(host.config().gateway.is_none());
+    }
+
+    #[test]
+    fn retired_connection_models_follow_the_discovered_catalog() {
+        use sha2::Digest;
+        let home = tempfile::tempdir().unwrap();
+        let host = GeneralHost::open(home.path()).unwrap();
+        let stale = json!({
+            "provider": "deepseek",
+            "model": "deepseek-v4.1-flash",
+            "api_key_env": "DEEPSEEK_API_KEY",
+            "auth": "",
+            "reasoning": "medium"
+        });
+        let config = connection_config(&json!({"config": stale.clone()})).unwrap();
+        let scope = json!([
+            config.provider,
+            config.api_base,
+            config.auth,
+            config.api_key_env
+        ]);
+        let digest = sha2::Sha256::digest(scope.to_string());
+        std::fs::write(
+            host.general_dir().join(format!("models-{digest:x}.json")),
+            serde_json::to_vec(&json!({
+                "updated_at": 1,
+                "models": [
+                    {"slug":"deepseek-flash","display_name":"DeepSeek-V4.1-Flash",
+                     "efforts":["low","high","max"],"default":"high"},
+                    {"slug":"deepseek-v4-pro","display_name":"DeepSeek-V4-Pro",
+                     "efforts":["low","high","max"],"default":"high"}
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let path = crate::workbench::state::connections_path(host.general_dir());
+        crate::workbench::state::write_value(
+            &path,
+            &json!({"active":"conn-1","items":[
+                {"id":"conn-1","name":"DeepSeek-Jeeves","config":stale}
+            ]}),
+        )
+        .unwrap();
+        let overview = connections_overview(&host);
+        assert_eq!(overview["items"][0]["config"]["model"], "deepseek-flash");
+        let saved = crate::workbench::state::read_value(&path);
+        assert_eq!(saved["items"][0]["config"]["model"], "deepseek-flash");
+        let activated =
+            handle_connection_post(&host, &json!({"operation":"activate","id":"conn-1"})).unwrap();
+        assert_eq!(activated["id"], "conn-1");
+        assert_eq!(host.config().model, "deepseek-flash");
     }
 }

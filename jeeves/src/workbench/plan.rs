@@ -117,6 +117,7 @@ impl GeneralHost {
             return Err("ChatGPT account changed".into());
         }
         state::write_value(&self.plan_path(scope), &json!(catalog))?;
+        self.repair_config_model();
         Ok(catalog)
     }
 }

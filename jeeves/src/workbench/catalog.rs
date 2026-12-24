@@ -200,6 +200,37 @@ impl ModelCatalog {
     pub fn discovered(&self) -> bool {
         self.updated_at != 0
     }
+
+    /// The ID this catalog serves for a saved model name. Only a provider-discovered
+    /// catalog is authoritative: built-ins and custom endpoints may accept IDs Jeeves
+    /// does not know. A retired ID matches a current entry by display name, then falls
+    /// back to the provider default so a stale setting cannot become an HTTP 400.
+    pub(super) fn current_id(&self, requested: &str, default_model: &str) -> Option<String> {
+        if !self.discovered() || self.models.iter().any(|model| model.slug == requested) {
+            return None;
+        }
+        let wanted = comparable_model_name(requested);
+        if !wanted.is_empty()
+            && let Some(model) = self.models.iter().find(|model| {
+                !model.display_name.is_empty()
+                    && comparable_model_name(&model.display_name) == wanted
+            })
+        {
+            return Some(model.slug.clone());
+        }
+        if self.models.iter().any(|model| model.slug == default_model) {
+            return Some(default_model.to_owned());
+        }
+        self.models.first().map(|model| model.slug.clone())
+    }
+}
+
+fn comparable_model_name(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .map(|ch| ch.to_ascii_lowercase())
+        .collect()
 }
 
 impl GeneralHost {
@@ -241,6 +272,32 @@ impl GeneralHost {
         ModelCatalog {
             updated_at: 0,
             models,
+        }
+    }
+
+    /// The current provider ID for a saved model, if the connection's discovered
+    /// catalog no longer serves it.
+    pub(crate) fn current_model(&self, config: &GeneralConfig) -> Option<String> {
+        let routed = apply_gateway_route(config);
+        let catalog = self.model_catalog(&routed);
+        let default_model = routed.provider.default_model();
+        catalog.current_id(&config.model, default_model)
+    }
+
+    pub(crate) fn reconcile_model(&self, config: &mut GeneralConfig) -> bool {
+        let Some(model) = self.current_model(config) else {
+            return false;
+        };
+        config.model = model;
+        true
+    }
+
+    /// Rewrite a saved global model that the provider no longer offers, so new
+    /// conversations do not inherit a retired ID.
+    pub(crate) fn repair_config_model(&self) {
+        let mut config = self.config();
+        if self.reconcile_model(&mut config) {
+            let _ = self.configure(|saved| saved.model = config.model.clone());
         }
     }
 
@@ -338,5 +395,97 @@ mod tests {
         assert_eq!(catalog.entry("auto").fit("medium"), None);
         assert_eq!(catalog.entry("future-model").efforts, BUILTINS.efforts);
         assert_eq!(catalog.entry("custom").fit("medium"), Some("fast"));
+    }
+
+    fn deepseek_catalog() -> ModelCatalog {
+        ModelCatalog::parse(
+            &json!({"object":"list","data":[
+                {"id":"deepseek-flash","object":"model","name":"DeepSeek-V4.1-Flash",
+                 "effort":{"supported_levels":["low","high","max"],"default_level":"high"}},
+                {"id":"deepseek-v4-pro","object":"model","name":"DeepSeek-V4-Pro",
+                 "effort":{"supported_levels":["low","high","max"],"default_level":"high"}}
+            ]}),
+            false,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn retired_saved_model_ids_resolve_through_the_discovered_catalog() {
+        let catalog = deepseek_catalog();
+        assert_eq!(catalog.current_id("deepseek-flash", "deepseek-flash"), None);
+        assert_eq!(
+            catalog
+                .current_id("deepseek-v4.1-flash", "deepseek-flash")
+                .as_deref(),
+            Some("deepseek-flash")
+        );
+        assert_eq!(
+            catalog
+                .current_id("deepseek-chat", "deepseek-flash")
+                .as_deref(),
+            Some("deepseek-flash")
+        );
+        assert_eq!(
+            catalog
+                .current_id("something-else", "not-listed")
+                .as_deref(),
+            Some("deepseek-flash")
+        );
+        let offline = ModelCatalog {
+            updated_at: 0,
+            models: catalog.models.clone(),
+        };
+        assert_eq!(
+            offline.current_id("deepseek-v4.1-flash", "deepseek-flash"),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn opening_the_host_repairs_retired_models_for_new_and_saved_sessions() {
+        let home = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let stale = GeneralConfig {
+            provider: ProviderKind::DeepSeek,
+            model: "deepseek-v4.1-flash".into(),
+            api_key_env: Some("DEEPSEEK_API_KEY".into()),
+            ..Default::default()
+        };
+        std::fs::create_dir_all(home.path().join("general")).unwrap();
+        let config_path = home.path().join("general/config.json");
+        std::fs::write(&config_path, serde_json::to_vec(&stale).unwrap()).unwrap();
+        let first = GeneralHost::open(home.path()).unwrap();
+        assert_eq!(first.config().model, "deepseek-v4.1-flash");
+        state::write_value(
+            &first.provider_catalog_path(&stale),
+            &json!(deepseek_catalog()),
+        )
+        .unwrap();
+        drop(first);
+
+        let host = GeneralHost::open(home.path()).unwrap();
+        assert_eq!(host.config().model, "deepseek-flash");
+        let saved: GeneralConfig =
+            serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+        assert_eq!(saved.model, "deepseek-flash");
+        let view = host.create_session(workspace.path(), None).await.unwrap();
+        assert_eq!(view.meta.model, "deepseek-flash");
+        let session = host.session_config(&view.meta.id).await.unwrap();
+        assert_eq!(session.model, "deepseek-flash");
+
+        let path = host.session_path(&view.meta.id).unwrap();
+        let mut raw: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        raw["config"]["model"] = json!("deepseek-v4.1-flash");
+        raw["meta"]["model"] = json!("deepseek-v4.1-flash");
+        std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+        drop(host);
+        let reopened = GeneralHost::open(home.path()).unwrap();
+        assert_eq!(
+            reopened.session_config(&view.meta.id).await.unwrap().model,
+            "deepseek-flash"
+        );
+        let (_, snapshot, _) = reopened.session_snapshot(&view.meta.id).await.unwrap();
+        assert_eq!(snapshot.model, "deepseek-flash");
     }
 }

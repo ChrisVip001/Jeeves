@@ -527,7 +527,10 @@ impl GeneralHost {
         }
         self.validate_shell(shell, &cwd)?;
         let now = now_ms();
-        let config = self.config();
+        let mut config = self.config();
+        if self.reconcile_model(&mut config) {
+            let _ = self.configure(|saved| saved.model = config.model.clone());
+        }
         let meta = SessionMeta {
             decision_id: None,
             shell,

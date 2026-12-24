@@ -346,7 +346,7 @@ impl GeneralHost {
         // Keep the repair UI available. A damaged config cannot authorize
         // inference with a fallback provider (see resolve_credentials).
         let config: GeneralConfig = jeeves_runtime::Store::load(config_path).unwrap_or_default();
-        Ok(Self {
+        let host = Self {
             inner: Arc::new(HostInner {
                 home,
                 general_dir,
@@ -360,7 +360,9 @@ impl GeneralHost {
                 active_turns: Mutex::new(HashMap::new()),
                 approvals: Mutex::new(HashMap::new()),
             }),
-        })
+        };
+        host.repair_config_model();
+        Ok(host)
     }
 
     pub fn home(&self) -> &Path {

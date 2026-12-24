@@ -351,6 +351,12 @@ impl GeneralHost {
         }
         let path = self.session_path(&new_id).map_err(|e| e.to_string())?;
         let ownership = self.ownership_lock()?;
+        if let Some(config) = stored.config.as_mut()
+            && self.reconcile_model(config)
+        {
+            meta.model = config.model.clone();
+            stored.meta = meta.clone();
+        }
         if !Path::new(&meta.cwd).is_dir() {
             return Err("workspace no longer exists".into());
         }
@@ -642,7 +648,8 @@ impl GeneralHost {
         if !busy && may_recover {
             view.transcript.extend(slot.interrupted()?);
         }
-        let config = slot.stored.config.clone().unwrap_or_else(|| self.config());
+        let mut config = slot.stored.config.clone().unwrap_or_else(|| self.config());
+        self.reconcile_model(&mut config);
         let extras = self.session_details(&slot.stored, busy);
         Ok((view, config, extras))
     }
