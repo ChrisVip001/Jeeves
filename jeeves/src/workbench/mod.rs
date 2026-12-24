@@ -49,7 +49,7 @@ pub use config::{
 use config::{context_window_for, key_env, model_error_text};
 use context::COMPACT_PREFIX;
 pub use decision::{Action as DecisionAction, Decision, DecisionReply, Kind as DecisionKind};
-pub use delivery::{CommandOutcome, ExecutionEvidence, Verification};
+pub use delivery::{CommandOutcome, ExecutionEvidence};
 use env::{EventSink, GeneralEnv};
 use images::normalize_images;
 use jeeves_kernel::{Agent, AgentState, Model, Reply, Request};

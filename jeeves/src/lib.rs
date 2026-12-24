@@ -19,5 +19,5 @@ pub use workbench::shell_environment;
 pub use workbench::{
     CompactionConfig, ExecutionEvidence, GatewayConfig, GeneralConfig, GeneralEvent, GeneralHost,
     GeneralSessionView, GeneralTurn, McpServer, ProviderKind, SessionMeta, ShellMode,
-    TranscriptEntry, Verification, apply_gateway_route, custom_key_env, service_login_spec,
+    TranscriptEntry, apply_gateway_route, custom_key_env, service_login_spec,
 };

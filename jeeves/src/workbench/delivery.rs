@@ -31,17 +31,6 @@ impl std::fmt::Display for CommandOutcome {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Verification {
-    #[default]
-    NotRun,
-    Passed,
-    Failed,
-    Stale,
-    Unknown,
-}
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ExecutionEvidence {
     pub response: String,
@@ -49,9 +38,6 @@ pub struct ExecutionEvidence {
     pub failed: usize,
     pub unconfirmed: usize,
     pub files_changed: Option<usize>,
-    pub verification: Verification,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub check: Option<String>,
 }
 
 impl ExecutionEvidence {
@@ -73,20 +59,7 @@ impl ExecutionEvidence {
                 _ => evidence.failed += 1,
             }
         }
-        if evidence.unconfirmed > 0 || response == "interrupted" {
-            evidence.verification = Verification::Unknown;
-        }
         evidence
-    }
-
-    pub fn record_check(&mut self, command: &str, matches: Option<bool>, code: Option<i64>) {
-        self.check = Some(command.to_owned());
-        self.verification = match (matches, code) {
-            (Some(false), _) => Verification::Stale,
-            (None, _) | (_, None) => Verification::Unknown,
-            (Some(true), Some(0)) => Verification::Passed,
-            (Some(true), Some(_)) => Verification::Failed,
-        };
     }
 }
 
@@ -95,27 +68,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepting_an_answer_does_not_verify_commands_or_a_changed_revision() {
+    fn evidence_counts_commands_and_keeps_unconfirmed_separate() {
         use CommandOutcome::*;
-        let mut facts = ExecutionEvidence::for_turn(
+        let facts = ExecutionEvidence::for_turn(
             &[Exit(0), Exit(7), TimedOut(1), Blocked, NoExitCode],
             "completed",
             Some(1),
         );
         assert_eq!((facts.commands, facts.failed, facts.unconfirmed), (5, 4, 0));
-        assert_eq!(facts.verification, Verification::NotRun);
-        for (same, exit, expected) in [
-            (Some(true), Some(0), Verification::Passed),
-            (Some(true), Some(8), Verification::Failed),
-            (Some(false), Some(0), Verification::Stale),
-            (None, Some(0), Verification::Unknown),
-            (Some(true), None, Verification::Unknown),
-        ] {
-            facts.record_check("check", same, exit);
-            assert_eq!(facts.verification, expected);
-        }
+        assert_eq!(facts.files_changed, Some(1));
         let pending = ExecutionEvidence::for_turn(&[Unconfirmed], "error", None);
         assert_eq!(pending.unconfirmed, 1);
-        assert_eq!(pending.verification, Verification::Unknown);
+        assert_eq!(pending.failed, 0);
     }
 }

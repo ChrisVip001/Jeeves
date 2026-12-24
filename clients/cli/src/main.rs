@@ -30,7 +30,6 @@ const USAGE: &str = "Usage: jeeves [OPTIONS] [FIRST_MESSAGE]
        jeeves task [--json|ID]   list tasks, edit from standard input, or show one task
        jeeves task issue-device TASK DEVICE | revoke-device DEVICE
        jeeves evidence ID
-       jeeves verify ID 'COMMAND'
        jeeves trace [ID] [--verify] [--request N] [--json]
        jeeves skills
        jeeves allow [PREFIX | --remove PREFIX]
@@ -1681,7 +1680,6 @@ async fn run() -> Result<i32, String> {
             | "sessions"
             | "trace"
             | "evidence"
-            | "verify"
             | "skills"
             | "allow"
             | "trust"
@@ -1700,19 +1698,13 @@ async fn run() -> Result<i32, String> {
             "models" => cmd_models(&host, &args[1..]).await,
             "usage" => cmd_usage(&host).await,
             "sessions" => cmd_sessions(&host, &args[1..]).await,
-            "evidence" | "verify" => {
-                let check = first == "verify";
-                if args.len() != if check { 3 } else { 2 } {
-                    return Err("usage: jeeves evidence ID | verify ID 'COMMAND'".into());
+            "evidence" => {
+                if args.len() != 2 {
+                    return Err("usage: jeeves evidence ID".into());
                 }
                 let id = find_session(&host.list_sessions().await?, &args[1])?.id;
-                if !check {
-                    println!("{}", host.evidence(&id).await?);
-                    return Ok(0);
-                }
-                let result = host.verify_latest(&id, &args[2]).await?;
-                println!("{result}");
-                Ok(i32::from(result["verification"] != "passed"))
+                println!("{}", host.evidence(&id).await?);
+                Ok(0)
             }
             "trace" => cmd_trace(&host, &args[1..]).await,
             "skills" => cmd_skills(&host, &args[1..]),

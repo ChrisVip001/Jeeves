@@ -6,7 +6,7 @@
 
 ## What it measures
 
-Twenty-five deterministic tasks check real request contents, command results, independent verification and persistence. The local provider scripts the decisions. Evaluate model judgment separately.
+Twenty-five deterministic tasks check real request contents, command results, delivered artifacts and persistence. The local provider scripts the decisions. Evaluate model judgment separately.
 
 | Task | What is checked |
 |---|---|
@@ -22,8 +22,8 @@ Twenty-five deterministic tasks check real request contents, command results, in
 | `output_view` | Keep bounded head/tail previews, raw log recovery, unaltered source, stderr diagnostics and a stable request prefix |
 | `shell_facts` | Distinguish a plain directory, a nested Git workspace and a broken Git file. Check one timed result, one write and a stable tool declaration |
 | `call_groups` | Reject an invalid group before any effects, pair all IDs, then run only the corrected group in order |
-| `deliver_code`, `deliver_data`, `deliver_research`, `deliver_document`, `deliver_files` | Compare all project files with expected artifacts, restart the CLI, check a revision explicitly and confirm that a later edit invalidates the result |
-| `missing_reply` | Reject the request after an edit. Check the final error event against stored evidence and reported usage. A separate check can pass on restart while the original reply stays failed. The write must run once |
+| `deliver_code`, `deliver_data`, `deliver_research`, `deliver_document`, `deliver_files` | Compare all project files with expected artifacts and confirm the saved evidence and snapshot paths after restarting the CLI |
+| `missing_reply` | Reject the request after an edit. Compare the final error event with stored evidence and reported usage while the original reply stays failed. The write must run once |
 | `skills_injection_scope` | In project A, only the global skill appears before trust. After `jeeves trust .`, both skill summaries appear and their tails stay out. Project B still sees only the global skill |
 | `skills_read_full_file` | A trusted project exposes a skill summary. The scripted model reads the file through `bash` and the next request contains the previously omitted marker |
 | `mcp_discovery_call_error` | The MCP audit log confirms tool discovery, an invalid call and a corrected retry. The model receives the error and answers from the successful result |

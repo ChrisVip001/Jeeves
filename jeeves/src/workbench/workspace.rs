@@ -402,7 +402,7 @@ impl GeneralHost {
         command: &str,
         share: bool,
     ) -> Result<Value, String> {
-        self.manual_command(id, command, share, None).await
+        self.manual_command(id, command, share).await
     }
 
     pub(super) async fn manual_command(
@@ -410,7 +410,6 @@ impl GeneralHost {
         id: &str,
         command: &str,
         share: bool,
-        check_revision: Option<&str>,
     ) -> Result<Value, String> {
         let command = command.trim();
         if command.is_empty() || command.chars().count() > 20_000 {
@@ -426,24 +425,6 @@ impl GeneralHost {
             .map_err(|e| e.to_string())?;
         let _workspace = location.turn_guard().map_err(|e| e.to_string())?;
         guard.ensure_settled()?;
-        let revision = if let Some(expected) = check_revision {
-            let cp = guard
-                .stored
-                .checkpoints
-                .last()
-                .filter(|cp| cp.revision().as_deref() == Some(expected))
-                .ok_or("Turn changed. Refresh changes first.")?;
-            let after = cp.after.as_ref().ok_or("Missing final snapshot.")?;
-            if cp.snapshot.is_none()
-                || cp.evidence.is_none()
-                || !location.matches(after).map_err(|e| e.to_string())?
-            {
-                return Err("No matching snapshot. Review workspace changes first.".into());
-            }
-            Some(after.clone())
-        } else {
-            None
-        };
         let mut journal = guard.journal("Manual command");
         journal
             .begin("manual", command)
@@ -462,17 +443,6 @@ impl GeneralHost {
         journal
             .observed("manual", &format!("{receipt}\n{output}"), receipt)
             .map_err(|e| e.to_string())?;
-        let mut verification = None;
-        if let Some(after) = revision {
-            let evidence = guard
-                .stored
-                .checkpoints
-                .last_mut()
-                .and_then(|cp| cp.evidence.as_mut())
-                .ok_or("Missing turn evidence.")?;
-            evidence.record_check(command, location.matches(&after).ok(), rc);
-            verification = Some(evidence.verification.clone());
-        }
         let mut shared = false;
         if share && let Some(state) = guard.stored.state.as_mut() {
             let shared_text = format!(
@@ -496,7 +466,6 @@ impl GeneralHost {
             "output": output,
             "rc": rc,
             "shared": shared,
-            "verification": verification,
         }))
     }
 

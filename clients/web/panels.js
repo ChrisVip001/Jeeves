@@ -67,15 +67,8 @@
     log.querySelector(".turn-result")?.remove();
     const data = view.changes;
     if (!data || !Number.isSafeInteger(data.n) || data.n !== view.asked?.n || atWork(view.state)) return;
-    if (!data.files.length && !data.evidence?.commands) return;
+    if (!data.files.length) return;
     const row = el("div", "note turn-result");
-    if (data.evidence) {
-      const check = button("chip verification", tr("Check the result", "检查本轮结果"),
-        checkLabel(data.evidence.verification));
-      check.addEventListener("click", () => showChanges());
-      row.append(check);
-    }
-    if (!data.files.length) { add(row); return; }
     const feedback = el("button", "quiet", "Feedback");
     feedback.addEventListener("click", () => window.jeevesWorkbench.feedback(
       data.files.length === 1 ? data.files[0].path : tr("Last turn", "上一轮改动")));

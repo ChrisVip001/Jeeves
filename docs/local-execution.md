@@ -241,15 +241,14 @@ Stdio MCP servers stay alive in a per-user socket daemon (`/tmp/jeeves-mcp-<uid>
 
 ### Check a delivery
 
-On normal completion `-p --json` includes `evidence`. If a model request fails after an edit, use the returned `sessionId` with `jeeves evidence ID` to review the latest recorded turn. A subsequent check preserves the original reply status. `completed` means the model answered. `no_text` means execution ended without a text reply. Both retain their prior exit codes. Review failed commands, unconfirmed effects and file counts separately. `files_changed: null` means the file scope is unknown. A zero exit code applies only to that command.
+On normal completion `-p --json` includes `evidence`. If a model request fails after an edit, use the returned `sessionId` with `jeeves evidence ID` to review the latest recorded turn. `completed` means the model answered. `no_text` means execution ended without a text reply. Both retain their prior exit codes. Review failed commands, unconfirmed effects and file counts separately. `files_changed: null` means the file scope is unknown. A zero exit code applies only to that command.
 
 ```sh
 jeeves sessions list --all
 jeeves evidence ID
-jeeves verify ID 'cargo test --locked'
 ```
 
-Replace `ID` with the session ID and choose a trusted check appropriate for the project. You can also enter one under **Changes**. The command runs with the session's shell permissions and can change files. The host records it locally and keeps the output out of the model conversation. Snapshot-covered files must match before and after execution. `verify` exits with 0 only for `passed`. The other states are `not_run`, `failed`, `stale` for changed files and `unknown` for uncertain evidence. Reopen the panel or run `evidence` to recheck the snapshot. A pass covers only the chosen command and tracked files.
+Replace `ID` with the session ID. `evidence` reports the recorded turn response, command counts, unconfirmed effects and changed files against the saved snapshot. The final answer, command receipts and workspace diff are separate facts.
 
 Preview current files including images, Markdown, CSV and TSV. Tables require UTF-8 and are limited to 2 MB, 1,000 rows and 100 columns. A current preview may differ from a historical diff. Queued messages depend on the running service. Save them before restarting. After interruption, review recorded commands and workspace effects before resetting the context or starting a new session. Keep `progress.json` and `progress.jsonl` together.
 ## Manage the local service
@@ -280,7 +279,6 @@ The [local HTTP server](../jeeves/src/service/mod.rs) implements the following r
 | Session | `POST /api/sessions` accepts a project `cwd` or private `workspace: true`. Use `shell` set to `native` (default) or `isolated`. Native mode also accepts `worktree: {branch, base}` with a project `cwd` to create a linked tree under `$JEEVES_HOME/worktrees/`. |
 | Send and stream | `POST /api/sessions/<id>/message` accepts `text`, optional `images` and `mode` (`steer` or `queue`). `started` means the service reserved the turn. `GET /api/sessions/<id>/events` delivers `hello`, live output and `turn_end`. Resume with `Last-Event-ID` or the snapshot's `event_after` as `?after=…`. Read `queue_changed.queued_messages` and send `text` and `mode` to `unqueue` to edit the queue. |
 | Context and review | Under `/api/sessions/<id>/`, use `context` (`?raw=1` and `replace_state` for raw state), `changes`, `rewind-preview`, `rewind`, `undo`, `put-back`, `revert-files`, `branch` and `fork`. |
-| Check | Read `revision` from `GET /api/sessions/<id>/changes`. Send a `POST` to that session's `verify` route with `{"revision":"…","command":"…"}`. Missing snapshots, a mismatched revision or uncertain effects block execution. |
 | Files and terminal | `GET /api/workbench/files?session=ID&path=DIR` lists up to 2,000 entries. Session routes include `csv`, `file-preview` and `terminal/history`. `/api/workbench/terminal` manages the interactive terminal. |
 | Git | `/api/workbench/git`, `git-summary`, `git-diff` and `git-commit` cover status, history, changes, staging, commits, remotes, stashes and worktrees. The [Git handler](../jeeves/src/service/git.rs) checks branch names and expected push targets. |
 | Extensions | `GET /api/mcp/<name>/tools` lists tools. `POST /api/mcp/<name>/call` accepts `tool` and `arguments`. |

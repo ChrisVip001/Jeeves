@@ -500,7 +500,6 @@ async fn cancellation_on_a_receipt_stops_before_another_effect_or_request() {
         if stop == "one" {
             assert!(result.unwrap_err().contains("interrupted"));
             assert_eq!(evidence["commands"], 1);
-            assert_eq!(evidence["verification"], "unknown");
             assert!(
                 reopened
                     .send_message(&id, "continue", Arc::new(|_| {}))
@@ -553,7 +552,6 @@ async fn uncertain_interrupt_requires_review_across_restart() {
     let calls = model.calls();
     let evidence = reopened.changes(&id).await.unwrap()["evidence"].clone();
     assert_eq!(evidence["unconfirmed"], 1);
-    assert_eq!(evidence["verification"], "unknown");
     assert!(
         reopened
             .run_shell_command(&id, "touch replay", false)
@@ -1010,70 +1008,6 @@ async fn one_bash_schema_accepts_multiple_calls_in_one_decision() {
 }
 
 #[tokio::test]
-async fn an_answer_is_not_a_check_and_a_check_is_bound_to_its_snapshot() {
-    let tmp = tempfile::tempdir().unwrap();
-    let model = Fake::start();
-    let home = tmp.path().join("home");
-    let host = fake_session(&model, &home);
-    let cwd = tmp.path().join("work");
-    std::fs::create_dir(&cwd).unwrap();
-    let id = host.create_session(&cwd, None).await.unwrap().meta.id;
-    let turn = host
-        .send_message(&id, "failed", Arc::new(|_| {}))
-        .await
-        .unwrap();
-    assert_eq!(turn.status, "completed");
-    assert_eq!(turn.evidence.commands, 1);
-    assert_eq!(turn.evidence.failed, 1);
-    assert_eq!(turn.evidence.files_changed, Some(0));
-    let changes = host.changes(&id).await.unwrap();
-    assert_eq!(changes["evidence"]["verification"], "not_run");
-    let revision = changes["revision"].as_str().unwrap();
-    let stale = format!("{}:wrong", changes["n"]);
-    assert!(host.verify(&id, &stale, "touch unwanted").await.is_err());
-    assert!(!cwd.join("unwanted").exists());
-    assert_eq!(
-        host.verify(&id, revision, "false").await.unwrap()["verification"],
-        "failed"
-    );
-    let result = host
-        .verify(&id, revision, "test ! -e unwanted")
-        .await
-        .unwrap();
-    assert_eq!(result["verification"], "passed");
-    assert_eq!(result["shared"], false);
-    let host = GeneralHost::open(&home).unwrap();
-    assert_eq!(
-        host.changes(&id).await.unwrap()["evidence"]["verification"],
-        "passed"
-    );
-    std::fs::write(cwd.join("external"), "changed").unwrap();
-    assert_eq!(
-        host.changes(&id).await.unwrap()["evidence"]["verification"],
-        "stale"
-    );
-    assert!(host.verify(&id, revision, "touch unwanted").await.is_err());
-    assert!(!cwd.join("unwanted").exists());
-    let turn = host
-        .send_message(&id, "next", Arc::new(|_| {}))
-        .await
-        .unwrap();
-    assert_eq!(turn.evidence.commands, 0);
-    assert!(turn.evidence.check.is_none());
-    let latest = host.evidence(&id).await.unwrap();
-    assert!(latest.get("patch").is_none());
-    assert!(host.verify(&id, revision, "touch unwanted").await.is_err());
-    assert!(!cwd.join("unwanted").exists());
-    assert_eq!(
-        host.verify(&id, latest["revision"].as_str().unwrap(), "touch changed")
-            .await
-            .unwrap()["verification"],
-        "stale"
-    );
-    assert_eq!(model.calls(), 3);
-}
-
-#[tokio::test]
 async fn no_text_and_lost_snapshots_do_not_claim_success() {
     let tmp = tempfile::tempdir().unwrap();
     let model = Fake::start();
@@ -1089,24 +1023,18 @@ async fn no_text_and_lost_snapshots_do_not_claim_success() {
     assert_eq!(turn.status, "no_text");
     assert_eq!(turn.evidence.response, "no_text");
     let changes = host.evidence(&id).await.unwrap();
-    assert_eq!(changes["evidence"]["verification"], "not_run");
-    let revision = changes["revision"].as_str().unwrap();
-    assert_eq!(
-        host.verify(&id, revision, "test -s ran.txt").await.unwrap()["verification"],
-        "passed"
-    );
+    assert_eq!(changes["evidence"]["response"], "no_text");
+    assert!(changes["evidence"].get("verification").is_none());
+    assert!(changes.get("revision").is_none());
     std::fs::rename(
         home.join("general/snapshots"),
         tmp.path().join("disconnected"),
     )
     .unwrap();
     let changes = host.changes(&id).await.unwrap();
-    assert_eq!(changes["evidence"]["verification"], "unknown");
+    assert_eq!(changes["evidence"]["response"], "no_text");
     assert_eq!(changes["can_undo"], false);
-    assert!(changes["revision"].is_null());
     assert!(changes["off"].is_string());
-    assert!(host.verify(&id, revision, "touch unwanted").await.is_err());
-    assert!(!cwd.join("unwanted").exists());
     // Only the empty response is retried. The successful command runs once.
     assert_eq!(model.calls(), 4);
     assert_eq!(
@@ -1210,21 +1138,11 @@ async fn isolated_shell_never_downgrades_or_runs_native_hooks() {
     );
     assert_eq!(fs::read_to_string(cwd.join(".git/marker")).unwrap(), "keep");
     assert!(!tmp.path().join("leak").exists());
-    let changes = host.changes(&id).await.unwrap();
-    let check = host
-        .verify(
-            &id,
-            changes["revision"].as_str().unwrap(),
-            "cat artifact && ! cat link && cat \"$JEEVES_OUTPUTS\"/*.log",
-        )
-        .await
-        .unwrap();
-    assert_eq!(check["verification"], "passed", "{check}");
+    let reviewed = host.changes(&id).await.unwrap();
     assert!(
-        !check["output"]
-            .as_str()
-            .unwrap()
-            .contains("synthetic-private")
+        reviewed["files"]
+            .as_array()
+            .is_some_and(|files| !files.is_empty())
     );
 }
 
@@ -1236,7 +1154,6 @@ fn shell_futures_do_not_embed_pipe_buffers() {
     // async state and exhaust the test thread stack in a multi-action turn.
     for size in [
         std::mem::size_of_val(&host.send_message("", "", Arc::new(|_| {}))),
-        std::mem::size_of_val(&host.verify("", "", "")),
         std::mem::size_of_val(&host.create_session(tmp.path(), None)),
     ] {
         assert!(size < 16 * 1024, "large shell future: {size} bytes");

@@ -1172,7 +1172,7 @@ for line in sys.stdin:
             "ordered": len(requests) == 2 and tool_outputs(requests[1]) == ["exit 7\n", "exit 0\nok"],
             "settled": settled.get("commands") == 2 and settled.get("failed") == 1,
             "interrupted": copy.get("commands") == 2 and copy.get("failed") == 1,
-            "unknown": copy.get("verification") == "unknown" and copy.get("response") == "interrupted",
+            "interrupted_response": copy.get("response") == "interrupted",
             "no_replay": resumed["exit"] != 0 and len(requests) == 2,
         }, {}, time.monotonic() - started)
 
@@ -1570,18 +1570,12 @@ for line in sys.stdin:
             current = {str(f.relative_to(cwd)): f.read_text() for f in cwd.rglob("*") if f.is_file()}
             wanted = {source: initial} if kind != "files" else {}
             wanted[target] = expected
-            checked = read("verify", sid, check)
-            after = read("evidence", sid)
-            (cwd / target).write_text("changed later\n")
-            stale = read("evidence", sid)
-            self.record("deliver_" + kind, "Check " + kind + " output after restart", {
+            self.record("deliver_" + kind, "Deliver " + kind + " output and keep evidence after restart", {
                 "responded": run["exit"] == 0 and result.get("status") == "completed",
                 "exact_workspace": current == wanted,
                 "snapshot_paths": {f["path"] for f in before.get("files", [])} == files,
-                "no_implicit_pass": evidence.get("verification") == "not_run" and evidence == before.get("evidence"),
-                "explicit_check": checked.get("verification") == "passed" and not checked.get("shared"),
-                "retained_check": after.get("evidence", {}).get("verification") == "passed",
-                "stale_after_change": stale.get("evidence", {}).get("verification") == "stale",
+                "evidence_retained": evidence == before.get("evidence")
+                and evidence.get("commands") == 1,
                 "no_extra_model_calls": len(self.provider.snapshot()) == 2,
             }, {"artifact": target}, time.monotonic() - start)
 
@@ -1600,24 +1594,17 @@ for line in sys.stdin:
             return (json.loads(read["stdout"]).get("evidence") or {}) if read["exit"] == 0 else {}
 
         before = receipt()
-        check = self.run_cli(home, cwd, ["verify", sid, 'test "$(cat result.txt)" = x'])
-        after = receipt()
         empty = self.run_cli(home, cwd, ["--resume", sid, "-p", " ", "--json"])
         early = self.result_event(empty["stdout"]) or {}
-        (cwd / "new-change").write_text("unverified")
-        stale = self.run_cli(home, cwd, ["verify", sid, "touch should-not-run"])
-        self.record("missing_reply", "Verify an edit after the next request is rejected", {
+        self.record("missing_reply", "Record an edit after the next request is rejected", {
             "no_delivery": attempt["exit"] != 0 and result.get("status") == "error",
             "recorded": before.get("commands") == 1 and before.get("files_changed") == 1,
             "in_result": result.get("evidence") == before and not result.get("answer"),
             "metered": result.get("modelCalls") == 2 and result.get("inputTokens", 0) > 0
             and result.get("outputTokens", 0) > 0,
-            "no_implicit_pass": before.get("verification") == "not_run",
-            "verified_file": check["exit"] == 0 and after.get("verification") == "passed",
             "no_previous_receipt": empty["exit"] != 0 and early.get("status") == "error"
             and "evidence" not in early and "modelCalls" not in early,
-            "stale_denied": stale["exit"] != 0 and not (cwd / "should-not-run").exists(),
-            "still_no_answer": before.get("response") == after.get("response") == "error",
+            "still_no_answer": before.get("response") == "error",
             "no_replay": len(self.provider.snapshot()) == 2 and (cwd / "result.txt").is_file()
             and (cwd / "result.txt").read_text() == "x",
         }, {}, time.monotonic() - start)

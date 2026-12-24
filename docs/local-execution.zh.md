@@ -241,15 +241,14 @@ stdio MCP 服务会保持在按用户隔离的套接字守护进程（`/tmp/jeev
 
 ### 核对一次交付
 
-正常结束时，`-p --json` 的结果含 `evidence`。如果写入后模型请求失败，请使用错误结果中的 `sessionId` 运行 `jeeves evidence ID`，核对最近一轮已记录的结果。随后检查通过也不会把失败的回复改记为已交付。`completed` 表示模型给出回答，`no_text` 表示执行后没有文字回复。两者沿用原来的退出码。先看命令失败数、未确认数和改动文件数。`files_changed: null` 意味着无法确定文件范围。命令退出码 0 仅说明命令成功。
+正常结束时，`-p --json` 的结果含 `evidence`。如果写入后模型请求失败，请使用错误结果中的 `sessionId` 运行 `jeeves evidence ID`，核对最近一轮已记录的结果。`completed` 表示模型给出回答，`no_text` 表示执行后没有文字回复。两者沿用原来的退出码。先看命令失败数、未确认数和改动文件数。`files_changed: null` 意味着无法确定文件范围。命令退出码 0 仅说明命令成功。
 
 ```sh
 jeeves sessions list --all
 jeeves evidence ID
-jeeves verify ID 'cargo test --locked'
 ```
 
-将 `ID` 替换为会话编号，将示例检查替换为你信任且适合项目的命令。也可以在「改动」中输入检查。检查会真实执行，可能写入文件。它使用当前会话的命令权限，记录在本机，输出不会自动转发给模型。验证前后快照覆盖的文件需保持一致。`verify` 仅在 `passed` 时返回 0。`not_run` 表示尚未独立检查，`failed` 表示检查失败，`stale` 表示文件已变，`unknown` 表示需要核实。重新打开面板或运行 `evidence` 时会复核快照。检查结果仅覆盖选定命令和已跟踪的文件。
+将 `ID` 替换为会话编号。`evidence` 报告该轮已记录的回答状态、命令计数、未确认影响以及相对已保存快照的改动文件。最终回答、命令回执和工作区 diff 是彼此独立的事实。
 
 工作台可预览当前文件，包括图片、Markdown、CSV 和 TSV。表格要求 UTF-8，最大 2 MB，最多显示 1,000 行和 100 列。查看历史差异时请区分当前文件与当时快照。队列依赖本机服务进程，重启前请保存待发内容。遇到中断提示，先核对已执行的命令和文件，再决定是否重置上下文或新建会话。请一起保留 `progress.json` 和 `progress.jsonl`。
 ## 管理本机服务
@@ -280,7 +279,6 @@ jeeves verify ID 'cargo test --locked'
 | 会话 | `POST /api/sessions` 可指定 `cwd` 或 `workspace: true`。`shell` 可为 `native`（默认）或 `isolated`。原生模式还可传入项目 `cwd` 和 `worktree: {branch, base}`，在 `$JEEVES_HOME/worktrees/` 下创建链接工作树。 |
 | 发送与事件流 | `POST /api/sessions/<id>/message` 接收 `text`、可选的 `images` 和 `mode`（`steer` 或 `queue`）。`started` 表示服务已占用本轮。`GET /api/sessions/<id>/events` 返回 `hello`、实时输出和 `turn_end`。用 `Last-Event-ID` 或会话快照的 `event_after`（作为 `?after=…`）接续。通过 `queue_changed.queued_messages` 读取队列，向 `unqueue` 提交 `text` 和 `mode` 撤回消息。 |
 | 上下文和审查 | 在 `/api/sessions/<id>/` 下使用 `context`（`?raw=1` 和 `replace_state` 处理原始状态）、`changes`、`rewind-preview`、`rewind`、`undo`、`put-back`、`revert-files`、`branch` 和 `fork`。 |
-| 检查 | 先读取 `GET /api/sessions/<id>/changes` 返回的 `revision`，再向同会话的 `verify` 发送 `POST` 和 `{"revision":"…","command":"…"}`。缺少快照、版本不符或存在未核实影响时拒绝执行。 |
 | 文件和终端 | `GET /api/workbench/files?session=ID&path=DIR` 最多列出 2,000 项。会话接口包括 `csv`、`file-preview` 和 `terminal/history`。`/api/workbench/terminal` 管理交互式终端。 |
 | Git | `/api/workbench/git`、`git-summary`、`git-diff` 和 `git-commit` 涵盖状态、历史、差异、暂存、提交、远程仓库、储藏和工作树。[Git 处理逻辑](../jeeves/src/service/git.rs)会校验分支名和预期推送目标。 |
 | 扩展 | `GET /api/mcp/<name>/tools` 列出工具。`POST /api/mcp/<name>/call` 接受 `tool` 和 `arguments`。 |

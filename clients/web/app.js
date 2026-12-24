@@ -5669,54 +5669,15 @@ async function revertFiles(paths) {
   await refreshChanged();
 }
 
-function checkLabel(state) {
-  const labels = {
-    not_run: ["No independent check", "尚未独立检查"], passed: ["Check passed", "检查通过"],
-    failed: ["Check failed", "检查失败"], stale: ["Files changed · check expired", "文件已变化，检查已过期"],
-    unknown: ["Check unconfirmed", "检查结果待核实"],
-  };
-  return (labels[state] || labels.unknown)[document.documentElement.lang === "zh-CN" ? 1 : 0];
-}
-
-function turnEvidence(data, previous) {
+function turnEvidence(data) {
   const e = data.evidence, zh = document.documentElement.lang === "zh-CN";
   const section = el("section", "turn-evidence");
-  section.dataset.verification = e.verification;
-  section.dataset.revision = data.revision || "";
   const response = e.response === "completed" ? (zh ? "已回复" : "Answered")
     : e.response === "no_text" ? (zh ? "无文字回复" : "No text reply")
     : (zh ? "未正常结束" : "Incomplete");
   const counts = zh ? [response, e.commands + " 条命令", e.failed + " 条失败", e.unconfirmed + " 条未确认"]
     : [response, plural(e.commands, "command"), e.failed + " failed", e.unconfirmed + " unconfirmed"];
-  section.append(el("p", "evidence-count", counts.join(" · ")), el("strong", "", checkLabel(e.verification)));
-  if (e.check) section.append(el("code", "raw", e.check));
-  if (e.unconfirmed || data.off || !data.revision || !Number.isSafeInteger(data.n) || atWork(view.state)) return section;
-  const form = el("form"), input = el("input"), submit = el("button", "btn", zh ? "运行检查" : "Run check");
-  input.type = "text";
-  input.placeholder = zh ? "输入用于检查的 Shell 命令" : "Shell command to check the files";
-  input.setAttribute("aria-label", input.placeholder);
-  input.autocomplete = "off";
-  input.required = true;
-  input.spellcheck = false;
-  if (previous?.dataset.revision === section.dataset.revision) input.value = previous.querySelector("input")?.value || "";
-  form.append(input, submit);
-  section.append(form);
-  const session = view.session, load = sessionLoad;
-  form.addEventListener("submit", guard(async (event) => {
-    event.preventDefault();
-    const command = input.value.trim();
-    if (!command || submit.disabled || atWork(view.state) || session !== view.session || sessionLoad !== load) return;
-    submit.disabled = true;
-    try {
-      const result = await api(at("verify"), { command, revision: data.revision });
-      if (sessionLoad !== load || session !== view.session) return;
-      input.value = "";
-      toast(checkLabel(result.verification));
-    } finally {
-      submit.disabled = false;
-      if (sessionLoad === load && session === view.session) await refreshChanged();
-    }
-  }, true));
+  section.append(el("p", "evidence-count", counts.join(" · ")));
   return section;
 }
 
@@ -5731,7 +5692,7 @@ function drawChanges(preserve = true) {
   const old = preserve && [...pane.querySelectorAll(".d-file")].find((n) => n.getBoundingClientRect().bottom > top);
   const anchor = old ? { path: old.dataset.path, y: old.getBoundingClientRect().top } : null;
   const body = [];
-  if (data.evidence && !commit) body.push(turnEvidence(data, preserve ? pane.querySelector(".turn-evidence") : null));
+  if (data.evidence && !commit) body.push(turnEvidence(data));
   if (data.off) body.push(panelEmpty("pencil", "Changes are not tracked here", data.off));
   else if (!data.files.length) body.push(panelEmpty("pencil", commit ? "Nothing changed" : "No changes yet",
     "No file has changed" + (commit ? " in that turn." : ` ${since(data.label)}. What the model edits shows up `

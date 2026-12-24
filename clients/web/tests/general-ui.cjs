@@ -248,18 +248,8 @@ async function check(browser, configured) {
     await shot("result");
     await result.locator(".files").click();
     await find("#drawer .d-file").first().waitFor();
-    await find('.turn-evidence[data-verification="not_run"]').waitFor();
-    const runCheck = async (script, outcome) => {
-      await find(".turn-evidence input").fill(script);
-      await find(".turn-evidence .btn").click();
-      await find('.turn-evidence[data-verification="' + outcome + '"]').waitFor();
-      assert.equal(requests.length, 2, "manual checks must not invoke the model");
-    };
-    await runCheck("grep -q missing status.txt", "failed");
-    await runCheck("grep -q ready status.txt", "passed");
+    await find(".turn-evidence").waitFor();
     await shot("diff");
-    await page.setViewportSize({ width: 320, height: 740 });
-    assert.ok(await find(".turn-evidence").evaluate(node => node.scrollWidth <= node.clientWidth + 1));
     await page.setViewportSize({ width: 761, height: 844 });
     assert.ok(await find("#drawer-close").evaluate(el => el.getBoundingClientRect().right <= innerWidth),
       "drawer close button outside viewport");
@@ -426,7 +416,7 @@ async function check(browser, configured) {
     assert.doesNotMatch(await find(".preview-error").innerText(), /outside workspace$/);
     await find("#drawer-close").click();
     assert.equal(requests.length, 11);
-    console.log("PASS independent checks, CSV, image, Markdown, and refusal of an external symlink");
+    console.log("PASS previews, CSV, image, Markdown, and refusal of an external symlink");
     const sectionLink = label => page.getByRole("button", { name: label, exact: true });
     const sectionInView = index => page.waitForFunction(i => {
       const panel = document.querySelector(".file-preview:not([hidden])");

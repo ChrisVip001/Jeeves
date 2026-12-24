@@ -1360,18 +1360,11 @@ async fn route(
                 Err(error) => not_found(error),
             })
         }
-        ("POST", ["api", "sessions", id, action @ ("shell" | "verify")]) => {
+        ("POST", ["api", "sessions", id, "shell"]) => {
             body_or_error!(request, |body| {
                 let command = body["command"].as_str().unwrap_or("");
                 let share = body["share"].as_bool().unwrap_or(true);
-                let result = if *action == "verify" {
-                    match body["revision"].as_str() {
-                        Some(revision) => host.verify(id, revision, command).await,
-                        None => Err("Missing turn revision.".into()),
-                    }
-                } else {
-                    host.run_shell_command(id, command, share).await
-                };
+                let result = host.run_shell_command(id, command, share).await;
                 match result {
                     Ok(result) => {
                         let mut event = result.clone();
