@@ -512,6 +512,12 @@ impl Environment for GeneralEnv {
             );
         }
         if calls.len() == 1 && super::decision::question(&calls[0].arguments).is_some() {
+            if self.unattended {
+                return Dispatch::Complete(vec![Observation {
+                    id: calls[0].id.clone(),
+                    output: "Not asked (unattended): this session has no human to answer. Continue with a stated assumption, or stop and report what is missing.".into(),
+                }]);
+            }
             self.awaiting_user = true;
             return Dispatch::Pending;
         }

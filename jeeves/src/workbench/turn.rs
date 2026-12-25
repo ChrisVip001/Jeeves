@@ -454,7 +454,8 @@ impl GeneralHost {
             })
             .with_safety(self.home().to_path_buf(), config.deny_commands.clone())
             .with_allow_rules(self.allow_rules())
-            .with_unattended(guard.stored.unattended)
+            // A linked phone can answer, so the session waits instead of refusing.
+            .with_unattended(guard.stored.unattended && self.feishu_link().is_none())
             .with_approved(approved_keys);
             environment.confirm_all = self.settings().confirm_all;
             let mut agent = if let Some(r) = reply {
