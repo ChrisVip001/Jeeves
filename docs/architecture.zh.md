@@ -39,6 +39,8 @@ Jeeves 的目标是**薄 Harness**。从用户输入到模型看到下一条回�
 
 [账本](../jeeves/src/commitments/ledger.rs)把账号、定时器、事件和发件箱保存在同一个 SQLite 数据库 `JEEVES_HOME/personal/account.db`。首次启动会导入旧的 `account.json`，并将其改名为 `account.json.migrated`。之后若数据库丢失，Jeeves 会报错，不会新建空账号。[事项记录](../jeeves/src/task.rs)和账号存放在一起，通过引用关联现有对话与跟进。候选稿和仿真回执也保存在该私有目录。所有者接口可以解析工作区引用。设备凭据只允许读取一个事项的状态，有效期和撤销都在账号事务内核对。远端客户端通过另行配置的加密隧道接入本机回环服务。会话与工作区继续由工作台管理。原生 Shell 有本机用户权限，处理不可信项目时需另行隔离。普通问答不读取个人偏好。详细范围见[统一工作台](planning/unified-agent.zh.md)。
 
+[飞书渠道](../jeeves/src/service/feishu.rs)从投递表发送消息，投递记录与回执在同一事务中写入。每条消息有固定标识，一小时内重试不会重复显示。卡片答复先存为事件再确认。一次答复只尝试一次，会话先消费决定再执行，所以崩溃不会让已批准的命令重复执行。
+
 ## 内核什么时候停下来
 
 [`Agent::run`](../engine/kernel/src/loop.rs) 在状态为 `Ready` 时持续推进。工作台使用 `run_until` 在两次决策之间响应取消，环境在同一组命令之间再次检查。需要持久化整组决策与单条授权的宿主仍可使用 `decide`、`pending_group` 和 `accept`。恢复时先校验已完成的前缀，再执行下一条调用。

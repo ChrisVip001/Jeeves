@@ -145,14 +145,15 @@ async fn pass(
                     })
                 })
     };
-    match feishu
+    // A failed message has its own retry time and must not drop the connection.
+    if let Some(error) = feishu
         .dispatch(owner.deliveries(), now, wanted)
         .await
         .map_err(text)?
     {
-        Some(error) => Err(error),
-        None => Ok(()),
+        eprintln!("Feishu message not sent: {error}");
     }
+    Ok(())
 }
 
 /// Ok closes the event. An error retries it, which is safe because the session
@@ -179,9 +180,8 @@ async fn decide(host: &GeneralHost, info: &Arc<ServerInfo>, event: Event) -> Res
     let claim = host.claim_turn(&id)?;
     let next = match host.check_decision_reply(&id, &reply).await {
         Ok(next) => next,
-        Err(error) => return report(host, &reply.id, &format!("答复没有生效：{error}")),
+        Err(error) => return report(host, &event, &format!("答复没有生效：{error}")),
     };
-    let key = reply.id.clone();
     let submission = Submission::Decision(reply);
     let turn = spawn_ui_turn(
         host.clone(),
@@ -205,7 +205,7 @@ async fn decide(host: &GeneralHost, info: &Arc<ServerInfo>, event: Event) -> Res
             .owner_account()
             .and_then(|owner| owner.settle_event(&event, minute(), None))
             .map_err(|e| e.to_string());
-        if let Err(error) = settled.and_then(|()| report(&host, &key, &message)) {
+        if let Err(error) = settled.and_then(|()| report(&host, &event, &message)) {
             eprintln!("Feishu result not queued: {error}");
         }
     });
@@ -213,7 +213,7 @@ async fn decide(host: &GeneralHost, info: &Arc<ServerInfo>, event: Event) -> Res
     Err("Waiting for the session to take the reply.".into())
 }
 
-fn report(host: &GeneralHost, decision: &str, message: &str) -> Result<(), String> {
+fn report(host: &GeneralHost, event: &Event, message: &str) -> Result<(), String> {
     if message.is_empty() {
         return Ok(());
     }
@@ -223,7 +223,7 @@ fn report(host: &GeneralHost, decision: &str, message: &str) -> Result<(), Strin
             let body = json!({"kind":"notice", "text":message});
             owner
                 .deliveries()
-                .deliver(&format!("result:{decision}"), &body, now, now)
+                .deliver(&format!("result:{}", event.id), &body, now, now)
         })
         .map_err(|e| e.to_string())
 }

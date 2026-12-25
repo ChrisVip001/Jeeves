@@ -144,7 +144,9 @@ impl Frame {
 
 /// Large events arrive in numbered parts that share a message ID.
 #[derive(Default)]
-pub(super) struct Parts(HashMap<String, (Instant, Vec<Option<Vec<u8>>>)>);
+pub(super) struct Parts(HashMap<String, (Instant, Slots)>);
+
+type Slots = Vec<Option<Vec<u8>>>;
 
 impl Parts {
     /// The whole payload, once every part of it has arrived.

@@ -38,6 +38,7 @@ const USAGE: &str = "Usage: jeeves [OPTIONS] [FIRST_MESSAGE]
        jeeves acp
        jeeves web [--port N] [--no-open] [--json]
        jeeves service install|uninstall|status    start at login and restart after a crash
+       jeeves feishu bind|unbind|status    get reminders and answer approvals on your phone
        jeeves gc [--days N] [--dry-run]
        jeeves update [--check]
        jeeves check [service] [--provider NAME] [--model NAME] [--api-base URL] [--api-key-env NAME]
@@ -57,7 +58,7 @@ Options:
       --api-key-env NAME  environment variable holding the API key
       --effort LEVEL      Model reasoning level (see models --sync)
       --cwd DIR           workspace folder (default: current directory)
-      --unattended        never wait for approval; refuse critical actions with a receipt
+      --unattended        refuse critical actions with a receipt, or wait for a linked phone
       --max-cost USD      stop new model requests once this session reaches the cost limit
   -h, --help              show this help
   -V, --version           show version";
@@ -527,7 +528,7 @@ async fn cmd_login(host: &GeneralHost, args: &[String]) -> Result<i32, String> {
         }
     });
     let key = if io::stdin().is_terminal() {
-        read_secret_line(&format!("{env_name} API key (input hidden): "))?
+        jeeves::feishu::read_secret_line(&format!("{env_name} API key (input hidden): "))?
     } else {
         read_stdin()?
     };
@@ -1532,32 +1533,6 @@ async fn headless(
     }
 }
 
-fn read_secret_line(prompt: &str) -> Result<String, String> {
-    use io::{BufRead, Write};
-    use nix::sys::termios::{LocalFlags, SetArg, tcgetattr, tcsetattr};
-    let stdin = io::stdin();
-    eprint!("{prompt}");
-    let _ = io::stderr().flush();
-    let original = match tcgetattr(&stdin) {
-        Ok(original) => {
-            let mut hidden = original.clone();
-            hidden.local_flags.remove(LocalFlags::ECHO);
-            tcsetattr(&stdin, SetArg::TCSANOW, &hidden)
-                .ok()
-                .map(|()| original)
-        }
-        Err(_) => None,
-    };
-    let mut line = String::new();
-    let result = stdin.lock().read_line(&mut line);
-    if let Some(original) = original {
-        let _ = tcsetattr(&stdin, SetArg::TCSANOW, &original);
-        eprintln!();
-    }
-    result.map_err(|error| error.to_string())?;
-    Ok(line)
-}
-
 async fn run() -> Result<i32, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "-V" || arg == "--version") && args.len() == 1 {
@@ -1689,6 +1664,7 @@ async fn run() -> Result<i32, String> {
             | "doctor"
             | "web"
             | "service"
+            | "feishu"
             | "gc"
             | "update"
             | "check"
@@ -1726,6 +1702,7 @@ async fn run() -> Result<i32, String> {
             "doctor" => cmd_doctor(&host),
             "web" => jeeves::service::serve(&host, &args[1..], Some("web")).await,
             "service" => jeeves::service::autostart(&host, &args[1..], Some("web")),
+            "feishu" => jeeves::feishu::command(&host, &args[1..]).await,
             "gc" => cmd_gc(&host, &args[1..]).await,
             "update" => cmd_update(&host, &args[1..]),
             "check" => cmd_check(&host, &args[1..]).await,

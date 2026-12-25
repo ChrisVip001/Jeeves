@@ -1,5 +1,6 @@
 //! One private Feishu bot. Jeeves dials out, so no public address is needed.
 //! Only the linked account can answer, and only through a durable event.
+mod bind;
 mod card;
 mod frame;
 
@@ -23,6 +24,7 @@ use tokio_tungstenite::{
     },
 };
 
+pub use bind::{command, read_secret_line};
 pub(crate) use card::decision as decision_card;
 
 const BASE: &str = "https://open.feishu.cn";

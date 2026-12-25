@@ -85,7 +85,7 @@ pub struct Trigger {
 
 #[derive(Clone, Debug)]
 pub struct Event {
-    id: i64,
+    pub id: i64,
     pub trigger: Trigger,
     pub payload: Option<String>,
     attempts: i64,
@@ -730,6 +730,53 @@ mod tests {
         assert!(owner.claim_event(Kind::Check, 10)?.is_none());
         assert_eq!(owner.outbox()?.len(), 1);
         assert_eq!(owner.query("a")?.status, Status::Delivered);
+        Ok(())
+    }
+
+    #[test]
+    fn deliveries_queue_once_retry_later_and_start_fresh_after_linking() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let owner = Account::open(dir.path().join("account.db"), "owner")?;
+        let ledger = owner.deliveries();
+        let body = json!({"kind":"notice", "text":"hi"});
+        ledger.deliver("a", &body, 10, 10)?;
+        ledger.deliver("a", &body, 11, 11)?;
+        let first = ledger.claim_delivery(10)?.unwrap();
+        ledger.settle_delivery(&first, 10, &Sent::Failed("offline".into()))?;
+        assert!(ledger.claim_delivery(10)?.is_none());
+        assert_eq!(ledger.delivery_status()?, (1, Some("offline".into())));
+        // A lost worker never settles, so the next one sends the same key.
+        assert_eq!(ledger.claim_delivery(11)?.unwrap().key, "a");
+        let again = ledger.claim_delivery(11)?.unwrap();
+        ledger.settle_delivery(&again, 11, &Sent::Delivered)?;
+        ledger.deliver("a", &body, 12, 12)?;
+        assert!(ledger.claim_delivery(12)?.is_none());
+        ledger.deliver("b", &body, 12, 12)?;
+        ledger.drop_deliveries(12)?;
+        assert!(ledger.claim_delivery(12)?.is_none());
+
+        assert!(ledger.push_reply("s", "first", 12)?);
+        assert!(!ledger.push_reply("s", "second", 12)?);
+        let event = owner.claim_event(Kind::Decide, 12)?.unwrap();
+        assert_eq!(event.payload.as_deref(), Some("first"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_version_one_account_upgrades_in_place() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("account.db");
+        reminder(&Account::open(&path, "owner")?, "a", 10)?;
+        let db = Connection::open(&path).map_err(sql)?;
+        db.execute_batch(
+            "DROP TABLE deliveries; ALTER TABLE events DROP COLUMN payload; PRAGMA user_version = 1;",
+        )
+        .map_err(sql)?;
+        drop(db);
+        let owner = Account::open(&path, "owner")?;
+        owner.enqueue_due(10)?;
+        assert!(owner.claim_event(Kind::Check, 10)?.is_some());
+        assert_eq!(owner.deliveries().delivery_status()?, (0, None));
         Ok(())
     }
 

@@ -108,7 +108,7 @@ API 连接也可运行 `jeeves models --sync` 同步模型目录。不同服务�
 - `jeeves status` 显示当前数据目录、模型、账号和密钥来源。`doctor` 检查安装环境及 Git，仅凭它的密钥检查无法判断账号权限。
 - `jeeves models` 列出模型，`models --sync` 向配置的服务请求列表。**`jeeves check` 会发起真实模型请求**，可能产生费用。
 - 可用 `--provider`、`--model`、`--api-base`、`--api-key-env` 和 `--effort low|medium|high` 指定会话参数。续接时传入的参数也会更新该会话。地区、资源、项目和部署选项见[命令行预设](../clients/cli/src/main.rs)。
-- `--unattended` 让会话对关键动作直接给出拒绝回执而不等待人工；`--max-cost USD` 设置每次发送模型请求前检查的单会话费用上限。用 `jeeves allow [PREFIX | --remove PREFIX]` 管理持久允许规则，用 `jeeves skills trust|untrust NAME` 管理全局技能信任。
+- `--unattended` 让会话对关键动作直接给出拒绝回执而不等待人工；[绑定飞书](#用飞书联系你)后改为等你在手机上答复。`--max-cost USD` 设置每次发送模型请求前检查的单会话费用上限。用 `jeeves allow [PREFIX | --remove PREFIX]` 管理持久允许规则，用 `jeeves skills trust|untrust NAME` 管理全局技能信任。
 - 高级设置中的 `gateway` 可按模型名称选择协议。Claude 使用 Anthropic Messages，Gemini 使用 Chat Completions，其余使用 Responses。启用前请核对 `api_base`、可选的 `anthropic_api_base` 和密钥来源。
 
 ## 执行任务
@@ -262,6 +262,19 @@ jeeves evidence ID
 - **启动了错误的程序时**，检查 `JEEVES_GENERAL_BIN` 和 `JEEVES_BIN`。[桌面启动器](../clients/desktop/main.js)先检查这两个变量，再检查应用内置程序，之后是源码目录中的 debug 和 release 版本。前台运行的 Web 服务在构建后也要停止再启动。
 - **配置无效时**，宿主会停止请求模型。「备份并重置…」会先保存无效文件再重置。如果原本已有的文件丢失，请从备份恢复。擅自删除锁文件可能掩盖数据丢失。
 - **找不到命令时**，检查服务进程的环境。命令会继承部分环境变量和缓存在内存中的登录 `PATH`。修改环境后重新启动服务。已经运行的命令仍使用原有环境。
+
+### 用飞书联系你
+
+Jeeves 主动连接飞书，需要能访问外网，但不需要公网地址。飞书只对组织内的企业自建应用开放这种长连接，个人可以免费建一个组织。
+
+1. 在[飞书开放平台](https://open.feishu.cn/app)创建企业自建应用，开启机器人能力，并开通 `im:message:send_as_bot` 和 `im:message.p2p_msg:readonly` 权限。
+2. 运行 `jeeves feishu bind`，输入 App ID 和 App Secret。命令会显示一个配对码并保持连接。
+3. 在它等待期间，打开后台的**事件与回调**，两项都选择长连接。添加事件 `im.message.receive_v1` 和回调 `card.action.trigger`，然后发布应用版本。
+4. 在飞书里把配对码私聊发给机器人。只有这个账号会收到消息，也只有它能答复。
+
+本机服务需要保持运行。提醒以消息送达。挂起的审批、提问和验收以卡片送达：`--unattended` 会话立即发送，其他会话约一分钟后发送。免打扰时段和休假会推迟所有消息。答复会恢复原会话，检查与网页相同，结果再以消息发回。如果工作区在请求之后有改动，批准不会生效。内容过长、无法完整显示的请求不能在手机上批准；“本会话内同类不再询问”只能在电脑上选择。
+
+消息内容（包括命令和回答）会经过飞书的服务器。App Secret 和其他凭据一起保存在 `auth.json`。`jeeves feishu status` 查看未发送的消息，`jeeves feishu unbind` 删除凭据。
 
 ## 扩展 Jeeves
 

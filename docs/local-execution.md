@@ -108,7 +108,7 @@ Choose one login command. Each successful CLI login sets the service for new ses
 - `jeeves status` shows the current profile, model, account and key source. `doctor` checks the installation and Git. Its key check alone cannot establish account access.
 - `jeeves models` lists models. `models --sync` asks the configured service for its list. **`jeeves check` sends a real model request** and can cost money.
 - Use `--provider`, `--model`, `--api-base`, `--api-key-env` and `--effort low|medium|high` for a session. Overrides supplied on resume also update that session. See the [CLI presets](../clients/cli/src/main.rs) for region, resource, project and deployment options.
-- `--unattended` makes a session refuse critical actions with an explicit receipt instead of waiting for a person. `--max-cost USD` sets a per-session cost limit checked before every transmitted model attempt. Manage persistent user allow rules with `jeeves allow [PREFIX | --remove PREFIX]` and global skill trust with `jeeves skills trust|untrust NAME`.
+- `--unattended` makes a session refuse critical actions with an explicit receipt instead of waiting for a person. Once [Feishu is linked](#reach-you-on-feishu), it waits for your reply there instead. `--max-cost USD` sets a per-session cost limit checked before every transmitted model attempt. Manage persistent user allow rules with `jeeves allow [PREFIX | --remove PREFIX]` and global skill trust with `jeeves skills trust|untrust NAME`.
 - The optional `gateway` in advanced settings routes Claude model names to Anthropic Messages, Gemini to Chat Completions and other models to Responses. Check `api_base`, any `anthropic_api_base` override and the key source before enabling it.
 
 ## Work on a task
@@ -262,6 +262,19 @@ The desktop shell runs `jeevesd --background`, which reuses a responding service
 - **If the wrong binary starts**, check `JEEVES_GENERAL_BIN` and `JEEVES_BIN`. The [desktop launcher](../clients/desktop/main.js) checks those before the bundled CLI, then the checkout’s debug and release binaries. A foreground web server must also be stopped and relaunched after rebuilding.
 - **If configuration is invalid**, provider calls stop. **Back up and reset…** saves the invalid file before resetting it. Restore a missing previously initialized file from backup. Deleting its lock can hide data loss.
 - **If a tool cannot be found**, check the environment of the service process. Commands inherit selected variables and a login `PATH` cached in memory. Relaunch the service after changing the environment. Running commands keep their original environment.
+
+### Reach you on Feishu
+
+Jeeves connects out to Feishu, so it needs internet access but no public address. Feishu offers this connection only to custom apps created inside an organization. A free personal organization is enough.
+
+1. In the [Feishu Open Platform](https://open.feishu.cn/app), create a custom app and turn on its bot. Grant `im:message:send_as_bot` and `im:message.p2p_msg:readonly`.
+2. Run `jeeves feishu bind` and enter the App ID and App Secret. It prints a code and stays connected.
+3. While it waits, open **Events and callbacks** in the console and choose the long connection for both. Add the event `im.message.receive_v1` and the callback `card.action.trigger`, then publish a version of the app.
+4. Send the code to the bot in a private chat. Only that account receives messages and can answer them.
+
+The local service must be running. Reminders arrive as messages. Held approvals, questions and reviews arrive as cards, at once for `--unattended` sessions and after about a minute for others. Quiet hours and vacation delay all of them. A reply resumes the original session under the same checks as the web page, and the result comes back as a message. If the workspace changed since the request, the approval has no effect. A request too long to show in full cannot be approved on the phone, and session-wide approval is available only at the computer.
+
+Message content, including commands and answers, passes through Feishu's servers. The App Secret is stored in `auth.json` with the other credentials. `jeeves feishu status` shows unsent messages and `jeeves feishu unbind` removes the credentials.
 
 ## Extend Jeeves
 

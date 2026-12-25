@@ -29,6 +29,7 @@ check-ui:
     node clients/web/tests/follow-ui.cjs
     node clients/web/tests/decisions.cjs
     node clients/web/tests/weekly.cjs
+    node clients/web/tests/feishu.cjs
 
 # Replay redacted research data offline, then exercise the CLI with a scripted provider.
 check-harness:

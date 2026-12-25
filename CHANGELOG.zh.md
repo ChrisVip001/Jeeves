@@ -6,6 +6,7 @@
 
 - 跟进、定时器、待处理事件和通知改存到同一个 SQLite 数据库，由唯一的事件处理器执行。首次启动会导入 `account.json`，并保留为 `account.json.migrated`。旧版本无法读取新数据库。
 - `jeeves service install` 通过 launchd 或 systemd 在登录时启动本机服务，并在崩溃后重启。详见[本机执行](docs/local-execution.zh.md)。
+- `jeeves feishu bind` 绑定飞书账号。提醒、结果和挂起的审批会发到手机，答复后恢复原会话。绑定后，无人值守会话会等待你的答复；未绑定时仍直接拒绝关键动作，遇到提问也不再一直等待。详见[本机执行](docs/local-execution.zh.md#用飞书联系你)。
 - DeepSeek 模型目录会从 `GET /models` 自动刷新，并读取每个模型支持的推理档位和默认档位。
 - DeepSeek 连接只使用当前有效的 `deepseek-flash` 和 `deepseek-v4-pro` 模型 ID，不再提供已停用的模型 ID。已保存的配置和会话若仍指向已停用的模型，会在发送请求前按已发现的模型目录校准：先按显示名匹配，再回退到该提供商的默认模型。
 - 模型设置不再限制回复长度：界面移除输出 Token 上限字段，普通对话由服务商按模型默认值决定输出长度；Anthropic Messages 必需 `max_tokens`，使用模型上限。

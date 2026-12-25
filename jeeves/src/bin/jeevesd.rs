@@ -23,7 +23,7 @@ async fn main() {
         }
         if args.iter().any(|arg| arg == "-h" || arg == "--help") {
             println!(
-                "Usage: jeevesd [--port N] [--no-open] [--json] [--background] [--daemon]\n       jeevesd service install|uninstall|status\nLocal Jeeves service on loopback."
+                "Usage: jeevesd [--port N] [--no-open] [--json] [--background] [--daemon]\n       jeevesd service install|uninstall|status\n       jeevesd feishu bind|unbind|status\nLocal Jeeves service on loopback."
             );
             return Ok(0);
         }
@@ -34,6 +34,9 @@ async fn main() {
         }
         if args.first().is_some_and(|arg| arg == "service") {
             return service::autostart(&host, &args[1..], None);
+        }
+        if args.first().is_some_and(|arg| arg == "feishu") {
+            return jeeves::feishu::command(&host, &args[1..]).await;
         }
         service::serve(&host, &args, None).await
     }
