@@ -73,7 +73,7 @@ async function check() {
     env.OPENAI_API_KEY="workbench-test";
     fs.writeFileSync(path.join(home,"general/config.json"),JSON.stringify({
       provider:"openai-responses",model:"gpt-6.2-sol",reasoning:"medium",
-      api_base:"http://127.0.0.1:"+provider.address().port+"/v1"
+      api_base:"http://127.0.0.1:"+provider.address().port+"/v1", api_key_env:"OPENAI_API_KEY"
     }));
     let url = await start();
     const {id} = await post("/api/sessions",{cwd,title:"交付检查"});
