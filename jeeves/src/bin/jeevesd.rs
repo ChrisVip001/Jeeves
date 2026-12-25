@@ -23,7 +23,7 @@ async fn main() {
         }
         if args.iter().any(|arg| arg == "-h" || arg == "--help") {
             println!(
-                "Usage: jeevesd [--port N] [--no-open] [--json] [--background] [--daemon]\nLocal Jeeves service on loopback."
+                "Usage: jeevesd [--port N] [--no-open] [--json] [--background] [--daemon]\n       jeevesd service install|uninstall|status\nLocal Jeeves service on loopback."
             );
             return Ok(0);
         }
@@ -31,6 +31,9 @@ async fn main() {
         let host = GeneralHost::open(&home).map_err(|error| error.to_string())?;
         if args.first().is_some_and(|arg| arg == "mcp") {
             return jeeves::workbench::mcp_cli(&host, &args[1..]).await;
+        }
+        if args.first().is_some_and(|arg| arg == "service") {
+            return service::autostart(&host, &args[1..], None);
         }
         service::serve(&host, &args, None).await
     }

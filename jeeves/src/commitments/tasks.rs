@@ -146,12 +146,12 @@ mod tests {
     #[test]
     fn device_grants_are_persistent_scoped_expiring_and_rotatable() {
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("account.json");
+        let path = temp.path().join("account.db");
         let account = Account::open(&path, "owner").unwrap();
         account.create_task("a", "A", None).unwrap();
         account.create_task("b", "B", None).unwrap();
         let (first, until) = account.issue_task_device("a", "phone", 1).unwrap();
-        let persisted = std::fs::read_to_string(&path).unwrap();
+        let persisted = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
         assert!(!persisted.contains(&first));
         let account = Account::open(&path, "owner").unwrap();
         let read = |id, token, time| {

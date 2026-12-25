@@ -15,22 +15,11 @@ pub struct Store<T> {
 }
 
 impl<T: Serialize + DeserializeOwned + Default> Store<T> {
-    /// A crashed process drops this fence. Never block an async worker waiting on another dispatch.
+    /// See [`fence`].
     pub fn dispatch_fence(&self) -> io::Result<File> {
-        let path = self.path.with_added_extension("dispatch.lock");
-        check_file(&path)?;
-        let mut options = OpenOptions::new();
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let file = options
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)?;
-        file.try_lock()?;
-        Ok(file)
+        fence(&self.path)
     }
+
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
         let store = Self::at(path)?;
         store.read()?;
@@ -52,10 +41,7 @@ impl<T: Serialize + DeserializeOwned + Default> Store<T> {
             return Err(Error::new(ErrorKind::InvalidInput, "invalid state path"));
         }
         let parent = path.parent().unwrap();
-        let mut dirs = fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut dirs, 0o700);
-        dirs.recursive(true).create(parent)?;
+        private_dir(parent)?;
         Ok(Self {
             path,
             _type: PhantomData,
@@ -63,17 +49,7 @@ impl<T: Serialize + DeserializeOwned + Default> Store<T> {
     }
 
     fn lock(&self) -> io::Result<File> {
-        let path = self.path.with_added_extension("lock");
-        check_file(&path)?;
-        let mut options = OpenOptions::new();
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let lock = options
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)?;
+        let lock = private_file(&self.path.with_added_extension("lock"))?;
         lock.lock()?;
         check_file(&self.path)?;
         Ok(lock)
@@ -156,7 +132,35 @@ impl<T: Serialize + DeserializeOwned + Default> Store<T> {
     }
 }
 
-fn check_file(path: &Path) -> io::Result<()> {
+/// A crashed process drops this fence. Never block an async worker waiting on another dispatch.
+pub fn fence(path: &Path) -> io::Result<File> {
+    let file = private_file(&path.with_added_extension("dispatch.lock"))?;
+    file.try_lock()?;
+    Ok(file)
+}
+
+pub fn private_dir(path: &Path) -> io::Result<()> {
+    let mut dirs = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut dirs, 0o700);
+    dirs.recursive(true).create(path)
+}
+
+/// Open or create a regular file that only the current user can read.
+pub fn private_file(path: &Path) -> io::Result<File> {
+    check_file(path)?;
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+}
+
+pub fn check_file(path: &Path) -> io::Result<()> {
     match path.symlink_metadata() {
         Ok(meta) if meta.is_file() => Ok(()),
         Ok(_) => Err(Error::new(ErrorKind::InvalidInput, "expected regular file")),

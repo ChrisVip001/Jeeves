@@ -1,7 +1,9 @@
 //! A goal may outlive its originating conversation. The existing commitment is
-//! the only clock. Observations, consumption and inbox delivery commit together.
+//! the only clock. Observations, consumption and outbox posting commit together.
+use super::ledger::Pending;
 use super::{
-    Account, Commitment, Follow, Receipt, Refresh, Skill, Status, Trigger, denied, invalid,
+    Account, Commitment, Follow, Occurrence, Receipt, Refresh, Skill, Status, Trigger, denied,
+    invalid,
 };
 use jeeves_physical::protocol::Plan;
 use jeeves_runtime::Goal;
@@ -156,15 +158,14 @@ pub struct Check {
 }
 
 impl Check {
-    fn post(&mut self, id: &str, item: &Commitment, inbox: &mut Vec<Receipt>) {
+    fn post(&mut self, commitment: &str, item: &Commitment, pending: &mut Pending) {
         if self.finding == Finding::Same {
             return;
         }
-        let key = format!("notice-{}", inbox.len() + 1);
         let text = self.message.as_ref().unwrap_or(&item.goal);
-        inbox.push(Receipt {
-            id: key.clone(),
-            commitment: id.into(),
+        self.notice = Some(pending.post(|id| Receipt {
+            id,
+            commitment: commitment.into(),
             revision: self.revision,
             due_at: self.due_at,
             at: self.at,
@@ -174,8 +175,7 @@ impl Check {
                 Finding::Unavailable => format!("Check failed · {text}"),
                 _ => text.clone(),
             },
-        });
-        self.notice = Some(key);
+        }));
     }
 }
 
@@ -508,15 +508,10 @@ impl Account {
                 {
                     return Err(denied());
                 }
-                check.post(id, item, &mut state.inbox);
+                check.post(id, item, &mut state.pending);
             }
             Ok(result)
         })
-    }
-
-    /// A second live service must leave the first service's running jobs alone.
-    pub fn response_fence(&self) -> io::Result<std::fs::File> {
-        self.store.dispatch_fence()
     }
 
     /// Re-read this grant under the owner's lock. The callback may only perform
@@ -708,6 +703,11 @@ impl Account {
             }
             if finding == Finding::Changed && work.options.response.is_some() {
                 work.result = Some(ResultRecord::queued());
+                state.pending.respond(Occurrence {
+                    subject: id.into(),
+                    revision,
+                    due_at: due,
+                });
             }
             let mut check = Check {
                 revision,
@@ -725,7 +725,7 @@ impl Account {
                     (next.abs_diff(due) / (7 * 1440)).saturating_sub(1)
                 }),
             };
-            check.post(id, item, &mut state.inbox);
+            check.post(id, item, &mut state.pending);
             work.checks.push(check);
             work.dismissed_due = None;
             if finding == Finding::Unavailable {

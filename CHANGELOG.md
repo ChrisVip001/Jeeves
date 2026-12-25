@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Follow-ups, timers, pending events and notices now share one SQLite database, handled by a single event worker. The first start imports `account.json` and keeps it as `account.json.migrated`. Earlier versions cannot read the new database.
+- `jeeves service install` starts the local service at login through launchd or systemd and restarts it after a crash. See [local execution](docs/local-execution.md).
 - DeepSeek model catalogs refresh automatically from `GET /models`, including each model's supported reasoning levels and default level.
 - DeepSeek connections use the current `deepseek-flash` and `deepseek-v4-pro` model IDs; retired model IDs are no longer offered. Saved settings and sessions that still name a retired model resolve to the provider's current ID from the discovered catalog (matching the display name, then the provider default) before a request is sent.
 - Model settings no longer cap reply length: the output token limit field is gone, ordinary turns leave output length to the provider's model default, and Anthropic Messages uses each model's maximum because its API requires `max_tokens`.

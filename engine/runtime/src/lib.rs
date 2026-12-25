@@ -5,7 +5,7 @@ mod authority;
 mod execution;
 mod goal;
 pub mod scheduler;
-mod storage;
+pub mod storage;
 
 pub use authority::{Delegation, Intent, Journal, Lease, Phase, Receipt, Scope};
 pub use execution::{Outcome, run};

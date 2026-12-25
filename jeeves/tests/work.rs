@@ -10,7 +10,7 @@ use std::{io, path::Path};
 const WEEK: i64 = 7 * 1440;
 
 fn account(dir: &Path) -> io::Result<Account> {
-    Account::open(dir.join("account.json"), "owner")
+    Account::open(dir.join("account.db"), "owner")
 }
 
 fn follow(owner: &Account, id: &str, workspace: Option<&str>, options: Value) -> io::Result<()> {
@@ -41,25 +41,75 @@ fn publish(owner: &Account, version: u64, scopes: &[&str], now: i64) -> io::Resu
 }
 
 #[test]
-fn legacy_account_records_remain_readable_when_creating_a_followup() -> io::Result<()> {
+fn json_accounts_migrate_once_with_their_schedules_and_notices() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
-    let owner = account(dir.path())?;
+    let source = dir.path().join("source");
+    let owner = account(&source)?;
+    for id in ["due", "done"] {
+        follow(&owner, id, Some("project"), json!({}))?;
+    }
+    assert!(owner.check_work("done", 1, 480, 480, |_, _| Ok("v2".into()))?);
     let mut saved = serde_json::to_value(owner.view()?)?;
-    let legacy = json!({
+    saved["inbox"] = serde_json::to_value(owner.outbox()?)?;
+    let older = json!({
         "goal": "Review a saved item", "source": "owner", "created_at": 0,
         "revision": 1, "trigger": {"Event": {"confirmation": null}},
         "status": "Waiting", "due_at": 600, "next_check": 600,
         "revoked_at": null, "evidence": null, "rescheduled": [],
     });
-    saved["commitments"]["older-record"] = legacy.clone();
-    std::fs::write(dir.path().join("account.json"), serde_json::to_vec(&saved)?)?;
+    saved["commitments"]["older-record"] = older.clone();
+    let home = dir.path().join("home");
+    std::fs::create_dir(&home)?;
+    let json = home.join("account.json");
+    std::fs::write(&json, serde_json::to_vec(&saved)?)?;
 
+    let owner = account(&home)?;
+    assert!(!json.exists());
+    let mut migrated = serde_json::to_value(owner.view()?)?;
+    migrated["inbox"] = serde_json::to_value(owner.outbox()?)?;
+    assert_eq!(migrated, saved);
+    let kept: Value = serde_json::from_slice(&std::fs::read(home.join("account.json.migrated"))?)?;
+    assert_eq!(kept, saved);
+    assert!(owner.check_work("due", 1, 480, 480, |_, _| Ok("v2".into()))?);
+    let notices = owner.outbox()?;
+    assert_eq!(notices.len(), 2);
+    assert_ne!(notices[0].id, notices[1].id);
+
+    // A stale copy must never replace the migrated account.
+    std::fs::write(&json, serde_json::to_vec(&saved)?)?;
+    assert_eq!(account(&home)?.outbox()?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn a_damaged_json_account_is_left_untouched() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let json = dir.path().join("account.json");
+    std::fs::write(&json, b"{\"owner\":")?;
+    for _ in 0..2 {
+        assert!(account(dir.path()).is_err());
+        assert_eq!(std::fs::read(&json)?, b"{\"owner\":");
+    }
+    std::fs::write(&json, b"{\"owner\":\"someone else\",\"now\":0}")?;
+    assert!(account(dir.path()).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_lost_database_is_never_replaced_with_an_empty_account() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
     let owner = account(dir.path())?;
-    follow(&owner, "new-followup", None, json!({}))?;
-    let saved = serde_json::to_value(owner.view()?)?;
-    assert_eq!(saved["commitments"]["older-record"], legacy);
-    assert!(saved["work"]["older-record"].is_null());
-    assert!(saved["work"]["new-followup"].is_object());
+    let path = dir.path().join("account.db");
+    let backup = dir.path().join("backup");
+    follow(&owner, "a", None, json!({}))?;
+    std::fs::rename(&path, &backup)?;
+    assert!(owner.view().is_err());
+    assert!(account(dir.path()).is_err());
+    assert!(!path.exists());
+    std::fs::write(&path, b"")?;
+    assert!(account(dir.path()).is_err());
+    std::fs::rename(&backup, &path)?;
+    assert_eq!(account(dir.path())?.query("a")?.due_at, 480);
     Ok(())
 }
 
@@ -100,10 +150,10 @@ fn pinned_and_live_bind_to_reviewed_scope_before_any_observation() -> io::Result
         )
         .is_err()
     );
-    assert!(owner.inbox()?.is_empty());
+    assert!(owner.outbox()?.is_empty());
     assert!(owner.check_work("pin", 1, 480, 480, |_, _| panic!("no file"))?);
     assert!(owner.check_work("live", 1, 480, 480, |_, _| Ok("v2".into()))?);
-    let notices = owner.inbox()?;
+    let notices = owner.outbox()?;
     assert_eq!(
         (notices[0].skill_version, notices[0].message.as_str()),
         (Some(1), "Check 1")
@@ -143,7 +193,7 @@ fn pinned_and_live_bind_to_reviewed_scope_before_any_observation() -> io::Result
     assert_eq!(checks[1].skill_version, Some(4));
     assert_eq!(checks[1].finding, Finding::Same);
     assert_eq!(checks[1].notice, None);
-    assert_eq!(state.inbox.len(), 2);
+    assert_eq!(owner.outbox()?.len(), 2);
     assert_eq!(state.commitments["live"].due_at, next + WEEK);
     Ok(())
 }
@@ -194,7 +244,7 @@ fn policy_changes_preserve_weekly_wall_time_and_merge_missed_weeks_once() -> io:
     assert!(other.check_work("weekly", 2, 420, now, |_, _| Ok("v2".into()))?);
     assert!(!owner.check_work("weekly", 2, 420, now, |_, _| panic!("stale trigger"))?);
     assert_eq!(owner.query("weekly")?.due_at, 3 * WEEK + 420);
-    assert_eq!(owner.inbox()?.len(), 1);
+    assert_eq!(owner.outbox()?.len(), 1);
     let stats = owner.view()?.metrics(now);
     assert_eq!(
         (stats.checks, stats.late, stats.merged, stats.overdue),
@@ -265,7 +315,7 @@ fn competing_edits_cannot_reactivate_a_cancelled_commitment() -> io::Result<()> 
     );
     let due = owner.query("a")?.due_at;
     assert!(!other.check_work("a", 3, due, due, |_, _| panic!("withdrawn"))?);
-    assert!(owner.inbox()?.is_empty());
+    assert!(owner.outbox()?.is_empty());
     Ok(())
 }
 
@@ -291,7 +341,7 @@ fn feedback_can_be_corrected_without_altering_the_underlying_evidence() -> io::R
     edit(3, 1, None)?;
     let state = owner.view()?;
     assert_eq!(state.metrics(480 + WEEK).unnecessary, 0);
-    assert_eq!(state.inbox.len(), 1);
+    assert_eq!(owner.outbox()?.len(), 1);
     assert_eq!(state.work["a"].checks[1].observed.as_deref(), Some("v2"));
     Ok(())
 }
@@ -372,7 +422,7 @@ fn a_quiet_week_or_delayed_client_cannot_consume_an_unread_notice() -> io::Resul
     assert!(!owner.view()?.work["weekly"].unread());
     assert!(check(3, "v3")?);
     assert!(!other.view()?.work["weekly"].unread());
-    assert_eq!(owner.inbox()?.len(), 2);
+    assert_eq!(owner.outbox()?.len(), 2);
     Ok(())
 }
 
@@ -422,7 +472,7 @@ fn one_simulated_operation_can_be_linked_to_a_closed_file_check() -> io::Result<
     assert_eq!(state.work["a"].checks[0].observed.as_deref(), Some("v1"));
     assert_eq!(state.work["a"].checks[1].observed.as_deref(), Some("v2"));
     assert!(state.work["a"].checks[1].arrival && state.work["a"].unread());
-    assert_eq!(state.inbox.len(), 1);
+    assert_eq!(owner.outbox()?.len(), 1);
     assert!(
         owner
             .with_simulation("a", 1, |w| w.arrival(1, 482, None))

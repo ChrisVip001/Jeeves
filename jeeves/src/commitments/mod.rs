@@ -1,5 +1,6 @@
 //! The local account owns commitments, schedules, preferences and follow-ups.
 //! The host supplies authenticated identities, observations and UTC minutes.
+mod ledger;
 mod schedule;
 pub(crate) mod tasks;
 pub mod work;
@@ -8,8 +9,10 @@ use crate::task::Task;
 use crate::workbench::GeneralHost;
 
 pub use crate::memory::{Preference, Share};
+use jeeves_runtime::scheduler;
 pub use jeeves_runtime::scheduler::Policy;
-use jeeves_runtime::{Store, scheduler};
+use ledger::Ledger;
+pub(crate) use ledger::{Event, Kind, Trigger as Occurrence};
 pub use schedule::{Commitment, Follow, Receipt, Skill, Status, Trigger};
 use serde::{Deserialize, Serialize};
 
@@ -26,29 +29,29 @@ pub(crate) enum Refresh<'a> {
 
 pub struct Account {
     owner: String,
-    store: Store<Overview>,
+    store: Ledger,
 }
 
 /// Owner-only snapshot. Shared readers receive only the explicitly granted value.
 #[derive(Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct Overview {
     owner: String,
     pub(crate) now: i64,
     pub preferences: BTreeMap<String, Preference>,
     pub shares: BTreeMap<String, Share>,
     pub policy: Policy,
-    #[serde(default)]
     pub policy_revision: u64,
     pub skills: BTreeMap<String, Skill>,
     pub commitments: BTreeMap<String, Commitment>,
-    pub inbox: Vec<Receipt>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub work: BTreeMap<String, work::Work>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) tasks: BTreeMap<String, Task>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     task_devices: BTreeMap<String, tasks::TaskDevice>,
+    #[serde(skip)]
+    pending: ledger::Pending,
 }
 
 pub(crate) fn invalid(message: &str) -> Error {
@@ -74,7 +77,7 @@ impl Account {
     pub fn open(path: impl AsRef<Path>, owner: &str) -> io::Result<Self> {
         let client = Self {
             owner: required(owner)?,
-            store: Store::open(path)?,
+            store: Ledger::open(path.as_ref())?,
         };
         let state = client.store.read()?;
         if state.owner.is_empty() {
@@ -125,19 +128,53 @@ impl Account {
             .ok_or_else(|| Error::new(ErrorKind::NotFound, "no such commitment"))
     }
 
-    pub fn inbox(&self) -> io::Result<Vec<Receipt>> {
-        Ok(self.view()?.inbox)
+    pub fn outbox(&self) -> io::Result<Vec<Receipt>> {
+        self.store.receipts()
+    }
+
+    /// Hold this for a whole pass. A second live service must leave the first
+    /// one's running event alone.
+    pub(crate) fn worker_fence(&self) -> io::Result<Option<std::fs::File>> {
+        match self.store.fence() {
+            Err(e) if e.kind() == ErrorKind::WouldBlock => Ok(None),
+            fence => fence.map(Some),
+        }
+    }
+
+    pub(crate) fn enqueue_due(&self, now: i64) -> io::Result<()> {
+        self.store.enqueue_due(now)
+    }
+
+    pub(crate) fn watches(&self) -> io::Result<Vec<Occurrence>> {
+        self.store.watches()
+    }
+
+    pub(crate) fn enqueue_check(&self, occurrence: &Occurrence, now: i64) -> io::Result<()> {
+        self.store.push(Kind::Check, occurrence, now)
+    }
+
+    pub(crate) fn claim_event(&self, kind: Kind, now: i64) -> io::Result<Option<Event>> {
+        self.store.claim(kind, now)
+    }
+
+    /// Close a handled event, or schedule another attempt after an error.
+    pub(crate) fn settle_event(
+        &self,
+        event: &Event,
+        now: i64,
+        error: Option<&Error>,
+    ) -> io::Result<()> {
+        self.store.settle(event, now, error)
     }
 }
 
 impl GeneralHost {
     fn account_path(&self) -> PathBuf {
-        self.home().join("personal/account.json")
+        self.home().join("personal/account.db")
     }
 
     pub(crate) fn have_work(&self) -> io::Result<bool> {
-        let path = self.account_path();
-        Ok(path.try_exists()? || path.with_added_extension("lock").try_exists()?)
+        Ledger::exists(&self.account_path())
     }
 
     pub(crate) fn owner_account(&self) -> io::Result<Account> {

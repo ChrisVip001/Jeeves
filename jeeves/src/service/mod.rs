@@ -16,6 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 mod assets;
+mod autostart;
 mod ui;
 use assets::*;
 mod files;
@@ -2391,32 +2392,42 @@ fn ping_server(port: u16, token: &str) -> bool {
     response.starts_with("HTTP/1.1 200") || response.starts_with("HTTP/1.0 200")
 }
 
+/// The registered service, if it still answers for this data directory.
+fn running_server(general_dir: &Path) -> Option<(u16, Value)> {
+    let text = std::fs::read_to_string(server_state_path(general_dir)).ok()?;
+    let state: Value = serde_json::from_str(&text).ok()?;
+    let port = u16::try_from(state["port"].as_u64()?).ok()?;
+    let (_, token) = state["url"].as_str()?.split_once("?token=")?;
+    (port != 0 && !token.is_empty() && ping_server(port, token)).then_some((port, state))
+}
+
+/// Start the service at login and restart it after a crash.
+pub fn autostart(
+    host: &GeneralHost,
+    args: &[String],
+    subcommand: Option<&str>,
+) -> Result<i32, String> {
+    let running = running_server(host.general_dir()).is_some();
+    autostart::run(host.home(), args, subcommand, running)
+}
+
 fn spawn_background(general_dir: &Path, port: u16, subcommand: Option<&str>) -> Result<(), String> {
-    if let Ok(text) = std::fs::read_to_string(server_state_path(general_dir))
-        && let Ok(state) = serde_json::from_str::<Value>(&text)
+    if let Some((state_port, state)) = running_server(general_dir)
+        && (port == 0 || port == state_port)
     {
-        let state_port = state["port"].as_u64().unwrap_or(0) as u16;
-        let url = state["url"].as_str().unwrap_or("");
-        let token = url.split("?token=").nth(1).unwrap_or("");
-        if state_port != 0
-            && (port == 0 || port == state_port)
-            && !token.is_empty()
-            && ping_server(state_port, token)
-        {
-            println!(
-                "{}",
-                json!({
-                    "url": url,
-                    "port": state_port,
-                    "version": env!("CARGO_PKG_VERSION"),
-                    "pid": state["pid"],
-                    "reused": true,
-                    "stale": false,
-                })
-            );
-            let _ = std::io::stdout().flush();
-            return Ok(());
-        }
+        println!(
+            "{}",
+            json!({
+                "url": state["url"],
+                "port": state_port,
+                "version": env!("CARGO_PKG_VERSION"),
+                "pid": state["pid"],
+                "reused": true,
+                "stale": false,
+            })
+        );
+        let _ = std::io::stdout().flush();
+        return Ok(());
     }
     let exe = std::env::current_exe()
         .map_err(|error| format!("could not find the executable: {error}"))?;
@@ -2543,46 +2554,25 @@ pub async fn serve(
         shutdown_notify: tokio::sync::Notify::new(),
         events: Mutex::new(EventHub::default()),
     });
-    let _wake = {
+    let worker = {
         let host = host.clone();
         let info = info.clone();
         tokio::spawn(async move {
             let mut last_error = None;
             while !info.shutdown.load(Ordering::SeqCst) {
-                let local = host.clone();
-                let error = match tokio::task::spawn_blocking(move || local.wake_followups()).await
-                {
-                    Ok(Ok(_)) => None,
-                    Ok(Err(e)) => Some(e.to_string()),
-                    Err(e) => Some(e.to_string()),
-                };
+                let error = host.process_events().await.err().map(|e| e.to_string());
                 if error != last_error
                     && let Some(message) = &error
                 {
-                    eprintln!("Follow-up checks paused: {message}");
+                    eprintln!("Follow-up events paused: {message}");
                 }
                 last_error = error;
                 tokio::time::sleep(Duration::from_secs(5)).await;
             }
         })
     };
-    let _responses = {
-        let host = host.clone();
-        let info = info.clone();
-        tokio::spawn(async move {
-            let mut last_error = None;
-            while !info.shutdown.load(Ordering::SeqCst) {
-                let error = host.process_followups().await.err().map(|e| e.to_string());
-                if error != last_error
-                    && let Some(message) = &error
-                {
-                    eprintln!("Follow-up actions paused: {message}");
-                }
-                last_error = error;
-                tokio::time::sleep(Duration::from_secs(5)).await;
-            }
-        })
-    };
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|error| error.to_string())?;
     loop {
         if info.shutdown.load(Ordering::SeqCst) {
             break;
@@ -2599,6 +2589,7 @@ pub async fn serve(
                 }
             }
             _ = tokio::signal::ctrl_c() => break,
+            _ = terminate.recv() => break,
             _ = info.shutdown_notify.notified() => {
                 if info.shutdown.load(Ordering::SeqCst) {
                     break;
@@ -2606,10 +2597,7 @@ pub async fn serve(
             }
         }
     }
-    {
-        _wake.abort();
-        _responses.abort();
-    }
+    worker.abort();
     clear_server_state(host.general_dir(), std::process::id());
     Ok(0)
 }

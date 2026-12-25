@@ -169,7 +169,7 @@ FreeHand 是五个项目里与 Jeeves 产品哲学最接近的对手：它同样
 
 后续任何优化都不得突破以下不变量。若一项优化需要违反其中一条才能成立，默认判定为不值得做：
 
-1. **模型决策、内核记事实、宿主管权限与恢复**（[AGENTS.md](../../AGENTS.md)、[architecture.md](../architecture.md)）。内核只拥有 `history/phase/usage`、状态转移与调用配对；审批策略、沙箱实现、模型路由重试、后台进程表都在 host/environment/adapter 层。
+1. **模型决策、内核记事实、宿主管权限与恢复**（[architecture.md](../architecture.md)）。内核只拥有 `history/phase/usage`、状态转移与调用配对；审批策略、沙箱实现、模型路由重试、后台进程表都在 host/environment/adapter 层。
 2. **模型面保持单一 `bash` 动作**，一次回复允许多个调用，整组参数无侧效校验。不重新引入第二套并行 shell 环境或平行的 read/edit/grep 工具集。
 3. **绝不自动重放不确定写操作**。`Pending` 保持 `Waiting`；命令 journal 在 dispatch 前落 intent、完成落 receipt；重启时丢失或不确定记录只走 review。受管后台进程扩展时也必须遵守同一规则。
 4. **审批由人类授予且绑定原始上下文**：批准请求不可被模型授予；释放前校验目录 inode、配置、hooks、快照 revision；先持久消费再执行；rewind/branch 不继承已消费授权。

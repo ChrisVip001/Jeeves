@@ -169,7 +169,7 @@ Verified current capabilities:
 
 Any optimization that requires breaking one of these invariants is disqualified by default:
 
-1. **The model decides, the kernel records facts, the host owns authority and recovery** ([AGENTS.md](../../AGENTS.md), [architecture.md](../architecture.md)). The kernel owns `history/phase/usage`, transitions and pairing. Approval policy, sandbox mechanics, provider retry routing and background process registries live in host, environment and adapter code.
+1. **The model decides, the kernel records facts, the host owns authority and recovery** ([architecture.md](../architecture.md)). The kernel owns `history/phase/usage`, transitions and pairing. Approval policy, sandbox mechanics, provider retry routing and background process registries live in host, environment and adapter code.
 2. **One model-facing `bash` action.** Multiple calls per reply are allowed after side-effect-free group validation. Do not add a second parallel shell environment or a parallel read/edit/grep tool surface.
 3. **Never auto-replay an uncertain write.** `Pending` stays in `Waiting`. Command journals persist intent before dispatch and receipts on completion; missing or uncertain records on restart require review. Managed background jobs must obey the same rule.
 4. **Approvals are human-granted and bound to original context.** Models can request but never grant approval. Release revalidates directory inode, config, hooks and snapshot revision; authorization is durably consumed before execution; rewind/branch never copy consumed authorization.

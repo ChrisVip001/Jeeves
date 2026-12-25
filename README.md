@@ -29,7 +29,7 @@ trial=$(mktemp -d)
 1. Open **Settings → Models → Add connection**. Choose a provider and confirm which connection new conversations use. Provider charges may apply.
 2. Check **Work in**, then try *“Write a function that totals a cart, add a test for zero items, and run it.”*
 3. Open **Execution details** and **Changes**. Review the diff and any command failures. Enter a check you trust, such as `npm test` for a matching project. Its result applies to the captured files.
-4. In a file preview, choose **Check later**, review the version and set a time. Find the result in **Follow-ups** and return to the conversation. The local service checks while running and catches up on restart. Ctrl+C stops the foreground server.
+4. In a file preview, choose **Check later**, review the version and set a time. Find the result in **Follow-ups** and return to the conversation. The local service checks while running and catches up on restart. Ctrl+C stops the foreground server. Run `jeeves service install` to start it at login and restart it after a crash.
 
 | To continue | Run from the checkout in the same shell |
 |---|---|

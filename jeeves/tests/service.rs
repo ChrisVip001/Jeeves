@@ -6,6 +6,79 @@ use std::{
     time::Duration,
 };
 
+fn start(home: &std::path::Path) -> (std::process::Child, u16, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_jeevesd"))
+        .env("JEEVES_HOME", home)
+        .args(["--daemon", "--json", "--no-open"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(child.stdout.take().unwrap()),
+        &mut line,
+    )
+    .unwrap();
+    let state: Value = serde_json::from_str(&line).unwrap();
+    let port = u16::try_from(state["port"].as_u64().unwrap()).unwrap();
+    let url = state["url"].as_str().unwrap();
+    let token = url.split_once("?token=").unwrap().1.to_owned();
+    (child, port, token)
+}
+
+/// Kill the whole process at varying points of the worker pass.
+#[test]
+fn killing_the_service_never_loses_or_repeats_a_due_reminder() {
+    const ITEMS: usize = 40;
+    let profile = tempfile::tempdir().unwrap();
+    let host = jeeves::GeneralHost::open(profile.path()).unwrap();
+    let minute = || {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        now.unwrap().as_secs() / 60
+    };
+    for id in 0..ITEMS {
+        let create = || {
+            host.follow_request(serde_json::json!({
+                "action":"create", "id":format!("r-{id}"), "title":"Review", "due_at":minute(),
+            }))
+        };
+        // The minute can turn over between reading the clock and the request.
+        create().or_else(|_| create()).unwrap();
+    }
+    let done = || {
+        let view = host
+            .follow_request(serde_json::json!({"action":"list"}))
+            .unwrap();
+        let items = view["items"].as_array().unwrap();
+        let checks = |item: &Value| item["checks"].as_array().unwrap().len();
+        assert!(items.iter().all(|item| checks(item) <= 1));
+        items.iter().filter(|item| checks(item) == 1).count()
+    };
+    let mut interrupted = 0;
+    for round in 0..200 {
+        let (mut child, ..) = start(profile.path());
+        std::thread::sleep(Duration::from_millis(round % 23));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        match done() {
+            ITEMS => break,
+            0 => {}
+            _ => interrupted += 1,
+        }
+    }
+    assert!(interrupted > 0, "no kill landed inside a pass");
+    let (mut child, port, token) = start(profile.path());
+    for _ in 0..100 {
+        if done() == ITEMS {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    request(port, &token, "POST", "/api/shutdown");
+    child.wait().unwrap();
+    assert_eq!(done(), ITEMS);
+}
+
 fn request(port: u16, token: &str, method: &str, path: &str) -> String {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream

@@ -257,6 +257,7 @@ jeeves evidence ID
 
 桌面端通过 `jeevesd --background` 复用同一数据目录中登记且有响应的服务，找不到时才启动新进程。关闭窗口后服务可能继续工作。窗口打开期间，桌面端会检查 `/api/ping`，连续两次检查失败后尝试恢复。
 
+- **保持常驻**：运行 `jeeves service install`。服务会在登录时启动，崩溃后重启。macOS 使用 launchd，Linux 使用 systemd 用户单元。Linux 机器无人登录时，还需运行 `loginctl enable-linger`。机器不能休眠。这样启动的服务读不到 Shell 配置里导出的 API 密钥，请用 `jeeves login` 保存。可执行文件移动后需重新运行安装命令。`jeeves service status` 查看状态，`jeeves service uninstall` 关闭自启。
 - **重新构建后**，打开「设置 → 关于 → 本机服务」。等状态变为空闲并保存终端工作后，再点「重启服务…」。重启会关闭本地终端，会话和已保存的草稿仍保留。确认进程 ID 已变化。
 - **启动了错误的程序时**，检查 `JEEVES_GENERAL_BIN` 和 `JEEVES_BIN`。[桌面启动器](../clients/desktop/main.js)先检查这两个变量，再检查应用内置程序，之后是源码目录中的 debug 和 release 版本。前台运行的 Web 服务在构建后也要停止再启动。
 - **配置无效时**，宿主会停止请求模型。「备份并重置…」会先保存无效文件再重置。如果原本已有的文件丢失，请从备份恢复。擅自删除锁文件可能掩盖数据丢失。

@@ -18,6 +18,7 @@ jeeves-physical = { path = "../environments/physical" }
 base64.workspace = true
 jsonwebtoken.workspace = true
 nix = { workspace = true, features = ["term", "fs", "signal", "process", "user"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
 reqwest = { workspace = true, features = ["gzip", "json", "rustls-tls"] }
 rustix = { workspace = true, features = ["fs", "termios"] }
 serde.workspace = true

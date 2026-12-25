@@ -46,7 +46,7 @@ pub struct Commitment {
     /// Earlier due dates paired with the time of the owner's edit.
     pub rescheduled: Vec<(i64, i64)>,
 }
-/// The receipt proves a local inbox write only.
+/// The receipt proves a local outbox write only.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Receipt {
     pub id: String,

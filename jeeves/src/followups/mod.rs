@@ -1,7 +1,7 @@
 //! Follow-ups are explicit owner actions, independent of the model transcript.
 //! A wake may read only the selected regular file. Never invoke a project hook.
 use crate::commitments::{
-    Overview, Policy, Skill, Status, Trigger,
+    Kind, Overview, Policy, Skill, Trigger,
     work::{Change, Options, Source},
 };
 use crate::identity::{Principal, validate_id};
@@ -391,39 +391,70 @@ impl GeneralHost {
         )
     }
 
-    /// Called by the running service, including on startup after downtime.
-    pub fn wake_followups(&self) -> io::Result<usize> {
-        self.wake_at(minute())
+    /// One pass of the background worker: queue what is due, run every check,
+    /// then one approved response at a time so reminders never wait for a backlog.
+    /// Another live service holding the fence makes this a no-op.
+    pub async fn process_events(&self) -> io::Result<usize> {
+        if !self.have_work()? {
+            return Ok(0);
+        }
+        let owner = self.owner_account()?;
+        let Some(_worker) = owner.worker_fence()? else {
+            return Ok(0);
+        };
+        let mut handled = 0;
+        let mut failed = None;
+        loop {
+            let host = self.clone();
+            match tokio::task::spawn_blocking(move || host.wake_at(minute()))
+                .await
+                .map_err(io::Error::other)?
+            {
+                Ok(count) => handled += count,
+                Err(e) => failed = Some(e),
+            }
+            let Some(event) = owner.claim_event(Kind::Respond, minute())? else {
+                break;
+            };
+            let result = self.respond(&owner, &event.trigger).await;
+            owner.settle_event(&event, minute(), result.as_ref().err())?;
+            match result {
+                Ok(count) => handled += count,
+                Err(e) => failed = Some(e),
+            }
+        }
+        failed.map_or(Ok(handled), Err)
     }
 
+    /// Timers and watched files only queue events. One failing check backs off
+    /// without holding up the others.
     fn wake_at(&self, now: i64) -> io::Result<usize> {
         if !self.have_work()? {
             return Ok(0);
         }
         let owner = self.owner_account()?;
-        let state = owner.view()?;
-        let mut checked = 0;
-        for (id, item) in &state.commitments {
-            let Some(work) = state.work.get(id) else {
-                continue;
-            };
-            if item.status != Status::Waiting {
-                continue;
-            }
-            let read = |session: &str, source: &Source| {
-                Ok(self
-                    .selected(session, &source.path, Some(&source.workspace))?
-                    .baseline)
-            };
-            if item.next_check.is_none_or(|at| at > now)
-                && !(work.options.on_change && owner.file_event(id, item.revision, now, read)?)
-            {
-                continue;
-            }
-            if owner.check_work(id, item.revision, item.due_at, now, read)? {
-                checked += 1;
+        let read = |session: &str, source: &Source| {
+            Ok(self
+                .selected(session, &source.path, Some(&source.workspace))?
+                .baseline)
+        };
+        owner.enqueue_due(now)?;
+        for watch in owner.watches()? {
+            if owner.file_event(&watch.subject, watch.revision, now, read)? {
+                owner.enqueue_check(&watch, now)?;
             }
         }
-        Ok(checked)
+        let mut checked = 0;
+        let mut failed = None;
+        while let Some(event) = owner.claim_event(Kind::Check, now)? {
+            let at = &event.trigger;
+            let result = owner.check_work(&at.subject, at.revision, at.due_at, now, read);
+            owner.settle_event(&event, now, result.as_ref().err())?;
+            match result {
+                Ok(done) => checked += usize::from(done),
+                Err(e) => failed = Some(e),
+            }
+        }
+        failed.map_or(Ok(checked), Err)
     }
 }

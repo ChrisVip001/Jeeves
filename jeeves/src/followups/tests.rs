@@ -114,7 +114,7 @@ async fn two_kinds_of_deliverables_eight_paths_each() {
             let view = reopened.follow_view(at).unwrap();
             let item = &view["items"][0];
             let checks = item["checks"].as_array().unwrap();
-            let inbox = reopened.owner_account().unwrap().inbox().unwrap();
+            let inbox = reopened.owner_account().unwrap().outbox().unwrap();
             assert_eq!(checks.len(), usize::from(case != "revoked"));
             assert_eq!(
                 inbox.len(),
@@ -190,14 +190,14 @@ async fn pause_and_acknowledge_do_not_lose_or_repost_notices() {
     owner
         .change_work("work-1", 2, Change::Reschedule { due_at: 17 }, 16)
         .unwrap();
-    assert!(owner.inbox().unwrap().is_empty());
+    assert!(owner.outbox().unwrap().is_empty());
     assert_eq!(c.host.wake_at(17).unwrap(), 1);
     owner
         .change_work("work-1", 3, Change::Seen { through: 1 }, 17)
         .unwrap();
     assert_eq!(c.host.follow_view(17).unwrap()["items"][0]["unread"], false);
     assert_eq!(c.host.wake_at(18).unwrap(), 0);
-    assert_eq!(owner.inbox().unwrap().len(), 1);
+    assert_eq!(owner.outbox().unwrap().len(), 1);
 }
 
 impl Case {
@@ -213,10 +213,10 @@ impl Case {
     fn plan_now(&self, mut request: Value) {
         request["due_at"] = json!(minute() + 60);
         self.host.follow_request(request).unwrap();
-        assert_eq!(self.host.wake_followups().unwrap(), 0);
+        assert_eq!(self.host.wake_at(minute()).unwrap(), 0);
         fs::write(&self.path, "changed").unwrap();
-        assert_eq!(self.host.wake_followups().unwrap(), 1);
-        assert_eq!(self.host.wake_followups().unwrap(), 0);
+        assert_eq!(self.host.wake_at(minute()).unwrap(), 1);
+        assert_eq!(self.host.wake_at(minute()).unwrap(), 0);
     }
     fn result(&self) -> Value {
         self.host.follow_view(minute()).unwrap()["items"][0]["result"].clone()
@@ -249,9 +249,9 @@ async fn event_and_dispatch_require_current_grants_and_never_replay() {
                 assert!(owner.claim_response("work-1", 1).unwrap());
             }
             "held" => {
-                let _leader = owner.response_fence().unwrap();
+                let _leader = owner.worker_fence().unwrap().unwrap();
                 assert!(owner.claim_response("work-1", 1).unwrap());
-                assert_eq!(c.host.process_followups().await.unwrap(), 0);
+                assert_eq!(c.host.process_events().await.unwrap(), 0);
                 assert_eq!(c.result()["outcome"], "running");
                 owner
                     .change_work("work-1", 1, Change::Revoke, minute())
@@ -278,15 +278,15 @@ async fn event_and_dispatch_require_current_grants_and_never_replay() {
             _ => "blocked",
         };
         assert_eq!(
-            c.host.process_followups().await.unwrap(),
+            c.host.process_events().await.unwrap(),
             usize::from(case != "revoke")
         );
         let result = c.result();
         assert_eq!(result["outcome"], expected, "{case} {result}");
         assert_eq!(result["requests"], 0);
         assert!(c.host.read_artifact("work-1").is_err());
-        assert_eq!(c.host.process_followups().await.unwrap(), 0);
-        assert_eq!(owner.inbox().unwrap().len(), 1);
+        assert_eq!(c.host.process_events().await.unwrap(), 0);
+        assert_eq!(owner.outbox().unwrap().len(), 1);
     }
 }
 
@@ -295,7 +295,7 @@ async fn event_and_dispatch_require_current_grants_and_never_replay() {
 async fn isolated_check_uses_only_the_bound_copy_and_skips_model_on_success() {
     for (script, outcome) in [
         (
-            "test \"$(cat src/code.rs)\" = changed && test -z \"$JEEVES_HOME\" && ! cat ../private/account.json",
+            "test \"$(cat src/code.rs)\" = changed && test -z \"$JEEVES_HOME\" && ! cat ../private/personal/account.db",
             "passed",
         ),
         ("echo mutated >src/code.rs", "blocked"),
@@ -314,7 +314,7 @@ async fn isolated_check_uses_only_the_bound_copy_and_skips_model_on_success() {
             plan["draft"] = Value::Null;
         }
         c.plan_now(request);
-        c.host.process_followups().await.unwrap();
+        c.host.process_events().await.unwrap();
         let result = c.result();
         assert_eq!(result["outcome"], outcome, "{result}");
         assert_eq!(result["requests"], 0);

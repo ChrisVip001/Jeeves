@@ -37,6 +37,7 @@ const USAGE: &str = "Usage: jeeves [OPTIONS] [FIRST_MESSAGE]
        jeeves mcp [list|add NAME ...|remove NAME|tools NAME [TOOL]|call NAME TOOL JSON]
        jeeves acp
        jeeves web [--port N] [--no-open] [--json]
+       jeeves service install|uninstall|status    start at login and restart after a crash
        jeeves gc [--days N] [--dry-run]
        jeeves update [--check]
        jeeves check [service] [--provider NAME] [--model NAME] [--api-base URL] [--api-key-env NAME]
@@ -1687,6 +1688,7 @@ async fn run() -> Result<i32, String> {
             | "acp"
             | "doctor"
             | "web"
+            | "service"
             | "gc"
             | "update"
             | "check"
@@ -1723,6 +1725,7 @@ async fn run() -> Result<i32, String> {
             "acp" => acp::serve(host).await,
             "doctor" => cmd_doctor(&host),
             "web" => jeeves::service::serve(&host, &args[1..], Some("web")).await,
+            "service" => jeeves::service::autostart(&host, &args[1..], Some("web")),
             "gc" => cmd_gc(&host, &args[1..]).await,
             "update" => cmd_update(&host, &args[1..]),
             "check" => cmd_check(&host, &args[1..]).await,

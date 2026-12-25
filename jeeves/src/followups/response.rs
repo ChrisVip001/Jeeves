@@ -2,7 +2,7 @@
 //! hooks, conversation history, automatic retries, or writes to the original.
 use super::{GeneralHost, invalid, minute, read_selected};
 use crate::commitments::{
-    Account,
+    Account, Occurrence,
     work::{Draft, Outcome, Response, ResultRecord, Work},
 };
 use crate::identity::validate_id;
@@ -151,53 +151,41 @@ impl GeneralHost {
         )
     }
 
-    /// One service holds this nonblocking fence through dispatch and the final
-    /// receipt. Once it is lost a running action can only become unknown.
-    pub async fn process_followups(&self) -> io::Result<usize> {
-        if !self.have_work()? {
+    /// The worker holds the fence through dispatch and the final receipt. The
+    /// event may run again after a crash, the action it started may not.
+    pub(super) async fn respond(&self, owner: &Account, event: &Occurrence) -> io::Result<usize> {
+        let id = &event.subject;
+        let revision = event.revision;
+        let Some(work) = owner.view()?.work.remove(id) else {
+            return Ok(0);
+        };
+        let Some(mut record) = work.result.clone().filter(|r| r.pending()) else {
+            return Ok(0);
+        };
+        if record.outcome == Outcome::Running {
+            record.outcome = Outcome::Unknown;
+            record.error = Some("Worker interrupted. No retry was issued.".into());
+        } else if owner.claim_response(id, revision)? {
+            let job = Job {
+                host: self,
+                owner,
+                work: &work,
+                revision,
+            };
+            if let Err(e) = job.run(&mut record).await {
+                record.artifact = None;
+                record.outcome = match e.kind() {
+                    io::ErrorKind::InvalidData => Outcome::Stale,
+                    io::ErrorKind::Interrupted => Outcome::Unknown,
+                    _ => Outcome::Blocked,
+                };
+                record.error = Some(e.to_string());
+            }
+        } else {
             return Ok(0);
         }
-        let owner = self.owner_account()?;
-        let _guard = match owner.response_fence() {
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(0),
-            result => result?,
-        };
-        let mut count = 0;
-        for (id, work) in owner.view()?.work {
-            let Some(mut record) = work.result.clone().filter(|r| r.pending()) else {
-                continue;
-            };
-            let revision = work
-                .checks
-                .last()
-                .ok_or_else(|| invalid("Missing input observation."))?
-                .revision;
-            if record.outcome == Outcome::Running {
-                record.outcome = Outcome::Unknown;
-                record.error = Some("Worker interrupted. No retry was issued.".into());
-            } else if owner.claim_response(&id, revision)? {
-                let job = Job {
-                    host: self,
-                    owner: &owner,
-                    work: &work,
-                    revision,
-                };
-                if let Err(e) = job.run(&mut record).await {
-                    record.artifact = None;
-                    record.outcome = match e.kind() {
-                        io::ErrorKind::InvalidData => Outcome::Stale,
-                        io::ErrorKind::Interrupted => Outcome::Unknown,
-                        _ => Outcome::Blocked,
-                    };
-                    record.error = Some(e.to_string());
-                }
-            } else {
-                continue;
-            }
-            owner.finish_response(&id, revision, record)?;
-            count += 1;
-        }
-        Ok(count)
+        owner.finish_response(id, revision, record)?;
+        Ok(1)
     }
 }
 
