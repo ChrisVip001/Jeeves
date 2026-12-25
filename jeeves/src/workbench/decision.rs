@@ -544,7 +544,7 @@ impl GeneralHost {
         {
             let (_, _, extras) = self.session_snapshot(&m.id).await?;
             if !extras["decision"].is_null() {
-                items.push(json!({"session":m.id,"title":m.title,"cwd":m.cwd,"decision":extras["decision"]}));
+                items.push(json!({"session":m.id,"title":m.title,"cwd":m.cwd,"unattended":extras["unattended"],"decision":extras["decision"]}));
             }
         }
         Ok(items)

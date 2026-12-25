@@ -83,7 +83,7 @@ pub struct Trigger {
     pub due_at: i64,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Event {
     id: i64,
     pub trigger: Trigger,

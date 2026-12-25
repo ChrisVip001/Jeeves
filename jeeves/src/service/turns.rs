@@ -147,7 +147,7 @@ pub(super) async fn submit_decision(
     ok(json!({"result":"started"}))
 }
 
-enum Submission {
+pub(super) enum Submission {
     Message(String, Vec<String>),
     Decision(DecisionReply),
 }
@@ -252,14 +252,14 @@ pub(super) async fn submit_message(
     ok(json!({"result": "started"}))
 }
 
-fn spawn_ui_turn(
+pub(super) fn spawn_ui_turn(
     host: GeneralHost,
     info: Arc<ServerInfo>,
     id: String,
     submission: Submission,
     next_n: u64,
     claim: BusyGuard,
-) {
+) -> tokio::task::JoinHandle<Result<crate::GeneralTurn, String>> {
     tokio::spawn(async move {
         let (text, images, reply) = match submission {
             Submission::Message(text, images) => (text, images, None),
@@ -446,12 +446,12 @@ fn spawn_ui_turn(
             }
         }
         // Admission failures (e.g. a missing key) can happen before a User event.
-        let error = match runner.await {
-            Ok(Err(error)) if !reported_error => Some(error),
-            Err(error) => Some(format!("Turn stopped: {error}")),
-            _ => None,
-        };
-        if let Some(e) = error {
+        let result = runner
+            .await
+            .unwrap_or_else(|error| Err(format!("Turn stopped: {error}")));
+        if let Err(e) = &result
+            && !reported_error
+        {
             publish_event(
                 &info,
                 &id,
@@ -461,7 +461,8 @@ fn spawn_ui_turn(
         if let Ok(state) = ui_state(&host, &id).await {
             publish_event(&info, &id, json!({"type": "idle", "state": state}));
         }
-    });
+        result
+    })
 }
 
 pub(super) async fn stream_events(

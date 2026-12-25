@@ -29,7 +29,7 @@ const BASE: &str = "https://open.feishu.cn";
 const SECTION: &str = "feishu";
 
 /// Kept in `auth.json` with the other credentials, never in the account database.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
 pub(crate) struct Link {
     app_id: String,
     app_secret: String,

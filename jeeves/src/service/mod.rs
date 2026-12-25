@@ -17,6 +17,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 mod assets;
 mod autostart;
+mod feishu;
 mod ui;
 use assets::*;
 mod files;
@@ -2571,6 +2572,7 @@ pub async fn serve(
             }
         })
     };
+    let phone = tokio::spawn(feishu::run(host.clone(), info.clone()));
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .map_err(|error| error.to_string())?;
     loop {
@@ -2598,6 +2600,7 @@ pub async fn serve(
         }
     }
     worker.abort();
+    phone.abort();
     clear_server_state(host.general_dir(), std::process::id());
     Ok(0)
 }
