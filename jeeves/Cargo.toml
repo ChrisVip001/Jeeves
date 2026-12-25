@@ -16,6 +16,7 @@ jeeves-runtime = { path = "../engine/runtime" }
 jeeves-digital = { path = "../environments/digital" }
 jeeves-physical = { path = "../environments/physical" }
 base64.workspace = true
+futures-util = { workspace = true, features = ["sink"] }
 jsonwebtoken.workspace = true
 nix = { workspace = true, features = ["term", "fs", "signal", "process", "user"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
@@ -26,13 +27,12 @@ serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "rt", "signal", "time", "net", "io-util", "sync", "process", "io-std"] }
+tokio-tungstenite = { workspace = true, features = ["handshake"] }
 
 [dev-dependencies]
-futures-util = { workspace = true, features = ["sink"] }
 jeeves-kernel = { path = "../engine/kernel" }
 jeeves-physical = { path = "../environments/physical" }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "time"] }
-tokio-tungstenite = { workspace = true, features = ["handshake"] }
 
 [[bin]]
 name = "jeevesd"

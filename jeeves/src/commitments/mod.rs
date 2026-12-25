@@ -11,8 +11,7 @@ use crate::workbench::GeneralHost;
 pub use crate::memory::{Preference, Share};
 use jeeves_runtime::scheduler;
 pub use jeeves_runtime::scheduler::Policy;
-use ledger::Ledger;
-pub(crate) use ledger::{Event, Kind, Trigger as Occurrence};
+pub(crate) use ledger::{Delivery, Event, Kind, Ledger, Sent, Trigger as Occurrence};
 pub use schedule::{Commitment, Follow, Receipt, Skill, Status, Trigger};
 use serde::{Deserialize, Serialize};
 
@@ -139,6 +138,11 @@ impl Account {
             Err(e) if e.kind() == ErrorKind::WouldBlock => Ok(None),
             fence => fence.map(Some),
         }
+    }
+
+    /// Outgoing messages have their own claim, retry and deduplication records.
+    pub(crate) fn deliveries(&self) -> &Ledger {
+        &self.store
     }
 
     pub(crate) fn enqueue_due(&self, now: i64) -> io::Result<()> {

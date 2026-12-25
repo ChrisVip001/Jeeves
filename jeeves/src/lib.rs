@@ -3,6 +3,7 @@
 //! and host assembly over the shared engine and environments.
 pub mod codec;
 pub mod commitments;
+mod feishu;
 mod followups;
 mod handoff;
 mod host;

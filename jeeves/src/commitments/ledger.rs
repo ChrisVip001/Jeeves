@@ -6,7 +6,7 @@ use jeeves_runtime::{Store, storage};
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior::Immediate, params,
 };
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 const SCHEMA: &str = "
 CREATE TABLE records(
     section TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL,
@@ -32,6 +32,14 @@ CREATE TABLE events(
 CREATE UNIQUE INDEX events_open ON events(kind, subject, revision, due_at) WHERE done_at IS NULL;
 CREATE INDEX events_done ON events(done_at) WHERE done_at IS NOT NULL;
 CREATE TABLE outbox(id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+";
+const DELIVERIES: &str = "
+CREATE TABLE deliveries(
+    key TEXT PRIMARY KEY, body TEXT NOT NULL, created_at INTEGER NOT NULL,
+    available_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+    error TEXT, closed_at INTEGER, sent INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE INDEX deliveries_open ON deliveries(available_at) WHERE closed_at IS NULL;
+ALTER TABLE events ADD COLUMN payload TEXT;
 ";
 /// Each entry of these maps is its own row. Other fields are stored whole.
 const MAPS: [&str; 7] = [
@@ -54,6 +62,8 @@ pub enum Kind {
     Check,
     /// Run the approved response, or reconcile an interrupted one.
     Respond,
+    /// Release a held session with the owner's reply from a phone.
+    Decide,
 }
 
 impl Kind {
@@ -61,6 +71,7 @@ impl Kind {
         match self {
             Self::Check => "check",
             Self::Respond => "respond",
+            Self::Decide => "decide",
         }
     }
 }
@@ -76,7 +87,27 @@ pub struct Trigger {
 pub struct Event {
     id: i64,
     pub trigger: Trigger,
+    pub payload: Option<String>,
     attempts: i64,
+}
+
+/// One outgoing message. The key makes queueing and sending it idempotent.
+#[derive(Debug)]
+pub struct Delivery {
+    pub key: String,
+    pub body: Value,
+    attempts: i64,
+}
+
+pub enum Sent {
+    Delivered,
+    /// No longer worth sending, such as a decision settled at the desk.
+    Dropped,
+    Failed(String),
+}
+
+fn backoff(attempts: i64) -> i64 {
+    (1_i64 << (attempts - 1).clamp(0, 3)).min(MAX_BACKOFF)
 }
 
 /// Rows to append when the current account change commits.
@@ -102,7 +133,7 @@ impl Pending {
     }
 }
 
-pub(super) struct Ledger {
+pub(crate) struct Ledger {
     path: PathBuf,
 }
 
@@ -205,9 +236,19 @@ impl Ledger {
                 "The account database is missing. Restore it before continuing.",
             ));
         }
-        let db = self.connection()?;
+        let mut db = self.connection()?;
         match version(&db)? {
             VERSION => Ok(db),
+            1 => {
+                let tx = db.transaction_with_behavior(Immediate).map_err(sql)?;
+                if version(&tx)? == 1 {
+                    tx.execute_batch(DELIVERIES).map_err(sql)?;
+                    tx.pragma_update(None, "user_version", VERSION)
+                        .map_err(sql)?;
+                }
+                tx.commit().map_err(sql)?;
+                Ok(db)
+            }
             found => Err(Error::new(
                 ErrorKind::InvalidData,
                 format!("Unsupported account database version {found}."),
@@ -301,13 +342,14 @@ impl Ledger {
                 "UPDATE events SET attempts = attempts + 1 WHERE id = (
                      SELECT id FROM events
                      WHERE done_at IS NULL AND kind = ?1 AND available_at <= ?2 ORDER BY id LIMIT 1)
-                 RETURNING id, attempts, subject, revision, due_at",
+                 RETURNING id, attempts, subject, revision, due_at, payload",
                 params![kind.as_str(), now],
                 |row| {
                     Ok(Event {
                         id: row.get(0)?,
                         attempts: row.get(1)?,
                         trigger: trigger(row, 2)?,
+                        payload: row.get(5)?,
                     })
                 },
             )
@@ -319,10 +361,9 @@ impl Ledger {
     pub fn settle(&self, event: &Event, now: i64, error: Option<&Error>) -> io::Result<()> {
         self.transact(|tx| {
             if let Some(error) = error {
-                let delay = 1_i64 << (event.attempts - 1).clamp(0, 3);
                 tx.execute(
                     "UPDATE events SET available_at = ?2, error = ?3 WHERE id = ?1",
-                    params![event.id, now + delay.min(MAX_BACKOFF), error.to_string()],
+                    params![event.id, now + backoff(event.attempts), error.to_string()],
                 )
                 .map_err(sql)?;
             } else {
@@ -340,6 +381,116 @@ impl Ledger {
             Ok(())
         })
     }
+
+    /// Record the owner's reply before acknowledging it. The first one wins.
+    pub fn push_reply(&self, session: &str, payload: &str, now: i64) -> io::Result<bool> {
+        self.transact(|tx| {
+            let added = tx
+                .execute(
+                    "INSERT OR IGNORE INTO events
+                     (kind, subject, revision, due_at, created_at, available_at, payload)
+                     VALUES('decide', ?1, 0, 0, ?2, ?2, ?3)",
+                    params![session, now, payload],
+                )
+                .map_err(sql)?;
+            Ok(added > 0)
+        })
+    }
+
+    pub fn deliver(&self, key: &str, body: &Value, now: i64, at: i64) -> io::Result<()> {
+        self.transact(|tx| deliver(tx, key, body, now, at))
+    }
+
+    pub fn has_delivery(&self, key: &str) -> io::Result<bool> {
+        self.connect()?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM deliveries WHERE key = ?1)",
+                [key],
+                |row| row.get(0),
+            )
+            .map_err(sql)
+    }
+
+    pub fn claim_delivery(&self, now: i64) -> io::Result<Option<Delivery>> {
+        self.transact(|tx| {
+            let row: Option<(String, String, i64)> = tx
+                .query_row(
+                    "UPDATE deliveries SET attempts = attempts + 1 WHERE key = (
+                         SELECT key FROM deliveries WHERE closed_at IS NULL AND available_at <= ?1
+                         ORDER BY created_at, key LIMIT 1)
+                     RETURNING key, body, attempts",
+                    [now],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()
+                .map_err(sql)?;
+            row.map(|(key, body, attempts)| {
+                Ok(Delivery {
+                    key,
+                    body: serde_json::from_str(&body)?,
+                    attempts,
+                })
+            })
+            .transpose()
+        })
+    }
+
+    pub fn settle_delivery(&self, item: &Delivery, now: i64, sent: &Sent) -> io::Result<()> {
+        self.transact(|tx| {
+            if let Sent::Failed(error) = sent {
+                tx.execute(
+                    "UPDATE deliveries SET available_at = ?2, error = ?3 WHERE key = ?1",
+                    params![item.key, now + backoff(item.attempts), error],
+                )
+                .map_err(sql)?;
+            } else {
+                tx.execute(
+                    "UPDATE deliveries SET closed_at = ?2, sent = ?3, error = NULL WHERE key = ?1",
+                    params![item.key, now, matches!(sent, Sent::Delivered)],
+                )
+                .map_err(sql)?;
+                tx.execute(
+                    "DELETE FROM deliveries WHERE closed_at < ?1",
+                    [now.saturating_sub(KEEP_DONE)],
+                )
+                .map_err(sql)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// A newly linked phone starts with the next message, not the backlog.
+    pub fn drop_deliveries(&self, now: i64) -> io::Result<()> {
+        self.transact(|tx| {
+            tx.execute(
+                "UPDATE deliveries SET closed_at = ?1 WHERE closed_at IS NULL",
+                [now],
+            )
+            .map_err(sql)?;
+            Ok(())
+        })
+    }
+
+    /// Unsent messages and the most recent failure, for `jeeves feishu status`.
+    pub fn delivery_status(&self) -> io::Result<(i64, Option<String>)> {
+        self.connect()?
+            .query_row(
+                "SELECT count(*), max(error) FROM deliveries WHERE closed_at IS NULL",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(sql)
+    }
+}
+
+fn deliver(tx: &Transaction<'_>, key: &str, body: &Value, now: i64, at: i64) -> io::Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO deliveries(key, body, created_at, available_at)
+         VALUES(?1, ?2, ?3, ?4)",
+        params![key, body.to_string(), now, at],
+    )
+    .map_err(sql)?;
+    Ok(())
 }
 
 fn version(db: &Connection) -> io::Result<i64> {
@@ -351,6 +502,7 @@ fn initialize(db: &mut Connection, legacy: &Value) -> io::Result<()> {
     let tx = db.transaction_with_behavior(Immediate).map_err(sql)?;
     if version(&tx)? == 0 {
         tx.execute_batch(SCHEMA).map_err(sql)?;
+        tx.execute_batch(DELIVERIES).map_err(sql)?;
         if let Value::Object(saved) = legacy {
             import(&tx, saved.clone())?;
         }
@@ -528,6 +680,8 @@ fn save(tx: &Transaction<'_>, before: &Records, mut state: Overview) -> io::Resu
             params![id, serde_json::to_string(&receipt)?],
         )
         .map_err(sql)?;
+        let body = json!({"kind": "notice", "text": receipt.message});
+        deliver(tx, &receipt.id, &body, now, now)?;
     }
     for trigger in responses {
         push(tx, Kind::Respond, &trigger, now)?;
